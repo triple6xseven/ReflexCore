@@ -254,6 +254,10 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
     };
     let run_id = task_integrity::run_id();
     let mut action_id = 0;
+    let mut session = if trusted_fixture && std::env::var("REFLEXCORE_UIA_WORKER").as_deref() == Ok("session") {
+        let (hwnd, pid) = target.ok_or("Session requires an owned fixture")?;
+        Some(crate::uia_actions::session::Session::start(&run_id, usize::from_str_radix(hwnd.trim_start_matches("0x"), 16)?, pid)?)
+    } else { None };
     let mut pending = PendingEffect::None;
     let mut has_evidence = false;
     for (index, step) in flow.steps.iter().enumerate() {
@@ -279,8 +283,8 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
             attempt_count = attempt;
             action_id += 1;
             let dispatch = Instant::now();
-            let response = crate::uia_actions::execute_scoped(&args[1..], &run_id, action_id,
-                target.map(|(_, pid)| pid), target.is_some() && !trusted_fixture);
+            let response = crate::uia_actions::dispatch(&args[1..], &run_id, action_id,
+                target.map(|(_, pid)| pid), target.is_some() && !trusted_fixture, session.as_mut());
             adapter_us += dispatch.elapsed().as_micros();
             match response {
                 Ok(response) => {
@@ -350,6 +354,7 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
         }
         final_report.completed_steps += 1;
     }
+    drop(session);
     final_report.duration_ms = started.elapsed().as_millis();
     if pending != PendingEffect::None || !has_evidence {
         final_report.outcome = "completed_unverified";
