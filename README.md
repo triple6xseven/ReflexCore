@@ -56,3 +56,15 @@ Start with the [runtime architecture](docs/COGNITIVE-RUNTIME.md), [changelog](CH
 ## Attribution
 
 When redistributing copies or modified versions, retain the MIT copyright and permission notice, including the author link to [triple6xseven](https://github.com/triple6xseven).
+
+### Desktop overlay controls
+
+With **Left-click through** enabled, left clicks reach the application underneath.
+Right-click the companion or the Classic widget to open its settings. Hold the
+middle mouse button and move the mouse to drag. Unlock the Classic widget in its
+menu before moving it if its position is pinned.
+
+For Windows sign-in, point the existing tray startup entry at
+`tools/Start-ReflexCore-TrayHidden.vbs` using Windows Script Host. The launcher
+starts the tray without showing a PowerShell window. The tray restores the saved
+visibility of the 3D companion and Classic widget.

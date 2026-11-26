@@ -79,6 +79,9 @@ var show_metrics := false
 var paused := false
 var passthrough := false
 var right_click_ready := false
+var routed_hit_at := -1.0
+var routed_hit_position := Vector2.INF
+var drag_button := MOUSE_BUTTON_LEFT
 var avatar_state := "idle"
 var last_reported_pose := ""
 var transition_fps_until := 0.0
@@ -966,6 +969,18 @@ func _track_input(local: Vector2, desktop_pointer: Vector2, pointer_distance: fl
 	# Use pointer hit tests because animated native polygons also clip Windows rendering.
 	# Pass clicks outside projected hit zones through to the desktop.
 	var left_through := bool(options.clickthrough) and right_click_ready
+	if left_through and not menu.visible and _pointer_on_character(local,pointer_distance):
+		if routed_hit_position.distance_to(desktop_pointer)>8 or now-routed_hit_at>0.15:
+			var hit := FileAccess.open(bridge.path_join("mouse-hit.txt"),FileAccess.WRITE)
+			if hit!=null:
+				hit.store_string("%d,%d,%d" % [OS.get_process_id(),int(desktop_pointer.x),int(desktop_pointer.y)])
+				hit.close()
+				routed_hit_position=desktop_pointer
+				routed_hit_at=now
+	elif routed_hit_at>=0:
+		DirAccess.remove_absolute(bridge.path_join("mouse-hit.txt"))
+		routed_hit_at=-1.0
+		routed_hit_position=Vector2.INF
 	if menu.visible:
 		var over_menu := menu.get_rect().has_point(local)
 		if over_menu:
@@ -1031,7 +1046,7 @@ func _input(event: InputEvent) -> void:
 			return
 		else:
 			return
-	if mouse.button_index==MOUSE_BUTTON_LEFT and not mouse.pressed and pressed:
+	if mouse.button_index==drag_button and not mouse.pressed and pressed:
 		_release()
 		return
 	if mouse.button_index==MOUSE_BUTTON_RIGHT and mouse.pressed and (_pointer_on_character(mouse.position,_model_distance(mouse.position)) or now<can_click_until):
@@ -1040,11 +1055,12 @@ func _input(event: InputEvent) -> void:
 		motion.interrupt(now,bool(options.physics))
 		_show_menu(mouse.position)
 		return
-	if bool(options.clickthrough) or mouse.button_index!=MOUSE_BUTTON_LEFT:
+	if mouse.button_index!=MOUSE_BUTTON_MIDDLE and (bool(options.clickthrough) or mouse.button_index!=MOUSE_BUTTON_LEFT):
 		return
 	if mouse.pressed and (_pointer_on_character(mouse.position,_model_distance(mouse.position)) or pressed or now<can_click_until):
 		# A fresh press supersedes a stale capture even if the prior mouse-up was lost.
 		if pressed:_release(false)
+		drag_button=mouse.button_index
 		pressed=true
 		pressed_zone=_click_pose_at(mouse.position)
 		motion.interrupt(now,bool(options.physics))
@@ -1064,7 +1080,7 @@ func _input(event: InputEvent) -> void:
 func _check_drag_release() -> void:
 	if not pressed:
 		return
-	if bool(options.clickthrough) or now-last_drag_motion>12.0:
+	if now-last_drag_motion>12.0:
 		_release(false)
 		return
 	if now<release_check_at:
@@ -1073,7 +1089,7 @@ func _check_drag_release() -> void:
 	var marker := FileAccess.open(bridge.path_join("drag-release.txt"),FileAccess.READ)
 	if marker!=null and marker.get_length()<=24 and marker.get_as_text().to_int()==gesture_token:
 		_release()
-	elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	elif drag_button==MOUSE_BUTTON_LEFT and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		_release()
 
 func _click_pose_at(point: Vector2) -> String:
