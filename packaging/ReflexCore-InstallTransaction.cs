@@ -354,7 +354,7 @@ internal static class InstallTransaction
                 string uninstaller = Path.Combine(root, "ReflexCore-Uninstall.exe");
                 foreach (string path in files.Where(path => !String.Equals(path, uninstaller, StringComparison.OrdinalIgnoreCase)))
                 {
-                    File.Delete(path);
+                    if (File.Exists(path)) File.Delete(path);
                     for (string dir = Path.GetDirectoryName(path); dir != root && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any(); dir = Path.GetDirectoryName(dir))
                         Directory.Delete(dir);
                 }

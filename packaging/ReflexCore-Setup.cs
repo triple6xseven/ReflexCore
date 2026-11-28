@@ -14,6 +14,9 @@ internal static class Setup
     [STAThread]
     internal static int Main(string[] args)
     {
+        AppContext.SetSwitch("Switch.UseLegacyAccessibilityFeatures", false);
+        AppContext.SetSwitch("Switch.UseLegacyAccessibilityFeatures.2", false);
+        AppContext.SetSwitch("Switch.UseLegacyAccessibilityFeatures.3", false);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try
