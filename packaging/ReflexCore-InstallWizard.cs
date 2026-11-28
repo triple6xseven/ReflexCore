@@ -41,9 +41,9 @@ internal static class InstallerStyle
 internal sealed class SetupWizard : Form
 {
     private readonly Panel content = new Panel { Left = 0, Top = 84, Width = 588, Height = 309 };
-    private readonly Button back = new Button { Text = "Back", Left = 294, Top = 406, Width = 80, Height = 31 };
-    private readonly Button next = new Button { Text = "Next", Left = 382, Top = 406, Width = 80, Height = 31 };
-    private readonly Button cancel = new Button { Text = "Cancel", Left = 470, Top = 406, Width = 90, Height = 31 };
+    private readonly Button back = new Button { FlatStyle = FlatStyle.System, Text = "Back", Left = 294, Top = 406, Width = 80, Height = 31 };
+    private readonly Button next = new Button { FlatStyle = FlatStyle.System, Text = "Next", Left = 382, Top = 406, Width = 80, Height = 31 };
+    private readonly Button cancel = new Button { FlatStyle = FlatStyle.System, Text = "Cancel", Left = 470, Top = 406, Width = 90, Height = 31 };
     private readonly TextBox destination = new TextBox { Left = 28, Top = 88, Width = 416, AccessibleName = "Installation directory" };
     private readonly CheckBox desktop = Option("Create a desktop shortcut", 130, true);
     private readonly CheckBox startMenu = Option("Create a Start menu shortcut", 162, true);
@@ -122,7 +122,7 @@ internal sealed class SetupWizard : Form
 
     private static CheckBox Option(string text, int top, bool selected)
     {
-        return new CheckBox { Text = text, Left = 28, Top = top, Width = 500, Height = 24, Checked = selected };
+        return new CheckBox { FlatStyle = FlatStyle.System, Text = text, Left = 28, Top = top, Width = 500, Height = 24, Checked = selected };
     }
 
     private void ShowPage(int selected)
@@ -148,7 +148,7 @@ internal sealed class SetupWizard : Form
         {
             content.Controls.Add(InstallerStyle.Heading("Installation options", 28, 18));
             content.Controls.Add(InstallerStyle.Copy("Install to this folder", 61, 24));
-            var browse = new Button { Text = "Browse…", Left = 455, Top = 86, Width = 101, Height = 30 };
+            var browse = new Button { FlatStyle = FlatStyle.System, Text = "Browse…", Left = 455, Top = 86, Width = 101, Height = 30 };
             browse.Click += delegate
             {
                 using (var dialog = new FolderBrowserDialog { Description = "Choose the exact ReflexCore installation folder.", ShowNewFolderButton = true })
@@ -266,7 +266,7 @@ internal sealed class RemovalDialog : Form
 {
     private readonly CheckBox keep = new CheckBox
     {
-        Text = "Keep personal data, settings, and queue history",
+        Text = "Keep personal data, settings, and queue history", FlatStyle = FlatStyle.System,
         Left = 28, Top = 101, Width = 518, Checked = true
     };
 
@@ -279,8 +279,8 @@ internal sealed class RemovalDialog : Form
         Controls.Add(InstallerStyle.Heading("Remove ReflexCore", 28, 17));
         Controls.Add(InstallerStyle.Copy("Close Studio and exit its tray icon before removing this installation.", 60, 36));
         Controls.Add(keep);
-        var remove = new Button { Text = "Remove", Left = 370, Top = 147, Width = 88, Height = 30, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Cancel", Left = 470, Top = 147, Width = 88, Height = 30, DialogResult = DialogResult.Cancel };
+        var remove = new Button { FlatStyle = FlatStyle.System, Text = "Remove", Left = 370, Top = 147, Width = 88, Height = 30, DialogResult = DialogResult.OK };
+        var cancel = new Button { FlatStyle = FlatStyle.System, Text = "Cancel", Left = 470, Top = 147, Width = 88, Height = 30, DialogResult = DialogResult.Cancel };
         Controls.AddRange(new Control[] { remove, cancel });
         AcceptButton = remove;
         CancelButton = cancel;
