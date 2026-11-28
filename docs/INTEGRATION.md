@@ -1,6 +1,14 @@
-# 0.8 integration baseline
+# ReflexCore engineering entry point
 
 The development baseline is qualified main. The integration branch records the earlier 0.8 consolidation. Use [ROADMAP](ROADMAP.md) for scope, [the original 1.0 proposal](architecture/REFLEXCORE-1.0.md) for intended boundaries and [the branch audit](BRANCH-AUDIT.md) for ancestry and dispositions. The blueprint is the unmodified document from `756871d`. Features in the blueprint require their own acceptance. This integration has no release tag. The published Windows preview comes from `c972406`.
+
+## Current status
+
+The maintained development scope is 0.8 stabilization through qualified main. The Rust package and downloadable Windows preview use the 0.7.1-alpha.2 version family. The development plugin manifest is 0.3.7. A local installation has its own build provenance and plugin identity. Check those through the bridge before relying on a capability.
+
+Available workflows include Studio and CLI handoff checks, supervised extension renaming, verified text composition on a matched runtime, and MCP development recovery. Background WinForms uses owned fixtures. Notepad requires the correct foreground owner and explicit consent. Companion, Shared Control and ReflexVision have separate operator controls. GoldSrc and learning experiments are opt-in; historical results apply to their named fixtures.
+
+Use [Studio](STUDIO.md), [downloads and installation](WINDOWS-DOWNLOADS.md), [the security policy](REPOSITORY-SECURITY.md) and [the roadmap](ROADMAP.md) for operator use, release provenance, publication and future scope.
 
 ## Component map
 
@@ -34,7 +42,7 @@ On Windows run `cargo test --locked`, `cargo build --release --locked`, and `dot
 
 ## Continuation
 
-Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. The Phase D experiment is on a separate branch. Its failed CI step must be reconciled before consideration for integration. Production skill acquisition, compatibility learning, generalized world modelling and an external skill SDK remain unqualified.
+Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. The corrected read-only discovery checkpoint is in main and passed the integrated Windows workflow. Promotion of any discovered binding still requires independent fixture validation and approval. Production skill acquisition, compatibility learning, generalized world modelling and an external skill SDK remain unqualified.
 
 ## Historical 0.8 consolidation evidence
 
@@ -77,7 +85,7 @@ Use the qualified main revision as the starting point. A review branch carries t
 | Vision and local experiments | [ReflexVision](REFLEXVISION.md), [local team lab](CS16-LOCAL-TEAM.md), [game benchmarks](CS16-BENCHMARK.md), [local learning](LOCAL-SKILL-LEARNING.md) |
 | Development and evidence | [MCP](MCP.md), [Codex integration](CODEX-INTEGRATION.md), [benchmarks](BENCHMARKS.md) |
 
-The repository contains the next development skill guidance at version 0.3.6. The installed 0.3.5 integration can read the same recovery and engineering records.
+The following verification notes describe the earlier 0.3.6 source integration. They do not establish the version loaded by a running client.
 
 Before considering a foreground acquisition verified, independently read the resulting artifact. The owned Notepad adapter checks the same target identity during the readiness wait. It now responds to scoped cancellation during that wait and distinguishes a Windows activation denial from a target that never appeared or lost foreground. A Windows denial still allows the operator to focus the owned window during the existing deadline. The adapter makes only one activation request and checks ownership before sending input.
 

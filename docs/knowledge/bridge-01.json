@@ -192,6 +192,22 @@
       ],
       "created": "2026-11-28",
       "validated": "2026-11-28"
+    },
+    {
+      "id": "lobby-actor-lifecycle-01",
+      "component": "bridge",
+      "topic": "lobby-actor-lifecycle",
+      "kind": "contract",
+      "statement": "Owned lobby actors clear life-scoped navigation and counters on join and live spawn while retaining map patrol memory.",
+      "rationale": "The single-actor port avoids carrying stale routes and trails across lives. A loopback probe verified team admission and patrol displacement. Dual-actor ownership and route learning require separate qualification.",
+      "reference": "games/cs16-practice/reflexcore_lobby_actor.inc",
+      "commit": "d817709cbaaa6f31d263672244f3d079ee175a4d",
+      "dependencies": [
+        "games/cs16-practice/reflexcore_lobby_actor.inc",
+        "games/cs16-practice/reflexcore_lobby.sma"
+      ],
+      "created": "2026-11-28",
+      "validated": "2026-11-28"
     }
   ]
 }

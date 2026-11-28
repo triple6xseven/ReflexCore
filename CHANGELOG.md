@@ -1,3 +1,8 @@
+## Repository consolidation closeout
+
+- Reset the owned lobby actor's life-scoped state at join and respawn while retaining map patrol memory.
+- Refresh branch dispositions and consolidate current architecture, workflow and version guidance in the engineering entry point.
+
 ## Repository unification maintenance
 
 - Bound collision probes in the owned local teammate lobby and stop the Shared Control timer with its operator window.

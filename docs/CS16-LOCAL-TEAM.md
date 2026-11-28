@@ -45,3 +45,7 @@ Keep this lobby and YaPB opponent as the acceptance entry point. Next, connect a
 ## Maintained lobby boundary
 
 This workflow uses the owned local lobby. Shared Control input and ReflexVision observations remain independently supervised. Follow uses recorded leader positions and skips collision probes farther than 384 game units. Its short step fallback remains limited to 96 units. The AMX Mod X compiler validates the adapter source. Live follow and movement improvements require separate controlled matches. See [retained lobby experiments](BRANCH-AUDIT.md#reconciliation-against-cb8081e).
+
+## Actor lifecycle qualification
+
+The current lobby clears life-scoped navigation, trail and purchase state at join and owned live spawn. It keeps map-scoped patrol memory. The isolated loopback round probe confirmed team assignments and actor displacement after this port. See [branch reconciliation](BRANCH-AUDIT.md#lobby-closeout-qualification) for the trial limits and retained experiments.
