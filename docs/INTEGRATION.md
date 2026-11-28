@@ -4,6 +4,8 @@ The development baseline is qualified main. The integration branch records the e
 
 ## Current status
 
+For the public package and a separate candidate qualification record, see [Getting Started on Windows](WINDOWS-DOWNLOADS.md#release-qualification). The release page, development branch, installed runtime stamp and installed Codex plugin each identify a distinct artifact.
+
 The maintained development scope is 0.8 stabilization through qualified main. The Rust package and downloadable Windows preview use the 0.7.1-alpha.2 version family. The development plugin manifest is 0.3.7. A local installation has its own build provenance and plugin identity. Check those through the bridge before relying on a capability.
 
 Available workflows include Studio and CLI handoff checks, supervised extension renaming, verified text composition on a matched runtime, and MCP development recovery. Background WinForms uses owned fixtures. Notepad requires the correct foreground owner and explicit consent. Companion, Shared Control and ReflexVision have separate operator controls. GoldSrc and learning experiments are opt-in; historical results apply to their named fixtures.

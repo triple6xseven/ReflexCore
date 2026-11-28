@@ -134,3 +134,9 @@ Base: `a83840591aa99be27a3d986552bb90711f4c7cb7`. Local and remote tracking refs
 | `maintenance/repository-unification` | local | `d781b59844ac` | Fully integrated by ancestry |
 | `maintenance/repository-unification` | origin | `d781b59844ac` | Fully integrated by ancestry |
 | `test/p0-studio` | local | `81050a741d1a` | Fully integrated by ancestry |
+
+## Public preview checkpoint
+
+Main at `c4555f1` includes the completed `maintenance/consolidation-closeout` branch by ancestry. Main is the development baseline. Use `maintenance/public-preview` for the public documentation review. The named remote branches remain recoverable references for historical and experimental work. Keep `feat/local-teammate-lobby` at `d4b46ef` as lab research. The host autopilot lane and its detach behavior require independent simultaneous-actor, respawn, disconnect and stop tests before a port. The qualified main lobby uses the single-actor lifecycle reset above.
+
+Refresh the on-demand [branch comparison](../tools/Compare-IntegrationBranches.ps1) from the current refs before future review. A positive patch count alone does not establish that a selectively ported feature is missing.

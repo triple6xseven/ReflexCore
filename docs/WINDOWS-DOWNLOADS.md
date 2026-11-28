@@ -30,6 +30,20 @@ If Studio fails on first launch, check that you extracted the full ZIP and can w
 
 To remove the preview, exit Studio and the tray, remove the installation or extracted folder, and remove the ReflexCore Start shortcut if Setup created one. Setup does not register an uninstaller. Leave shared Windows prerequisites in place. If you explicitly enabled any Windows startup entry, turn it off before removing the app.
 
+## Release qualification
+
+The published `v0.7.1-alpha.2-windows.1` release page identifies source commit [c972406](https://github.com/triple6xseven/ReflexCore/tree/c972406). Its SHA-256-verified portable archive does not include a source stamp. The current builder writes one.
+
+A candidate built from [c4555f1](https://github.com/triple6xseven/ReflexCore/tree/c4555f1) passed checksum, clean ZIP extraction, Setup extraction, interactive Start shortcut launch, and fixture cleanup. Both extracted distributions passed Studio smoke checks. The Setup payload passed the real queue, background WinForms composition, foreground Notepad, and independent file readback tests. The candidate includes the signed Microsoft offline prerequisite, the official Godot 4.7.2 binary and notices, and the same approved avatar files as the published preview. The initial data inventory contained only the four avatars and their bundled settings.
+
+**Publication is on hold.** The bundled Original companion passed `check_rig.gd`. The default ZXC variant failed its happy-pose hand-depth assertion. Both hands were behind the hips on the test's Z axis, at approximately -0.172 and -0.161 compared with a required value above 0.06. Seated leg alignment and the measured drag-hand checks met their bounds. Review the ZXC pose against the intended contract before publishing. This assessment does not establish that the overlay fails to launch. The signed prerequisite was inspected on Windows 11 with Framework already installed. Its installation branch on an older system was not exercised.
+
+To reproduce the failing check from the extracted candidate's `ReflexCore` directory:
+
+```powershell
+.\runtime\Godot.exe --headless --path .\companion3d --script res://check_rig.gd -- "$((Get-Location).Path)\data\companion3d\avatar-zxc-stockings.vrm"
+```
+
 ## Building the packages
 
 Current packaging requires a clean tracked tree and records the source commit in `ReflexCore/SOURCE-REVISION.txt` inside the ZIP and setup payload.
