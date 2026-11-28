@@ -3,11 +3,13 @@ param(
     [Parameter(Mandatory)][string]$Godot,
     [Parameter(Mandatory)][string]$AvatarDirectory,
     [Parameter(Mandatory)][string]$Net48,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [ValidatePattern('^\d+\.\d+\.\d+-alpha\.\d+-windows\.\d+$')][string]$Version='0.7.1-alpha.2-windows.2'
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $out=[IO.Directory]::CreateDirectory($OutputDirectory).FullName
+if ([IO.Directory]::EnumerateFileSystemEntries($out) | Select-Object -First 1) { throw 'Choose an empty output folder.' }
 $scratch=Join-Path ([IO.Path]::GetTempPath()) ('ReflexCore-package-'+[guid]::NewGuid().ToString('N'))
 $payload=Join-Path $scratch 'ReflexCore'
 $signature=Get-AuthenticodeSignature -LiteralPath $Net48
@@ -60,6 +62,8 @@ try {
     [IO.File]::WriteAllText((Join-Path $payload 'data/companion3d/settings.json'),$defaults)
     [IO.File]::WriteAllText((Join-Path $payload 'portable.flag'),'ReflexCore')
     [IO.File]::WriteAllText((Join-Path $payload 'SOURCE-REVISION.txt'),$revision)
+    $versionFile=Join-Path $payload 'VERSION.txt'
+    [IO.File]::WriteAllText($versionFile,$Version)
     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable/COPYRIGHT.txt' -OutFile (Join-Path $payload 'runtime/THIRD-PARTY.txt')
     Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable/LICENSE.txt' -OutFile (Join-Path $payload 'runtime/LICENSE-GODOT.txt')
@@ -72,8 +76,20 @@ try {
     $zip=Join-Path $out 'ReflexCore-Portable-win-x64.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($scratch,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
     $setup=Join-Path $out 'ReflexCore-Setup-win-x64.exe'
-    & $compiler /nologo /target:winexe /reference:System.Windows.Forms.dll /reference:Microsoft.CSharp.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/win32icon:$icon" "/out:$setup" "/resource:$zip,ReflexCore.Payload.zip" (Join-Path $root 'packaging\ReflexCore-Setup.cs')
-    Assert-Exit 'Setup build'
+    $helper=Join-Path ([IO.Path]::GetDirectoryName($scratch)) ('ReflexCore-Uninstall-'+[guid]::NewGuid().ToString('N')+'.exe')
+    $metadata=[IO.Path]::ChangeExtension($helper,'.cs')
+    [IO.File]::WriteAllText($metadata,('[assembly: System.Reflection.AssemblyInformationalVersion("'+$Version+'")]'))
+    $installerReferences=@('System.Windows.Forms.dll','System.Drawing.dll','System.Management.dll','Microsoft.CSharp.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll') | ForEach-Object { '/reference:'+$_ }
+    $installerSources=@(Get-ChildItem -LiteralPath (Join-Path $root 'packaging') -Filter 'ReflexCore-*.cs' -File | ForEach-Object FullName)
+    try {
+        & $compiler /nologo /target:winexe /platform:x64 /define:UNINSTALLER @installerReferences @installerSources $metadata "/win32icon:$icon" "/out:$helper"
+        Assert-Exit 'Uninstaller build'
+        & $compiler /nologo /target:winexe /platform:x64 @installerReferences @installerSources $metadata "/win32icon:$icon" "/out:$setup" "/resource:$zip,ReflexCore.Payload.zip" "/resource:$helper,ReflexCore.Uninstaller" "/resource:$versionFile,ReflexCore.Version"
+        Assert-Exit 'Setup build'
+    } finally {
+        if ([IO.File]::Exists($helper)) { [IO.File]::Delete($helper) }
+        if ([IO.File]::Exists($metadata)) { [IO.File]::Delete($metadata) }
+    }
     Get-FileHash $zip,$setup | ForEach-Object {"$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))"} |
         Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')
     Write-Output "Staged payload: $scratch"
