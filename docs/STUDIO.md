@@ -1,5 +1,7 @@
 # ReflexCore Studio
 
+This guide describes the current development Studio. Start with [Getting Started](WINDOWS-DOWNLOADS.md) for the published Windows package. See the [screenshot gallery](SCREENSHOTS.md) for capture revisions.
+
 The primary launcher opens one WPF window hosting all six existing control panels in the same Windows PowerShell process. The original single-instance mutex and tab requests still select an existing window. **Appearance** is a seventh, native WPF page. The .NET Framework 4.8 host shares a CLR with the existing WinForms controls. The build uses the .NET SDK's C# compiler.
 
 | Source component in zxcLagLab | ReflexCore integration |

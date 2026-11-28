@@ -208,6 +208,22 @@
       ],
       "created": "2026-11-28",
       "validated": "2026-11-28"
+    },
+    {
+      "id": "windows-preview-qualification-01",
+      "component": "bridge",
+      "topic": "windows-preview-qualification",
+      "kind": "experiment",
+      "statement": "The c4555f1 Windows preview candidate passed installer, portable and filesystem workflow checks. Publication stayed on hold after the default avatar failed its rig fixture.",
+      "rationale": "Keep the current published assets linked until a candidate passes independently. The ZXC fixture requires positive world Z, yet both hands project forward on the rig axis. The published bundle also fails this assertion. Verify the intended pose before changing code or test bounds.",
+      "reference": "docs/WINDOWS-DOWNLOADS.md",
+      "commit": "ca4411b84737d89d467c55fbde8fd2b0f0618afa",
+      "dependencies": [
+        "docs/WINDOWS-DOWNLOADS.md",
+        "docs/INTEGRATION.md"
+      ],
+      "created": "2026-11-28",
+      "validated": "2026-11-28"
     }
   ]
 }

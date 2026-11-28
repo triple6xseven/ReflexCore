@@ -215,6 +215,17 @@
         "local teammate",
         "actor ownership"
       ]
+    },
+    {
+      "component": "bridge",
+      "topic": "windows-preview-qualification",
+      "shard": "bridge-01",
+      "keys": [
+        "docs/WINDOWS-DOWNLOADS.md",
+        "packaging/Build-WindowsRelease.ps1",
+        "release",
+        "companion qualification"
+      ]
     }
   ]
 }
