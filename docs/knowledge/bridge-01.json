@@ -176,6 +176,22 @@
       ],
       "created": "2026-11-28",
       "validated": "2026-11-28"
+    },
+    {
+      "id": "protected-main-gates-01",
+      "component": "bridge",
+      "topic": "protected-main",
+      "kind": "contract",
+      "statement": "Owner-only pull request updates and no-bypass Windows CI are enforced by separate rulesets.",
+      "rationale": "PR 2 reached main after its runtime check from GitHub Actions passed. The access exception applies only to updating main through a PR. The quality rules remain mandatory.",
+      "reference": "docs/REPOSITORY-SECURITY.md",
+      "commit": "5fbedce40968ed3ee39a5f45ef3e4823cf90e069",
+      "dependencies": [
+        "AGENTS.md",
+        "docs/REPOSITORY-SECURITY.md"
+      ],
+      "created": "2026-11-28",
+      "validated": "2026-11-28"
     }
   ]
 }

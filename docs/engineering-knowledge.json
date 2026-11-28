@@ -193,6 +193,17 @@
         "unicode",
         "src/skill_registry/composition.rs"
       ]
+    },
+    {
+      "component": "bridge",
+      "topic": "protected-main",
+      "shard": "bridge-01",
+      "keys": [
+        "main",
+        "github",
+        "ruleset",
+        "docs/REPOSITORY-SECURITY.md"
+      ]
     }
   ]
 }
