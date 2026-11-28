@@ -224,6 +224,22 @@
       ],
       "created": "2026-11-28",
       "validated": "2026-11-28"
+    },
+    {
+      "id": "windows-preview-2-release-01",
+      "component": "bridge",
+      "topic": "windows-preview-2",
+      "kind": "milestone",
+      "statement": "Windows Preview 2 was published from 14121041cfcb00734d149a76b61ee044aa5a83df as v0.7.1-alpha.2-windows.2.",
+      "rationale": "Archive checksums, installer lifecycle, portable launch, Native Agent and background workflows passed. Foreground Notepad safely refused activation. The deferred ZXC assertion is separate from verified renderer startup and shutdown.",
+      "reference": "docs/WINDOWS-DOWNLOADS.md",
+      "commit": "9033268964135a2d34065d536e3839f683e56203",
+      "dependencies": [
+        "docs/WINDOWS-DOWNLOADS.md",
+        "docs/INTEGRATION.md"
+      ],
+      "created": "2026-11-28",
+      "validated": "2026-11-28"
     }
   ]
 }
