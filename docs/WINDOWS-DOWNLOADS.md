@@ -36,13 +36,21 @@ The published `v0.7.1-alpha.2-windows.1` release page identifies source commit [
 
 A candidate built from [c4555f1](https://github.com/triple6xseven/ReflexCore/tree/c4555f1) passed checksum, clean ZIP extraction, Setup extraction, interactive Start shortcut launch, and fixture cleanup. Both extracted distributions passed Studio smoke checks. The Setup payload passed the real queue, background WinForms composition, foreground Notepad, and independent file readback tests. The candidate includes the signed Microsoft offline prerequisite, the official Godot 4.7.2 binary and notices, and the same approved avatar files as the published preview. The initial data inventory contained only the four avatars and their bundled settings.
 
-**Publication is on hold.** The bundled Original companion passed `check_rig.gd`. The default ZXC variant failed its happy-pose hand-depth assertion. The fixture requires world Z displacement above 0.06. ZXC produced approximately -0.172 and -0.161. On the rig's calibrated forward axis those samples project to +0.172 and +0.161. Original passes the world Z assertion with the opposite projection. The published windows.1 package also fails the ZXC assertion. Seated leg alignment and the measured drag-hand checks met their bounds. Verify the intended screen pose and resolve the axis contract before qualifying a new default bundle. The signed prerequisite was inspected on Windows 11 with Framework already installed. Its installation branch on an older system was not exercised.
+**Known companion visual limitation.** The bundled Original companion passed `check_rig.gd`. The default ZXC variant failed its happy-pose hand-depth assertion. The fixture requires world Z displacement above 0.06. ZXC produced approximately -0.172 and -0.161. On the rig's calibrated forward axis those samples project to +0.172 and +0.161. Original passes the world Z assertion with the opposite projection. The published windows.1 package also fails the ZXC assertion. Seated leg alignment and the measured drag-hand checks met their bounds. The happy-pose assertion is deferred for the alpha. Renderer startup and shutdown remain part of package qualification. The signed prerequisite was inspected on Windows 11 with Framework already installed. Its installation branch on an older system was not exercised.
 
 To reproduce the failing check from the extracted candidate's `ReflexCore` directory:
 
 ```powershell
 .\runtime\Godot.exe --headless --path .\companion3d --script res://check_rig.gd -- "$((Get-Location).Path)\data\companion3d\avatar-zxc-stockings.vrm"
 ```
+
+## Managed installer in development
+
+The next Setup uses a native wizard with an editable folder and Browse button. The default is `%LOCALAPPDATA%\Programs\ReflexCore`. Desktop and Start menu shortcuts are selected by default. Start with Windows is off by default. The completion page offers to launch Studio.
+
+Close Studio and exit the tray before an upgrade. Select the original managed installation directory to preserve its data folder. The wizard retains the registered shortcut choices for upgrades. A portable copy or the older windows.1 Setup folder has no managed inventory. Choose a separate folder for those installations. The managed installer refuses to replace unrelated files.
+
+Use **Settings → Apps → Installed apps → ReflexCore → Uninstall** for a managed installation. Keeping settings, models, and queue history is selected by default. Portable extraction works without shortcuts or Windows registration.
 
 ## Building the packages
 

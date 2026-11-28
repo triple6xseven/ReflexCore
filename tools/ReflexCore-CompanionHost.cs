@@ -445,7 +445,8 @@ namespace ReflexCore.Bridge
                 !Path.GetExtension(executable).Equals(".exe",StringComparison.OrdinalIgnoreCase) ||
                 !File.Exists(executable)){message="Godot executable is unavailable.";return;}
             foreach(string name in new[]{"stop.flag","status.json"})if(File.Exists(InBridge(name)))File.Delete(InBridge(name));
-            PreferHighPerformanceGpu(executable);
+            if (!File.Exists(Path.Combine(root, "portable.flag")))
+                PreferHighPerformanceGpu(executable);
             var start=new ProcessStartInfo {
                 FileName=executable,Arguments="--quiet --resolution 1x1 --position -32000,-32000 --path \""+project+"\" -- \""+DirectoryPath+"\"",
                 WorkingDirectory=project,UseShellExecute=false,CreateNoWindow=true
