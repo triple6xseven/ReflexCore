@@ -1,3 +1,10 @@
+## 0.7.1 Alpha 2 — Windows Preview 2
+
+- Add a per-user Setup wizard with custom folders, optional shortcuts and startup, and launch on completion.
+- Preserve user data through managed upgrades, recover interrupted installation transactions, and allow personal data retention during removal.
+- Publish Setup and a separate portable ZIP with source provenance and SHA-256 checksums.
+- Record the deferred ZXC happy-pose assertion and foreground Notepad focus limitation.
+
 ## Repository consolidation closeout
 
 - Reset the owned lobby actor's life-scoped state at join and respawn while retaining map patrol memory.
