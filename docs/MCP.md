@@ -1,5 +1,7 @@
 # Local MCP server
 
+This guide describes current development source. The original Windows preview predates the local MCP server and Codex plugin.
+
 The ReflexCore MCP server uses stdio. It reuses the local skill catalog, SQLite movement statistics, and the existing tray queue. The queue supervisor and Rust worker still own execution and verification.
 
 ## Start
@@ -26,7 +28,7 @@ Explicit checks still use `submit_handoff_check` with `folder`, `checklist`, and
 
 ## Local Codex plugin
 
-ReflexCore ships a local plugin catalog with release-check and offline-lab-evidence workflows. The plugin uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings.
+The source checkout includes the ReflexCore plugin catalog. It carries release-check, offline-lab-evidence, reflex-continue, reflex-resume, and reflex-validate. The Windows app package does not install this Codex plugin. The plugin uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings.
 
 ~~~powershell
 codex plugin marketplace add (Get-Location).Path

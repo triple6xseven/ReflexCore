@@ -1,62 +1,55 @@
-# ReflexCore Engine
+# ReflexCore — Local Intelligence Engine
 
-**[Download Portable (Windows x64)](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.1/ReflexCore-Portable-win-x64.zip)** | [Download Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.1/ReflexCore-Setup-win-x64.exe) | [Installation guide](docs/WINDOWS-DOWNLOADS.md)
+ReflexCore is an open-source, local-first automation app for **Windows x64**. Run supported desktop tasks from Studio, approve or cancel work in the queue, and inspect the result. The Rust core runs locally. Built-in deterministic tasks work without an AI model.
 
-Local-first Windows automation for PCs with limited RAM and GPU capacity. ReflexCore uses a Rust planner and native Windows UI Automation to execute supported tasks, check their results and reuse successful methods. Ollama is optional for tasks that need visual input.
+**[Download Windows Setup][setup]** · **[Download Portable ZIP][portable]** · [Release notes][release] · [SHA-256 checksums][hashes]
 
-**Status: early alpha.** Today, ReflexCore runs a small set of verified desktop tasks. General desktop automation and autonomous gameplay are still in development.
+## Try the Windows preview
 
-For the 0.8 development baseline, current qualification, skill contracts and next checkpoint, see the [integration map](docs/INTEGRATION.md). The download above is the published Windows preview.
+1. Run Setup, or extract the entire ZIP to a writable folder.
+2. Open **ReflexCore** from Start, or run `ReflexCore\ReflexCore.exe` inside the extracted folder.
+3. Open **Agent** and select **Run Agent Demo**. Select its pending row, then choose **Approve Selected**.
+4. Watch the task queue for the result. Use **Cancel Selected** for pending work or **Stop task** for active work.
 
-## Development capabilities
+The published preview is an early alpha. See [Getting Started](docs/WINDOWS-DOWNLOADS.md) for prerequisites, unsigned downloads, and troubleshooting.
 
-The features below describe source development. Check the [Windows preview guide](docs/WINDOWS-DOWNLOADS.md) for the published package.
+## What you can do
 
-**Play CS 1.6 with ReflexCore.** Open **Play with a teammate → Start local server**, then join through **Find Servers → LAN**. Press **H** for Follow, Hold, FreeRoam AI or a first-person spectator camera in a second client. FreeRoam uses a route derived from the installed Dust II map. The local actor uses server visibility and team information to aim. In an observed offline Dust II round, the server logged an AK-47 kill by ReflexCore and a Terrorist team win. Press J to change YaPB opponent difficulty. Player candidates appear only in the ReflexVision preview. Match win rate and visual-only play remain unmeasured. [Lobby guide](docs/CS16-LOCAL-TEAM.md)
+### Published Windows preview
 
-- **F9 autopilot** is available in the local-lobby development branch. Press F9 to let Reflex play your character, then press it again to resume control. [Local lobby controls](https://github.com/triple6xseven/ReflexCore/blob/feat/local-teammate-lobby/docs/CS16-LOCAL-TEAM.md)
+- **Native Agent and Studio.** Run the built-in UI Automation demo, supervise its queue, or try the Notepad file-creation task with a foreground window.
+- **Companion and widgets.** Show an optional animated desktop character or a classic status widget. The package includes the companion renderer and bundled characters.
+- **Optional local models.** Configure Ollama for the model-assisted demos and visual observation. The basic demo works without it.
 
-- **Plan, act and verify.** The built-in Windows UI Automation scenario runs a sequence of actions and checks the resulting state. The Notepad skill creates a new file and verifies its contents from disk.
-- **Reuse successful methods.** The Notepad skill verified 20 of 20 files in a local Windows test, with zero model calls. Median execution time was 746 ms after the supervisor started. See [benchmark methodology](docs/BENCHMARKS.md).
-- **Supervise tasks in Studio.** Submit built-in tasks, cancel pending work and inspect a local task history. See [Studio](docs/STUDIO.md) and [queue recovery](docs/QUEUE.md).
-- **Inspect live game vision.** ReflexVision displays tracked visual cues and HUD boxes alongside a windowed offline match. See [ReflexVision](docs/REFLEXVISION.md).
+### Current development source
 
-**[GitHub Support](https://github.com/sponsors/triple6xseven)**
+- **File workflows.** Check required files and optional SHA-256 values, or preview and approve extension changes. Review the verified report from Studio.
+- **Universal Skill Runtime.** Compose approved editor and file operations with independent readback. The WinForms fixture can run in the background. The Notepad adapter requires foreground ownership.
+- **MCP and Intelligence Bridge.** Check a configured project, read verified outcomes, and recover worktree-specific development context through the local MCP server.
+- **Shared Control.** Opt in to a supervised foreground session with human-input priority and a stop control.
 
-## Studio & Companion preview
+### Experiments
 
-Screenshots from the [3D companion development branch](https://github.com/triple6xseven/ReflexCore/tree/feat/companion3d).
+- **ReflexVision** can preview visual cues during supported local game sessions. It is an observation tool.
+- **Offline Gaming Lab** runs scoped CS 1.6 drills and teammate sessions on an owned local server. Specialized policies and detector benchmarks apply to their test fixtures.
+- **Local learning** evaluates bounded route and motion experiments. Automatic skill acquisition and generalized desktop automation remain roadmap items.
 
-![ReflexCore Studio Diagnostics with the ZXC companion and numbered GPU metrics](docs/screenshots/studio-diagnostics-live-status.png)
+## Studio preview
 
-![ReflexCore Studio task queue with the ZXC companion](docs/screenshots/studio-agent-task-queue.png)
+![ReflexCore Studio Agent page with a task request, file workflow buttons, and the supervision queue](docs/screenshots/studio-agent-preview.png)
 
-![ReflexCore Studio Diagnostics with the ZXC companion and Live Status widget](docs/screenshots/studio-diagnostics-and-zxc.png)
+*Captured from development revision c4555f1. The published windows.1 package has an earlier Agent layout.*
 
-![ReflexCore Studio Agent dashboard, desktop companion and live hardware widget](docs/screenshots/studio-agent-and-companion.png)
+## Explore the project
 
-![Companion & Widgets settings and ZXC seated on a cloud](docs/screenshots/studio-zxc-and-cloud.png)
+- **Use ReflexCore** — [Getting Started](docs/WINDOWS-DOWNLOADS.md), [Studio](docs/STUDIO.md), [Companion](docs/REFLEXCOMPANION.md), [MCP](docs/MCP.md)
+- **Explore experiments** — [ReflexVision](docs/REFLEXVISION.md), [Local Teammate](docs/CS16-LOCAL-TEAM.md), [Local Learning](docs/LOCAL-SKILL-LEARNING.md)
+- **Build or contribute** — [engineering entry point](docs/INTEGRATION.md), [roadmap](docs/ROADMAP.md), [contributor notes](AGENTS.md), [changelog](CHANGELOG.md)
+- **Get help** — [Issues](https://github.com/triple6xseven/ReflexCore/issues), [security reporting](SECURITY.md), [GitHub Sponsors](https://github.com/sponsors/triple6xseven)
 
-![The 3D companion seated on the Studio window edge](docs/screenshots/companion-window-seat.png)
+ReflexCore source is [MIT-licensed](LICENSE). Bundled assets have [separate attribution](docs/COMPANION-ASSET-LICENSE.md).
 
-## What we are building next
-
-Expand the verified skill catalog and measure reliability on real tasks. The offline CS 1.6 controller navigates and plants C4 on the original practice map in an isolated GoldSrc server. Game logs score the result. The project can also calculate routes through Dust II. Live completion on Dust II and a win against an active opponent remain future milestones. See the [game benchmark](docs/CS16-BENCHMARK.md).
-
-## Build from source
-
-On Windows 11, use the Rust MSVC toolchain, Visual C++ Build Tools, the .NET 8 SDK, the .NET Framework 4.8 targeting pack and Windows PowerShell 5.1.
-
-~~~powershell
-cargo build --release --locked
-dotnet build .\ui\ReflexCore.Studio.csproj -c Release
-powershell.exe -NoProfile -File .\tools\Start-ReflexCore.ps1
-~~~
-
-In Studio, open **Agent** and select **NOTEPAD Â· CREATE FILE** to try the new-file task. Keep the new Notepad window in the foreground.
-
-Start with the [runtime architecture](docs/COGNITIVE-RUNTIME.md), [changelog](CHANGELOG.md), or [contributor notes](AGENTS.md). ReflexCore is [MIT-licensed](LICENSE).
-
-## Attribution
-
-When redistributing copies or modified versions, retain the MIT copyright and permission notice, including the author link to [triple6xseven](https://github.com/triple6xseven).
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.1/ReflexCore-Setup-win-x64.exe
+[portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.1/ReflexCore-Portable-win-x64.zip
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.1
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.1/SHA256SUMS.txt
