@@ -246,12 +246,8 @@ public probe_lobby() {
 }
 
 public lobby_spawn(id) {
-    if(id != g_reflex) return;
-    g_waypoint=-1;
-    g_trail_count = g_buy_attempts = 0;
-    g_next_buy = 0.0;
-    g_check_at=0.0;
-    g_next_cell=g_cell_count=g_cell_transitions=g_visible_samples=g_clip_decrements=0;
+    if (id != g_reflex || !owned_reflex() || !is_user_alive(id)) return;
+    reset_actor_life();
 }
 public lobby_round_end(){
     g_planted=false;
