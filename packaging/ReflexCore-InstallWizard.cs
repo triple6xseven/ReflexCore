@@ -86,7 +86,38 @@ internal sealed class SetupWizard : Form
                 TryCancel();
             }
         };
+        destination.Leave += delegate { ReadPreviousOptions(); };
+        ReadPreviousOptions();
         ShowPage(0);
+    }
+
+    private string previousDirectory;
+
+    private void ReadPreviousOptions()
+    {
+        try
+        {
+            string root = InstallPath.Check(destination.Text);
+            if (String.Equals(previousDirectory, root, StringComparison.OrdinalIgnoreCase)) return;
+            var existing = InstallRecord.Read(root);
+            if (existing != null)
+            {
+                desktop.Checked = existing.Desktop;
+                startMenu.Checked = existing.StartMenu;
+                startup.Checked = existing.Startup;
+            }
+            else
+            {
+                desktop.Checked = true;
+                startMenu.Checked = true;
+                startup.Checked = false;
+            }
+            previousDirectory = root;
+        }
+        catch (IOException) { }
+        catch (ArgumentException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (InvalidOperationException) { }
     }
 
     private static CheckBox Option(string text, int top, bool selected)
@@ -123,7 +154,11 @@ internal sealed class SetupWizard : Form
                 using (var dialog = new FolderBrowserDialog { Description = "Choose the exact ReflexCore installation folder.", ShowNewFolderButton = true })
                 {
                     if (Directory.Exists(destination.Text)) dialog.SelectedPath = destination.Text;
-                    if (dialog.ShowDialog(this) == DialogResult.OK) destination.Text = dialog.SelectedPath;
+                    if (dialog.ShowDialog(this) == DialogResult.OK)
+                    {
+                        destination.Text = dialog.SelectedPath;
+                        ReadPreviousOptions();
+                    }
                 }
             };
             content.Controls.AddRange(new Control[] { destination, browse, desktop, startMenu, startup });

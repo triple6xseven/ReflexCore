@@ -221,9 +221,6 @@ internal static class InstallTransaction
                 string staged = Path.Combine(work, "ReflexCore");
                 string backup = Path.Combine(work, "previous");
                 string priorData = Path.Combine(root, "data");
-                InstallPath.RejectLinks(priorData);
-                bool hadData = Directory.Exists(priorData);
-                bool hadRoot = Directory.Exists(root);
                 bool published = false;
                 try
                 {
@@ -240,6 +237,13 @@ internal static class InstallTransaction
                         Startup = startup
                     };
                     record.Write(staged);
+                    InstallPath.RejectLinks(root);
+                    var current = InstallRecord.Inspect(root);
+                    if ((current == null) != (old == null) || (old != null && current.Transaction != old.Transaction))
+                        throw new IOException("The installation changed while Setup was preparing files.");
+                    InstallPath.RejectLinks(priorData);
+                    bool hadData = Directory.Exists(priorData);
+                    bool hadRoot = Directory.Exists(root);
                     if (hadData) InstallPath.DeleteOwnedTree(Path.Combine(staged, "data"));
                     ShellRegistration.Validate(root, record);
                     InstallPath.RequireClosed(root);
