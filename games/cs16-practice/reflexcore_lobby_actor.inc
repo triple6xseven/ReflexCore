@@ -191,6 +191,17 @@ visits(const Float:point[3]){
 }
 
 
+// Clear life-scoped state without discarding the map route or patrol memory.
+reset_actor_life()
+{
+    g_waypoint = -1;
+    g_progress_at = g_best_distance = g_check_at = g_next_buy = 0.0;
+    g_trail_count = g_trail_next = g_buy_attempts = 0;
+    g_next_cell = g_cell_count = g_cell_transitions = 0;
+    g_visible_samples = g_clip_decrements = 0;
+    g_travel_reported = g_patrolled = false;
+}
+
 bool:owned_reflex()
 {
     return g_reflex > 0 && is_user_connected(g_reflex) && is_user_bot(g_reflex)
@@ -220,9 +231,7 @@ bool:join_reflex(team, leader)
     g_leader_userid = leader;
     g_hold = false;
     g_roam = false;
-    g_waypoint = -1;
-    g_buy_attempts = g_trail_count = 0;
-    g_next_buy = 0.0;
+    reset_actor_life();
     new Float:angles[3], value[2];
     num_to_str(team, value, charsmax(value));
     for (new i = 0; i < 4 && get_ent_data(bot,"CBasePlayer","m_iJoiningState") != 4; i++)
@@ -231,10 +240,7 @@ bool:join_reflex(team, leader)
     engclient_cmd(bot, "joinclass", "1");
     for (new i = 0; i < 4 && get_ent_data(bot,"CBasePlayer","m_iJoiningState") != 0; i++)
         engfunc(EngFunc_RunPlayerMove, bot, angles, 0.0, 0.0, 0.0, 0, 0, 1);
-    if (_:cs_get_user_team(bot) == team) {
-        g_check_at = 0.0;
-        return true;
-    }
+    if (_:cs_get_user_team(bot) == team) return true;
     remove_reflex();
     return false;
 }

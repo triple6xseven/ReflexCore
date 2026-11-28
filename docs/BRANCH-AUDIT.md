@@ -57,3 +57,80 @@ Use the [local branch comparison](../tools/Compare-IntegrationBranches.ps1) afte
 - **Universal Skill Runtime, 0178173 and ba26cee.** The discovery Rust module and regression script are byte-identical to 0178173. The qualified integration port is f55f0f2. Binding discovery returns a pending effect and requires future independent validation before admission.
 - **P0 integrity, a9f2beb.** The entire Measure-Queue.ps1 file is identical to main at cb8081e. Its serializer dependency and run correlation are maintained with the existing queue.
 - **Blueprint, 756871d and 08e876c.** The English architecture proposal is byte-identical to 756871d and incorporates the earlier lifecycle design. Implementation and qualification are described in the roadmap and subsystem documents.
+
+### Lobby closeout qualification
+
+The actor life-reset behavior from `8ab7f01` is selectively ported in `d817709`. The current single-actor plugin resets navigation, visit history, follow trail, purchase counters and life metrics on join and owned live spawn. Map patrol memory and the route remain available. The dual-actor state, manual route recording, experimental defense attribution and recoil policies remain in `d4b46ef`.
+
+An isolated C-drive copy of the owned GoldSrc lab compiled the current plugin and passed `tools/ReflexCore-CS16Lobby.ps1 -ProbeRound` on loopback. The fresh log confirmed both team assignments, more than 160 units of actor patrol and a `Target_Saved` terminal round. The round contained zero Reflex damage events and zero kills. This is one server-only run. Human-client menu interaction, dual-actor cancellation and the experimental learning policies were outside this run.
+
+## Current branch register
+
+Base: `a83840591aa99be27a3d986552bb90711f4c7cb7`. Local and remote tracking refs are listed separately. The remote tracking refs reflect the fetched snapshot. See the reconciliation above for evidence behind selective integration and historical isolation. The closeout review branch is tracked by its PR.
+
+| Branch | Ref | Revision | Disposition |
+| --- | --- | --- | --- |
+| `docs/reflexcore-1.0-blueprint` | local | `756871dc7f0d` | Fully integrated through equivalent content |
+| `docs/reflexcore-1.0-blueprint` | origin | `756871dc7f0d` | Fully integrated through equivalent content |
+| `experiment/cs16-practice` | origin | `36cfc7af0016` | Historical research |
+| `feat/background-execution` | local | `5a31f87c25ad` | Fully integrated by ancestry |
+| `feat/background-execution` | origin | `5a31f87c25ad` | Fully integrated by ancestry |
+| `feat/codex-intelligence-bridge` | local | `448d55ebd79b` | Fully integrated by ancestry |
+| `feat/codex-intelligence-bridge` | origin | `448d55ebd79b` | Fully integrated by ancestry |
+| `feat/companion3d` | local | `3ec8e09f413b` | Fully integrated by ancestry |
+| `feat/companion3d` | origin | `3ec8e09f413b` | Fully integrated by ancestry |
+| `feat/core-task-lifecycle` | local | `c0c939ff46a6` | Superseded |
+| `feat/core-task-lifecycle` | origin | `c0c939ff46a6` | Superseded |
+| `feat/cs16-adversarial-round` | local | `04119c1fa17d` | Fully integrated by ancestry |
+| `feat/cs16-adversarial-round` | origin | `04119c1fa17d` | Fully integrated by ancestry |
+| `feat/cs16-experiment-coach` | local | `b19e4a8bb383` | Fully integrated by ancestry |
+| `feat/cs16-experiment-coach` | origin | `b19e4a8bb383` | Fully integrated by ancestry |
+| `feat/cs16-offline-combat-fixture` | local | `20de19b72b3e` | Fully integrated by ancestry |
+| `feat/cs16-offline-combat-fixture` | origin | `20de19b72b3e` | Fully integrated by ancestry |
+| `feat/cs16-practice-respawn` | local | `36cfc7af0016` | Historical research |
+| `feat/handoff-checklist-from-text` | local | `babdae706c14` | Fully integrated by ancestry |
+| `feat/handoff-checklist-from-text` | origin | `babdae706c14` | Fully integrated by ancestry |
+| `feat/local-teammate-lobby` | local | `d4b46efee750` | Selectively integrated |
+| `feat/local-teammate-lobby` | origin | `d4b46efee750` | Selectively integrated |
+| `feat/mcp-verified-workflows` | local | `9bdab3b038ba` | Fully integrated by ancestry |
+| `feat/mcp-verified-workflows` | origin | `9bdab3b038ba` | Fully integrated by ancestry |
+| `feat/native-execution-sessions` | local | `efa34369bed0` | Fully integrated by ancestry |
+| `feat/native-execution-sessions` | origin | `efa34369bed0` | Fully integrated by ancestry |
+| `feat/reflexcore-mcp` | local | `5cc160734d75` | Fully integrated by ancestry |
+| `feat/reflexcore-mcp` | origin | `5cc160734d75` | Fully integrated by ancestry |
+| `feat/reflexvision` | local | `44cce7d6d5f7` | Fully integrated by ancestry |
+| `feat/reflexvision-scene-observer` | local | `9be16ccc365f` | Fully integrated by ancestry |
+| `feat/reflexvision-scene-observer` | origin | `9be16ccc365f` | Fully integrated by ancestry |
+| `feat/repository-intelligence` | local | `55c48b05a5a1` | Fully integrated through equivalent patches |
+| `feat/repository-intelligence` | origin | `55c48b05a5a1` | Fully integrated through equivalent patches |
+| `feat/runtime08-performance` | local | `53bb69bc0e90` | Fully integrated by ancestry |
+| `feat/runtime08-performance` | origin | `53bb69bc0e90` | Fully integrated by ancestry |
+| `feat/studio-folder-actions` | local | `62c5ba909900` | Fully integrated by ancestry |
+| `feat/studio-folder-actions` | origin | `62c5ba909900` | Fully integrated by ancestry |
+| `feat/studio-queue` | local | `242d5c0827e9` | Historical research |
+| `feat/universal-skill-runtime` | local | `01781737a851` | Selectively integrated |
+| `feat/universal-skill-runtime` | origin | `01781737a851` | Selectively integrated |
+| `feat/verified-folder-workflows` | local | `ead30e87e0c3` | Fully integrated by ancestry |
+| `feat/verified-folder-workflows` | origin | `ead30e87e0c3` | Fully integrated by ancestry |
+| `feat/verify-a-handoff-folder` | local | `1a0c4b618c16` | Fully integrated by ancestry |
+| `feat/verify-a-handoff-folder` | origin | `1a0c4b618c16` | Fully integrated by ancestry |
+| `fix/cs16-route-recovery` | local | `96a4a3bdef29` | Fully integrated by ancestry |
+| `fix/cs16-route-recovery` | origin | `96a4a3bdef29` | Fully integrated by ancestry |
+| `fix/overlay-input-startup` | local | `819ac84c342d` | Selectively integrated |
+| `fix/p0-task-integrity` | local | `a9f2beb79c7d` | Fully integrated through equivalent patches |
+| `fix/p0-task-integrity` | origin | `a9f2beb79c7d` | Fully integrated through equivalent patches |
+| `fix/reflexvision-capture` | local | `4f0c0620751f` | Fully integrated by ancestry |
+| `fix/reflexvision-capture` | origin | `4f0c0620751f` | Fully integrated by ancestry |
+| `fix/studio-support-diagnostics` | local | `434d7ad4286b` | Fully integrated by ancestry |
+| `fix/studio-support-diagnostics` | origin | `434d7ad4286b` | Fully integrated by ancestry |
+| `integration/p0-studio` | local | `31e49e980852` | Fully integrated by ancestry |
+| `integration/p0-studio` | origin | `31e49e980852` | Fully integrated by ancestry |
+| `integration/reflexcore-08` | local | `cb8081e7cb70` | Fully integrated by ancestry |
+| `integration/reflexcore-08` | origin | `cb8081e7cb70` | Fully integrated by ancestry |
+| `main` | local | `a83840591aa9` | Active development |
+| `main` | origin | `a83840591aa9` | Active development |
+| `maintenance/protected-main-policy` | local | `42df5f4c6eb4` | Fully integrated by ancestry |
+| `maintenance/protected-main-policy` | origin | `42df5f4c6eb4` | Fully integrated by ancestry |
+| `maintenance/repository-unification` | local | `d781b59844ac` | Fully integrated by ancestry |
+| `maintenance/repository-unification` | origin | `d781b59844ac` | Fully integrated by ancestry |
+| `test/p0-studio` | local | `81050a741d1a` | Fully integrated by ancestry |
