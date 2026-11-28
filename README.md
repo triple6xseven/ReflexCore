@@ -6,29 +6,28 @@ ReflexCore is an open-source, local-first automation app for **Windows x64**. Ru
 
 ## Try the Windows preview
 
-1. Run Setup, or extract the entire ZIP to a writable folder.
+1. Run **Windows Setup** to choose a folder, shortcuts, and startup options. For a portable copy, extract the entire ZIP to a writable folder.
 2. Open **ReflexCore** from Start, or run `ReflexCore\ReflexCore.exe` inside the extracted folder.
 3. Open **Agent** and select **Run Agent Demo**. Select its pending row, then choose **Approve Selected**.
 4. Watch the task queue for the result. Use **Cancel Selected** for pending work or **Stop task** for active work.
 
-The published preview is an early alpha. See [Getting Started](docs/WINDOWS-DOWNLOADS.md) for prerequisites, unsigned downloads, and troubleshooting.
+Windows Preview 2 is an early alpha with a managed installation wizard. See [Getting Started](docs/WINDOWS-DOWNLOADS.md) for prerequisites, unsigned downloads, and troubleshooting.
 
 ## What you can do
 
 ### Published Windows preview
 
-- **Native Agent and Studio.** Run the built-in UI Automation demo, supervise its queue, or try the Notepad file-creation task with a foreground window.
+- **Native Agent and Studio.** Run the built-in UI Automation demo, supervise its queue, or try the Notepad file-creation task when Windows grants it foreground focus.
 - **Companion and widgets.** Show an optional animated desktop character or a classic status widget. The package includes the companion renderer and bundled characters.
 - **Optional local models.** Configure Ollama for the model-assisted demos and visual observation. The basic demo works without it.
 
-### Current development source
-
 - **File workflows.** Check required files and optional SHA-256 values, or preview and approve extension changes. Review the verified report from Studio.
 - **Universal Skill Runtime.** Compose approved editor and file operations with independent readback. The WinForms fixture can run in the background. The Notepad adapter requires foreground ownership.
-- **MCP and Intelligence Bridge.** Check a configured project, read verified outcomes, and recover worktree-specific development context through the local MCP server.
-- **Shared Control.** Opt in to a supervised foreground session with human-input priority and a stop control.
+- **Local MCP.** Check a configured project folder and inspect verified outcomes. Worktree-specific recovery and the Codex plugin are available separately from development source.
 
 ### Experiments
+
+- **Shared Control.** Opt in to a supervised foreground session with human-input priority and a stop control.
 
 - **ReflexVision** can preview visual cues during supported local game sessions. It is an observation tool.
 - **Offline Gaming Lab** runs scoped CS 1.6 drills and teammate sessions on an owned local server. Specialized policies and detector benchmarks apply to their test fixtures.
@@ -38,7 +37,7 @@ The published preview is an early alpha. See [Getting Started](docs/WINDOWS-DOWN
 
 ![ReflexCore Studio Agent page with a task request, file workflow buttons, and the supervision queue](docs/screenshots/studio-agent-preview.png)
 
-*Captured from development revision c4555f1. The published windows.1 package has an earlier Agent layout.*
+*Captured from development revision c4555f1. Windows Preview 2 includes this Agent layout.*
 
 ## Explore the project
 
@@ -49,7 +48,7 @@ The published preview is an early alpha. See [Getting Started](docs/WINDOWS-DOWN
 
 ReflexCore source is [MIT-licensed](LICENSE). Bundled assets have [separate attribution](docs/COMPANION-ASSET-LICENSE.md).
 
-[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.1/ReflexCore-Setup-win-x64.exe
-[portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.1/ReflexCore-Portable-win-x64.zip
-[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.1
-[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.1/SHA256SUMS.txt
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/ReflexCore-Setup-win-x64.exe
+[portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/ReflexCore-Portable-win-x64.zip
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.2
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/SHA256SUMS.txt
