@@ -13,6 +13,25 @@ public sealed class StudioSkillCatalog
     public StudioSkill[] Skills { get; set; }
     public StudioSkillFlow[] Flows { get; set; }
     public StudioFixtureAdmission Admission { get; set; }
+    public StudioFixtureExperience Experience { get; set; }
+}
+
+public sealed class StudioFixtureExperience
+{
+    public string status { get; set; }
+    public StudioExperienceCounts compatible { get; set; }
+    public int history_only { get; set; }
+}
+
+public sealed class StudioExperienceCounts
+{
+    public int sample_size { get; set; }
+    public int verified_matches { get; set; }
+    public int verified_mismatches { get; set; }
+    public int unknown_effects { get; set; }
+    public int cancelled { get; set; }
+    public int interrupted { get; set; }
+    public int pending { get; set; }
 }
 
 public sealed class StudioFixtureAdmission
@@ -201,6 +220,7 @@ public sealed partial class StudioWindow
             skillCatalog = await Task.Run(actions.Skills);
             FilterSkills();
             ShowAdmission(skillCatalog.Admission);
+            ShowExperience(skillCatalog.Experience);
             flowPicker.Children.Clear();
             foreach (var flow in skillCatalog.Flows)
             {
@@ -262,6 +282,22 @@ public sealed partial class StudioWindow
             Space(admissionDetails,Detail("Review in the local operator console with reflexcore learning admission review.",12),8);
     }
 
+    void ShowExperience(StudioFixtureExperience experience)
+    {
+        if (experience?.status != "available" || experience.compatible == null)
+        {
+            Space(admissionDetails,Detail("Fixture experience unavailable.",12),8);
+            return;
+        }
+        var counts = experience.compatible;
+        var data = new StackPanel();
+        data.Children.Add(Detail("Scope: this admitted fixture's current binding, verifier, implementation and Windows environment.",12));
+        Space(data,Detail($"Compatible terminal attempts: {counts.sample_size}. Matches: {counts.verified_matches}. Mismatches: {counts.verified_mismatches}. Unknown effect: {counts.unknown_effects}.",12),5);
+        Space(data,Detail($"Cancelled: {counts.cancelled}. Interrupted: {counts.interrupted}. Pending recovery: {counts.pending}.",12),5);
+        Space(data,Detail($"History only: {experience.history_only}. Use learning memory in the local console for run provenance and compatibility reasons.",12),5);
+        Space(admissionDetails,new Expander { Header="Fixture experience",Content=data },8);
+    }
+
     public void VerifyAdmittedFixtureCatalog()
     {
         SelectPage(SkillsPage);
@@ -277,8 +313,10 @@ public sealed partial class StudioWindow
         if (skillCatalog?.Admission?.state != "admitted" || record?.decision != "approved" ||
             record.proposal?.matching?.outcome != "verified" ||
             record.proposal?.mismatching?.outcome != "mismatch_rejected" ||
-            admissionDetails.Children.OfType<Expander>().Count() != 1)
-            throw new InvalidOperationException("The live admitted binding and both trials were not shown in Skill Flow.");
+            !admissionDetails.Children.OfType<Expander>().Any(expander => Equals(expander.Header,"Qualification evidence")) ||
+            skillCatalog.Experience?.compatible?.verified_matches != 1 ||
+            !admissionDetails.Children.OfType<Expander>().Any(expander => Equals(expander.Header,"Fixture experience")))
+            throw new InvalidOperationException("The admitted binding, qualification and stored reuse were not shown in Skill Flow.");
     }
 
     void FilterSkills()

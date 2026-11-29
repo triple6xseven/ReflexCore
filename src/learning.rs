@@ -414,12 +414,15 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         ["admission", "review"] => skill_registry::admission::review(),
         ["admission", "revoke"] => skill_registry::admission::revoke(),
         ["admission", "reuse"] => skill_registry::admission::reuse(),
+        ["memory", "recover"] => skill_registry::admission::recover_experience(),
+        ["memory"] => skill_registry::admission::inspect_experience(),
         ["registry"] => {
             let reliability = crate::agent::memory::lab_reliability()?;
             println!("{}", serde_json::to_string_pretty(&serde_json::json!({
                 "schema": "reflexcore.skill_catalog.v1",
                 "compositions": skill_registry::composition::catalog(),
                 "fixture_admission": skill_registry::admission::catalog(),
+                "fixture_experience": skill_registry::admission::experience_catalog(),
                 "skills": skill_registry::SKILLS.iter().map(|s| s.catalog_entry()).collect::<Vec<_>>(),
                 "bounded_replay_statistics": reliability.into_iter().map(|(environment, skill, trials, verified)| {
                     serde_json::json!({"environment": environment, "skill": skill, "version": 1, "trials": trials, "verified_one_pulse": verified})
@@ -434,7 +437,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         ["experiment"] => experiment(false),
         ["validate", id] => validate_saved(id),
         ["experiment", "--persist"] if Mode::configured()? == Mode::ExperimentalNeural => experiment(true),
-        _ => Err("Usage: learning discover | learning qualify | learning admission <inspect|review|revoke|reuse> | learning registry | learning models | learning experiment [--persist with REFLEX_LEARNING_MODE=neural] | learning validate <checkpoint-id>".into()),
+        _ => Err("Usage: learning discover | learning qualify | learning admission <inspect|review|revoke|reuse> | learning memory | learning registry | learning models | learning experiment [--persist with REFLEX_LEARNING_MODE=neural] | learning validate <checkpoint-id>".into()),
     }
 }
 

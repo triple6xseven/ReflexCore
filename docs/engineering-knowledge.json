@@ -248,6 +248,17 @@
         "src/skill_registry/admission.rs",
         "docs/UNIVERSAL-SKILL-RUNTIME.md"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "skill-experience",
+      "shard": "universal-01",
+      "keys": [
+        "skill memory",
+        "compatibility",
+        "src/skill_registry/experience.rs",
+        "docs/UNIVERSAL-SKILL-RUNTIME.md"
+      ]
     }
   ]
 }

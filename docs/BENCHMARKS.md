@@ -603,3 +603,24 @@ WinForms fixture and native UIA sessions but excludes the external Python
 harness, console host infrastructure and separately checked Studio.
 It is an individual CPU-only acceptance run, not a throughput or tail
 latency estimate.
+
+## Phase E admitted fixture experience
+
+The isolated Windows acceptance ran on x86-64 Windows build 26300 with
+7.37 GiB usable RAM. The same admitted binding executed once with its
+scratch directory on the system NTFS volume and once on a different local
+NTFS volume on the same machine. Reopening inspection in each environment
+reported one verified match and one history-only observation. Hot-journal
+migration and terminal-commit failure were exercised separately by Rust
+test processes.
+
+The two verified console reuses took 1.070 s and 1.087 s from launch
+to exit. Experience writes, including schema checks, binary hashing and
+durable transactions, took 47.8 ms and 37.3 ms. Concurrent private memory
+sampled for the runtime and descendants peaked at 82,010,112 and 82,268,160
+bytes. This includes the UI Automation session and Windows Forms fixture,
+excluding the external test harness and separately launched Studio.
+The measured interrupted reuse and the first recovery command took 250 ms
+and 233 ms, including console startup and exit. Repeating recovery changed
+zero rows. These single-run observations cover two scratch configurations
+on one host.

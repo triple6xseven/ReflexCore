@@ -1,6 +1,8 @@
 //! The catalog admits a fixture binding, not a new operation. Proof and the
 //! pending proposal never cross the operator input boundary.
 use super::{discovery, saved_text, Skill};
+#[path = "experience.rs"]
+mod experience;
 use crate::{local_files, task_integrity, Result};
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -642,14 +644,60 @@ fn run_reuse(store: &mut Store, prior: &str, run: &str, answer: &str) -> Result<
     {
         return Err("Reuse did not match the active binding and fresh run".into());
     }
-    let (_, binding) = current_binding()?;
-    let evidence = crate::flow::verify_admitted_fixture(binding, run)?;
-    if !evidence.matches_qualification(run, true) {
-        return Err(task_integrity::Fault::VerificationFailed.into());
-    }
     task_integrity::check_cancel()?;
+    let (skill, binding) = current_binding()?;
+    let identity = experience::Identity::current(SLOT, skill, binding, entry.proposal.contract_sha256)?;
+    let started = Instant::now();
+    let mut experience = experience::Store::start(run, &identity, &entry.proposal_fingerprint)?;
+    let start_us = started.elapsed().as_micros();
+    let result = crate::flow::verify_admitted_fixture(binding, run).and_then(|evidence| {
+        if !evidence.matches_qualification(run, true) {
+            return Err(task_integrity::Fault::EffectUnknown.into());
+        }
+        if task_integrity::cancelled() {
+            return Err(task_integrity::Fault::CancelledUnknown.into());
+        }
+        Ok(evidence)
+    });
+    let finished = Instant::now();
+    let recorded = experience.finish(run, &result).is_ok();
+    let write_us = start_us + finished.elapsed().as_micros();
+    if !recorded {
+        eprintln!("Skill experience could not be finalized; the next recovery will report an unknown effect.");
+    }
+    let evidence = result?;
     txn.commit()?;
-    Ok(json!({"binding_id":SLOT,"state":State::Admitted,"run_id":run,"effect":evidence}))
+    Ok(json!({"binding_id":SLOT,"state":State::Admitted,"run_id":run,"effect":evidence,
+        "experience_recorded":recorded,"experience_write_us":write_us}))
+}
+
+fn read_experience(detailed: bool) -> Result<Value> {
+    let (skill, binding) = current_binding()?;
+    let key = fingerprint(&contract(skill, binding))?;
+    experience::inspect(&experience::Identity::current(SLOT, skill, binding, key)?, detailed)
+}
+
+pub(crate) fn experience_catalog() -> Value {
+    read_experience(false).unwrap_or_else(|_| json!({"status":"unavailable"}))
+}
+
+pub(crate) fn inspect_experience() -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(&read_experience(true)?)?);
+    Ok(())
+}
+
+pub(crate) fn recover_experience() -> Result<()> {
+    require_console()?;
+    let path = store_path()?;
+    if !path.try_exists()? {
+        return Err("No admission store to recover from".into());
+    }
+    let mut store = write_store(&path)?;
+    let guard = store.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let interrupted = experience::Store::recover()?;
+    guard.commit()?;
+    println!("{}", json!({"interrupted_recovered":interrupted}));
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,10 +1,13 @@
 """Interactive Windows acceptance in a disposable installation; requires pywinpty and psutil."""
 from pathlib import Path
 import argparse
+from contextlib import closing
 import json
+import os
 import queue
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -18,10 +21,11 @@ EXE = REPO / "target/release/reflexcore.exe"
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\a]*\a")
 
 
-def run(root, command, prompt, answer, expected):
+def run(root, command, prompt, answer, expected, env=None, interrupt_running=False):
     started = time.perf_counter()
-    process = PtyProcess.spawn([str(EXE), "learning", "admission", command],
-                               cwd=str(root), dimensions=(60, 240))
+    args = ["memory", "recover"] if command == "recover" else ["admission", command]
+    process = PtyProcess.spawn([str(EXE), "learning", *args],
+                               cwd=str(root), env=env, dimensions=(60, 240))
     fragments = queue.Queue()
 
     def read_output():
@@ -36,7 +40,8 @@ def run(root, command, prompt, answer, expected):
     most_private = 0
     cpu = {}
     output = ""
-    sent = None
+    sent = None if prompt else started
+    interrupted = False
     deadline = started + 40
     try:
         while time.perf_counter() < deadline:
@@ -52,6 +57,16 @@ def run(root, command, prompt, answer, expected):
                 most_private = max(most_private, sample)
             except psutil.NoSuchProcess:
                 pass
+            if interrupt_running and sent is not None and not interrupted:
+                database = root / "data/private/goal-memory-v1.sqlite3"
+                if database.exists():
+                    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=.1)) as reader:
+                        pending = reader.execute(
+                            "SELECT count(*) FROM skill_experience_v1 WHERE execution='running'"
+                        ).fetchone()[0]
+                    if pending:
+                        process.sendintr()
+                        interrupted = True
             try:
                 fragment = fragments.get(timeout=.015)
             except queue.Empty:
@@ -69,7 +84,9 @@ def run(root, command, prompt, answer, expected):
             raise AssertionError(f"{command} exceeded its deadline: {output}")
         plain = ANSI.sub("", output).replace("\r", "")
         assert sent is not None, plain
-        if answer is None:
+        if interrupt_running:
+            assert interrupted and process.wait() != 0, plain
+        elif prompt and answer is None:
             assert process.wait() != 0, plain
             assert '"state":"admitted"' not in plain and '"state":"rejected"' not in plain, plain
         else:
@@ -84,6 +101,8 @@ def run(root, command, prompt, answer, expected):
         }
         if match := re.search(r'"persistence_us":(\d+)', plain):
             measurement["persistence_us"] = int(match[1])
+        if match := re.search(r'"experience_write_us":(\d+)', plain):
+            measurement["experience_write_us"] = int(match[1])
         print(json.dumps(measurement))
         return plain
     finally:
@@ -97,6 +116,40 @@ def cli(root, *args, **kwargs):
 
 def state(root):
     return json.loads(cli(root, "inspect", check=True).stdout)
+
+
+def experience(root, env=None):
+    result = subprocess.run([str(EXE), "learning", "memory"], cwd=root, env=env,
+                            capture_output=True, text=True, timeout=10, check=True)
+    return json.loads(result.stdout)
+
+
+def verify_reuse(root, env=None):
+    reuse = run(root, "reuse", r"Enter (run [a-f0-9]{64} [a-f0-9]{56}) to authorize",
+                lambda m: m[1], r'"outcome":"verified"', env=env)
+    assert '"skill_id":"artifact.verify_saved_text"' in reuse
+    assert '"experience_recorded":true' in reuse
+
+
+def compare_storage_environments(root, alternate_root):
+    base = experience(root)
+    with tempfile.TemporaryDirectory(prefix="ReflexExperience-", dir=alternate_root) as temporary:
+        env = dict(os.environ, TEMP=temporary, TMP=temporary)
+        before = experience(root, env)
+        assert before["scope"]["environment"] != base["scope"]["environment"], before
+        assert before["compatible"]["sample_size"] == 0 and before["history_only"] == 1, before
+        assert before["recent"][0]["compatibility"] == "different_environment", before
+        verify_reuse(root, env)
+        after = experience(root, env)
+        assert after["compatible"]["verified_matches"] == 1 and after["history_only"] == 1, after
+        primary = experience(root)
+        assert primary["compatible"]["verified_matches"] == 1 and primary["history_only"] == 1, primary
+        print("Windows alternate volume: " + json.dumps({
+            "original": base["scope"]["environment"],
+            "alternate": after["scope"]["environment"],
+            "compatible_matches_in_each_scope": 1,
+            "history_only_in_each_scope": 1,
+        }))
 
 
 def studio_smoke(root):
@@ -123,6 +176,7 @@ def studio_smoke(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--studio", action="store_true", help="check the persisted evidence in native WPF")
+    parser.add_argument("--alternate-temp", type=Path, help="directory on a second local NTFS volume")
     options = parser.parse_args()
     assert EXE.is_file(), "Build the locked release first"
     with tempfile.TemporaryDirectory(prefix="ReflexAdmissionAcceptance-") as folder:
@@ -152,15 +206,47 @@ def main():
         assert record["proposal"]["matching"]["outcome"] == "verified"
         assert record["proposal"]["mismatching"]["outcome"] == "mismatch_rejected"
 
+        assert experience(root)["compatible"]["sample_size"] == 0
+        verify_reuse(root)
+        saved = experience(root)
+        assert saved["compatible"]["sample_size"] == 1 and saved["compatible"]["verified_matches"] == 1, saved
+        row = saved["recent"][0]
+        assert row["compatibility"] == "compatible" and row["proposal_fingerprint"] == record["proposal_fingerprint"]
+        assert re.fullmatch(r"[a-f0-9]{64}", row["executable_sha256"])
+        assert experience(root) == saved, "Read-only inspection changed stored results"
+
         if options.studio:
             studio_smoke(root)
+        if options.alternate_temp:
+            compare_storage_environments(root, options.alternate_temp)
 
-        reuse = run(root, "reuse", r"Enter (run [a-f0-9]{64} [a-f0-9]{56}) to authorize",
-                    lambda m: m[1], r'"outcome":"verified"')
-        assert '"skill_id":"artifact.verify_saved_text"' in reuse
+        run(root, "reuse", r"Enter (run [a-f0-9]{64} [a-f0-9]{56}) to authorize",
+            lambda m: m[1], None, interrupt_running=True)
+        interrupted = experience(root)
+        pending = interrupted["compatible"]
+        assert pending["verified_matches"] == 1 and pending["pending"] == 1, pending
+        owned_run = interrupted["recent"][0]["run_id"]
+        assert re.fullmatch(r"[0-9a-f]{56}", owned_run)
+        artifact = Path(tempfile.gettempdir()) / ("ReflexCore-save-" + owned_run)
+        if artifact.is_dir():
+            (artifact / "saved.txt").unlink(missing_ok=True)
+            artifact.rmdir()
+        run(root, "recover", None, None, r'"interrupted_recovered":1')
+        run(root, "recover", None, None, r'"interrupted_recovered":0')
+        recovered = experience(root)["compatible"]
+        assert recovered["verified_matches"] == 1 and recovered["interrupted"] == 1, recovered
+
         run(root, "revoke", r"Enter (revoke [a-f0-9]{64}) to revoke",
             lambda m: m[1], r'"state":"revoked"')
         assert state(root)["state"] == "revoked"
+        refused = cli(root, "inspect", check=True)
+        assert json.loads(refused.stdout)["state"] == "revoked"
+        assert experience(root)["compatible"]["verified_matches"] == 1
+        revoked = PtyProcess.spawn([str(EXE), "learning", "admission", "reuse"], cwd=str(root))
+        try:
+            assert revoked.wait() != 0, "Historical experience restored revoked permission"
+        finally:
+            revoked.close(force=True)
 
 
 if __name__ == "__main__":

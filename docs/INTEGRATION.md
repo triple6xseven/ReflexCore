@@ -108,3 +108,16 @@ with `--studio` for the live Skill Flow check. It uses an isolated runtime
 root, a synthetic operator console and the actual release executable.
 Install `pywinpty` and `psutil` in a test environment to run the script.
 These packages are test-only. See [the runtime contract](UNIVERSAL-SKILL-RUNTIME.md#phase-d-controlled-admission).
+
+## Phase E skill experience inspection
+
+Use `learning memory` to inspect compatible experience for the admitted
+saved-text fixture. Skill Flow and `learning registry` expose the same
+bounded aggregate. The read-only MCP registry surface has no execution
+or experience-write operation. An interrupted admitted reuse can be
+classified by `learning memory recover` from an operator console. Existing
+route, game and engineering memory readers keep their original contracts.
+Run `tasks/Test-SkillAdmission.py --studio --alternate-temp <local-NTFS-directory>`
+to qualify review, independent reuse, distinct fixture storage environments,
+read-only inspection, interruption recovery and revocation in private test
+roots. See the [Phase E contract](UNIVERSAL-SKILL-RUNTIME.md#phase-e-skill-experience).

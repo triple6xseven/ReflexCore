@@ -394,3 +394,58 @@ operator account. Someone who controls that account, its process, files or
 local administration can alter those inputs or impersonate the operator.
 Fingerprints bind identity and detect inconsistent state within that trust
 boundary.
+
+## Phase E skill experience
+
+The first compatible experience producer is independently verified reuse of
+the admitted `document-preview.saved-text` binding. Review, discovery,
+qualification and rejected permission checks produce no reuse statistics.
+A terminal report can only finalize the fresh row the runtime opened after
+the Phase D authorization. There is no receipt import or approval path
+through the experience table, Studio or MCP.
+
+The comparison uses the registry skill and version, binding and adapter
+version, capability and verifier contracts, and a fingerprint of the
+fixture, native effect and ownership code. The environment records Windows
+version and build, process architecture, the owned WinForms fixture
+profile, and whether its local NTFS scratch volume is the system volume.
+An unknown environment or a mismatch is history only. Another environment
+or an incompatible implementation requires fresh verification before that
+scope accrues experience. A stale Phase D proposal or changed binding
+requires revocation and fresh review and qualification under Phase D. A
+different known scratch-volume class alone partitions the history and only
+accrues new samples after separately permitted, independently checked reuse.
+The report shows per-scope counts and why history
+was excluded. Registry order, planning cost and documentation are outside
+the comparison. The executable SHA-256 and optional build-declared source
+commit are provenance fields, not compatibility keys. A source commit is
+available when the release build supplies `REFLEXCORE_SOURCE_COMMIT` or
+`GITHUB_SHA`. Missing build provenance stays unknown.
+
+The existing `data/private/goal-memory-v1.sqlite3` gains one versioned
+table. Its additive initialization and terminal updates are transactional.
+At most 256 attempts are retained, with at most 12 individual observations
+returned by `learning memory`. Running attempts are pending with unknown
+effect. A new permitted reuse or the explicit local
+`learning memory recover` command acquires the existing admission
+transaction before marking abandoned attempts interrupted. A late
+delivery cannot overwrite a terminal attempt or recreate an evicted one.
+A cancellation or an unverified effect cannot count as a match. A mismatch
+means the trusted bounded disk verifier rejected the artifact. A process
+exit before terminal commit preserves only the pending attempt, even if
+the fixture saved its synthetic output.
+
+Old routes, motion and game results remain available under their original
+contracts. They lack the full admitted binding and environment identity
+required for migration into verified experience. The table does not
+rewrite or delete those records. Reverting the runtime leaves the new table
+dormant. For a database rollback, stop its writers and use a consistent
+SQLite backup from before upgrade; restoring a whole database also rolls
+back newer legacy rows. Keep rollback and admissions as separate decisions.
+An operator or administrator able to rewrite the private database can
+change historical statistics. Those records never authorize reuse.
+
+`learning memory` prints current scope, compatible terminal counts, pending
+recovery, history exclusions and run provenance. The existing registry
+inspection and Studio Skill Flow show the bounded aggregate without local
+identifiers. These counts describe the retained fixture attempts only.

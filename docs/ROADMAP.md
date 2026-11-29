@@ -43,4 +43,11 @@ separately authorized reuse with independent readback, rejection, revocation
 and recovery. The [runtime contract](UNIVERSAL-SKILL-RUNTIME.md#phase-d-controlled-admission)
 describes that boundary and the [measurements](BENCHMARKS.md) record the
 observed costs. Controlled admission qualification is the final Phase D
-checkpoint. Phases E and F remain planned.
+checkpoint. Phase D closed at `c519180` with [Windows CI
+46302421844](https://github.com/triple6xseven/ReflexCore/actions/runs/46302421844).
+
+Phase E adds bounded, compatible experience for the admitted saved-text
+fixture. Exact binding and verifier identity and a known matching Windows
+environment govern which observations appear in compatible counts. Past
+results grant no permission. The [Phase E contract](UNIVERSAL-SKILL-RUNTIME.md#phase-e-skill-experience)
+describes isolation, recovery and legacy data. Phase F remains planned.
