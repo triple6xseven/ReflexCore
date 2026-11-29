@@ -237,6 +237,36 @@
         "release",
         "installer"
       ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-native-queue",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "queue",
+        "ui/LivingQueue.cs"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-shared-motion",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "ambient",
+        "ui/LivingMotion.cs"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-typed-skill-flow",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "composition",
+        "ui/LivingSkills.cs"
+      ]
     }
   ]
 }
