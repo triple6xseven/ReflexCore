@@ -34,6 +34,7 @@ public sealed class StudioActions
     public Func<bool> Background { get; set; }
     public Action<bool> SetBackground { get; set; }
     public Func<StudioSkillCatalog> Skills { get; set; }
+    public Func<string,string,string,string> Handoff { get; set; }
 }
 
 public sealed partial class StudioWindow
@@ -106,6 +107,7 @@ public sealed partial class StudioWindow
             Resources["OnAccent"] = SystemColors.HighlightTextBrush;
             Resources["LivingControl"] = Resources["LivingWell"] = Resources["LivingPanel"] = SystemColors.WindowBrush;
             Resources["LivingLine"] = SystemColors.WindowTextBrush;
+            Resources["LivingRail"] = Resources["LivingNavActive"] = SystemColors.WindowBrush;
             Resources["LivingAction"] = SystemColors.HighlightBrush;
             Resources["LivingHalo"] = Brushes.Transparent;
             Resources["LivingStateText"] = SystemColors.WindowTextBrush;
@@ -121,7 +123,10 @@ public sealed partial class StudioWindow
         Resources["LivingControl"] = Fill(Blend(card, Col(theme.Track), .55));
         Resources["LivingWell"] = Fill(Blend(bg, card, .35));
         Resources["LivingLine"] = Fill(Blend(Col(theme.Track), cyan, .15));
-        Resources["LivingPanel"] = Gradient(Blend(card, cyan, .08 * materialIntensity), Blend(bg, card, .8));
+        Resources["LivingPanel"] = Gradient(Blend(card, cyan, .14 * materialIntensity), Blend(bg, card, .64));
+        Resources["LivingRail"] = Gradient(Blend(bg, card, .68),Blend(card,cyan,.09*materialIntensity));
+        Resources["LivingNavActive"] = Gradient(Blend(card,accent,.24),Blend(card,cyan,.12));
+        background.Background=Gradient(Blend(bg,cyan,.055),Blend(bg,purple,.065));
         Resources["LivingAction"] = Gradient(accent, Blend(accent, cyan, .55));
         Resources["LivingHalo"] = Halo(accent);
         Resources["LivingStateText"] = Fill(accent);

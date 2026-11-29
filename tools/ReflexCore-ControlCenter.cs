@@ -35,21 +35,22 @@ namespace ReflexCore.Control
             Console.WriteLine("[ReflexCore] Studio passed: queue submission, approval and cancellation, six live pages, 47 themes, native task workspaces and compact navigation.");
         }
         [STAThread]
-        public static void Run(string root,string initialTab)
+        public static void Run(string root,string initialTab,bool preview=false)
         {
             bool first;
-            using(var mutex=new Mutex(true,@"Local\ReflexCoreControlCenter",out first))
+            using(var mutex=new Mutex(true,preview?@"Local\ReflexCoreStudioPreview":@"Local\ReflexCoreControlCenter",out first))
             {
                 if(!first)
                 {
-                    // Request a tab switch in the EXISTING control center instead of opening a duplicate window.
+                    if(preview)return;
+                    // Request a tab switch in the existing Control Center.
                     string request=Path.Combine(root,"data","bridge","ui-request.txt");
                     Directory.CreateDirectory(Path.GetDirectoryName(request));
                     File.WriteAllText(request,initialTab=="Models"?"Models":initialTab=="Diagnostics"?"Diagnostics":initialTab=="Overview"?"Overview":"Agent");
                     return;
                 }
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))controller.ShowStudio(false);
+                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))controller.ShowStudio(false,preview?"Emerald Current":null);
             }
         }
     }
@@ -144,15 +145,15 @@ namespace ReflexCore.Control
                 return owner==IntPtr.Zero ? (IWin32Window)this : new StudioOwner(owner);
             }
         }
-        internal void ShowStudio(bool test)
+        internal void ShowStudio(bool test,string initialTheme=null)
         {
             pages.Parent=null;
-            studio=new ReflexCore.Studio.StudioWindow(pages,ReflexThemeCatalog.Load().Name,
+            studio=new ReflexCore.Studio.StudioWindow(pages,initialTheme??ReflexThemeCatalog.Load().Name,
                 delegate(string name){ReflexThemeCatalog.Save(ReflexThemeCatalog.Find(name));},
                 delegate{WriteControl("stop");},ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
             Exception failure=null;
             if(test)studio.ContentRendered+=delegate{
-                try{studio.SelectHostedAgentForTest();VerifyQueueControls();studio.VerifyView();studio.VerifyNativeWorkspaces();}
+                try{studio.SelectHostedAgentForTest();VerifyQueueControls();VerifyInlineHandoff();studio.VerifyView();studio.VerifyNativeWorkspaces();}
                 catch(Exception ex){failure=ex;}
                 finally{studio.Close();}
             };
@@ -265,7 +266,7 @@ namespace ReflexCore.Control
             };
             studioActions=new ReflexCore.Studio.StudioActions{
                 Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
-                Skills=ReadStudioSkillCatalog,
+                Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff,
                 Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
                 Workflow=action=>{
                     switch(action){
@@ -1116,6 +1117,26 @@ namespace ReflexCore.Control
             }
         }
 
+        void VerifyInlineHandoff()
+        {
+            string report=Path.Combine(root,"smoke-report.json");
+            string checklist=Path.Combine(root,"examples","handoff-checklist.json");
+            SubmitStudioHandoff(root,checklist,report);
+            var entry=queue.Snapshot().FirstOrDefault(row=>row.Task=="handoff" && row.State=="pending" && row.SubmissionMode=="REVIEW");
+            var link=entry==null?null:queue.ReadFolderResult(entry.Id);
+            if(entry==null || File.Exists(queue.Marker(entry.Id,"approve")) || link==null || link.report!=report)
+                throw new InvalidOperationException("Inline handoff did not wait for approval.");
+        }
+        string SubmitStudioHandoff(string folder,string checklist,string report)
+        {
+            if(!Directory.Exists(folder) || !File.Exists(checklist))return "Choose an existing folder and checklist.";
+            if(File.Exists(report) || Directory.Exists(report))return "Choose a new report filename.";
+            queue.SubmitFolderCheck(new ReflexCore.Bridge.FolderResultLink {
+                folder=folder, checklist=checklist, report=report
+            },false);
+            refreshQueue();
+            return "Added to Queue & History for approval.";
+        }
         void SelectHandoff() { SelectHandoff(null); }
         void SelectHandoff(string[] draft,string source=null,string destination=null)
         {

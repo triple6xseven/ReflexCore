@@ -58,23 +58,32 @@ sealed class LivingMotion
 
     internal Grid Emblem()
     {
-        var mark = new Grid { Width = 238, Height = 166, IsHitTestVisible = false, ClipToBounds = true };
+        var mark = new Grid { Width = 320, Height = 216, IsHitTestVisible = false, ClipToBounds = true };
         surfaces.Add(mark);
-        var core = new Ellipse { Width = 132, Height = 132, Opacity = .64 };
+        var core = new Ellipse { Width = 176, Height = 176, Opacity = .80 };
         core.SetResourceReference(Shape.FillProperty, "LivingHalo");
         mark.Children.Add(core);
         for (int i = 0; i < 3; i++)
         {
-            var rotation = new RotateTransform(new[] { -16d, 56d, -49d }[i]);
+            var rotation = new RotateTransform(i == 0 ? -16 : i == 1 ? 56 : -49);
             orbits.Add(rotation);
+            var layer = new Grid{Width=275-i*13,Height=96+i*10,HorizontalAlignment=HorizontalAlignment.Center,
+                VerticalAlignment=VerticalAlignment.Center,RenderTransformOrigin=new Point(.5,.5),RenderTransform=rotation};
+            mark.Children.Add(layer);
+            var palette=i==0?accents:i==1?secondary:violet;
+            for(int strand=0;strand<5;strand++)
+            {
+                var ribbon = new Path { Data=Orbit, Margin=new Thickness(strand*6,strand*4,strand*6,strand*4),
+                    Stretch=Stretch.Fill, StrokeThickness=1, Opacity=.32-strand*.035 };
+                palette.Add(ribbon);
+                layer.Children.Add(ribbon);
+            }
             var ring = new Path
             {
-                Data = Orbit, Width = 192 - i*13, Height = 70 + i*5, Stretch = Stretch.Fill, StrokeThickness = i == 0 ? 1.5 : 1.0,
-                Opacity = i == 0 ? .85 : .56, HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new Point(.5,.5), RenderTransform = rotation
+                Data=Orbit, Stretch=Stretch.Fill,StrokeThickness=i==0?2.2:1.4,Opacity=i==0?1:.82
             };
-            (i == 0 ? accents : i == 1 ? secondary : violet).Add(ring);
-            mark.Children.Add(ring);
+            palette.Add(ring);
+            layer.Children.Add(ring);
         }
         return mark;
     }
@@ -98,10 +107,13 @@ sealed class LivingMotion
         static void Apply(Color color, List<Path> paths)
         {
             var gradient = RibbonBrush(color);
+            var orbital=new LinearGradientBrush(Color.FromArgb(130,color.R,color.G,color.B),color,35);
+            orbital.GradientStops.Add(new GradientStop(Color.FromArgb(18,color.R,color.G,color.B),.40));
+            orbital.Freeze();
             foreach (var path in paths)
             {
                 if (path.Data == Ribbon) path.Fill = gradient;
-                else path.Stroke = gradient;
+                else path.Stroke = path.Data==Orbit?orbital:gradient;
             }
         }
     }

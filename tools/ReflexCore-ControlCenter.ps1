@@ -1,12 +1,20 @@
-﻿param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Overview','Agent','Models','Diagnostics')][string]$InitialTab='Overview')
+param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Overview','Agent','Models','Diagnostics')][string]$InitialTab='Overview',[switch]$Preview,[string]$RuntimeRoot)
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
-if (Test-Path -LiteralPath (Join-Path $root "portable.flag")) {
-    $env:REFLEXCORE_COMPANION_DIRECTORY = Join-Path $root "data/companion3d"
+$runtime=$root
+if($RuntimeRoot){
+    if(!$Preview -or $SelfTest -or $UiSmoke){throw 'RuntimeRoot is only supported for interactive Studio Preview.'}
+    $runtime=(Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
+    foreach($required in 'tools/Ensure-ReflexCore-Tray.ps1','tools/ReflexCore-Tray.ps1','tasks/verify-handoff.ps1'){
+        if(!(Test-Path -LiteralPath (Join-Path $runtime $required) -PathType Leaf)){throw 'The selected ReflexCore installation is incomplete.'}
+    }
+}
+if (Test-Path -LiteralPath (Join-Path $runtime "portable.flag")) {
+    $env:REFLEXCORE_COMPANION_DIRECTORY = Join-Path $runtime "data/companion3d"
 }
 try {
     if (-not $SelfTest -and -not $UiSmoke) {
-        try { & (Join-Path $root 'tools\Ensure-ReflexCore-Tray.ps1') }
+        try { & (Join-Path $runtime 'tools\Ensure-ReflexCore-Tray.ps1') }
         catch { Write-Warning 'Tray not started; main UI will still open.' }
     }
     # Combine existing native WinForms implementations into ONE in-process UI assembly.
@@ -16,9 +24,11 @@ try {
     $imports="using System.Collections.Generic;`nusing System.Linq;`nusing System.Threading.Tasks;`nusing System.Web.Script.Serialization;`n"
     $source=$imports+$sources[0]+"`n"+($tail -join "`n")
     $project=Join-Path $root 'ui\ReflexCore.Studio.csproj'
-    $studio=Join-Path $root 'ui\bin\Release\net48\ReflexCore.Studio.dll'
+    $studio=if($Preview){Join-Path $root 'ui\bin\Preview\ReflexCore.Studio.dll'}else{Join-Path $root 'ui\bin\Release\net48\ReflexCore.Studio.dll'}
     if(!(Test-Path -LiteralPath $studio)){
-        & dotnet build $project -c Release --nologo
+        $buildArgs=@()
+        if($Preview){$buildArgs=@('-o',(Split-Path $studio -Parent))}
+        & dotnet build $project -c Release --nologo @buildArgs
         if($LASTEXITCODE -ne 0){throw 'WPF Studio build failed'}
     }
     $refs=@('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Security.dll','System.Web.Extensions.dll')
@@ -40,7 +50,7 @@ try {
         [ReflexCore.Diagnostics.Dashboard]::SelfTest($root)
         exit 0
     }
-    [ReflexCore.Control.Center]::Run($root,$InitialTab)
+    [ReflexCore.Control.Center]::Run($runtime,$InitialTab,[bool]$Preview)
 } catch {
     $path=Join-Path $root 'data\bridge\control-center-error.txt'
     New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent)|Out-Null
