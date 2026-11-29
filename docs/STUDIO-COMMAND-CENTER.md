@@ -1,6 +1,6 @@
 # Studio Command Center
 
-The preview uses Emerald Current at startup. Appearance can switch the live window to Graphite Pulse or another supported theme. At compact widths, the navigation reduces to icons and secondary workspaces can stack below the main content. At desktop widths, Overview and Agent have independent inspectors, Queue adds a workflow library, and Skill Flow exposes a canvas beside the registry and node inspector.
+The preview uses Emerald Current on first launch. Appearance can switch the live window to Graphite Pulse or another supported theme, with a palette preference separate from the installed Studio. At compact widths, the navigation reduces to icons and secondary workspaces can stack below the main content. At desktop widths, Overview and Agent have independent inspectors, Queue adds a workflow library, and Skill Flow exposes a canvas beside the registry and node inspector.
 
 | Workspace | Live source |
 | --- | --- |

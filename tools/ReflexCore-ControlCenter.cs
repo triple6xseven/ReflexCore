@@ -50,7 +50,7 @@ namespace ReflexCore.Control
                     return;
                 }
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))controller.ShowStudio(false,preview?"Emerald Current":null);
+                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))controller.ShowStudio(false,preview);
             }
         }
     }
@@ -145,11 +145,11 @@ namespace ReflexCore.Control
                 return owner==IntPtr.Zero ? (IWin32Window)this : new StudioOwner(owner);
             }
         }
-        internal void ShowStudio(bool test,string initialTheme=null)
+        internal void ShowStudio(bool test,bool preview=false)
         {
             pages.Parent=null;
-            studio=new ReflexCore.Studio.StudioWindow(pages,initialTheme??ReflexThemeCatalog.Load().Name,
-                delegate(string name){ReflexThemeCatalog.Save(ReflexThemeCatalog.Find(name));},
+            studio=new ReflexCore.Studio.StudioWindow(pages,ReflexThemeCatalog.Load(preview).Name,
+                delegate(string name){ReflexThemeCatalog.Save(ReflexThemeCatalog.Find(name),preview);},
                 delegate{WriteControl("stop");},ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
             Exception failure=null;
             if(test)studio.ContentRendered+=delegate{
