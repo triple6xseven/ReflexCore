@@ -29,6 +29,22 @@ manifests against explicitly trusted adapters.
 
 Phase C closed at `2b92bff`. [Windows CI 46078707512](https://github.com/triple6xseven/ReflexCore/actions/runs/46078707512) passed on the same revision as the independent orchestration and terminal-commit qualification. The [integration map](INTEGRATION.md) defines the development baseline and the installed runtime boundary.
 
-**Next implementation step:** qualify one discovered binding with independent effect validation on an owned fixture. The read-only discovery candidate was ported after source-branch Windows CI at `0178173`. Check integrated Windows CI before treating the discovery command as qualified. Admission requires independent effect validation and operator review. Phases E and F remain planned.
+Phase D read-only discovery is available in main. Independent effect
+qualification was integrated at `0341eba` after [Windows CI
+46299265670](https://github.com/triple6xseven/ReflexCore/actions/runs/46299265670).
+Local Windows acceptance covered both artifact outcomes and scoped in-flight
+cancellation. The qualification receipt is diagnostic output.
 
-Repository unification and protected-main qualification take precedence over the next implementation step. The discovery-to-acquisition boundary remains gated by independent effect evidence and operator review.
+**Next implementation step: controlled admission.** Stage a versioned
+proposal for the existing trusted adapter and exact declared ports,
+capabilities and verifier. The runtime must retain the qualification record
+under its own authority and bind the approval request to that exact proposal,
+qualified candidate and fresh run. The operator must be able to inspect the
+requested capabilities and reject the proposal.
+
+Test expiry, replay, replacement of the proposal after review, adapter or
+verifier changes, cancellation and interrupted commits before enabling an
+executable registration. The catalog must only expose a new executable
+binding after an atomic, explicitly approved admission. See
+[Universal Skill Runtime](UNIVERSAL-SKILL-RUNTIME.md) for the discovery and
+qualification contract. Phases E and F remain planned.
