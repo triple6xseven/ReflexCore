@@ -505,6 +505,8 @@ fn start_fixture_profile(save_to: Option<&Path>, background: bool, discovery: bo
     Ok((fixture, hwnd))
 }
 
+const QUALIFICATION_TEXT: &str = "ReflexCore qualification fixture v1";
+
 pub(crate) fn qualify_discovery_fixture<'a>(
     binding: &crate::skill_registry::saved_text::Binding,
     run: &'a str,
@@ -512,36 +514,50 @@ pub(crate) fn qualify_discovery_fixture<'a>(
     mismatching_run: &str,
 ) -> Result<(crate::skill_registry::saved_text::Evidence<'a>, crate::skill_registry::saved_text::Evidence<'a>)> {
     let _lock = FlowLock::acquire()?;
-    let expected = "ReflexCore qualification fixture v1";
-    let trial = |artifact_run: &str, actual: &str, negative_control: Option<&str>| -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
-        task_integrity::check_cancel()?;
-        let artifact = FixtureArtifact::new(artifact_run)?;
-        let path = artifact.path();
-        let (fixture, hwnd) = start_fixture_profile(Some(&path), true, true)?;
-        let pid = fixture.child.id();
-        let mut session = crate::uia_actions::session::Session::start(
-            artifact_run, usize::from_str_radix(hwnd.trim_start_matches("0x"), 16)?, pid)?;
-        for (index, (selector, verb)) in [("ReflexCore Input", "set-value"), ("Apply", "invoke")]
-            .into_iter().enumerate()
-        {
-            task_integrity::check_cancel()?;
-            crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
-            let mut args = vec![format!("--hwnd={hwnd}"), format!("--name={selector}"),
-                format!("--action={verb}"), "--execute".into(), "--timeout-ms=1500".into()];
-            if index == 0 { args.push(format!("--value={actual}")); }
-            let reply = crate::uia_actions::dispatch(&args, artifact_run, index + 1, Some(pid), false, Some(&mut session))?;
-            match reply["status"].as_str() {
-                Some("issued") => (),
-                Some("cancelled") => return Err(Fault::Cancelled.into()),
-                _ => return Err(Fault::EffectUnknown.into()),
-            }
-        }
-        crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
-        Ok(binding.qualification_readback(run, artifact_run, expected, negative_control)?)
-    };
     let control = "ReflexCore negative control v1";
-    Ok((trial(matching_run, expected, None)?,
-        trial(mismatching_run, control, Some(control))?))
+    Ok((discovery_trial(binding, run, matching_run, QUALIFICATION_TEXT, None)?,
+        discovery_trial(binding, run, mismatching_run, control, Some(control))?))
+}
+
+pub(crate) fn verify_admitted_fixture<'a>(
+    binding: &crate::skill_registry::saved_text::Binding,
+    run: &'a str,
+) -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
+    let _lock = FlowLock::acquire()?;
+    discovery_trial(binding, run, run, QUALIFICATION_TEXT, None)
+}
+
+fn discovery_trial<'a>(
+    binding: &crate::skill_registry::saved_text::Binding,
+    run: &'a str,
+    artifact_run: &str,
+    actual: &str,
+    negative_control: Option<&str>,
+) -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
+    task_integrity::check_cancel()?;
+    let artifact = FixtureArtifact::new(artifact_run)?;
+    let path = artifact.path();
+    let (fixture, hwnd) = start_fixture_profile(Some(&path), true, true)?;
+    let pid = fixture.child.id();
+    let mut session = crate::uia_actions::session::Session::start(
+        artifact_run, usize::from_str_radix(hwnd.trim_start_matches("0x"), 16)?, pid)?;
+    for (index, (selector, verb)) in [("ReflexCore Input", "set-value"), ("Apply", "invoke")]
+        .into_iter().enumerate()
+    {
+        task_integrity::check_cancel()?;
+        crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
+        let mut args = vec![format!("--hwnd={hwnd}"), format!("--name={selector}"),
+            format!("--action={verb}"), "--execute".into(), "--timeout-ms=1500".into()];
+        if index == 0 { args.push(format!("--value={actual}")); }
+        let reply = crate::uia_actions::dispatch(&args, artifact_run, index + 1, Some(pid), false, Some(&mut session))?;
+        match reply["status"].as_str() {
+            Some("issued") => (),
+            Some("cancelled") => return Err(Fault::Cancelled.into()),
+            _ => return Err(Fault::EffectUnknown.into()),
+        }
+    }
+    crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
+    Ok(binding.qualification_readback(run, artifact_run, QUALIFICATION_TEXT, negative_control)?)
 }
 
 struct FixtureArtifact(PathBuf, bool);

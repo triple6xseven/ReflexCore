@@ -1,6 +1,7 @@
 use serde::Serialize;
 pub(crate) mod saved_text;
 pub(crate) mod discovery;
+pub(crate) mod admission;
 pub(crate) mod composition;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]

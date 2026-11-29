@@ -1,0 +1,656 @@
+//! The catalog admits a fixture binding, not a new operation. Proof and the
+//! pending proposal never cross the operator input boundary.
+use super::{discovery, saved_text, Skill};
+use crate::{local_files, task_integrity, Result};
+use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::{self, BufRead, IsTerminal, Read, Write},
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+const SLOT: &str = "document-preview.saved-text";
+const STORE: &str = "data/skill-admission.sqlite3";
+const APPLICATION_ID: i64 = 0x52434144;
+const STORE_VERSION: i64 = 1;
+const CREATE_TABLE: &str = "CREATE TABLE admission (slot INTEGER PRIMARY KEY CHECK(slot=1), record TEXT NOT NULL CHECK(length(CAST(record AS BLOB))<=8192))";
+const MAX_RECORD: usize = 8192;
+const MAX_DB_BYTES: u64 = 512 * 1024;
+const REVIEW_PERIOD: Duration = Duration::from_secs(180);
+const FIXTURE_SCRIPT: &[u8] = include_bytes!("../../tools/ReflexCore-Fixture.ps1");
+const DESCRIPTOR: &[u8] = include_bytes!("../../examples/discover-document-preview.json");
+
+pub(super) fn fingerprint(value: &impl Serialize) -> Result<String> {
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)))
+}
+
+fn compatible_runtime() -> String {
+    // Bind to the source that implements the effect and verifies ownership.
+    // An unrelated application or documentation update does not stale the slot.
+    let mut hash = Sha256::new();
+    for input in [
+        env!("CARGO_PKG_VERSION").as_bytes(),
+        b"reflexcore.admission.compatibility.v1",
+        include_bytes!("discovery.rs").as_slice(),
+        include_bytes!("saved_text.rs").as_slice(),
+        include_bytes!("../skill_registry.rs").as_slice(),
+        include_bytes!("../flow.rs").as_slice(),
+        include_bytes!("../local_files.rs").as_slice(),
+        include_bytes!("../observer.rs").as_slice(),
+        include_bytes!("../task_integrity.rs").as_slice(),
+        include_bytes!("../uia_actions.rs").as_slice(),
+        include_bytes!("../uia_actions/session.rs").as_slice(),
+        FIXTURE_SCRIPT,
+    ] {
+        // Git checkouts may differ in line endings.
+        let normalized = normalize_lines(input);
+        hash.update((normalized.len() as u64).to_le_bytes());
+        hash.update(normalized);
+    }
+    format!("{:x}", hash.finalize())
+}
+
+fn normalize_lines(bytes: &[u8]) -> Vec<u8> {
+    bytes
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(index, byte)| *byte != b'\r' || bytes.get(index + 1) != Some(&b'\n'))
+        .map(|(_, byte)| byte)
+        .collect()
+}
+
+fn trusted_fixture() -> Result<File> {
+    let path = std::env::current_dir()?.join("tools/ReflexCore-Fixture.ps1");
+    let mut file = local_files::open_for_readback(&path)?;
+    let mut bytes = Vec::new();
+    (&mut file).take(65_537).read_to_end(&mut bytes)?;
+    if normalize_lines(&bytes) != normalize_lines(FIXTURE_SCRIPT) {
+        return Err("Owned fixture differs from the compiled implementation".into());
+    }
+    Ok(file)
+}
+
+fn contract(skill: &Skill, binding: &saved_text::Binding) -> Value {
+    let mut manifest = discovery::candidate(skill, binding, Value::Null);
+    let fields = manifest.as_object_mut().expect("candidate object");
+    for name in [
+        "observation_metrics",
+        "effect_verification",
+        "status",
+        "model_calls",
+    ] {
+        fields.remove(name);
+    }
+    manifest["verifier_version"] = saved_text::VERIFIER_VERSION.into();
+    manifest["scope"] = "owned_fixture_only".into();
+    manifest
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum State {
+    Discovered,
+    Validated,
+    Qualified,
+    PendingOperatorDecision,
+    Admitted,
+    Rejected,
+    Incompatible,
+    Stale,
+    Revoked,
+    Vacant,
+    Unavailable,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Outcome {
+    Verified,
+    MismatchRejected,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Trial {
+    id: String,
+    outcome: Outcome,
+    readback_us: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Proposal {
+    binding_id: String,
+    candidate_sha256: String,
+    contract_sha256: String,
+    contract: Value,
+    runtime_compatibility: String,
+    qualification_run: String,
+    matching: Trial,
+    mismatching: Trial,
+    qualification_us: u128,
+}
+
+// These states are only constructible by the matching preceding step.
+struct Discovered(Value);
+struct Validated<'a> {
+    candidate: &'a Value,
+    skill: &'static Skill,
+    binding: &'static saved_text::Binding,
+}
+struct Qualified(Proposal);
+
+struct Pending {
+    proposal: Proposal,
+    seal: String,
+    opened: Instant,
+    prior: Option<String>,
+}
+
+impl Discovered {
+    fn validate(&self) -> Result<Validated<'_>> {
+        let (skill, binding) = discovery::check_candidate(&self.0)?;
+        Ok(Validated {
+            candidate: &self.0,
+            skill,
+            binding,
+        })
+    }
+}
+
+impl Validated<'_> {
+    fn qualify(self) -> Result<Qualified> {
+        let ids = discovery::RunIds::new();
+        let evidence = discovery::qualify_candidate(self.candidate, &ids)?;
+        self.proposal(&ids, evidence)
+    }
+
+    fn proposal(
+        self,
+        ids: &discovery::RunIds,
+        proof: discovery::Qualification<'_>,
+    ) -> Result<Qualified> {
+        if proof.candidate_sha256 != fingerprint(self.candidate)?
+            || !proof.matches_run(ids, self.skill.verifier)
+            || !proof.matching.matches_qualification(&ids.run, true)
+            || !proof.mismatching.matches_qualification(&ids.run, false)
+        {
+            return Err("Qualification evidence belongs to a different candidate or run".into());
+        }
+        let contract = contract(self.skill, self.binding);
+        Ok(Qualified(Proposal {
+            binding_id: SLOT.into(),
+            candidate_sha256: proof.candidate_sha256,
+            contract_sha256: fingerprint(&contract)?,
+            contract,
+            runtime_compatibility: compatible_runtime(),
+            qualification_run: ids.run.clone(),
+            matching: Trial {
+                id: ids.matching.clone(),
+                outcome: Outcome::Verified,
+                readback_us: proof.matching.readback_us(),
+            },
+            mismatching: Trial {
+                id: ids.mismatching.clone(),
+                outcome: Outcome::MismatchRejected,
+                readback_us: proof.mismatching.readback_us(),
+            },
+            qualification_us: proof.elapsed_us,
+        }))
+    }
+}
+
+impl Qualified {
+    fn propose(self, prior: Option<String>) -> Result<Pending> {
+        let seal = fingerprint(&self.0)?;
+        Ok(Pending {
+            proposal: self.0,
+            seal,
+            opened: Instant::now(),
+            prior,
+        })
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    state: State,
+    proposal_fingerprint: String,
+    proposal: Proposal,
+    decision: Decision,
+    revocation: Option<String>,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Decision {
+    Approved,
+    Rejected,
+}
+
+fn hex(value: &str, len: usize) -> bool {
+    value.len() == len
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn current_binding() -> Result<(&'static Skill, &'static saved_text::Binding)> {
+    let skill = super::SKILLS
+        .iter()
+        .find(|skill| skill.id == saved_text::ID)
+        .ok_or("Missing admitted fixture operation")?;
+    let binding = saved_text::bind(skill.id, skill.version, saved_text::Adapter::Winforms, true)?;
+    Ok((skill, binding))
+}
+
+impl Entry {
+    fn valid(&self) -> Result<bool> {
+        let p = &self.proposal;
+        let state_valid = match self.state {
+            State::Admitted => self.decision == Decision::Approved && self.revocation.is_none(),
+            State::Rejected => self.decision == Decision::Rejected && self.revocation.is_none(),
+            State::Revoked => {
+                self.decision == Decision::Approved
+                    && self.revocation.as_deref().is_some_and(|run| hex(run, 56))
+            }
+            _ => false,
+        };
+        Ok(state_valid
+            && p.binding_id == SLOT
+            && hex(&p.candidate_sha256, 64)
+            && hex(&p.runtime_compatibility, 64)
+            && hex(&p.qualification_run, 56)
+            && hex(&p.matching.id, 56)
+            && hex(&p.mismatching.id, 56)
+            && p.matching.id != p.mismatching.id
+            && p.qualification_run != p.matching.id
+            && p.qualification_run != p.mismatching.id
+            && p.matching.outcome == Outcome::Verified
+            && p.mismatching.outcome == Outcome::MismatchRejected
+            && p.contract_sha256 == fingerprint(&p.contract)?
+            && self.proposal_fingerprint == fingerprint(p)?)
+    }
+
+    fn current(&self) -> Result<bool> {
+        let (skill, binding) = current_binding()?;
+        Ok(self.proposal.contract == contract(skill, binding)
+            && self.proposal.runtime_compatibility == compatible_runtime())
+    }
+}
+
+// A single slot and an immediate SQLite transaction give checked replacement,
+// concurrent-writer exclusion and journal rollback without replayable tickets.
+struct Store {
+    conn: Connection,
+    _directory: local_files::Directory,
+}
+
+impl Store {
+    fn open(path: &Path, write: bool) -> Result<Option<Self>> {
+        let (directory, path) = local_files::target(path)?;
+        directory.require_ntfs()?;
+        match local_files::open(&path, true, 7) {
+            Ok(file) => {
+                saved_text::file_identity(&file)?;
+                if file.metadata()?.len() > MAX_DB_BYTES {
+                    return Err("Admission registry exceeds its size limit".into());
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !write => return Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+        // Both read and review can see an uncommitted journal only through
+        // SQLite's own rollback protocol. Keep its configuration bounded.
+        let flags = if write {
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+        };
+        let mut conn = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+        conn.busy_timeout(Duration::from_millis(700))?;
+        conn.execute_batch("PRAGMA trusted_schema=OFF;")?;
+        if write {
+            conn.execute_batch("PRAGMA synchronous=FULL;")?;
+            let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let app: i64 = transaction.pragma_query_value(None, "application_id", |r| r.get(0))?;
+            let version: i64 =
+                transaction.pragma_query_value(None, "user_version", |r| r.get(0))?;
+            let objects: i64 =
+                transaction.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
+            if app == 0 && version == 0 && objects == 0 {
+                transaction.execute_batch(CREATE_TABLE)?;
+                transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
+                transaction.pragma_update(None, "user_version", STORE_VERSION)?;
+            } else {
+                Self::check_schema(&transaction)?;
+            }
+            transaction.commit()?;
+            let page_size: i64 = conn.pragma_query_value(None, "page_size", |r| r.get(0))?;
+            conn.pragma_update(None, "max_page_count", MAX_DB_BYTES as i64 / page_size)?;
+        }
+        let store = Self {
+            conn,
+            _directory: directory,
+        };
+        Self::check_schema(&store.conn)?;
+        Ok(Some(store))
+    }
+
+    fn check_schema(conn: &Connection) -> Result<()> {
+        let app: i64 = conn.pragma_query_value(None, "application_id", |r| r.get(0))?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let objects: i64 =
+            conn.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
+        let sql: String = conn.query_row(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='admission'",
+            [],
+            |r| r.get(0),
+        )?;
+        if app != APPLICATION_ID || version != STORE_VERSION || objects != 1 || sql != CREATE_TABLE
+        {
+            return Err("Incompatible admission registry".into());
+        }
+        Ok(())
+    }
+
+    fn existing(conn: &Connection) -> Result<Option<(String, Entry)>> {
+        let mut statement = conn.prepare(
+            "SELECT slot, length(CAST(record AS BLOB)), CASE WHEN length(CAST(record AS BLOB))<=8192
+             THEN record END FROM admission ORDER BY slot LIMIT 2"
+        )?;
+        let mut rows = statement.query([])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let slot: i64 = row.get(0)?;
+        let size: i64 = row.get(1)?;
+        if slot != 1 || !(1..=MAX_RECORD as i64).contains(&size) {
+            return Err("Incompatible admission registry record".into());
+        }
+        let raw: String = row.get(2)?;
+        let entry: Entry = serde_json::from_str(&raw)?;
+        if rows.next()?.is_some() || !entry.valid()? {
+            return Err("Incompatible admission registry record".into());
+        }
+        Ok(Some((raw, entry)))
+    }
+
+    fn save(conn: &Connection, entry: &Entry) -> Result<()> {
+        let payload = serde_json::to_string(entry)?;
+        if payload.len() > MAX_RECORD || !entry.valid()? {
+            return Err("Invalid admission record".into());
+        }
+        conn.execute(
+            "INSERT INTO admission(slot,record) VALUES(1,?1)
+             ON CONFLICT(slot) DO UPDATE SET record=excluded.record",
+            params![payload],
+        )?;
+        Ok(())
+    }
+
+    fn decide(&mut self, pending: Pending, answer: &str) -> Result<(State, u128)> {
+        let start = Instant::now();
+        let decision = if answer == format!("approve {}", pending.seal) {
+            Decision::Approved
+        } else if answer == format!("reject {}", pending.seal) {
+            Decision::Rejected
+        } else {
+            return Err("No decision for the exact proposal".into());
+        };
+        if pending.opened.elapsed() >= REVIEW_PERIOD
+            || fingerprint(&pending.proposal)? != pending.seal
+        {
+            return Err("Proposal changed or expired during review".into());
+        }
+        let txn = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = Self::existing(&txn)?;
+        if current.as_ref().map(|(raw, _)| raw) != pending.prior.as_ref()
+            || current
+                .as_ref()
+                .is_some_and(|(_, entry)| entry.state == State::Admitted)
+        {
+            return Err("Admission changed or is already active".into());
+        }
+        let state = if decision == Decision::Approved {
+            State::Admitted
+        } else {
+            State::Rejected
+        };
+        let entry = Entry {
+            state,
+            proposal_fingerprint: pending.seal,
+            proposal: pending.proposal,
+            decision,
+            revocation: None,
+        };
+        if !entry.current()? {
+            return Err("Proposal became incompatible".into());
+        }
+        Self::save(&txn, &entry)?;
+        if pending.opened.elapsed() >= REVIEW_PERIOD {
+            return Err("Proposal expired before commit".into());
+        }
+        task_integrity::check_cancel()?;
+        txn.commit()?;
+        Ok((state, start.elapsed().as_micros()))
+    }
+}
+
+fn store_path() -> Result<PathBuf> {
+    Ok(std::env::current_dir()?.join(STORE))
+}
+
+fn write_store(path: &Path) -> Result<Store> {
+    let parent = path.parent().ok_or("Missing registry directory")?;
+    let _root = local_files::Directory::local(parent.parent().ok_or("Missing runtime directory")?)?;
+    match fs::create_dir(parent) {
+        Ok(()) => (),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e.into()),
+    }
+    Store::open(path, true)?.ok_or_else(|| "Admission registry unavailable".into())
+}
+
+fn status(path: &Path) -> Result<Value> {
+    if !path
+        .parent()
+        .ok_or("Missing registry directory")?
+        .try_exists()?
+    {
+        return Ok(json!({"binding_id":SLOT,"state":State::Vacant}));
+    }
+    let entry = match Store::open(path, false)? {
+        Some(store) => Store::existing(&store.conn)?,
+        None => None,
+    };
+    let Some((_, entry)) = entry else {
+        return Ok(json!({"binding_id":SLOT,"state":State::Vacant}));
+    };
+    let (skill, binding) = current_binding()?;
+    let state = if entry.state == State::Revoked {
+        State::Revoked
+    } else if entry.proposal.contract != contract(skill, binding) {
+        State::Incompatible
+    } else if entry.proposal.runtime_compatibility != compatible_runtime() {
+        State::Stale
+    } else {
+        entry.state
+    };
+    Ok(json!({"binding_id":SLOT,"state":state,"record":entry}))
+}
+
+pub(crate) fn catalog() -> Value {
+    store_path()
+        .and_then(|path| status(&path))
+        .unwrap_or_else(|_| json!({"binding_id":SLOT,"state":State::Unavailable}))
+}
+
+pub(crate) fn inspect() -> Result<()> {
+    println!("{}", status(&store_path()?)?);
+    Ok(())
+}
+
+// No admission, revocation or reuse entrypoint is reachable via redirected
+// input, MCP or the queue. A console user must enter the reviewed fingerprint.
+fn require_console() -> Result<()> {
+    if !io::stdin().is_terminal()
+        || !io::stdout().is_terminal()
+        || std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some()
+    {
+        return Err("Run this command in an interactive operator console".into());
+    }
+    task_integrity::check_cancel()
+}
+
+fn decision_line() -> Result<String> {
+    io::stdout().flush()?;
+    let mut line = String::new();
+    io::stdin().lock().take(128).read_line(&mut line)?;
+    if !line.ends_with('\n') {
+        return Err("Operator decision was missing or too long".into());
+    }
+    Ok(line.trim_end_matches(['\r', '\n']).into())
+}
+
+fn stage(path: &Path, state: impl Fn(State)) -> Result<Pending> {
+    task_integrity::check_cancel()?;
+    let _fixture = trusted_fixture()?;
+    let prior = if path.try_exists()? {
+        // A restarted operator review gives SQLite a writable connection
+        // to recover a transaction interrupted by application termination.
+        Store::existing(&write_store(path)?.conn)?
+    } else {
+        None
+    };
+    if prior
+        .as_ref()
+        .is_some_and(|(_, entry)| entry.state == State::Admitted)
+    {
+        return Err("An admission already exists. Inspect or revoke it first".into());
+    }
+    let found = Discovered(discovery::discover(DESCRIPTOR)?);
+    state(State::Discovered);
+    let validated = found.validate()?;
+    state(State::Validated);
+    let qualified = validated.qualify()?;
+    state(State::Qualified);
+    qualified.propose(prior.map(|(raw, _)| raw))
+}
+
+pub(crate) fn review() -> Result<()> {
+    require_console()?;
+    let path = store_path()?;
+    let pending = stage(&path, |state| println!("{}", json!({"state":state})))?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({
+            "state": State::PendingOperatorDecision,
+            "proposal_fingerprint": pending.seal,
+            "proposal": pending.proposal
+        }))?
+    );
+    println!(
+        "To admit this fixture binding, enter approve {} within 180 seconds.",
+        pending.seal
+    );
+    println!("To decline, enter reject {}.", pending.seal);
+    let answer = decision_line()?;
+    let _fixture = trusted_fixture()?;
+    let mut store = write_store(&path)?;
+    let (state, persistence_us) = store.decide(pending, &answer)?;
+    println!("{}", json!({"state":state,"persistence_us":persistence_us}));
+    Ok(())
+}
+
+fn active(store: &Store) -> Result<(String, Entry)> {
+    Store::existing(&store.conn)?
+        .filter(|(_, entry)| entry.state == State::Admitted)
+        .ok_or_else(|| "No admitted fixture binding".into())
+}
+
+pub(crate) fn revoke() -> Result<()> {
+    require_console()?;
+    let mut store = write_store(&store_path()?)?;
+    let (prior, entry) = active(&store)?;
+    let expected = format!("revoke {}", entry.proposal_fingerprint);
+    println!("Enter {expected} to revoke the current fixture binding.");
+    let answer = decision_line()?;
+    revoke_binding(&mut store, &prior, &answer)?;
+    println!("{}", json!({"state":State::Revoked}));
+    Ok(())
+}
+
+fn revoke_binding(store: &mut Store, prior: &str, answer: &str) -> Result<()> {
+    let txn = store
+        .conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (current, mut entry) = Store::existing(&txn)?.ok_or("No admitted fixture binding")?;
+    if current != prior
+        || entry.state != State::Admitted
+        || answer != format!("revoke {}", entry.proposal_fingerprint)
+    {
+        return Err("Revocation did not match the active binding".into());
+    }
+    entry.state = State::Revoked;
+    entry.revocation = Some(task_integrity::run_id());
+    Store::save(&txn, &entry)?;
+    task_integrity::check_cancel()?;
+    txn.commit()?;
+    Ok(())
+}
+
+pub(crate) fn reuse() -> Result<()> {
+    require_console()?;
+    let mut store = write_store(&store_path()?)?;
+    let (prior, entry) = active(&store)?;
+    if !entry.current()? {
+        return Err("Admitted binding is incompatible".into());
+    }
+    let run = task_integrity::run_id();
+    let expected = reuse_confirmation(&entry, &run);
+    println!("This performs one owned fixture save and verified readback.");
+    println!("Enter {expected} to authorize this run.");
+    let answer = decision_line()?;
+    println!("{}", run_reuse(&mut store, &prior, &run, &answer)?);
+    Ok(())
+}
+
+fn reuse_confirmation(entry: &Entry, run: &str) -> String {
+    format!("run {} {}", entry.proposal_fingerprint, run)
+}
+
+fn run_reuse(store: &mut Store, prior: &str, run: &str, answer: &str) -> Result<Value> {
+    let _fixture = trusted_fixture()?;
+    let txn = store
+        .conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (current, entry) = Store::existing(&txn)?.ok_or("No admitted fixture binding")?;
+    if current != prior
+        || entry.state != State::Admitted
+        || !entry.current()?
+        || answer != reuse_confirmation(&entry, run)
+    {
+        return Err("Reuse did not match the active binding and fresh run".into());
+    }
+    let (_, binding) = current_binding()?;
+    let evidence = crate::flow::verify_admitted_fixture(binding, run)?;
+    if !evidence.matches_qualification(run, true) {
+        return Err(task_integrity::Fault::VerificationFailed.into());
+    }
+    task_integrity::check_cancel()?;
+    txn.commit()?;
+    Ok(json!({"binding_id":SLOT,"state":State::Admitted,"run_id":run,"effect":evidence}))
+}
+
+#[cfg(test)]
+mod tests;

@@ -10,9 +10,10 @@ use std::{
 pub(crate) const ID: &str = "artifact.verify_saved_text";
 pub(super) const LIMIT: usize = 4096;
 const CONTRACT: u32 = 1;
+pub(super) const VERIFIER_VERSION: u32 = CONTRACT;
 const DISK: &[Capability] = &[Capability::OwnedArtifact, Capability::ReopenDisk];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Adapter {
     Winforms,
@@ -226,14 +227,14 @@ impl Binding {
         if self.adapter != Adapter::Winforms {
             return Err(Fault::PreconditionFailed);
         }
-        self.readback(run, &winforms_folder(artifact_run)?.join("saved.txt"), expected, negative_control)
+        self.readback(run, &winforms_folder(artifact_run)?.join("saved.txt"), expected, negative_control, true)
     }
 
     fn verify<'a>(&self, run: &'a str, file: &Path, expected: &str) -> Result<Evidence<'a>, Fault> {
-        self.readback(run, file, expected, None)
+        self.readback(run, file, expected, None, false)
     }
 
-    fn readback<'a>(&self, run: &'a str, file: &Path, expected: &str, negative_control: Option<&str>) -> Result<Evidence<'a>, Fault> {
+    fn readback<'a>(&self, run: &'a str, file: &Path, expected: &str, negative_control: Option<&str>, qualify_fixture: bool) -> Result<Evidence<'a>, Fault> {
         if expected.is_empty() || expected.len() > LIMIT {
             return Err(Fault::PreconditionFailed);
         }
@@ -244,7 +245,7 @@ impl Binding {
         }
         let input =
             crate::local_files::open_for_readback(file).map_err(|_| Fault::EffectUnknown)?;
-        if negative_control.is_some() { file_identity(&input)?; }
+        if qualify_fixture { file_identity(&input)?; }
         input
             .take(LIMIT as u64 + 1)
             .read_to_end(&mut bytes)
@@ -273,6 +274,8 @@ impl Binding {
 }
 
 impl Evidence<'_> {
+    pub(super) fn readback_us(&self) -> u64 { self.readback_us }
+
     pub(crate) fn matches_qualification(&self, run: &str, matched: bool) -> bool {
         self.run_id == run && self.skill_id == ID && self.skill_version == 1
             && self.adapter == Adapter::Winforms && self.adapter_version == 1
@@ -515,6 +518,13 @@ mod tests {
         assert!(receipt.matches_qualification("fresh", false));
         assert!(!receipt.matches_qualification("stale", false));
         assert!(!receipt.matches_qualification("fresh", true));
+        let mut foreign = receipt;
+        foreign.adapter = Adapter::Notepad;
+        assert!(!foreign.matches_qualification("fresh", false));
+        foreign.adapter = Adapter::Winforms;
+        foreign.verifier_version += 1;
+        assert!(!foreign.matches_qualification("fresh", false));
+
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(dir).unwrap();
     }

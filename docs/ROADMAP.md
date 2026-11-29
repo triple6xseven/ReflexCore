@@ -35,16 +35,12 @@ qualification was integrated at `0341eba` after [Windows CI
 Local Windows acceptance covered both artifact outcomes and scoped in-flight
 cancellation. The qualification receipt is diagnostic output.
 
-**Next implementation step: controlled admission.** Stage a versioned
-proposal for the existing trusted adapter and exact declared ports,
-capabilities and verifier. The runtime must retain the qualification record
-under its own authority and bind the approval request to that exact proposal,
-qualified candidate and fresh run. The operator must be able to inspect the
-requested capabilities and reject the proposal.
-
-Test expiry, replay, replacement of the proposal after review, adapter or
-verifier changes, cancellation and interrupted commits before enabling an
-executable registration. The catalog must only expose a new executable
-binding after an atomic, explicitly approved admission. See
-[Universal Skill Runtime](UNIVERSAL-SKILL-RUNTIME.md) for the discovery and
-qualification contract. Phases E and F remain planned.
+The controlled admission checkpoint adds one separately discoverable fixture
+binding for the existing WinForms saved-text operation. Review retains the
+proposal and qualified evidence in the runtime until an explicit console
+decision. The isolated Windows lifecycle covers approval, inspection,
+separately authorized reuse with independent readback, rejection, revocation
+and recovery. The [runtime contract](UNIVERSAL-SKILL-RUNTIME.md#phase-d-controlled-admission)
+describes that boundary and the [measurements](BENCHMARKS.md) record the
+observed costs. Controlled admission qualification is the final Phase D
+checkpoint. Phases E and F remain planned.

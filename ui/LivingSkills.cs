@@ -12,6 +12,42 @@ public sealed class StudioSkillCatalog
 {
     public StudioSkill[] Skills { get; set; }
     public StudioSkillFlow[] Flows { get; set; }
+    public StudioFixtureAdmission Admission { get; set; }
+}
+
+public sealed class StudioFixtureAdmission
+{
+    public string state { get; set; }
+    public StudioAdmissionRecord record { get; set; }
+}
+
+public sealed class StudioAdmissionRecord
+{
+    public string decision { get; set; }
+    public string proposal_fingerprint { get; set; }
+    public StudioAdmissionProposal proposal { get; set; }
+}
+
+public sealed class StudioAdmissionProposal
+{
+    public string qualification_run { get; set; }
+    public string contract_sha256 { get; set; }
+    public StudioAdmissionContract contract { get; set; }
+    public StudioAdmissionTrial matching { get; set; }
+    public StudioAdmissionTrial mismatching { get; set; }
+}
+
+public sealed class StudioAdmissionContract
+{
+    public string[] capabilities { get; set; }
+    public string verifier { get; set; }
+    public int verifier_version { get; set; }
+}
+
+public sealed class StudioAdmissionTrial
+{
+    public string id { get; set; }
+    public string outcome { get; set; }
 }
 
 public sealed class StudioSkill
@@ -53,6 +89,7 @@ public sealed partial class StudioWindow
     readonly Border skillWorkspace = new();
     readonly TextBlock skillStatus = new();
     readonly ListBox skillList = new();
+    readonly StackPanel admissionDetails = new();
     readonly Canvas skillGraph = new() { Height=310 };
     readonly StackPanel skillInspector = new();
     readonly WrapPanel flowPicker = new();
@@ -136,6 +173,9 @@ public sealed partial class StudioWindow
         evidence.Children.Add(Detail("Inspect the terminal receipt in Queue & History after running an approved composition.",12));
         Space(evidence,LivingButton("Open queue receipts", () => SelectPage(QueuePage)),8);
         Space(stageContent,LivingCard(evidence),12);
+        var admission=StatusPanel("Fixture admission","\uE72E");
+        admission.Children.Add(admissionDetails);
+        Space(stageContent,LivingCard(admission),12);
         var workspace=SplitWorkspace(stageContent,LivingCard(inspect),240);
         var details = new ScrollViewer();
         ConfigureScroll(details,workspace);
@@ -154,11 +194,13 @@ public sealed partial class StudioWindow
         skillLoading = true;
         refreshSkills.IsEnabled = false;
         skillStatus.Text = "Reading the local skill registry…";
+        ShowAdmission(null);
         try
         {
             if (actions?.Skills == null) throw new InvalidOperationException();
             skillCatalog = await Task.Run(actions.Skills);
             FilterSkills();
+            ShowAdmission(skillCatalog.Admission);
             flowPicker.Children.Clear();
             foreach (var flow in skillCatalog.Flows)
             {
@@ -186,6 +228,57 @@ public sealed partial class StudioWindow
             skillLoading = false;
             refreshSkills.IsEnabled = true;
         }
+    }
+
+    void ShowAdmission(StudioFixtureAdmission admission)
+    {
+        admissionDetails.Children.Clear();
+        string status = admission?.state switch
+        {
+            "vacant" => "No operator decision on record",
+            "admitted" => "Admitted for the owned fixture",
+            "rejected" => "Rejected by the operator",
+            "stale" => "Qualification belongs to a different runtime revision",
+            "incompatible" => "Incompatible with the current runtime",
+            "revoked" => "Revoked by the operator",
+            _ => "Admission status unavailable"
+        };
+        admissionDetails.Children.Add(Heading(status,15));
+        var record = admission?.record;
+        if (record?.proposal is StudioAdmissionProposal proposal)
+        {
+            var facts = new StackPanel();
+            Space(facts,Detail("Decision: " + record.decision),4);
+            Space(facts,Detail("Capabilities: " + Join(proposal.contract?.capabilities)),4);
+            Space(facts,Detail("Verifier: " + proposal.contract?.verifier + " v" + proposal.contract?.verifier_version),4);
+            Space(facts,Detail("Qualification run: " + proposal.qualification_run,12),4);
+            Space(facts,Detail("Matching trial: " + proposal.matching?.outcome + " · " + proposal.matching?.id,12),4);
+            Space(facts,Detail("Negative control: " + proposal.mismatching?.outcome + " · " + proposal.mismatching?.id,12),4);
+            Space(facts,Detail("Contract fingerprint: " + proposal.contract_sha256,12),4);
+            Space(facts,Detail("Proposal fingerprint: " + record.proposal_fingerprint,12),4);
+            Space(admissionDetails,new Expander { Header="Qualification evidence",Content=facts },8);
+        }
+        if (admission?.state == "vacant" || admission?.state == "rejected" || admission?.state == "revoked")
+            Space(admissionDetails,Detail("Review in the local operator console with reflexcore learning admission review.",12),8);
+    }
+
+    public void VerifyAdmittedFixtureCatalog()
+    {
+        SelectPage(SkillsPage);
+        UpdateLayout();
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var deadline = DateTime.UtcNow.AddSeconds(7);
+        var polling = new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromMilliseconds(25) };
+        polling.Tick += (_,_) => { if (!skillLoading || DateTime.UtcNow >= deadline) frame.Continue=false; };
+        polling.Start();
+        try { System.Windows.Threading.Dispatcher.PushFrame(frame); }
+        finally { polling.Stop(); }
+        var record=skillCatalog?.Admission?.record;
+        if (skillCatalog?.Admission?.state != "admitted" || record?.decision != "approved" ||
+            record.proposal?.matching?.outcome != "verified" ||
+            record.proposal?.mismatching?.outcome != "mismatch_rejected" ||
+            admissionDetails.Children.OfType<Expander>().Count() != 1)
+            throw new InvalidOperationException("The live admitted binding and both trials were not shown in Skill Flow.");
     }
 
     void FilterSkills()

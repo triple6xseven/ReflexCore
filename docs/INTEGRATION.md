@@ -96,3 +96,15 @@ Before considering a foreground acquisition verified, independently read the res
 Maintenance validation covered the Windows PowerShell VisionLoop and Shared Control self-tests, tray drag marker assertions, Godot source parsing, Studio UI smoke and AMX Mod X 1.10.0.5488 compilation on C. The interactive queued Notepad run returned process_failed and left both owned destinations unpublished. Its previously measured foreground grant restriction remains open. No live local-lobby performance result or full gameplay policy qualification is claimed.
 
 The later fixture diagnostic observed VerificationFailed after the Notepad worker finished. The composition verifier expected a transcoded Unicode string while the editor generated the intended code points. The runtime now uses ASCII source escapes for the expected text and tests the code points independently. A live queued Notepad run independently reopened the source and both derived files in 3,096 ms. The MCP composition fixture also verified a Notepad copy and a WinForms background chain. These are individual functional runs. Windows foreground ownership remains conditional.
+
+## Phase D controlled fixture admission
+
+The optional admitted fixture slot appears in `learning registry` under
+`fixture_admission` and in Studio Skill Flow. Admission and revocation use
+the dedicated interactive console commands. Reuse is separately confirmed.
+The MCP transport and queue do not expose an acquisition or approval action.
+The native Windows acceptance script is `tasks/Test-SkillAdmission.py`
+with `--studio` for the live Skill Flow check. It uses an isolated runtime
+root, a synthetic operator console and the actual release executable.
+Install `pywinpty` and `psutil` in a test environment to run the script.
+These packages are test-only. See [the runtime contract](UNIVERSAL-SKILL-RUNTIME.md#phase-d-controlled-admission).

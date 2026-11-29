@@ -1,4 +1,4 @@
-param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Overview','Agent','Models','Diagnostics')][string]$InitialTab='Overview',[string]$RuntimeRoot)
+param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Overview','Agent','Models','Diagnostics')][string]$InitialTab='Overview',[string]$RuntimeRoot,[switch]$FixtureAdmissionSmoke)
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
 $runtime=$root
@@ -43,7 +43,7 @@ try {
     $refs+=$studio
     Add-Type -TypeDefinition $source -ReferencedAssemblies $refs -ErrorAction Stop
     if($UiSmoke){
-        [ReflexCore.Control.Center]::Smoke($runtime)
+        [ReflexCore.Control.Center]::Smoke($runtime,$FixtureAdmissionSmoke.IsPresent)
         exit 0
     }
     if($SelfTest){
