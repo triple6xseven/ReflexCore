@@ -33,6 +33,7 @@ public sealed partial class StudioWindow : Window
     readonly Border sidebar = new(), pageHead = new();
     readonly StackPanel pageActions=new(){Orientation=Orientation.Horizontal};
     readonly WindowsFormsHost native = new();
+    readonly ScrollViewer localPlay=new();
     readonly ScrollViewer appearance = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly Grid background = new();
     readonly Border wallpaper = new() { IsHitTestVisible = false };
@@ -212,7 +213,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         var footer=ResourceBar();footer.Margin=new Thickness(16,0,16,9);
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
         RefreshResourceBar();
-        body.Children.Add(native);body.Children.Add(overview);body.Children.Add(agentWorkspace);
+        body.Children.Add(native);body.Children.Add(localPlay);body.Children.Add(overview);body.Children.Add(agentWorkspace);
         body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
     }
     void SizeRail()
@@ -238,6 +239,9 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         active=index;title.Text=names[index];
         bool showAppearance=index==6, showWidgets=index==7, showOverview=index==OverviewPage,
             showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;
+        bool showLocalPlay=index==3 && actions?.GameTool!=null;
+        if(showLocalPlay && localPlay.Content==null)BuildLocalPlay();
+        localPlay.Visibility=showLocalPlay?Visibility.Visible:Visibility.Collapsed;
         if(showAppearance && appearance.Content==null)BuildAppearance();
         if(showWidgets && widgets.Content==null)BuildWidgets();
         if(showOverview && overview.Content==null)BuildOverview();
@@ -250,7 +254,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         overview.Visibility=showOverview?Visibility.Visible:Visibility.Collapsed;
         agentWorkspace.Visibility=showNativeAgent?Visibility.Visible:Visibility.Collapsed;
         queueWorkspace.Visibility=showQueue?Visibility.Visible:Visibility.Collapsed;
-        native.Visibility=showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
+        native.Visibility=showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
         var actionHost=showOverview && caption.Visibility==Visibility.Visible?captionActions:(Panel)pageHead.Child;
         if(pageActions.Parent!=actionHost)
         {
@@ -309,6 +313,12 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         string texture=k==3?"alien-alloy.png":k==4?"dark-forged.png":k==6?"zxc-overdrive-rain.png":null;
         Resources["ThemeTexture"]=texture==null?Brushes.Transparent:(System.Windows.Media.Brush)Artwork(texture,600);
         Resources["MaterialButtonTemplate"]=Resources[k==3?"AlienButtonTemplate":k==4?"FantasyButtonTemplate":k==5?"ZxcButtonTemplate":k==6?"OverdriveButtonTemplate":"ModernButtonTemplate"];
+        Resources["ActiveButtonFace"]=Resources["NeonButtonFace"];
+        if((k==1 || k==2) && !SystemParameters.HighContrast)
+        {
+            var face=ClassicButtonFace(k==1);
+            Resources["MaterialButtonTemplate"]=Resources["ActiveButtonFace"]=face;
+        }
         ApplyTypography();Background=background.Background=Brush(theme.Bg);
         sidebar.Background=Brush(theme.Card);pageHead.Background=Brush(theme.Card);
 

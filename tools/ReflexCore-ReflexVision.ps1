@@ -13,6 +13,10 @@ $root = Split-Path $PSScriptRoot -Parent
 
 if ($Action -eq 'Stop') {
     try {
+        $pickerSignal=[Threading.EventWaitHandle]::OpenExisting('Local\ReflexVisionSourceStop')
+        try {[void]$pickerSignal.Set()} finally {$pickerSignal.Dispose()}
+    } catch [Threading.WaitHandleCannotBeOpenedException] {}
+    try {
         $signal = [Threading.EventWaitHandle]::OpenExisting('Local\ReflexVisionStop')
     } catch [Threading.WaitHandleCannotBeOpenedException] {
         Write-Output 'ReflexVision is stopped.'
@@ -30,7 +34,40 @@ if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
 $fixture = $Action -eq 'BenchmarkFixture'
 $window = 0L
 $lobbyLease = $null
-if ($Action -in 'Preview','BenchmarkGame') {
+$instance=$null
+try {
+if ($Action -eq 'Preview' -and !$GamePid) {
+    $first=$false
+    $instance=[Threading.Mutex]::new($true,'Local\ReflexVisionSourceWindow',[ref]$first)
+    if(!$first){return}
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-ThemePalettes.cs') -ReferencedAssemblies System.Drawing.dll
+    $theme=[ReflexCore.Control.ReflexThemeCatalog]::Load()
+    $picker=New-Object Windows.Forms.Form
+    $picker.Text='ReflexVision - Choose capture source'; $picker.StartPosition='CenterScreen'; $picker.TopMost=$true
+    $picker.ClientSize=New-Object Drawing.Size(430,156)
+    $picker.BackColor=$theme.Bg; $picker.ForeColor=$theme.Text
+    $list=New-Object Windows.Forms.ListBox
+    $list.AccessibleName='Capture sources'; $list.Dock='Fill'; $list.BackColor=$theme.Card; $list.ForeColor=$theme.Text
+    $sources=@(Get-Process -Name hl,cstrike -ErrorAction SilentlyContinue | Where-Object MainWindowHandle)
+    foreach ($source in $sources){[void]$list.Items.Add("CS 1.6 - $($source.ProcessName) - PID $($source.Id)")}
+    [void]$list.Items.Add('ReflexVision sandbox - local test scene')
+    $list.SelectedIndex=0
+    $open=New-Object Windows.Forms.Button
+    $open.Text='Open preview'; $open.Dock='Bottom'; $open.Height=36; $open.FlatStyle='Flat'
+    $open.BackColor=$theme.Card; $open.ForeColor=$theme.Text; $open.FlatAppearance.BorderColor=$theme.Accent
+    $open.DialogResult='OK'
+    $picker.Add_Shown({[ReflexCore.Control.ReflexThemeCatalog]::ApplyCaption($picker.Handle,$theme.Dark);$picker.Activate(); $list.Focus() | Out-Null})
+    $picker.Controls.Add($list); $picker.Controls.Add($open); $picker.AcceptButton=$open
+    $stopPicker=[Threading.EventWaitHandle]::new($false,'ManualReset','Local\ReflexVisionSourceStop')
+    $watch=New-Object Windows.Forms.Timer
+    $watch.Interval=200; $watch.Add_Tick({if($stopPicker.WaitOne(0)){$picker.Close()}}); $watch.Start()
+    try {
+        if($picker.ShowDialog() -ne 'OK'){return}
+        if($list.SelectedIndex -eq $sources.Count){$fixture=$true}else{$GamePid=$sources[$list.SelectedIndex].Id}
+    } finally {$watch.Dispose(); $stopPicker.Dispose(); $picker.Dispose(); foreach($source in $sources){$source.Dispose()}}
+}
+if (!$fixture -and $Action -in 'Preview','BenchmarkGame') {
     $games = @(Get-Process -Name hl,cstrike -ErrorAction SilentlyContinue | Where-Object {
         $_.MainWindowHandle -ne [IntPtr]::Zero -and ($GamePid -eq 0 -or $_.Id -eq $GamePid)
     })
@@ -66,7 +103,8 @@ if ($Action -in 'Preview','BenchmarkGame') {
             $list.SelectedIndex=0
             $open=New-Object Windows.Forms.Button
             $open.Text='Show preview'; $open.Dock='Bottom'; $open.DialogResult='OK'
-            $picker.Controls.Add($list); $picker.Controls.Add($open); $picker.AcceptButton=$open
+            $picker.Add_Shown({[ReflexCore.Control.ReflexThemeCatalog]::ApplyCaption($picker.Handle,$theme.Dark);$picker.Activate(); $list.Focus() | Out-Null})
+    $picker.Controls.Add($list); $picker.Controls.Add($open); $picker.AcceptButton=$open
             try { if ($picker.ShowDialog() -ne 'OK') { return }; $selected=$eligible[$list.SelectedIndex] } finally { $picker.Dispose() }
         }
         $games=@($selected.Game)
@@ -107,3 +145,4 @@ if ($frames) {
     $result
     if (!($result | ConvertFrom-Json).completed) { throw 'Benchmark ended before collecting the requested frames.' }
 }
+} finally {if($instance){if($first){$instance.ReleaseMutex()};$instance.Dispose()}}

@@ -105,6 +105,11 @@ public sealed partial class StudioWindow
     {
         for(int i=1;i<6;i++){
             SelectPage(i);UpdateLayout();Forms.Application.DoEvents();
+            if(i==3 && actions?.GameTool!=null){
+                if(!localPlay.IsVisible || localPlay.Content==null || native.IsVisible)
+                    throw new InvalidOperationException("Local play workspace did not become visible");
+                continue;
+            }
             if(pages.SelectedIndex!=i || !native.IsVisible || !pages.TabPages[i].Visible)
                 throw new InvalidOperationException("An operator page did not become visible");
         }

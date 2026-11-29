@@ -34,12 +34,12 @@ static class Ticker {
         long n = Stopwatch.GetTimestamp();
         double dt = Math.Min(0.05, (n - last) / (double)Stopwatch.Frequency); last = n;
         try {
-            var frame = Items.ToArray();
-            foreach (var callback in frame) {
+            for(int i=Items.Count-1;i>=0;i--) {
+                var callback=Items[i];
                 bool keep = false;
                 try { keep = callback(dt); }
                 catch (InvalidOperationException) { /* Detached visual. */ }
-                if (!keep) Items.Remove(callback);
+                if (!keep) Items.RemoveAt(i);
             }
         } finally {
             ticking = false;

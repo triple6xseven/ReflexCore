@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 
 uniform sampler2D fabric_texture : source_color, filter_linear_mipmap;
+uniform bool bare_skin = false;
 uniform vec4 stocking_tint : source_color;
 uniform vec4 welt_tint : source_color;
 
@@ -16,5 +17,11 @@ void fragment() {
 	vec3 normal = normalize(FRONT_FACING ? NORMAL : -NORMAL);
 	float satin = pow(max(0.0, dot(normal, vec3(-0.29, 0.38, 0.88))), 18.0);
 	ALBEDO = mix(painted, fabric * curved_shade + satin * 0.035, coverage);
+    if (bare_skin) {
+        // The first atlas island holds the leg. Preserve its painted shadows
+        // while warming the skin gradually across the top of the chart.
+        float skin_area = chart * smoothstep(8.0, 62.0, atlas.y);
+        ALBEDO = mix(painted, painted * vec3(0.95, 0.78, 0.73), skin_area);
+    }
 	ROUGHNESS = 0.9;
 }

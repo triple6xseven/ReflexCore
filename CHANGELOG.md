@@ -1,5 +1,8 @@
 ## Unreleased - Studio native workspaces
 
+- Add configurable host CPU, GPU, RAM and workspace capacity to the status bar. Update the ambient sheet, emblem highlights, tooltips and Windows theme buttons.
+- Group local play, capture and recordings in the CS 1.6 workspace. Open the ReflexVision test scene independently of a game and reuse a single team lobby. Update the ZXC bare-leg material.
+
 - Render the Overview emblem with twisted translucent ribbons and share ambient lighting across the title bar and workspace. Add a themed sidebar history menu and mouse navigation.
 
 - Add native Overview, Agent and Queue & History with the existing queue approvals, cancellation and verified evidence.

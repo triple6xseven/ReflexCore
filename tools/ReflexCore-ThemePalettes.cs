@@ -9,7 +9,7 @@ using System.Text;
 
 namespace ReflexCore.Control
 {
-    internal sealed class ReflexImportedTheme
+    public sealed class ReflexImportedTheme
     {
         public readonly string Name, Font;
         public readonly bool Dark;
@@ -25,7 +25,7 @@ namespace ReflexCore.Control
         }
     }
 
-    internal static class ReflexThemeCatalog
+    public static class ReflexThemeCatalog
     {
         // Values directly extracted from zxcLagLab 2.2.0-preview.35 Themes.cs; no modified theme RGBs.
         internal static readonly ReflexImportedTheme[] All = {
@@ -89,7 +89,14 @@ namespace ReflexCore.Control
             foreach (var item in All) if (item.Name == "Hacker") return item;
             throw new InvalidOperationException("No Hacker theme in imported palette data");
         }
-        internal static ReflexImportedTheme Load()
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
+        public static void ApplyCaption(IntPtr handle,bool dark)
+        {
+            int enabled=dark?1:0;
+            DwmSetWindowAttribute(handle,20,ref enabled,sizeof(int));
+        }
+        public static ReflexImportedTheme Load()
         {
             try {
                 if (File.Exists(SettingsPath) && new FileInfo(SettingsPath).Length <= 160)

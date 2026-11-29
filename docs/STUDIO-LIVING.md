@@ -6,10 +6,18 @@ This preview adapts the supplied emerald and cyan command center into an origina
 
 - WPF Overview, Agent and Queue & History. Each uses live data from the existing queue and dispatches through existing request handlers.
 - Custom title bar, animated sidebar selection, palette search, and reusable WPF controls. The native host and operation authorization remain in place.
-- One managed decorative timer with fixed 34 ms and 67 ms intervals for Ultra and Balanced. Frozen WPF brushes and geometries back the three atmospheres and the emblem. Updates are transforms over bounded vectors. The timer stops when inactive, minimized, hidden, in high contrast, in reduced-motion mode, or when disabled. Runtime state reporting is separate.
+- One managed decorative timer with 42 ms and 83 ms intervals for Ultra and Balanced. Frozen WPF brushes and geometries back the three atmospheres and the emblem. Updates are transforms over bounded vectors. The timer stops when inactive, minimized, hidden, in high contrast, in reduced-motion mode, or when disabled. Runtime state reporting is separate.
 - Separate receipt outcome, verification evidence and folder verdict. Verification is not a UI-controlled option. The UI neither supplies synthetic progress nor infers success from an absent receipt.
 
 The profile retains the selected theme. Motion settings are stored locally with the Studio appearance preferences. The preview does not change the published Windows package.
+
+## Status bar and local play
+
+Appearance → Background and motion → Motion → Status bar controls the four footer readings individually. CPU covers the host processor group, GPU shows the busiest reported adapter engine, RAM shows used and total physical memory, and Workspace shows free space on the project drive. A dash means a reading is unavailable. The tray and Studio share the same Windows resource sampler.
+
+The CS 1.6 & Control workspace groups team play, ReflexVision, operator controls and recordings. Show ReflexVision opens a source chooser. The built-in test scene runs without a game. Choosing a game retains the existing local-match checks. Closing the chooser starts no capture. The Windows XP and Windows 7 Aero themes load the corresponding .NET Framework Luna and Aero button templates.
+
+On a 12-logical-processor desktop, a foreground Ultra Overview sample over approximately eight seconds measured 4.30% system-normalized process CPU and 115.5 MiB of private memory before the change. The revised renderer measured 2.37% and 105.2 MiB in a single sample using the same runtime directory. Window focus was checked throughout each interval. These measurements do not establish scroll frame times or GPU speedup.
 
 ## Windows observations
 

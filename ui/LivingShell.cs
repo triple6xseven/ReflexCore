@@ -28,6 +28,7 @@ public sealed class StudioActions
 {
     public Func<StudioQueueRow[]> Snapshot { get; set; }
     public Func<string, StudioQueueRow> Inspect { get; set; }
+    public Action<string> GameTool { get; set; }
     public Action<string> Workflow { get; set; }
     public Action<string> Preview { get; set; }
     public Func<string, string, string> QueueCommand { get; set; }
@@ -56,6 +57,7 @@ public sealed partial class StudioWindow
             Source = new Uri("/ReflexCore.Studio;component/LivingDesign.xaml", UriKind.Relative)
         });
         var values = WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, LivingPreferences));
+        for(int i=0;i<meterNames.Length;i++)showMeter[i]=WidgetSettings.Bool(values,"show_"+meterNames[i],true);
         livingEffects = WidgetSettings.Bool(values, "effects", true);
         ambientEnabled = WidgetSettings.Bool(values, "ambient", true);
         reduceMotion = WidgetSettings.Bool(values, "reduced_motion");
@@ -63,7 +65,7 @@ public sealed partial class StudioWindow
         motionPreset = Math.Max(0, Math.Min(2, (int)WidgetSettings.Number(values, "motion_preset", 1)));
         materialIntensity = Math.Max(.25, Math.Min(1, WidgetSettings.Number(values, "material_intensity", .72)));
         panelOpacity = Math.Max(.68, Math.Min(1, WidgetSettings.Number(values,"panel_opacity",.88)));
-        backdropAmount = Math.Max(0, Math.Min(.44, WidgetSettings.Number(values,"backdrop_amount",.06)));
+        backdropAmount = Math.Max(0, Math.Min(.85, WidgetSettings.Number(values,"backdrop_amount",.34)));
         IsVisibleChanged += (_, _) => UpdateLivingClock();
         Activated += (_, _) => UpdateLivingClock();
         Deactivated += (_, _) => UpdateLivingClock();
@@ -74,6 +76,14 @@ public sealed partial class StudioWindow
             SystemParameters.StaticPropertyChanged -= LivingAccessibilityChanged;
             living.Set(false, false, true, false);
         };
+        AddHandler(ToolTipService.ToolTipOpeningEvent,new ToolTipEventHandler((sender,e)=>{
+            if(e.Source is FrameworkElement owner && owner.ToolTip is string captionText)
+            {
+                var tip=new ToolTip{Content=captionText,Style=(Style)FindResource("HistoryTip"),Padding=new Thickness(10,6,10,6)};
+                tip.Resources.MergedDictionaries.Add(Resources);
+                owner.ToolTip=tip;
+            }
+        }),true);
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.K || Keyboard.Modifiers != ModifierKeys.Control) return;
@@ -119,7 +129,7 @@ public sealed partial class StudioWindow
             Resources["GlassInnerDepth"] = Resources["GlassInnerEdge"] = Resources["GlassButtonGlow"] = Brushes.Transparent;
             Resources["FeaturedGlow"] = null;
             Resources["GlassFeatured"] = SystemColors.WindowBrush;
-            Resources["CaptionBed"] = Resources["CaptionGlass"] = Resources["SwitchOff"] = SystemColors.WindowBrush;
+            Resources["HeaderSurface"] = Resources["CaptionGlass"] = Resources["SwitchOff"] = SystemColors.WindowBrush;
             Resources["SwitchThumb"] = SystemColors.WindowTextBrush;
             Resources["LivingRail"] = Resources["LivingNavActive"] = SystemColors.WindowBrush;
             Resources["LivingAction"] = SystemColors.HighlightBrush;
@@ -163,17 +173,15 @@ public sealed partial class StudioWindow
         Resources["LivingWell"] = Fill(Blend(bg, card, .35));
         var rim=Blend(Col(theme.Track),cyan,theme.Dark?.31:.19);
         Resources["LivingLine"] = GlassProfile(Blend(rim,cyan,.22), rim, Blend(card,rim,.38), Blend(rim,accent,.32));
-        var bed = new LinearGradientBrush(Alpha(bg,0), bg, 0);
-        bed.GradientStops.Add(new GradientStop(bg,.39));
-        bed.Freeze();
-        Resources["CaptionBed"] = bed;
+        // Paint the complete title region in one pass, including DWM's caption reservation.
+        Resources["HeaderSurface"] = Gradient(Blend(bg,accent,.025),Blend(bg,cyan,.075));
         Resources["CaptionOutline"] = Gradient(Blend(rim,cyan,.24),Blend(rim,accent,.66));
         Resources["CaptionGlass"] = GlassProfile(Blend(bg, cyan, .18), bg, Blend(bg, card, .45), Blend(bg, accent, .25));
         Resources["SwitchOff"] = Gradient(Blend(Col(theme.Track),card,.40),bg);
         Resources["SwitchThumb"] = Fill(Blend(Col(theme.Text),cyan,.16));
-        Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.30,.25),theme.Dark?62:32);
-        Resources["LivingRoomCyan"] = RoomGlow(cyan,new Point(.76,.82),theme.Dark?65:31);
-        Resources["LivingRoomViolet"] = RoomGlow(purple,new Point(.85,.13),theme.Dark?27:20);
+        Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.5,.5),theme.Dark?92:32,.49,.49);
+        Resources["LivingRoomCyan"] = RoomGlow(cyan,new Point(.5,.5),theme.Dark?89:31,.49,.49);
+        Resources["LivingRoomViolet"] = RoomGlow(purple,new Point(.5,.5),theme.Dark?27:20,.49,.49);
         int panelAlpha = (int)((theme.Dark ? 231 : 248) * panelOpacity);
         Resources["LivingPanel"] = GlassProfile(Alpha(Blend(card, cyan, .065 * materialIntensity), panelAlpha),
             Alpha(Blend(bg, card, .73), panelAlpha), Alpha(Blend(bg, card, .46), panelAlpha),
@@ -190,10 +198,24 @@ public sealed partial class StudioWindow
         action.Freeze();
         Resources["LivingAction"] = action;
         Resources["LivingHalo"] = Halo(accent);
+        Resources["EmeraldGlint"]=Glint(accent);
+        Resources["CyanGlint"]=Glint(cyan);
         Resources["LivingAmbient"] = Halo(Blend(accent,cyan,.34));
         Resources["LivingAmbientSecondary"] = Halo(Blend(cyan,purple,.48));
         Resources["LivingStateText"] = Fill(accent);
         living.Palette(accent, cyan, purple);
+        if(theme.ControlKind==1 || theme.ControlKind==2)
+        {
+            bool xp=theme.ControlKind==1;
+            Resources["LivingControl"]=GlassProfile(Col(xp?"#FFFFFF":"#F8FCFF"),Col(xp?"#F9F7F1":"#E8F3FC"),
+                Col(xp?"#ECE9D8":"#CFDFEC"),Col(xp?"#DED9C5":"#EFF9FF"));
+            Resources["LivingLine"]=Fill(Col(xp?"#45689A":"#7794AA"));
+            Resources["HeaderSurface"]=GlassProfile(Col(xp?"#388EFF":"#E6F6FF"),Col(xp?"#1166EB":"#AED9F3"),
+                Col(xp?"#0853D3":"#96C5E4"),Col(xp?"#1946AA":"#D1EFFF"));
+            Resources["CaptionGlass"]=Resources["LivingControl"];
+            Resources["GlassSheen"]=Resources["GlassFoot"]=Resources["GlassButtonGlow"]=Brushes.Transparent;
+            Resources["FeaturedGlow"]=null;
+        }
         lastTone = null;
     }
 
@@ -219,10 +241,10 @@ public sealed partial class StudioWindow
         return brush;
     }
 
-    static RadialGradientBrush RoomGlow(Color hue,Point origin,int strength)
+    static RadialGradientBrush RoomGlow(Color hue,Point origin,int strength,double radiusX=.67,double radiusY=.64)
     {
         var brush=new RadialGradientBrush {
-            Center=origin,GradientOrigin=origin,RadiusX=.67,RadiusY=.64
+            Center=origin,GradientOrigin=origin,RadiusX=radiusX,RadiusY=radiusY
         };
         brush.GradientStops.Add(new GradientStop(Alpha(hue,strength),0));
         brush.GradientStops.Add(new GradientStop(Alpha(hue,strength/3),.53));
@@ -241,6 +263,17 @@ public sealed partial class StudioWindow
     static LinearGradientBrush Gradient(Color top, Color bottom)
     {
         var brush = new LinearGradientBrush(top, bottom, new Point(0,0), new Point(.8,1));
+        brush.Freeze();
+        return brush;
+    }
+
+    static RadialGradientBrush Glint(Color hue)
+    {
+        var brush=new RadialGradientBrush();
+        brush.GradientStops.Add(new GradientStop(Blend(hue,Colors.White,.86),0));
+        brush.GradientStops.Add(new GradientStop(Alpha(hue,208),.078));
+        brush.GradientStops.Add(new GradientStop(Alpha(hue,53),.30));
+        brush.GradientStops.Add(new GradientStop(Alpha(hue,0),1));
         brush.Freeze();
         return brush;
     }
@@ -292,9 +325,11 @@ public sealed partial class StudioWindow
     Border LivingCard(UIElement child)
     {
         var interior = new Grid();
-        interior.Children.Add(GlassMaterial.Layer("GlassInnerDepth"));
-        interior.Children.Add(GlassMaterial.Layer("GlassSheen",.27));
-        interior.Children.Add(GlassMaterial.Layer("GlassFoot", .18));
+        var finish=new Grid {CacheMode=new BitmapCache(.5),IsHitTestVisible=false};
+        interior.Children.Add(finish);
+        finish.Children.Add(GlassMaterial.Layer("GlassInnerDepth"));
+        finish.Children.Add(GlassMaterial.Layer("GlassSheen",.27));
+        finish.Children.Add(GlassMaterial.Layer("GlassFoot", .18));
         interior.Children.Add(child);
         GlassMaterial.Clip(interior,14);
         var border = new Border { Child = interior, BorderThickness = new Thickness(1) };
@@ -310,13 +345,18 @@ public sealed partial class StudioWindow
         parent.Children.Add(child);
     }
 
+    readonly HashSet<ScrollViewer> wheelViewers=new();
+
     void ConfigureScroll(ScrollViewer target, UIElement content)
     {
         target.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Resources["LivingScroll"];
         target.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         target.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         target.Content = content;
-        new SmoothWheel(target, () => smooth && DecorativeActive, () => 142);
+        if(!wheelViewers.Contains(target)){
+            wheelViewers.Add(target);
+            new SmoothWheel(target, () => smooth && DecorativeActive, () => 210);
+        }
     }
 
     void RunWorkflow(string command) => Dispatch(() => actions?.Workflow?.Invoke(command));
@@ -359,7 +399,20 @@ public sealed partial class StudioWindow
         opacity.ValueChanged+=(_,_)=>{panelOpacity=opacity.Value;ApplyLivingPalette(current);};
         opacity.LostMouseCapture+=(_,_)=>Save("panel_opacity",panelOpacity);
         opacity.LostKeyboardFocus+=(_,_)=>Save("panel_opacity",panelOpacity);
-        var backdrop=new Slider{Minimum=0,Maximum=.44,Value=backdropAmount,SmallChange=.025};
+        var meters=new StackPanel();
+        panel.Children.Add(new Expander{Header="Status bar",Content=meters});
+        for(int index=0;index<meterNames.Length;index++)
+        {
+            int i=index;
+            AddSwitch(meters,meterNames[i],new Sw(showMeter[i]),value=>{
+                showMeter[i]=value;
+                meterViews[i].Visibility=value?Visibility.Visible:Visibility.Collapsed;
+                Save("show_"+meterNames[i],value);
+                nextSample=DateTime.MinValue;
+                RefreshResourceBar();
+            });
+        }
+        var backdrop=new Slider{Minimum=0,Maximum=.85,Value=backdropAmount,SmallChange=.025};
         System.Windows.Automation.AutomationProperties.SetName(backdrop,"Desktop backdrop transparency");
         Space(panel,Detail("Desktop backdrop transparency",12),12);
         panel.Children.Add(backdrop);

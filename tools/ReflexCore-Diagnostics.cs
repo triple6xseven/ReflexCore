@@ -92,6 +92,10 @@ namespace ReflexCore.Diagnostics
             chart.ForeColor=text;
             chart.AccentColor=highlight;
             chart.Invalidate();
+            foreach(var grid in new[]{runs,trace,procGrid})
+                if(grid!=null)foreach(System.Windows.Forms.Control child in grid.Controls)
+                    if(child is ScrollBar && child.IsHandleCreated)ThemeScroll(child,surface);
+
         }
 
         private static void SelectSection(Panel[] screens,List<Button> buttons,int selected)
@@ -263,13 +267,22 @@ namespace ReflexCore.Diagnostics
             return layout;
         }
         static Label MakeLabel(string s,Font font,Color color){return new Label{Text=s,ForeColor=color,BackColor=Color.Transparent,Font=font,AutoEllipsis=true,Padding=new Padding(10)};}
+        [System.Runtime.InteropServices.DllImport("uxtheme.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int SetWindowTheme(IntPtr window,string theme,string subId);
+        static void ThemeScroll(System.Windows.Forms.Control bar,Color surface){
+            SetWindowTheme(bar.Handle,surface.GetBrightness()<.5f?"DarkMode_Explorer":"Explorer",null);
+            bar.Invalidate();
+        }
         static DataGridView Grid(){
             var g=new DataGridView{ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,
                 RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,
                 BackgroundColor=bg,GridColor=Color.FromArgb(38,57,45),BorderStyle=BorderStyle.None,EnableHeadersVisualStyles=false};
             g.ColumnHeadersDefaultCellStyle.BackColor=panel;g.ColumnHeadersDefaultCellStyle.ForeColor=accent;
             g.DefaultCellStyle.BackColor=bg;g.DefaultCellStyle.ForeColor=fg;g.DefaultCellStyle.SelectionBackColor=Color.FromArgb(35,83,55);
-            g.DefaultCellStyle.SelectionForeColor=Color.White;g.RowTemplate.Height=25;return g;
+            g.DefaultCellStyle.SelectionForeColor=Color.White;g.RowTemplate.Height=25;
+            foreach(System.Windows.Forms.Control child in g.Controls)
+                if(child is ScrollBar)child.HandleCreated+=delegate{ThemeScroll(child,g.BackgroundColor);};
+            return g;
         }
         void OnBenchmark(object sender,EventArgs e)
         {
@@ -365,6 +378,7 @@ namespace ReflexCore.Diagnostics
                 // Newest FIRST, independent of how the user last sorted the grid.
                 runs.Sort(runs.Columns[0],System.ComponentModel.ListSortDirection.Descending);
                 chart.Invalidate();
+
                 runs.ClearSelection();
                 var previous=runs.Rows.Cast<DataGridViewRow>().FirstOrDefault(r=>Convert.ToString(r.Cells[7].Value)==previousRun);
                 if(runs.Rows.Count>0)(previous??runs.Rows[0]).Selected=true;
