@@ -282,6 +282,17 @@
         "docs/WORLD-STATE.md",
         "src/world.rs"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "world-entity-tracking",
+      "shard": "universal-01",
+      "keys": [
+        "entity tracking",
+        "fixture generation",
+        "src/world/tracking.rs",
+        "docs/WORLD-STATE.md"
+      ]
     }
   ]
 }
