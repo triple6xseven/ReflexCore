@@ -3,6 +3,8 @@
 use super::{discovery, saved_text, Skill};
 #[path = "experience.rs"]
 mod experience;
+#[path = "sdk.rs"]
+pub(crate) mod sdk;
 use crate::{local_files, task_integrity, Result};
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -265,7 +267,9 @@ impl Entry {
             _ => false,
         };
         Ok(state_valid
-            && p.binding_id == SLOT
+            && (p.binding_id == SLOT
+                || (p.binding_id.starts_with("sdk.")
+                    && sdk::Resolved::valid_key(&p.contract, &p.binding_id)?))
             && hex(&p.candidate_sha256, 64)
             && hex(&p.runtime_compatibility, 64)
             && hex(&p.qualification_run, 56)
@@ -281,14 +285,17 @@ impl Entry {
     }
 
     fn current(&self) -> Result<bool> {
+        if self.proposal.binding_id != SLOT {
+            return Ok(self.proposal.runtime_compatibility == sdk::runtime_key()?
+                && sdk::Resolved::is_current(&self.proposal.contract)?);
+        }
         let (skill, binding) = current_binding()?;
         Ok(self.proposal.contract == contract(skill, binding)
             && self.proposal.runtime_compatibility == compatible_runtime())
     }
 }
 
-// A single slot and an immediate SQLite transaction give checked replacement,
-// concurrent-writer exclusion and journal rollback without replayable tickets.
+// One SQLite write lock covers fixture and SDK admissions and their experience writes.
 struct Store {
     conn: Connection,
     _directory: local_files::Directory,
@@ -356,11 +363,75 @@ impl Store {
             [],
             |r| r.get(0),
         )?;
-        if app != APPLICATION_ID || version != STORE_VERSION || objects != 1 || sql != CREATE_TABLE
+        let valid_objects = match objects {
+            1 => true,
+            2 => Self::sdk_table(conn)?,
+            _ => false,
+        };
+        if app != APPLICATION_ID
+            || version != STORE_VERSION
+            || !valid_objects
+            || sql != CREATE_TABLE
         {
             return Err("Incompatible admission registry".into());
         }
         Ok(())
+    }
+
+    fn sdk_table(conn: &Connection) -> Result<bool> {
+        let mut query = conn.prepare(
+            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='sdk_admission_v1'",
+        )?;
+        let mut rows = query.query([])?;
+        let Some(row) = rows.next()? else {
+            return Ok(false);
+        };
+        if row.get::<_, String>(0)? != sdk::DDL {
+            return Err("Incompatible SDK admission schema".into());
+        }
+        Ok(true)
+    }
+
+    fn sdk_entries(conn: &Connection) -> Result<Vec<(String, Entry)>> {
+        if !Self::sdk_table(conn)? {
+            return Ok(Vec::new());
+        }
+        let mut statement = conn.prepare(
+            "SELECT binding_id, CASE WHEN length(CAST(record AS BLOB)) BETWEEN 1 AND 8192
+             THEN record END FROM sdk_admission_v1 ORDER BY binding_id LIMIT 17",
+        )?;
+        let entries = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut bindings = Vec::new();
+        let mut owners = std::collections::BTreeSet::new();
+        for row in entries {
+            let (key, raw) = row?;
+            let entry: Entry = serde_json::from_str(&raw)?;
+            if entry.proposal.binding_id != key
+                || !key.starts_with("sdk.")
+                || !entry.valid()?
+                || !owners.insert(
+                    sdk::Resolved::from_contract(&entry.proposal.contract)?
+                        .owner()
+                        .to_owned(),
+                )
+                || bindings.len() >= sdk::MAX_ADMISSIONS
+            {
+                return Err("Incompatible SDK registry record".into());
+            }
+            bindings.push((raw, entry));
+        }
+        Ok(bindings)
+    }
+
+    fn existing_for(conn: &Connection, key: &str) -> Result<Option<(String, Entry)>> {
+        if key == SLOT {
+            return Self::existing(conn);
+        }
+        Ok(Self::sdk_entries(conn)?
+            .into_iter()
+            .find(|(_, entry)| entry.proposal.binding_id == key))
     }
 
     fn existing(conn: &Connection) -> Result<Option<(String, Entry)>> {
@@ -379,7 +450,7 @@ impl Store {
         }
         let raw: String = row.get(2)?;
         let entry: Entry = serde_json::from_str(&raw)?;
-        if rows.next()?.is_some() || !entry.valid()? {
+        if rows.next()?.is_some() || entry.proposal.binding_id != SLOT || !entry.valid()? {
             return Err("Incompatible admission registry record".into());
         }
         Ok(Some((raw, entry)))
@@ -389,6 +460,33 @@ impl Store {
         let payload = serde_json::to_string(entry)?;
         if payload.len() > MAX_RECORD || !entry.valid()? {
             return Err("Invalid admission record".into());
+        }
+        if entry.proposal.binding_id != SLOT {
+            let resolved = sdk::Resolved::from_contract(&entry.proposal.contract)?;
+            let entries = Self::sdk_entries(conn)?;
+            let mut replaces = false;
+            for (_, old) in &entries {
+                let owner = sdk::Resolved::from_contract(&old.proposal.contract)?;
+                let same_key = old.proposal.binding_id == entry.proposal.binding_id;
+                if same_key != (owner.owner() == resolved.owner()) {
+                    return Err(
+                        "SDK skill or package identity already belongs to another binding".into(),
+                    );
+                }
+                replaces |= same_key;
+            }
+            if !replaces && entries.len() >= sdk::MAX_ADMISSIONS {
+                return Err("SDK registry capacity reached".into());
+            }
+            if !Self::sdk_table(conn)? {
+                conn.execute_batch(sdk::DDL)?;
+            }
+            conn.execute(
+                "INSERT INTO sdk_admission_v1(binding_id,record) VALUES(?1,?2)
+                 ON CONFLICT(binding_id) DO UPDATE SET record=excluded.record",
+                params![entry.proposal.binding_id, payload],
+            )?;
+            return Ok(());
         }
         conn.execute(
             "INSERT INTO admission(slot,record) VALUES(1,?1)
@@ -415,7 +513,7 @@ impl Store {
         let txn = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current = Self::existing(&txn)?;
+        let current = Self::existing_for(&txn, &pending.proposal.binding_id)?;
         if current.as_ref().map(|(raw, _)| raw) != pending.prior.as_ref()
             || current
                 .as_ref()
@@ -524,13 +622,12 @@ fn decision_line() -> Result<String> {
     Ok(line.trim_end_matches(['\r', '\n']).into())
 }
 
-fn stage(path: &Path, state: impl Fn(State)) -> Result<Pending> {
+fn previous(path: &Path, key: &str) -> Result<Option<String>> {
     task_integrity::check_cancel()?;
-    let _fixture = trusted_fixture()?;
     let prior = if path.try_exists()? {
         // A restarted operator review gives SQLite a writable connection
         // to recover a transaction interrupted by application termination.
-        Store::existing(&write_store(path)?.conn)?
+        Store::existing_for(&write_store(path)?.conn, key)?
     } else {
         None
     };
@@ -540,13 +637,23 @@ fn stage(path: &Path, state: impl Fn(State)) -> Result<Pending> {
     {
         return Err("An admission already exists. Inspect or revoke it first".into());
     }
+    Ok(prior.map(|(raw, _)| raw))
+}
+
+fn qualify(state: &impl Fn(State)) -> Result<Qualified> {
+    let _fixture = trusted_fixture()?;
     let found = Discovered(discovery::discover(DESCRIPTOR)?);
     state(State::Discovered);
     let validated = found.validate()?;
     state(State::Validated);
     let qualified = validated.qualify()?;
     state(State::Qualified);
-    qualified.propose(prior.map(|(raw, _)| raw))
+    Ok(qualified)
+}
+
+fn stage(path: &Path, state: impl Fn(State)) -> Result<Pending> {
+    let prior = previous(path, SLOT)?;
+    qualify(&state)?.propose(prior)
 }
 
 pub(crate) fn review() -> Result<()> {
@@ -575,7 +682,11 @@ pub(crate) fn review() -> Result<()> {
 }
 
 fn active(store: &Store) -> Result<(String, Entry)> {
-    Store::existing(&store.conn)?
+    active_for(store, SLOT)
+}
+
+fn active_for(store: &Store, key: &str) -> Result<(String, Entry)> {
+    Store::existing_for(&store.conn, key)?
         .filter(|(_, entry)| entry.state == State::Admitted)
         .ok_or_else(|| "No admitted fixture binding".into())
 }
@@ -593,10 +704,14 @@ pub(crate) fn revoke() -> Result<()> {
 }
 
 fn revoke_binding(store: &mut Store, prior: &str, answer: &str) -> Result<()> {
+    revoke_for(store, SLOT, prior, answer)
+}
+
+fn revoke_for(store: &mut Store, key: &str, prior: &str, answer: &str) -> Result<()> {
     let txn = store
         .conn
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let (current, mut entry) = Store::existing(&txn)?.ok_or("No admitted fixture binding")?;
+    let (current, mut entry) = Store::existing_for(&txn, key)?.ok_or("No admitted binding")?;
     if current != prior
         || entry.state != State::Admitted
         || answer != format!("revoke {}", entry.proposal_fingerprint)
@@ -632,12 +747,28 @@ fn reuse_confirmation(entry: &Entry, run: &str) -> String {
 }
 
 fn run_reuse(store: &mut Store, prior: &str, run: &str, answer: &str) -> Result<Value> {
+    run_binding(store, SLOT, prior, run, answer, None)
+}
+
+fn run_binding(
+    store: &mut Store,
+    key: &str,
+    prior: &str,
+    run: &str,
+    answer: &str,
+    resolved: Option<&sdk::Resolved>,
+) -> Result<Value> {
     let _fixture = trusted_fixture()?;
     let txn = store
         .conn
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let (current, entry) = Store::existing(&txn)?.ok_or("No admitted fixture binding")?;
-    if current != prior
+    let (current, entry) = Store::existing_for(&txn, key)?.ok_or("No admitted binding")?;
+    let contract_matches = match resolved {
+        Some(package) => key != SLOT && package.digest()? == entry.proposal.contract_sha256,
+        None => key == SLOT,
+    };
+    if !contract_matches
+        || current != prior
         || entry.state != State::Admitted
         || !entry.current()?
         || answer != reuse_confirmation(&entry, run)
@@ -646,19 +777,22 @@ fn run_reuse(store: &mut Store, prior: &str, run: &str, answer: &str) -> Result<
     }
     task_integrity::check_cancel()?;
     let (skill, binding) = current_binding()?;
-    let identity = experience::Identity::current(SLOT, skill, binding, entry.proposal.contract_sha256)?;
+    let identity =
+        experience::Identity::current(key, skill, binding, entry.proposal.contract_sha256)?;
     let started = Instant::now();
     let mut experience = experience::Store::start(run, &identity, &entry.proposal_fingerprint)?;
     let start_us = started.elapsed().as_micros();
-    let result = crate::flow::verify_admitted_fixture(binding, run).and_then(|evidence| {
-        if !evidence.matches_qualification(run, true) {
-            return Err(task_integrity::Fault::EffectUnknown.into());
-        }
-        if task_integrity::cancelled() {
-            return Err(task_integrity::Fault::CancelledUnknown.into());
-        }
-        Ok(evidence)
-    });
+    let mut negative_control = None;
+    let result =
+        sdk::select_effect(resolved, binding, run, &mut negative_control).and_then(|evidence| {
+            if !evidence.matches_qualification(run, true) {
+                return Err(task_integrity::Fault::EffectUnknown.into());
+            }
+            if task_integrity::cancelled() {
+                return Err(task_integrity::Fault::CancelledUnknown.into());
+            }
+            Ok(evidence)
+        });
     let finished = Instant::now();
     let recorded = experience.finish(run, &result).is_ok();
     let write_us = start_us + finished.elapsed().as_micros();
@@ -667,14 +801,21 @@ fn run_reuse(store: &mut Store, prior: &str, run: &str, answer: &str) -> Result<
     }
     let evidence = result?;
     txn.commit()?;
-    Ok(json!({"binding_id":SLOT,"state":State::Admitted,"run_id":run,"effect":evidence,
-        "experience_recorded":recorded,"experience_write_us":write_us}))
+    let mut receipt = json!({"binding_id":key,"state":State::Admitted,"run_id":run,"effect":evidence,
+        "experience_recorded":recorded,"experience_write_us":write_us});
+    if let Some(control) = negative_control {
+        receipt["negative_control"] = serde_json::to_value(control)?;
+    }
+    Ok(receipt)
 }
 
 fn read_experience(detailed: bool) -> Result<Value> {
     let (skill, binding) = current_binding()?;
     let key = fingerprint(&contract(skill, binding))?;
-    experience::inspect(&experience::Identity::current(SLOT, skill, binding, key)?, detailed)
+    experience::inspect(
+        &experience::Identity::current(SLOT, skill, binding, key)?,
+        detailed,
+    )
 }
 
 pub(crate) fn experience_catalog() -> Value {
@@ -693,7 +834,9 @@ pub(crate) fn recover_experience() -> Result<()> {
         return Err("No admission store to recover from".into());
     }
     let mut store = write_store(&path)?;
-    let guard = store.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let guard = store
+        .conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
     let interrupted = experience::Store::recover()?;
     guard.commit()?;
     println!("{}", json!({"interrupted_recovered":interrupted}));

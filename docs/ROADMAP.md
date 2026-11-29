@@ -50,4 +50,17 @@ Phase E adds bounded, compatible experience for the admitted saved-text
 fixture. Exact binding and verifier identity and a known matching Windows
 environment govern which observations appear in compatible counts. Past
 results grant no permission. The [Phase E contract](UNIVERSAL-SKILL-RUNTIME.md#phase-e-skill-experience)
-describes isolation, recovery and legacy data. Phase F remains planned.
+describes isolation, recovery and legacy data. Phase E closed at
+`75570b7` with [Windows CI 46312557411](https://github.com/triple6xseven/ReflexCore/actions/runs/46312557411).
+
+Phase F adds versioned local packages for two narrowly scoped profiles of
+the existing owned WinForms fixture, with read-only validation, transitive
+contract pins, retained qualification, separate run consent and revocation.
+The [Skill SDK guide](SKILL-SDK.md) and the [runtime contract](UNIVERSAL-SKILL-RUNTIME.md#phase-f-declarative-skill-sdk)
+define the acceptance boundary. Closure requires the live Windows lifecycle
+and successful CI on the exact PR head and resulting main.
+
+The first 0.8.4 checkpoint after that closure is a read-only, typed world-state
+observation contract for the owned Windows fixture. Define source identity,
+freshness, unknown values and reconciliation against independent evidence
+before connecting observations to any planner or execution authority.

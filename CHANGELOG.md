@@ -1,3 +1,8 @@
+## Unreleased - Skill SDK
+
+- Validate and inspect bounded local skill packages with typed ports and exact dependency fingerprints.
+- Qualify, review, reuse and revoke packages through the existing owned Windows fixture, operator console and Skill Memory. Show recorded package evidence in Studio Skill Flow.
+
 ## Unreleased - Studio native workspaces
 
 - Add configurable host CPU, GPU, RAM and workspace capacity to the status bar. Update the ambient sheet, emblem highlights, tooltips and Windows theme buttons.

@@ -14,6 +14,32 @@ public sealed class StudioSkillCatalog
     public StudioSkillFlow[] Flows { get; set; }
     public StudioFixtureAdmission Admission { get; set; }
     public StudioFixtureExperience Experience { get; set; }
+    public StudioSdkCatalog Packages { get; set; }
+}
+
+public sealed class StudioSdkCatalog
+{
+    public string status { get; set; }
+    public StudioSdkEntry[] entries { get; set; }
+}
+
+public sealed class StudioSdkEntry
+{
+    public string package_id { get; set; }
+    public int package_version { get; set; }
+    public string skill_id { get; set; }
+    public int skill_version { get; set; }
+    public string effect { get; set; }
+    public string state { get; set; }
+    public string adapter { get; set; }
+    public int adapter_version { get; set; }
+    public string verifier { get; set; }
+    public int verifier_version { get; set; }
+    public bool runtime_compatible { get; set; }
+    public string contract_sha256 { get; set; }
+    public string qualification_run { get; set; }
+    public StudioAdmissionTrial matching { get; set; }
+    public StudioAdmissionTrial mismatching { get; set; }
 }
 
 public sealed class StudioFixtureExperience
@@ -109,6 +135,7 @@ public sealed partial class StudioWindow
     readonly TextBlock skillStatus = new();
     readonly ListBox skillList = new();
     readonly StackPanel admissionDetails = new();
+    readonly StackPanel sdkDetails = new();
     readonly Canvas skillGraph = new() { Height=310 };
     readonly StackPanel skillInspector = new();
     readonly WrapPanel flowPicker = new();
@@ -195,6 +222,9 @@ public sealed partial class StudioWindow
         var admission=StatusPanel("Fixture admission","\uE72E");
         admission.Children.Add(admissionDetails);
         Space(stageContent,LivingCard(admission),12);
+        var packages=StatusPanel("Skill SDK packages","\uE7B8");
+        packages.Children.Add(sdkDetails);
+        Space(stageContent,LivingCard(packages),12);
         var workspace=SplitWorkspace(stageContent,LivingCard(inspect),240);
         var details = new ScrollViewer();
         ConfigureScroll(details,workspace);
@@ -214,6 +244,7 @@ public sealed partial class StudioWindow
         refreshSkills.IsEnabled = false;
         skillStatus.Text = "Reading the local skill registry…";
         ShowAdmission(null);
+        sdkDetails.Children.Clear();
         try
         {
             if (actions?.Skills == null) throw new InvalidOperationException();
@@ -221,6 +252,7 @@ public sealed partial class StudioWindow
             FilterSkills();
             ShowAdmission(skillCatalog.Admission);
             ShowExperience(skillCatalog.Experience);
+            ShowPackages(skillCatalog.Packages);
             flowPicker.Children.Clear();
             foreach (var flow in skillCatalog.Flows)
             {
@@ -298,7 +330,37 @@ public sealed partial class StudioWindow
         Space(admissionDetails,new Expander { Header="Fixture experience",Content=data },8);
     }
 
-    public void VerifyAdmittedFixtureCatalog()
+    void ShowPackages(StudioSdkCatalog catalog)
+    {
+        sdkDetails.Children.Clear();
+        if (catalog?.status != "available" || catalog.entries == null)
+        {
+            sdkDetails.Children.Add(Detail("Package inspection is unavailable in this runtime.",12));
+            return;
+        }
+
+        sdkDetails.Children.Add(Detail("Validate or inspect local bundles with reflexcore learning sdk. Review and run authorization use the local operator console.",12));
+        if (catalog.entries.Length == 0)
+            Space(sdkDetails,Detail("No SDK package decisions recorded.",12),6);
+        foreach (var package in catalog.entries.Take(16))
+        {
+            var facts = new StackPanel();
+            facts.Children.Add(Detail($"Skill: {package.skill_id} v{package.skill_version}",12));
+            Space(facts,Detail($"Profile: {package.effect?.Replace('_',' ')}",12),4);
+            Space(facts,Detail($"Adapter: {package.adapter} v{package.adapter_version} · Verifier: {package.verifier} v{package.verifier_version}",12),4);
+            Space(facts,Detail(package.runtime_compatible
+                ? "Native runtime compatible. Run authorization checks the exact local bundle and dependencies."
+                : "Native runtime has changed. Fresh qualification is required.",12),4);
+            Space(facts,Detail("Contract fingerprint: " + package.contract_sha256,12),4);
+            Space(facts,Detail("Qualification run: " + package.qualification_run,12),4);
+            Space(facts,Detail("Matching trial: " + package.matching?.outcome + " · " + package.matching?.id,12),4);
+            Space(facts,Detail("Negative control: " + package.mismatching?.outcome + " · " + package.mismatching?.id,12),4);
+            var heading = Detail($"{package.package_id} v{package.package_version} · {package.state}",13);
+            Space(sdkDetails,new Expander { Header=heading,Content=facts },8);
+        }
+    }
+
+    void WaitForSkillCatalog()
     {
         SelectPage(SkillsPage);
         UpdateLayout();
@@ -309,6 +371,22 @@ public sealed partial class StudioWindow
         polling.Start();
         try { System.Windows.Threading.Dispatcher.PushFrame(frame); }
         finally { polling.Stop(); }
+    }
+
+    public void VerifySkillSdkCatalog()
+    {
+        WaitForSkillCatalog();
+        var entries=skillCatalog?.Packages?.entries;
+        if (entries == null || entries.Length != 2 ||
+            entries.Any(entry => entry.state != "admitted" || !entry.runtime_compatible ||
+                entry.matching?.outcome != "verified" || entry.mismatching?.outcome != "mismatch_rejected") ||
+            sdkDetails.Children.OfType<Expander>().Count() != entries.Length)
+            throw new InvalidOperationException("SDK identities, compatibility and qualification were not shown in Skill Flow.");
+    }
+
+    public void VerifyAdmittedFixtureCatalog()
+    {
+        WaitForSkillCatalog();
         var record=skillCatalog?.Admission?.record;
         if (skillCatalog?.Admission?.state != "admitted" || record?.decision != "approved" ||
             record.proposal?.matching?.outcome != "verified" ||
