@@ -115,8 +115,9 @@ public sealed partial class StudioWindow
             Resources["OnAccent"] = SystemColors.HighlightTextBrush;
             Resources["LivingControl"] = Resources["LivingWell"] = Resources["LivingPanel"] = SystemColors.WindowBrush;
             Resources["LivingLine"] = Resources["CaptionOutline"] = Resources["GlassRim"] = SystemColors.WindowTextBrush;
-            Resources["GlassSheen"] = Resources["GlassHighlight"] = Resources["GlassBloom"] = Brushes.Transparent;
+            Resources["GlassFoot"] = Resources["GlassSheen"] = Resources["GlassHighlight"] = Resources["GlassBloom"] = Brushes.Transparent;
             Resources["GlassInnerDepth"] = Resources["GlassInnerEdge"] = Resources["GlassButtonGlow"] = Brushes.Transparent;
+            Resources["FeaturedGlow"] = null;
             Resources["GlassFeatured"] = SystemColors.WindowBrush;
             Resources["CaptionGlass"] = Resources["SwitchOff"] = SystemColors.WindowBrush;
             Resources["SwitchThumb"] = SystemColors.WindowTextBrush;
@@ -133,21 +134,31 @@ public sealed partial class StudioWindow
         var accent = Col(theme.Accent);
         var cyan = Col(theme.Accent2);
         var purple = Col(theme.Dark ? "#A88CFF" : "#594AA2");
-        Resources["LivingControl"] = Gradient(Blend(card,Col(theme.Track),.48),Blend(bg,card,.89));
-        Resources["GlassRim"]=Gradient(Blend(accent,Col("#FFFFFF"),.47),Blend(cyan,accent,.47));
-        Resources["GlassSheen"]=Gradient(Alpha(Blend(cyan,Col("#FFFFFF"),.64),theme.Dark?46:30),Alpha(accent,0));
-        Resources["GlassInnerDepth"]=Gradient(Colors.Transparent,Alpha(bg,theme.Dark?65:20));
-        Resources["GlassInnerEdge"]=Gradient(Alpha(Blend(cyan,Colors.White,.45),theme.Dark?71:33),Alpha(accent,0));
-        Resources["GlassButtonGlow"]=RoomGlow(accent,new Point(.50,.78),theme.Dark?125:55);
+        // Concentrate reflected light at grazing angles. Keep the centre clear for text.
+        Color ice = Blend(cyan, Colors.White, .57);
+        Resources["LivingControl"] = GlassProfile(
+            Blend(card, cyan, .15), Blend(card, cyan, .045), Blend(bg, card, .68), Blend(card, cyan, .12));
+        Resources["GlassRim"] = GlassProfile(Blend(accent, Colors.White, .64), accent,
+            Blend(card, cyan, .42), Blend(accent, cyan, .34));
+        Resources["GlassSheen"] = EdgeLight(ice, new Point(.18, 0), .64, .5, theme.Dark ? 68 : 32);
+        Resources["GlassInnerDepth"] = GlassProfile(Alpha(bg, 0), Alpha(bg, 0),
+            Alpha(bg, theme.Dark ? 26 : 15), Alpha(bg, 0));
+        Resources["GlassInnerEdge"] = GlassProfile(Alpha(ice, 135), Alpha(cyan, 18),
+            Alpha(cyan, 4), Alpha(accent, 64));
+        Resources["GlassButtonGlow"] = EdgeLight(accent, new Point(.49, .85), .53, .55, theme.Dark ? 164 : 58);
+        Resources["GlassFoot"] = EdgeLight(accent, new Point(.67, 1.04), .51, .47, theme.Dark ? 108 : 42);
+        var haloEffect = new System.Windows.Media.Effects.DropShadowEffect {
+            Color = accent, BlurRadius = 13, ShadowDepth = 0, Opacity = theme.Dark ? .62 : .28
+        };
+        haloEffect.Freeze();
+        Resources["FeaturedGlow"] = haloEffect;
         Resources["GlassHighlight"]=RoomGlow(Blend(accent,cyan,.37),new Point(.51,.58),theme.Dark?106:64);
         Resources["GlassBloom"]=RoomGlow(Blend(accent,cyan,.43),new Point(.52,1),theme.Dark?113:52);
-        var featured=new LinearGradientBrush(Blend(card,accent,.31),Blend(bg,accent,.24),new Point(0,0),new Point(.68,1));
-        featured.GradientStops.Add(new GradientStop(Blend(card,accent,.15),.52));
-        featured.Freeze();
-        Resources["GlassFeatured"]=featured;
+        Resources["GlassFeatured"] = GlassProfile(Blend(card, accent, .34), Blend(card, accent, .14),
+            Blend(bg, accent, .09), Blend(card, accent, .37));
         Resources["LivingWell"] = Fill(Blend(bg, card, .35));
         var rim=Blend(Col(theme.Track),cyan,theme.Dark?.31:.19);
-        Resources["LivingLine"] = Gradient(rim,Blend(Col(theme.Track),card,.32));
+        Resources["LivingLine"] = GlassProfile(Blend(rim,cyan,.22), rim, Blend(card,rim,.38), Blend(rim,accent,.32));
         Resources["CaptionOutline"] = Gradient(Blend(rim,cyan,.24),Blend(rim,accent,.66));
         Resources["CaptionGlass"] = Gradient(Alpha(bg,248),Alpha(Blend(card,accent,.18),233));
         Resources["SwitchOff"] = Gradient(Blend(Col(theme.Track),card,.40),bg);
@@ -155,8 +166,10 @@ public sealed partial class StudioWindow
         Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.30,.25),theme.Dark?62:32);
         Resources["LivingRoomCyan"] = RoomGlow(cyan,new Point(.76,.82),theme.Dark?65:31);
         Resources["LivingRoomViolet"] = RoomGlow(purple,new Point(.85,.13),theme.Dark?27:20);
-        Resources["LivingPanel"] = Gradient(Alpha(Blend(card,cyan,.12*materialIntensity),(int)(255*panelOpacity)),
-            Alpha(Blend(bg,card,.47),(int)((theme.Dark?219:248)*panelOpacity)));
+        int panelAlpha = (int)((theme.Dark ? 231 : 248) * panelOpacity);
+        Resources["LivingPanel"] = GlassProfile(Alpha(Blend(card, cyan, .065 * materialIntensity), panelAlpha),
+            Alpha(Blend(bg, card, .73), panelAlpha), Alpha(Blend(bg, card, .46), panelAlpha),
+            Alpha(Blend(card, cyan, .035 * materialIntensity), panelAlpha));
         Resources["LivingRail"] = Gradient(Alpha(Blend(bg,card,.68),238),Alpha(Blend(card,cyan,.09*materialIntensity),218));
         var selectedWash=new LinearGradientBrush(Blend(bg,accent,.11),Blend(card,accent,.33),new Point(.5,0),new Point(.5,1));
         selectedWash.GradientStops.Add(new GradientStop(Blend(card,cyan,.12),.45));
@@ -177,6 +190,26 @@ public sealed partial class StudioWindow
     }
 
     static Color Alpha(Color color,int alpha)=>Color.FromArgb((byte)alpha,color.R,color.G,color.B);
+
+    static LinearGradientBrush GlassProfile(Color lip, Color shoulder, Color bodyColor, Color foot)
+    {
+        var brush = new LinearGradientBrush { StartPoint = new Point(.5, 0), EndPoint = new Point(.5, 1) };
+        brush.GradientStops.Add(new GradientStop(lip, 0));
+        brush.GradientStops.Add(new GradientStop(shoulder, .13));
+        brush.GradientStops.Add(new GradientStop(bodyColor, .63));
+        brush.GradientStops.Add(new GradientStop(foot, 1));
+        brush.Freeze();
+        return brush;
+    }
+
+    static RadialGradientBrush EdgeLight(Color hue, Point origin, double width, double height, int strength)
+    {
+        var brush = new RadialGradientBrush(Alpha(hue, strength), Alpha(hue, 0)) {
+            Center = origin, GradientOrigin = origin, RadiusX = width, RadiusY = height
+        };
+        brush.Freeze();
+        return brush;
+    }
 
     static RadialGradientBrush RoomGlow(Color hue,Point origin,int strength)
     {
@@ -253,6 +286,7 @@ public sealed partial class StudioWindow
         var interior = new Grid();
         interior.Children.Add(GlassMaterial.Layer("GlassInnerDepth"));
         interior.Children.Add(GlassMaterial.Layer("GlassSheen",.27));
+        interior.Children.Add(GlassMaterial.Layer("GlassFoot", .18));
         interior.Children.Add(child);
         GlassMaterial.Clip(interior,14);
         var border = new Border { Child = interior, BorderThickness = new Thickness(1) };
