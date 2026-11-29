@@ -19,7 +19,7 @@ public sealed partial class StudioWindow
     readonly TextBlock overviewState = new(), queueCounts = new(), liveActivity = new(), previewEvidence = new();
     readonly List<TextBlock> recentTask = new(), recentStatus = new();
     readonly List<FrameworkElement> activeWindowButtons = new();
-    readonly List<ToggleButton> backgroundSwitches = new();
+    readonly List<Sw> backgroundSwitches = new();
     StudioQueueRow[] latest = Array.Empty<StudioQueueRow>();
     string snapshotSignature, lastTone;
     static readonly (string Label, string Command, string Hint)[] workflows =
@@ -271,11 +271,10 @@ public sealed partial class StudioWindow
         tools.Children.Add(skills);
         Space(main,tools,12);
 
-        var useBackground=new ToggleButton { Content="Background mode", Padding=new Thickness(10,8,10,8) };
-        useBackground.SetResourceReference(StyleProperty,"LivingToggle");
-        useBackground.Click+=(_,_) =>
+        var useBackground=new Sw(actions?.Background?.Invoke()==true) { Content="Background mode",Padding=new Thickness(10,8,10,8) };
+        useBackground.Changed+=enabled =>
         {
-            Dispatch(() => actions?.SetBackground?.Invoke(useBackground.IsChecked==true));
+            Dispatch(() => actions?.SetBackground?.Invoke(enabled));
             UpdateBackgroundChoices();
         };
         backgroundSwitches.Add(useBackground);
@@ -296,7 +295,7 @@ public sealed partial class StudioWindow
     void UpdateBackgroundChoices()
     {
         bool background = actions?.Background?.Invoke() == true;
-        foreach (var toggle in backgroundSwitches) toggle.IsChecked = background;
+        foreach (var toggle in backgroundSwitches) toggle.Put(background);
         foreach (var button in activeWindowButtons) button.IsEnabled = !background;
     }
 

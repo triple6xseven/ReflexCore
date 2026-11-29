@@ -95,6 +95,7 @@ public sealed partial class StudioWindow
             !livingEffects || !ambientEnabled || motionPreset==2 || reduceMotion ||
             !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast);
         Fx.MotionEnabled = DecorativeActive;
+        Resources["StudioMotionEnabled"]=DecorativeActive;
         if (!DecorativeActive) MoveNavMarker(false);
         Fx.Fun = animate && DecorativeActive;
         RefreshBackground();
@@ -108,7 +109,9 @@ public sealed partial class StudioWindow
             Resources["Accent"] = Resources["Accent2"] = SystemColors.HighlightBrush;
             Resources["OnAccent"] = SystemColors.HighlightTextBrush;
             Resources["LivingControl"] = Resources["LivingWell"] = Resources["LivingPanel"] = SystemColors.WindowBrush;
-            Resources["LivingLine"] = SystemColors.WindowTextBrush;
+            Resources["LivingLine"] = Resources["CaptionOutline"] = SystemColors.WindowTextBrush;
+            Resources["CaptionGlass"] = Resources["SwitchOff"] = SystemColors.WindowBrush;
+            Resources["SwitchThumb"] = SystemColors.WindowTextBrush;
             Resources["LivingRail"] = Resources["LivingNavActive"] = SystemColors.WindowBrush;
             Resources["LivingAction"] = SystemColors.HighlightBrush;
             Resources["LivingHalo"] = Brushes.Transparent;
@@ -124,18 +127,41 @@ public sealed partial class StudioWindow
         var purple = Col(theme.Dark ? "#A88CFF" : "#594AA2");
         Resources["LivingControl"] = Fill(Blend(card, Col(theme.Track), .55));
         Resources["LivingWell"] = Fill(Blend(bg, card, .35));
-        Resources["LivingLine"] = Fill(Blend(Col(theme.Track), cyan, .15));
-        Resources["LivingPanel"] = Gradient(Blend(card, cyan, .14 * materialIntensity), Blend(bg, card, .64));
-        Resources["LivingRail"] = Gradient(Blend(bg, card, .68),Blend(card,cyan,.09*materialIntensity));
+        var rim=Blend(Col(theme.Track),cyan,theme.Dark?.31:.19);
+        Resources["LivingLine"] = Gradient(rim,Blend(Col(theme.Track),card,.32));
+        Resources["CaptionOutline"] = Gradient(Blend(rim,cyan,.24),Blend(rim,accent,.66));
+        Resources["CaptionGlass"] = Gradient(Alpha(bg,248),Alpha(Blend(card,accent,.18),233));
+        Resources["SwitchOff"] = Gradient(Blend(Col(theme.Track),card,.40),bg);
+        Resources["SwitchThumb"] = Fill(Blend(Col(theme.Text),cyan,.16));
+        Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.24,.28),theme.Dark?82:34);
+        Resources["LivingRoomCyan"] = RoomGlow(cyan,new Point(.79,.72),theme.Dark?72:31);
+        Resources["LivingRoomViolet"] = RoomGlow(purple,new Point(.85,.13),theme.Dark?46:24);
+        Resources["LivingPanel"] = Gradient(Alpha(Blend(card,cyan,.12*materialIntensity),theme.Dark?223:245),
+            Alpha(Blend(bg,card,.47),theme.Dark?190:239));
+        Resources["LivingRail"] = Gradient(Alpha(Blend(bg,card,.68),238),Alpha(Blend(card,cyan,.09*materialIntensity),218));
         Resources["LivingNavActive"] = Gradient(Blend(card,accent,.24),Blend(card,cyan,.12));
         background.Background=Gradient(Blend(bg,cyan,.032),Blend(bg,purple,.037));
-        Resources["LivingAction"] = Gradient(accent, Blend(accent, cyan, .55));
+        Resources["LivingAction"] = Gradient(Blend(accent,Col("#FFFFFF"),.22), Blend(accent, cyan, .55));
         Resources["LivingHalo"] = Halo(accent);
         Resources["LivingAmbient"] = Halo(Blend(accent,cyan,.34));
         Resources["LivingAmbientSecondary"] = Halo(Blend(cyan,purple,.48));
         Resources["LivingStateText"] = Fill(accent);
         living.Palette(accent, cyan, purple);
         lastTone = null;
+    }
+
+    static Color Alpha(Color color,int alpha)=>Color.FromArgb((byte)alpha,color.R,color.G,color.B);
+
+    static RadialGradientBrush RoomGlow(Color hue,Point origin,int strength)
+    {
+        var brush=new RadialGradientBrush {
+            Center=origin,GradientOrigin=origin,RadiusX=.67,RadiusY=.64
+        };
+        brush.GradientStops.Add(new GradientStop(Alpha(hue,strength),0));
+        brush.GradientStops.Add(new GradientStop(Alpha(hue,strength/3),.53));
+        brush.GradientStops.Add(new GradientStop(Alpha(hue,0),1));
+        brush.Freeze();
+        return brush;
     }
 
     static SolidColorBrush Fill(Color color)

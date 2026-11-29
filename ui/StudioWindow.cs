@@ -123,7 +123,7 @@ public sealed partial class StudioWindow : Window
     }
     void BuildShell()
     {
-        InitCaption();background.Children.Add(wallpaper);background.Children.Add(living.LightField(.33));background.Children.Add(rain);background.Children.Add(layout);
+        InitCaption();background.Children.Add(wallpaper);background.Children.Add(living.BackgroundField());background.Children.Add(rain);background.Children.Add(layout);
         layout.ColumnDefinitions.Add(railWidth);layout.ColumnDefinitions.Add(new ColumnDefinition());
         sidebar.BorderThickness=new Thickness(0,0,1,0);sidebar.SetResourceReference(Border.BorderBrushProperty,"PanelOutline");
         var sidebarLayout=new DockPanel();
@@ -135,11 +135,7 @@ public sealed partial class StudioWindow : Window
         sidebarLayout.Children.Add(support);
         var mcpSettingsPath=System.IO.Path.Combine(projectRoot ?? "","data","settings");
         var mcpEnabledPath=System.IO.Path.Combine(mcpSettingsPath,"mcp.enabled");
-        var mcpToggle=new System.Windows.Controls.Primitives.ToggleButton {
-            IsChecked=System.IO.File.Exists(mcpEnabledPath),Margin=new Thickness(8,0,8,3)
-        };
-        mcpToggle.SetResourceReference(StyleProperty,"LivingToggle");
-        mcpToggle.BorderThickness=new Thickness(1);
+        var mcpToggle=new Sw(System.IO.File.Exists(mcpEnabledPath)){Margin=new Thickness(8,0,8,3)};
         mcpToggle.Padding=new Thickness(10,7,10,7);
         void UpdateMcpLabel()
         {
@@ -147,15 +143,15 @@ public sealed partial class StudioWindow : Window
             AutomationProperties.SetName(mcpToggle,"Enable or disable MCP tools");
         }
         UpdateMcpLabel();
-        mcpToggle.Click+=(_,_)=>{
+        mcpToggle.Changed+=enabled=>{
             try {
-                if(mcpToggle.IsChecked==true){
+                if(enabled){
                     System.IO.Directory.CreateDirectory(mcpSettingsPath);
                     System.IO.File.WriteAllText(mcpEnabledPath,"on");
                 }else System.IO.File.Delete(mcpEnabledPath);
             }catch(System.IO.IOException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
              catch(UnauthorizedAccessException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
-            mcpToggle.IsChecked=System.IO.File.Exists(mcpEnabledPath);
+            mcpToggle.Put(System.IO.File.Exists(mcpEnabledPath));
             UpdateMcpLabel();
         };
         var mcpSettings=LivingButton("MCP settings",()=>ShowMcpSettings(mcpSettingsPath));
@@ -295,7 +291,7 @@ public sealed partial class StudioWindow : Window
         Resources["MaterialButtonTemplate"]=Resources[k==3?"AlienButtonTemplate":k==4?"FantasyButtonTemplate":k==5?"ZxcButtonTemplate":k==6?"OverdriveButtonTemplate":"ModernButtonTemplate"];
         ApplyTypography();Background=background.Background=Brush(theme.Bg);
         sidebar.Background=Brush(theme.Card);pageHead.Background=Brush(theme.Card);
-        motionSwitch.RefreshSkin();captionSwitch.RefreshSkin();wallpaperSwitch.RefreshSkin();
+
         PaintPages(pages,theme);PaintTiles();ApplyLivingPalette(theme);RefreshBackground();
         if(persist)save(theme.Name);
     }

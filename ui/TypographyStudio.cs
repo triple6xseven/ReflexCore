@@ -116,14 +116,13 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(group,"Font category");
         pickers.Children.Add(role);
         pickers.Children.Add(group);
-        var applyAll=new System.Windows.Controls.Primitives.ToggleButton
+        var applyAll=new Sw(WidgetSettings.Bool(typeSettings,"apply_all",true))
         {
             Content="Apply to all roles",
-            IsChecked=WidgetSettings.Bool(typeSettings,"apply_all",true),
             Padding=new Thickness(10,6,10,6),
             Margin=new Thickness(8,0,0,6)
         };
-        applyAll.SetResourceReference(StyleProperty,"LivingToggle");
+
         role.IsEnabled=applyAll.IsChecked!=true;
         pickers.Children.Add(applyAll);
         Space(panel,pickers,9);
@@ -186,8 +185,7 @@ public sealed partial class StudioWindow
             catch(IOException){feedback.Text="Typography could not be saved.";}
             catch(UnauthorizedAccessException){feedback.Text="Typography settings are unavailable.";}
         }
-        applyAll.Click+=(_,_)=>{
-            bool all=applyAll.IsChecked==true;
+        applyAll.Changed+=all=>{
             role.IsEnabled=!all;
             typeSettings["apply_all"]=all;
             feedback.Text=all?"The next selection applies to every role.":"The next selection applies to the selected role.";
