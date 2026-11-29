@@ -147,6 +147,24 @@
       ],
       "created": "2026-11-29",
       "validated": "2026-11-29"
+    },
+    {
+      "id": "phase-e-compatible-experience-01",
+      "component": "universal",
+      "topic": "skill-experience",
+      "kind": "contract",
+      "statement": "Runtime experience is scoped to the trusted binding and verifier, a meaningful implementation identity and a known Windows fixture environment.",
+      "rationale": "A unique fresh attempt transitions once from pending to a terminal effect. Incompatible observations and legacy route data stay outside compatible counts and provide no admission or execution rights.",
+      "reference": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+      "commit": "85bcf6653081c05531b83dbb7e38ee848843760c",
+      "dependencies": [
+        "src/skill_registry/experience.rs",
+        "src/skill_registry/admission.rs",
+        "src/agent_memory.rs",
+        "tasks/Test-SkillAdmission.py"
+      ],
+      "created": "2026-11-29",
+      "validated": "2026-11-29"
     }
   ]
 }
