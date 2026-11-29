@@ -9,6 +9,7 @@ using System.Windows.Forms.Integration;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
@@ -22,6 +23,10 @@ public sealed partial class StudioWindow : Window
     readonly Func<string> readStage;
     readonly ColumnDefinition railWidth = new();
     readonly StackPanel rail = new(), nav = new();
+    readonly TranslateTransform navMarkerOffset = new();
+    readonly Border navMarker = new() { Width=3, Height=21, CornerRadius=new CornerRadius(2),
+        VerticalAlignment=VerticalAlignment.Top, HorizontalAlignment=HorizontalAlignment.Left, IsHitTestVisible=false };
+    Grid navSurface;
     readonly Grid layout = new(), body = new();
     readonly TextBlock title = new(), brand = new(), stage = new();
     readonly Border sidebar = new(), pageHead = new();
@@ -35,11 +40,12 @@ public sealed partial class StudioWindow : Window
     readonly List<TextBlock> navLabels = new();
     readonly List<int> history = new();
     readonly DispatcherTimer pulse = new() { Interval = TimeSpan.FromSeconds(1) };
-    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets" };
-    readonly string[] glyphs = { "\uE80F", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790" };
+    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow" };
+    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943" };
     readonly string projectRoot;
     Theme current;
     int active = -1, historyIndex = -1;
+    bool hostedAgentTest;
     bool smooth = true, animate, showWallpaper = true;
     double tint = 88;
     string typeface;
@@ -53,7 +59,13 @@ public sealed partial class StudioWindow : Window
         : this(pages, initialTheme, save, stop, readStage, null) { }
 
     public StudioWindow(Forms.TabControl pages, string initialTheme, Action<string> save, Action stop, Func<string> readStage, string projectRoot)
+        : this(pages, initialTheme, save, stop, readStage, projectRoot, null, false) { }
+
+    public StudioWindow(Forms.TabControl pages, string initialTheme, Action<string> save, Action stop, Func<string> readStage,
+        string projectRoot, StudioActions actions, bool openOverview, bool startHostedAgent = false)
     {
+        this.actions = actions;
+        hostedAgentTest = startHostedAgent;
         this.pages=pages; this.save=save; this.stop=stop; this.readStage=readStage; this.projectRoot=projectRoot;
         Title="ReflexCore Studio";
         var iconPath = System.IO.Path.Combine(projectRoot ?? "", "assets", "reflexcore.ico");
@@ -65,16 +77,17 @@ public sealed partial class StudioWindow : Window
         var appearanceSettings = WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, "studio-appearance.json"));
         animate = Fx.Fun = WidgetSettings.Bool(appearanceSettings, "theme_animations");
         motionSwitch.Put(animate);
-        captionSwitch.Put(WidgetSettings.Bool(appearanceSettings, "themed_title_bar"));
-        InitStudioButtons(); InitSurfaceStyles();
+        captionSwitch.Put(WidgetSettings.Bool(appearanceSettings, "themed_title_bar", true));
+        LoadLiving(); InitStudioButtons(); InitSurfaceStyles();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
-        var hostedWheel=new HostedWheel(pages,()=>smooth);
-        SelectPage(Math.Max(0,pages.SelectedIndex));
-        pulse.Tick+=(_,_)=>{stage.Text=readStage();if(active==7)RefreshWidgetStatus();};
+        var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive);
+        SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
+        pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); if(active==7)RefreshWidgetStatus();};
         SourceInitialized+=(_,_)=>StudioTaskbar.Register(new System.Windows.Interop.WindowInteropHelper(this).Handle,projectRoot);
-        ContentRendered+=(_,_)=>{ stage.Text=readStage(); if(WindowState!=WindowState.Minimized)pulse.Start(); };
-        StateChanged+=(_,_)=>{ pulse.IsEnabled=WindowState!=WindowState.Minimized; RefreshBackground(); };
+        ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
+        StateChanged+=(_,_)=>{ UpdateStatusPolling(); RefreshBackground(); };
+        IsVisibleChanged+=(_,_)=>UpdateStatusPolling();
         SizeChanged+=(_,_)=>SizeRail();
         MouseDown+=(_,e)=>{
             if(e.ChangedButton==MouseButton.XButton1 || e.ChangedButton==MouseButton.XButton2){
@@ -84,6 +97,7 @@ public sealed partial class StudioWindow : Window
         Closing+=(_,e)=>{if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;};
         Closed+=(_,_)=>{hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
     }
+    void UpdateStatusPolling() => pulse.IsEnabled=IsVisible && WindowState!=WindowState.Minimized;
     static Color Col(string hex)=>(Color)ColorConverter.ConvertFromString(hex);
     static SolidColorBrush Brush(string hex) { var b=new SolidColorBrush(Col(hex));b.Freeze();return b; }
     ImageBrush Artwork(string name,int width)
@@ -118,14 +132,12 @@ public sealed partial class StudioWindow : Window
         support.Margin=new Thickness(8,8,8,10);
         DockPanel.SetDock(support,Dock.Bottom);
         sidebarLayout.Children.Add(support);
-        var mcpSettingsPath=System.IO.Path.Combine(projectRoot,"data","settings");
+        var mcpSettingsPath=System.IO.Path.Combine(projectRoot ?? "","data","settings");
         var mcpEnabledPath=System.IO.Path.Combine(mcpSettingsPath,"mcp.enabled");
         var mcpToggle=new System.Windows.Controls.Primitives.ToggleButton {
             IsChecked=System.IO.File.Exists(mcpEnabledPath),Margin=new Thickness(8,0,8,3)
         };
-        mcpToggle.SetResourceReference(Control.BackgroundProperty,"ButtonSurface");
-        mcpToggle.SetResourceReference(Control.ForegroundProperty,"ButtonText");
-        mcpToggle.SetResourceReference(Control.BorderBrushProperty,"PanelOutline");
+        mcpToggle.SetResourceReference(StyleProperty,"LivingToggle");
         mcpToggle.BorderThickness=new Thickness(1);
         mcpToggle.Padding=new Thickness(10,7,10,7);
         void UpdateMcpLabel()
@@ -156,27 +168,37 @@ public sealed partial class StudioWindow : Window
         sidebar.Child=sidebarLayout;layout.Children.Add(sidebar);
         brand.Text="ReflexCore";brand.FontSize=23;brand.FontWeight=FontWeights.SemiBold;brand.Margin=new Thickness(16,24,10,26);
         brand.SetResourceReference(TextBlock.ForegroundProperty,"Text");rail.Children.Add(brand);
-        nav.Margin=new Thickness(8,0,8,0);rail.Children.Add(nav);
+        navSurface=new Grid { Margin=new Thickness(8,0,8,0) };
+        navSurface.Children.Add(nav);
+        navMarker.RenderTransform=navMarkerOffset;
+        navMarker.SetResourceReference(Border.BackgroundProperty,"Accent");
+        navSurface.Children.Add(navMarker);rail.Children.Add(navSurface);
+        navSurface.Loaded+=(_,_)=>MoveNavMarker(false);
+        navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
-        for(int index=0;index<names.Length;index++){
+        var railBackdrop=living.Waves(.64);railBackdrop.Height=52;railBackdrop.Margin=new Thickness(0,9,0,0);rail.Children.Add(railBackdrop);
+        foreach (int index in new[]{ OverviewPage,0,QueuePage,SkillsPage,1,3,4,5,2,7,6 }) {
             int page=index;
             var row=new StackPanel{Orientation=Orientation.Horizontal};
             var icon=Label(glyphs[index],16);icon.FontFamily=new FontFamily("Segoe MDL2 Assets");icon.Width=34;row.Children.Add(icon);
-            var caption=Label(names[index],14);row.Children.Add(caption);navLabels.Add(caption);
+            var caption=Label(names[index],13);row.Children.Add(caption);navLabels.Add(caption);
             var button=new Button{Template=tpl,Content=row,ToolTip=names[index],HorizontalContentAlignment=HorizontalAlignment.Left,
                 Padding=new Thickness(12,10,8,10),Margin=new Thickness(0,0,0,3),Cursor=Cursors.Hand};
-            AutomationProperties.SetName(button,names[index]);button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
+            AutomationProperties.SetName(button,names[index]);button.Tag=index;button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
         }
         var back=Command("←",()=>VisitHistory(-1));back.ToolTip="Previous page";back.Margin=new Thickness(10,16,10,0);
         back.HorizontalAlignment=HorizontalAlignment.Left;rail.Children.Add(back);
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(19,12,16,12)};
-        var stopper=Command("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";DockPanel.SetDock(stopper,Dock.Right);head.Children.Add(stopper);
+        var stopper=LivingButton("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";DockPanel.SetDock(stopper,Dock.Right);head.Children.Add(stopper);
         stage.FontSize=12;stage.Margin=new Thickness(12,0,16,0);stage.VerticalAlignment=VerticalAlignment.Center;stage.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         DockPanel.SetDock(stage,Dock.Right);head.Children.Add(stage);
+        var find=LivingButton("Find action",ShowCommandPalette);find.ToolTip="Find an action (Ctrl+K)";
+        find.Margin=new Thickness(6,0,0,0);DockPanel.SetDock(find,Dock.Right);head.Children.Add(find);
         title.FontSize=24;title.FontWeight=FontWeights.SemiBold;title.VerticalAlignment=VerticalAlignment.Center;title.SetResourceReference(TextBlock.ForegroundProperty,"Text");head.Children.Add(title);
         pageHead.Child=head;DockPanel.SetDock(pageHead,Dock.Top);main.Children.Add(pageHead);
-        body.Children.Add(native);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
+        body.Children.Add(native);body.Children.Add(overview);body.Children.Add(agentWorkspace);
+        body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
     }
     void SizeRail()
     {
@@ -197,15 +219,53 @@ public sealed partial class StudioWindow : Window
             history.Add(index);historyIndex=history.Count-1;
         }
         active=index;title.Text=names[index];
-        bool showAppearance=index==6, showWidgets=index==7;
+        bool showAppearance=index==6, showWidgets=index==7, showOverview=index==OverviewPage,
+            showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;
         if(showAppearance && appearance.Content==null)BuildAppearance();
         if(showWidgets && widgets.Content==null)BuildWidgets();
+        if(showOverview && overview.Content==null)BuildOverview();
+        if(showNativeAgent && agentWorkspace.Content==null)BuildAgentWorkspace();
+        if(showQueue && queueWorkspace.Children.Count==0)BuildQueueWorkspace();
+        if(showSkills && skillWorkspace.Child==null)BuildSkillWorkspace();
+        skillWorkspace.Visibility=showSkills?Visibility.Visible:Visibility.Collapsed;
         appearance.Visibility=showAppearance?Visibility.Visible:Visibility.Collapsed;
         widgets.Visibility=showWidgets?Visibility.Visible:Visibility.Collapsed;
-        native.Visibility=showAppearance||showWidgets?Visibility.Collapsed:Visibility.Visible;
-        if(!showAppearance && !showWidgets)pages.SelectedIndex=index;
-        for(int i=0;i<navButtons.Count;i++)navButtons[i].SetResourceReference(Control.BackgroundProperty,i==index?"Track":"TransparentBrush");
-        SizeRail();RefreshBackground();
+        overview.Visibility=showOverview?Visibility.Visible:Visibility.Collapsed;
+        agentWorkspace.Visibility=showNativeAgent?Visibility.Visible:Visibility.Collapsed;
+        queueWorkspace.Visibility=showQueue?Visibility.Visible:Visibility.Collapsed;
+        native.Visibility=showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
+        if(native.Visibility==Visibility.Visible && index<pages.TabCount)pages.SelectedIndex=index;
+        foreach(var button in navButtons)
+            button.SetResourceReference(Control.BackgroundProperty,(int)button.Tag==index?"Track":"TransparentBrush");
+        SizeRail();MoveNavMarker(DecorativeActive);RefreshBackground();RefreshLiving();
+    }
+    void MoveNavMarker(bool animateMarker)
+    {
+        if (navSurface == null || !navSurface.IsLoaded) return;
+        var selected = navButtons.FirstOrDefault(button => (int)button.Tag == active);
+        if (selected == null || selected.ActualHeight == 0) return;
+        double previous = navMarkerOffset.Y;
+        double next = selected.TranslatePoint(new Point(0, (selected.ActualHeight - navMarker.Height) / 2), navSurface).Y;
+        navMarkerOffset.BeginAnimation(TranslateTransform.YProperty, null);
+        navMarkerOffset.Y = next;
+        if (animateMarker && Math.Abs(previous-next)>1)
+        {
+            navMarkerOffset.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(previous, next, TimeSpan.FromMilliseconds(145))
+                {
+                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                    FillBehavior = FillBehavior.Stop
+                });
+        }
+    }
+
+    public void SelectHostedAgentForTest()
+    {
+        hostedAgentTest = true;
+        SwitchPage(0,false);
+        UpdateLayout();
+        Forms.Application.DoEvents();
+        hostedAgentTest = false;
     }
     void ApplyTheme(Theme theme,bool persist)
     {
@@ -224,15 +284,20 @@ public sealed partial class StudioWindow : Window
         FontFamily=new FontFamily(typeface??theme.Font);Background=background.Background=Brush(theme.Bg);
         sidebar.Background=Brush(theme.Card);pageHead.Background=Brush(theme.Card);
         motionSwitch.RefreshSkin();captionSwitch.RefreshSkin();wallpaperSwitch.RefreshSkin();
-        PaintPages(pages,theme);PaintTiles();RefreshBackground();
+        PaintPages(pages,theme);PaintTiles();ApplyLivingPalette(theme);RefreshBackground();
         if(persist)save(theme.Name);
     }
     void RefreshBackground()
     {
+        if(SystemParameters.HighContrast)
+        {
+            wallpaper.Background=null;sidebar.Background=pageHead.Background=SystemColors.WindowBrush;
+            rain.SetRunning(false);return;
+        }
         string asset=chosenWall ?? current.Artwork ?? (current.Name=="zxc"?"zxc-overdrive-rain.png":null);
         wallpaper.Background=asset!=null && showWallpaper?Artwork(asset,960):null;
-        wallpaper.Opacity=1-tint/125; var ink=Col(current.Card);ink.A=(byte)(100+tint*1.55);sidebar.Background=pageHead.Background=new SolidColorBrush(ink);
-        rain.SetRunning(animate && current.Name=="Hacker" && active==6 && WindowState!=WindowState.Minimized);
+        wallpaper.Opacity=1-tint/125; var ink=Col(current.Card);ink.A=(byte)(100+tint*1.55);sidebar.Background=pageHead.Background=Fill(ink);
+        rain.SetRunning(animate && current.Name=="Hacker" && active==6 && DecorativeActive);
     }
     static void PaintPages(Forms.Control c,Theme theme)
     {

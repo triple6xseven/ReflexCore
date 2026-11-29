@@ -11,10 +11,18 @@ public sealed partial class StudioWindow
 {
     readonly DockPanel chromeRoot=new();
     readonly DockPanel caption=new(){Height=34};
+    readonly Grid captionFrame=new(){Height=34,ClipToBounds=true};
     void InitCaption()
     {
-        Content=chromeRoot;DockPanel.SetDock(caption,Dock.Top);chromeRoot.Children.Add(caption);chromeRoot.Children.Add(background);
-        PopulateCaption(this,caption,"ReflexCore Studio");
+        Content=chromeRoot;
+        captionFrame.SetResourceReference(Panel.BackgroundProperty, "Card");
+        captionFrame.Children.Add(living.Waves(.65));
+        captionFrame.Children.Add(caption);
+        DockPanel.SetDock(captionFrame,Dock.Top);
+        chromeRoot.Children.Add(captionFrame);
+        chromeRoot.Children.Add(background);
+        PopulateCaption(this,caption,"ReflexCore  /  Studio");
+        caption.Background=Brushes.Transparent;
         StateChanged+=(_,_)=>UpdateChromeInset();
         ApplyCaption(captionSwitch.On);
     }
@@ -60,7 +68,7 @@ public sealed partial class StudioWindow
     }
     void ApplyCaption(bool custom)
     {
-        caption.Visibility=custom?Visibility.Visible:Visibility.Collapsed;
+        captionFrame.Visibility=caption.Visibility=custom?Visibility.Visible:Visibility.Collapsed;
         WindowChrome.SetWindowChrome(this,custom?CreateCaptionChrome():null);
         UpdateChromeInset();
     }

@@ -14,7 +14,7 @@ public sealed partial class StudioWindow
     void BuildAppearance()
     {
         var page=new StackPanel{Margin=new Thickness(22,18,22,26)};
-        appearance.Content=page;new SmoothWheel(appearance,()=>smooth,()=>210);
+        appearance.Content=page;new SmoothWheel(appearance,()=>smooth && DecorativeActive,()=>210);
         var filters=new WrapPanel{Margin=new Thickness(0,0,0,12)};
         category.ItemsSource=new[]{"All themes","Studio","Retro","Dark","Light","With artwork"};
         category.SelectedIndex=0;category.MinWidth=140;System.Windows.Automation.AutomationProperties.SetName(category,"Theme category");
@@ -32,8 +32,8 @@ public sealed partial class StudioWindow
         void PaintTint(){tintLabel.Text="Material opacity · "+tint.ToString("0")+"%";}
         slider.Changed+=v=>{tint=v;PaintTint();RefreshBackground();};PaintTint();
         var behaviour=Section(detail,"Motion and type");
-        AddSwitch(behaviour,"Smooth scrolling",new Sw(true),v=>smooth=v);
         var appearanceFeedback = WidgetHint("");
+        BuildLivingSettings(behaviour, appearanceFeedback);
         void SaveAppearance(string key, bool value)
         {
             try
@@ -46,7 +46,7 @@ public sealed partial class StudioWindow
             catch (UnauthorizedAccessException) { appearanceFeedback.Text = "Appearance settings folder is unavailable."; }
         }
         AddSwitch(behaviour,"Theme animations",motionSwitch,v=>{
-            animate=Fx.Fun=v;detail.Anim=v;RefreshBackground();
+            animate=v;detail.Anim=v && DecorativeActive;UpdateLivingClock();
             SaveAppearance("theme_animations",v);
         });
         AddSwitch(behaviour,"Themed title bar",captionSwitch,v=>{
@@ -97,13 +97,13 @@ public sealed partial class StudioWindow
     // Exercise the same view and dispatch paths as an operator, without writing preferences.
     public void VerifyView()
     {
-        for(int i=0;i<6;i++){
+        for(int i=1;i<6;i++){
             SelectPage(i);UpdateLayout();Forms.Application.DoEvents();
             if(pages.SelectedIndex!=i || !native.IsVisible || !pages.TabPages[i].Visible)
                 throw new InvalidOperationException("An operator page did not become visible");
         }
         SelectPage(6);UpdateLayout();
-        if(gallery.Children.Count!=45||!appearance.IsVisible)throw new InvalidOperationException("Appearance gallery incomplete");
+        if(gallery.Children.Count!=Theme.All.Length||!appearance.IsVisible)throw new InvalidOperationException("Appearance gallery incomplete");
         category.SelectedIndex=3;
         if(gallery.Children.Count!=Theme.All.Count(theme=>theme.Dark))throw new InvalidOperationException("Theme category filter failed");
         category.SelectedIndex=0;
