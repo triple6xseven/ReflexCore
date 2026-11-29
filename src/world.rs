@@ -13,6 +13,7 @@ use std::{
 const SCHEMA: &str = "reflexcore.world.observation.v1";
 const EXPECTED: &str = "ReflexCore discovery fixture v1";
 const CONTROL: &str = "ReflexCore world negative control v1";
+const UNRECOGNIZED: &str = "ReflexCore unrecognized fixture sample v1";
 const WORKER_TIMEOUT_MS: u64 = 650;
 const MAX_REPORT_BYTES: usize = 8192;
 type Hwnd = *mut c_void;
@@ -58,8 +59,21 @@ impl<T: Copy> Fact<T> {
         Self::Known { value }
     }
 
-    fn at(self, age_ms: u64, ttl_ms: u64) -> Self {
-        if matches!(self, Self::Known { .. }) && age_ms > ttl_ms {
+    fn has_confirmed_observation(&self) -> bool {
+        matches!(
+            self,
+            Self::Known { .. }
+                | Self::Unavailable {
+                    reason: Reason::ProcessExited
+                        | Reason::WindowDestroyed
+                        | Reason::ElementMissing
+                        | Reason::ArtifactMissing
+                }
+        )
+    }
+
+    fn at(self, age: Duration, ttl_ms: u64) -> Self {
+        if self.has_confirmed_observation() && age > Duration::from_millis(ttl_ms) {
             Self::Stale {
                 reason: Reason::FreshnessExpired,
             }
@@ -95,6 +109,8 @@ enum Setup {
     Empty,
     Matching,
     Mismatching,
+    Unrecognized,
+    Unreadable,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -143,7 +159,7 @@ struct Facts {
 }
 
 impl Facts {
-    fn at(self, age: u64, limit: Freshness) -> Self {
+    fn at(self, age: Duration, limit: Freshness) -> Self {
         Self {
             owned_process: self.owned_process.at(age, limit.process_ms),
             owned_window: self.owned_window.at(age, limit.window_ms),
@@ -161,12 +177,72 @@ struct Entity {
     generation: String,
 }
 
+#[derive(Clone, Copy)]
+struct ReadInterval {
+    start: Instant,
+    end: Instant,
+}
+
+#[derive(Clone, Copy)]
+struct Reading<T> {
+    capture: u64,
+    interval: ReadInterval,
+    finding: Fact<T>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+struct DiskVerifier {
+    id: &'static str,
+    version: u32,
+    adapter: &'static str,
+}
+
+const DISK_VERIFIER: DiskVerifier = DiskVerifier {
+    id: "bounded_ordinal_disk_readback_v1",
+    version: skill_registry::admission::FIXTURE_DISK_VERIFIER_VERSION,
+    adapter: "winforms",
+};
+const UI_ADAPTER: &str = "isolated_windows_uia";
+
+#[derive(Clone, Copy)]
+struct SourceReads {
+    ui: Option<Reading<ValueFinding>>,
+    disk: Reading<DiskFinding>,
+    ownership_at: Instant,
+    witness_checks_passed: bool,
+    verifier: DiskVerifier,
+}
+
+#[cfg(test)]
+impl SourceReads {
+    fn instant(at: Instant, capture: u64, facts: Facts) -> Self {
+        let interval = ReadInterval { start: at, end: at };
+        Self {
+            ui: Some(Reading {
+                capture,
+                interval,
+                finding: facts.output_value,
+            }),
+            disk: Reading {
+                capture,
+                interval,
+                finding: facts.independent_disk,
+            },
+            ownership_at: at,
+            witness_checks_passed: true,
+            verifier: DISK_VERIFIER,
+        }
+    }
+}
+
 struct Frame {
     source: &'static str,
+    capture: u64,
     session: String,
     entity: Entity,
     sequence: u64,
     capture_start: Instant,
+    reads: SourceReads,
     capture_unix_ms: u64,
     facts: Facts,
     capture_us: u64,
@@ -251,23 +327,21 @@ impl Stream {
         now: Instant,
     ) -> Result<serde_json::Value> {
         let frame = self.last.as_ref().ok_or("No fixture observation")?;
-        let age = now
-            .saturating_duration_since(frame.capture_start)
-            .as_millis() as u64;
+        let age = now.saturating_duration_since(frame.capture_start);
         Ok(serde_json::json!({
             "schema": SCHEMA,
             "observation_id": format!("{}:{}", self.id, frame.sequence),
             "session": self.id,
             "entity": self.entity,
             "scope": "owned_discovery_fixture_only",
-            "source": {"id":"owned_winforms_fixture", "adapter":"isolated_windows_uia", "version":1,
-                       "disk_verifier":"bounded_ordinal_disk_readback_v1"},
+            "source": {"id":"owned_winforms_fixture", "adapter":UI_ADAPTER, "version":1,
+                       "disk_verifier":DISK_VERIFIER.id},
             "sequence":frame.sequence,
             "capture_unix_ms":frame.capture_unix_ms,
             "capture_us":frame.capture_us,
             "freshness":{"basis":"process_local_monotonic",
                 "capture_offset_us":elapsed_us(frame.capture_start.duration_since(self.epoch)),
-                "age_ms":age,"limits":self.freshness},
+                "age_ms":age.as_millis(),"limits":self.freshness},
             "compatibility":{"id":compatibility(),"profile":"owned_nonactivating_winforms_v1","architecture":std::env::consts::ARCH},
             "provenance":{"fixture_setup":setup,"source_commit":option_env!("REFLEXCORE_SOURCE_COMMIT"),"model_calls":0},
             "facts":frame.facts.at(age,self.freshness),
@@ -282,6 +356,7 @@ struct OwnedFixture {
     hwnd_arg: String,
     witness: Vec<u16>,
     entity: Entity,
+    _exclusive_artifact: Option<std::fs::File>,
     artifact: FixtureArtifact,
     artifact_run: String,
     setup: Setup,
@@ -308,8 +383,9 @@ impl OwnedFixture {
         let artifact = FixtureArtifact::new(&artifact_run)?;
         let fixture_bytes = match setup {
             Setup::Empty => None,
-            Setup::Matching => Some(EXPECTED),
+            Setup::Matching | Setup::Unreadable => Some(EXPECTED),
             Setup::Mismatching => Some(CONTROL),
+            Setup::Unrecognized => Some(UNRECOGNIZED),
         };
         if let Some(value) = fixture_bytes {
             let mut file = OpenOptions::new()
@@ -318,6 +394,17 @@ impl OwnedFixture {
                 .open(artifact.path())?;
             file.write_all(value.as_bytes())?;
         }
+        let exclusive_artifact = if setup == Setup::Unreadable {
+            use std::os::windows::fs::OpenOptionsExt;
+            Some(
+                OpenOptions::new()
+                    .read(true)
+                    .share_mode(0)
+                    .open(artifact.path())?,
+            )
+        } else {
+            None
+        };
         // The fixture receives no output path. It cannot write the synthetic artifact.
         let (mut process, hwnd_arg) = start_fixture_profile(None, true, true)?;
         let hwnd = usize::from_str_radix(hwnd_arg.trim_start_matches("0x"), 16)? as Hwnd;
@@ -343,6 +430,7 @@ impl OwnedFixture {
             hwnd_arg,
             witness,
             entity,
+            _exclusive_artifact: exclusive_artifact,
             artifact,
             artifact_run,
             setup,
@@ -413,11 +501,19 @@ impl OwnedFixture {
         if self.entity != stream.entity {
             return Err("World fixture generation does not belong to this stream".into());
         }
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static CAPTURES: AtomicU64 = AtomicU64::new(0);
+        let capture = CAPTURES
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |prior| {
+                prior.checked_add(1)
+            })
+            .map_err(|_| "Observation capture counter exhausted")?;
         let start = Instant::now();
         let capture_unix_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
         let sequence = stream.last.as_ref().map_or(1, |prior| prior.sequence + 1);
-        let (mut process, mut window) = self.identity();
+        let (_, mut window) = self.identity();
         let mut ui = blocked_ui(window);
+        let mut ui_read = None;
         if matches!(window, Fact::Known { .. }) {
             let args = [
                 format!("--hwnd={}", self.hwnd_arg),
@@ -436,8 +532,12 @@ impl OwnedFixture {
                 false,
                 None,
             );
+            ui_read = Some(ReadInterval {
+                start: worker_start,
+                end: Instant::now(),
+            });
             task_integrity::check_cancel()?;
-            (process, window) = self.identity();
+            (_, window) = self.identity();
             ui = if matches!(window, Fact::Known { .. }) {
                 match reply {
                     Ok(reply) => classify_ui(reply["status"].as_str()),
@@ -453,19 +553,44 @@ impl OwnedFixture {
                 blocked_ui(window)
             };
         }
+        let disk_start = Instant::now();
         let (owned_artifact, independent_disk) = self.disk()?;
+        let disk = ReadInterval {
+            start: disk_start,
+            end: Instant::now(),
+        };
+        let (process, after_disk) = self.identity();
         task_integrity::check_cancel()?;
         let now = Instant::now();
+        let witness_checks_passed = ui_read.is_some()
+            && matches!(window, Fact::Known { .. })
+            && matches!(after_disk, Fact::Known { .. });
         Ok(Frame {
             source: compatibility(),
+            capture,
             session: stream.id.clone(),
             entity: self.entity.clone(),
             sequence,
             capture_start: start,
+            reads: SourceReads {
+                ui: ui_read.map(|interval| Reading {
+                    capture,
+                    interval,
+                    finding: ui.1,
+                }),
+                disk: Reading {
+                    capture,
+                    interval: disk,
+                    finding: independent_disk,
+                },
+                ownership_at: now,
+                witness_checks_passed,
+                verifier: DISK_VERIFIER,
+            },
             capture_unix_ms,
             facts: Facts {
                 owned_process: process,
-                owned_window: window,
+                owned_window: after_disk,
                 output_element: ui.0,
                 output_value: ui.1,
                 owned_artifact,
@@ -581,18 +706,23 @@ fn classify_ui(status: Option<&str>) -> (Fact<Presence>, Fact<ValueFinding>) {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<()> {
-    let setup = match args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        ["track"] => return tracking::run(),
-        ["observe"] | ["observe", "empty"] => Setup::Empty,
-        ["observe", "matching"] => Setup::Matching,
-        ["observe", "mismatching"] => Setup::Mismatching,
-        _ => return Err("Usage: world track | world observe [empty|matching|mismatching]".into()),
-    };
+    let setup =
+        match args
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .as_slice()
+        {
+            ["track"] => return tracking::run(),
+            ["reconcile", rest @ ..] => return tracking::reconcile::run(rest),
+            ["observe"] | ["observe", "empty"] => Setup::Empty,
+            ["observe", "matching"] => Setup::Matching,
+            ["observe", "mismatching"] => Setup::Mismatching,
+            _ => return Err(
+                "Usage: world track | world reconcile | world observe [empty|matching|mismatching]"
+                    .into(),
+            ),
+        };
     task_integrity::check_cancel()?;
     let _lock = FlowLock::acquire()?;
     let foreground = observer::foreground_window();

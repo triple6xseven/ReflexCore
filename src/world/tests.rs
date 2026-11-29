@@ -23,14 +23,17 @@ fn entity() -> Entity {
 }
 
 fn frame(stream: &Stream, when: Instant, sequence: u64) -> Frame {
+    let facts = facts();
     Frame {
         source: compatibility(),
+        capture: sequence,
         session: stream.id.clone(),
         entity: stream.entity.clone(),
         sequence,
         capture_start: when,
+        reads: SourceReads::instant(when, sequence, facts),
         capture_unix_ms: 10,
-        facts: facts(),
+        facts,
         capture_us: 1,
     }
 }

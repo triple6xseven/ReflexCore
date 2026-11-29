@@ -1,5 +1,6 @@
 ## Unreleased - World State Engine
 
+- Reconcile exact UI and disk predicate findings within a checked fixture generation and capture window.
 - Track owned fixture generations, loss and recovery with bounded entity and transition history.
 - Add read-only fixture observations with process-local identity, bounded freshness and independent disk comparison.
 

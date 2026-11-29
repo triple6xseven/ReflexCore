@@ -67,8 +67,9 @@ before connecting observations to any planner or execution authority.
 
 Checkpoint A, [Observation Foundation](WORLD-STATE.md), closed in PR #27
 at fa93668 with [Windows CI 46319318320](https://github.com/triple6xseven/ReflexCore/actions/runs/46319318320).
-Checkpoint B adds [Entity & State Tracking](WORLD-STATE.md#entity-and-state-tracking)
-for owned fixture generations. The next checkpoint is State Reconciliation.
-Define typed agreement, disagreement and insufficient-evidence verdicts
-bound to exact observations and independent evidence from the same
-generation and capture window.
+Checkpoint B, Entity and State Tracking, closed in PR #28 at 937dada
+with [Windows CI 46321522182](https://github.com/triple6xseven/ReflexCore/actions/runs/46321522182).
+Checkpoint C adds [State Reconciliation](WORLD-STATE.md#state-reconciliation)
+for one predicate and current generation. The next checkpoint is State-Aware
+Planning. Start with a read-only, generation-bound planner input contract
+that blocks expired, conflicting or insufficient evidence before execution.
