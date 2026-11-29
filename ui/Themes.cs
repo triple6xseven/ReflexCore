@@ -19,6 +19,8 @@ class Theme {
     }
 
     public static readonly Theme[] All = {
+        new("Emerald Current", true,"#081419","#10232B","#EAF6F8","#AEC4CB","#76F2C1","#78DDF0","#06251E","#233F4B","",0,48,0),
+        new("Graphite Pulse", true,"#14141C","#20202A","#F1EFFA","#C4BDD2","#BDF478","#AC97EB","#171D11","#3A364B","",0,48,0),
         new("Network Studio", true,"#0C121C","#151F2D","#E6EDF6","#9BAEC5","#65B5F5","#7BD7C4","#081421","#243449","·",0,48,0),
         new("Pixel Terminal", true,"#0D1812","#18291F","#DBF2B8","#AFCA92","#BAE879","#F5C969","#172413","#2B4532","▪·",0,32,0) { Pixel = true },
         new("Pixel Arcade", true,"#14152B","#202442","#F7EAFF","#C4B7DE","#F5A349","#54DDE4","#281633","#363D64","▪·",0,32,0) { Pixel = true },

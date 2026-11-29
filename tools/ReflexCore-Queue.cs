@@ -16,6 +16,8 @@ namespace ReflexCore.Bridge
         public string Task { get; set; }
         public string State { get; set; }
         public string Progress {get;set;}
+        public string SubmissionMode {get;set;}
+        public bool ApprovalRecorded {get;set;}
         public string Verification { get; set; }
         public string Reason { get; set; }
         public TaskReceipt Receipt { get; set; }
@@ -274,10 +276,17 @@ namespace ReflexCore.Bridge
         }
         static string ReadKind(string path)
         {
+            string mode;
+            return ReadKind(path,out mode);
+        }
+        static string ReadKind(string path,out string mode)
+        {
+            mode=null;
             try{
                 var info=new FileInfo(path);
                 if((info.Attributes&FileAttributes.ReparsePoint)!=0 || info.Length>2048)return "local";
                 string[] lines=File.ReadAllLines(path);
+                if(lines.Length==2 && (lines[0]=="RUN" || lines[0]=="REVIEW"))mode=lines[0];
                 if(lines.Length==2 || lines.Length==3)switch(lines[1]){
                     case "compose-text.ps1":return "composition";
                     case "verify-handoff.ps1":return "handoff";
@@ -517,7 +526,8 @@ namespace ReflexCore.Bridge
                     string label=ended?Path.GetExtension(path).TrimStart('.'):state;
                     if((ended && !Terminal(label)) || !seen.Add(id))continue;
                     string kind;
-                    if(!ended || !terminalKinds.TryGetValue(id,out kind))kind=ReadKind(path);
+                    string mode=null;
+                    if(!ended || !terminalKinds.TryGetValue(id,out kind))kind=ReadKind(path,out mode);
                     if(ended){retained.Add(id);terminalKinds[id]=kind;}
                     if(label=="running" && Requested(path,"cancel"))label="stopping";
                     TaskReceipt receipt=null;
@@ -536,7 +546,8 @@ namespace ReflexCore.Bridge
                             if(fields.Length==3 && Regex.IsMatch(fields[1],@"\A[1-6]\z") && new[]{"editor.create_document","artifact.verify_saved_text","artifact.derive_text","artifact.verify_derived"}.Contains(fields[2]))progress="Step "+fields[1]+" · "+fields[2];
                         }
                     }catch(IOException){}
-                    result.Add(new QueueEntry{Id=id,Task=kind,State=label,Progress=progress,Verification=receipt==null?"not_confirmed":receipt.verification,
+                    result.Add(new QueueEntry{Id=id,Task=kind,State=label,Progress=progress,SubmissionMode=mode,
+                        ApprovalRecorded=label=="pending" && Requested(path,"approve"),Verification=receipt==null?"not_confirmed":receipt.verification,
                         Reason=receipt==null?"":receipt.reason,Receipt=receipt});
                     if(++shown==100)break;
                 }

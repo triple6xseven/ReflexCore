@@ -1,3 +1,9 @@
+## Unreleased - Studio native workspaces
+
+- Add native Overview, Agent and Queue & History with the existing queue approvals, cancellation and verified evidence.
+
+- Add a command palette, a shared ambient renderer and an effects master switch with resource presets.
+
 ## 0.7.1 Alpha 2 — Windows Preview 2
 
 - Add a per-user Setup wizard with custom folders, optional shortcuts and startup, and launch on completion.

@@ -55,7 +55,7 @@ static class Bounds {
     internal static int Clamp(int value,int min,int max) => Math.Max(min,Math.Min(max,value));
 }
 static class Fx {
-    internal static bool Fun, Click = true, Spring = true;
+    internal static bool Fun, Click = true, Spring = true, MotionEnabled = true;
     public static void Pop(FrameworkElement e) {
         if (!Fun || !Click) return;
         var st=new ScaleTransform(1,1); e.RenderTransformOrigin=new Point(.5,.5);e.RenderTransform=st;

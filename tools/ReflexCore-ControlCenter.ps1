@@ -1,4 +1,4 @@
-﻿param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Agent','Models','Diagnostics')][string]$InitialTab='Agent')
+﻿param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Overview','Agent','Models','Diagnostics')][string]$InitialTab='Overview')
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
 if (Test-Path -LiteralPath (Join-Path $root "portable.flag")) {

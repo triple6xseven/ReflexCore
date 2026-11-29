@@ -1,0 +1,223 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    readonly Grid queueWorkspace = new();
+    readonly TextBlock queueNotice = new(), inspectorTitle = new(), inspectorStatus = new(), inspectorEvidence = new();
+    readonly TextBlock queueEmpty = new();
+    readonly ListBox queueList = new();
+    string queueFilter = "All";
+    TextBox queueSearch;
+    Button approveTask, cancelTask, openTaskReport, nextTaskStep;
+
+    void BuildQueueWorkspace()
+    {
+        queueWorkspace.Margin = new Thickness(22,6,22,22);
+        queueWorkspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3,GridUnitType.Star), MinWidth = 305 });
+        queueWorkspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2,GridUnitType.Star), MinWidth = 238 });
+        var queue = new DockPanel { Margin = new Thickness(15) };
+        var controls = new StackPanel();
+        controls.Children.Add(Heading("Local tasks", 19));
+        queueSearch = new TextBox { MaxLength = 120, MinHeight = 38 };
+        queueSearch.SetResourceReference(StyleProperty, "LivingInput");
+        AutomationProperties.SetName(queueSearch, "Search tasks");
+        queueSearch.TextChanged += (_, _) => FilterQueue();
+        Space(controls, Detail("Search by workflow or status", 12), 11);
+        Space(controls, queueSearch, 5);
+        var filters = new WrapPanel();
+        foreach (string value in new[] { "All", "Awaiting approval", "In progress", "History" })
+        {
+            var button = LivingButton(value, () =>
+            {
+                queueFilter = value;
+                foreach (Button item in filters.Children)
+                    item.SetResourceReference(StyleProperty, (string)item.Content == value ? "LivingPrimary" : "LivingButton");
+                FilterQueue();
+            }, value == "All");
+            button.Margin = new Thickness(0,0,6,6);
+            filters.Children.Add(button);
+        }
+        Space(controls, filters, 9);
+        DockPanel.SetDock(controls, Dock.Top);
+        queue.Children.Add(controls);
+        var listArea = new Grid { Margin = new Thickness(0,7,0,0) };
+        queueList.SetResourceReference(StyleProperty, "LivingQueueList");
+        queueList.SetResourceReference(ItemsControl.ItemTemplateProperty, "LivingQueueRow");
+        queueList.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Resources["LivingScroll"];
+        AutomationProperties.SetName(queueList, "Task queue");
+        queueList.SelectedValuePath = "Id";
+        queueList.SelectionChanged += (_, _) => UpdateInspector();
+        listArea.Children.Add(queueList);
+        queueEmpty.Text = "No matching tasks";
+        queueEmpty.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
+        queueEmpty.HorizontalAlignment = HorizontalAlignment.Center;
+        queueEmpty.VerticalAlignment = VerticalAlignment.Center;
+        queueEmpty.IsHitTestVisible = false;
+        listArea.Children.Add(queueEmpty);
+        queue.Children.Add(listArea);
+        var left = LivingCard(queue); left.Margin = new Thickness(0,0,7,0);
+        queueWorkspace.Children.Add(left);
+
+        var inspector = new StackPanel { Margin = new Thickness(16) };
+        inspector.Children.Add(Heading("Task inspector", 19));
+        inspectorTitle.FontSize = 15;
+        inspectorTitle.FontWeight = FontWeights.SemiBold;
+        inspectorTitle.TextWrapping = TextWrapping.Wrap;
+        inspectorTitle.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+        Space(inspector, inspectorTitle, 19);
+        inspectorStatus.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
+        Space(inspector, inspectorStatus, 7);
+        inspectorEvidence.TextWrapping = TextWrapping.Wrap;
+        inspectorEvidence.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
+        Space(inspector, inspectorEvidence, 12);
+        var pair = new WrapPanel();
+        approveTask = LivingButton("Approve selected", () => SendQueue("approve"), true);
+        cancelTask = LivingButton("Cancel selected", () => SendQueue("cancel"));
+        approveTask.Margin = new Thickness(0,0,6,6);
+        cancelTask.Margin = new Thickness(0,0,6,6);
+        pair.Children.Add(approveTask); pair.Children.Add(cancelTask);
+        Space(inspector, pair, 17);
+        openTaskReport = LivingButton("Open report", () => SendQueue("report"));
+        nextTaskStep = LivingButton("Preview next step", () => SendQueue("continue"));
+        Space(inspector,openTaskReport,7); Space(inspector,nextTaskStep,7);
+        queueNotice.TextWrapping = TextWrapping.Wrap;
+        queueNotice.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
+        Space(inspector, queueNotice, 10);
+        var scroller = new ScrollViewer();
+        ConfigureScroll(scroller,inspector);
+        var right = LivingCard(scroller); right.Margin = new Thickness(7,0,0,0);
+        Grid.SetColumn(right,1);
+        queueWorkspace.Children.Add(right);
+        FilterQueue();
+    }
+
+    void SendQueue(string command)
+    {
+        if (!(queueList.SelectedItem is StudioQueueRow row)) return;
+        Dispatch(() => queueNotice.Text = actions?.QueueCommand?.Invoke(row.Id, command) ?? "");
+    }
+
+    void FilterQueue()
+    {
+        string selected = queueList.SelectedValue as string;
+        string query = queueSearch?.Text.Trim() ?? "";
+        var visible = latest.Where(row =>
+            (queueFilter == "All" || queueFilter == "Awaiting approval" && row.Status == "Awaiting approval" ||
+             queueFilter == "In progress" && (row.State == "running" || row.State == "stopping") ||
+             queueFilter == "History" && row.State != "pending" && row.State != "running" && row.State != "stopping") &&
+            (query.Length == 0 || row.Task.IndexOf(query,StringComparison.OrdinalIgnoreCase) >= 0 ||
+             row.Status.IndexOf(query,StringComparison.OrdinalIgnoreCase) >= 0)).ToArray();
+        queueList.ItemsSource = visible;
+        if (selected != null) queueList.SelectedValue = selected;
+        queueEmpty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateInspector();
+    }
+
+    void UpdateInspector()
+    {
+        if (approveTask == null) return;
+        var row = queueList.SelectedItem as StudioQueueRow;
+        if (row != null && actions?.Inspect != null)
+        {
+            try { row = actions.Inspect(row.Id) ?? row; }
+            catch (System.IO.IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        inspectorTitle.Text = row?.Task ?? "Choose a task";
+        inspectorStatus.Text = row?.Status ?? "";
+        inspectorEvidence.Text = row == null ? "Select a task to see its outcome and verification evidence." :
+            (row.Progress == null ? "" : row.Progress + "\n") + row.Evidence;
+        approveTask.IsEnabled = row?.Approve == true;
+        cancelTask.IsEnabled = row?.Cancel == true;
+        openTaskReport.Visibility = row?.Report == true ? Visibility.Visible : Visibility.Collapsed;
+        nextTaskStep.Visibility = row?.Continue == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void ShowCommandPalette()
+    {
+        var palette = new Window { Title = "Find an action", Owner = this, Width = 480, Height = 405,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize };
+        palette.Resources.MergedDictionaries.Add(Resources);
+        palette.SetResourceReference(BackgroundProperty, "LivingPanel");
+        var entries = new (string Name, Action Invoke)[]
+        {
+            ("Overview", () => SelectPage(OverviewPage)), ("Agent", () => SelectPage(0)), ("Queue & History", () => SelectPage(QueuePage)),
+            ("Run Agent Demo", () => RunWorkflow("demo")), ("Verify a Handoff Folder", () => RunWorkflow("handoff")),
+            ("Rename Extensions", () => RunWorkflow("rename")), ("Compose Text", () => RunWorkflow("compose")),
+            ("Skill Library", () => RunWorkflow("skills")), ("Diagnostics", () => SelectPage(2)), ("Appearance", () => SelectPage(6))
+        };
+        var form = new DockPanel { Margin = new Thickness(14) };
+        var search = new TextBox { MinHeight = 37 };
+        search.SetResourceReference(StyleProperty,"LivingInput");
+        AutomationProperties.SetName(search,"Search commands");
+        var results = new ListBox { DisplayMemberPath = "Name" };
+        var commands = entries.Select(item => new { item.Name, item.Invoke }).ToArray();
+        void Update()
+        {
+            results.ItemsSource = commands.Where(item => item.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+            results.SelectedIndex = results.Items.Count == 0 ? -1 : 0;
+        }
+        void Run()
+        {
+            int index = results.SelectedIndex;
+            if (index < 0) return;
+            var selection = commands.Where(item => item.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ElementAt(index);
+            palette.Close();
+            selection.Invoke();
+        }
+        results.SetResourceReference(StyleProperty,"LivingQueueList");
+        search.TextChanged += (_, _) => Update();
+        results.MouseDoubleClick += (_, _) => Run();
+        palette.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { palette.Close(); e.Handled = true; }
+            if (e.Key == Key.Enter) { Run(); e.Handled = true; }
+            if (e.Key == Key.Down && search.IsKeyboardFocused && results.SelectedIndex + 1 < results.Items.Count)
+            { results.SelectedIndex++; e.Handled = true; }
+            if (e.Key == Key.Up && search.IsKeyboardFocused && results.SelectedIndex > 0)
+            { results.SelectedIndex--; e.Handled = true; }
+        };
+        DockPanel.SetDock(search,Dock.Top); search.Margin = new Thickness(0,0,0,10);
+        form.Children.Add(search); form.Children.Add(results);
+        palette.Content = form;
+        Update();
+        palette.Loaded += (_, _) => search.Focus();
+        palette.ShowDialog();
+    }
+
+    public void VerifyNativeWorkspaces()
+    {
+        SelectPage(OverviewPage);
+        UpdateLayout();
+        if (!overview.IsVisible || native.IsVisible) throw new InvalidOperationException("Overview is not native");
+        SelectPage(0);
+        UpdateLayout();
+        if (!agentWorkspace.IsVisible || native.IsVisible) throw new InvalidOperationException("Agent is not native");
+        SelectPage(QueuePage);
+        RefreshLiving();
+        UpdateLayout();
+        if (!queueWorkspace.IsVisible || native.IsVisible || queueList.Items.Count == 0)
+            throw new InvalidOperationException("Queue fixture did not reach its native workspace");
+        queueSearch.Text = "nonmatching-workspace-test";
+        if (queueList.Items.Count != 0) throw new InvalidOperationException("Queue search failed");
+        queueSearch.Clear();
+        var original = livingEffects;
+        livingEffects = false;
+        UpdateLivingClock();
+        if (living.Running) throw new InvalidOperationException("Effects clock still attached");
+        livingEffects = original;
+        int selected = motionPreset;
+        motionPreset = 2;
+        UpdateLivingClock();
+        if (living.Running) throw new InvalidOperationException("Performance mode still animates");
+        motionPreset = selected;
+        UpdateLivingClock();
+    }
+}

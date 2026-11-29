@@ -48,7 +48,7 @@ class Sw : Grid {
         RefreshSkin();
         track.SetResourceReference(Border.BackgroundProperty, TryFindResource("ControlKind") is int kind&&kind==1?"PopupSurface":On ? "Accent" : "Track");
         double to = On ? 20 : 0;
-        if (anim) {
+        if (anim && Fx.MotionEnabled) {
             IEasingFunction ez = Fx.Fun && Fx.Click ? new BackEase { Amplitude = 0.9, EasingMode = EasingMode.EaseOut } : new CubicEase { EasingMode = EasingMode.EaseOut };
             tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(Fx.Fun && Fx.Click ? 380 : 140)) { EasingFunction = ez });
         } else {
@@ -179,7 +179,7 @@ class Flow : Panel {
         if (c.RenderTransform is not TranslateTransform tt) { tt = new TranslateTransform(); c.RenderTransform = tt; }
         // Only animate a change of column. Continuous resize follows the native
         // arrange pass immediately instead of restarting a spring every frame.
-        if (Anim && !SmoothWheel.Busy && last.TryGetValue(c, out var o) && Math.Abs(o.X - p.X) > MinW / 2) {
+        if (Anim && Fx.MotionEnabled && !SmoothWheel.Busy && last.TryGetValue(c, out var o) && Math.Abs(o.X - p.X) > MinW / 2) {
             double fx = o.X + tt.X - p.X, fy = o.Y + tt.Y - p.Y;
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(fx, 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = ease });

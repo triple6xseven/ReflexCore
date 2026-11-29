@@ -2,7 +2,15 @@
 
 This guide describes the current development Studio. Start with [Getting Started](WINDOWS-DOWNLOADS.md) for the published Windows package. See the [screenshot gallery](SCREENSHOTS.md) for capture revisions.
 
-The primary launcher opens one WPF window hosting all six existing control panels in the same Windows PowerShell process. The original single-instance mutex and tab requests still select an existing window. **Appearance** is a seventh, native WPF page. The .NET Framework 4.8 host shares a CLR with the existing WinForms controls. The build uses the .NET SDK's C# compiler.
+The primary launcher opens a WPF window at **Overview**. **Agent** and **Queue & History** are native WPF workspaces. The remaining runtime panels and workflow configuration dialogs reuse the existing authorized WinForms handlers in the same process. Appearance and Companion & Widgets retain their native WPF workspaces. The .NET Framework 4.8 host uses the .NET SDK's C# compiler and keeps the original single-instance routing.
+
+- **Overview** shows the local queue state, the current task when present, recent activity and the latest terminal evidence. **Ask Reflex** previews supported folder checks and extension changes before submission.
+- **Agent** exposes the supported workflow presets and a background execution preference. Foreground Notepad actions require access to the active editor and are disabled in background mode.
+- **Queue & History** filters the local queue and shows the selected task's outcome, verification, and available actions. A verified folder report can still record missing files. Approvals, cancellation, report readback and continuation use the existing queue contract.
+- **Find action** or **Ctrl+K** opens the command palette. **Stop task** stays in the workspace header.
+- **Appearance** includes Emerald Current and Graphite Pulse in addition to the 45 imported themes. The **Visual Effects** master switch, Performance preset and OS reduced-motion preference stop continuous ambient rendering. The shared decorative clock also stops while Studio is inactive, hidden or minimized. The desktop Companion has independent settings.
+
+See [Studio design and qualification](STUDIO-LIVING.md) for the current rollout and benchmarks.
 
 | Source component in zxcLagLab | ReflexCore integration |
 |---|---|
@@ -12,7 +20,7 @@ The primary launcher opens one WPF window hosting all six existing control panel
 | Controls, Motion, Fx, HackerRain | WPF switches, slider, responsive card layout, spring scrolling, click feedback and opt-in animated background |
 | WindowChromeUi | Adapted themed caption with accessible minimize, maximize and close controls |
 | Generated artwork | Six project-owned, metadata-stripped PNG resources used for wallpapers and material textures |
-| Existing ReflexCore operator controls | Live Agent, Models, Diagnostics, Shared Control, Citadel and OpenAI pages hosted through WindowsFormsHost |
+| Existing ReflexCore operator controls | Models, Diagnostics, Shared Control, Citadel and OpenAI pages use WindowsFormsHost. Native Agent uses the existing workflow handlers. |
 
 Selecting a theme updates both WPF resources and the hosted page colors. Only an allowlisted theme name is written to the existing per-user theme setting. Other appearance adjustments currently last for the session. Artwork decodes at bounded widths. Opening the agent page does not construct the theme gallery. The WPF host retains the original action handlers and authorization checks. The network test engine, capture drivers and packet-editing pages belong to the other product.
 
@@ -28,9 +36,9 @@ The **Companion & Widgets > Advanced > Windows activity notifications** toggle c
 
 Select a local VRM or GLB in **Companion & Widgets**, or use **Edition** to choose between the installed Original and Midnight VRMs.
 
-The **Agent** page submits **RUN AGENT DEMO**, **NOTEPAD · CREATE FILE**, and **NOTEPAD · CHECK WITH MODEL** to the tray. Select an entry, then use **APPROVE SELECTED** or **CANCEL SELECTED**. The WPF smoke checks those commands using an isolated queue. See [queue and recovery](QUEUE.md).
+The **Agent** page submits workflow requests to the tray. Open **Queue & History**, select the entry, then use **Approve selected** or **Cancel selected** when available. The WPF smoke checks those commands using an isolated queue. See [queue and recovery](QUEUE.md).
 
-Build with `dotnet build ui/ReflexCore.Studio.csproj -c Release`. The launcher builds the assembly when it is missing. After editing UI sources run the build again. The Windows UI smoke shows the real window, navigates six hosted pages, opens Appearance, switches all 45 themes in memory, filters the gallery, checks compact navigation and both caption modes, and checks history. It does not write the operator's theme preference.
+Build with `dotnet build ui/ReflexCore.Studio.csproj -c Release`. The launcher builds the assembly when it is missing. After editing UI sources run the build again. The Windows UI smoke shows the real window, navigates the hosted and native workspaces, opens Appearance, switches all 47 themes in memory, filters the gallery, checks compact navigation and both caption modes, and checks history. It does not write the operator's theme preference.
 
 ~~~powershell
 powershell.exe -NoProfile -STA -File .\tools\ReflexCore-ControlCenter.ps1 -UiSmoke

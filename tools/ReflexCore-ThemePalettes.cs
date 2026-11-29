@@ -29,6 +29,8 @@ namespace ReflexCore.Control
     {
         // Values directly extracted from zxcLagLab 2.2.0-preview.35 Themes.cs; no modified theme RGBs.
         internal static readonly ReflexImportedTheme[] All = {
+            new ReflexImportedTheme("Emerald Current", true, "#081419", "#10232B", "#EAF6F8", "#AEC4CB", "#76F2C1", "#78DDF0", "#06251E", "#233F4B", "Segoe UI"),
+            new ReflexImportedTheme("Graphite Pulse", true, "#14141C", "#20202A", "#F1EFFA", "#C4BDD2", "#BDF478", "#AC97EB", "#171D11", "#3A364B", "Segoe UI"),
             new ReflexImportedTheme("Network Studio", true, "#0C121C", "#151F2D", "#E6EDF6", "#9BAEC5", "#65B5F5", "#7BD7C4", "#081421", "#243449", "Segoe UI"),
             new ReflexImportedTheme("Pixel Terminal", true, "#0D1812", "#18291F", "#DBF2B8", "#AFCA92", "#BAE879", "#F5C969", "#172413", "#2B4532", "Segoe UI"),
             new ReflexImportedTheme("Pixel Arcade", true, "#14152B", "#202442", "#F7EAFF", "#C4B7DE", "#F5A349", "#54DDE4", "#281633", "#363D64", "Segoe UI"),
@@ -93,7 +95,7 @@ namespace ReflexCore.Control
                 if (File.Exists(SettingsPath) && new FileInfo(SettingsPath).Length <= 160)
                     return Find(File.ReadAllText(SettingsPath, Encoding.UTF8).Trim().Trim('\uFEFF'));
             } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            return Find("Hacker");
+            return Find("Emerald Current");
         }
         internal static void Save(ReflexImportedTheme selected)
         {
@@ -104,7 +106,7 @@ namespace ReflexCore.Control
         }
         internal static void SelfTest()
         {
-            if (All.Length != 45) throw new Exception("zxcLab theme count changed");
+            if (All.Length != 47) throw new Exception("zxcLab theme count changed");
             var unique = new HashSet<string>(StringComparer.Ordinal);
             foreach (var theme in All) {
                 if (!unique.Add(theme.Name)) throw new Exception("Duplicate imported theme");
@@ -115,7 +117,7 @@ namespace ReflexCore.Control
                 || Find("Alien Command").Accent.ToArgb() != ColorTranslator.FromHtml("#87E84D").ToArgb()
                 || Find("does-not-exist").Name != "Hacker")
                 throw new Exception("Imported palette color and whitelist regression");
-            Console.WriteLine("[ReflexCore] zxcLagLab imported palette tests passed (45 themes, whitelist, RGB).");
+            Console.WriteLine("[ReflexCore] zxcLagLab imported palette tests passed (47 themes, whitelist, RGB).");
         }
     }
 }

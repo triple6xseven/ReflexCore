@@ -32,7 +32,7 @@ namespace ReflexCore.Control
                     File.WriteAllText(Path.Combine(tasks.FullName,task+".ps1"),"");
                 using(var form=new Dashboard(root,"Agent",new ReflexCore.Bridge.QueueStore(fixture)))form.ShowStudio(true);
             }finally{Directory.Delete(fixture,true);}
-            Console.WriteLine("[ReflexCore] Studio passed: queue submission, approval and cancellation, six live pages, 45 themes and compact navigation.");
+            Console.WriteLine("[ReflexCore] Studio passed: queue submission, approval and cancellation, six live pages, 47 themes, native task workspaces and compact navigation.");
         }
         [STAThread]
         public static void Run(string root,string initialTab)
@@ -45,7 +45,7 @@ namespace ReflexCore.Control
                     // Request a tab switch in the EXISTING control center instead of opening a duplicate window.
                     string request=Path.Combine(root,"data","bridge","ui-request.txt");
                     Directory.CreateDirectory(Path.GetDirectoryName(request));
-                    File.WriteAllText(request,initialTab=="Models"?"Models":initialTab=="Diagnostics"?"Diagnostics":"Agent");
+                    File.WriteAllText(request,initialTab=="Models"?"Models":initialTab=="Diagnostics"?"Diagnostics":initialTab=="Overview"?"Overview":"Agent");
                     return;
                 }
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
@@ -130,15 +130,29 @@ namespace ReflexCore.Control
         readonly ReflexCore.Bridge.QueueStore queue;
         readonly Action refreshQueue;
         ReflexCore.Studio.StudioWindow studio;
+        readonly string studioInitialTab;
+        readonly ReflexCore.Studio.StudioActions studioActions;
+        sealed class StudioOwner : IWin32Window
+        {
+            public IntPtr Handle { get; private set; }
+            internal StudioOwner(IntPtr handle) { Handle=handle; }
+        }
+        IWin32Window DialogOwner {
+            get {
+                if(studio==null)return this;
+                var owner=new System.Windows.Interop.WindowInteropHelper(studio).Handle;
+                return owner==IntPtr.Zero ? (IWin32Window)this : new StudioOwner(owner);
+            }
+        }
         internal void ShowStudio(bool test)
         {
             pages.Parent=null;
             studio=new ReflexCore.Studio.StudioWindow(pages,ReflexThemeCatalog.Load().Name,
                 delegate(string name){ReflexThemeCatalog.Save(ReflexThemeCatalog.Find(name));},
-                delegate{WriteControl("stop");},ShellModernizer.CurrentStage,root);
+                delegate{WriteControl("stop");},ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
             Exception failure=null;
             if(test)studio.ContentRendered+=delegate{
-                try{VerifyQueueControls();studio.VerifyView();}
+                try{studio.SelectHostedAgentForTest();VerifyQueueControls();studio.VerifyView();studio.VerifyNativeWorkspaces();}
                 catch(Exception ex){failure=ex;}
                 finally{studio.Close();}
             };
@@ -153,6 +167,7 @@ namespace ReflexCore.Control
         public Dashboard(string project,string initialTab):this(project,initialTab,null){}
         public Dashboard(string project,string initialTab,ReflexCore.Bridge.QueueStore testQueue)
         {
+            studioInitialTab=initialTab;
             queue=testQueue ?? new ReflexCore.Bridge.QueueStore(project);
             root=project;Text="REFLEXCORE // CONTROL CENTER";Width=1210;Height=825;MinimumSize=new Size(900,680);StartPosition=FormStartPosition.CenterScreen;
             BackColor=bg;ForeColor=text;Font=new Font("Segoe UI",10);ShowInTaskbar=true;
@@ -248,6 +263,21 @@ namespace ReflexCore.Control
                     ?"Background: folder tasks and the owned UIA demo. Notepad requires Active window."
                     :"Notepad tasks may activate their own test window.";
             };
+            studioActions=new ReflexCore.Studio.StudioActions{
+                Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
+                Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
+                Workflow=action=>{
+                    switch(action){
+                        case "demo": RunTask(executionMode.Checked?"agent-background":"agent-demo");break;
+                        case "handoff": SelectHandoff();break;
+                        case "rename": ShowExtensionRename("","");break;
+                        case "notepad": if(!executionMode.Checked)RunTask("notepad-save");break;
+                        case "visual": if(!executionMode.Checked)RunTask("notepad-visual");break;
+                        case "compose": ComposeText();break;
+                        case "skills": ShowSkillLibrary();break;
+                    }
+                }
+            };
             updateMode();
             executionMode.CheckedChanged+=delegate {
                 updateMode();
@@ -311,17 +341,7 @@ namespace ReflexCore.Control
             Action<string> command=delegate(string action){
                 if(jobs.SelectedItems.Count==0){notice.Text="Select a task in the queue.";return;}
                 string id=(string)jobs.SelectedItems[0].Tag;
-                if(action=="approve"){
-                    try{
-                        var reviewed=queue.ReviewComposition(id);
-                        if(reviewed!=null){
-                            if(MessageBox.Show(this,CompositionReview(reviewed),"Approve composition",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
-                            notice.Text=queue.ApproveComposition(id,reviewed)?"Approved this composition.":"Request changed. Review it again.";
-                            return;
-                        }
-                    }catch(Exception){notice.Text="Request unavailable or already approved.";return;}
-                }
-                notice.Text=queue.Request(id,action)?"Request sent to the task supervisor.":"The task status has changed.";
+                notice.Text=StudioQueueCommand(id,action);
             };
             AddButton(agent,"CANCEL SELECTED",18,514,182,32,()=>command("cancel"),false);
             AddButton(agent,"APPROVE SELECTED",211,514,182,32,()=>command("approve"),false);
@@ -439,7 +459,8 @@ namespace ReflexCore.Control
                 }catch(IOException){notice.Text="Refreshing the task queue.";}
             };
             taskTimer.Tick+=delegate{refreshQueue();};
-            taskTimer.Start();Disposed+=delegate{taskTimer.Dispose();};
+            jobs.VisibleChanged+=delegate{taskTimer.Enabled=jobs.Visible;};
+            Disposed+=delegate{taskTimer.Dispose();};
 
             game.Controls.Add(Header("REFLEX CITADEL // AKVARIUM 3D ARENA",18,22));
             serverText=Info("SERVER: checking",18,63,725);game.Controls.Add(serverText);
@@ -527,7 +548,7 @@ namespace ReflexCore.Control
                         else if(target=="Diagnostics")tabs.SelectedTab=diagnosticsTab;
                         else if(target=="Agent")tabs.SelectedTab=agent;
                         if(tabs.SelectedTab==diagnosticsTab && !diagnosticView.Visible)diagnosticView.Show();
-                        if(studio!=null && (target=="Agent" || target=="Models" || target=="Diagnostics"))studio.RestorePage(tabs.SelectedIndex);
+                        if(studio!=null && (target=="Overview" || target=="Agent" || target=="Models" || target=="Diagnostics"))studio.RestorePage(target=="Overview"?8:tabs.SelectedIndex);
                     }catch{}
                 }
             };timer.Start();Disposed+=delegate{timer.Dispose();};UpdateStatus();
@@ -605,6 +626,92 @@ namespace ReflexCore.Control
                 catch(UnauthorizedAccessException) {}
             }
         }
+        ReflexCore.Studio.StudioQueueRow[] ReadStudioQueue()
+        {
+            return queue.Snapshot().Select(row=>MapStudioRow(row)).ToArray();
+        }
+
+        static ReflexCore.Studio.StudioQueueRow MapStudioRow(ReflexCore.Bridge.QueueEntry row)
+        {
+            var receipt=row.Receipt;
+            bool pending=row.State=="pending", verified=row.Verification=="verified" && receipt!=null && receipt.outcome=="verified";
+            bool approved=pending && row.ApprovalRecorded;
+            string task=row.Task=="composition"?"Compose text":row.Task=="uia-background"?"UI Automation (background)":
+                row.Task=="uia"?"UI Automation":row.Task=="notepad"?"Notepad":row.Task=="visual"?"Notepad + model":
+                row.Task=="handoff"?"Verify a Handoff Folder":row.Task=="rename"?"Rename Extensions":"Local task";
+            string status=pending?(approved || row.SubmissionMode=="RUN"?"Queued":"Awaiting approval"):
+                row.State=="running"?(row.Progress!=null && (row.Progress.Contains("artifact.verify_saved_text") ||
+                    row.Progress.Contains("artifact.verify_derived"))?"Verifying":"Executing"):
+                row.State=="stopping"?"Stopping":row.State=="completed"?(verified?"Verified":"Completed without verification"):
+                row.State=="cancelled"?"Cancelled":row.State=="interrupted"?"Interrupted":"Failed";
+            if(receipt!=null && receipt.outcome=="partial")status="Partial";
+            if(row.Verification=="unknown")status+=" · effect unknown";
+            DateTime submitted;
+            string time=DateTime.TryParseExact(row.Id.Substring(0,17),"yyyyMMddHHmmssfff",
+                System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal |
+                System.Globalization.DateTimeStyles.AdjustToUniversal,out submitted)?submitted.ToLocalTime().ToString("dd MMM HH:mm"):"";
+            string evidence=verified?"Independent verification recorded.":pending?"Awaiting execution. No result yet.":
+                row.State=="running" || row.State=="stopping"?"No terminal result yet.":"No independent result available.";
+            if(receipt!=null && receipt.handoff!=null){
+                var result=receipt.handoff;
+                evidence="Folder verdict: "+(result.ready?"Ready":"Needs attention")+"\n"+result.present+" present · "+result.missing+
+                    " missing · "+result.mismatched+" checksums mismatched · "+result.unreadable+" unreadable · "+result.changed+" changed";
+            } else if(receipt!=null && receipt.published_outputs.HasValue)evidence+="\n"+receipt.published_outputs.Value+" published copies.";
+            else if(receipt!=null && receipt.renamed.HasValue)evidence+="\n"+receipt.renamed.Value+" files renamed.";
+            return new ReflexCore.Studio.StudioQueueRow{Id=row.Id,Task=task,Status=status,State=row.State,
+                Verification=row.Verification,Evidence=evidence,Progress=row.Progress,Updated=time,Approve=pending && !approved,
+                Cancel=pending || row.State=="running"};
+        }
+
+        ReflexCore.Studio.StudioQueueRow InspectStudioQueue(string id)
+        {
+            var row=queue.Snapshot().FirstOrDefault(entry=>entry.Id==id);
+            if(row==null)return null;
+            var item=MapStudioRow(row);
+            if(row.Task=="handoff" && row.Receipt!=null && row.Receipt.handoff!=null){
+                var link=queue.ReadFolderResult(id);
+                item.Report=link!=null && FolderWorkflow.MatchesReport(link.report,row.Receipt);
+                item.Continue=FolderWorkflow.CanContinue(row.Receipt,link,item.Report);
+            }
+            if(row.Task=="rename" && row.State=="interrupted"){
+                int? confirmed=ExtensionRename.ConfirmedCount(id);
+                item.Evidence=confirmed.HasValue?confirmed.Value+" changes confirmed by the rename journal.":"Completion count unavailable.";
+            }
+            return item;
+        }
+
+        string StudioQueueCommand(string id,string command)
+        {
+            if(command=="approve"){
+                try {
+                    var reviewed=queue.ReviewComposition(id);
+                    if(reviewed!=null){
+                        if(MessageBox.Show(DialogOwner,CompositionReview(reviewed),"Approve composition",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)
+                            return "Approval cancelled.";
+                        return queue.ApproveComposition(id,reviewed)?"Approved this composition.":"Request changed. Review it again.";
+                    }
+                }catch(IOException){return "Request unavailable or already approved.";}
+                 catch(UnauthorizedAccessException){return "Request unavailable or already approved.";}
+                return queue.Request(id,command)?"Request sent to the task supervisor.":"The task status has changed.";
+            }
+            if(command=="cancel")return queue.Request(id,command)?"Cancellation requested.":"The task status has changed.";
+            if(command=="report" || command=="continue"){
+                var row=queue.Snapshot().FirstOrDefault(item=>item.Id==id && item.Task=="handoff");
+                var receipt=row==null?null:row.Receipt;
+                var link=receipt==null?null:queue.ReadFolderResult(id);
+                if(link==null || !FolderWorkflow.MatchesReport(link.report,receipt))return "The verified report is unavailable.";
+                if(command=="continue"){
+                    if(!FolderWorkflow.CanContinue(receipt,link,true))return "This result cannot continue the workflow.";
+                    ShowExtensionRename(link.old_extension,link.new_extension,link);
+                }else{
+                    try{Process.Start(new ProcessStartInfo("notepad.exe",((char)34)+link.report+((char)34)){UseShellExecute=false});}
+                    catch(System.ComponentModel.Win32Exception){return "Could not open this report.";}
+                }
+                return "";
+            }
+            return "Unsupported queue command.";
+        }
+
         void UpdateStatus()
         {
             try
@@ -650,11 +757,11 @@ namespace ReflexCore.Control
                         if(save.ShowDialog(dialog)!=DialogResult.OK)return;
                         var input=new ReflexCore.Bridge.CompositionInput{version=1,goal=chain.Checked?"editor.derive_chain":"editor.derive_copy",editor=(string)editor.SelectedItem,destination=save.FileName,suffix=first.Text};
                         if(chain.Checked){save.Title="Choose a new second copy in the same folder";save.FileName="";if(save.ShowDialog(dialog)!=DialogResult.OK)return;input.second_destination=save.FileName;input.second_suffix=second.Text;}
-                        try{queue.SubmitComposition(input);dialog.Close();MessageBox.Show(this,"Select the pending composition in the Agent queue and choose Approve selected.","Composition queued");}
+                        try{queue.SubmitComposition(input);dialog.Close();MessageBox.Show(DialogOwner,"Select the pending composition in Queue & History and choose Approve selected.","Composition queued");}
                         catch(Exception){MessageBox.Show(dialog,"Check both suffixes and select distinct new .txt files in one folder.","Invalid composition");}
                     }
                 };
-                dialog.ShowDialog(this);
+                dialog.ShowDialog(DialogOwner);
             }
         }
         void ShowSkillLibrary()
@@ -907,7 +1014,7 @@ namespace ReflexCore.Control
             string from, to;
             string[] steps;
             if(FolderWorkflow.TryBuild(request,out steps,out from,out to)){
-                if(MessageBox.Show(this,"1. Verify the required files.\n2. Preview extension changes in the same folder if the result is Ready.",
+                if(MessageBox.Show(DialogOwner,"1. Verify the required files.\n2. Preview extension changes in the same folder if the result is Ready.",
                     "Review two-step task",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)==DialogResult.OK)
                     SelectHandoff(steps,from,to);
                 return;
@@ -920,7 +1027,7 @@ namespace ReflexCore.Control
             string[] draft;
             var state=HandoffDraft.Build(request,out draft);
             if(state==HandoffDraftState.Draft) SelectHandoff(draft);
-            else MessageBox.Show(this,state==HandoffDraftState.OutsideScope
+            else MessageBox.Show(DialogOwner,state==HandoffDraftState.OutsideScope
                 ? "Use relative file paths inside the selected folder."
                 : "Specify exact filenames or an extension. Example: Change extensions to .log.",
                 "Folder actions");
@@ -929,7 +1036,7 @@ namespace ReflexCore.Control
         void ShowExtensionRename(string source,string destination,ReflexCore.Bridge.FolderResultLink guard=null)
         {
             using(var folder=new FolderBrowserDialog{Description="Select the folder whose files you want to rename"}){
-                if(guard==null && folder.ShowDialog(this)!=DialogResult.OK)return;
+                if(guard==null && folder.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                 string selectedFolder=guard==null?folder.SelectedPath:guard.folder;
                 using(var dialog=new Form{Text="Change file extensions",StartPosition=FormStartPosition.CenterParent,
                     ClientSize=new Size(640,460),BackColor=BackColor,ForeColor=ForeColor,MinimizeBox=false,MaximizeBox=false}){
@@ -984,7 +1091,7 @@ namespace ReflexCore.Control
                     };
                     dialog.Controls.Add(list);dialog.Controls.Add(status);dialog.Controls.Add(actions);dialog.Controls.Add(settings);
                     if(destination.Length>0)dialog.Shown+=delegate { inspect.PerformClick(); };
-                    dialog.ShowDialog(this);
+                    dialog.ShowDialog(DialogOwner);
                 }
             }
         }
@@ -997,23 +1104,23 @@ namespace ReflexCore.Control
             using(var output=new System.Windows.Forms.SaveFileDialog { Title="Choose a new report file", Filter="JSON report|*.json", FileName="handoff-report.json", OverwritePrompt=false })
             {
                 try{
-                    if(folder.ShowDialog(this)!=DialogResult.OK)return;
+                    if(folder.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                     string checklist;
                     if(draft!=null){
                         using(var saveList=new System.Windows.Forms.SaveFileDialog { Title="Save the checklist draft",
                             Filter="JSON checklist|*.json",FileName="handoff-checklist.json",OverwritePrompt=false }){
-                            if(saveList.ShowDialog(this)!=DialogResult.OK)return;
+                            if(saveList.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                             checklist=saveList.FileName;
-                            if(File.Exists(checklist)){MessageBox.Show(this,"Choose a new checklist filename.");return;}
+                            if(File.Exists(checklist)){MessageBox.Show(DialogOwner,"Choose a new checklist filename.");return;}
                         }
                         if(!CreateHandoffChecklist(checklist,draft))return;
                     }else{
-                        if(list.ShowDialog(this)!=DialogResult.OK)return;
+                        if(list.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                         checklist=list.FileName;
                         if(!File.Exists(checklist) && !CreateHandoffChecklist(checklist,null))return;
                     }
-                    if(output.ShowDialog(this)!=DialogResult.OK)return;
-                    if(File.Exists(output.FileName)){MessageBox.Show(this,"Choose a new report filename. This file already exists.");return;}
+                    if(output.ShowDialog(DialogOwner)!=DialogResult.OK)return;
+                    if(File.Exists(output.FileName)){MessageBox.Show(DialogOwner,"Choose a new report filename. This file already exists.");return;}
                     string digest=null;
                     if(destination!=null){
                         using(var input=File.Open(checklist,FileMode.Open,FileAccess.Read,FileShare.Read))
@@ -1027,8 +1134,8 @@ namespace ReflexCore.Control
                         checklist_sha256=digest,old_extension=source,new_extension=destination
                     });
                     refreshQueue();
-                }catch(IOException){MessageBox.Show(this,"Could not save the checklist or submit the task.");}
-                 catch(UnauthorizedAccessException){MessageBox.Show(this,"Access was denied. Choose a writable location.");}
+                }catch(IOException){MessageBox.Show(DialogOwner,"Could not save the checklist or submit the task.");}
+                 catch(UnauthorizedAccessException){MessageBox.Show(DialogOwner,"Access was denied. Choose a writable location.");}
             }
         }
         bool CreateHandoffChecklist(string path,string[] initialEntries)
@@ -1064,15 +1171,15 @@ namespace ReflexCore.Control
                 };
                 form.Controls.Add(entries); form.Controls.Add(save); form.Controls.Add(hint);
                 form.Controls.Add(status); form.Controls.Add(draftButton); form.Controls.Add(description); form.Controls.Add(prompt);
-                if(form.ShowDialog(this)!=DialogResult.OK)return false;
+                if(form.ShowDialog(DialogOwner)!=DialogResult.OK)return false;
                 var files=new System.Collections.Generic.List<object>();
                 foreach(var line in entries.Lines.Where(l=>!String.IsNullOrWhiteSpace(l))){
                     var fields=line.Split('|');
                     if(fields.Length>2 || (fields.Length==2 && !Regex.IsMatch(fields[1].Trim(),@"\A[0-9a-fA-F]{64}\z"))){
-                        MessageBox.Show(this,"Each checksum must have 64 hexadecimal digits.");return false;}
+                        MessageBox.Show(DialogOwner,"Each checksum must have 64 hexadecimal digits.");return false;}
                     files.Add(new {path=fields[0].Trim(),sha256=fields.Length==2?fields[1].Trim():null});
                 }
-                if(files.Count==0 || files.Count>1024){MessageBox.Show(this,"Enter between 1 and 1,024 files.");return false;}
+                if(files.Count==0 || files.Count>1024){MessageBox.Show(DialogOwner,"Enter between 1 and 1,024 files.");return false;}
                 var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(
                     new {schema="reflexcore.handoff.checklist.v1",name=Path.GetFileNameWithoutExtension(path),files});
                 using(var writer=new StreamWriter(new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))){writer.Write(json);}
@@ -1093,7 +1200,7 @@ namespace ReflexCore.Control
             var demoActions=new[]{buttons["RUN AGENT DEMO"],buttons["NOTEPAD · CREATE FILE"],buttons["NOTEPAD · CHECK WITH MODEL"]};
             var queueList=page.Controls.OfType<ListView>().Single();
             if(demoActions.Any(button=>!button.Visible || button.Bottom>queueList.Top || button.Bottom>page.ClientSize.Height))
-                throw new InvalidOperationException("Demo actions must be visible above the queue without scrolling.");
+                throw new InvalidOperationException("Demo actions must be visible above the queue without scrolling. Page height: "+page.ClientSize.Height+"; queue top: "+queueList.Top+"; action bounds: "+String.Join(", ",demoActions.Select(button=>button.Visible+"/"+button.Bottom).ToArray()));
             if(!mode.Visible || queue.Snapshot().Count!=0 || mode.Top>=buttons["RUN AGENT DEMO"].Top)
                 throw new InvalidOperationException("Background toggle must be visible above an empty queue.");
             foreach(var control in new System.Windows.Forms.Control[]{mode,field,buttons["Preview task"],
