@@ -11,8 +11,7 @@ namespace ReflexCore.Studio;
 
 sealed class LivingMotion
 {
-    // Each filament follows the same swell. The two waist points keep the
-    // reflected colours together while the edges of the sheet fan out.
+    // Positive half-widths keep the opposing contours from intersecting.
     static Geometry Wave(double t,bool crest,bool face)
     {
         Point P(double x,double y,double spread)=>new Point(x,y+t*spread);
@@ -22,8 +21,8 @@ sealed class LivingMotion
             void Sweep(double edge,bool reverse)
             {
                 t=edge;
-                Point a=P(-14,crest?18:51,2), b=P(15,crest?4:64,28), c=P(28,crest?66:60,-11);
-                Point d=P(54,crest?50:38,1), e=P(78,crest?56:10,34), f=P(83,crest?4:19,-13), h=P(121,crest?20:42,1);
+                Point a=P(-14,crest?22:47,7), b=P(15,crest?17:55,14), c=P(28,crest?52:57,8);
+                Point d=P(54,crest?44:38,10), e=P(78,crest?50:19,15), f=P(83,crest?11:21,8), h=P(121,crest?24:41,8);
                 if(!reverse)
                 {
                     g.BeginFigure(a,face,face);
@@ -33,7 +32,7 @@ sealed class LivingMotion
                 else {g.LineTo(h,true,true);g.BezierTo(f,e,d,true,true);g.BezierTo(c,b,a,true,true);}
             }
             Sweep(t,false);
-            if(face)Sweep(1,true);
+            if(face)Sweep(-t,true);
         }
         shape.Freeze();
         return shape;
@@ -143,7 +142,7 @@ sealed class LivingMotion
             Margin=new Thickness(-42,-2,-42,0), IsHitTestVisible=false };
         if(!stationary)
         {
-            group.CacheMode=new BitmapCache();
+            group.CacheMode=new BitmapCache(1.5);
             waves.Add((group,movement,scale,waves.Count*.21));
         }
         else
@@ -157,13 +156,17 @@ sealed class LivingMotion
         var fabric = new Canvas { Width=129, Height=74 };
         group.Children.Add(new Viewbox { Child=fabric, Stretch=Stretch.Fill });
         fabric.RenderTransform=new TranslateTransform(10,0);
-        var fill=new Path {Data=Wave(-1,crest,true),Tag="sheet",Opacity=.77};
-        accents.Add(fill);
-        fabric.Children.Add(fill);
+        // Build a gradual fade from the outer edge towards the body.
+        foreach(double width in new[]{1d,.83,.66})
+        {
+            var fill=new Path {Data=Wave(-width,crest,true),Tag="sheet",Opacity=.32};
+            accents.Add(fill);
+            fabric.Children.Add(fill);
+        }
         for(int strand=0;strand<=26;strand++)
         {
             double t=strand/13d-1;
-            var weave=new Path {Data=Wave(t,crest,false),StrokeThickness=strand==26?.55:.23,
+            var weave=new Path {Data=Wave(t,crest,false),StrokeThickness=strand==26?.38:.14,
                 Opacity=.40+.56*Math.Pow(Math.Abs(t),3)};
             (strand<12?accents:strand<23?secondary:violet).Add(weave);
             fabric.Children.Add(weave);
