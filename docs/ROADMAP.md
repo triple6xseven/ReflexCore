@@ -64,3 +64,8 @@ The first 0.8.4 checkpoint after that closure is a read-only, typed world-state
 observation contract for the owned Windows fixture. Define source identity,
 freshness, unknown values and reconciliation against independent evidence
 before connecting observations to any planner or execution authority.
+
+The 0.8.4 [Observation Foundation](WORLD-STATE.md) defines the first typed
+observation stream for the owned fixture. The next checkpoint is Entity &
+State Tracking, a bounded process-local index for fixture lifetimes,
+replacement and disappearance. It will retain unknown and stale states.

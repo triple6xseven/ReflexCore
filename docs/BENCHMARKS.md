@@ -655,3 +655,24 @@ acceptance read both admitted packages, their native compatibility and
 both qualification outcomes from the local Release binary. Rust tested
 process exit during first-table creation separately. This qualification
 covers two storage configurations on one Windows host.
+
+
+## 0.8.4 World State Observation Foundation
+
+Local Windows x64 build 26300, Ryzen 5 4600H and 7.37 GiB usable RAM.
+Nine commands covered empty, matching and mismatching synthetic
+artifacts three times each. Each sampled two observations from one
+generation. Across 18 captures the median was 125.9 ms and the maximum
+160.1 ms, including the isolated UIA worker and disk comparison. Command
+wall time including fixture setup was 0.94 to 1.10 seconds. Each two-record
+JSON response was 2852 to 2914 bytes before the terminating newline.
+
+Concurrent private memory sampled for the runtime and its descendants
+peaked at 83,521,536 bytes. CPU time summed from the last sampled counter
+for each descendant and the runtime was 922 to 1094 ms per command. The
+sampling excludes the external test harness and can miss short-lived
+processes. The host retained the foreground window and no model was
+called. The harness inspected every live worker request for read-only
+assertion with execution disabled. In separate fault exercises it stalled
+one worker and submitted scoped cancellation to another. The successful UI
+finding remained the same across all three disk states.

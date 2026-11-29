@@ -271,6 +271,17 @@
         "src/skill_registry/sdk.rs",
         "examples/skill-sdk.json"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "world-observation",
+      "shard": "universal-01",
+      "keys": [
+        "world state",
+        "observation foundation",
+        "docs/WORLD-STATE.md",
+        "src/world.rs"
+      ]
     }
   ]
 }

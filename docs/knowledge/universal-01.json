@@ -185,6 +185,24 @@
       ],
       "created": "2026-11-29",
       "validated": "2026-11-29"
+    },
+    {
+      "id": "world-observation-foundation-01",
+      "component": "universal",
+      "topic": "world-observation",
+      "kind": "contract",
+      "statement": "World State observation v1 scopes read-only facts to the current owned fixture generation and monotonic session. Disk comparison is independent of the UI finding.",
+      "rationale": "A held child handle and window witness refuse recycled or ambiguous targets. Freshness is per property. Live Windows qualification confirmed three artifact states, timeout, cancellation and no input dispatch.",
+      "reference": "docs/WORLD-STATE.md",
+      "commit": "95acdac2e8a5b3aaef01f65482528d51220062da",
+      "dependencies": [
+        "src/world.rs",
+        "src/world/tests.rs",
+        "tasks/Test-WorldObservation.py",
+        "docs/WORLD-STATE.md"
+      ],
+      "created": "2026-11-29",
+      "validated": "2026-11-29"
     }
   ]
 }

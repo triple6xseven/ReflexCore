@@ -959,3 +959,6 @@ mod tests {
         assert!(data.contains("set-value"));
     }
 }
+
+#[path = "world.rs"]
+pub(crate) mod world;
