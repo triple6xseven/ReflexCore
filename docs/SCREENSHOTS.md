@@ -17,3 +17,24 @@ These captures show the earlier [Companion branch](https://github.com/triple6xse
 ![Earlier Diagnostics page next to the desktop companion](screenshots/studio-diagnostics-and-zxc.png)
 
 ![Companion settings and its cloud animation](screenshots/studio-zxc-and-cloud.png)
+
+
+## Studio ribbon interface
+
+![ReflexCore Studio — Overview, with the Companion overlay](screenshots/studio-ribbon-01-overview.png)
+
+![ReflexCore Studio — Skill Flow, with the Companion overlay](screenshots/studio-ribbon-02-skill-flow.png)
+
+![ReflexCore Studio — Agent, with the Companion overlay](screenshots/studio-ribbon-03-agent.png)
+
+![ReflexCore Studio — Queue & History, with the Companion overlay](screenshots/studio-ribbon-04-queue-history.png)
+
+![ReflexCore Studio — Models, with the Companion overlay](screenshots/studio-ribbon-05-models.png)
+
+![ReflexCore Studio — CS 1.6 & Control, with the Companion overlay](screenshots/studio-ribbon-06-cs16-control.png)
+
+![ReflexCore Studio — Citadel Lab, with the Companion overlay](screenshots/studio-ribbon-07-citadel-lab.png)
+
+![ReflexCore Studio — Diagnostics, with the Companion overlay](screenshots/studio-ribbon-08-diagnostics.png)
+
+![ReflexCore Studio — Companion & Widgets, with the Companion overlay](screenshots/studio-ribbon-09-companion-widgets.png)
