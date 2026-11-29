@@ -259,6 +259,18 @@
         "src/skill_registry/experience.rs",
         "docs/UNIVERSAL-SKILL-RUNTIME.md"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "skill-sdk",
+      "shard": "universal-01",
+      "keys": [
+        "skill sdk",
+        "package validation",
+        "docs/SKILL-SDK.md",
+        "src/skill_registry/sdk.rs",
+        "examples/skill-sdk.json"
+      ]
     }
   ]
 }

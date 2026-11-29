@@ -449,3 +449,28 @@ change historical statistics. Those records never authorize reuse.
 recovery, history exclusions and run provenance. The existing registry
 inspection and Studio Skill Flow show the bounded aggregate without local
 identifiers. These counts describe the retained fixture attempts only.
+
+## Phase F declarative Skill SDK
+
+A local bundle is read-only input to validation. Its typed ports, exact
+capabilities, compatibility contract and dependency graph must match the
+supported SDK schema and a trusted native profile. The two profiles are a
+matching owned fixture probe and a matching probe with an independent
+negative control. Bundles supply no paths to output artifacts, selectors,
+scripts or executable code.
+
+The Phase D state machine and SQLite admission lock are reused. The proposal
+binds the exact resolved package and transitive dependency fingerprints to
+fresh in-process qualification. The admitted slot is separate from built-in
+operations and the original fixture slot. A changed dependency or profile
+cannot use the previous admission. Each run requires the exact bundle and
+new authorization, and uses a fresh independent verifier. Revocation is
+available with the bundle offline. Recovery retains observations without
+granting approval.
+
+The normal Phase E store records SDK experience with the resolved contract
+and existing binding, implementation, verifier and known environment
+identity. The declared provenance is retained for review. Git commit hashes
+that describe the running executable are captured separately from effect
+implementation identity. Use the [developer guide](SKILL-SDK.md) for schema,
+example packages, CLI, isolation and rollback.

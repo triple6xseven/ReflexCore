@@ -1,0 +1,258 @@
+use super::super::{Decision, Outcome, Proposal, Qualified, Trial};
+use super::*;
+use std::{fs, path::PathBuf};
+
+const EXAMPLES: &[u8] = include_bytes!("../../../examples/skill-sdk.json");
+const PREVIEW: &str = "examples.document-preview";
+const REGRESSION: &str = "examples.document-regression";
+
+fn fixture() -> Value {
+    serde_json::from_slice(EXAMPLES).unwrap()
+}
+
+fn from_value(value: &Value) -> Result<BTreeMap<String, Resolved>> {
+    parse(&serde_json::to_vec(value)?)
+}
+
+#[test]
+fn validates_both_profiles_and_pins_transitive_dependencies() {
+    let mut sample = fixture();
+    let previous = from_value(&sample).unwrap();
+    assert_eq!(
+        previous[PREVIEW].package.skill.expected_effect,
+        Profile::VerifiedMatch
+    );
+    assert_eq!(
+        previous[REGRESSION].package.skill.expected_effect,
+        Profile::VerifiedMatchWithNegativeControl
+    );
+    assert_eq!(
+        previous[REGRESSION].dependencies[0].contract_sha256,
+        previous[PREVIEW].digest().unwrap()
+    );
+    sample["packages"][0]["skill"]["version"] = 2.into();
+    let later = from_value(&sample).unwrap();
+    assert_ne!(
+        later[REGRESSION].digest().unwrap(),
+        previous[REGRESSION].digest().unwrap()
+    );
+
+    sample["packages"].as_array_mut().unwrap().reverse();
+    assert_eq!(from_value(&sample).unwrap(), later);
+}
+
+#[test]
+fn rejects_invalid_untrusted_or_excessive_packages() {
+    let sample = fixture();
+    assert!(parse(&vec![b' '; MAX_BYTES + 1]).is_err());
+    assert!(parse(
+        br#"{"schema":"reflexcore.skill-package-bundle.v1","schema":"other","packages":[]}"#
+    )
+    .is_err());
+    for (field, wrong) in [
+        ("verifier", json!({"id":"foreign","version":1})),
+        (
+            "binding",
+            json!({"adapter":"notepad","adapter_version":1,"contract_version":1,"backend":"owned_foreground_editor"}),
+        ),
+        ("capabilities", json!(["reopen_disk"])),
+        (
+            "capabilities",
+            json!(["owned_artifact", "reopen_disk", "observe_motion"]),
+        ),
+        (
+            "restrictions",
+            json!({"owned_fixture_only":true,"nonactivating":true,"trials_per_run":3,"max_artifact_bytes":4096}),
+        ),
+        (
+            "restrictions",
+            json!({"owned_fixture_only":true,"nonactivating":true,"trials_per_run":1,"max_artifact_bytes":4097}),
+        ),
+        ("preconditions", json!(["foreground_application"])),
+        ("script", json!("unsupported")),
+    ] {
+        let mut bad = sample.clone();
+        bad["packages"][0]["skill"][field] = wrong;
+        assert!(from_value(&bad).is_err(), "{field}");
+    }
+    for field in ["verifier", "capabilities"] {
+        let mut bad = sample.clone();
+        bad["packages"][0]["skill"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        assert!(from_value(&bad).is_err(), "{field}");
+    }
+    let mut version = sample;
+    version["schema"] = "reflexcore.skill-package-bundle.v2".into();
+    assert!(from_value(&version).is_err());
+}
+
+#[test]
+fn rejects_duplicate_ids_and_unresolved_or_cyclic_graphs() {
+    let mut duplicate = fixture();
+    duplicate["packages"][1]["id"] = duplicate["packages"][0]["id"].clone();
+    assert!(from_value(&duplicate).is_err());
+    let mut duplicate = fixture();
+    duplicate["packages"][1]["skill"]["id"] = duplicate["packages"][0]["skill"]["id"].clone();
+    assert!(from_value(&duplicate).is_err());
+
+    let mut missing = fixture();
+    missing["packages"][1]["dependencies"][0]["id"] = "examples.unknown".into();
+    assert!(from_value(&missing).is_err());
+    let mut wrong = fixture();
+    wrong["packages"][1]["dependencies"][0]["version"] = 2.into();
+    assert!(from_value(&wrong).is_err());
+    let mut cycle = fixture();
+    cycle["packages"][0]["dependencies"] = json!([{"id":REGRESSION,"version":1}]);
+    assert!(from_value(&cycle).is_err());
+}
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("ReflexSdkTest-{}", task_integrity::run_id()));
+        fs::create_dir(&root).unwrap();
+        Self(root)
+    }
+    fn path(&self) -> PathBuf {
+        self.0.join(super::super::STORE)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+// Synthetic evidence for transaction tests only. The Windows acceptance
+// creates both live trials in the runtime before approving a package.
+fn fixture_proof() -> Qualified {
+    let (skill, binding) = current_binding().unwrap();
+    let contract = contract(skill, binding);
+    let trial = |outcome| Trial {
+        id: task_integrity::run_id(),
+        outcome,
+        readback_us: 1,
+    };
+    Qualified(Proposal {
+        binding_id: super::super::SLOT.into(),
+        candidate_sha256: "a".repeat(64),
+        contract_sha256: fingerprint(&contract).unwrap(),
+        contract,
+        runtime_compatibility: super::super::compatible_runtime(),
+        qualification_run: task_integrity::run_id(),
+        matching: trial(Outcome::Verified),
+        mismatching: trial(Outcome::MismatchRejected),
+        qualification_us: 2,
+    })
+}
+
+fn pending(resolved: &Resolved, prior: Option<String>) -> super::super::Pending {
+    fixture_proof()
+        .into_sdk(&resolved.key(), resolved)
+        .unwrap()
+        .propose(prior)
+        .unwrap()
+}
+
+#[test]
+fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
+    let scratch = Scratch::new();
+    let path = scratch.path();
+    let packages = parse(EXAMPLES).unwrap();
+    let a = &packages[PREVIEW];
+    let b = &packages[REGRESSION];
+    let mut store = write_store(&path).unwrap();
+    assert!(!Store::sdk_table(&store.conn).unwrap());
+    let legacy = fixture_proof().propose(None).unwrap();
+    let legacy_answer = format!("reject {}", legacy.seal);
+    store.decide(legacy, &legacy_answer).unwrap();
+    let snapshot = Store::existing(&store.conn).unwrap().unwrap().0;
+    let approved = pending(a, None);
+    let approve = format!("approve {}", approved.seal);
+    assert!(store.decide(pending(b, None), &approve).is_err());
+    assert_eq!(store.decide(approved, &approve).unwrap().0, State::Admitted);
+    assert!(store.decide(pending(a, None), &approve).is_err());
+    let duplicate = pending(a, None);
+    let duplicate_answer = format!("approve {}", duplicate.seal);
+    assert!(store.decide(duplicate, &duplicate_answer).is_err());
+    let mut altered = a.clone();
+    altered.package.id = "examples.other".into();
+    let (raw, entry) = Store::existing_for(&store.conn, &a.key()).unwrap().unwrap();
+    assert_eq!(state(&entry, Some(&altered)).unwrap(), State::Incompatible);
+    let answer = format!("revoke {}", entry.proposal_fingerprint);
+    super::super::revoke_for(&mut store, &a.key(), &raw, &answer).unwrap();
+    let changed_owner = pending(
+        &altered,
+        Some(
+            Store::existing_for(&store.conn, &a.key())
+                .unwrap()
+                .unwrap()
+                .0,
+        ),
+    );
+    let altered_answer = format!("approve {}", changed_owner.seal);
+    assert!(store.decide(changed_owner, &altered_answer).is_err());
+    assert_eq!(Store::existing(&store.conn).unwrap().unwrap().0, snapshot);
+    drop(store);
+    let reopened = Store::open(&path, false).unwrap().unwrap();
+    let entry = Store::existing_for(&reopened.conn, &a.key())
+        .unwrap()
+        .unwrap()
+        .1;
+    assert_eq!(state(&entry, Some(a)).unwrap(), State::Revoked);
+    drop(reopened);
+    let mut downgrade = write_store(&path).unwrap();
+    let txn = downgrade.conn.transaction().unwrap();
+    txn.execute_batch("DROP TABLE sdk_admission_v1").unwrap();
+    txn.commit().unwrap();
+    assert!(!Store::sdk_table(&downgrade.conn).unwrap());
+    assert_eq!(
+        Store::existing(&downgrade.conn).unwrap().unwrap().0,
+        snapshot
+    );
+}
+
+#[test]
+fn process_exit_during_sdk_table_creation_rolls_back() {
+    const CHILD: &str = "REFLEX_SDK_TEST_CRASH_DATABASE";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let resolved = &parse(EXAMPLES).unwrap()[PREVIEW];
+        let pending = pending(resolved, None);
+        let mut store = write_store(Path::new(&path)).unwrap();
+        let txn = store
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        Store::save(
+            &txn,
+            &Entry {
+                state: State::Admitted,
+                proposal_fingerprint: pending.seal,
+                proposal: pending.proposal,
+                decision: Decision::Approved,
+                revocation: None,
+            },
+        )
+        .unwrap();
+        txn.cache_flush().unwrap();
+        std::process::exit(74);
+    }
+    let scratch = Scratch::new();
+    let path = scratch.path();
+    drop(write_store(&path).unwrap());
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "skill_registry::admission::sdk::tests::process_exit_during_sdk_table_creation_rolls_back"])
+        .env(CHILD, &path).output().unwrap();
+    assert_eq!(
+        child.status.code(),
+        Some(74),
+        "{}",
+        String::from_utf8_lossy(&child.stdout)
+    );
+    let recovered = write_store(&path).unwrap();
+    assert!(!Store::sdk_table(&recovered.conn).unwrap());
+}

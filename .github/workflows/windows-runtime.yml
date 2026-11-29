@@ -54,6 +54,23 @@ jobs:
       - name: Reject invalid discovery descriptors without opening a window
         shell: powershell
         run: ./tasks/Test-SkillDiscovery.ps1
+      - name: Validate the declarative SDK examples offline
+        shell: powershell
+        run: |
+          $exe = (Resolve-Path './target/release/reflexcore.exe').Path
+          $bundle = (Resolve-Path './examples/skill-sdk.json').Path
+          $root = Join-Path $env:RUNNER_TEMP ('reflex-sdk-' + [Guid]::NewGuid())
+          [void][IO.Directory]::CreateDirectory($root)
+          Push-Location $root
+          try {
+            $report = & $exe learning sdk validate $bundle | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $report.state -ne 'validated' -or $report.packages.Count -ne 2 -or (Test-Path 'data')) {
+              throw 'Read-only SDK bundle validation failed'
+            }
+          } finally {
+            Pop-Location
+            [IO.Directory]::Delete($root)
+          }
       - name: Compile and check Studio
         # The visible fixture and its in-flight fault tests need an unlocked desktop.
         shell: powershell

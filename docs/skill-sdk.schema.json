@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReflexCore Skill SDK bundle v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "reflexcore.skill-package-bundle.v1"
+    },
+    "packages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/package"
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "packages"
+  ],
+  "$defs": {
+    "identity": {
+      "type": "string",
+      "pattern": "^[a-z](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z](?:[a-z0-9-]*[a-z0-9])?)+$",
+      "maxLength": 64
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identity"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "operation": {
+          "const": {
+            "id": "artifact.verify_saved_text",
+            "version": 1
+          }
+        },
+        "binding": {
+          "const": {
+            "adapter": "winforms",
+            "adapter_version": 1,
+            "contract_version": 1,
+            "backend": "owned_uia_fixture"
+          }
+        },
+        "inputs": {
+          "const": [
+            "owned_saved_file",
+            "expected_text"
+          ]
+        },
+        "outputs": {
+          "enum": [
+            [
+              "match:reflexcore.skill.evidence.v1"
+            ],
+            [
+              "match:reflexcore.skill.evidence.v1",
+              "negative_control:reflexcore.skill.evidence.v1"
+            ]
+          ]
+        },
+        "capabilities": {
+          "const": [
+            "owned_artifact",
+            "reopen_disk"
+          ]
+        },
+        "verifier": {
+          "const": {
+            "id": "bounded_ordinal_disk_readback_v1",
+            "version": 1
+          }
+        },
+        "preconditions": {
+          "const": [
+            "owned_nonactivating_fixture",
+            "runtime_generated_inputs"
+          ]
+        },
+        "expected_effect": {
+          "enum": [
+            "verified_match",
+            "verified_match_with_negative_control"
+          ]
+        },
+        "restrictions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "owned_fixture_only": {
+              "const": true
+            },
+            "nonactivating": {
+              "const": true
+            },
+            "trials_per_run": {
+              "enum": [
+                1,
+                2
+              ]
+            },
+            "max_artifact_bytes": {
+              "const": 4096
+            }
+          },
+          "required": [
+            "owned_fixture_only",
+            "nonactivating",
+            "trials_per_run",
+            "max_artifact_bytes"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "operation",
+        "binding",
+        "inputs",
+        "outputs",
+        "capabilities",
+        "verifier",
+        "preconditions",
+        "expected_effect",
+        "restrictions"
+      ],
+      "if": {
+        "properties": {
+          "expected_effect": {
+            "const": "verified_match"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "outputs": {
+            "const": [
+              "match:reflexcore.skill.evidence.v1"
+            ]
+          },
+          "restrictions": {
+            "properties": {
+              "trials_per_run": {
+                "const": 1
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "outputs": {
+            "const": [
+              "match:reflexcore.skill.evidence.v1",
+              "negative_control:reflexcore.skill.evidence.v1"
+            ]
+          },
+          "restrictions": {
+            "properties": {
+              "trials_per_run": {
+                "const": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identity"
+        },
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "runtime_contract": {
+          "const": "reflexcore.sdk.owned-saved-text.v1"
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "publisher": {
+              "$ref": "#/$defs/identity"
+            },
+            "source_revision": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            }
+          },
+          "required": [
+            "publisher",
+            "source_revision"
+          ]
+        },
+        "dependencies": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identity"
+              },
+              "version": {
+                "$ref": "#/$defs/version"
+              }
+            },
+            "required": [
+              "id",
+              "version"
+            ]
+          }
+        },
+        "skill": {
+          "$ref": "#/$defs/skill"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "runtime_contract",
+        "provenance",
+        "dependencies",
+        "skill"
+      ]
+    }
+  }
+}

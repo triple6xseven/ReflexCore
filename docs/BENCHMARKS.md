@@ -624,3 +624,34 @@ The measured interrupted reuse and the first recovery command took 250 ms
 and 233 ms, including console startup and exit. Repeating recovery changed
 zero rows. These single-run observations cover two scratch configurations
 on one host.
+
+
+## Phase F Skill SDK
+
+The local Release acceptance used x86-64 Windows build 26300, a Ryzen 5
+4600H CPU and 7.37 GiB of usable RAM. No model was invoked. Nine successful
+two-package validations took a median 1.04 ms and a maximum 1.59 ms inside
+the validator, including file pinning, parsing and graph resolution. That
+time excludes process startup. A separate CLI check confirmed the
+validation command did not create a data directory.
+
+In the measured live console pass, preview and regression qualification
+reached their operator prompts in 3.43 s and 2.70 s. Their full wall times
+were 3.67 s and 2.91 s, including console exit. Approval processing and
+durable SQLite writes took 23.6 ms and 12.3 ms. Separately authorized
+preview and regression runs took 1.32 s and 2.27 s through process exit.
+Experience writes took 57.1 ms and 31.2 ms. Sampled concurrent private
+memory for the runtime and its descendants peaked at 82.4 and 82.5 MB.
+CPU time from the last sample for each process summed to 1.05 and 2.06 s.
+These single-run observations include the native UIA worker and WinForms
+fixture. They exclude Studio, the external harness and console
+infrastructure. Sampling can miss short-lived processes.
+
+Using a second local NTFS volume for fixture storage yielded a distinct
+Phase E environment scope. After an independently verified reuse, each
+scope reported one compatible preview match. An interrupted approved
+reuse was recovered exactly once without an extra match. The WPF
+acceptance read both admitted packages, their native compatibility and
+both qualification outcomes from the local Release binary. Rust tested
+process exit during first-table creation separately. This qualification
+covers two storage configurations on one Windows host.

@@ -21,9 +21,12 @@ EXE = REPO / "target/release/reflexcore.exe"
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\a]*\a")
 
 
-def run(root, command, prompt, answer, expected, env=None, interrupt_running=False):
+def run(root, command, prompt, answer, expected, env=None, interrupt_running=False,
+        arguments=None, expected_exit=0):
     started = time.perf_counter()
-    args = ["memory", "recover"] if command == "recover" else ["admission", command]
+    args = arguments
+    if args is None:
+        args = ["memory", "recover"] if command == "recover" else ["admission", command]
     process = PtyProcess.spawn([str(EXE), "learning", *args],
                                cwd=str(root), env=env, dimensions=(60, 240))
     fragments = queue.Queue()
@@ -91,7 +94,8 @@ def run(root, command, prompt, answer, expected, env=None, interrupt_running=Fal
             assert '"state":"admitted"' not in plain and '"state":"rejected"' not in plain, plain
         else:
             assert re.search(expected, plain), plain
-            assert process.wait() == 0, plain
+            exit_code = process.wait()
+            assert (exit_code == 0) == (expected_exit == 0), plain
         measurement = {
             "command": command,
             "wall_ms": round((time.perf_counter() - started) * 1000, 2),
@@ -152,7 +156,7 @@ def compare_storage_environments(root, alternate_root):
         }))
 
 
-def studio_smoke(root):
+def studio_smoke(root, flag="-FixtureAdmissionSmoke"):
     for name in ("tools/Ensure-ReflexCore-Tray.ps1", "tools/ReflexCore-Tray.ps1",
                  "tasks/verify-handoff.ps1"):
         target = root / name
@@ -164,13 +168,13 @@ def studio_smoke(root):
     (root / "portable.flag").touch()
     result = subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-File",
                     str(REPO / "tools/ReflexCore-ControlCenter.ps1"), "-UiSmoke",
-                    "-FixtureAdmissionSmoke", "-RuntimeRoot", str(root)], timeout=50)
+                    flag, "-RuntimeRoot", str(root)], timeout=50)
     if result.returncode:
         failure = root / "data/bridge/control-center-error.txt"
         if failure.is_file():
             raise AssertionError(failure.read_text(encoding="utf-8"))
         result.check_returncode()
-    print("Studio displayed the persisted admission and both independent trial outcomes.")
+    print(f"Studio passed {flag} with the local release executable.")
 
 
 def main():

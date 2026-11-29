@@ -46,7 +46,7 @@ On Windows run `cargo test --locked`, `cargo build --release --locked`, and `dot
 
 ## Continuation
 
-Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. The corrected read-only discovery checkpoint is in main and passed the integrated Windows workflow. Promotion of any discovered binding still requires independent fixture validation and approval. Production skill acquisition, compatibility learning, generalized world modelling and an external skill SDK remain unqualified.
+Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. The corrected read-only discovery checkpoint is in main and passed the integrated Windows workflow. Promotion of any discovered binding still requires independent fixture validation and approval. The SDK boundary is local declarative packages over the owned fixture. The World State Engine and any executable third-party extension surface are future work.
 
 ## Historical 0.8 consolidation evidence
 
@@ -121,3 +121,13 @@ Run `tasks/Test-SkillAdmission.py --studio --alternate-temp <local-NTFS-director
 to qualify review, independent reuse, distinct fixture storage environments,
 read-only inspection, interruption recovery and revocation in private test
 roots. See the [Phase E contract](UNIVERSAL-SKILL-RUNTIME.md#phase-e-skill-experience).
+
+## Phase F package lifecycle
+
+Use [the Skill SDK guide](SKILL-SDK.md) and its [versioned schema](skill-sdk.schema.json)
+for local authoring. Rust validates the manifest and links the resolved
+dependency graph to the existing controlled admission and experience
+contracts. Skill Flow consumes the read-only SDK package section of
+`learning registry`. Studio, queue and MCP retain their existing authority
+boundaries. The Windows fixture acceptance in `tasks/Test-SkillSdk.py`
+uses an isolated registry and explicitly simulated operator decisions.

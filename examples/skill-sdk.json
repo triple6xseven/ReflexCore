@@ -1,0 +1,111 @@
+{
+  "schema": "reflexcore.skill-package-bundle.v1",
+  "packages": [
+    {
+      "id": "examples.document-preview",
+      "version": 1,
+      "runtime_contract": "reflexcore.sdk.owned-saved-text.v1",
+      "provenance": {
+        "publisher": "reflexcore.examples",
+        "source_revision": "75570b7348782ec34a7420561be57ce1572a85b8"
+      },
+      "dependencies": [],
+      "skill": {
+        "id": "examples.saved-text-preview",
+        "version": 1,
+        "operation": {
+          "id": "artifact.verify_saved_text",
+          "version": 1
+        },
+        "binding": {
+          "adapter": "winforms",
+          "adapter_version": 1,
+          "contract_version": 1,
+          "backend": "owned_uia_fixture"
+        },
+        "inputs": [
+          "owned_saved_file",
+          "expected_text"
+        ],
+        "outputs": [
+          "match:reflexcore.skill.evidence.v1"
+        ],
+        "capabilities": [
+          "owned_artifact",
+          "reopen_disk"
+        ],
+        "verifier": {
+          "id": "bounded_ordinal_disk_readback_v1",
+          "version": 1
+        },
+        "preconditions": [
+          "owned_nonactivating_fixture",
+          "runtime_generated_inputs"
+        ],
+        "expected_effect": "verified_match",
+        "restrictions": {
+          "owned_fixture_only": true,
+          "nonactivating": true,
+          "trials_per_run": 1,
+          "max_artifact_bytes": 4096
+        }
+      }
+    },
+    {
+      "id": "examples.document-regression",
+      "version": 1,
+      "runtime_contract": "reflexcore.sdk.owned-saved-text.v1",
+      "provenance": {
+        "publisher": "reflexcore.examples",
+        "source_revision": "75570b7348782ec34a7420561be57ce1572a85b8"
+      },
+      "dependencies": [
+        {
+          "id": "examples.document-preview",
+          "version": 1
+        }
+      ],
+      "skill": {
+        "id": "examples.saved-text-regression",
+        "version": 1,
+        "operation": {
+          "id": "artifact.verify_saved_text",
+          "version": 1
+        },
+        "binding": {
+          "adapter": "winforms",
+          "adapter_version": 1,
+          "contract_version": 1,
+          "backend": "owned_uia_fixture"
+        },
+        "inputs": [
+          "owned_saved_file",
+          "expected_text"
+        ],
+        "outputs": [
+          "match:reflexcore.skill.evidence.v1",
+          "negative_control:reflexcore.skill.evidence.v1"
+        ],
+        "capabilities": [
+          "owned_artifact",
+          "reopen_disk"
+        ],
+        "verifier": {
+          "id": "bounded_ordinal_disk_readback_v1",
+          "version": 1
+        },
+        "preconditions": [
+          "owned_nonactivating_fixture",
+          "runtime_generated_inputs"
+        ],
+        "expected_effect": "verified_match_with_negative_control",
+        "restrictions": {
+          "owned_fixture_only": true,
+          "nonactivating": true,
+          "trials_per_run": 2,
+          "max_artifact_bytes": 4096
+        }
+      }
+    }
+  ]
+}
