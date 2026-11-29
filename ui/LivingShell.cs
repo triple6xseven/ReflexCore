@@ -173,6 +173,7 @@ public sealed partial class StudioWindow
     {
         var result = Label(title, size);
         result.FontWeight = FontWeights.SemiBold;
+        result.SetResourceReference(TextBlock.FontFamilyProperty,"TypeHeading");
         return result;
     }
 

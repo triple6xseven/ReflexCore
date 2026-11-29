@@ -4,6 +4,7 @@
     <Thickness x:Key="LivingInset">16</Thickness>
     <Duration x:Key="LivingFeedback">0:0:0.12</Duration>
     <Style x:Key="LivingButton" TargetType="Button">
+        <Setter Property="FontFamily" Value="{DynamicResource TypeButton}"/>
         <Setter Property="Background" Value="{DynamicResource LivingControl}"/>
         <Setter Property="Foreground" Value="{DynamicResource Text}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource LivingLine}"/>
@@ -82,7 +83,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Text}"/>
         <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
         <Setter Property="SelectionBrush" Value="{DynamicResource Accent2}"/>
-        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontSize" Value="{DynamicResource TypeSize}"/>
         <Setter Property="Padding" Value="11,8"/>
         <Setter Property="BorderBrush" Value="{DynamicResource LivingLine}"/>
         <Setter Property="BorderThickness" Value="1"/>

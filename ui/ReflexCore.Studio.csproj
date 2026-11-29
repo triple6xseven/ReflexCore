@@ -13,5 +13,6 @@
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
     <Resource Include="Art/*.png" />
+    <Content Include="Fonts/*.ttf;Fonts/catalog.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

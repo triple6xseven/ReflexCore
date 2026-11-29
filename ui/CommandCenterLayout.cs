@@ -82,6 +82,7 @@ public sealed partial class StudioWindow
         row.Children.Add(details);
         studioResources.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         studioResources.FontSize = 11;
+        studioResources.SetResourceReference(TextBlock.FontFamilyProperty,"TypeMetric");
         row.Children.Add(studioResources);
         return LivingCard(row);
     }
