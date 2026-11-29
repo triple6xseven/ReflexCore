@@ -293,6 +293,17 @@
         "src/world/tracking.rs",
         "docs/WORLD-STATE.md"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "world-reconciliation",
+      "shard": "universal-01",
+      "keys": [
+        "state reconciliation",
+        "predicate evidence",
+        "src/world/tracking/reconcile.rs",
+        "docs/WORLD-STATE.md"
+      ]
     }
   ]
 }

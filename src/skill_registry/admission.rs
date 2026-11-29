@@ -17,6 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) const FIXTURE_DISK_VERIFIER_VERSION: u32 = saved_text::VERIFIER_VERSION;
+
 const SLOT: &str = "document-preview.saved-text";
 const STORE: &str = "data/skill-admission.sqlite3";
 const APPLICATION_ID: i64 = 0x52434144;

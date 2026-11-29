@@ -12,8 +12,8 @@ A. Observation Foundation defines typed facts, identity, freshness and
 independent fixture comparison.
 B. Entity & State Tracking maintains a bounded process-local index for
 appearance, temporary loss, replacement and confirmed disappearance.
-C. State Reconciliation will bind conflicting observations to trusted
-independent evidence and retain unknown states when evidence is insufficient.
+C. State Reconciliation compares scoped expected-value predicates across
+fresh UI and independent disk observations and preserves both findings.
 D. State-Aware Planning will consume compatible current facts through a
 separately reviewed planner input contract.
 E. World State Qualification will validate coherent observations, privacy,
@@ -59,7 +59,7 @@ paths, UI labels and values, and disk bytes are outside the serialized schema.
 
 Each typed property carries `known` with a value, `unknown` with a
 classifier, `unavailable` for a missing source, `ambiguous` for identity
-refusal, or `stale` when a previously known value expires. No synthetic
+refusal, or `stale` when a confirmed value or absence expires. No synthetic
 zero, false or empty string substitutes for missing data. Independent disk
 evidence is a separate property from UI comparison. Observed data is separated
 from future inferred or predicted state.
@@ -165,7 +165,76 @@ measures update and query costs for 1, 4 and 16 synthetic entries with the
 same implementation used by the live demo. See [BENCHMARKS](BENCHMARKS.md)
 for sample sizes and observed costs.
 
-The next checkpoint is State Reconciliation. Define a typed verdict for
-agreement, disagreement and insufficient evidence within one source,
-entity generation and capture window. Bind each verdict to its exact
-observations and the separate disk evidence.
+Checkpoint C applies the separate State Reconciliation contract below.
+
+
+## State Reconciliation
+
+`reflexcore world reconcile [matching|mismatching|empty|unrecognized|unreadable]`
+runs two read-only assessments with one isolated fixture generation. The
+profile provisions the synthetic artifact before observation. The unreadable
+profile keeps an exclusive read handle in the fixture supervisor, so the
+independent verifier cannot open the file. All collection uses the existing
+read-only UIA assertion and the existing independent verifier.
+
+`reflexcore.world.reconciliation.v1` compares the predicate
+`equals_fixture_expected`. An agreement means both sources establish the same
+truth value for that predicate. Two different values can both fail the
+predicate. Neither agreement nor disagreement identifies arbitrary contents
+or establishes that any action caused a save.
+
+The only evidence input is the latest frame accepted by the same process-local
+entity index. Frame acceptance still checks source compatibility, session,
+logical entity, generation, increasing sequence, and freshness. Private
+capture tags bind the UI finding and the independent disk finding to the same
+frame. A retired generation cannot establish agreement. The schema is a
+diagnostic output. It provides no import or replay path.
+
+UI and filesystem reads are sequential. The frame records when UIA was
+invoked and returned, when the disk comparison started and finished, and
+when the owner witness was rechecked after disk collection. Witness checks
+occur before UIA, after UIA and after disk comparison. An agreeing or
+disagreeing verdict requires ordered intervals with a maximum 750 ms
+capture span, the same checked fixture generation, an exact verifier identity
+and fresh properties. The checks establish bounded temporal coherence
+for the predicate comparison. The report preserves the individual intervals.
+
+The verdict includes the exact sequence, session, entity and generation,
+source compatibility and adapters, verifier identity and version, freshness
+limits, interval bounds, outcome, and reason. It keeps observed UI and disk
+facts alongside the availability of each at assessment time. Missing
+artifacts, unreadable artifacts, unrecognized readable bytes, expired
+properties, lost ownership, and provider timeouts yield insufficient
+evidence. In particular, a timeout remains distinguishable from conclusive
+absence.
+
+A conclusive absence refreshes its property's clock just as a present value
+does, then expires under that property's TTL. A later failed read leaves
+that last conclusive timestamp intact. Expired absence is stale, and the
+original observation remains inspectable in its historical verdict. An
+assessment is tied to the checked monotonic time. Reassessment uses the
+current accepted frame and cannot rewrite an earlier output. Lifecycle
+retirement remains terminal even when the property report that documented
+the disappearance becomes stale.
+
+The 16-slot index and 32-event history are unchanged. The latest frame
+retains timing and capture tags inline. The CLI directly serializes two
+diagnostic samples within 8 KiB. There is no separate verdict store,
+inference, polling, admission, execution or mutation-verification authority.
+
+Run `cargo test --locked reconcile::tests` for deterministic cases,
+including identity change between reads, cross-generation mixing, timestamp
+refusals, expiry, old-verdict replay, and cancellation. After a Release
+build run `tasks/Test-WorldReconciliation.py` on the unlocked desktop with
+`psutil` and `pywinpty`. The Windows run reads all five fixture profiles,
+observes the non-atomic intervals, and stalls one owned worker to check
+recovery on the next read. It also cancels one isolated job. The intraframe
+owner-change case is a synthetic contract test. Passing `--baseline` runs
+a paired acquisition comparison and checks the prior binary's admission
+and compatible experience in a disposable root. See
+[benchmarks](BENCHMARKS.md#084-state-reconciliation).
+
+The next checkpoint is State-Aware Planning. Define a read-only planner
+input that binds accepted observations and reconciled predicates to one
+current generation and evaluation window. Qualify how expiry, disagreement,
+and insufficient evidence block planning before connecting it to execution.

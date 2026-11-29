@@ -705,3 +705,36 @@ bytes, respectively, excluding allocator bookkeeping. The entity and full
 32-change history views serialized to 6,681, 8,661 and 16,533 bytes. A
 representative change was 186 to 187 bytes. These are local observations
 of the bounded implementation.
+
+
+## 0.8.4 State Reconciliation
+
+Windows x64 build 26300, Ryzen 5 4600H and 7.37 GiB usable RAM. Ten Release
+commands covered five fixture profiles. Across 20 live captures, median
+acquisition was 126.5 ms and maximum was 168.7 ms. This includes the
+independent readback and post-disk ownership check. Median verdict query
+and reconciliation took 0.7 and 1.7 microseconds, respectively. Both
+timers exclude acquisition and serialization. Setup was 617 to 1,074 ms
+per command. Serialized verdicts occupied 1,325 to 1,402 bytes.
+
+The process tree's sampled private memory peaked at 83,111,936 bytes.
+Sampled CPU time was 828 to 1,125 ms per two-verdict command. The external
+harness is excluded from both figures and samples may miss short-lived
+processes. Separate stall and cancellation runs are outside the timings.
+There were zero model calls.
+
+Earlier A and B acquisition medians were 125.9 ms (18) and 138.7 ms (20),
+using a native capture interval that excluded fixture setup. A paired
+matching-profile run used the same world observe command and alternated
+the B and C binaries on the same host. The median of six captures per
+binary was 123.6 ms on B and 137.1 ms on C. C includes the additional
+post-disk ownership check. These samples describe the end-to-end
+acquisition boundaries and do not isolate the cost of the ownership check.
+
+The optimized synthetic benchmark ran 8,192 verdict queries and
+reconciliations, without native acquisition or serialization. Query
+p50/p95 was 300/400 ns. Reconciliation p50 was below the host timer's
+100 ns resolution and p95 was 100 ns. The checked capture metadata
+occupies 160 bytes and its tag 8 bytes inline per frame. A full frame
+occupies 312 bytes. The index retains no extra verdict objects. This
+benchmarked verdict serialized to 1,295 bytes.

@@ -1,5 +1,5 @@
 use super::*;
-use crate::flow::world::{DiskFinding, ValueFinding};
+use crate::flow::world::{DiskFinding, SourceReads, ValueFinding};
 
 fn persistent_facts() -> Facts {
     Facts {
@@ -16,10 +16,12 @@ fn frame(index: &Index, slot: usize, sequence: u64, now: Instant, facts: Facts) 
     let stream = &index.entries[slot].stream;
     Frame {
         source: compatibility(),
+        capture: sequence,
         session: index.session.clone(),
         entity: stream.entity.clone(),
         sequence,
         capture_start: now,
+        reads: SourceReads::instant(now, sequence, facts),
         capture_unix_ms: 10,
         facts,
         capture_us: 1,

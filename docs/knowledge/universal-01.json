@@ -222,6 +222,26 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "world-state-reconciliation-01",
+      "component": "universal",
+      "topic": "world-reconciliation",
+      "kind": "contract",
+      "statement": "Compare only the expected-value predicate in fresh, compatible reads from one accepted frame. Match the capture tags and exact verifier and recheck the held fixture after disk readback.",
+      "rationale": "UI and disk intervals are sequential and bounded, and both original findings remain inspectable. Confirmed absence ages like presence. A historical verdict has no runtime ingestion path.",
+      "reference": "docs/WORLD-STATE.md",
+      "commit": "25a76f6472870bf996e8893b28c3768ee1292380",
+      "dependencies": [
+        "src/world.rs",
+        "src/world/tracking.rs",
+        "src/world/tracking/reconcile.rs",
+        "src/world/tracking/reconcile/tests.rs",
+        "tasks/Test-WorldReconciliation.py",
+        "docs/WORLD-STATE.md"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }

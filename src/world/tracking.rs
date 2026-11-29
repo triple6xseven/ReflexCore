@@ -92,7 +92,7 @@ struct Entry {
     stream: Stream,
     generation: u64,
     state: State,
-    known_at: [Option<Instant>; 6],
+    confirmed_at: [Option<Instant>; 6],
 }
 
 #[derive(Serialize)]
@@ -142,26 +142,24 @@ impl Entry {
     }
 
     fn update_timestamps(&mut self, facts: Facts, at: Instant) {
-        fn remember<T>(timestamp: &mut Option<Instant>, fact: Fact<T>, at: Instant) {
-            match fact {
-                Fact::Known { .. } => *timestamp = Some(at),
-                Fact::Unavailable { .. } => *timestamp = None,
-                _ => {}
+        fn remember<T: Copy>(timestamp: &mut Option<Instant>, fact: Fact<T>, at: Instant) {
+            if fact.has_confirmed_observation() {
+                *timestamp = Some(at);
             }
         }
-        remember(&mut self.known_at[0], facts.owned_process, at);
-        remember(&mut self.known_at[1], facts.owned_window, at);
-        remember(&mut self.known_at[2], facts.output_element, at);
-        remember(&mut self.known_at[3], facts.output_value, at);
-        remember(&mut self.known_at[4], facts.owned_artifact, at);
-        remember(&mut self.known_at[5], facts.independent_disk, at);
+        remember(&mut self.confirmed_at[0], facts.owned_process, at);
+        remember(&mut self.confirmed_at[1], facts.owned_window, at);
+        remember(&mut self.confirmed_at[2], facts.output_element, at);
+        remember(&mut self.confirmed_at[3], facts.output_value, at);
+        remember(&mut self.confirmed_at[4], facts.owned_artifact, at);
+        remember(&mut self.confirmed_at[5], facts.independent_disk, at);
     }
 
     fn effective(&self, now: Instant) -> Option<Facts> {
         let facts = self.stream.last.as_ref()?.facts;
         let limit = self.stream.freshness;
         let age = |index: usize, ttl| {
-            self.known_at[index]
+            self.confirmed_at[index]
                 .is_some_and(|at| now.saturating_duration_since(at) > Duration::from_millis(ttl))
         };
         fn expired<T>(fact: Fact<T>, expired: bool) -> Fact<T> {
@@ -286,7 +284,7 @@ impl Index {
             stream,
             generation,
             state: State::AwaitingObservation,
-            known_at: [None; 6],
+            confirmed_at: [None; 6],
         };
         if logical.is_some() {
             self.entries[slot] = entry;
@@ -561,3 +559,6 @@ pub(super) fn run() -> Result<()> {
 #[cfg(test)]
 #[path = "tracking/tests.rs"]
 mod tests;
+
+#[path = "tracking/reconcile.rs"]
+pub(super) mod reconcile;
