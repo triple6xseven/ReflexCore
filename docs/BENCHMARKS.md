@@ -584,3 +584,22 @@ Fresh local Windows clone at `3038f22`, Ryzen 5 4600H, Windows 11, 7.37 GiB visi
 - Git directory plus three JSON shards totalled 9,443 working-file bytes. A historical Phase C query returned 786 bytes. Rebuilding after cache loss, dependency invalidation and foreign-component refusal are exercised by tasks/Test-RepositoryKnowledge.ps1.
 
 To reproduce, build the release observer, make a fresh named-branch clone, then run that executable from the clone root with `find auto universal unrelated`, `find auto universal artifact.verify_saved_text` five times, and `find auto universal phase-c-qualification`. Compare like-for-like hardware and checkout revision. No repository history scan, private transcript or external inference is required.
+
+## Phase D controlled admission on the local Windows desktop
+
+One isolated end-to-end acceptance used the Release binary and a synthetic
+operator console. Discovery, qualification and proposal display took 2.40 s
+for rejection and 2.46 s for approval. Measured wall time through exit was
+2.63 s and 2.65 s respectively. Decision validation and the durable
+transaction took 13.5 ms for rejection and 12.7 ms for approval. Reuse
+included one separately approved fixture save and independent disk readback
+and took 1.03 s. Revocation took 0.23 s including console startup and exit.
+
+The approval run peaked at 81,768,448 bytes of sampled concurrent private
+memory for the runtime and its descendants. CPU time was 2,375 ms summed
+over each process's last observed counters. This sampling can miss
+short-lived children or their final CPU use. The sample includes the
+WinForms fixture and native UIA sessions but excludes the external Python
+harness, console host infrastructure and separately checked Studio.
+It is an individual CPU-only acceptance run, not a throughput or tail
+latency estimate.

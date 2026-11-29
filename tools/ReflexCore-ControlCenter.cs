@@ -22,7 +22,7 @@ namespace ReflexCore.Control
             if(!File.Exists(Path.Combine(root,"tools","ReflexGame-Server.ps1")))throw new Exception("Game server missing");
             Console.WriteLine("[ReflexCore] Control Center C# compiled and self-test passed.");
         }
-        public static void Smoke(string root)
+        public static void Smoke(string root,bool fixtureAdmission=false)
         {
             Application.EnableVisualStyles();
             string fixture=Path.Combine(Path.GetTempPath(),"ReflexCore-StudioQueue-"+Guid.NewGuid().ToString("N"));
@@ -30,9 +30,10 @@ namespace ReflexCore.Control
             try{
                 foreach(string task in new[]{"agent-demo","agent-background","notepad-save","notepad-visual","verify-handoff"})
                     File.WriteAllText(Path.Combine(tasks.FullName,task+".ps1"),"");
-                using(var form=new Dashboard(root,"Agent",new ReflexCore.Bridge.QueueStore(fixture)))form.ShowStudio(true);
+                using(var form=new Dashboard(root,"Agent",new ReflexCore.Bridge.QueueStore(fixture)))form.ShowStudio(true,fixtureAdmission);
             }finally{Directory.Delete(fixture,true);}
-            Console.WriteLine("[ReflexCore] Studio passed: queue submission, approval and cancellation, six live pages, 47 themes, native task workspaces and compact navigation.");
+            if(fixtureAdmission)Console.WriteLine("[ReflexCore] Studio loaded the persisted fixture admission and both trial outcomes.");
+            else Console.WriteLine("[ReflexCore] Studio passed: queue submission, approval and cancellation, six live pages, 47 themes, native task workspaces and compact navigation.");
         }
         [STAThread]
         public static void Run(string root,string initialTab)
@@ -145,7 +146,7 @@ namespace ReflexCore.Control
                 return owner==IntPtr.Zero ? (IWin32Window)this : new StudioOwner(owner);
             }
         }
-        internal void ShowStudio(bool test)
+        internal void ShowStudio(bool test,bool fixtureAdmission=false)
         {
             pages.Parent=null;
             studio=new ReflexCore.Studio.StudioWindow(pages,ReflexThemeCatalog.Load().Name,
@@ -153,7 +154,10 @@ namespace ReflexCore.Control
                 delegate{WriteControl("stop");},ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
             Exception failure=null;
             if(test)studio.ContentRendered+=delegate{
-                try{studio.SelectHostedAgentForTest();VerifyQueueControls();VerifyInlineHandoff();studio.VerifyView();studio.VerifyNativeWorkspaces();}
+                try{
+                    if(fixtureAdmission)studio.VerifyAdmittedFixtureCatalog();
+                    else{studio.SelectHostedAgentForTest();VerifyQueueControls();VerifyInlineHandoff();studio.VerifyView();studio.VerifyNativeWorkspaces();}
+                }
                 catch(Exception ex){failure=ex;}
                 finally{studio.Close();}
             };
@@ -875,6 +879,7 @@ namespace ReflexCore.Control
             if(report==null || report.skills==null || report.compositions==null)
                 throw new InvalidDataException("Invalid skill registry.");
             return new ReflexCore.Studio.StudioSkillCatalog {
+                Admission=report.fixture_admission,
                 Skills=report.skills.Take(128).Select(s=>new ReflexCore.Studio.StudioSkill {
                     Name=s.id, Category=s.category, Description=s.description, Version=s.version, Effect=s.effect,
                     Verifier=s.verifier, Inputs=s.inputs, Requirements=s.requires,
@@ -905,6 +910,7 @@ namespace ReflexCore.Control
 
         sealed class SkillLibraryReport
         {
+            public ReflexCore.Studio.StudioFixtureAdmission fixture_admission {get;set;}
             public SkillLibraryEntry[] skills {get;set;}
             public ReflexCore.Studio.StudioSkillFlow[] compositions {get;set;}
             public SkillLibrarySample[] bounded_replay_statistics {get;set;}

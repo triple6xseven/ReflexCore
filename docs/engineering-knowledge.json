@@ -237,6 +237,17 @@
         "release",
         "installer"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "controlled-admission",
+      "shard": "universal-01",
+      "keys": [
+        "admission",
+        "explicit operator approval",
+        "src/skill_registry/admission.rs",
+        "docs/UNIVERSAL-SKILL-RUNTIME.md"
+      ]
     }
   ]
 }

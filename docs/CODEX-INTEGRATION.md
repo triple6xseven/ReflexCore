@@ -130,3 +130,16 @@ A Windows fixture cloned from Git without either SQLite database, recovered a de
 Use the existing get_development_context with the approved cwd, branch and component. At a milestone boundary add preflight=yes. To resume use session=auto on an unambiguous worktree. For a related decision pass memory_query (one topic, relative path, skill ID, component or tag). Exact memory_topic retains local operational history support. Search and historical comparison arguments are mutually exclusive. Ordinary calls perform no indexing.
 
 Git HEAD selects the schema-2 topic directory and referenced component shards in docs/knowledge. At most two ranked topics are read, with one result per topic for discovery. Exact topics rank before exact keys and whole lexical tokens. SQLite caches four immutable shard versions, each limited to 96 records / 64 KiB. Shard rotation and Git history retain older evidence. The active directory is limited to 512 topics / 64 KiB. Supersession is scoped to a topic in one shard. Offline lookup works after deleting the cache. A dirty dependency invalidates current claims. Read the cited commit for historical evidence. The schema-1 reader remains available for old worktrees. Model calls, subscriptions and background scanning are outside this mechanism.
+
+### Worktree enrollment and observer pin mismatch
+
+For a newly linked engineering worktree, check the registered launcher's
+private `reflex-development-roots-v1.json` before changing the MCP
+registration. A worktree outside the allowlist is refused before its files
+are opened. If the target's observer pin differs, guarded recovery also
+refuses it even when the native observer works independently. Add only
+the canonical same-repository worktree and intended branch, and align its
+observer pin with the verified launcher executable and guard protocol.
+Keep backups of both private files. Recover using an explicit session,
+worktree, intended branch and `preflight=yes`. Source HEAD, runtime HEAD,
+observer hash and plugin version are separate identities.

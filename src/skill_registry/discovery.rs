@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
 const LIMIT: u64 = 4096;
-const FIXTURE: &str = "reflexcore.document-preview-fixture.v1";
+pub(super) const FIXTURE: &str = "reflexcore.document-preview-fixture.v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,16 +62,20 @@ fn read_request() -> crate::Result<Vec<u8>> {
 }
 
 pub(crate) fn run() -> crate::Result<()> {
-    let descriptor = serde_json::from_slice(&read_request()?)?;
+    println!("{}", discover(&read_request()?)?);
+    Ok(())
+}
+
+pub(super) fn discover(request: &[u8]) -> crate::Result<serde_json::Value> {
+    let descriptor = serde_json::from_slice(request)?;
     let skill = validate(&descriptor)?;
     let binding = saved_text::bind(skill.id, skill.version, saved_text::Adapter::Winforms, true)?;
     let observed = crate::flow::observe_discovery_fixture()?;
     crate::task_integrity::check_cancel()?;
-    println!("{}", candidate(skill, binding, observed));
-    Ok(())
+    Ok(candidate(skill, binding, observed))
 }
 
-fn candidate(skill: &Skill, binding: &saved_text::Binding, observed: serde_json::Value) -> serde_json::Value {
+pub(super) fn candidate(skill: &Skill, binding: &saved_text::Binding, observed: serde_json::Value) -> serde_json::Value {
     serde_json::json!({
             "schema": "reflexcore.discovery.candidate.v1",
             "status": "candidate",
@@ -90,21 +94,29 @@ fn candidate(skill: &Skill, binding: &saved_text::Binding, observed: serde_json:
 }
 
 #[derive(Serialize)]
-struct Qualification<'a> {
+pub(super) struct Qualification<'a> {
     schema: &'static str,
-    candidate_sha256: String,
+    pub(super) candidate_sha256: String,
     run_id: &'a str,
     verifier: &'static str,
     matching_trial_id: &'a str,
     mismatching_trial_id: &'a str,
-    matching: saved_text::Evidence<'a>,
-    mismatching: saved_text::Evidence<'a>,
-    elapsed_us: u128,
+    pub(super) matching: saved_text::Evidence<'a>,
+    pub(super) mismatching: saved_text::Evidence<'a>,
+    pub(super) elapsed_us: u128,
     model_calls: u8,
     admission_authority: bool,
 }
 
-fn check_candidate(value: &serde_json::Value) -> crate::Result<(&'static Skill, &'static saved_text::Binding)> {
+impl Qualification<'_> {
+    pub(super) fn matches_run(&self, ids: &RunIds, verifier: &str) -> bool {
+        self.run_id == ids.run && self.matching_trial_id == ids.matching
+            && self.mismatching_trial_id == ids.mismatching
+            && self.verifier == verifier && self.model_calls == 0 && !self.admission_authority
+    }
+}
+
+pub(super) fn check_candidate(value: &serde_json::Value) -> crate::Result<(&'static Skill, &'static saved_text::Binding)> {
     let skill = SKILLS.iter().find(|s| s.id == saved_text::ID).ok_or("Missing saved-text operation")?;
     let binding = saved_text::bind(skill.id, skill.version, saved_text::Adapter::Winforms, true)?;
     let observed = &value["observation_metrics"];
@@ -119,34 +131,49 @@ fn check_candidate(value: &serde_json::Value) -> crate::Result<(&'static Skill, 
     Ok((skill,binding))
 }
 
-pub(crate) fn qualify() -> crate::Result<()> {
-    use sha2::{Digest,Sha256};
-    use std::time::Instant;
+pub(super) struct RunIds {
+    pub run: String,
+    pub matching: String,
+    pub mismatching: String,
+}
 
-    let value = serde_json::from_slice(&read_request()?)?;
-    let (skill, binding) = check_candidate(&value)?;
-    let fingerprint = format!("{:x}",Sha256::digest(serde_json::to_vec(&value)?));
-    let start = Instant::now();
-    let run = crate::task_integrity::run_id();
-    let matched = crate::task_integrity::run_id();
-    let mismatched = crate::task_integrity::run_id();
-    let (matching,mismatching) = crate::flow::qualify_discovery_fixture(binding, &run, &matched, &mismatched)?;
+impl RunIds {
+    pub(super) fn new() -> Self {
+        use crate::task_integrity::run_id;
+        Self { run: run_id(), matching: run_id(), mismatching: run_id() }
+    }
+}
+
+pub(super) fn qualify_candidate<'a>(value: &serde_json::Value, ids: &'a RunIds) -> crate::Result<Qualification<'a>> {
+    let (skill, binding) = check_candidate(value)?;
+    let fingerprint = super::admission::fingerprint(value)?;
+    let start = std::time::Instant::now();
+    let (matching, mismatching) = crate::flow::qualify_discovery_fixture(
+        binding, &ids.run, &ids.matching, &ids.mismatching,
+    )?;
     crate::task_integrity::check_cancel()?;
-    if !matching.matches_qualification(&run,true) || !mismatching.matches_qualification(&run,false) {
+    if !matching.matches_qualification(&ids.run, true) || !mismatching.matches_qualification(&ids.run, false) {
         return Err(crate::task_integrity::Fault::VerificationFailed.into());
     }
-    println!("{}",serde_json::to_string(&Qualification{
-        schema:"reflexcore.discovery.qualification.v1",
-        candidate_sha256:fingerprint,
-        run_id:&run,
-        verifier:skill.verifier,
-        matching_trial_id:&matched,
-        mismatching_trial_id:&mismatched,
-        matching,mismatching,
-        elapsed_us:start.elapsed().as_micros(),
-        model_calls:0,
-        admission_authority:false,
-    })?);
+    Ok(Qualification {
+        schema: "reflexcore.discovery.qualification.v1",
+        candidate_sha256: fingerprint,
+        run_id: &ids.run,
+        verifier: skill.verifier,
+        matching_trial_id: &ids.matching,
+        mismatching_trial_id: &ids.mismatching,
+        matching,
+        mismatching,
+        elapsed_us: start.elapsed().as_micros(),
+        model_calls: 0,
+        admission_authority: false,
+    })
+}
+
+pub(crate) fn qualify() -> crate::Result<()> {
+    let value = serde_json::from_slice(&read_request()?)?;
+    let ids = RunIds::new();
+    println!("{}", serde_json::to_string(&qualify_candidate(&value, &ids)?)?);
     Ok(())
 }
 

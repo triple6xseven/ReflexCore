@@ -337,3 +337,60 @@ memory was 1,515,520–1,609,728 bytes. Root process metrics exclude the UIA
 worker and WinForms child, and these runs do not characterize tail latency.
 Run `tasks/Test-SkillDiscovery.ps1` for the existing unattended descriptor
 regressions.
+
+## Phase D controlled admission
+
+The bounded catalog slot is `document-preview.saved-text`. It associates
+the existing `artifact.verify_saved_text` operation with the owned
+WinForms document preview fixture. Built-in operations and editor bindings
+retain their identities. The slot does not accept external code, artifacts,
+paths, selectors, adapter names or arbitrary capabilities.
+
+From a qualified runtime root on an interactive Windows desktop, run:
+
+```powershell
+.	arget
+elease
+eflexcore.exe learning admission review
+.	arget
+elease
+eflexcore.exe learning admission inspect
+.	arget
+elease
+eflexcore.exe learning admission reuse
+.	arget
+elease
+eflexcore.exe learning admission revoke
+```
+
+Review discovers the fixture, validates the typed contract and runs the
+matching and negative control probes. The runtime retains pending evidence
+in the same process. It prints the immutable proposal, exact contract,
+candidate and proposal fingerprints, versions, capabilities, verifier,
+compatibility identity and both readback records. Enter the displayed
+`approve <fingerprint>` or `reject <fingerprint>` in that console. The
+decision window is 180 seconds. Closing the review discards the proposal.
+A JSON receipt or a hash supplied through redirected input conveys no
+authority. Studio's Skill Flow workspace surfaces the persisted decision
+and trial evidence. Pending review and decision take place in the console.
+
+The single slot stores its latest terminal decision in
+`data/skill-admission.sqlite3`. SQLite uses an immediate transaction and
+full synchronous durability. An approval compares the prior record inside
+the transaction before committing. The schema, file type, payload size and
+proposal are checked on read. Reopening a writable operator command can
+recover a hot journal. The legacy registry continues to load if inspection
+of the optional slot fails. A changed contract is incompatible and a changed
+effect-implementation identity is stale. Neither permits reuse. Revocation
+preserves the decision record and disables the slot. A subsequent review
+starts a fresh discovery and qualification.
+
+Reuse requires separate confirmation of the admitted proposal and a fresh
+run ID. It opens only the same synthetic fixture and independently reopens
+its bounded output. Admission does not authorize queue submissions, normal
+application automation, capability expansion or foreground input. The
+runtime assumes custody of its installation, console and database by the
+operator account. Someone who controls that account, its process, files or
+local administration can alter those inputs or impersonate the operator.
+Fingerprints bind identity and detect inconsistent state within that trust
+boundary.
