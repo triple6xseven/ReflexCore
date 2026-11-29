@@ -143,3 +143,18 @@ Verified derived UTF-8 snapshots can feed a further transform in the same proces
 ## Phase C approved composition checkpoint
 
 Queued four- and six-step compositions use the existing sequential executor. A task-bound immutable request, a single-use attempt claim and an independently checked terminal receipt connect execution to Studio and MCP. The owned WinForms fixture belongs to a kill-on-close Windows job. An abrupt exit may leave private staging files.
+
+
+## World State planner input
+
+The read-only World State planner constructs a narrow Goal input from
+the current tracked fixture and reconciled expected-value predicate. It uses
+the existing deterministic edge planner and the registered owned WinForms
+copy composition. It returns typed reasons for unsupported, stale, conflicting
+or insufficient evidence. Its proposal expires with the required properties
+and is superseded by a new frame or generation.
+
+Execution continues through the separate queue, immutable request approval,
+capability and live target checks, and independent terminal verification.
+A planning report supplies no request, consent or executable authority.
+See the [World State contract](WORLD-STATE.md#state-aware-planning).

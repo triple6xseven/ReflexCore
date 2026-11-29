@@ -234,7 +234,80 @@ a paired acquisition comparison and checks the prior binary's admission
 and compatible experience in a disposable root. See
 [benchmarks](BENCHMARKS.md#084-state-reconciliation).
 
-The next checkpoint is State-Aware Planning. Define a read-only planner
-input that binds accepted observations and reconciled predicates to one
-current generation and evaluation window. Qualify how expiry, disagreement,
-and insufficient evidence block planning before connecting it to execution.
+Checkpoint D consumes the current reconciled predicate through the
+read-only planner input described below.
+
+
+## State-Aware Planning
+
+`reflexcore world plan` evaluates the registered `editor.derive_copy` goal
+against a live matching fixture. The route is a preview of the existing
+WinForms background composition. It creates a **new owned fixture** under
+its separate execution contract. The observed preview artifact only
+gates the proposal and is never passed to the composition as an input.
+
+```powershell
+.\target\release\reflexcore.exe world plan matching derive-copy
+.\target\release\reflexcore.exe world plan matching confirm-expected
+.\target\release\reflexcore.exe world plan mismatching
+.\target\release\reflexcore.exe world plan empty
+.\target\release\reflexcore.exe world plan unreadable
+.\target\release\reflexcore.exe world plan lifecycle
+```
+
+A planner input is constructed only from the latest accepted frame in the
+process-local index. It binds session, logical identity, generation, source
+and verifier, exact sequence and private capture tag, evaluation time, and
+the earliest required freshness deadline. Time offsets are monotonic and
+relative to the index session. The frame supplies the reconciled Boolean
+and current artifact presence. The goal and available workflow capabilities
+come from the closed demo contract. Capability descriptions in the report
+are adapter support, and independent execution grants remain a prerequisite.
+
+The bounded goals use the following rules.
+
+- Confirm expected returns a satisfied empty route only when fresh agreement
+  establishes that the predicate is true. Agreement that both comparisons
+  are false yields no compatible route for that goal.
+- Derive copy requires fresh agreement that the predicate is true plus known
+  presence of the owned artifact. It projects the existing four-step
+  composition contract and verifies its port chain, skill IDs and versions,
+  required capabilities and background adapter binding. The deterministic
+  Goal planner selects the route, and the selected chain must match the
+  registered contract. Preview uses unit costs for this fixed chain.
+- Conflict and ambiguity block the proposal. Missing, unreadable and expired
+  evidence request a fresh observation. The structured decision carries the
+  reconciliation reason for a future router.
+
+`reflexcore.world.plan.v1` reports an inspection-only result. It has no
+decoder that converts it into planner input, a Goal manifest or a queue
+request. No step is dispatched by the demo. The report's applicability is
+evaluated against the exact frame and the earliest required TTL. A newer
+sequence supersedes it, even when the new findings agree. It also expires,
+becomes unavailable after loss of ownership, and is refused after
+cancellation, retirement or replacement. The lifecycle demo checks these
+transitions with a held prior proposal and a fresh capture after expiry.
+
+For future pre-dispatch integration, recheck live owner and generation,
+source and verifier compatibility, current sequence and reconciliation,
+the deadline and workflow preconditions, and cancellation. Obtain the
+independent operator approval and matching capability grants for the exact
+request. The existing executor must still check the fresh execution target,
+honor cancellation and obtain an independently verified terminal effect.
+An applicable preview carries no execution consent.
+
+Run `cargo test --locked planning::tests` for the deterministic
+truth, scope, capability, tie-break, expiry, cancellation and replay
+tests. Both-false agreement and the equal-cost branch are synthetic.
+`tasks/Test-WorldPlanning.py` checks the native WinForms cases,
+foreground and read-only worker requests on an unlocked Windows desktop.
+The optional baseline executable checks retained admission and experience in
+a disposable root. See [benchmarks](BENCHMARKS.md#084-state-aware-planning).
+
+The next checkpoint is end-to-end World State Qualification. Qualify acquisition
+through proposal on the live owned fixture, including stale, conflict, ambiguity,
+replacement and cancellation refusals. Separately approve the existing owned
+WinForms composition through its normal execution boundary and independently
+read back the terminal artifact. Verify that the observed preview grants no
+authority, the real executor owns its distinct fixture and outputs, and
+historical reports cannot cross the approval or dispatch boundary.

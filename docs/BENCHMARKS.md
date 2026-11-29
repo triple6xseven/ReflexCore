@@ -738,3 +738,30 @@ p50/p95 was 300/400 ns. Reconciliation p50 was below the host timer's
 occupies 160 bytes and its tag 8 bytes inline per frame. A full frame
 occupies 312 bytes. The index retains no extra verdict objects. This
 benchmarked verdict serialized to 1,295 bytes.
+
+
+## 0.8.4 State-Aware Planning
+
+Windows x64 build 26300, Ryzen 5 4600H and 7.37 GiB usable RAM. Twenty
+Release commands proposed the same registered four-step WinForms route.
+Native acquisition p50/p95 was 134.5/169.4 ms, excluding fixture startup
+and index updates. Separate p50/p95 in microseconds was 2.1/3.7 for the
+state query, 2.2/4.0 for reconciliation, 0.3/0.4 for input construction,
+35.7/47.0 for route selection and contract validation, and 3.4/4.4 for
+applicability rechecking. The timers exclude serialization and use
+nearest-rank p95. Each plan serialized to 1,427 bytes within a 1,797-byte
+command report. Fixture starts took 618 to 790 ms. The execution tree
+peaked at 82,468,864 bytes of sampled private memory and consumed 750
+to 1,094 ms of sampled CPU time per command, including startup. Sampling
+excludes the harness and can miss short-lived processes. There were zero
+model calls and each evaluation used one live acquisition.
+
+A Release microbenchmark performed 4,096 previews over an already
+accepted synthetic frame using the same four registered edges. The
+state query, reconciliation, input construction, route selection and
+applicability p50/p95 pairs were 300/500, 100/100, 200/300, 3,100/5,200,
+and 600/1,000 ns, respectively. A held proposal reserved 712 bytes,
+including its identifier strings and route buffer and excluding allocator
+overhead. The index retains zero proposals. The synthetic proposal
+serialized to 1,421 bytes. These measurements apply to the bounded
+fixture route. They exclude work for larger graphs, routing and execution.
