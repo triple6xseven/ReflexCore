@@ -80,7 +80,7 @@ public sealed partial class StudioWindow
         var inspector = new StackPanel { Margin = new Thickness(16) };
         inspector.Children.Add(SectionTitle("Task inspector","\uE8F1"));
         inspector.Children.Add(Divider());
-        inspectorTitle.FontSize = 15;
+        StudioText.SetBaseSize(inspectorTitle,15);
         inspectorTitle.FontWeight = FontWeights.SemiBold;
         inspectorTitle.TextWrapping = TextWrapping.Wrap;
         inspectorTitle.SetResourceReference(TextBlock.ForegroundProperty, "Text");
@@ -88,7 +88,7 @@ public sealed partial class StudioWindow
         inspectorStatus.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
         Space(inspector, inspectorStatus, 7);
         inspectorEvidence.TextWrapping = TextWrapping.Wrap;
-        inspectorEvidence.SetResourceReference(TextBlock.FontFamilyProperty,"TypeLog");
+
         inspectorEvidence.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         Space(inspector, inspectorEvidence, 12);
         var pair = new WrapPanel();

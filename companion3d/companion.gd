@@ -35,6 +35,8 @@ var bubble: Panel
 var bubble_label: Label
 var bubble_style: StyleBoxFlat
 var menu: PanelContainer
+var menu_scroll: ScrollContainer
+var menu_rows: VBoxContainer
 var menu_buttons: Dictionary = {}
 var outside_menu_since := -1.0
 var rig: RefCounted
@@ -251,16 +253,20 @@ func _build_scene() -> void:
 	panel_style.content_margin_bottom=6
 	menu.add_theme_stylebox_override("panel",panel_style)
 	layer.add_child(menu)
-	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation",2)
-	menu.add_child(rows)
+	menu_scroll=ScrollContainer.new()
+	menu.add_child(menu_scroll)
+	menu_rows=VBoxContainer.new()
+	menu_rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	menu_rows.add_theme_constant_override("separation",2)
+	menu_scroll.add_child(menu_rows)
 	for i in MODE_NAMES.size():
-		_add_menu_button(rows,i,false)
-	rows.add_child(HSeparator.new())
+		_add_menu_button(menu_rows,i,false)
+	menu_rows.add_child(HSeparator.new())
 	for id in [10,11,12,13,14]:
-		_add_menu_button(rows,id,true)
-	rows.add_child(HSeparator.new())
-	_add_menu_button(rows,20,false)
+		_add_menu_button(menu_rows,id,true)
+	menu_rows.add_child(HSeparator.new())
+	_add_menu_button(menu_rows,15,false)
+	_add_menu_button(menu_rows,20,false)
 	menu.hide()
 
 func _add_menu_button(rows: VBoxContainer, id: int, check: bool) -> void:
@@ -284,10 +290,24 @@ func _show_menu(anchor: Vector2) -> void:
 	menu_buttons[13].set_pressed_no_signal(classic.get("classic_visible", false)==true)
 	menu_buttons[14].text="Left-click through"
 	menu_buttons[14].set_pressed_no_signal(bool(options.clickthrough))
+	menu_buttons[15].text="Reset position"
 	menu_buttons[20].text="Close ReflexCompanion"
-	menu.reset_size()
-	var limit := Vector2(get_window().size)-menu.get_combined_minimum_size()
-	menu.position=anchor.clamp(Vector2.ZERO,limit.max(Vector2.ZERO))
+	var origin := get_window().position
+	var work := _screen_rect(origin+Vector2i(anchor))
+	var visible := Rect2i(Vector2i.ZERO,get_window().size).intersection(Rect2i(work.position-origin,work.size))
+	if not visible.has_area():
+		return
+	var bounds := Rect2(visible)
+	var desired := menu_rows.get_combined_minimum_size()+Vector2(16,16)
+	menu.size=desired.min(bounds.size)
+	var preferred := anchor
+	if preferred.x+menu.size.x>bounds.end.x:
+		preferred.x-=menu.size.x
+	if preferred.y+menu.size.y>bounds.end.y:
+		preferred.y-=menu.size.y
+	menu.position=preferred.clamp(bounds.position,(bounds.end-menu.size).max(bounds.position))
+	menu_scroll.scroll_vertical=0
+	menu_scroll.scroll_horizontal=0
 	outside_menu_since=-1
 	menu.show()
 	_set_cursor_passthrough(false)
@@ -1147,6 +1167,10 @@ func _menu_action(id: int) -> void:
 		return
 	if id==13:
 		_write_json("classic-visibility-request.json",{"pid":OS.get_process_id(),"visible":menu_buttons[13].button_pressed})
+		return
+	if id==15:
+		_restore_position(true)
+		_write_position()
 		return
 	var values := _read_json(bridge.path_join("settings.json"),16384)
 	if id>=0 and id<MODE_VALUES.size():

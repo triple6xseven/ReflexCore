@@ -114,7 +114,8 @@ public sealed partial class StudioWindow : Window
     }
     static TextBlock Label(string value,double size,string key="Text")
     {
-        var label=new TextBlock{Text=value,FontSize=size,VerticalAlignment=VerticalAlignment.Center};
+        var label=new TextBlock{Text=value,VerticalAlignment=VerticalAlignment.Center};
+        StudioText.SetBaseSize(label,size);
         label.SetResourceReference(TextBlock.ForegroundProperty,key);return label;
     }
     static Button Command(string text,Action handler)
@@ -183,10 +184,10 @@ public sealed partial class StudioWindow : Window
                 nav.Children.Add(label); navGroups.Add(label);
             }
             int page=index;
-            var row=new StackPanel{Orientation=Orientation.Horizontal};
+            var row=new DockPanel{LastChildFill=true};
             var icon=Label(glyphs[index],16);icon.FontFamily=new FontFamily("Segoe MDL2 Assets");icon.Width=34;row.Children.Add(icon);
-            var caption=Label(names[index],13);caption.SetResourceReference(TextBlock.FontFamilyProperty,"TypeNavigation");row.Children.Add(caption);navLabels.Add(caption);
-            var button=new Button{Template=tpl,Content=row,ToolTip=names[index],HorizontalContentAlignment=HorizontalAlignment.Left,
+            var caption=Label(names[index],13);caption.TextWrapping=TextWrapping.Wrap;row.Children.Add(caption);navLabels.Add(caption);
+            var button=new Button{Template=tpl,Content=row,ToolTip=names[index],HorizontalContentAlignment=HorizontalAlignment.Stretch,
                 Padding=new Thickness(12,7,8,7),Margin=new Thickness(0,0,0,3),Cursor=Cursors.Hand};
             AutomationProperties.SetName(button,names[index]);button.Tag=index;button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
         }
@@ -195,11 +196,11 @@ public sealed partial class StudioWindow : Window
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
         var stopper=LivingButton("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";DockPanel.SetDock(stopper,Dock.Right);head.Children.Add(stopper);
-        stage.FontSize=12;stage.Margin=new Thickness(12,0,16,0);stage.VerticalAlignment=VerticalAlignment.Center;stage.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
+        StudioText.SetBaseSize(stage,12);stage.Margin=new Thickness(12,0,16,0);stage.VerticalAlignment=VerticalAlignment.Center;stage.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         DockPanel.SetDock(stage,Dock.Right);head.Children.Add(stage);
         var find=LivingButton("Find action",ShowCommandPalette);find.ToolTip="Find an action (Ctrl+K)";
         find.Margin=new Thickness(6,0,0,0);DockPanel.SetDock(find,Dock.Right);head.Children.Add(find);
-        title.SetResourceReference(TextBlock.FontFamilyProperty,"TypeHeading");title.FontSize=26;title.FontWeight=FontWeights.SemiBold;title.VerticalAlignment=VerticalAlignment.Center;title.SetResourceReference(TextBlock.ForegroundProperty,"Text");head.Children.Add(title);
+StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.VerticalAlignment=VerticalAlignment.Center;title.SetResourceReference(TextBlock.ForegroundProperty,"Text");head.Children.Add(title);
         pageHead.Child=head;DockPanel.SetDock(pageHead,Dock.Top);main.Children.Add(pageHead);
         var footer=ResourceBar();footer.Margin=new Thickness(16,0,16,9);
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);

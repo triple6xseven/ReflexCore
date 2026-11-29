@@ -121,6 +121,17 @@ public sealed partial class StudioWindow
         if(typographySection.Children.Count==0)TypographySettings(typographySection);
         SelectPage(6);UpdateLayout();
         if(typographySection.Children.Count!=1)throw new InvalidOperationException("Typography gallery did not initialize");
+        var settings=typeSettings;
+        try{
+            typeSettings=new System.Collections.Generic.Dictionary<string,object>{{"size",18},{"font","Inter"}};
+            ApplyTypography();
+            SelectPage(7);UpdateLayout();
+            var companion=navLabels.Single(label=>label.Text=="Companion & Widgets");
+            if(Math.Abs(companion.FontSize-13d*18/14)>.05 ||
+                !Equals(companion.FontFamily,TypefaceFor("Inter")) || companion.ActualWidth<=0)
+                throw new InvalidOperationException("Navigation did not inherit the global typography");
+        }finally{typeSettings=settings;ApplyTypography();}
+        SelectPage(6);
         Width=900;UpdateLayout();if(railWidth.Width.Value!=66)throw new InvalidOperationException("Compact navigation failed");
         Width=1180;UpdateLayout();ApplyCaption(true);ApplyCaption(false);
         SelectPage(0);VisitHistory(-1);
