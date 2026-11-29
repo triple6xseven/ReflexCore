@@ -593,7 +593,9 @@ Return only action and at_bombsite as strict JSON.";
         string activeNavMode="auto";
         readonly Button recordButton,replayButton,plantButton,stopButton,visionButton,approveButton,navButton,visibleTestButton;
         readonly Hud hud=new Hud();
-        readonly Color dark=Color.FromArgb(12,22,24),green=Color.FromArgb(172,255,111);
+        readonly ReflexCore.Control.ReflexImportedTheme palette=ReflexCore.Control.ReflexThemeCatalog.Load();
+        Color dark {get{return palette.Bg;}}
+        Color green {get{return palette.Accent;}}
         // Operator Console 0.4.9: task-first UI; fixed navigation and input invariants are unchanged.
         public LabWindow(string project)
         {
@@ -601,22 +603,22 @@ Return only action and at_bombsite as strict JSON.";
             Text="ReflexCore  |  Shared Control";
             Width=920;Height=740;MinimumSize=new Size(720,610);StartPosition=FormStartPosition.CenterScreen;
             AutoScaleMode=AutoScaleMode.Dpi;
-            BackColor=dark;ForeColor=Color.FromArgb(221,238,229);Font=new Font("Segoe UI",10);
+            BackColor=dark;ForeColor=palette.Text;Font=new Font("Segoe UI",10);
 
             TableLayoutPanel shell=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=dark,Margin=new Padding(0),Padding=new Padding(0)};
             shell.RowStyles.Add(new RowStyle(SizeType.Absolute,93));
             shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             shell.RowStyles.Add(new RowStyle(SizeType.Absolute,173));
             Controls.Add(shell);
-            Panel header=new Panel{Dock=DockStyle.Fill,Height=93,BackColor=Color.FromArgb(17,30,33),Padding=new Padding(22,14,22,10)};
+            Panel header=new Panel{Dock=DockStyle.Fill,Height=93,BackColor=palette.Card,Padding=new Padding(22,14,22,10)};
             var brand=new Label{Text="REFLEXCORE    /    OPERATOR",Dock=DockStyle.Top,Height=35,
                 ForeColor=green,Font=new Font("Consolas",17,FontStyle.Bold)};
             var description=new Label{Text="Shared Control · CS 1.6  |  Physical mouse or keyboard input pauses the agent for 3 seconds",
-                Dock=DockStyle.Fill,Font=new Font("Segoe UI",9.5f),ForeColor=Color.FromArgb(168,192,182)};
+                Dock=DockStyle.Fill,Font=new Font("Segoe UI",9.5f),ForeColor=palette.Sub};
             header.Controls.Add(description);header.Controls.Add(brand);
 
             // Status and STOP remain visible on every tab, including when detailed logs are hidden.
-            Panel statusPanel=new Panel{Dock=DockStyle.Fill,Height=173,BackColor=Color.FromArgb(20,34,35),Padding=new Padding(22,10,22,10)};
+            Panel statusPanel=new Panel{Dock=DockStyle.Fill,Height=173,BackColor=palette.Card,Padding=new Padding(22,10,22,10)};
             stopButton=MakeButton("■  STOP / SAVE RECORDING",delegate{StopCurrent(true);},false);
             stopButton.BackColor=Color.FromArgb(93,37,44);
             stopButton.FlatAppearance.BorderColor=Color.FromArgb(156,77,79);
@@ -625,17 +627,17 @@ Return only action and at_bombsite as strict JSON.";
                 Font=new Font("Consolas",15,FontStyle.Bold),AutoEllipsis=true};
             details=new Label{Dock=DockStyle.Fill,
                 Text="Choose a mode and switch to CS 1.6 when prompted. Press F12 or Ctrl+Alt+P to stop.",
-                ForeColor=Color.FromArgb(191,211,199),Font=new Font("Segoe UI",9.5f),AutoEllipsis=true};
+                ForeColor=palette.Sub,Font=new Font("Segoe UI",9.5f),AutoEllipsis=true};
             statusPanel.Controls.Add(details);statusPanel.Controls.Add(summary);statusPanel.Controls.Add(stopButton);
             
             TabControl tabs=new TabControl{Dock=DockStyle.Fill,Font=new Font("Segoe UI",10,FontStyle.Bold),
                 Padding=new Point(14,8),DrawMode=TabDrawMode.OwnerDrawFixed,SizeMode=TabSizeMode.Fixed,ItemSize=new Size(135,35)};
             tabs.DrawItem+=delegate(object sender,DrawItemEventArgs e){
                 bool selected=e.Index==tabs.SelectedIndex;
-                using(Brush background=new SolidBrush(selected?Color.FromArgb(34,73,54):Color.FromArgb(17,29,30)))
+                using(Brush background=new SolidBrush(selected?palette.Accent:palette.Card))
                     e.Graphics.FillRectangle(background,e.Bounds);
                 TextRenderer.DrawText(e.Graphics,tabs.TabPages[e.Index].Text,tabs.Font,e.Bounds,
-                    selected?green:Color.FromArgb(170,195,179),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                    selected?palette.OnAccent:palette.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
             };
             shell.Controls.Add(header,0,0);
             shell.Controls.Add(tabs,0,1);
@@ -664,7 +666,7 @@ Return only action and at_bombsite as strict JSON.";
             var modeLabel=new Label{Text="THINKING MODE",Dock=DockStyle.Left,Width=180,TextAlign=ContentAlignment.MiddleLeft,ForeColor=green,
                 Font=new Font("Consolas",11,FontStyle.Bold)};
             navMode=new ComboBox{Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,
-                BackColor=Color.FromArgb(29,48,45),ForeColor=Color.White,Font=new Font("Segoe UI",10)};
+                BackColor=palette.Card,ForeColor=Color.White,Font=new Font("Segoe UI",10)};
             navMode.Items.AddRange(new object[]{"Auto","Reflex","Focused","Deep"});navMode.SelectedIndex=0;
             modePanel.Controls.Add(navMode);modePanel.Controls.Add(modeLabel);
             pilotGrid.Controls.Add(modePanel,0,4);
@@ -721,6 +723,9 @@ Return only action and at_bombsite as strict JSON.";
                 BackColor=Color.FromArgb(6,17,20),ForeColor=green,Font=new Font("Consolas",9),WordWrap=false,TabStop=false};
             journalPanel.Controls.Add(activity);journalPanel.Controls.Add(journalTitle);journal.Controls.Add(journalPanel);
 
+            navMode.BackColor=palette.Card;navMode.ForeColor=palette.Text;navMode.FlatStyle=FlatStyle.Flat;
+            activity.BackColor=palette.Bg;activity.ForeColor=palette.Text;
+            Shown+=delegate{ReflexCore.Control.ReflexThemeCatalog.ApplyCaption(Handle,palette.Dark);};
             FormClosing+=delegate{timer.Stop();StopCurrent(false);UninstallHooks();try{hud.Close();}catch{}};
             Disposed+=delegate{timer.Dispose();};
             keyboardCallback=Keyboard;mouseCallback=Mouse;
@@ -751,15 +756,15 @@ Return only action and at_bombsite as strict JSON.";
         Label PageNote(string note)
         {
             return new Label{Dock=DockStyle.Fill,Text=note.Replace("\\n",Environment.NewLine),
-                ForeColor=Color.FromArgb(186,206,192),Font=new Font("Segoe UI",9.5f),
+                ForeColor=palette.Sub,Font=new Font("Segoe UI",9.5f),
                 Margin=new Padding(3,7,5,3),AutoEllipsis=true};
         }
         Button MakeButton(string label,Action action,bool primary)
         {
-            var b=new Button{Dock=DockStyle.Fill,Text=label,BackColor=primary?Color.FromArgb(39,83,60):Color.FromArgb(28,45,43),
-                ForeColor=primary?green:Color.FromArgb(213,236,214),FlatStyle=FlatStyle.Flat,
+            var b=new Button{Dock=DockStyle.Fill,Text=label,BackColor=primary?palette.Accent:palette.Card,
+                ForeColor=primary?palette.OnAccent:palette.Text,FlatStyle=FlatStyle.Flat,
                 Font=new Font("Segoe UI",10,FontStyle.Bold),Margin=new Padding(2,5,4,7)};
-            b.FlatAppearance.BorderColor=primary?Color.FromArgb(93,149,103):Color.FromArgb(59,95,77);
+            b.FlatAppearance.BorderColor=primary?palette.Accent:palette.Track;
             b.Click+=delegate{try{action();}catch(Exception ex){StopCurrent(false);MessageBox.Show(ex.Message,"ReflexCore Shared Control",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};
             return b;
         }

@@ -12,7 +12,7 @@ try {
     foreach($relative in 'tasks','tools','data/bridge/pending','data/bridge/running'){
         [void][IO.Directory]::CreateDirectory((Join-Path $fixture $relative))
     }
-    $sources=@('ReflexCore-Queue.cs','ReflexCore-Tray.cs','ReflexCore-Companion.cs','ReflexCore-CompanionHost.cs')
+    $sources=@('ReflexCore-Queue.cs','ReflexCore-Tray.cs','ReflexCore-ResourceCounters.cs','ReflexCore-Companion.cs','ReflexCore-CompanionHost.cs')
     Add-Type -Path ($sources|ForEach-Object {Join-Path $SourceRoot "tools/$_"}) -ReferencedAssemblies System.Windows.Forms.dll,System.Drawing.dll,System.Core.dll,System.Management.dll,System.Web.Extensions.dll
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'tools/ReflexCore-QueuedWorker.ps1') -Destination (Join-Path $fixture 'tools')
     @'

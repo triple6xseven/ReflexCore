@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="WindowsFormsIntegration" />
+    <Compile Include="../tools/ReflexCore-ResourceCounters.cs" Link="ResourceCounters.cs" />
+    <Reference Include="System.Management" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
     <Resource Include="Art/*.png" />

@@ -27,6 +27,9 @@ namespace ReflexCore.Control
                 int x = ClientSize.Width - width - 1;
                 int middle = ClientSize.Height / 2;
                 graphics.FillRectangle(background, x, 1, width, ClientSize.Height - 2);
+                var rimColor=Focused?ForeColor:ControlPaint.Dark(ForeColor);
+                using(var rim=new Pen(rimColor))
+                    graphics.DrawRectangle(rim,0,0,ClientSize.Width-1,ClientSize.Height-1);
                 x += width / 2;
                 graphics.FillPolygon(foreground, new[] { new Point(x-4,middle-2), new Point(x+4,middle-2), new Point(x,middle+2) });
             }
@@ -67,10 +70,10 @@ namespace ReflexCore.Control
                 FlatStyle=FlatStyle.Flat,Width=240,Height=31,BackColor=panel,ForeColor=fg};
             models.DrawItem+=(sender,args)=>{
                 bool selected=(args.State&DrawItemState.Selected)!=0 && (args.State&DrawItemState.ComboBoxEdit)==0;
-                Color background=selected?Color.FromArgb(65,67,93):models.BackColor;
+                Color background=selected?models.ForeColor:models.BackColor;
                 using(var brush=new SolidBrush(background))args.Graphics.FillRectangle(brush,args.Bounds);
                 if(args.Index>=0)TextRenderer.DrawText(args.Graphics,models.GetItemText(models.Items[args.Index]),
-                    models.Font,args.Bounds,selected?Color.White:models.ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+                    models.Font,args.Bounds,selected?models.BackColor:models.ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
                 args.DrawFocusRectangle();
             };
             commands.Controls.Add(models);

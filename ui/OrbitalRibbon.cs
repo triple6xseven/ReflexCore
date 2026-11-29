@@ -12,10 +12,10 @@ internal static class OrbitalRibbon
 
     static Point Project(double angle, double across)
     {
-        double twist = angle + .46;
+        double twist = .72 + .32*Math.Sin(angle-.35);
         double radius = 1 + across * .12 * Math.Cos(twist);
         return new Point(.5 + .43 * radius * Math.Cos(angle),
-            .5 + .32 * radius * Math.Sin(angle) + across * .115 * Math.Sin(twist));
+            .5 + .32 * radius * Math.Sin(angle) + across * .09 * Math.Sin(angle+.3) * Math.Sin(twist));
     }
 
     static StreamGeometry Surface(double start, double from, double to)
@@ -52,8 +52,8 @@ internal static class OrbitalRibbon
                     (byte)(alpha * (front ? 1 : .65)), c.R, c.G, c.B);
                 brush.GradientStops.Add(new GradientStop(Tint(reflection, 80 + 90 * shine), 0));
                 brush.GradientStops.Add(new GradientStop(Tint(hue, 5 + 22 * u), .28));
-                brush.GradientStops.Add(new GradientStop(Tint(hue, 24 + 195 * shine), .63));
-                brush.GradientStops.Add(new GradientStop(Tint(reflection, 65 + 186 * shine), .78));
+                brush.GradientStops.Add(new GradientStop(Tint(hue, 32 + 221 * shine), .63));
+                brush.GradientStops.Add(new GradientStop(Tint(reflection, 75 + 179 * shine), .78));
                 brush.GradientStops.Add(new GradientStop(Tint(hue, 28 + 58 * u), 1));
                 brush.Freeze();
                 double from = -1 + 2d * i / strips;

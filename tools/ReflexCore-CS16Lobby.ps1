@@ -192,15 +192,23 @@ if($Probe -or $ProbeClient -or $ProbeRound){
     'Local teams and independent Reflex movement verified.'
     return
 }
+# Acquire before creating controls or starting any lobby work.
+$first=$false
+$instance=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
+if(!$first){$instance.Dispose();return}
+try {
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-ThemePalettes.cs') -ReferencedAssemblies System.Drawing.dll
+$theme=[ReflexCore.Control.ReflexThemeCatalog]::Load()
 $form=New-Object Windows.Forms.Form
 $form.Text='Local team play | ReflexCore'
 $form.ClientSize=New-Object Drawing.Size(520,238)
-$form.BackColor=[Drawing.ColorTranslator]::FromHtml('#211628')
-$form.ForeColor=[Drawing.Color]::White
+$form.BackColor=$theme.Bg
+$form.ForeColor=$theme.Text
 $form.StartPosition='CenterScreen'
 $form.FormBorderStyle='FixedDialog'
 $form.MaximizeBox=$false
+$form.Add_Shown({[ReflexCore.Control.ReflexThemeCatalog]::ApplyCaption($form.Handle,$theme.Dark);$form.Activate()})
 function Label($text,$y,$height){
     $label=New-Object Windows.Forms.Label
     $label.SetBounds(18,$y,484,$height);$label.Text=$text;$form.Controls.Add($label)
@@ -209,7 +217,7 @@ function Label($text,$y,$height){
 function Button($text,$x,$y,$width,$action){
     $b=New-Object Windows.Forms.Button
     $b.SetBounds($x,$y,$width,36);$b.Text=$text;$b.FlatStyle='Flat'
-    $b.BackColor=[Drawing.ColorTranslator]::FromHtml('#492851')
+    $b.BackColor=$theme.Card; $b.ForeColor=$theme.Text; $b.FlatAppearance.BorderColor=$theme.Accent
     $b.Add_Click($action);$form.Controls.Add($b)
     return $b
 }
@@ -331,3 +339,4 @@ try{[void]$form.ShowDialog()}finally{$timer.Dispose();if($script:owned -and !$sc
 
 if($UiSmoke -and !$infoVerified){throw "LAN server info check failed: $($status.Text)"}
 if($UiSmoke){'Verified the lobby name in response to a LAN broadcast server query.'}
+} finally { $instance.ReleaseMutex(); $instance.Dispose() }

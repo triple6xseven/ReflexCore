@@ -266,7 +266,7 @@ namespace ReflexCore.Control
             };
             studioActions=new ReflexCore.Studio.StudioActions{
                 Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
-                Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff,
+                GameTool=OpenGameTool, Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff,
                 Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
                 Workflow=action=>{
                     switch(action){
@@ -474,23 +474,6 @@ namespace ReflexCore.Control
             game.Controls.Add(Info("Choose an agent mode and the 3D or 2D camera in the game, then start the agent. API calls require a separate action.",18,360,755));
 
             // DPI-aware API tab. Controls flow vertically and scroll; no absolute Y positions.
-            shared.Controls.Add(Header("COUNTER-STRIKE 1.6 // LOCAL PLAY",18,23));
-            shared.Controls.Add(Info("Play on Dust II with ReflexCore. Join T or CT and Reflex joins your team automatically. Press H in game to switch sides.",18,73,750));
-            AddButton(shared,"▶ OPEN CS 1.6 SHARED CONTROL LAB",18,287,746,40,()=>OpenSharedControl(),true);
-            AddButton(shared,"PLAY WITH A TEAMMATE",18,160,746,54,()=>OpenOfflineTool("ReflexCore-CS16Lobby.ps1",""),true);
-            AddButton(shared,"SHOW REFLEXVISION",18,385,235,50,()=>OpenOfflineTool("ReflexCore-ReflexVision.ps1",""),true);
-            AddButton(shared,"CLOSE REFLEXVISION",268,385,235,50,()=>OpenOfflineTool("ReflexCore-ReflexVision.ps1","-Action Stop"),false);
-            AddButton(shared,"OPEN OFFLINE PLANT DRILL",518,385,246,50,()=>OpenOfflineTool("ReflexCore-CS16Practice.ps1",""),false);
-            AddButton(shared,"PLAY OFFLINE MATCH",18,450,746,50,()=>OpenOfflineTool("ReflexCore-CS16Practice.ps1","-AutoStart -Match"),true);
-            shared.Controls.Add(Info("Play Offline Match tracks the kill, plant and round result. ReflexVision shows purple tracks beside the windowed game.",18,517,748));
-            AddButton(shared,"BROWSE MATCH REPLAYS",18,580,365,42,()=>OpenOfflineTool("ReflexCore-CS16Practice.ps1","-BrowseReplays"),true);
-            AddButton(shared,"OPEN MATCH RECORDINGS",399,580,365,42,()=>{
-                string folder=Path.Combine(root,"data","replays","cs16");
-                Directory.CreateDirectory(folder);
-                Process.Start("explorer.exe","\""+folder+"\"");
-            },false);
-            shared.Controls.Add(Info("Use your existing game or launch a second window. Reflex plays on the server and leaves your mouse and keyboard free.",18,244,750));
-            shared.Controls.Add(Info("Press F12 or Ctrl+Alt+P to stop. The controller uses public game signals and a limited set of inputs. Recordings capture local game controls.",18,336,750));
             var apiFlow=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,FlowDirection=FlowDirection.TopDown,
                 WrapContents=false,BackColor=bg,Padding=new Padding(18,18,18,20)};
             ai.Controls.Add(apiFlow);
@@ -958,10 +941,15 @@ namespace ReflexCore.Control
             public int verified_one_pulse {get;set;}
         }
 
+        [DllImport("user32.dll")]
+        static extern bool AllowSetForegroundWindow(int processId);
+        readonly HashSet<string> openingWindows=new HashSet<string>();
         void OpenOfflineTool(string file,string arguments)
         {
             string path=Path.Combine(root,"tools",file);
             if(!File.Exists(path))throw new IOException("The selected offline tool is unavailable.");
+            bool unique=arguments=="" && (file=="ReflexCore-ReflexVision.ps1" || file=="ReflexCore-CS16Lobby.ps1" || file=="ReflexCore-SharedControl.ps1");
+            if(unique){lock(openingWindows){if(!openingWindows.Add(file))return;}}
             var settings=new ProcessStartInfo {
                 FileName=PowerShellExe(),
                 Arguments="-NoProfile -STA -ExecutionPolicy Bypass -File \""+path+"\" "+arguments,
@@ -972,15 +960,17 @@ namespace ReflexCore.Control
                 bool failed;
                 try{
                     using(var child=Process.Start(settings)){
+                        if(unique)AllowSetForegroundWindow(child.Id);
                         child.BeginErrorReadLine();
                         child.BeginOutputReadLine();
                         child.WaitForExit();
                         failed=child.ExitCode!=0;
                     }
                 }catch{failed=true;}
+                finally{if(unique){lock(openingWindows){openingWindows.Remove(file);}}}
                 if(failed && !IsDisposed && IsHandleCreated){
                     try{BeginInvoke((Action)delegate {
-                        MessageBox.Show("Could not start the offline tool. Open a windowed local CS 1.6 match for ReflexVision, or check the local practice setup.",
+                        MessageBox.Show("The local tool could not start. For game capture, check the selected client and its local match.",
                             "ReflexCore",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                     });}catch(InvalidOperationException){}
                 }
@@ -1006,12 +996,22 @@ namespace ReflexCore.Control
             try{var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:39771/health");req.Timeout=700;using(var r=req.GetResponse()){} }catch{}
             Thread.Sleep(350);UpdateStatus();
         }
-        void OpenSharedControl()
+        void OpenGameTool(string operation)
         {
-            string script=Path.Combine(root,"tools","ReflexCore-SharedControl.ps1");
-            if(!File.Exists(script))throw new Exception("Shared Control module is not installed.");
-            var psi=new ProcessStartInfo{FileName=PowerShellExe(),Arguments="-NoLogo -NoProfile -ExecutionPolicy Bypass -File \""+script+"\"",WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true};
-            Process.Start(psi);
+            switch(operation)
+            {
+                case "lobby": OpenOfflineTool("ReflexCore-CS16Lobby.ps1",""); break;
+                case "lab": OpenOfflineTool("ReflexCore-SharedControl.ps1",""); break;
+                case "vision": OpenOfflineTool("ReflexCore-ReflexVision.ps1",""); break;
+                case "close-vision": OpenOfflineTool("ReflexCore-ReflexVision.ps1","-Action Stop"); break;
+                case "practice": OpenOfflineTool("ReflexCore-CS16Practice.ps1",""); break;
+                case "match": OpenOfflineTool("ReflexCore-CS16Practice.ps1","-AutoStart -Match"); break;
+                case "replays": OpenOfflineTool("ReflexCore-CS16Practice.ps1","-BrowseReplays"); break;
+                case "recordings":
+                    string folder=Directory.CreateDirectory(Path.Combine(root,"data","replays","cs16")).FullName;
+                    Process.Start("explorer.exe","\""+folder+"\""); break;
+                default: throw new InvalidOperationException("Unknown local game tool.");
+            }
         }
         void OpenGame()
         {

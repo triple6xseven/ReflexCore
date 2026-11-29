@@ -46,10 +46,6 @@ public sealed partial class StudioWindow
             ("Stop 3D",() => SendWidgetCommand("stop-3d",false)), ("Restart",() => SendWidgetCommand("restart-3d")));
         var side=new StackPanel();
         side.Children.Add(LivingCard(tools));
-        var input=StatusPanel("Shared Control","\uE7FC");
-        input.Children.Add(Detail("Human input retains priority during shared control.",12));
-        Space(input,LivingButton("Open Shared Control",() => SelectPage(3)),10);
-        Space(side,LivingCard(input),12);
         page.Children.Add(SplitWorkspace(settings,side));
         var panels = new[] { new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel() };
         var names = new[] { "Character", "Editor", "Behavior", "Classic", "Window & performance", "Animation preview" };

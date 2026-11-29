@@ -3,6 +3,43 @@
     <CornerRadius x:Key="LivingRadius">15</CornerRadius>
     <Thickness x:Key="LivingInset">16</Thickness>
     <Duration x:Key="LivingFeedback">0:0:0.12</Duration>
+    <ControlTemplate x:Key="NeonButtonFace" TargetType="Button">
+        <Grid x:Name="Body">
+            <Border x:Name="Bloom" Margin="-5" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}" Background="{DynamicResource GlassButtonGlow}"
+                    Opacity="{TemplateBinding local:GlassMaterial.Illumination}" IsHitTestVisible="False"/>
+            <Border x:Name="Face" Effect="{TemplateBinding local:GlassMaterial.EdgeEffect}" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
+            <Border Margin="1" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}"
+                    Background="{DynamicResource GlassInnerDepth}" IsHitTestVisible="False"/>
+            <Border Margin="2,2,2,3" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}"
+                    Background="{DynamicResource GlassSheen}" BorderBrush="{DynamicResource GlassInnerEdge}"
+                    BorderThickness="1" IsHitTestVisible="False"/>
+            <Border Margin="1" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}"
+                    Background="{DynamicResource GlassFoot}" Opacity=".48" IsHitTestVisible="False"/>
+            <Border x:Name="Light" Background="{DynamicResource GlassHighlight}" Margin="1"
+                    CornerRadius="{TemplateBinding local:GlassMaterial.Radius}" Opacity="0" IsHitTestVisible="False"/>
+            <ContentPresenter Margin="{TemplateBinding Padding}"
+                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent2}"/>
+                <Setter TargetName="Light" Property="Opacity" Value=".90"/>
+                <Setter TargetName="Bloom" Property="Opacity" Value=".82"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Light" Property="Opacity" Value=".55"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Light" Property="Opacity" Value=".65"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Body" Property="Opacity" Value=".56"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
     <Style x:Key="LivingButton" TargetType="Button">
         <Setter Property="Background" Value="{DynamicResource LivingControl}"/>
         <Setter Property="Foreground" Value="{DynamicResource Text}"/>
@@ -15,46 +52,7 @@
         <Setter Property="FontWeight" Value="Medium"/>
         <Setter Property="local:GlassMaterial.Radius" Value="11"/>
         <Setter Property="local:GlassMaterial.Illumination" Value=".16"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Grid x:Name="Body">
-                        <Border x:Name="Bloom" Margin="-5" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}" Background="{DynamicResource GlassButtonGlow}"
-                                Opacity="{TemplateBinding local:GlassMaterial.Illumination}" IsHitTestVisible="False"/>
-                        <Border x:Name="Face" Effect="{TemplateBinding local:GlassMaterial.EdgeEffect}" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}" Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
-                        <Border Margin="1" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}"
-                                Background="{DynamicResource GlassInnerDepth}" IsHitTestVisible="False"/>
-                        <Border Margin="2,2,2,3" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}"
-                                Background="{DynamicResource GlassSheen}" BorderBrush="{DynamicResource GlassInnerEdge}"
-                                BorderThickness="1" IsHitTestVisible="False"/>
-                        <Border Margin="1" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}"
-                                Background="{DynamicResource GlassFoot}" Opacity=".48" IsHitTestVisible="False"/>
-                        <Border x:Name="Light" Background="{DynamicResource GlassHighlight}" Margin="1"
-                                CornerRadius="{TemplateBinding local:GlassMaterial.Radius}" Opacity="0" IsHitTestVisible="False"/>
-                        <ContentPresenter Margin="{TemplateBinding Padding}"
-                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent2}"/>
-                            <Setter TargetName="Light" Property="Opacity" Value=".90"/>
-                            <Setter TargetName="Bloom" Property="Opacity" Value=".82"/>
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Light" Property="Opacity" Value=".55"/>
-                        </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                            <Setter TargetName="Light" Property="Opacity" Value=".65"/>
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Body" Property="Opacity" Value=".56"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+        <Setter Property="Template" Value="{DynamicResource ActiveButtonFace}"/>
     </Style>
     <Style x:Key="LivingPrimary" TargetType="Button" BasedOn="{StaticResource LivingButton}">
         <Setter Property="local:GlassMaterial.EdgeEffect" Value="{DynamicResource FeaturedGlow}"/>
@@ -277,6 +275,7 @@
             <Border CornerRadius="12" Background="{DynamicResource LivingWell}" BorderBrush="{DynamicResource GlassRim}" BorderThickness="1" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <Style TargetType="ToolTip" BasedOn="{StaticResource HistoryTip}"><Setter Property="Padding" Value="10,6"/></Style>
     <Style x:Key="HistoryItem" TargetType="MenuItem">
         <Setter Property="Foreground" Value="{DynamicResource Text}"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
