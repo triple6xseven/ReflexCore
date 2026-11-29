@@ -133,7 +133,7 @@ public sealed partial class StudioWindow
         Space(panel,Label("Preview text",12),8);
         Space(panel,sample,4);
         var feedback=Detail("",12);
-        var previewHeading=Heading("Execution receipt",19);
+        var previewHeading=Heading("Interface specimen",19);
         var previewBody=Detail("Verify a Handoff Folder",13);
         previewBody.SetResourceReference(TextBlock.FontSizeProperty,"TypeSize");
 
@@ -168,7 +168,7 @@ public sealed partial class StudioWindow
         FontSpecimen.SetOwner(gallery,this);
         FontSpecimen.SetSample(gallery,sample.Text);
         var grid=SplitWorkspace(gallery,live,260);
-        Space(panel,grid,10);
+
 
         void Save()
         {
@@ -258,6 +258,7 @@ public sealed partial class StudioWindow
         Space(panel,Label("Preset, size and weight",12),8);
         Space(panel,options,5);
         Space(panel,feedback,5);
+        Space(panel,grid,10);
         page.Children.Add(LivingCard(panel));
         Refresh();
     }
