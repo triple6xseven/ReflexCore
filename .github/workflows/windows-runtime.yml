@@ -57,7 +57,10 @@ jobs:
       - name: Compile and check Studio
         # The visible fixture and its in-flight fault tests need an unlocked desktop.
         shell: powershell
-        run: ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
+        run: |
+          dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
+          ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
       - name: Check queue recovery and editor receipt decisions
         shell: powershell
         run: ./tasks/Test-Queue.ps1

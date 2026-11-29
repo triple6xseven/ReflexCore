@@ -14,6 +14,9 @@ sealed class LivingMotion
     static readonly Geometry Ribbon = ParseGeometry("M-10,29 C18,16 29,13 46,34 C63,58 76,53 90,29 C98,17 105,12 119,14 L119,22 C102,23 100,29 92,41 C76,67 60,70 43,48 C25,25 16,26 -10,35 Z");
     static readonly Geometry Strand = ParseGeometry("M-10,35 C16,26 25,25 43,48 C60,70 76,67 92,41 C100,29 102,23 119,22");
     static readonly Geometry Orbit = ParseGeometry("M2,36 C2,17 36,2 77,2 C118,2 152,17 152,36 C152,55 118,70 77,70 C36,70 2,55 2,36 Z");
+    static readonly Geometry OrbitFace = ParseGeometry("F0 M2,36 C2,17 36,2 77,2 C118,2 152,17 152,36 C152,55 118,70 77,70 C36,70 2,55 2,36 Z M9,33 C9,17 42,6 79,6 C113,6 146,21 146,33 C146,43 111,54 75,55 C35,56 9,45 9,33 Z");
+    static readonly Geometry CrestFace = ParseGeometry("M-10,29 C15,10 28,8 41,32 C51,53 60,58 73,28 C84,2 97,3 119,22 L119,24 C97,13 87,12 77,39 C64,72 53,71 39,49 C24,24 16,25 -10,34 Z");
+    static readonly Geometry CrestStrand = ParseGeometry("M-10,34 C16,25 24,24 39,49 C53,71 64,72 77,39 C87,12 97,13 119,24");
     readonly DispatcherTimer timer = new(DispatcherPriority.Background);
     readonly Stopwatch clock = new();
     readonly List<(Grid Subject, TranslateTransform Offset, ScaleTransform Scale, double Phase)> waves = new();
@@ -45,9 +48,9 @@ sealed class LivingMotion
     }
     double verifiedAt = double.NegativeInfinity;
     bool working, verifying;
-    const double EmblemWidth=340, EmblemHeight=230;
+    const double EmblemWidth=386, EmblemHeight=213;
     static readonly (double Width,double Height,double Angle)[] OrbitLayout={
-        (275,82,-15), (210,89,54), (222,91,-52)
+        (334,104,-12), (207,98,55), (215,96,-49)
     };
     readonly List<(Grid Layer,RotateTransform Rotation,double Angle)> orbits = new();
     readonly List<Path> accents = new();
@@ -105,7 +108,7 @@ sealed class LivingMotion
         if(Running)verifiedAt=elapsed+clock.Elapsed.TotalSeconds;
     }
 
-    internal Grid Waves(double opacity,bool stationary=false)
+    internal Grid Waves(double opacity,bool stationary=false,bool crest=false)
     {
         var surface = new Grid { IsHitTestVisible = false, ClipToBounds = true, Opacity = opacity };
         surfaces.Add(surface);
@@ -118,22 +121,26 @@ sealed class LivingMotion
             transform.Children.Add(movement);
             var group = new Grid { RenderTransform=transform, RenderTransformOrigin=new Point(.5,.55),
                 Margin=new Thickness(-42,-2,-42,0), IsHitTestVisible=false };
-            if(!stationary)waves.Add((group,movement,scale,i*1.65+waves.Count/3*.14));
+            if(!stationary)
+            {
+                group.CacheMode=new BitmapCache();
+                waves.Add((group,movement,scale,i*1.65+waves.Count/3*.14));
+            }
             else
             {
                 movement.X = 11-i*16;
                 movement.Y = i*15-7;
                 scale.ScaleY = .76 + i*.13;
             }
-            var fill = new Path { Data = Ribbon, Stretch = Stretch.Fill, Opacity = .54 - .12*i };
-            var line = new Path { Data = Strand, Stretch = Stretch.Fill, StrokeThickness = i == 0 ? 1.7 : .9, Opacity = .95 - .14*i };
+            var fill = new Path { Data = crest?CrestFace:Ribbon, Stretch = Stretch.Fill, Opacity = .68 - .14*i };
+            var line = new Path { Data = crest?CrestStrand:Strand, Stretch = Stretch.Fill, StrokeThickness = i == 0 ? 1.7 : .9, Opacity = .95 - .14*i };
             (i == 0 ? accents : i == 1 ? secondary : violet).Add(fill);
             (i == 0 ? accents : i == 1 ? secondary : violet).Add(line);
             group.Children.Add(fill);
             group.Children.Add(line);
             for(int j=0;j<6;j++)
             {
-                var weave=new Path { Data=Strand,Stretch=Stretch.Fill,StrokeThickness=.65,
+                var weave=new Path { Data=crest?CrestStrand:Strand,Stretch=Stretch.Fill,StrokeThickness=.65,
                     Opacity=.32-j*.035,Margin=new Thickness(0,j*2+2,0,0) };
                 (i==0?accents:i==1?secondary:violet).Add(weave);
                 group.Children.Add(weave);
@@ -175,20 +182,24 @@ sealed class LivingMotion
             var spec=OrbitLayout[i];
             var rotation=new RotateTransform(spec.Angle);
             var layer = new Grid{Width=spec.Width,Height=spec.Height,HorizontalAlignment=HorizontalAlignment.Center,
-                VerticalAlignment=VerticalAlignment.Center,RenderTransformOrigin=new Point(.5,.5),RenderTransform=rotation};
+                VerticalAlignment=VerticalAlignment.Center,RenderTransformOrigin=new Point(.5,.5),RenderTransform=rotation,
+                CacheMode=new BitmapCache()};
             orbits.Add((layer,rotation,spec.Angle));
             mark.Children.Add(layer);
             var palette=i==0?accents:i==1?secondary:violet;
+            var glass = new Path { Data=OrbitFace, Stretch=Stretch.Fill, Opacity=i==0?1:.80 };
+            palette.Add(glass);
+            layer.Children.Add(glass);
             foreach(double spread in new[]{8d,4d})
             {
                 var glow=new Path{Data=Orbit,Stretch=Stretch.Fill,StrokeThickness=spread,Opacity=spread==8?.10:.25};
                 palette.Add(glow);
                 layer.Children.Add(glow);
             }
-            for(int strand=0;strand<8;strand++)
+            for(int strand=0;strand<5;strand++)
             {
                 var ribbon = new Path { Data=Orbit, Margin=new Thickness(strand*6,strand*4,strand*6,strand*4),
-                    Stretch=Stretch.Fill, StrokeThickness=1, Opacity=.31-strand*.027 };
+                    Stretch=Stretch.Fill, StrokeThickness=.75, Opacity=.20-strand*.029 };
                 palette.Add(ribbon);
                 layer.Children.Add(ribbon);
             }
@@ -230,9 +241,17 @@ sealed class LivingMotion
             orbital.GradientStops.Add(new GradientStop(Color.FromArgb(246,
                 (byte)((color.R+255)/2),(byte)((color.G+255)/2),(byte)((color.B+255)/2)),.81));
             orbital.Freeze();
+            var glass=new LinearGradientBrush { StartPoint=new Point(0,.15),EndPoint=new Point(1,.89) };
+            glass.GradientStops.Add(new GradientStop(Color.FromArgb(8,color.R,color.G,color.B),0));
+            glass.GradientStops.Add(new GradientStop(Color.FromArgb(112,color.R,color.G,color.B),.30));
+            glass.GradientStops.Add(new GradientStop(Color.FromArgb(16,color.R,color.G,color.B),.48));
+            glass.GradientStops.Add(new GradientStop(Color.FromArgb(165,color.R,color.G,color.B),.81));
+            glass.GradientStops.Add(new GradientStop(Color.FromArgb(25,color.R,color.G,color.B),1));
+            glass.Freeze();
             foreach (var path in paths)
             {
-                if (path.Data == Ribbon) path.Fill = gradient;
+                if (path.Data == Ribbon || path.Data==CrestFace) path.Fill = gradient;
+                else if(path.Data==OrbitFace) path.Fill=glass;
                 else path.Stroke = path.Data==Orbit?orbital:crest;
             }
         }
@@ -251,7 +270,7 @@ sealed class LivingMotion
             timer.Stop();
             return;
         }
-        var interval = TimeSpan.FromMilliseconds(ultra ? 34 : 67);
+        var interval = TimeSpan.FromMilliseconds(ultra ? 42 : 83);
         if (timer.Interval != interval) timer.Interval = interval;
         if (!timer.IsEnabled) { clock.Restart(); timer.Start(); }
     }
@@ -313,7 +332,10 @@ sealed class LivingMotion
         {
             var orbit=orbits[i];
             if(orbit.Layer.IsVisible)
+            {
                 orbit.Rotation.Angle=orbit.Angle+Math.Sin(angle*(verifying?.76:working?.56:.43)+i)*(ultra?12:8);
+                orbit.Layer.Opacity=.87+.13*Math.Cos(angle*.29+i*2.3);
+            }
         }
     }
 }

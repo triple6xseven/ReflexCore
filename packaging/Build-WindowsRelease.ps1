@@ -33,7 +33,7 @@ try {
     Assert-Exit 'Clean tracked source required for packaging'
     cargo build --release --locked
     Assert-Exit 'Rust build'
-    dotnet build ui/ReflexCore.Studio.csproj -c Release --nologo
+    dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
     Assert-Exit 'Studio build'
     $files=git ls-files
     Assert-Exit 'Source inventory'
@@ -58,6 +58,8 @@ try {
     }
     Put 'target/release/reflexcore.exe' 'ReflexCore/target/release/reflexcore.exe'
     Put 'ui/bin/Release/net48/ReflexCore.Studio.dll' 'ReflexCore/ui/bin/Release/net48/ReflexCore.Studio.dll'
+    Put 'tools/bin/Release/net48/ReflexCore.StudioHost.exe' 'ReflexCore/ui/bin/Release/net48/ReflexCore.StudioHost.exe'
+    Put 'tools/bin/Release/net48/ReflexCore.StudioHost.exe.config' 'ReflexCore/ui/bin/Release/net48/ReflexCore.StudioHost.exe.config'
     Put $Godot 'ReflexCore/runtime/Godot.exe'
     Put $Net48 'Prerequisites/net48.exe'
     foreach($name in @('avatar.vrm','avatar-bare-legs.vrm','avatar-zxc.vrm','avatar-zxc-stockings.vrm')){

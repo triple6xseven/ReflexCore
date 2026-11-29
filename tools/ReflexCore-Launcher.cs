@@ -11,6 +11,13 @@ internal static class ReflexCoreLauncher
         try
         {
             string root = AppDomain.CurrentDomain.BaseDirectory;
+            string studio = Path.Combine(root, "ui", "bin", "Release", "net48", "ReflexCore.StudioHost.exe");
+            if (File.Exists(studio))
+            {
+                using (Process.Start(new ProcessStartInfo(studio, "\"" + root.TrimEnd(Path.DirectorySeparatorChar) + "\"")
+                    { WorkingDirectory = root, UseShellExecute = false })) { }
+                return;
+            }
             string entry = Path.Combine(root, "tools", "ReflexCore-ControlCenter.ps1");
             if (!File.Exists(entry))
                 throw new FileNotFoundException("ReflexCore Studio could not be found.");

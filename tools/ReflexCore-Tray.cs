@@ -744,6 +744,13 @@ namespace ReflexCore.Bridge
             hudMenu.Click += delegate { ToggleHud(); };
             menu.Items.Add(hudMenu);
             menu.Items.Add("Open Studio", null, delegate(object s, EventArgs e) {
+                string native = Path.Combine(root, "ui", "bin", "Release", "net48", "ReflexCore.StudioHost.exe");
+                if (File.Exists(native))
+                {
+                    using (Process.Start(new ProcessStartInfo(native, "\"" + root.TrimEnd(Path.DirectorySeparatorChar) + "\"")
+                        { WorkingDirectory=root, UseShellExecute=false })) { }
+                    return;
+                }
                 string center = Path.Combine(root, "tools", "ReflexCore-ControlCenter.ps1");
                 string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
                 Process.Start(new ProcessStartInfo { FileName=ps, Arguments="-NoProfile -ExecutionPolicy Bypass -File \"" + center + "\"",WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true });

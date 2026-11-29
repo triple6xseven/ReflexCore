@@ -46,6 +46,8 @@ public sealed partial class StudioWindow
     bool livingEffects, ambientEnabled, reduceMotion;
     int motionPreset;
     double materialIntensity;
+    double panelOpacity;
+    double backdropAmount;
 
     void LoadLiving()
     {
@@ -60,6 +62,8 @@ public sealed partial class StudioWindow
         smooth = WidgetSettings.Bool(values, "smooth_scrolling", true);
         motionPreset = Math.Max(0, Math.Min(2, (int)WidgetSettings.Number(values, "motion_preset", 1)));
         materialIntensity = Math.Max(.25, Math.Min(1, WidgetSettings.Number(values, "material_intensity", .72)));
+        panelOpacity = Math.Max(.68, Math.Min(1, WidgetSettings.Number(values,"panel_opacity",.88)));
+        backdropAmount = Math.Max(0, Math.Min(.44, WidgetSettings.Number(values,"backdrop_amount",.06)));
         IsVisibleChanged += (_, _) => UpdateLivingClock();
         Activated += (_, _) => UpdateLivingClock();
         Deactivated += (_, _) => UpdateLivingClock();
@@ -98,6 +102,7 @@ public sealed partial class StudioWindow
         Resources["StudioMotionEnabled"]=DecorativeActive;
         if (!DecorativeActive) MoveNavMarker(false);
         Fx.Fun = animate && DecorativeActive;
+        ApplyBackdrop();
         RefreshBackground();
     }
 
@@ -111,6 +116,7 @@ public sealed partial class StudioWindow
             Resources["LivingControl"] = Resources["LivingWell"] = Resources["LivingPanel"] = SystemColors.WindowBrush;
             Resources["LivingLine"] = Resources["CaptionOutline"] = Resources["GlassRim"] = SystemColors.WindowTextBrush;
             Resources["GlassSheen"] = Resources["GlassHighlight"] = Resources["GlassBloom"] = Brushes.Transparent;
+            Resources["GlassInnerDepth"] = Resources["GlassInnerEdge"] = Resources["GlassButtonGlow"] = Brushes.Transparent;
             Resources["GlassFeatured"] = SystemColors.WindowBrush;
             Resources["CaptionGlass"] = Resources["SwitchOff"] = SystemColors.WindowBrush;
             Resources["SwitchThumb"] = SystemColors.WindowTextBrush;
@@ -127,9 +133,12 @@ public sealed partial class StudioWindow
         var accent = Col(theme.Accent);
         var cyan = Col(theme.Accent2);
         var purple = Col(theme.Dark ? "#A88CFF" : "#594AA2");
-        Resources["LivingControl"] = Gradient(Blend(card,Col(theme.Track),.54),Blend(bg,card,.89));
+        Resources["LivingControl"] = Gradient(Blend(card,Col(theme.Track),.48),Blend(bg,card,.89));
         Resources["GlassRim"]=Gradient(Blend(accent,Col("#FFFFFF"),.47),Blend(cyan,accent,.47));
-        Resources["GlassSheen"]=Gradient(Alpha(Blend(cyan,Col("#FFFFFF"),.50),theme.Dark?36:23),Alpha(accent,0));
+        Resources["GlassSheen"]=Gradient(Alpha(Blend(cyan,Col("#FFFFFF"),.64),theme.Dark?46:30),Alpha(accent,0));
+        Resources["GlassInnerDepth"]=Gradient(Colors.Transparent,Alpha(bg,theme.Dark?65:20));
+        Resources["GlassInnerEdge"]=Gradient(Alpha(Blend(cyan,Colors.White,.45),theme.Dark?71:33),Alpha(accent,0));
+        Resources["GlassButtonGlow"]=RoomGlow(accent,new Point(.50,.78),theme.Dark?125:55);
         Resources["GlassHighlight"]=RoomGlow(Blend(accent,cyan,.37),new Point(.51,.58),theme.Dark?106:64);
         Resources["GlassBloom"]=RoomGlow(Blend(accent,cyan,.43),new Point(.52,1),theme.Dark?113:52);
         var featured=new LinearGradientBrush(Blend(card,accent,.31),Blend(bg,accent,.24),new Point(0,0),new Point(.68,1));
@@ -143,18 +152,22 @@ public sealed partial class StudioWindow
         Resources["CaptionGlass"] = Gradient(Alpha(bg,248),Alpha(Blend(card,accent,.18),233));
         Resources["SwitchOff"] = Gradient(Blend(Col(theme.Track),card,.40),bg);
         Resources["SwitchThumb"] = Fill(Blend(Col(theme.Text),cyan,.16));
-        Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.24,.28),theme.Dark?82:34);
-        Resources["LivingRoomCyan"] = RoomGlow(cyan,new Point(.79,.72),theme.Dark?72:31);
-        Resources["LivingRoomViolet"] = RoomGlow(purple,new Point(.85,.13),theme.Dark?46:24);
-        Resources["LivingPanel"] = Gradient(Alpha(Blend(card,cyan,.12*materialIntensity),theme.Dark?223:245),
-            Alpha(Blend(bg,card,.47),theme.Dark?190:239));
+        Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.30,.25),theme.Dark?62:32);
+        Resources["LivingRoomCyan"] = RoomGlow(cyan,new Point(.76,.82),theme.Dark?65:31);
+        Resources["LivingRoomViolet"] = RoomGlow(purple,new Point(.85,.13),theme.Dark?27:20);
+        Resources["LivingPanel"] = Gradient(Alpha(Blend(card,cyan,.12*materialIntensity),(int)(255*panelOpacity)),
+            Alpha(Blend(bg,card,.47),(int)((theme.Dark?219:248)*panelOpacity)));
         Resources["LivingRail"] = Gradient(Alpha(Blend(bg,card,.68),238),Alpha(Blend(card,cyan,.09*materialIntensity),218));
         var selectedWash=new LinearGradientBrush(Blend(bg,accent,.11),Blend(card,accent,.33),new Point(.5,0),new Point(.5,1));
         selectedWash.GradientStops.Add(new GradientStop(Blend(card,cyan,.12),.45));
         selectedWash.Freeze();
         Resources["LivingNavActive"]=selectedWash;
-        background.Background=Gradient(Blend(bg,cyan,.032),Blend(bg,purple,.037));
-        Resources["LivingAction"] = Gradient(Blend(accent,Col("#FFFFFF"),.22), Blend(accent, cyan, .55));
+        ApplyBackdrop();
+        var action = new LinearGradientBrush(Blend(accent,Colors.White,.65),Blend(accent,Col(theme.OnAccent),.17),new Point(.50,0),new Point(.50,1));
+        action.GradientStops.Add(new GradientStop(Blend(accent,Colors.White,.27),.21));
+        action.GradientStops.Add(new GradientStop(accent,.72));
+        action.Freeze();
+        Resources["LivingAction"] = action;
         Resources["LivingHalo"] = Halo(accent);
         Resources["LivingAmbient"] = Halo(Blend(accent,cyan,.34));
         Resources["LivingAmbientSecondary"] = Halo(Blend(cyan,purple,.48));
@@ -237,7 +250,12 @@ public sealed partial class StudioWindow
 
     Border LivingCard(UIElement child)
     {
-        var border = new Border { Child = child, BorderThickness = new Thickness(1), ClipToBounds = true };
+        var interior = new Grid();
+        interior.Children.Add(GlassMaterial.Layer("GlassInnerDepth"));
+        interior.Children.Add(GlassMaterial.Layer("GlassSheen",.27));
+        interior.Children.Add(child);
+        GlassMaterial.Clip(interior,14);
+        var border = new Border { Child = interior, BorderThickness = new Thickness(1) };
         border.SetResourceReference(Border.BackgroundProperty, "LivingPanel");
         border.SetResourceReference(Border.BorderBrushProperty, "LivingLine");
         border.SetResourceReference(Border.CornerRadiusProperty, "LivingRadius");
@@ -292,5 +310,20 @@ public sealed partial class StudioWindow
         intensity.ValueChanged += (_, _) => { materialIntensity = intensity.Value; ApplyLivingPalette(current); };
         intensity.LostMouseCapture += (_, _) => Save("material_intensity", materialIntensity);
         intensity.LostKeyboardFocus += (_, _) => Save("material_intensity", materialIntensity);
+        var opacity=new Slider{Minimum=.68,Maximum=1,Value=panelOpacity,SmallChange=.025};
+        System.Windows.Automation.AutomationProperties.SetName(opacity,"Panel material opacity");
+        Space(panel,Detail("Panel material opacity",12),10);
+        panel.Children.Add(opacity);
+        opacity.ValueChanged+=(_,_)=>{panelOpacity=opacity.Value;ApplyLivingPalette(current);};
+        opacity.LostMouseCapture+=(_,_)=>Save("panel_opacity",panelOpacity);
+        opacity.LostKeyboardFocus+=(_,_)=>Save("panel_opacity",panelOpacity);
+        var backdrop=new Slider{Minimum=0,Maximum=.44,Value=backdropAmount,SmallChange=.025};
+        System.Windows.Automation.AutomationProperties.SetName(backdrop,"Desktop backdrop transparency");
+        Space(panel,Detail("Desktop backdrop transparency",12),12);
+        panel.Children.Add(backdrop);
+        Space(panel,Detail("Available in native workspaces on supported Windows 11 systems. Set to zero for opaque glass.",12),5);
+        backdrop.ValueChanged+=(_,_)=>{backdropAmount=backdrop.Value;ApplyBackdrop();};
+        backdrop.LostMouseCapture+=(_,_)=>Save("backdrop_amount",backdropAmount);
+        backdrop.LostKeyboardFocus+=(_,_)=>Save("backdrop_amount",backdropAmount);
     }
 }

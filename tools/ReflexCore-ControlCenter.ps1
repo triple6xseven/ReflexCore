@@ -12,6 +12,11 @@ if($RuntimeRoot){
 if (Test-Path -LiteralPath (Join-Path $runtime "portable.flag")) {
     $env:REFLEXCORE_COMPANION_DIRECTORY = Join-Path $runtime "data/companion3d"
 }
+$native = Join-Path $root 'ui\bin\Release\net48\ReflexCore.StudioHost.exe'
+if (!$SelfTest -and !$UiSmoke -and (Test-Path -LiteralPath $native -PathType Leaf)) {
+    Start-Process -FilePath $native -ArgumentList ('"'+$runtime.TrimEnd('\')+'" '+$InitialTab) -WorkingDirectory $runtime
+    return
+}
 try {
     if (-not $SelfTest -and -not $UiSmoke) {
         try { & (Join-Path $runtime 'tools\Ensure-ReflexCore-Tray.ps1') }

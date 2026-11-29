@@ -8,6 +8,15 @@ $target=if($Mode -eq 'SharedControl'){'ReflexCore-SharedControl.ps1'}else{'Refle
 $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $script=Join-Path $root ('tools\'+$target)
 $initial=if($Mode -eq 'Diagnostics'){'Diagnostics'}else{'Overview'}
+if($target -eq 'ReflexCore-ControlCenter.ps1'){
+    foreach($entry in 'ui/bin/Release/net48/ReflexCore.StudioHost.exe','tools/bin/Release/net48/ReflexCore.StudioHost.exe'){
+        $native=Join-Path $root $entry
+        if(Test-Path -LiteralPath $native -PathType Leaf){
+            Start-Process -FilePath $native -ArgumentList ('"'+$root.TrimEnd('\')+'" '+$initial) -WorkingDirectory $root
+            return
+        }
+    }
+}
 $arg='-NoProfile -ExecutionPolicy Bypass -File "'+$script+'"'
 if($target -eq 'ReflexCore-ControlCenter.ps1'){$arg+=' -InitialTab '+$initial}
 Start-Process -FilePath $ps -ArgumentList $arg -WorkingDirectory $root -WindowStyle Hidden | Out-Null

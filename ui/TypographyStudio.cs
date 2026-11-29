@@ -78,7 +78,8 @@ public sealed partial class StudioWindow
     void VerifyTypography()
     {
         var fonts=FontCatalogue();
-        if(fonts.Length!=50||fonts.Select(font=>font.name).Distinct().Count()!=50)
+        if(fonts.Length!=51||fonts.Select(font=>font.name).Distinct().Count()!=fonts.Length ||
+            !fonts.Any(font=>font.name=="Fira Mono" && font.category=="Terminal"))
             throw new InvalidOperationException("Curated font count is invalid");
         foreach(var font in fonts)
         {

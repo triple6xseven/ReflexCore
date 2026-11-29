@@ -12,12 +12,13 @@ public sealed partial class StudioWindow
     readonly DockPanel chromeRoot=new();
     readonly DockPanel caption=new(){Height=62};
     readonly Grid captionFrame=new(){Height=62,ClipToBounds=true};
+    readonly DockPanel captionActions=new(){VerticalAlignment=VerticalAlignment.Center};
     void InitCaption()
     {
         Content=chromeRoot;
         captionFrame.SetResourceReference(Panel.BackgroundProperty, "CaptionGlass");
         captionFrame.Children.Add(living.LightField(.40));
-        captionFrame.Children.Add(living.Waves(.98));
+        captionFrame.Children.Add(living.Waves(.94,crest:true));
         captionFrame.Children.Add(caption);
         DockPanel.SetDock(captionFrame,Dock.Top);
         chromeRoot.Children.Add(captionFrame);
@@ -66,6 +67,13 @@ public sealed partial class StudioWindow
             maximise.ToolTip=action;
             System.Windows.Automation.AutomationProperties.SetName(maximise,action);
         };
+
+        if(window is StudioWindow studio)
+        {
+            WindowChrome.SetIsHitTestVisibleInChrome(studio.captionActions,true);
+            DockPanel.SetDock(studio.captionActions,Dock.Right);
+            bar.Children.Add(studio.captionActions);
+        }
 
         if(primary && window.Icon!=null)
         {
@@ -138,6 +146,13 @@ public sealed partial class StudioWindow
     {
         captionFrame.Visibility=caption.Visibility=custom?Visibility.Visible:Visibility.Collapsed;
         WindowChrome.SetWindowChrome(this,custom?CreateCaptionChrome(62):null);
+        ApplyBackdrop();
+        if(active==OverviewPage && pageActions.Parent is Panel parent)
+        {
+            var next=custom?captionActions:(Panel)pageHead.Child;
+            if(parent!=next){parent.Children.Remove(pageActions);next.Children.Insert(0,pageActions);}
+            pageHead.Visibility=custom?Visibility.Collapsed:Visibility.Visible;
+        }
         UpdateChromeInset();
     }
 }

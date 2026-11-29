@@ -54,3 +54,5 @@
 !/tasks/rename-extensions.ps1
 !/tasks/agent-background.ps1
 /tools/__pycache__/
+tools/bin/
+tools/obj/

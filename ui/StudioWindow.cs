@@ -31,6 +31,7 @@ public sealed partial class StudioWindow : Window
     readonly TextBlock title = new(), brand = new(), stage = new();
     readonly List<TextBlock> navGroups = new();
     readonly Border sidebar = new(), pageHead = new();
+    readonly StackPanel pageActions=new(){Orientation=Orientation.Horizontal};
     readonly WindowsFormsHost native = new();
     readonly ScrollViewer appearance = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly Grid background = new();
@@ -85,7 +86,10 @@ public sealed partial class StudioWindow : Window
         var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive);
         SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
         pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus();};
-        SourceInitialized+=(_,_)=>StudioTaskbar.Register(new System.Windows.Interop.WindowInteropHelper(this).Handle,projectRoot);
+        SourceInitialized+=(_,_)=>{
+            StudioTaskbar.Register(new System.Windows.Interop.WindowInteropHelper(this).Handle,projectRoot);
+            ApplyBackdrop();
+        };
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
         StateChanged+=(_,_)=>{ UpdateStatusPolling(); RefreshBackground(); };
         IsVisibleChanged+=(_,_)=>UpdateStatusPolling();
@@ -164,15 +168,14 @@ public sealed partial class StudioWindow : Window
         SizeChanged+=(_,_)=>support.Content=ActualWidth<1000?"♥":"GitHub Support";
         var railScroll=new ScrollViewer { Content=rail, VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
         railScroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=Resources["LivingScroll"];
-        sidebarLayout.Children.Add(railScroll);
-        var railShell=new Grid{ClipToBounds=true};
         var railInlay=living.QuietCurrent();
-        railInlay.Height=102;
-        railInlay.Margin=new Thickness(0,0,0,145);
-        railInlay.VerticalAlignment=VerticalAlignment.Bottom;
-        railShell.Children.Add(railInlay);
-        railShell.Children.Add(sidebarLayout);
-        sidebar.Child=railShell;layout.Children.Add(sidebar);
+        railInlay.Height=86;
+        SizeChanged+=(_,e)=>railInlay.Height=e.NewSize.Height>=760?86:28;
+        DockPanel.SetDock(railInlay,Dock.Bottom);
+        GlassMaterial.Clip(railInlay,14);
+        sidebarLayout.Children.Add(railInlay);
+        sidebarLayout.Children.Add(railScroll);
+        sidebar.Child=sidebarLayout;layout.Children.Add(sidebar);
         brand.Text="WORKSPACE";brand.FontSize=10;brand.FontWeight=FontWeights.SemiBold;brand.Margin=new Thickness(20,17,10,9);
         brand.SetResourceReference(TextBlock.ForegroundProperty,"Sub");rail.Children.Add(brand); navGroups.Add(brand);
         navSurface=new Grid { Margin=new Thickness(8,0,8,0) };
@@ -202,11 +205,13 @@ public sealed partial class StudioWindow : Window
         back.HorizontalAlignment=HorizontalAlignment.Left;rail.Children.Add(back);
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
-        var stopper=LivingButton("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";DockPanel.SetDock(stopper,Dock.Right);head.Children.Add(stopper);
+        var stopper=LivingButton("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";
         StudioText.SetBaseSize(stage,12);stage.Margin=new Thickness(12,0,16,0);stage.VerticalAlignment=VerticalAlignment.Center;stage.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
-        DockPanel.SetDock(stage,Dock.Right);head.Children.Add(stage);
         var find=LivingButton("Find action",ShowCommandPalette);find.ToolTip="Find an action (Ctrl+K)";
-        find.Margin=new Thickness(6,0,0,0);DockPanel.SetDock(find,Dock.Right);head.Children.Add(find);
+        find.Margin=new Thickness(6,0,0,0);
+        pageActions.Children.Add(find);pageActions.Children.Add(stage);pageActions.Children.Add(stopper);
+        pageActions.VerticalAlignment=VerticalAlignment.Center;
+        DockPanel.SetDock(pageActions,Dock.Right);head.Children.Add(pageActions);
 StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.VerticalAlignment=VerticalAlignment.Center;title.SetResourceReference(TextBlock.ForegroundProperty,"Text");head.Children.Add(title);
         pageHead.Child=head;DockPanel.SetDock(pageHead,Dock.Top);main.Children.Add(pageHead);
         var footer=ResourceBar();footer.Margin=new Thickness(16,0,16,9);
@@ -217,7 +222,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
     }
     void SizeRail()
     {
-        bool compact=ActualWidth<1000;railWidth.Width=new GridLength(compact?66:210);
+        bool compact=ActualWidth<1000;railWidth.Width=new GridLength(compact?66:Math.Max(208,Math.Min(267,ActualWidth*.158)));
         foreach(var group in navGroups)group.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
         foreach(var label in navLabels)label.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
     }
@@ -250,6 +255,13 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         agentWorkspace.Visibility=showNativeAgent?Visibility.Visible:Visibility.Collapsed;
         queueWorkspace.Visibility=showQueue?Visibility.Visible:Visibility.Collapsed;
         native.Visibility=showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
+        var actionHost=showOverview && caption.Visibility==Visibility.Visible?captionActions:(Panel)pageHead.Child;
+        if(pageActions.Parent!=actionHost)
+        {
+            (pageActions.Parent as Panel)?.Children.Remove(pageActions);
+            actionHost.Children.Insert(0,pageActions);
+        }
+        pageHead.Visibility=actionHost==captionActions?Visibility.Collapsed:Visibility.Visible;
         if(native.Visibility==Visibility.Visible && index<pages.TabCount)pages.SelectedIndex=index;
         foreach(var button in navButtons)
                     {
@@ -257,7 +269,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             button.SetResourceReference(Control.BackgroundProperty,chosen?"LivingNavActive":"TransparentBrush");
             button.SetResourceReference(Control.BorderBrushProperty,chosen?"GlassRim":"TransparentBrush");
         }
-        SizeRail();MoveNavMarker(DecorativeActive);RefreshBackground();RefreshLiving();
+        SizeRail();MoveNavMarker(DecorativeActive);ApplyBackdrop();RefreshBackground();RefreshLiving();
     }
     void MoveNavMarker(bool animateMarker)
     {
