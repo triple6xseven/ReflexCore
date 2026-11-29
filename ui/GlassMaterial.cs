@@ -17,6 +17,13 @@ public static class GlassMaterial
     public static void SetIllumination(DependencyObject element,double value)=>element.SetValue(IlluminationProperty,value);
     public static double GetIllumination(DependencyObject element)=>(double)element.GetValue(IlluminationProperty);
 
+    public static readonly DependencyProperty EdgeEffectProperty = DependencyProperty.RegisterAttached(
+        "EdgeEffect", typeof(System.Windows.Media.Effects.Effect), typeof(GlassMaterial));
+    public static void SetEdgeEffect(DependencyObject element, System.Windows.Media.Effects.Effect value) =>
+        element.SetValue(EdgeEffectProperty, value);
+    public static System.Windows.Media.Effects.Effect GetEdgeEffect(DependencyObject element) =>
+        (System.Windows.Media.Effects.Effect)element.GetValue(EdgeEffectProperty);
+
     internal static Border Layer(string brush,double opacity=1)
     {
         var layer=new Border{Opacity=opacity,IsHitTestVisible=false};

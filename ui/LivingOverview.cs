@@ -124,13 +124,20 @@ public sealed partial class StudioWindow
             else if(!expanded)
             {
                 var inline=new DockPanel();
-                var icon=Glyph(icons[iconIndex],14);
+                var icon=Glyph(icons[iconIndex],20);
                 icon.Margin=new Thickness(0,0,8,0);
                 inline.Children.Add(icon);
                 var text = new StackPanel { VerticalAlignment=VerticalAlignment.Center };
-                var name=Heading(action.Label,12);
+                var name=Label(action.Label,13);
                 name.TextWrapping=TextWrapping.Wrap;
                 text.Children.Add(name);
+                Space(text, Detail(command switch {
+                    "demo" => "Run a verified task",
+                    "handoff" => "Check a folder",
+                    "rename" => "Review a batch",
+                    "notepad" => "Use the editor",
+                    _ => "Prepare a draft"
+                }, 11), 3);
                 inline.Children.Add(text);
                 button.MinHeight=59;
                 button.Padding=new Thickness(10,8,10,8);
