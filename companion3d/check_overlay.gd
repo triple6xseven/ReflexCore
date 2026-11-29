@@ -87,6 +87,30 @@ func _verify() -> void:
 		down.pressed=false
 		avatar._input(down)
 		_expect(not avatar.motion.held and not avatar.pressed,"Mouse-up did not clear the current drag.")
+	var middle := InputEventMouseButton.new()
+	middle.button_index=MOUSE_BUTTON_MIDDLE
+	middle.position=avatar.projected_bones["chest"]
+	middle.pressed=true
+	avatar.options.clickthrough=true
+	avatar.right_click_ready=true
+	avatar._input(middle)
+	var middle_token: int=avatar.gesture_token
+	avatar._maybe_grab(avatar.press_origin+Vector2(28,0))
+	var unrelated := InputEventMouseButton.new()
+	unrelated.button_index=MOUSE_BUTTON_LEFT
+	unrelated.position=middle.position
+	for down in [true,false]:
+		unrelated.pressed=down
+		avatar._input(unrelated)
+	avatar.last_drag_motion=avatar.now-13.0
+	avatar._check_drag_release()
+	_expect(avatar.motion.held and avatar.gesture_token==middle_token,"A held middle drag was superseded or expired.")
+	middle.pressed=false
+	middle.position=Vector2(-30,-30)
+	avatar._input(middle)
+	_expect(not avatar.pressed and not avatar.motion.held,"Middle release outside the model leaked the drag.")
+	avatar.options.clickthrough=false
+	avatar.right_click_ready=false
 	var right := InputEventMouseButton.new()
 	right.button_index=MOUSE_BUTTON_RIGHT
 	right.position=avatar.projected_bones["chest"]
@@ -95,6 +119,9 @@ func _verify() -> void:
 	avatar._input(right)
 	_expect(avatar.preview_until<=avatar.now,"Right click must cancel Dev preview.")
 	_expect(avatar.menu.visible,"Right click must open the overlay menu.")
+	var work: Rect2 = Rect2(avatar._screen_rect(root.position+Vector2i(right.position)))
+	var menu_rect := Rect2(Vector2(root.position)+avatar.menu.position,avatar.menu.size)
+	_expect(work.encloses(menu_rect),"Menu extended beyond the monitor work area.")
 	var far_corner := Vector2.ZERO
 	avatar._track_input(far_corner,far_corner,INF)
 	_expect(avatar.passthrough,"An open menu must pass through the background immediately.")

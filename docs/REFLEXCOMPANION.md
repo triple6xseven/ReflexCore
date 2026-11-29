@@ -260,7 +260,7 @@ Companion & Widgets / Movement / Window magnet enables attraction to exposed win
 
 ## Overlay controls and Windows sign-in
 
-With **Left-click through** enabled, left clicks reach the application underneath. Right-click either overlay to open its settings. Hold the middle mouse button to drag, with the Classic position unlocked.
+With **Left-click through** enabled, left clicks reach the application underneath. Right-click either overlay to open its settings. Hold the middle mouse button to drag, with the Classic position unlocked. The 3D drag follows the initiating button until release. The 3D menu opens inside the pointer monitor's usable work area, scrolls when space is limited, and offers **Reset position**.
 
 For Windows sign-in, point the existing tray startup entry at `tools/Start-ReflexCore-TrayHidden.vbs` using Windows Script Host. The tray restores the saved overlay visibility. The renderer and user models remain private local files.
 
