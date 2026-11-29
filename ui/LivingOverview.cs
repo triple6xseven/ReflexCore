@@ -188,7 +188,7 @@ public sealed partial class StudioWindow
         var model = LivingButton("Notepad · Check with Model", () => RunWorkflow("visual"));
         activeWindowButtons.Add(model);
         tools.Children.Add(model);
-        var skills = LivingButton("Skill Library", () => RunWorkflow("skills"));
+        var skills = LivingButton("Skill Flow", () => SelectPage(SkillsPage));
         skills.Margin = new Thickness(9,0,0,0);
         tools.Children.Add(skills);
         var queue = LivingButton("Queue & History", () => SelectPage(QueuePage), true);

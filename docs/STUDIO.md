@@ -10,6 +10,8 @@ The primary launcher opens a WPF window at **Overview**. **Agent** and **Queue &
 - **Find action** or **Ctrl+K** opens the command palette. **Stop task** stays in the workspace header.
 - **Appearance** includes Emerald Current and Graphite Pulse in addition to the 45 imported themes. The **Visual Effects** master switch, Performance preset and OS reduced-motion preference stop continuous ambient rendering. The shared decorative clock also stops while Studio is inactive, hidden or minimized. The desktop Companion has independent settings.
 
+**Skill Flow** reads the installed runtime catalogue, provides skill and category search, and displays the four-step and six-step text compositions with typed input and output ports. **Configure composition** uses the existing request preview and approval flow. **Replay statistics** opens the existing ability to inspect saved observations in another ReflexCore installation.
+
 See [Studio design and qualification](STUDIO-LIVING.md) for the current rollout and benchmarks.
 
 | Source component in zxcLagLab | ReflexCore integration |

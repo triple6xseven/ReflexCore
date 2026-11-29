@@ -1,6 +1,6 @@
 # Studio native workspace rollout
 
-This preview adapts the supplied emerald and cyan command center into an original native WPF shell. It uses a graphite and lime alternate palette derived from the same references. The command-center layouts informed the Overview and its verification and activity cards. The workflow and folder-check layouts informed Agent and the Queue inspector. The two Skill Flow variants and the Companion customization reference guide subsequent workspaces.
+This preview adapts the supplied emerald and cyan command center into an original native WPF shell. It uses a graphite and lime alternate palette derived from the same references. The command-center layouts informed the Overview and its verification and activity cards. The workflow and folder-check layouts informed Agent and the Queue inspector. Both Skill Flow concepts informed the native registry, typed sequence and inspector. The Companion customization reference guides the next workspace.
 
 ## Implemented preview
 
@@ -33,6 +33,10 @@ The smoke covers the existing queue submission, approval and cancellation path, 
 
 ![Windows Studio Overview with the animated emblem and actual empty queue](screenshots/studio-living-overview.png)
 
+![Skill Flow Studio displaying the six-step Rust composition](screenshots/studio-living-skill-flow.png)
+
 ## Next checkpoint
 
-Replace the modal skill catalogue with a read-only native Flow Studio using the existing registry and typed composition definitions. Then qualify the remaining workspaces, the dedicated live Companion renderer, and the overlay interaction fixes on Windows. Confirm visual and motion performance on compact and mixed-DPI displays before packaging or updating the installed preview.
+Skill Flow now displays both typed composition sequences directly from the Rust registry. It links to the existing composition approval path and Queue & History for verified receipts. Its sequence is read-only. Replay statistics remain in the existing dialog.
+
+Qualify the remaining workspaces, the dedicated live Companion renderer, and the overlay interaction fixes on Windows. Confirm visual and motion performance on compact and mixed-DPI displays before packaging or updating the installed preview.

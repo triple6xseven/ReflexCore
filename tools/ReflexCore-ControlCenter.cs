@@ -265,6 +265,7 @@ namespace ReflexCore.Control
             };
             studioActions=new ReflexCore.Studio.StudioActions{
                 Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
+                Skills=ReadStudioSkillCatalog,
                 Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
                 Workflow=action=>{
                     switch(action){
@@ -883,6 +884,24 @@ namespace ReflexCore.Control
             }
         }
 
+        ReflexCore.Studio.StudioSkillCatalog ReadStudioSkillCatalog()
+        {
+            var serializer=new JavaScriptSerializer {MaxJsonLength=262144};
+            var report=serializer.Deserialize<SkillLibraryReport>(ReadSkillRegistry(root));
+            if(report==null || report.skills==null || report.compositions==null)
+                throw new InvalidDataException("Invalid skill registry.");
+            return new ReflexCore.Studio.StudioSkillCatalog {
+                Skills=report.skills.Take(128).Select(s=>new ReflexCore.Studio.StudioSkill {
+                    Name=s.id, Category=s.category, Description=s.description, Version=s.version, Effect=s.effect,
+                    Verifier=s.verifier, Inputs=s.inputs, Requirements=s.requires,
+                    Adapters=(s.bindings??new SkillLibraryBinding[0]).Select(b=>b.adapter+" · "+b.backend+
+                        (b.background?" · background":" · foreground")).ToArray()
+                }).ToArray(),
+                Flows=report.compositions.Where(f=>f!=null && f.steps!=null &&
+                    f.steps.Length>=2 && f.steps.Length<=8 && f.steps.All(step=>step!=null)).Take(8).ToArray()
+            };
+        }
+
         string ReadSkillRegistry(string installation)
         {
             var start=new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),"learning registry")
@@ -903,6 +922,7 @@ namespace ReflexCore.Control
         sealed class SkillLibraryReport
         {
             public SkillLibraryEntry[] skills {get;set;}
+            public ReflexCore.Studio.StudioSkillFlow[] compositions {get;set;}
             public SkillLibrarySample[] bounded_replay_statistics {get;set;}
         }
 

@@ -33,11 +33,12 @@ public sealed class StudioActions
     public Func<string, string, string> QueueCommand { get; set; }
     public Func<bool> Background { get; set; }
     public Action<bool> SetBackground { get; set; }
+    public Func<StudioSkillCatalog> Skills { get; set; }
 }
 
 public sealed partial class StudioWindow
 {
-    const int OverviewPage = 8, QueuePage = 9;
+    const int OverviewPage = 8, QueuePage = 9, SkillsPage = 10;
     const string LivingPreferences = "studio-living.json";
     readonly LivingMotion living = new();
     readonly StudioActions actions;

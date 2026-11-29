@@ -151,7 +151,7 @@ public sealed partial class StudioWindow
             ("Overview", () => SelectPage(OverviewPage)), ("Agent", () => SelectPage(0)), ("Queue & History", () => SelectPage(QueuePage)),
             ("Run Agent Demo", () => RunWorkflow("demo")), ("Verify a Handoff Folder", () => RunWorkflow("handoff")),
             ("Rename Extensions", () => RunWorkflow("rename")), ("Compose Text", () => RunWorkflow("compose")),
-            ("Skill Library", () => RunWorkflow("skills")), ("Diagnostics", () => SelectPage(2)), ("Appearance", () => SelectPage(6))
+            ("Skill Flow", () => SelectPage(SkillsPage)), ("Diagnostics", () => SelectPage(2)), ("Appearance", () => SelectPage(6))
         };
         var form = new DockPanel { Margin = new Thickness(14) };
         var search = new TextBox { MinHeight = 37 };

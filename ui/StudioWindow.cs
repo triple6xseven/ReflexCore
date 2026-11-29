@@ -40,8 +40,8 @@ public sealed partial class StudioWindow : Window
     readonly List<TextBlock> navLabels = new();
     readonly List<int> history = new();
     readonly DispatcherTimer pulse = new() { Interval = TimeSpan.FromSeconds(1) };
-    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History" };
-    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD" };
+    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow" };
+    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943" };
     readonly string projectRoot;
     Theme current;
     int active = -1, historyIndex = -1;
@@ -176,12 +176,12 @@ public sealed partial class StudioWindow : Window
         navSurface.Loaded+=(_,_)=>MoveNavMarker(false);
         navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
-        var railBackdrop=living.Waves(.64);railBackdrop.Height=65;railBackdrop.Margin=new Thickness(0,13,0,0);rail.Children.Add(railBackdrop);
-        foreach (int index in new[]{ OverviewPage,0,QueuePage,1,3,4,5,2,7,6 }) {
+        var railBackdrop=living.Waves(.64);railBackdrop.Height=52;railBackdrop.Margin=new Thickness(0,9,0,0);rail.Children.Add(railBackdrop);
+        foreach (int index in new[]{ OverviewPage,0,QueuePage,SkillsPage,1,3,4,5,2,7,6 }) {
             int page=index;
             var row=new StackPanel{Orientation=Orientation.Horizontal};
             var icon=Label(glyphs[index],16);icon.FontFamily=new FontFamily("Segoe MDL2 Assets");icon.Width=34;row.Children.Add(icon);
-            var caption=Label(names[index],14);row.Children.Add(caption);navLabels.Add(caption);
+            var caption=Label(names[index],13);row.Children.Add(caption);navLabels.Add(caption);
             var button=new Button{Template=tpl,Content=row,ToolTip=names[index],HorizontalContentAlignment=HorizontalAlignment.Left,
                 Padding=new Thickness(12,10,8,10),Margin=new Thickness(0,0,0,3),Cursor=Cursors.Hand};
             AutomationProperties.SetName(button,names[index]);button.Tag=index;button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
@@ -198,7 +198,7 @@ public sealed partial class StudioWindow : Window
         title.FontSize=24;title.FontWeight=FontWeights.SemiBold;title.VerticalAlignment=VerticalAlignment.Center;title.SetResourceReference(TextBlock.ForegroundProperty,"Text");head.Children.Add(title);
         pageHead.Child=head;DockPanel.SetDock(pageHead,Dock.Top);main.Children.Add(pageHead);
         body.Children.Add(native);body.Children.Add(overview);body.Children.Add(agentWorkspace);
-        body.Children.Add(queueWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
+        body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
     }
     void SizeRail()
     {
@@ -220,18 +220,20 @@ public sealed partial class StudioWindow : Window
         }
         active=index;title.Text=names[index];
         bool showAppearance=index==6, showWidgets=index==7, showOverview=index==OverviewPage,
-            showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage;
+            showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;
         if(showAppearance && appearance.Content==null)BuildAppearance();
         if(showWidgets && widgets.Content==null)BuildWidgets();
         if(showOverview && overview.Content==null)BuildOverview();
         if(showNativeAgent && agentWorkspace.Content==null)BuildAgentWorkspace();
         if(showQueue && queueWorkspace.Children.Count==0)BuildQueueWorkspace();
+        if(showSkills && skillWorkspace.Child==null)BuildSkillWorkspace();
+        skillWorkspace.Visibility=showSkills?Visibility.Visible:Visibility.Collapsed;
         appearance.Visibility=showAppearance?Visibility.Visible:Visibility.Collapsed;
         widgets.Visibility=showWidgets?Visibility.Visible:Visibility.Collapsed;
         overview.Visibility=showOverview?Visibility.Visible:Visibility.Collapsed;
         agentWorkspace.Visibility=showNativeAgent?Visibility.Visible:Visibility.Collapsed;
         queueWorkspace.Visibility=showQueue?Visibility.Visible:Visibility.Collapsed;
-        native.Visibility=showAppearance||showWidgets||showOverview||showNativeAgent||showQueue?Visibility.Collapsed:Visibility.Visible;
+        native.Visibility=showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
         if(native.Visibility==Visibility.Visible && index<pages.TabCount)pages.SelectedIndex=index;
         foreach(var button in navButtons)
             button.SetResourceReference(Control.BackgroundProperty,(int)button.Tag==index?"Track":"TransparentBrush");
