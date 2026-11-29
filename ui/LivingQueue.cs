@@ -232,6 +232,14 @@ public sealed partial class StudioWindow
             limit.Start();
             System.Windows.Threading.Dispatcher.PushFrame(frame);
         }
+        var control=new Sw(false);
+        int notifications=0;
+        control.Changed+=_=>notifications++;
+        control.Put(true);
+        var peer=new System.Windows.Automation.Peers.ToggleButtonAutomationPeer(control);
+        var accessible=(System.Windows.Automation.Provider.IToggleProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle);
+        accessible.Toggle();
+        if(control.On || notifications!=1)throw new InvalidOperationException("Switch automation did not apply the setting once");
         int before= living.TickCount;
         living.Set(true,false,false,false);
         PumpMotion();
