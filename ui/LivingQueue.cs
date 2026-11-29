@@ -223,6 +223,22 @@ public sealed partial class StudioWindow
         queueSearch.Text = "nonmatching-workspace-test";
         if (queueList.Items.Count != 0) throw new InvalidOperationException("Queue search failed");
         queueSearch.Clear();
+        void PumpMotion()
+        {
+            var frame=new System.Windows.Threading.DispatcherFrame();
+            var limit=new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromMilliseconds(240) };
+            limit.Tick+=(_,_)=>{limit.Stop();frame.Continue=false;};
+            limit.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        int before= living.TickCount;
+        living.Set(true,false,false,false);
+        PumpMotion();
+        if(living.TickCount<=before)throw new InvalidOperationException("Decorative clock did not advance");
+        WindowState=WindowState.Minimized;
+        PumpMotion();
+        if(living.Running)throw new InvalidOperationException("Minimized Studio still animates");
+        WindowState=WindowState.Normal;
         var original = livingEffects;
         livingEffects = false;
         UpdateLivingClock();

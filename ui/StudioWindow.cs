@@ -123,7 +123,7 @@ public sealed partial class StudioWindow : Window
     }
     void BuildShell()
     {
-        InitCaption();background.Children.Add(wallpaper);background.Children.Add(rain);background.Children.Add(layout);
+        InitCaption();background.Children.Add(wallpaper);background.Children.Add(living.LightField(.33));background.Children.Add(rain);background.Children.Add(layout);
         layout.ColumnDefinitions.Add(railWidth);layout.ColumnDefinitions.Add(new ColumnDefinition());
         sidebar.BorderThickness=new Thickness(0,0,1,0);sidebar.SetResourceReference(Border.BorderBrushProperty,"PanelOutline");
         var sidebarLayout=new DockPanel();
@@ -179,7 +179,7 @@ public sealed partial class StudioWindow : Window
         navSurface.Loaded+=(_,_)=>MoveNavMarker(false);
         navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
-        var railBackdrop=living.Waves(.64);railBackdrop.Height=52;railBackdrop.Margin=new Thickness(0,9,0,0);rail.Children.Add(railBackdrop);
+        var railBackdrop=living.Waves(.91);railBackdrop.Height=91;railBackdrop.Margin=new Thickness(0,7,0,0);rail.Children.Add(railBackdrop);
         foreach (int index in new[]{ OverviewPage,0,QueuePage,SkillsPage,1,3,4,5,2,7,6 }) {
             string group = index==1 ? "RUNTIME" : index==2 ? "ENGINEERING" : index==7 ? "CUSTOMIZATION" : null;
             if(group!=null){

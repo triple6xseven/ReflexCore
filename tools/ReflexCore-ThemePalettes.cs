@@ -89,26 +89,20 @@ namespace ReflexCore.Control
             foreach (var item in All) if (item.Name == "Hacker") return item;
             throw new InvalidOperationException("No Hacker theme in imported palette data");
         }
-        internal static ReflexImportedTheme Load(bool preview=false)
+        internal static ReflexImportedTheme Load()
         {
-            string path=PalettePath(preview);
             try {
-                if (File.Exists(path) && new FileInfo(path).Length <= 160)
-                    return Find(File.ReadAllText(path, Encoding.UTF8).Trim().Trim('\uFEFF'));
+                if (File.Exists(SettingsPath) && new FileInfo(SettingsPath).Length <= 160)
+                    return Find(File.ReadAllText(SettingsPath, Encoding.UTF8).Trim().Trim('\uFEFF'));
             } catch (IOException) { } catch (UnauthorizedAccessException) { }
             return Find("Emerald Current");
         }
-        private static string PalettePath(bool preview)
-        {
-            return preview?Path.Combine(Path.GetDirectoryName(SettingsPath),"ui-preview-theme.txt"):SettingsPath;
-        }
-        internal static void Save(ReflexImportedTheme selected,bool preview=false)
+        internal static void Save(ReflexImportedTheme selected)
         {
             // Save only a whitelisted palette NAME. No telemetry or private UI strings.
             var theme = Find(selected == null ? null : selected.Name);
-            string path=PalettePath(preview);
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllText(path, theme.Name, new UTF8Encoding(false));
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath));
+            File.WriteAllText(SettingsPath, theme.Name, new UTF8Encoding(false));
         }
         internal static void SelfTest()
         {

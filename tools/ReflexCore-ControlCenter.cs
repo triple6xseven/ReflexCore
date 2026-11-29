@@ -35,14 +35,14 @@ namespace ReflexCore.Control
             Console.WriteLine("[ReflexCore] Studio passed: queue submission, approval and cancellation, six live pages, 47 themes, native task workspaces and compact navigation.");
         }
         [STAThread]
-        public static void Run(string root,string initialTab,bool preview=false)
+        public static void Run(string root,string initialTab)
         {
             bool first;
-            using(var mutex=new Mutex(true,preview?@"Local\ReflexCoreStudioPreview":@"Local\ReflexCoreControlCenter",out first))
+            using(var mutex=new Mutex(true,@"Local\ReflexCoreControlCenter",out first))
             {
                 if(!first)
                 {
-                    if(preview)return;
+
                     // Request a tab switch in the existing Control Center.
                     string request=Path.Combine(root,"data","bridge","ui-request.txt");
                     Directory.CreateDirectory(Path.GetDirectoryName(request));
@@ -50,7 +50,7 @@ namespace ReflexCore.Control
                     return;
                 }
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))controller.ShowStudio(false,preview);
+                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))controller.ShowStudio(false);
             }
         }
     }
@@ -145,11 +145,11 @@ namespace ReflexCore.Control
                 return owner==IntPtr.Zero ? (IWin32Window)this : new StudioOwner(owner);
             }
         }
-        internal void ShowStudio(bool test,bool preview=false)
+        internal void ShowStudio(bool test)
         {
             pages.Parent=null;
-            studio=new ReflexCore.Studio.StudioWindow(pages,ReflexThemeCatalog.Load(preview).Name,
-                delegate(string name){ReflexThemeCatalog.Save(ReflexThemeCatalog.Find(name),preview);},
+            studio=new ReflexCore.Studio.StudioWindow(pages,ReflexThemeCatalog.Load().Name,
+                delegate(string name){ReflexThemeCatalog.Save(ReflexThemeCatalog.Find(name));},
                 delegate{WriteControl("stop");},ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
             Exception failure=null;
             if(test)studio.ContentRendered+=delegate{

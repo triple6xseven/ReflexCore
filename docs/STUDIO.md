@@ -12,7 +12,7 @@ The primary launcher opens a WPF window at **Overview**. **Agent** and **Queue &
 
 **Skill Flow** reads the installed runtime catalogue, provides skill and category search, and displays the four-step and six-step text compositions with typed input and output ports. **Configure composition** uses the existing request preview and approval flow. **Replay statistics** opens the existing ability to inspect saved observations in another ReflexCore installation.
 
-The [Command Center preview](STUDIO-COMMAND-CENTER.md) groups the workspace rail, task composer, verification stages, runtime status and recent activity. Agent supports inline handoff staging with approval in Queue & History. Skill Flow draws the dependencies of the existing compositions on a zoomable canvas.
+The [Command Center](STUDIO-COMMAND-CENTER.md) groups the workspace rail, task composer, verification stages, runtime status and recent activity. Agent supports inline handoff staging with approval in Queue & History. Skill Flow draws the dependencies of the existing compositions on a zoomable canvas.
 
 See [Studio design and qualification](STUDIO-LIVING.md) for the earlier rollout and baseline observations.
 

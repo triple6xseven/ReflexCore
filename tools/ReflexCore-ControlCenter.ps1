@@ -1,9 +1,9 @@
-param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Overview','Agent','Models','Diagnostics')][string]$InitialTab='Overview',[switch]$Preview,[string]$RuntimeRoot)
+param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Overview','Agent','Models','Diagnostics')][string]$InitialTab='Overview',[string]$RuntimeRoot)
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
 $runtime=$root
 if($RuntimeRoot){
-    if(!$Preview -or $SelfTest -or $UiSmoke){throw 'RuntimeRoot is only supported for interactive Studio Preview.'}
+
     $runtime=(Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
     foreach($required in 'tools/Ensure-ReflexCore-Tray.ps1','tools/ReflexCore-Tray.ps1','tasks/verify-handoff.ps1'){
         if(!(Test-Path -LiteralPath (Join-Path $runtime $required) -PathType Leaf)){throw 'The selected ReflexCore installation is incomplete.'}
@@ -24,11 +24,9 @@ try {
     $imports="using System.Collections.Generic;`nusing System.Linq;`nusing System.Threading.Tasks;`nusing System.Web.Script.Serialization;`n"
     $source=$imports+$sources[0]+"`n"+($tail -join "`n")
     $project=Join-Path $root 'ui\ReflexCore.Studio.csproj'
-    $studio=if($Preview){Join-Path $root 'ui\bin\Preview\ReflexCore.Studio.dll'}else{Join-Path $root 'ui\bin\Release\net48\ReflexCore.Studio.dll'}
+    $studio=Join-Path $root 'ui\bin\Release\net48\ReflexCore.Studio.dll'
     if(!(Test-Path -LiteralPath $studio)){
-        $buildArgs=@()
-        if($Preview){$buildArgs=@('-o',(Split-Path $studio -Parent))}
-        & dotnet build $project -c Release --nologo @buildArgs
+        & dotnet build $project -c Release --nologo
         if($LASTEXITCODE -ne 0){throw 'WPF Studio build failed'}
     }
     $refs=@('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Security.dll','System.Web.Extensions.dll')
@@ -40,19 +38,19 @@ try {
     $refs+=$studio
     Add-Type -TypeDefinition $source -ReferencedAssemblies $refs -ErrorAction Stop
     if($UiSmoke){
-        [ReflexCore.Control.Center]::Smoke($root)
+        [ReflexCore.Control.Center]::Smoke($runtime)
         exit 0
     }
     if($SelfTest){
-        [ReflexCore.Control.Center]::SelfTest($root)
+        [ReflexCore.Control.Center]::SelfTest($runtime)
         [ReflexCore.Control.ShellModernizer]::SelfTest()
-        [ReflexCore.Control.ModelPanel]::SelfTest($root)
-        [ReflexCore.Diagnostics.Dashboard]::SelfTest($root)
+        [ReflexCore.Control.ModelPanel]::SelfTest($runtime)
+        [ReflexCore.Diagnostics.Dashboard]::SelfTest($runtime)
         exit 0
     }
-    [ReflexCore.Control.Center]::Run($runtime,$InitialTab,[bool]$Preview)
+    [ReflexCore.Control.Center]::Run($runtime,$InitialTab)
 } catch {
-    $path=Join-Path $root 'data\bridge\control-center-error.txt'
+    $path=Join-Path $runtime 'data\bridge\control-center-error.txt'
     New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent)|Out-Null
     [IO.File]::WriteAllText($path,$_.Exception.ToString())
     Write-Error $_

@@ -14,6 +14,8 @@ public sealed partial class StudioWindow
 {
     readonly ScrollViewer overview = new(), agentWorkspace = new();
     FrameworkElement handoffPanel;
+    string previousReceipt;
+    bool receiptBaseline;
     readonly TextBlock overviewState = new(), queueCounts = new(), liveActivity = new(), previewEvidence = new();
     readonly List<TextBlock> recentTask = new(), recentStatus = new();
     readonly List<FrameworkElement> activeWindowButtons = new();
@@ -164,7 +166,7 @@ public sealed partial class StudioWindow
             Space(activity,row,3);
         }
         Space(activity,LivingButton("View history  →", () => SelectPage(QueuePage)),12);
-        return LivingCard(activity);
+        return AtmosphereCard(activity,.26);
     }
 
     void BuildOverview()
@@ -231,7 +233,7 @@ public sealed partial class StudioWindow
         previewEvidence.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         previewEvidence.MaxHeight=75;
         Space(receipt,previewEvidence,12);
-        Space(main,LivingCard(receipt),12);
+        Space(main,AtmosphereCard(receipt,.32),12);
 
         var side = new StackPanel();
         var runtime = StatusPanel("Runtime status","\uE950");
@@ -331,6 +333,10 @@ public sealed partial class StudioWindow
         var terminal = latest.FirstOrDefault(row => row.State != "pending" && row.State != "running" && row.State != "stopping");
         previewEvidence.Text = terminal == null ? "Verified results appear here after an independent check." :
             terminal.Task + " · " + terminal.Status + "\n" + terminal.Evidence;
+        living.Status(currentTask?.State=="running",state=="Verifying");
+        if(receiptBaseline && terminal?.Id!=previousReceipt && terminal?.Status=="Verified")living.Verified();
+        previousReceipt=terminal?.Id;
+        receiptBaseline=true;
         int highlighted = currentTask != null ? (state == "Verifying" ? 2 : 1) : pending > 0 ? 0 : terminal != null ? 3 : -1;
         for (int i = 0; i < executionSteps.Count; i++)
             executionSteps[i].SetResourceReference(Border.BorderBrushProperty,i==highlighted?"Accent":"LivingLine");
@@ -344,11 +350,12 @@ public sealed partial class StudioWindow
         }
 
         string tone = currentTask?.State == "stopping" ? "stopping" : state == "Awaiting approval" ? "approval" :
-            state == "Paused by human input" ? "paused" : currentTask != null ? "running" : "idle";
+            state == "Paused by human input" ? "paused" : state == "Verifying" ? "verifying" : currentTask != null ? "running" : "idle";
         if (tone == lastTone || SystemParameters.HighContrast) return;
         lastTone = tone;
         var color = tone == "approval" ? Col("#F2CC80") : tone == "stopping" ? Col("#F49A9B") :
-            tone == "paused" ? Col("#B6A5FF") : tone == "running" ? Col(current.Accent2) : Col(current.Accent);
+            tone == "paused" ? Col("#B6A5FF") : state=="Verifying" ? Col("#A1DFFF") :
+            tone == "running" ? Col(current.Accent2) : Col(current.Accent);
         Resources["LivingHalo"] = Halo(color);
         Resources["LivingStateText"] = Fill(color);
     }
