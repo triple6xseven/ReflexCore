@@ -31,16 +31,26 @@ public sealed partial class StudioWindow
         ("Compose Text", "compose", "Configure a verified one- or two-copy workflow.")
     };
 
-    FrameworkElement Composer()
+    FrameworkElement Composer(bool compact=false)
     {
         var content = new StackPanel { Margin = new Thickness(13) };
-        content.Children.Add(SectionTitle("Task composer","\uE945"));
-        Space(content, Detail("Check files or preview extension changes. English or Russian."), 4);
+        if(!compact)
+        {
+            content.Children.Add(SectionTitle("Task composer","\uE945"));
+            Space(content, Detail("Check files or preview extension changes. English or Russian."), 4);
+        }
         var line = new DockPanel();
         var input = new TextBox { MaxLength = 8192, MinHeight = 39 };
         AutomationProperties.SetName(input, "Ask Reflex");
         input.SetResourceReference(StyleProperty, "LivingInput");
         var run = LivingButton("Preview task", () => Dispatch(() => actions?.Preview?.Invoke(input.Text.Trim())), true);
+        if(compact)
+        {
+            run.Content="▶  Preview";
+            run.ToolTip="Review a supported request before submitting it";
+            AutomationProperties.SetName(run,"Preview task");
+            run.MinWidth=112;
+        }
         run.IsEnabled = false;
         input.TextChanged += (_, _) => run.IsEnabled = !String.IsNullOrWhiteSpace(input.Text) && actions?.Preview != null;
         input.KeyDown += (_, e) =>
@@ -60,7 +70,7 @@ public sealed partial class StudioWindow
         editor.Children.Add(placeholder);
         input.TextChanged+=(_,_)=>placeholder.Visibility=input.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
         line.Children.Add(editor);
-        Space(content, line, 12);
+        Space(content, line, compact?0:12);
         var sample = LivingButton("Try: Check README.md", () => { input.Text = "Check README.md."; input.Focus(); input.CaretIndex = input.Text.Length; });
         sample.HorizontalAlignment = HorizontalAlignment.Left;
         Space(content, sample, 10);
@@ -71,9 +81,10 @@ public sealed partial class StudioWindow
     {
         var content = new StackPanel { Margin = new Thickness(13) };
         content.Children.Add(Heading(title, 17));
-        Panel buttons = expanded ? new UniformGrid { Columns=4 } : list ? new StackPanel() : new WrapPanel();
+        Panel buttons = list ? new StackPanel() : new UniformGrid { Columns=expanded?4:5 };
         if (buttons is UniformGrid cards)
-            cards.SizeChanged+=(_,e) => cards.Columns=e.NewSize.Width>=560 ? 4 : 2;
+            cards.SizeChanged+=(_,e) => cards.Columns=expanded?(e.NewSize.Width>=560?4:2):
+                e.NewSize.Width>=740?5:e.NewSize.Width>=500?3:2;
         string[] icons = { "\uE768", "\uE8B7", "\uE8AC", "\uE7C3", "\uE70F" };
         int iconIndex = 0;
         foreach (var action in workflows)
@@ -116,7 +127,14 @@ public sealed partial class StudioWindow
                 var icon=Glyph(icons[iconIndex],14);
                 icon.Margin=new Thickness(0,0,8,0);
                 inline.Children.Add(icon);
-                inline.Children.Add(Heading(action.Label,12));
+                var text = new StackPanel { VerticalAlignment=VerticalAlignment.Center };
+                var name=Heading(action.Label,12);
+                name.TextWrapping=TextWrapping.Wrap;
+                text.Children.Add(name);
+                inline.Children.Add(text);
+                button.MinHeight=59;
+                button.Padding=new Thickness(10,8,10,8);
+                button.HorizontalContentAlignment=HorizontalAlignment.Left;
                 button.Content=inline;
             }
             iconIndex++;
@@ -128,7 +146,7 @@ public sealed partial class StudioWindow
         return LivingCard(content);
     }
 
-    TextBlock activeTaskCount, pendingTaskCount, retainedReceiptCount;
+    TextBlock activeTaskCount, pendingTaskCount, retainedReceiptCount, observedTask, observedStage;
     readonly List<Border> executionSteps = new();
     readonly List<DockPanel> activityRows = new();
 
@@ -172,10 +190,10 @@ public sealed partial class StudioWindow
 
     void BuildOverview()
     {
-        var page = new StackPanel { Margin = new Thickness(16,6,16,12) };
+        var page = new StackPanel { Margin = new Thickness(13,10,15,12) };
         var main = new StackPanel();
-        var hero = new Grid { Height=216,ClipToBounds=true };
-        var atmosphere = living.Waves(.41);
+        var hero = new Grid { Height=201,ClipToBounds=true };
+        var atmosphere = living.Waves(.32);
         atmosphere.VerticalAlignment = VerticalAlignment.Bottom;
         atmosphere.Height = 110;
         hero.Children.Add(atmosphere);
@@ -185,18 +203,17 @@ public sealed partial class StudioWindow
         var emblem = living.Emblem();
         emblem.Children.Add(new TextBlock
         {
-            Text="R", FontSize=66, FontStyle=FontStyles.Italic, FontWeight=FontWeights.Black,
+            Text="R", FontSize=74, FontFamily=new FontFamily("Segoe UI"), FontStyle=FontStyles.Italic, FontWeight=FontWeights.Bold,
             HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center
         });
         ((TextBlock)emblem.Children[emblem.Children.Count-1]).SetResourceReference(TextBlock.ForegroundProperty,"Accent");
         lead.Children.Add(new Viewbox { Child=emblem,StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(0,5,0,5) });
         var state = new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(10,0,0,0) };
-        state.Children.Add(Label("LOCAL EXECUTION",11,"Sub"));
         StudioText.SetBaseSize(overviewState,31);
         overviewState.FontWeight=FontWeights.SemiBold;
         overviewState.TextWrapping=TextWrapping.Wrap;
         overviewState.SetResourceReference(TextBlock.ForegroundProperty,"LivingStateText");
-        Space(state,overviewState,4);
+        state.Children.Add(overviewState);
         liveActivity.TextWrapping=TextWrapping.Wrap;
         liveActivity.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         Space(state,liveActivity,8);
@@ -211,7 +228,7 @@ public sealed partial class StudioWindow
         hero.Children.Add(lead);
         var center = new StackPanel();
         center.Children.Add(hero);
-        var composer=Composer();
+        var composer=Composer(true);
         composer.Margin=new Thickness(11,0,11,11);
         center.Children.Add(composer);
         main.Children.Add(LivingCard(center));
@@ -232,10 +249,22 @@ public sealed partial class StudioWindow
             stages.Children.Add(tile);
         }
         receipt.Children.Add(stages);
+        observedTask=Detail("",13);
+        observedStage=Detail("",12);
+        var selectedTask=StatusPanel("Current task","\uE768");
+        selectedTask.Children.Add(observedTask);
+        Space(selectedTask,observedStage,5);
+        var result=StatusPanel("Verification","\uE73E");
         previewEvidence.TextWrapping=TextWrapping.Wrap;
         previewEvidence.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         previewEvidence.MaxHeight=75;
-        Space(receipt,previewEvidence,12);
+        result.Children.Add(previewEvidence);
+        var summary=new UniformGrid{Columns=2};
+        var leftSummary=LivingCard(selectedTask);
+        leftSummary.Margin=new Thickness(0,0,8,0);
+        summary.Children.Add(leftSummary);
+        summary.Children.Add(LivingCard(result));
+        Space(receipt,summary,12);
         var executionGlass=new Grid();
         var executionCurrent=living.Waves(.43);
         executionCurrent.VerticalAlignment=VerticalAlignment.Bottom;
@@ -258,9 +287,9 @@ public sealed partial class StudioWindow
         Space(models,LivingButton("Open Models  →", () => SelectPage(1)),8);
         Space(side,LivingCard(models),12);
         var activity=ActivityPanel("Recent activity",true);
-        activity.MinHeight=299;
+        activity.MinHeight=346;
         Space(side,activity,12);
-        page.Children.Add(SplitWorkspace(main,side,274));
+        page.Children.Add(SplitWorkspace(main,side,344));
         ConfigureScroll(overview,page);
         ApplyLivingPalette(current);
     }
@@ -339,6 +368,8 @@ public sealed partial class StudioWindow
             activeTaskCount.Text = $"{latest.Count(row => row.State == "running" || row.State == "stopping")} running or stopping";
             pendingTaskCount.Text = $"{pending} pending · {approvals} to approve";
             retainedReceiptCount.Text = $"{latest.Count(row => row.Status == "Verified")} verified in recent queue";
+            observedTask.Text=currentTask?.Task ?? "No task is running.";
+            observedStage.Text=currentTask?.Progress ?? state;
         }
         var terminal = latest.FirstOrDefault(row => row.State != "pending" && row.State != "running" && row.State != "stopping");
         previewEvidence.Text = terminal == null ? "Verified results appear here after an independent check." :
@@ -384,6 +415,8 @@ public sealed partial class StudioWindow
         {
             activeTaskCount.Text="Queue unavailable";
             pendingTaskCount.Text=retainedReceiptCount.Text="";
+            observedTask.Text="Local queue unavailable.";
+            observedStage.Text="";
         }
         for(int i=0;i<executionSteps.Count;i++)
             executionSteps[i].SetResourceReference(Border.BorderBrushProperty,"LivingLine");

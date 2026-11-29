@@ -509,6 +509,26 @@
     }
   },
   {
+    "name": "Fira Mono",
+    "category": "Terminal",
+    "file": "firamono.ttf",
+    "family": "Fira Mono",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/firamono/FiraMono-Regular.ttf",
+    "source_entry": "ofl/firamono/FiraMono-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/firamono/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2012-2013, The Mozilla Corporation and Telefonica S.A.",
+    "source_sha256": "2e00b0cf3106a3d792f35711b7722740b76c02ee7300ea8c60f940584b7a8ac9",
+    "bundled_sha256": "2e00b0cf3106a3d792f35711b7722740b76c02ee7300ea8c60f940584b7a8ac9",
+    "static_axes": {}
+  },
+  {
     "name": "Iosevka",
     "category": "Terminal",
     "file": "iosevka.ttf",
