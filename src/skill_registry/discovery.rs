@@ -49,23 +49,30 @@ fn validate(descriptor: &Descriptor) -> crate::Result<&'static Skill> {
     Ok(skill)
 }
 
-pub(crate) fn run() -> crate::Result<()> {
+fn read_request() -> crate::Result<Vec<u8>> {
     crate::task_integrity::check_cancel()?;
     let mut bytes = Vec::new();
     io::stdin().lock().take(LIMIT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LIMIT {
-        return Err("Discovery descriptor exceeds 4096 bytes".into());
+        return Err("Discovery descriptor or candidate exceeds 4096 bytes".into());
     }
     // Windows PowerShell can prefix piped UTF-8 with a byte-order mark.
-    let json = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-    let descriptor = serde_json::from_slice(json)?;
+    if bytes.starts_with(b"\xef\xbb\xbf") { bytes.drain(..3); }
+    Ok(bytes)
+}
+
+pub(crate) fn run() -> crate::Result<()> {
+    let descriptor = serde_json::from_slice(&read_request()?)?;
     let skill = validate(&descriptor)?;
     let binding = saved_text::bind(skill.id, skill.version, saved_text::Adapter::Winforms, true)?;
     let observed = crate::flow::observe_discovery_fixture()?;
     crate::task_integrity::check_cancel()?;
-    println!(
-        "{}",
-        serde_json::json!({
+    println!("{}", candidate(skill, binding, observed));
+    Ok(())
+}
+
+fn candidate(skill: &Skill, binding: &saved_text::Binding, observed: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
             "schema": "reflexcore.discovery.candidate.v1",
             "status": "candidate",
             "application": FIXTURE,
@@ -79,7 +86,97 @@ pub(crate) fn run() -> crate::Result<()> {
             "effect_verification": "pending",
             "model_calls": 0,
             "observation_metrics": observed,
-        })
-    );
+    })
+}
+
+#[derive(Serialize)]
+struct Qualification<'a> {
+    schema: &'static str,
+    candidate_sha256: String,
+    run_id: &'a str,
+    verifier: &'static str,
+    matching_trial_id: &'a str,
+    mismatching_trial_id: &'a str,
+    matching: saved_text::Evidence<'a>,
+    mismatching: saved_text::Evidence<'a>,
+    elapsed_us: u128,
+    model_calls: u8,
+    admission_authority: bool,
+}
+
+fn check_candidate(value: &serde_json::Value) -> crate::Result<(&'static Skill, &'static saved_text::Binding)> {
+    let skill = SKILLS.iter().find(|s| s.id == saved_text::ID).ok_or("Missing saved-text operation")?;
+    let binding = saved_text::bind(skill.id, skill.version, saved_text::Adapter::Winforms, true)?;
+    let observed = &value["observation_metrics"];
+    let metric = |key: &str| observed[key].is_null() || observed[key].is_u64();
+    if !observed.as_object().is_some_and(|m| m.len()==2 && m.contains_key("uia_cpu_us")
+        && m.contains_key("uia_and_parent_sampled_private_bytes"))
+        || !metric("uia_cpu_us") || !metric("uia_and_parent_sampled_private_bytes")
+        || *value != candidate(skill, binding, observed.clone())
+    {
+        return Err("Candidate does not match the supported discovery contract".into());
+    }
+    Ok((skill,binding))
+}
+
+pub(crate) fn qualify() -> crate::Result<()> {
+    use sha2::{Digest,Sha256};
+    use std::time::Instant;
+
+    let value = serde_json::from_slice(&read_request()?)?;
+    let (skill, binding) = check_candidate(&value)?;
+    let fingerprint = format!("{:x}",Sha256::digest(serde_json::to_vec(&value)?));
+    let start = Instant::now();
+    let run = crate::task_integrity::run_id();
+    let matched = crate::task_integrity::run_id();
+    let mismatched = crate::task_integrity::run_id();
+    let (matching,mismatching) = crate::flow::qualify_discovery_fixture(binding, &run, &matched, &mismatched)?;
+    crate::task_integrity::check_cancel()?;
+    if !matching.matches_qualification(&run,true) || !mismatching.matches_qualification(&run,false) {
+        return Err(crate::task_integrity::Fault::VerificationFailed.into());
+    }
+    println!("{}",serde_json::to_string(&Qualification{
+        schema:"reflexcore.discovery.qualification.v1",
+        candidate_sha256:fingerprint,
+        run_id:&run,
+        verifier:skill.verifier,
+        matching_trial_id:&matched,
+        mismatching_trial_id:&mismatched,
+        matching,mismatching,
+        elapsed_us:start.elapsed().as_micros(),
+        model_calls:0,
+        admission_authority:false,
+    })?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qualification_rejects_incomplete_or_foreign_bindings_before_launch() {
+        let skill = SKILLS.iter().find(|s| s.id == saved_text::ID).unwrap();
+        let binding = saved_text::bind(skill.id, skill.version, saved_text::Adapter::Winforms, true).unwrap();
+        let request = candidate(skill, binding, serde_json::json!({
+            "uia_cpu_us": 0, "uia_and_parent_sampled_private_bytes": null
+        }));
+        assert!(check_candidate(&request).is_ok());
+        for (path, replacement) in [
+            ("/schema", serde_json::json!("old")),
+            ("/operation/version", serde_json::json!(2)),
+            ("/binding/adapter", serde_json::json!("notepad")),
+            ("/capabilities", serde_json::json!([])),
+            ("/verifier", serde_json::Value::Null),
+            ("/observation_metrics", serde_json::json!({})),
+            ("/effect_verification", serde_json::json!("verified")),
+        ] {
+            let mut foreign = request.clone();
+            *foreign.pointer_mut(path).unwrap() = replacement;
+            assert!(check_candidate(&foreign).is_err(), "{path}");
+        }
+        let mut foreign = request;
+        foreign["evidence"] = serde_json::json!({"run_id":"foreign"});
+        assert!(check_candidate(&foreign).is_err());
+    }
 }
