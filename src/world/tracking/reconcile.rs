@@ -332,3 +332,6 @@ pub(in crate::flow::world) fn run(args: &[&str]) -> Result<()> {
 #[cfg(test)]
 #[path = "reconcile/tests.rs"]
 mod tests;
+
+#[path = "reconcile/planning.rs"]
+pub(in crate::flow::world) mod planning;

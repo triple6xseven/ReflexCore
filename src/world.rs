@@ -714,12 +714,13 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             .as_slice()
         {
             ["track"] => return tracking::run(),
+            ["plan", rest @ ..] => return tracking::reconcile::planning::run(rest),
             ["reconcile", rest @ ..] => return tracking::reconcile::run(rest),
             ["observe"] | ["observe", "empty"] => Setup::Empty,
             ["observe", "matching"] => Setup::Matching,
             ["observe", "mismatching"] => Setup::Mismatching,
             _ => return Err(
-                "Usage: world track | world reconcile | world observe [empty|matching|mismatching]"
+                "Usage: world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
                     .into(),
             ),
         };

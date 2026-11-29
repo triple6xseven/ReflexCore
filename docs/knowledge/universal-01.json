@@ -242,6 +242,25 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "world-state-aware-planning-01",
+      "component": "universal",
+      "topic": "world-planning",
+      "kind": "contract",
+      "statement": "A read-only Goal proposal binds the current owned fixture generation, exact reconciled sequence and earliest freshness deadline. True agreement can satisfy a predicate or permit the existing copy route preview.",
+      "rationale": "The native composition supplies the fixed skills and typed preconditions, and agent plan_edges selects the route. Serialized proposals are diagnostics and cannot become queue authority.",
+      "reference": "docs/WORLD-STATE.md",
+      "commit": "9265c5e19b3e009fef8f01e1d4d9e076a7840715",
+      "dependencies": [
+        "src/world/tracking/reconcile/planning.rs",
+        "src/skill_registry/composition.rs",
+        "src/agent.rs",
+        "tasks/Test-WorldPlanning.py",
+        "docs/WORLD-STATE.md"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }

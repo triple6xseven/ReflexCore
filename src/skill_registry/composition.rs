@@ -103,8 +103,62 @@ fn preflight(graph: &[Step], grants: u8) -> Result<()> {
     }
     Ok(())
 }
+pub(crate) const COPY_GOAL_ID: &str = "editor.derive_copy";
+pub(crate) const COPY_START: &str = "new_owned_fixture";
+pub(crate) const COPY_TARGET: &str = "checked_derived_copy";
+pub(crate) const COPY_STEP_COUNT: usize = GRAPH.len();
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CopyCapabilities(u8);
+
+impl CopyCapabilities {
+    pub(crate) const OWNED_WINFORMS_PREVIEW: Self = Self(CREATE | READ | CONSUME | DERIVE | PUBLISH);
+    #[cfg(test)]
+    pub(crate) const VERIFY_ONLY: Self = Self(READ);
+
+    pub(crate) fn includes(self, required: Self) -> bool {
+        self.0 & required.0 == required.0
+    }
+}
+
+impl serde::Serialize for CopyCapabilities {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_seq([
+            (CREATE, "create"), (READ, "verify"), (CONSUME, "consume"),
+            (DERIVE, "derive"), (PUBLISH, "publish"),
+        ].into_iter().filter_map(|(capability, label)| (self.0 & capability != 0).then_some(label)))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct CopyEdge {
+    pub id: &'static str,
+    pub version: u8,
+    pub from: &'static str,
+    pub to: &'static str,
+    pub requires: CopyCapabilities,
+}
+
+pub(crate) fn preview_copy(capabilities: CopyCapabilities) -> Result<[CopyEdge; COPY_STEP_COUNT]> {
+    preflight(&GRAPH, capabilities.0)?;
+    saved_text::bind(saved_text::ID, u32::from(GRAPH[1].version), Adapter::Winforms, true)?;
+    let port = |state| match state {
+        Port::Document => "owned_document",
+        Port::LiveText => "verified_live_text",
+        Port::Derived => "derived_document",
+        Port::Checked => COPY_TARGET,
+    };
+    Ok(GRAPH.map(|step| CopyEdge {
+        id: step.id,
+        version: step.version,
+        from: step.input.map_or(COPY_START, port),
+        to: port(step.output),
+        requires: CopyCapabilities(step.permissions),
+    }))
+}
+
 pub(crate) fn catalog() -> Vec<serde_json::Value> {
-    [("editor.derive_copy",&GRAPH[..]),("editor.derive_chain",&CHAIN[..])].into_iter().map(|(id,steps)|
+    [(COPY_GOAL_ID,&GRAPH[..]),("editor.derive_chain",&CHAIN[..])].into_iter().map(|(id,steps)|
         serde_json::json!({"id":id,"version":1,"submission":"studio_approval","adapters":["winforms","winforms-background","notepad"],
             "permissions":["create","verify","consume","derive","publish"],
             "outputs":steps.iter().filter(|s|s.output==Port::Checked).count(),

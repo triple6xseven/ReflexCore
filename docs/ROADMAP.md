@@ -69,7 +69,9 @@ Checkpoint A, [Observation Foundation](WORLD-STATE.md), closed in PR #27
 at fa93668 with [Windows CI 46319318320](https://github.com/triple6xseven/ReflexCore/actions/runs/46319318320).
 Checkpoint B, Entity and State Tracking, closed in PR #28 at 937dada
 with [Windows CI 46321522182](https://github.com/triple6xseven/ReflexCore/actions/runs/46321522182).
-Checkpoint C adds [State Reconciliation](WORLD-STATE.md#state-reconciliation)
-for one predicate and current generation. The next checkpoint is State-Aware
-Planning. Start with a read-only, generation-bound planner input contract
-that blocks expired, conflicting or insufficient evidence before execution.
+Checkpoint C, State Reconciliation, closed in PR #29 at 520ed40
+with [Windows CI 46323794246](https://github.com/triple6xseven/ReflexCore/actions/runs/46323794246).
+Checkpoint D adds [State-Aware Planning](WORLD-STATE.md#state-aware-planning)
+for the read-only current-generation fixture preview. Checkpoint E will
+qualify the full observation-to-proposal path and the separate authorization,
+owned execution and terminal verification boundary.
