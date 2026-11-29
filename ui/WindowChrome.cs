@@ -40,9 +40,10 @@ public sealed partial class StudioWindow
             Padding=new Thickness(3,2,3,2),Margin=primary?new Thickness(12,0,13,0):new Thickness(4,0,5,0),
             VerticalAlignment=VerticalAlignment.Center
         };
+        capsule.CacheMode=new BitmapCache(2);
         GlassMaterial.Clip(keys, 16);
         capsule.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
-        capsule.SetResourceReference(Border.BorderBrushProperty,"GlassRim");
+        capsule.SetResourceReference(Border.BorderBrushProperty,"CaptionOutline");
         WindowChrome.SetIsHitTestVisibleInChrome(capsule,true);
         DockPanel.SetDock(capsule,Dock.Right);
         bar.Children.Add(capsule);

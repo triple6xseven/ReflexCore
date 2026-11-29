@@ -196,7 +196,7 @@ public sealed partial class StudioWindow
         // Paint the complete title region in one pass, including DWM's caption reservation.
         Resources["HeaderSurface"] = Gradient(Blend(bg,accent,.025),Blend(bg,cyan,.075));
         Resources["CaptionOutline"] = Gradient(Blend(rim,cyan,.24),Blend(rim,accent,.66));
-        Resources["CaptionGlass"] = GlassProfile(Blend(bg, cyan, .18), bg, Blend(bg, card, .45), Blend(bg, accent, .25));
+        Resources["CaptionGlass"] = GlassProfile(Alpha(Blend(card,cyan,.21),164),Alpha(card,95),Alpha(card,84),Alpha(Blend(card,accent,.29),162));
         Resources["SwitchOff"] = Gradient(Blend(Col(theme.Track),card,.40),bg);
         Resources["SwitchThumb"] = Fill(Blend(Col(theme.Text),cyan,.16));
         Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.5,.5),theme.Dark?92:32,.49,.49);

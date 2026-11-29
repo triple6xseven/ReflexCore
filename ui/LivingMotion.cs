@@ -15,7 +15,7 @@ sealed class LivingMotion
     // reflected colours together while the edges of the sheet fan out.
     static Geometry Wave(double t,bool crest,bool face)
     {
-        Point P(double x,double y,double spread)=>new Point(x,y+t*spread);
+        Point P(double x,double y,double spread)=>new Point(x,y+t*(6+Math.Abs(spread)*.65));
         var shape=new StreamGeometry();
         using(var g=shape.Open())
         {
