@@ -116,6 +116,16 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(group,"Font category");
         pickers.Children.Add(role);
         pickers.Children.Add(group);
+        var applyAll=new System.Windows.Controls.Primitives.ToggleButton
+        {
+            Content="Apply to all roles",
+            IsChecked=WidgetSettings.Bool(typeSettings,"apply_all",true),
+            Padding=new Thickness(10,6,10,6),
+            Margin=new Thickness(8,0,0,6)
+        };
+        applyAll.SetResourceReference(StyleProperty,"LivingToggle");
+        role.IsEnabled=applyAll.IsChecked!=true;
+        pickers.Children.Add(applyAll);
         Space(panel,pickers,9);
 
         TextBox Field(string label)
@@ -176,6 +186,13 @@ public sealed partial class StudioWindow
             catch(IOException){feedback.Text="Typography could not be saved.";}
             catch(UnauthorizedAccessException){feedback.Text="Typography settings are unavailable.";}
         }
+        applyAll.Click+=(_,_)=>{
+            bool all=applyAll.IsChecked==true;
+            role.IsEnabled=!all;
+            typeSettings["apply_all"]=all;
+            feedback.Text=all?"The next selection applies to every role.":"The next selection applies to the selected role.";
+            Save();
+        };
         bool changing=false;
         var favorites=new HashSet<string>(WidgetSettings.String(typeSettings,"favorites").Split('|'));
         void Refresh()
@@ -193,9 +210,11 @@ public sealed partial class StudioWindow
         sample.TextChanged+=(_,_)=>FontSpecimen.SetSample(gallery,sample.Text);
         gallery.SelectionChanged+=(_,_)=>{
             if(changing||!(gallery.SelectedItem is StudioFont font))return;
-            typeSettings["font_"+(string)role.SelectedItem]=font.name;
+            bool all=applyAll.IsChecked==true;
+            foreach(string target in all?FontRoles:new[]{(string)role.SelectedItem})
+                typeSettings["font_"+target]=font.name;
             ApplyTypography();
-            feedback.Text=role.SelectedItem+" · "+font.name+" · native coverage "+font.Coverage;
+            feedback.Text=(all?"All roles":(string)role.SelectedItem)+" · "+font.name+" · native coverage "+font.Coverage;
             Save();
         };
         var commands=new WrapPanel();

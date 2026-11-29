@@ -1,6 +1,6 @@
 # Studio typography
 
-Open **Appearance → Typography Studio**. Select one of the seven type roles, then search or filter the gallery and choose a font. The specimen reflects the custom text. The adjacent panel previews the current heading, body, navigation, button, technical, log and metric styles. Use **Toggle favorite** to collect fonts in the Favorites category.
+Open **Appearance → Typography Studio**. A font selection applies to all seven roles by default. Turn off **Apply to all roles** to change just the selected role. The specimen reflects the custom text. The adjacent panel previews the current heading, body, navigation, button, technical, log and metric styles. Use **Toggle favorite** to collect fonts in the Favorites category.
 
 Six presets are supplied. Emerald Glass uses Manrope and JetBrains Mono. Neural Studio uses Inter, Space Grotesk and IBM Plex Mono. Cyber Engine uses Exo 2, Rajdhani and Cascadia Code. Signature pairs Onest and Cormorant Garamond. Soft Pastel pairs Outfit and Comfortaa. Industrial pairs IBM Plex Sans and IBM Plex Mono. Artistic faces can be selected for a role without changing other roles. Theme defaults choose a preset and can be restored at any time. One personal configuration can be saved and recalled independently from the active configuration. Body weight includes WPF simulated emphasis where a family provides only the bundled regular face.
 
