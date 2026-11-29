@@ -119,7 +119,7 @@ public sealed partial class StudioWindow
             Resources["GlassInnerDepth"] = Resources["GlassInnerEdge"] = Resources["GlassButtonGlow"] = Brushes.Transparent;
             Resources["FeaturedGlow"] = null;
             Resources["GlassFeatured"] = SystemColors.WindowBrush;
-            Resources["CaptionGlass"] = Resources["SwitchOff"] = SystemColors.WindowBrush;
+            Resources["CaptionBed"] = Resources["CaptionGlass"] = Resources["SwitchOff"] = SystemColors.WindowBrush;
             Resources["SwitchThumb"] = SystemColors.WindowTextBrush;
             Resources["LivingRail"] = Resources["LivingNavActive"] = SystemColors.WindowBrush;
             Resources["LivingAction"] = SystemColors.HighlightBrush;
@@ -163,6 +163,10 @@ public sealed partial class StudioWindow
         Resources["LivingWell"] = Fill(Blend(bg, card, .35));
         var rim=Blend(Col(theme.Track),cyan,theme.Dark?.31:.19);
         Resources["LivingLine"] = GlassProfile(Blend(rim,cyan,.22), rim, Blend(card,rim,.38), Blend(rim,accent,.32));
+        var bed = new LinearGradientBrush(Alpha(bg,0), bg, 0);
+        bed.GradientStops.Add(new GradientStop(bg,.39));
+        bed.Freeze();
+        Resources["CaptionBed"] = bed;
         Resources["CaptionOutline"] = Gradient(Blend(rim,cyan,.24),Blend(rim,accent,.66));
         Resources["CaptionGlass"] = GlassProfile(Blend(bg, cyan, .18), bg, Blend(bg, card, .45), Blend(bg, accent, .25));
         Resources["SwitchOff"] = Gradient(Blend(Col(theme.Track),card,.40),bg);

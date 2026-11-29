@@ -21,6 +21,12 @@ public sealed partial class StudioWindow
         var crest = living.Waves(.98, crest:true);
         crest.OpacityMask = LivingMotion.GradientMask();
         captionFrame.Children.Add(crest);
+        // The acrylic frame can expose DWM's own glyphs behind custom caption
+        // buttons. Tint the native button reservation, fading into the header.
+        var captionBed = new Border { Width=246, HorizontalAlignment=HorizontalAlignment.Right,
+            IsHitTestVisible=false };
+        captionBed.SetResourceReference(Border.BackgroundProperty,"CaptionBed");
+        captionFrame.Children.Add(captionBed);
         captionFrame.Children.Add(caption);
         DockPanel.SetDock(captionFrame,Dock.Top);
         chromeRoot.Children.Add(captionFrame);
