@@ -71,9 +71,12 @@ public sealed partial class StudioWindow
     }
     static void AddSwitch(Panel parent,string text,Sw control,Action<bool> change)
     {
-        var row=new DockPanel{Margin=new Thickness(0,4,0,4)};control.Changed+=change;
+        control.Content=text;
+        control.Padding=new Thickness(7,5,7,5);
+        control.Margin=new Thickness(0,3,0,3);
+        control.Changed+=change;
         System.Windows.Automation.AutomationProperties.SetName(control,text);
-        DockPanel.SetDock(control,Dock.Right);row.Children.Add(control);row.Children.Add(Label(text,13));parent.Children.Add(row);
+        parent.Children.Add(control);
     }
     static ComboBox Choice(Panel panel,string text,string[] options){
         var label=Label(text,12,"Sub");label.Margin=new Thickness(0,6,0,3);panel.Children.Add(label);

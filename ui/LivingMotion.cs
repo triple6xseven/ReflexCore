@@ -11,14 +11,38 @@ namespace ReflexCore.Studio;
 
 sealed class LivingMotion
 {
-    static readonly Geometry Ribbon = ParseGeometry("M-10,56 C22,55 31,16 56,27 C73,35 85,50 115,14 L115,33 C90,64 70,50 52,39 C30,26 24,71 -10,65 Z");
-    static readonly Geometry Strand = ParseGeometry("M0,62 C27,66 31,23 52,33 C72,42 88,57 110,23");
+    static readonly Geometry Ribbon = ParseGeometry("M-10,29 C18,16 29,13 46,34 C63,58 76,53 90,29 C98,17 105,12 119,14 L119,22 C102,23 100,29 92,41 C76,67 60,70 43,48 C25,25 16,26 -10,35 Z");
+    static readonly Geometry Strand = ParseGeometry("M-10,35 C16,26 25,25 43,48 C60,70 76,67 92,41 C100,29 102,23 119,22");
     static readonly Geometry Orbit = ParseGeometry("M2,36 C2,17 36,2 77,2 C118,2 152,17 152,36 C152,55 118,70 77,70 C36,70 2,55 2,36 Z");
     readonly DispatcherTimer timer = new(DispatcherPriority.Background);
     readonly Stopwatch clock = new();
     readonly List<(Grid Subject, TranslateTransform Offset, ScaleTransform Scale, double Phase)> waves = new();
     readonly List<(Ellipse Glow, TranslateTransform Offset, double Phase, double Strength)> fields = new();
     readonly List<Ellipse> cores = new();
+    readonly List<(System.Windows.Shapes.Rectangle Sheet, TranslateTransform Drift, RotateTransform Turn, double Phase)> roomLights = new();
+
+    internal Grid BackgroundField()
+    {
+        var field=new Grid { ClipToBounds=true,IsHitTestVisible=false };
+        surfaces.Add(field);
+        string[] layers={"LivingRoomEmerald","LivingRoomCyan","LivingRoomViolet"};
+        for(int i=0;i<layers.Length;i++)
+        {
+            var drift=new TranslateTransform();
+            var turn=new RotateTransform(i*7-7);
+            var transform=new TransformGroup();
+            transform.Children.Add(turn);
+            transform.Children.Add(drift);
+            var sheet=new System.Windows.Shapes.Rectangle {
+                RenderTransform=transform,RenderTransformOrigin=new Point(.5,.5),
+                Margin=new Thickness(-170,-135,-170,-135),Opacity=.62
+            };
+            sheet.SetResourceReference(Shape.FillProperty,layers[i]);
+            field.Children.Add(sheet);
+            roomLights.Add((sheet,drift,turn,i*2.1));
+        }
+        return field;
+    }
     double verifiedAt = double.NegativeInfinity;
     bool working, verifying;
     readonly List<RotateTransform> orbits = new();
@@ -142,11 +166,13 @@ sealed class LivingMotion
         return mark;
     }
 
-    static Brush RibbonBrush(Color color)
+    static Brush RibbonBrush(Color color,bool edge)
     {
         var brush = new LinearGradientBrush { StartPoint = new(.02,.3), EndPoint = new(.95,.8) };
         brush.GradientStops.Add(new(Color.FromArgb(0,color.R,color.G,color.B), 0));
-        brush.GradientStops.Add(new(Color.FromArgb(175,color.R,color.G,color.B), .55));
+        brush.GradientStops.Add(new(Color.FromArgb(edge?(byte)220:(byte)135,color.R,color.G,color.B),.38));
+        brush.GradientStops.Add(new(Color.FromArgb(edge?(byte)250:(byte)92,
+            (byte)((color.R+255)/2),(byte)((color.G+255)/2),(byte)((color.B+255)/2)),.57));
         brush.GradientStops.Add(new(Color.FromArgb(0,color.R,color.G,color.B), 1));
         brush.Freeze();
         return brush;
@@ -160,14 +186,15 @@ sealed class LivingMotion
 
         static void Apply(Color color, List<Path> paths)
         {
-            var gradient = RibbonBrush(color);
+            var gradient = RibbonBrush(color,false);
+            var crest = RibbonBrush(color,true);
             var orbital=new LinearGradientBrush(Color.FromArgb(130,color.R,color.G,color.B),color,35);
             orbital.GradientStops.Add(new GradientStop(Color.FromArgb(18,color.R,color.G,color.B),.40));
             orbital.Freeze();
             foreach (var path in paths)
             {
                 if (path.Data == Ribbon) path.Fill = gradient;
-                else path.Stroke = path.Data==Orbit?orbital:gradient;
+                else path.Stroke = path.Data==Orbit?orbital:crest;
             }
         }
     }
@@ -175,6 +202,7 @@ sealed class LivingMotion
     internal void Set(bool enabled, bool upper, bool hidden, bool staticOnly)
     {
         ultra = upper;
+        if(staticOnly)verifiedAt=double.NegativeInfinity;
         foreach (var surface in surfaces)
             surface.Visibility = staticOnly ? Visibility.Hidden : Visibility.Visible;
         if (!enabled || hidden || staticOnly)
@@ -196,6 +224,15 @@ sealed class LivingMotion
         double angle=activeTime*(ultra?1:.65);
         double completion=Math.Max(0,1-(activeTime-verifiedAt)/1.45);
         double breathing=Math.Sin(angle*.41);
+        foreach(var light in roomLights)
+        {
+            if(!light.Sheet.IsVisible)continue;
+            double phase=angle*.28+light.Phase;
+            light.Drift.X=Math.Sin(phase)*(ultra?145:90);
+            light.Drift.Y=Math.Cos(phase*.87)*(ultra?95:62);
+            light.Turn.Angle=Math.Sin(phase*.64)*6;
+            light.Sheet.Opacity=.64+.25*Math.Sin(phase+.5);
+        }
         foreach(var field in fields)
         {
             if(!field.Glow.IsVisible)continue;

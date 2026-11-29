@@ -15,7 +15,7 @@ public sealed partial class StudioWindow
     void InitCaption()
     {
         Content=chromeRoot;
-        captionFrame.SetResourceReference(Panel.BackgroundProperty, "Card");
+        captionFrame.SetResourceReference(Panel.BackgroundProperty, "CaptionGlass");
         captionFrame.Children.Add(living.LightField(.40));
         captionFrame.Children.Add(living.Waves(.98));
         captionFrame.Children.Add(caption);
@@ -30,17 +30,81 @@ public sealed partial class StudioWindow
     static void PopulateCaption(Window window,DockPanel bar,string windowTitle)
     {
         bar.SetResourceReference(Panel.BackgroundProperty,"Card");
-        foreach(var item in new (string symbol,string name,Action click)[]{
-            ("×","Close",window.Close),("□","Maximize or restore",()=>window.WindowState=window.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized),
-            ("−","Minimize",()=>window.WindowState=WindowState.Minimized)}){
-            var button=Command(item.symbol,item.click);button.ToolTip=item.name;button.Width=38;button.Padding=new Thickness(0);
-            if(window is StudioWindow){button.SetResourceReference(StyleProperty,"LivingButton");button.Margin=new Thickness(0,7,5,7);}
-            System.Windows.Automation.AutomationProperties.SetName(button,item.name);WindowChrome.SetIsHitTestVisibleInChrome(button,true);
-            DockPanel.SetDock(button,Dock.Right);bar.Children.Add(button);
+        bool primary = window is StudioWindow;
+        var keys = new StackPanel { Orientation=Orientation.Horizontal };
+        var capsule = new Border {
+            Child=keys,CornerRadius=new CornerRadius(20),BorderThickness=new Thickness(1),
+            Padding=new Thickness(3,2,3,2),Margin=primary?new Thickness(12,0,13,0):new Thickness(4,0,5,0),
+            VerticalAlignment=VerticalAlignment.Center
+        };
+        capsule.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
+        capsule.SetResourceReference(Border.BorderBrushProperty,"CaptionOutline");
+        WindowChrome.SetIsHitTestVisibleInChrome(capsule,true);
+        DockPanel.SetDock(capsule,Dock.Right);
+        bar.Children.Add(capsule);
+
+        var minimise = CaptionButton("Minimize","M1,5 L13,5",() => SystemCommands.MinimizeWindow(window));
+        var maximise = CaptionButton("Maximize","M2,1 L12,1 12,11 2,11 Z",() =>
+        {
+            if(window.WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(window);
+            else SystemCommands.MaximizeWindow(window);
+        });
+        var close = CaptionButton("Close","M2,1 L12,11 M12,1 L2,11",window.Close);
+        close.SetResourceReference(Control.ForegroundProperty,"Accent");
+        foreach (var button in new[]{minimise,maximise,close})
+        {
+            button.Width=primary?43:29;
+            button.Height=primary?30:23;
+            keys.Children.Add(button);
         }
-        if(window is StudioWindow && window.Icon!=null)
-            bar.Children.Add(new Image{Source=window.Icon,Width=28,Height=28,Margin=new Thickness(16,0,10,0)});
-        var name=Heading(windowTitle,window is StudioWindow?19:13);name.Margin=new Thickness(window is StudioWindow?0:12,0,0,0);bar.Children.Add(name);
+        window.StateChanged+=(_,_)=>{
+            bool isMax=window.WindowState==WindowState.Maximized;
+            string action=isMax?"Restore":"Maximize";
+            ((System.Windows.Shapes.Path)maximise.Content).Data=CaptionGeometry(isMax
+                ?"M2,4 L10,4 10,12 2,12 Z M5,4 L5,1 13,1 13,9 10,9"
+                :"M2,1 L12,1 12,11 2,11 Z");
+            maximise.ToolTip=action;
+            System.Windows.Automation.AutomationProperties.SetName(maximise,action);
+        };
+
+        if(primary && window.Icon!=null)
+        {
+            var mark=new Border {
+                CornerRadius=new CornerRadius(16),Width=32,Height=32,VerticalAlignment=VerticalAlignment.Center,
+                BorderThickness=new Thickness(1),Margin=new Thickness(16,0,10,0),
+                Child=new Image{Source=window.Icon,Width=23,Height=23}
+            };
+            mark.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
+            mark.SetResourceReference(Border.BorderBrushProperty,"CaptionOutline");
+            bar.Children.Add(mark);
+        }
+        var name=Heading(windowTitle,primary?20:13);
+        name.Margin=new Thickness(primary?0:12,0,0,0);
+        bar.Children.Add(name);
+    }
+
+    static Button CaptionButton(string label,string shape,Action click)
+    {
+        var button=Command(label,click);
+        var icon=new System.Windows.Shapes.Path {
+            Data=CaptionGeometry(shape),Width=13,Height=12,StrokeThickness=1.55,
+            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,
+            Stretch=Stretch.None,IsHitTestVisible=false
+        };
+        icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new System.Windows.Data.Binding(nameof(Control.Foreground)){
+            Source=button
+        });
+        button.Content=icon;
+        button.ToolTip=label;
+        button.SetResourceReference(StyleProperty,"LivingCaptionButton");
+        return button;
+    }
+
+    static Geometry CaptionGeometry(string outline)
+    {
+        var geometry=Geometry.Parse(outline);
+        geometry.Freeze();
+        return geometry;
     }
 
     static void SetThemedDialogContent(Window window,UIElement content)

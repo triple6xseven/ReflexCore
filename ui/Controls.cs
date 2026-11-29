@@ -10,53 +10,6 @@ using System.Windows.Media.Animation;
 
 namespace ReflexCore.Studio;
 
-// Переключатель-тумблер (цвета берёт из темы).
-class Sw : Grid {
-    public bool On;
-    public event Action<bool> Changed;           // только от действий пользователя
-    readonly Border track = new(), thumb = new();
-    readonly TranslateTransform tt = new();
-    readonly TextBlock mark=new(){Text="✓",FontSize=18,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(3,0,0,0),VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
-
-    public Sw(bool on) {
-        On = on; Width = 46; Height = 26; Cursor = Cursors.Hand; Background = Brushes.Transparent;
-        track.SetResourceReference(Border.CornerRadiusProperty,"SwitchCorner");
-        track.BorderThickness=new Thickness(1);track.SetResourceReference(Border.BorderBrushProperty,"Sub");
-        thumb.Width = 20; thumb.Height = 20; thumb.SetResourceReference(Border.CornerRadiusProperty,"ThumbCorner"); thumb.SetResourceReference(Border.BackgroundProperty,"OnAccent");
-        thumb.HorizontalAlignment = HorizontalAlignment.Left; thumb.Margin = new Thickness(3); thumb.RenderTransform = tt;
-        Children.Add(track); Children.Add(thumb);
-        mark.SetResourceReference(TextBlock.ForegroundProperty,"Text");Children.Add(mark);Loaded+=(_,_)=>RefreshSkin();
-        Paint(false);
-        Focusable=true;
-        KeyDown+=(_,e)=>{if(e.Key is Key.Space or Key.Enter){On=!On;Paint(true);Changed?.Invoke(On);e.Handled=true;}};
-        MouseLeftButtonUp += (_, _) => { On = !On; Paint(true); Changed?.Invoke(On); Fx.Pop(this); };
-    }
-
-    public void Put(bool v) { On = v; Paint(false); }
-    public void RefreshSkin(){
-        int kind=TryFindResource("ControlKind") is int k?k:0;
-        track.SetResourceReference(Border.BackgroundProperty,kind==1?"PopupSurface":On?"Accent":"Track");
-        mark.SetResourceReference(TextBlock.ForegroundProperty,kind==1?"XPCheck":"Text");
-        mark.Visibility=kind==1&&On?Visibility.Visible:Visibility.Collapsed;
-        thumb.Visibility=kind==1?Visibility.Collapsed:Visibility.Visible;
-        track.Width=kind==1?24:46;track.Height=kind is 1 or 3?22:26;track.HorizontalAlignment=HorizontalAlignment.Left;track.VerticalAlignment=VerticalAlignment.Center;
-        thumb.Width=kind==3?12:kind==4?16:20;thumb.Height=kind==4?16:20;
-        thumb.LayoutTransform=kind==4?new RotateTransform(45):null;
-    }
-
-    void Paint(bool anim) {
-        RefreshSkin();
-        track.SetResourceReference(Border.BackgroundProperty, TryFindResource("ControlKind") is int kind&&kind==1?"PopupSurface":On ? "Accent" : "Track");
-        double to = On ? 20 : 0;
-        if (anim && Fx.MotionEnabled) {
-            IEasingFunction ez = Fx.Fun && Fx.Click ? new BackEase { Amplitude = 0.9, EasingMode = EasingMode.EaseOut } : new CubicEase { EasingMode = EasingMode.EaseOut };
-            tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(Fx.Fun && Fx.Click ? 380 : 140)) { EasingFunction = ez });
-        } else {
-            tt.BeginAnimation(TranslateTransform.XProperty, null); tt.X = to;
-        }
-    }
-}
-
 // Ползунок: в режиме бесполезных анимаций ручка живёт на пружине (инерция, перелёт, растяжение).
 // Само значение при этом точное и меняется мгновенно.
 class Sld : Grid {
