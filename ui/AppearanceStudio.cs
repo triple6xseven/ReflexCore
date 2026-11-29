@@ -28,8 +28,8 @@ public sealed partial class StudioWindow
         wall.SelectionChanged+=(_,_)=>{chosenWall=new[]{null,"alien-studio.png","gothic-studio.png","zxc-2003-studio.png","zxc-overdrive-rain.png"}[wall.SelectedIndex];RefreshBackground();};
         var tintLabel=Label("",12,"Sub");material.Children.Add(tintLabel);
         var slider=new Sld(0,100,tint);material.Children.Add(slider);
-        System.Windows.Automation.AutomationProperties.SetName(slider,"Material opacity");
-        void PaintTint(){tintLabel.Text="Material opacity · "+tint.ToString("0")+"%";}
+        System.Windows.Automation.AutomationProperties.SetName(slider,"Theme artwork tint");
+        void PaintTint(){tintLabel.Text="Theme artwork tint · "+tint.ToString("0")+"%";}
         slider.Changed+=v=>{tint=v;PaintTint();RefreshBackground();};PaintTint();
         var behaviour=Section(detail,"Motion");
         var appearanceFeedback = WidgetHint("");

@@ -90,7 +90,7 @@ internal static class InstallPath
     internal static void RequireClosed(string root)
     {
         using (var query = new ManagementObjectSearcher(
-            "SELECT Name,ExecutablePath,CommandLine FROM Win32_Process WHERE Name='ReflexCore.exe' OR Name='Godot.exe' OR Name='reflexcore.exe' OR Name='powershell.exe' OR Name='wscript.exe'"))
+            "SELECT Name,ExecutablePath,CommandLine FROM Win32_Process WHERE Name='ReflexCore.exe' OR Name='ReflexCore.StudioHost.exe' OR Name='Godot.exe' OR Name='reflexcore.exe' OR Name='powershell.exe' OR Name='wscript.exe'"))
         using (var results = query.Get())
         {
             foreach (ManagementObject process in results)
