@@ -53,7 +53,7 @@ public sealed partial class StudioWindow
     readonly Border skillWorkspace = new();
     readonly TextBlock skillStatus = new();
     readonly ListBox skillList = new();
-    readonly StackPanel skillGraph = new() { Orientation = Orientation.Horizontal };
+    readonly Canvas skillGraph = new() { Height=310 };
     readonly StackPanel skillInspector = new();
     readonly WrapPanel flowPicker = new();
     StudioSkillCatalog skillCatalog;
@@ -66,7 +66,7 @@ public sealed partial class StudioWindow
         var root = new Grid { Margin = new Thickness(22,6,22,22) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1,GridUnitType.Star) });
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(205) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1,GridUnitType.Star) });
 
         var header = new DockPanel { Margin = new Thickness(0,0,0,13) };
@@ -102,7 +102,8 @@ public sealed partial class StudioWindow
         Grid.SetRow(left,1);
         root.Children.Add(left);
 
-        var flow = new StackPanel { Margin = new Thickness(15) };
+        var flow = new StackPanel { Margin = new Thickness(13) };
+        var stageContent = new StackPanel();
         flow.Children.Add(Heading("Composition sequence",18));
         Space(flow,Detail("Select a step to inspect its typed ports. Use the horizontal scrollbar to pan."),7);
         AutomationProperties.SetName(flowPicker,"Available compositions");
@@ -110,9 +111,11 @@ public sealed partial class StudioWindow
         var graphScroll = new ScrollViewer
         {
             Content=skillGraph, HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility=ScrollBarVisibility.Disabled, CanContentScroll=false
+            VerticalScrollBarVisibility=ScrollBarVisibility.Auto, CanContentScroll=false
         };
         graphScroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Resources["LivingScroll"];
+        graphScroll.SetResourceReference(BackgroundProperty,"LivingWell");
+        graphScroll.MaxHeight=440;
         Space(flow,LivingCard(graphScroll),12);
         var zoomScale = new ScaleTransform(1,1);
         skillGraph.LayoutTransform = zoomScale;
@@ -125,9 +128,17 @@ public sealed partial class StudioWindow
         history.Margin = new Thickness(6,0,0,0);
         commands.Children.Add(history);
         Space(flow,commands,9);
-        Space(flow,skillInspector,15);
+        var inspect=StatusPanel("Node inspector","\uE8F1");
+        inspect.Children.Add(skillInspector);
+        flow.Margin=new Thickness(13);
+        stageContent.Children.Add(LivingCard(flow));
+        var evidence=StatusPanel("Execution evidence","\uE9D9");
+        evidence.Children.Add(Detail("Inspect the terminal receipt in Queue & History after running an approved composition.",12));
+        Space(evidence,LivingButton("Open queue receipts", () => SelectPage(QueuePage)),8);
+        Space(stageContent,LivingCard(evidence),12);
+        var workspace=SplitWorkspace(stageContent,LivingCard(inspect),240);
         var details = new ScrollViewer();
-        ConfigureScroll(details,flow);
+        ConfigureScroll(details,workspace);
         var right = LivingCard(details);
         right.Margin = new Thickness(7,0,0,0);
         Grid.SetColumn(right,1);
@@ -189,25 +200,80 @@ public sealed partial class StudioWindow
     {
         skillGraph.Children.Clear();
         foreach (Button option in flowPicker.Children)
-            option.SetResourceReference(StyleProperty, (string)option.Tag == flow?.id ? "LivingPrimary" : "LivingButton");
-        if (flow == null) return;
-        for (int i = 0; i < flow.steps.Length; i++)
+            option.SetResourceReference(StyleProperty,(string)option.Tag==flow?.id?"LivingPrimary":"LivingButton");
+        if (flow==null) return;
+
+        const double nodeWidth=171, nodeHeight=81, columnPitch=206, rowPitch=133;
+        int columns=Math.Min(3,flow.steps.Length);
+        int rows=(flow.steps.Length+columns-1)/columns;
+        skillGraph.Width=22+columns*columnPitch;
+        skillGraph.Height=34+rows*rowPitch;
+        var dot=new GeometryDrawing(Fill(Color.FromArgb(92,113,159,165)),null,new EllipseGeometry(new Point(2,2),1,1));
+        var dots=new DrawingBrush(dot){TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute,
+            Viewport=new Rect(0,0,17,17),Stretch=Stretch.None,AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top};
+        dots.Freeze();
+        skillGraph.Background=dots;
+        Point Position(int index)
         {
-            var step = flow.steps[i];
-            if (step.depends_on.HasValue)
-            {
-                var edge = Label(" → ",17,"Accent");
-                skillGraph.Children.Add(edge);
-            }
-            var button = LivingButton(step.skill, () => ShowStep(flow, step));
-            var card = new StackPanel();
-            card.Children.Add(Heading(step.skill,13));
-            Space(card,Detail((step.input ?? "Start") + " → " + step.output,12),6);
-            button.Content = card;
-            button.Margin = new Thickness(6);
-            skillGraph.Children.Add(button);
+            int row=index/columns;
+            int column=index%columns;
+            return new Point(22+(row%2==0?column:columns-1-column)*columnPitch,26+row*rowPitch);
         }
-        ShowStep(flow,flow.steps[0]);
+
+        for (int i=0;i<flow.steps.Length;i++)
+        {
+            int? parent=flow.steps[i].depends_on;
+            if (!parent.HasValue || parent.Value<0 || parent.Value>=i) continue;
+            Point a=Position(parent.Value), b=Position(i);
+            var curve=new PathFigure();
+            if (a.Y!=b.Y)
+            {
+                curve.StartPoint=new Point(a.X+nodeWidth/2,a.Y+nodeHeight);
+                curve.Segments.Add(new LineSegment(new Point(b.X+nodeWidth/2,b.Y),true));
+            }
+            else
+            {
+                double sign=b.X>a.X?1:-1;
+                curve.StartPoint=new Point(a.X+(sign>0?nodeWidth:0),a.Y+nodeHeight/2);
+                var end=new Point(b.X+(sign>0?0:nodeWidth),b.Y+nodeHeight/2);
+                curve.Segments.Add(new BezierSegment(new Point(curve.StartPoint.X+20*sign,curve.StartPoint.Y),
+                    new Point(end.X-20*sign,end.Y),end,true));
+            }
+            var geometry=new PathGeometry(new[]{curve});
+            geometry.Freeze();
+            var edge=new System.Windows.Shapes.Path{Data=geometry,StrokeThickness=1.5,Opacity=.72,IsHitTestVisible=false};
+            edge.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"Accent2");
+            skillGraph.Children.Add(edge);
+        }
+        var nodes=new Button[flow.steps.Length];
+        void Select(int selected)
+        {
+            for(int i=0;i<nodes.Length;i++)
+                nodes[i].SetResourceReference(BorderBrushProperty,i==selected?"Accent":"LivingLine");
+            ShowStep(flow,flow.steps[selected]);
+        }
+        for (int i=0;i<flow.steps.Length;i++)
+        {
+            int index=i;
+            var step=flow.steps[i];
+            var button=LivingButton(step.skill,() => Select(index));
+            var card=new StackPanel();
+            var name=Heading(step.skill,11);
+            name.TextTrimming=TextTrimming.CharacterEllipsis;
+            card.Children.Add(name);
+            Space(card,Detail("In    "+(step.input??"Start"),11),6);
+            Space(card,Detail("Out  "+step.output,11),3);
+            button.Content=card;
+            button.Width=nodeWidth;
+            button.Height=nodeHeight;
+            button.HorizontalContentAlignment=HorizontalAlignment.Left;
+            Point origin=Position(i);
+            Canvas.SetLeft(button,origin.X);
+            Canvas.SetTop(button,origin.Y);
+            skillGraph.Children.Add(button);
+            nodes[i]=button;
+        }
+        if(nodes.Length>0)Select(0);
     }
 
     void ShowStep(StudioSkillFlow flow, StudioSkillStep step)

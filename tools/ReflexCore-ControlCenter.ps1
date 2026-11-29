@@ -1,12 +1,20 @@
-﻿param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Overview','Agent','Models','Diagnostics')][string]$InitialTab='Overview')
+param([switch]$SelfTest,[switch]$UiSmoke,[ValidateSet('Overview','Agent','Models','Diagnostics')][string]$InitialTab='Overview',[string]$RuntimeRoot)
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
-if (Test-Path -LiteralPath (Join-Path $root "portable.flag")) {
-    $env:REFLEXCORE_COMPANION_DIRECTORY = Join-Path $root "data/companion3d"
+$runtime=$root
+if($RuntimeRoot){
+
+    $runtime=(Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
+    foreach($required in 'tools/Ensure-ReflexCore-Tray.ps1','tools/ReflexCore-Tray.ps1','tasks/verify-handoff.ps1'){
+        if(!(Test-Path -LiteralPath (Join-Path $runtime $required) -PathType Leaf)){throw 'The selected ReflexCore installation is incomplete.'}
+    }
+}
+if (Test-Path -LiteralPath (Join-Path $runtime "portable.flag")) {
+    $env:REFLEXCORE_COMPANION_DIRECTORY = Join-Path $runtime "data/companion3d"
 }
 try {
     if (-not $SelfTest -and -not $UiSmoke) {
-        try { & (Join-Path $root 'tools\Ensure-ReflexCore-Tray.ps1') }
+        try { & (Join-Path $runtime 'tools\Ensure-ReflexCore-Tray.ps1') }
         catch { Write-Warning 'Tray not started; main UI will still open.' }
     }
     # Combine existing native WinForms implementations into ONE in-process UI assembly.
@@ -30,19 +38,19 @@ try {
     $refs+=$studio
     Add-Type -TypeDefinition $source -ReferencedAssemblies $refs -ErrorAction Stop
     if($UiSmoke){
-        [ReflexCore.Control.Center]::Smoke($root)
+        [ReflexCore.Control.Center]::Smoke($runtime)
         exit 0
     }
     if($SelfTest){
-        [ReflexCore.Control.Center]::SelfTest($root)
+        [ReflexCore.Control.Center]::SelfTest($runtime)
         [ReflexCore.Control.ShellModernizer]::SelfTest()
-        [ReflexCore.Control.ModelPanel]::SelfTest($root)
-        [ReflexCore.Diagnostics.Dashboard]::SelfTest($root)
+        [ReflexCore.Control.ModelPanel]::SelfTest($runtime)
+        [ReflexCore.Diagnostics.Dashboard]::SelfTest($runtime)
         exit 0
     }
-    [ReflexCore.Control.Center]::Run($root,$InitialTab)
+    [ReflexCore.Control.Center]::Run($runtime,$InitialTab)
 } catch {
-    $path=Join-Path $root 'data\bridge\control-center-error.txt'
+    $path=Join-Path $runtime 'data\bridge\control-center-error.txt'
     New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent)|Out-Null
     [IO.File]::WriteAllText($path,$_.Exception.ToString())
     Write-Error $_

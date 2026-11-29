@@ -111,7 +111,7 @@ public sealed partial class StudioWindow
         if(!widgets.IsVisible || native.IsVisible || widgets.Content==null)throw new InvalidOperationException("Widget settings page unavailable");
         SelectPage(6);
         foreach(var theme in Theme.All){ApplyTheme(theme,false);UpdateLayout();}
-        Width=900;UpdateLayout();if(railWidth.Width.Value!=72)throw new InvalidOperationException("Compact navigation failed");
+        Width=900;UpdateLayout();if(railWidth.Width.Value!=66)throw new InvalidOperationException("Compact navigation failed");
         Width=1180;UpdateLayout();ApplyCaption(true);ApplyCaption(false);
         SelectPage(0);VisitHistory(-1);
         if(active!=6)throw new InvalidOperationException("Navigation history failed");

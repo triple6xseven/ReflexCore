@@ -25,18 +25,32 @@ public sealed partial class StudioWindow
     {
         widgetDraft = WidgetSettings.Load();
         widgetSave.Tick += (_, _) => ApplyWidgetChanges();
-        new SmoothWheel(widgets, () => smooth, () => 210);
+
         LayoutWidgets();
     }
 
     void LayoutWidgets()
     {
         var page = new StackPanel { Margin = new Thickness(22, 18, 22, 26) };
-        widgets.Content = page;
+        ConfigureScroll(widgets,page);
         widgetFeedback = WidgetHint("Settings save automatically.");
         page.Children.Add(widgetFeedback);
         var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         page.Children.Add(toolbar);
+        var settings=new StackPanel();
+        var tools=StatusPanel("Desktop overlay","\uE7F4");
+        companionStatus=WidgetHint("Waiting for tray status.");
+        tools.Children.Add(companionStatus);
+        Space(tools,Detail("Live poses appear on the desktop when the 3D renderer is running.",12),10);
+        WidgetButtons(tools,("Show 3D",() => SendWidgetCommand("start-3d")),
+            ("Stop 3D",() => SendWidgetCommand("stop-3d",false)), ("Restart",() => SendWidgetCommand("restart-3d")));
+        var side=new StackPanel();
+        side.Children.Add(LivingCard(tools));
+        var input=StatusPanel("Shared Control","\uE7FC");
+        input.Children.Add(Detail("Human input retains priority during shared control.",12));
+        Space(input,LivingButton("Open Shared Control",() => SelectPage(3)),10);
+        Space(side,LivingCard(input),12);
+        page.Children.Add(SplitWorkspace(settings,side));
         var panels = new[] { new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel() };
         var names = new[] { "Character", "Editor", "Behavior", "Classic", "Window & performance", "Animation preview" };
         var tabs = new List<Button>();
@@ -55,11 +69,11 @@ public sealed partial class StudioWindow
         for(int i=0;i<names.Length;i++)
         {
             int index=i;
-            var tab=Command(names[i],()=>Select(index));
+            var tab=LivingButton(names[i],()=>Select(index));
             tab.Margin=new Thickness(0,0,8,5);
             tabs.Add(tab);
             toolbar.Children.Add(tab);
-            page.Children.Add(panels[i]);
+            settings.Children.Add(panels[i]);
         }
         var dev = Section(panels[5], "Animation preview");
         var previewStatus = WidgetHint("Start the companion, then click a pose to preview it on the desktop.");
@@ -113,12 +127,9 @@ public sealed partial class StudioWindow
         var companionHost = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
         panels[0].Children.Add(companionHost);
         var companion = Section(companionHost, "ReflexCompanion 3D");
-        companionStatus = WidgetHint("Waiting for tray status.");
-        companion.Children.Add(companionStatus);
-        WidgetButtons(companion,
-            ("Show 3D", () => SendWidgetCommand("start-3d")),
-            ("Stop", () => SendWidgetCommand("stop-3d", false)),
-            ("Restart", () => SendWidgetCommand("restart-3d")));
+
+
+
 
         var modelRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 8, 0, 8) };
         var modelLabel = Label("", 13);

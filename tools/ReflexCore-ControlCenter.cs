@@ -42,7 +42,8 @@ namespace ReflexCore.Control
             {
                 if(!first)
                 {
-                    // Request a tab switch in the EXISTING control center instead of opening a duplicate window.
+
+                    // Request a tab switch in the existing Control Center.
                     string request=Path.Combine(root,"data","bridge","ui-request.txt");
                     Directory.CreateDirectory(Path.GetDirectoryName(request));
                     File.WriteAllText(request,initialTab=="Models"?"Models":initialTab=="Diagnostics"?"Diagnostics":initialTab=="Overview"?"Overview":"Agent");
@@ -152,7 +153,7 @@ namespace ReflexCore.Control
                 delegate{WriteControl("stop");},ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
             Exception failure=null;
             if(test)studio.ContentRendered+=delegate{
-                try{studio.SelectHostedAgentForTest();VerifyQueueControls();studio.VerifyView();studio.VerifyNativeWorkspaces();}
+                try{studio.SelectHostedAgentForTest();VerifyQueueControls();VerifyInlineHandoff();studio.VerifyView();studio.VerifyNativeWorkspaces();}
                 catch(Exception ex){failure=ex;}
                 finally{studio.Close();}
             };
@@ -265,7 +266,7 @@ namespace ReflexCore.Control
             };
             studioActions=new ReflexCore.Studio.StudioActions{
                 Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
-                Skills=ReadStudioSkillCatalog,
+                Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff,
                 Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
                 Workflow=action=>{
                     switch(action){
@@ -1116,6 +1117,26 @@ namespace ReflexCore.Control
             }
         }
 
+        void VerifyInlineHandoff()
+        {
+            string report=Path.Combine(root,"smoke-report.json");
+            string checklist=Path.Combine(root,"examples","handoff-checklist.json");
+            SubmitStudioHandoff(root,checklist,report);
+            var entry=queue.Snapshot().FirstOrDefault(row=>row.Task=="handoff" && row.State=="pending" && row.SubmissionMode=="REVIEW");
+            var link=entry==null?null:queue.ReadFolderResult(entry.Id);
+            if(entry==null || File.Exists(queue.Marker(entry.Id,"approve")) || link==null || link.report!=report)
+                throw new InvalidOperationException("Inline handoff did not wait for approval.");
+        }
+        string SubmitStudioHandoff(string folder,string checklist,string report)
+        {
+            if(!Directory.Exists(folder) || !File.Exists(checklist))return "Choose an existing folder and checklist.";
+            if(File.Exists(report) || Directory.Exists(report))return "Choose a new report filename.";
+            queue.SubmitFolderCheck(new ReflexCore.Bridge.FolderResultLink {
+                folder=folder, checklist=checklist, report=report
+            },false);
+            refreshQueue();
+            return "Added to Queue & History for approval.";
+        }
         void SelectHandoff() { SelectHandoff(null); }
         void SelectHandoff(string[] draft,string source=null,string destination=null)
         {

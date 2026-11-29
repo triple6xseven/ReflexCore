@@ -10,18 +10,19 @@ namespace ReflexCore.Studio;
 public sealed partial class StudioWindow
 {
     readonly DockPanel chromeRoot=new();
-    readonly DockPanel caption=new(){Height=34};
-    readonly Grid captionFrame=new(){Height=34,ClipToBounds=true};
+    readonly DockPanel caption=new(){Height=62};
+    readonly Grid captionFrame=new(){Height=62,ClipToBounds=true};
     void InitCaption()
     {
         Content=chromeRoot;
         captionFrame.SetResourceReference(Panel.BackgroundProperty, "Card");
-        captionFrame.Children.Add(living.Waves(.65));
+        captionFrame.Children.Add(living.LightField(.40));
+        captionFrame.Children.Add(living.Waves(.98));
         captionFrame.Children.Add(caption);
         DockPanel.SetDock(captionFrame,Dock.Top);
         chromeRoot.Children.Add(captionFrame);
         chromeRoot.Children.Add(background);
-        PopulateCaption(this,caption,"ReflexCore  /  Studio");
+        PopulateCaption(this,caption,"ReflexCore Studio");
         caption.Background=Brushes.Transparent;
         StateChanged+=(_,_)=>UpdateChromeInset();
         ApplyCaption(captionSwitch.On);
@@ -32,11 +33,14 @@ public sealed partial class StudioWindow
         foreach(var item in new (string symbol,string name,Action click)[]{
             ("×","Close",window.Close),("□","Maximize or restore",()=>window.WindowState=window.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized),
             ("−","Minimize",()=>window.WindowState=WindowState.Minimized)}){
-            var button=Command(item.symbol,item.click);button.ToolTip=item.name;button.Width=42;button.Padding=new Thickness(0);
+            var button=Command(item.symbol,item.click);button.ToolTip=item.name;button.Width=38;button.Padding=new Thickness(0);
+            if(window is StudioWindow){button.SetResourceReference(StyleProperty,"LivingButton");button.Margin=new Thickness(0,7,5,7);}
             System.Windows.Automation.AutomationProperties.SetName(button,item.name);WindowChrome.SetIsHitTestVisibleInChrome(button,true);
             DockPanel.SetDock(button,Dock.Right);bar.Children.Add(button);
         }
-        var name=Label(windowTitle,13);name.Margin=new Thickness(12,0,0,0);bar.Children.Add(name);
+        if(window is StudioWindow && window.Icon!=null)
+            bar.Children.Add(new Image{Source=window.Icon,Width=28,Height=28,Margin=new Thickness(16,0,10,0)});
+        var name=Heading(windowTitle,window is StudioWindow?19:13);name.Margin=new Thickness(window is StudioWindow?0:12,0,0,0);bar.Children.Add(name);
     }
 
     static void SetThemedDialogContent(Window window,UIElement content)
@@ -58,7 +62,7 @@ public sealed partial class StudioWindow
         return maximized ? new Thickness(border.Left+4,border.Top+4,border.Right+4,border.Bottom+4) : new Thickness(0);
     }
 
-    static WindowChrome CreateCaptionChrome()=>new WindowChrome {CaptionHeight=34,
+    static WindowChrome CreateCaptionChrome(double height=34)=>new WindowChrome {CaptionHeight=height,
         ResizeBorderThickness=new Thickness(6),GlassFrameThickness=new Thickness(0),
         CornerRadius=new CornerRadius(0),UseAeroCaptionButtons=false};
 
@@ -69,7 +73,7 @@ public sealed partial class StudioWindow
     void ApplyCaption(bool custom)
     {
         captionFrame.Visibility=caption.Visibility=custom?Visibility.Visible:Visibility.Collapsed;
-        WindowChrome.SetWindowChrome(this,custom?CreateCaptionChrome():null);
+        WindowChrome.SetWindowChrome(this,custom?CreateCaptionChrome(62):null);
         UpdateChromeInset();
     }
 }

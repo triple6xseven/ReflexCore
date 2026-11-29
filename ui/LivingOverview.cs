@@ -13,6 +13,9 @@ namespace ReflexCore.Studio;
 public sealed partial class StudioWindow
 {
     readonly ScrollViewer overview = new(), agentWorkspace = new();
+    FrameworkElement handoffPanel;
+    string previousReceipt;
+    bool receiptBaseline;
     readonly TextBlock overviewState = new(), queueCounts = new(), liveActivity = new(), previewEvidence = new();
     readonly List<TextBlock> recentTask = new(), recentStatus = new();
     readonly List<FrameworkElement> activeWindowButtons = new();
@@ -30,8 +33,8 @@ public sealed partial class StudioWindow
 
     FrameworkElement Composer()
     {
-        var content = new StackPanel { Margin = new Thickness(16) };
-        content.Children.Add(Heading("Ask Reflex", 17));
+        var content = new StackPanel { Margin = new Thickness(13) };
+        content.Children.Add(SectionTitle("Task composer","\uE945"));
         Space(content, Detail("Check files or preview extension changes. English or Russian."), 4);
         var line = new DockPanel();
         var input = new TextBox { MaxLength = 8192, MinHeight = 39 };
@@ -49,7 +52,14 @@ public sealed partial class StudioWindow
         DockPanel.SetDock(run, Dock.Right);
         run.Margin = new Thickness(10,0,0,0);
         line.Children.Add(run);
-        line.Children.Add(input);
+        var editor=new Grid();
+        editor.Children.Add(input);
+        var placeholder=Detail("Describe a supported task…",13);
+        placeholder.Margin=new Thickness(13,0,13,0);
+        placeholder.IsHitTestVisible=false;
+        editor.Children.Add(placeholder);
+        input.TextChanged+=(_,_)=>placeholder.Visibility=input.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+        line.Children.Add(editor);
         Space(content, line, 12);
         var sample = LivingButton("Try: Check README.md", () => { input.Text = "Check README.md."; input.Focus(); input.CaretIndex = input.Text.Length; });
         sample.HorizontalAlignment = HorizontalAlignment.Left;
@@ -57,28 +67,56 @@ public sealed partial class StudioWindow
         return LivingCard(content);
     }
 
-    FrameworkElement Workflows(string title, bool expanded = false)
+    FrameworkElement Workflows(string title, bool expanded = false, bool list = false)
     {
-        var content = new StackPanel { Margin = new Thickness(16) };
+        var content = new StackPanel { Margin = new Thickness(13) };
         content.Children.Add(Heading(title, 17));
-        var buttons = new WrapPanel();
+        Panel buttons = expanded ? new UniformGrid { Columns=4 } : list ? new StackPanel() : new WrapPanel();
+        if (buttons is UniformGrid cards)
+            cards.SizeChanged+=(_,e) => cards.Columns=e.NewSize.Width>=560 ? 4 : 2;
         string[] icons = { "\uE768", "\uE8B7", "\uE8AC", "\uE7C3", "\uE70F" };
         int iconIndex = 0;
         foreach (var action in workflows)
         {
             string command = action.Command;
-            var button = LivingButton(action.Label, () => RunWorkflow(command));
+            if (expanded && command=="demo") { iconIndex++; continue; }
+            var button = LivingButton(action.Label, () =>
+            {
+                if(command!="handoff"){RunWorkflow(command);return;}
+                SelectPage(0);
+                handoffPanel?.BringIntoView();
+            });
             button.ToolTip = action.Hint;
             if (expanded)
             {
-                var card = new StackPanel { Width=177, MinHeight=83, Margin=new Thickness(1,3,1,3) };
+                var card = new StackPanel { MinHeight=69, Margin=new Thickness(1,3,1,3) };
                 var icon = Label(icons[iconIndex],18,"Accent");
                 icon.FontFamily=new FontFamily("Segoe MDL2 Assets");
                 card.Children.Add(icon);
-                Space(card,Heading(action.Label,13),8);
+                var caption=Heading(action.Label,13); caption.TextWrapping=TextWrapping.Wrap;
+                Space(card,caption,8);
                 Space(card,Detail(action.Hint,11),5);
                 button.Content=card;
                 button.HorizontalContentAlignment=HorizontalAlignment.Left;
+            }
+            if(list)
+            {
+                var item=new StackPanel();
+                var caption=Heading(action.Label,12);
+                caption.TextWrapping=TextWrapping.Wrap;
+                item.Children.Add(caption);
+                Space(item,Detail(action.Hint,11),4);
+                button.Content=item;
+                button.HorizontalContentAlignment=HorizontalAlignment.Left;
+            }
+            else if(!expanded)
+            {
+                var inline=new DockPanel();
+                var icon=Glyph(icons[iconIndex],14);
+                icon.Margin=new Thickness(0,0,8,0);
+                inline.Children.Add(icon);
+                inline.Children.Add(Heading(action.Label,12));
+                button.Content=inline;
             }
             iconIndex++;
             button.Margin = new Thickness(0,0,7,7);
@@ -89,112 +127,169 @@ public sealed partial class StudioWindow
         return LivingCard(content);
     }
 
+    TextBlock activeTaskCount, pendingTaskCount, retainedReceiptCount;
+    readonly List<Border> executionSteps = new();
+    readonly List<DockPanel> activityRows = new();
+
+    StackPanel StatusPanel(string heading, string icon)
+    {
+        var stack = new StackPanel { Margin=new Thickness(14) };
+        stack.Children.Add(SectionTitle(heading,icon));
+        stack.Children.Add(Divider());
+        return stack;
+    }
+
+    FrameworkElement ActivityPanel(string heading, bool counts)
+    {
+        var activity = StatusPanel(heading,"\uE823");
+        if (counts)
+        {
+            queueCounts.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
+            activity.Children.Add(queueCounts);
+        }
+        for (int i=0;i<4;i++)
+        {
+            var row = new DockPanel { MinHeight=32 };
+            var dot = Glyph("\uE91F",11);
+            dot.Margin=new Thickness(0,0,7,0);
+            row.Children.Add(dot);
+            var status = Label("",11,"Accent2");
+            status.Margin = new Thickness(8,0,0,0);
+            var task = Label("",12);
+            task.TextTrimming = TextTrimming.CharacterEllipsis;
+            DockPanel.SetDock(status,Dock.Right);
+            row.Children.Add(status);
+            row.Children.Add(task);
+            recentTask.Add(task);
+            recentStatus.Add(status);
+            activityRows.Add(row);
+            Space(activity,row,3);
+        }
+        Space(activity,LivingButton("View history  →", () => SelectPage(QueuePage)),12);
+        return AtmosphereCard(activity,.26);
+    }
+
     void BuildOverview()
     {
-        var page = new StackPanel { Margin = new Thickness(22,6,22,22) };
-        var hero = new Grid { MinHeight = 173 };
-        var atmosphere = living.Waves(.52);
+        var page = new StackPanel { Margin = new Thickness(16,6,16,12) };
+        var main = new StackPanel();
+        var hero = new Grid { MinHeight=218 };
+        var atmosphere = living.Waves(.84);
         atmosphere.VerticalAlignment = VerticalAlignment.Bottom;
-        atmosphere.Height = 100;
+        atmosphere.Height = 110;
         hero.Children.Add(atmosphere);
-        var lead = new Grid { Margin = new Thickness(9,7,20,7) };
-        lead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(248) });
-        lead.ColumnDefinitions.Add(new ColumnDefinition());
+        var lead = new Grid { Margin=new Thickness(8,3,16,7) };
+        lead.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
+        lead.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
         var emblem = living.Emblem();
-        var mark = new TextBlock
+        emblem.Children.Add(new TextBlock
         {
-            Text = "R", FontSize = 56, FontStyle = FontStyles.Italic, FontWeight = FontWeights.Black,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-        };
-        mark.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
-        emblem.Children.Add(mark);
-        lead.Children.Add(emblem);
-        var headline = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10,0,0,0) };
-        headline.Children.Add(Heading("Local execution", 30));
-        overviewState.FontSize = 17;
-        overviewState.FontWeight = FontWeights.SemiBold;
-        overviewState.SetResourceReference(TextBlock.ForegroundProperty, "LivingStateText");
-        Space(headline, overviewState, 8);
-        liveActivity.TextWrapping = TextWrapping.Wrap;
-        liveActivity.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
-        Space(headline, liveActivity, 6);
-        Grid.SetColumn(headline,1);
-        lead.Children.Add(headline);
+            Text="R", FontSize=66, FontStyle=FontStyles.Italic, FontWeight=FontWeights.Black,
+            HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center
+        });
+        ((TextBlock)emblem.Children[emblem.Children.Count-1]).SetResourceReference(TextBlock.ForegroundProperty,"Accent");
+        lead.Children.Add(new Viewbox { Child=emblem, StretchDirection=StretchDirection.DownOnly });
+        var state = new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(10,0,0,0) };
+        state.Children.Add(Label("LOCAL EXECUTION",11,"Sub"));
+        overviewState.FontSize=31;
+        overviewState.FontWeight=FontWeights.SemiBold;
+        overviewState.TextWrapping=TextWrapping.Wrap;
+        overviewState.SetResourceReference(TextBlock.ForegroundProperty,"LivingStateText");
+        Space(state,overviewState,4);
+        liveActivity.TextWrapping=TextWrapping.Wrap;
+        liveActivity.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
+        Space(state,liveActivity,8);
+        var modes = new WrapPanel();
+        modes.Children.Add(Pill("Local queue","Accent2"));
+        var gated=Pill("Approval & readback");
+        gated.Margin=new Thickness(6,0,0,0);
+        modes.Children.Add(gated);
+        Space(state,modes,11);
+        Grid.SetColumn(state,1);
+        lead.Children.Add(state);
         hero.Children.Add(lead);
-        page.Children.Add(LivingCard(hero));
-        Space(page, Composer(), 13);
-        Space(page, Workflows("Quick actions"), 13);
+        var center = new StackPanel();
+        center.Children.Add(hero);
+        center.Children.Add(Composer());
+        main.Children.Add(LivingCard(center));
+        Space(main,Workflows("Quick tasks"),12);
 
-        var bottom = new Grid();
-        bottom.ColumnDefinitions.Add(new ColumnDefinition());
-        bottom.ColumnDefinitions.Add(new ColumnDefinition());
-        var evidence = new StackPanel { Margin = new Thickness(16) };
-        evidence.Children.Add(Heading("Verification", 17));
-        previewEvidence.TextWrapping = TextWrapping.Wrap;
-        previewEvidence.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
-        Space(evidence, previewEvidence, 9);
-        var queue = new StackPanel { Margin = new Thickness(16) };
-        var header = new DockPanel();
-        var link = LivingButton("Open queue", () => SelectPage(QueuePage));
-        DockPanel.SetDock(link, Dock.Right);
-        header.Children.Add(link);
-        header.Children.Add(Heading("Recent activity", 17));
-        queue.Children.Add(header);
-        queueCounts.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
-        Space(queue, queueCounts, 4);
-        for (int i = 0; i < 3; i++)
+        var receipt = StatusPanel("Execution & verification","\uE9D9");
+        var stages = new UniformGrid { Columns=4 };
+        string[] icons = { "\uE8B7","\uE768","\uE73E","\uE8A5" };
+        string[] labels = { "Queue","Execute","Verify","Result" };
+        for (int i=0;i<labels.Length;i++)
         {
-            var row = new DockPanel();
-            var status = Detail("", 11); status.Margin = new Thickness(8,0,0,0);
-            var task = Label("", 12); task.TextTrimming = TextTrimming.CharacterEllipsis;
-            DockPanel.SetDock(status, Dock.Right);
-            row.Children.Add(status); row.Children.Add(task);
-            recentTask.Add(task); recentStatus.Add(status);
-            Space(queue, row, 8);
+            var cell = new StackPanel { Margin=new Thickness(8), HorizontalAlignment=HorizontalAlignment.Center };
+            cell.Children.Add(Glyph(icons[i],16));
+            Space(cell,Heading(labels[i],12),4);
+            var tile = LivingCard(cell);
+            tile.Margin=new Thickness(0,0,5,0);
+            executionSteps.Add(tile);
+            stages.Children.Add(tile);
         }
-        var left = LivingCard(evidence); left.Margin = new Thickness(0,0,7,0);
-        var right = LivingCard(queue); right.Margin = new Thickness(7,0,0,0);
-        Grid.SetColumn(right,1);
-        bottom.Children.Add(left);
-        bottom.Children.Add(right);
-        Space(page, bottom, 13);
+        receipt.Children.Add(stages);
+        previewEvidence.TextWrapping=TextWrapping.Wrap;
+        previewEvidence.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
+        previewEvidence.MaxHeight=75;
+        Space(receipt,previewEvidence,12);
+        Space(main,AtmosphereCard(receipt,.32),12);
+
+        var side = new StackPanel();
+        var runtime = StatusPanel("Runtime status","\uE950");
+        activeTaskCount=Label("",13,"Accent");
+        pendingTaskCount=Label("",13);
+        retainedReceiptCount=Label("",13);
+        runtime.Children.Add(activeTaskCount);
+        Space(runtime,pendingTaskCount,8);
+        Space(runtime,retainedReceiptCount,8);
+        side.Children.Add(LivingCard(runtime));
+        var models=StatusPanel("Local models","\uE964");
+        models.Children.Add(Detail("Inspect availability and manage Ollama leases.",12));
+        Space(models,LivingButton("Open Models  →", () => SelectPage(1)),8);
+        Space(side,LivingCard(models),12);
+        Space(side,ActivityPanel("Recent activity",true),12);
+        page.Children.Add(SplitWorkspace(main,side,274));
         ConfigureScroll(overview,page);
         ApplyLivingPalette(current);
     }
 
     void BuildAgentWorkspace()
     {
-        var page = new StackPanel { Margin = new Thickness(22,6,22,22) };
-        var options = new DockPanel { Margin = new Thickness(16) };
-        var useBackground = new ToggleButton { Content = "Background", MinHeight=34, Padding=new Thickness(10,5,10,5) };
+        var page = new StackPanel { Margin=new Thickness(16,6,16,16) };
+        var main = new StackPanel();
+        main.Children.Add(Composer());
+        Space(main,Workflows("Task presets",true),12);
+        handoffPanel=BuildHandoffForm();
+        Space(main,handoffPanel,12);
+        var tools=new WrapPanel();
+        var model=LivingButton("Notepad · Check with Model",() => RunWorkflow("visual"));
+        activeWindowButtons.Add(model);
+        tools.Children.Add(model);
+        var skills=LivingButton("Skill Flow",() => SelectPage(SkillsPage));
+        skills.Margin=new Thickness(8,0,0,0);
+        tools.Children.Add(skills);
+        Space(main,tools,12);
+
+        var useBackground=new ToggleButton { Content="Background mode", Padding=new Thickness(10,8,10,8) };
         useBackground.SetResourceReference(StyleProperty,"LivingToggle");
-        useBackground.IsChecked = actions?.Background?.Invoke() == true;
-        useBackground.Click += (_, _) =>
+        useBackground.Click+=(_,_) =>
         {
-            Dispatch(() => actions?.SetBackground?.Invoke(useBackground.IsChecked == true));
+            Dispatch(() => actions?.SetBackground?.Invoke(useBackground.IsChecked==true));
             UpdateBackgroundChoices();
         };
         backgroundSwitches.Add(useBackground);
-        DockPanel.SetDock(useBackground, Dock.Right);
-        options.Children.Add(useBackground);
-        var mode = new StackPanel();
-        mode.Children.Add(Heading("Execution mode", 16));
-        Space(mode, Detail("Background keeps input free for supported folder and UI Automation tasks."), 4);
-        options.Children.Add(mode);
-        page.Children.Add(LivingCard(options));
-        Space(page, Composer(), 13);
-        Space(page, Workflows("Workflow library", true), 13);
-        var tools = new WrapPanel();
-        var model = LivingButton("Notepad · Check with Model", () => RunWorkflow("visual"));
-        activeWindowButtons.Add(model);
-        tools.Children.Add(model);
-        var skills = LivingButton("Skill Flow", () => SelectPage(SkillsPage));
-        skills.Margin = new Thickness(9,0,0,0);
-        tools.Children.Add(skills);
-        var queue = LivingButton("Queue & History", () => SelectPage(QueuePage), true);
-        queue.Margin = new Thickness(9,0,0,0);
-        tools.Children.Add(queue);
-        Space(page, tools, 13);
+        var inspector=StatusPanel("Task inspector","\uE8F1");
+        inspector.Children.Add(useBackground);
+        Space(inspector,Detail("Background mode keeps input available for supported folder and UI Automation tasks.",12),10);
+        inspector.Children.Add(Divider());
+        inspector.Children.Add(Heading("Handoff verification",14));
+        Space(inspector,Detail("Requires approval in Queue & History. The worker checks the folder against the selected checklist and verifies the report independently.",12),6);
+        Space(inspector,LivingButton("Open queue  →",() => SelectPage(QueuePage)),10);
+        var side=new StackPanel();
+        side.Children.Add(LivingCard(inspector));
+        Space(side,ActivityPanel("Recent tasks",false),12);
+        page.Children.Add(SplitWorkspace(main,side));
         ConfigureScroll(agentWorkspace,page);
     }
 
@@ -218,7 +313,7 @@ public sealed partial class StudioWindow
             snapshotSignature = signature;
             if (queueWorkspace.Children.Count != 0) FilterQueue();
         }
-        if (overview.Content == null) return;
+        if (overview.Content == null && agentWorkspace.Content == null) return;
 
         var currentTask = latest.FirstOrDefault(row => row.State == "running" || row.State == "stopping");
         var pending = latest.Count(row => row.State == "pending");
@@ -229,22 +324,38 @@ public sealed partial class StudioWindow
         liveActivity.Text = currentTask == null ? "Choose a workflow or preview a supported request." :
             currentTask.Task + (String.IsNullOrEmpty(currentTask.Progress) ? "" : "\n" + currentTask.Progress);
         queueCounts.Text = pending + " pending · " + approvals + " awaiting approval";
+        if (activeTaskCount != null)
+        {
+            activeTaskCount.Text = $"{latest.Count(row => row.State == "running" || row.State == "stopping")} running or stopping";
+            pendingTaskCount.Text = $"{pending} pending · {approvals} to approve";
+            retainedReceiptCount.Text = $"{latest.Count(row => row.Status == "Verified")} verified in recent queue";
+        }
         var terminal = latest.FirstOrDefault(row => row.State != "pending" && row.State != "running" && row.State != "stopping");
         previewEvidence.Text = terminal == null ? "Verified results appear here after an independent check." :
             terminal.Task + " · " + terminal.Status + "\n" + terminal.Evidence;
+        living.Status(currentTask?.State=="running",state=="Verifying");
+        if(receiptBaseline && terminal?.Id!=previousReceipt && terminal?.Status=="Verified")living.Verified();
+        previousReceipt=terminal?.Id;
+        receiptBaseline=true;
+        int highlighted = currentTask != null ? (state == "Verifying" ? 2 : 1) : pending > 0 ? 0 : terminal != null ? 3 : -1;
+        for (int i = 0; i < executionSteps.Count; i++)
+            executionSteps[i].SetResourceReference(Border.BorderBrushProperty,i==highlighted?"Accent":"LivingLine");
         for (int i = 0; i < recentTask.Count; i++)
         {
-            var row = i < latest.Length ? latest[i] : null;
-            recentTask[i].Text = row?.Task ?? (i == 0 ? "No jobs yet" : "");
+            int slot = i % 4;
+            var row = slot < latest.Length ? latest[slot] : null;
+            recentTask[i].Text = row?.Task ?? (slot == 0 ? "No jobs yet" : "");
             recentStatus[i].Text = row?.Status ?? "";
+            activityRows[i].Visibility = slot==0 || row!=null ? Visibility.Visible : Visibility.Collapsed;
         }
 
         string tone = currentTask?.State == "stopping" ? "stopping" : state == "Awaiting approval" ? "approval" :
-            state == "Paused by human input" ? "paused" : currentTask != null ? "running" : "idle";
+            state == "Paused by human input" ? "paused" : state == "Verifying" ? "verifying" : currentTask != null ? "running" : "idle";
         if (tone == lastTone || SystemParameters.HighContrast) return;
         lastTone = tone;
         var color = tone == "approval" ? Col("#F2CC80") : tone == "stopping" ? Col("#F49A9B") :
-            tone == "paused" ? Col("#B6A5FF") : tone == "running" ? Col(current.Accent2) : Col(current.Accent);
+            tone == "paused" ? Col("#B6A5FF") : state=="Verifying" ? Col("#A1DFFF") :
+            tone == "running" ? Col(current.Accent2) : Col(current.Accent);
         Resources["LivingHalo"] = Halo(color);
         Resources["LivingStateText"] = Fill(color);
     }
@@ -259,6 +370,13 @@ public sealed partial class StudioWindow
         liveActivity.Text = "";
         previewEvidence.Text = "Evidence temporarily unavailable.";
         queueCounts.Text = "";
+        if(activeTaskCount!=null)
+        {
+            activeTaskCount.Text="Queue unavailable";
+            pendingTaskCount.Text=retainedReceiptCount.Text="";
+        }
+        for(int i=0;i<executionSteps.Count;i++)
+            executionSteps[i].SetResourceReference(Border.BorderBrushProperty,"LivingLine");
         foreach (var text in recentTask.Concat(recentStatus)) text.Text = "";
     }
 }

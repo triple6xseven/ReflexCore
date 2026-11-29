@@ -20,11 +20,22 @@ public sealed partial class StudioWindow
     void BuildQueueWorkspace()
     {
         queueWorkspace.Margin = new Thickness(22,6,22,22);
+        var libraries = new ColumnDefinition { Width=new GridLength(0) };
+        queueWorkspace.ColumnDefinitions.Add(libraries);
         queueWorkspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3,GridUnitType.Star), MinWidth = 305 });
         queueWorkspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2,GridUnitType.Star), MinWidth = 238 });
+        var library = Workflows("Workflows",list:true);
+        library.Margin = new Thickness(0,0,12,0);
+        queueWorkspace.Children.Add(library);
+        queueWorkspace.SizeChanged+=(_,e) =>
+        {
+            bool wide=e.NewSize.Width>=950;
+            libraries.Width=new GridLength(wide?215:0);
+            library.Visibility=wide?Visibility.Visible:Visibility.Collapsed;
+        };
         var queue = new DockPanel { Margin = new Thickness(15) };
         var controls = new StackPanel();
-        controls.Children.Add(Heading("Local tasks", 19));
+        controls.Children.Add(SectionTitle("Task queue","\uE8FD"));
         queueSearch = new TextBox { MaxLength = 120, MinHeight = 38 };
         queueSearch.SetResourceReference(StyleProperty, "LivingInput");
         AutomationProperties.SetName(queueSearch, "Search tasks");
@@ -32,7 +43,7 @@ public sealed partial class StudioWindow
         Space(controls, Detail("Search by workflow or status", 12), 11);
         Space(controls, queueSearch, 5);
         var filters = new WrapPanel();
-        foreach (string value in new[] { "All", "Awaiting approval", "In progress", "History" })
+        foreach (string value in new[] { "All", "Awaiting approval", "In progress", "Verified", "History" })
         {
             var button = LivingButton(value, () =>
             {
@@ -63,10 +74,12 @@ public sealed partial class StudioWindow
         listArea.Children.Add(queueEmpty);
         queue.Children.Add(listArea);
         var left = LivingCard(queue); left.Margin = new Thickness(0,0,7,0);
+        Grid.SetColumn(left,1);
         queueWorkspace.Children.Add(left);
 
         var inspector = new StackPanel { Margin = new Thickness(16) };
-        inspector.Children.Add(Heading("Task inspector", 19));
+        inspector.Children.Add(SectionTitle("Task inspector","\uE8F1"));
+        inspector.Children.Add(Divider());
         inspectorTitle.FontSize = 15;
         inspectorTitle.FontWeight = FontWeights.SemiBold;
         inspectorTitle.TextWrapping = TextWrapping.Wrap;
@@ -93,7 +106,7 @@ public sealed partial class StudioWindow
         var scroller = new ScrollViewer();
         ConfigureScroll(scroller,inspector);
         var right = LivingCard(scroller); right.Margin = new Thickness(7,0,0,0);
-        Grid.SetColumn(right,1);
+        Grid.SetColumn(right,2);
         queueWorkspace.Children.Add(right);
         FilterQueue();
     }
@@ -111,11 +124,13 @@ public sealed partial class StudioWindow
         var visible = latest.Where(row =>
             (queueFilter == "All" || queueFilter == "Awaiting approval" && row.Status == "Awaiting approval" ||
              queueFilter == "In progress" && (row.State == "running" || row.State == "stopping") ||
+             queueFilter == "Verified" && row.Status == "Verified" ||
              queueFilter == "History" && row.State != "pending" && row.State != "running" && row.State != "stopping") &&
             (query.Length == 0 || row.Task.IndexOf(query,StringComparison.OrdinalIgnoreCase) >= 0 ||
              row.Status.IndexOf(query,StringComparison.OrdinalIgnoreCase) >= 0)).ToArray();
         queueList.ItemsSource = visible;
         if (selected != null) queueList.SelectedValue = selected;
+        queueEmpty.Text = latest.Length == 0 ? "No tasks yet. Add one from Agent." : "No matching tasks.";
         queueEmpty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateInspector();
     }
@@ -208,6 +223,22 @@ public sealed partial class StudioWindow
         queueSearch.Text = "nonmatching-workspace-test";
         if (queueList.Items.Count != 0) throw new InvalidOperationException("Queue search failed");
         queueSearch.Clear();
+        void PumpMotion()
+        {
+            var frame=new System.Windows.Threading.DispatcherFrame();
+            var limit=new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromMilliseconds(240) };
+            limit.Tick+=(_,_)=>{limit.Stop();frame.Continue=false;};
+            limit.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        int before= living.TickCount;
+        living.Set(true,false,false,false);
+        PumpMotion();
+        if(living.TickCount<=before)throw new InvalidOperationException("Decorative clock did not advance");
+        WindowState=WindowState.Minimized;
+        PumpMotion();
+        if(living.Running)throw new InvalidOperationException("Minimized Studio still animates");
+        WindowState=WindowState.Normal;
         var original = livingEffects;
         livingEffects = false;
         UpdateLivingClock();
