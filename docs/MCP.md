@@ -1,6 +1,6 @@
 # Local MCP server
 
-This guide describes current development source. The original Windows preview predates the local MCP server and Codex plugin.
+Windows Preview 2 includes the local MCP server. The Codex plugin and worktree recovery are available separately from development source.
 
 The ReflexCore MCP server uses stdio. It reuses the local skill catalog, SQLite movement statistics, and the existing tray queue. The queue supervisor and Rust worker still own execution and verification.
 

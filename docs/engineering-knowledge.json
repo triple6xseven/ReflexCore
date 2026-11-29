@@ -226,6 +226,17 @@
         "release",
         "companion qualification"
       ]
+    },
+    {
+      "component": "bridge",
+      "topic": "windows-preview-2",
+      "shard": "bridge-01",
+      "keys": [
+        "docs/WINDOWS-DOWNLOADS.md",
+        "packaging/Build-WindowsRelease.ps1",
+        "release",
+        "installer"
+      ]
     }
   ]
 }
