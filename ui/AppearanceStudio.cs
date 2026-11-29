@@ -14,15 +14,44 @@ public sealed partial class StudioWindow
     void BuildAppearance()
     {
         var page=new StackPanel{Margin=new Thickness(22,18,22,26)};
-        appearance.Content=page;new SmoothWheel(appearance,()=>smooth && DecorativeActive,()=>210);
+        appearance.Content=page;new SmoothWheel(appearance,()=>smooth && SystemParameters.ClientAreaAnimation && !reduceMotion,()=>210);
         var filters=new WrapPanel{Margin=new Thickness(0,0,0,12)};
         category.ItemsSource=new[]{"All themes","Studio","Retro","Dark","Light","With artwork"};
         category.SelectedIndex=0;category.MinWidth=140;System.Windows.Automation.AutomationProperties.SetName(category,"Theme category");
-        filters.Children.Add(category);page.Children.Add(filters);
+        filters.Children.Add(category);
+        var themes=new StackPanel();
+        themes.Children.Add(filters);
+        themes.Children.Add(gallery);
+        category.SelectionChanged+=(_,_)=>FillGallery();
         var detail=new Flow{MinW=310,MaxCols=2,Gap=14,Anim=animate};
-        page.Children.Insert(0,new Expander{Header="Background and motion",Content=detail,Margin=new Thickness(0,0,0,12)});
-        page.Children.Add(gallery);category.SelectionChanged+=(_,_)=>FillGallery();
-        var material=Section(detail,"Material and background");
+        page.Children.Add(detail);
+        var preview=Section(detail,"Material preview");
+        var editor=Section(detail,"Appearance");
+        var chooser=new WrapPanel{Margin=new Thickness(0,0,0,10)};
+        editor.Children.Add(chooser);
+        var body=new ContentControl();
+        editor.Children.Add(body);
+        var material=new StackPanel();
+        var behaviour=new StackPanel();
+        var meters=new StackPanel();
+        var typography=new StackPanel();
+        typographySection=typography;
+        var names=new[]{"Materials","Motion","Themes","Typography","Status bar"};
+        var content=new[]{material,behaviour,themes,typography,meters};
+        var buttons=new System.Collections.Generic.List<Button>();
+        void SelectCategory(int index)
+        {
+            if(index==3 && typography.Children.Count==0)TypographySettings(typography);
+            body.Content=content[index];
+            for(int i=0;i<buttons.Count;i++)buttons[i].SetResourceReference(StyleProperty,i==index?"LivingFeatured":"LivingButton");
+        }
+        for(int i=0;i<names.Length;i++)
+        {
+            int index=i;
+            var button=LivingButton(names[i],()=>SelectCategory(index));
+            button.Margin=new Thickness(0,0,4,4);
+            chooser.Children.Add(button);buttons.Add(button);
+        }
         AddSwitch(material,"Show theme artwork",wallpaperSwitch,v=>{showWallpaper=v;RefreshBackground();});
         var wall=Choice(material,"Background",new[]{"Use theme default","Alienwave","Dark Fantasy","zxc 2003","Overdrive"});
         wall.SelectionChanged+=(_,_)=>{chosenWall=new[]{null,"alien-studio.png","gothic-studio.png","zxc-2003-studio.png","zxc-overdrive-rain.png"}[wall.SelectedIndex];RefreshBackground();};
@@ -31,9 +60,25 @@ public sealed partial class StudioWindow
         System.Windows.Automation.AutomationProperties.SetName(slider,"Theme artwork tint");
         void PaintTint(){tintLabel.Text="Theme artwork tint · "+tint.ToString("0")+"%";}
         slider.Changed+=v=>{tint=v;PaintTint();RefreshBackground();};PaintTint();
-        var behaviour=Section(detail,"Motion");
+        var sample=new Grid{Height=232,Margin=new Thickness(0,12,0,8),ClipToBounds=true};
+        sample.Children.Add(living.Waves(.95));
+        var orbit=living.Emblem();
+        orbit.Children.Add(EmblemMark(62,53));
+        sample.Children.Add(new Viewbox{Child=orbit,StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(8,4,8,30)});
+        GlassMaterial.Clip(sample,12);
+        var specimen=Heading("ReflexCore Studio",23);
+        specimen.HorizontalAlignment=HorizontalAlignment.Center;
+        specimen.VerticalAlignment=VerticalAlignment.Bottom;
+        sample.Children.Add(specimen);
+        preview.Children.Add(sample);
+        var actions=new WrapPanel();
+        actions.Children.Add(LivingButton("Adjust lighting",()=>SelectCategory(1),true));
+        actions.Children.Add(LivingButton("Choose typeface",()=>SelectCategory(3)));
+        preview.Children.Add(actions);
+        var previewFlow=new Sw(true);
+        AddSwitch(preview,"Show background",previewFlow,v=>sample.Children[0].Visibility=v?Visibility.Visible:Visibility.Hidden);
         var appearanceFeedback = WidgetHint("");
-        BuildLivingSettings(behaviour, appearanceFeedback);
+        BuildLivingSettings(behaviour, material, meters, appearanceFeedback);
         void SaveAppearance(string key, bool value)
         {
             try
@@ -54,11 +99,7 @@ public sealed partial class StudioWindow
             SaveAppearance("themed_title_bar",v);
         });
         behaviour.Children.Add(appearanceFeedback);
-        var typography=new StackPanel();
-        typographySection=typography;
-        var fontSection=new Expander{Header="Typography Studio",Content=typography,Margin=new Thickness(0,0,0,12)};
-        page.Children.Insert(1,fontSection);
-        fontSection.Expanded+=(_,_)=>{if(typography.Children.Count==0)TypographySettings(typography);};
+        SelectCategory(0);
         FillGallery();
     }
     static StackPanel Section(Panel parent,string text)

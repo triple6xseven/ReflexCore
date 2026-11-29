@@ -36,7 +36,7 @@ public sealed partial class StudioWindow
                     <Track.Thumb>
                       <Thumb Width='16' Height='18'>
                         <Thumb.Template><ControlTemplate TargetType='Thumb'>
-                          <Border Background='{DynamicResource Accent}' BorderBrush='{DynamicResource PanelOutline}' BorderThickness='1' CornerRadius='4'/>
+                          <Border Background='{DynamicResource LivingAction}' BorderBrush='{DynamicResource GlassRim}' BorderThickness='1' CornerRadius='8'><Border Margin='1' CornerRadius='7' Background='{DynamicResource ActiveLensReflection}'/></Border>
                         </ControlTemplate></Thumb.Template>
                       </Thumb>
                     </Track.Thumb>
@@ -111,7 +111,7 @@ public sealed partial class StudioWindow
             <Setter Property='MinHeight' Value='32'/>
             <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBox'>
               <Grid>
-                <Border x:Name='edge' Background='{DynamicResource SurfaceFill}' BorderBrush='{DynamicResource SurfaceOutline}'
+                <Border x:Name='edge' Background='{DynamicResource LivingControl}' BorderBrush='{DynamicResource LivingLine}'
                         BorderThickness='1' CornerRadius='{DynamicResource SurfaceCorner}'/>
                 <Border Margin='3' BorderBrush='{DynamicResource SurfaceInset}' BorderThickness='1'
                         CornerRadius='{DynamicResource SurfaceCorner}' IsHitTestVisible='False'/>
