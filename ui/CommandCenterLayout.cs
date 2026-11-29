@@ -11,10 +11,10 @@ namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
-    static readonly string[] meterNames = { "CPU", "GPU", "RAM", "Workspace" };
-    readonly bool[] showMeter = { true,true,true,true };
-    readonly FrameworkElement[] meterViews = new FrameworkElement[4];
-    readonly TextBlock[] meterValues = new TextBlock[4];
+    static readonly string[] meterNames = { "CPU", "GPU", "RAM", "Workspace", "Runtime", "Session" };
+    readonly bool[] showMeter = { true,true,true,true,true,true };
+    readonly FrameworkElement[] meterViews = new FrameworkElement[meterNames.Length];
+    readonly TextBlock[] meterValues = new TextBlock[meterNames.Length];
     readonly Border[][] meterBars = new Border[2][];
     readonly ResourceCounters hostCounters = new();
     bool readingMeters, metersClosed;
@@ -78,6 +78,14 @@ public sealed partial class StudioWindow
         return grid;
     }
 
+    readonly System.Collections.Generic.List<int> meterOrder=new(){0,1,2,3,4,5};
+    readonly WrapPanel metersPanel=new();
+    void ApplyMeterOrder()
+    {
+        metersPanel.Children.Clear();
+        foreach(int id in meterOrder)if(meterViews[id]!=null)metersPanel.Children.Add(meterViews[id]);
+    }
+
     FrameworkElement ResourceBar()
     {
         var row = new DockPanel { Margin=new Thickness(14,6,14,6) };
@@ -87,8 +95,8 @@ public sealed partial class StudioWindow
         details.Padding = new Thickness(8,3,8,3);
         DockPanel.SetDock(details,Dock.Right);
         row.Children.Add(details);
-        var meters = new WrapPanel();
-        string[] icons = { "\uE950", "\uE7F4", "\uE964", "\uEDA2" };
+
+        string[] icons = { "\uE950", "\uE7F4", "\uE964", "\uEDA2", "\uE7E8", "\uE77B" };
         for (int i=0; i<meterNames.Length; i++)
         {
             var slot = new StackPanel {Orientation=Orientation.Horizontal, Margin=new Thickness(0,0,20,0),
@@ -108,11 +116,12 @@ public sealed partial class StudioWindow
                     meterBars[i][k]=bar;
                 }
             }
-            meters.Children.Add(slot);
+
             meterViews[i]=slot;
             meterValues[i]=value;
         }
-        row.Children.Add(meters);
+        ApplyMeterOrder();
+        row.Children.Add(metersPanel);
         Closed+=(_,_)=>{metersClosed=true;if(!readingMeters)hostCounters.Dispose();};
         return LivingCard(row);
     }
@@ -122,6 +131,9 @@ public sealed partial class StudioWindow
         if(metersClosed || readingMeters || !IsVisible || WindowState==WindowState.Minimized ||
             meterValues[0]==null || DateTime.UtcNow<nextSample || !showMeter.Any(v=>v))return;
         nextSample=DateTime.UtcNow.AddSeconds(3);
+        meterValues[4].Text="Runtime  "+readStage();
+        meterValues[5].Text="Session  Local";
+        if(!showMeter.Take(4).Any(v=>v))return;
         readingMeters=true;
         var enabled=(bool[])showMeter.Clone();
         try

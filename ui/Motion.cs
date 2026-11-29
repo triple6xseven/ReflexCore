@@ -101,16 +101,59 @@ sealed class SmoothWheel
     readonly Func<double> duration;
     double target, position, velocity, requestedOffset;
     bool running, applying;
+    FrameworkElement layer;
+    TranslateTransform shift;
+    Transform savedTransform;
+    readonly bool cacheWhileScrolling;
+    bool ownsCache;
+    double commitTime;
     public static bool Busy { get; private set; }
     static int active;
-    public SmoothWheel(ScrollViewer viewer, Func<bool> enabled, Func<double> duration)
+    public SmoothWheel(ScrollViewer viewer, Func<bool> enabled, Func<double> duration,bool cacheWhileScrolling=false)
     {
+        this.cacheWhileScrolling=cacheWhileScrolling;
         this.viewer = viewer; this.enabled = enabled; this.duration = duration;
         viewer.PreviewMouseWheel += Wheel;
-        viewer.ScrollChanged += (_, e) => { if (!running || applying) return; if (Math.Abs(e.VerticalChange) > 0.01 && Math.Abs(viewer.VerticalOffset - position) > 2) Stop(); };
+        viewer.ScrollChanged += (_, e) => {
+            if(!running || applying || !ReferenceEquals(e.OriginalSource,viewer))return;
+            if(Math.Abs(e.VerticalChange)>.01 && Math.Abs(viewer.VerticalOffset-requestedOffset)>2)Stop();
+            else if(shift!=null)shift.Y=viewer.VerticalOffset-position;
+        };
         viewer.Unloaded += (_, _) => Stop();
     }
-    void Stop() { if (!running) return; running = false; velocity = 0; active = Math.Max(0, active - 1); Busy = active > 0; }
+    void Stop()
+    {
+        if(!running)return;
+        running=false;
+        velocity=0;
+        if(layer!=null)
+        {
+            if(ReferenceEquals(layer.RenderTransform,shift))layer.RenderTransform=savedTransform;
+            if(ownsCache)layer.CacheMode=null;
+        }
+        layer=null;shift=null;ownsCache=false;
+        active=Math.Max(0,active-1);
+        Busy=active>0;
+    }
+
+    void BeginVisualScroll()
+    {
+        // Virtualizing controls own item generation and logical offsets.
+        // Physical stack pages can move in composition between layout commits.
+        if(viewer.CanContentScroll || viewer.Content is not Panel panel ||
+            !panel.RenderTransform.Value.IsIdentity || panel.RenderTransform.HasAnimatedProperties)return;
+        layer=panel;
+        savedTransform=panel.RenderTransform;
+        shift=new TranslateTransform();
+        layer.RenderTransform=shift;
+        var dpi=VisualTreeHelper.GetDpi(layer);
+        if(cacheWhileScrolling && layer.CacheMode==null &&
+            layer.ActualHeight*dpi.DpiScaleY<3200 && layer.ActualWidth*layer.ActualHeight*dpi.DpiScaleX*dpi.DpiScaleY<3000000)
+        {
+            layer.CacheMode=new BitmapCache{SnapsToDevicePixels=true};ownsCache=true;
+        }
+        commitTime=0;
+    }
     void Wheel(object sender, MouseWheelEventArgs e)
     {
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
@@ -128,7 +171,8 @@ sealed class SmoothWheel
             viewer.ScrollToVerticalOffset(Bounds.Clamp(viewer.VerticalOffset - movement, 0, viewer.ScrollableHeight));
             return;
         }
-        if (!running) { requestedOffset = position = viewer.VerticalOffset; target = position; velocity = 0; }
+        if (!running) { requestedOffset = position = viewer.VerticalOffset; target = position; velocity = 0; BeginVisualScroll(); }
+        else if((target-position)*movement>0){target=position;velocity=0;}
         target = Bounds.Clamp(target - movement, 0, viewer.ScrollableHeight);
         if (running) return; running = true; active++; Busy = true; Ticker.Add(Step);
     }
@@ -140,7 +184,10 @@ sealed class SmoothWheel
         target = Bounds.Clamp(target, 0, viewer.ScrollableHeight);
         (position, velocity) = Motion.Advance(position, velocity, target, dt, duration());
         bool settled = Math.Abs(target - position) < 0.15 && Math.Abs(velocity) < 2;
-        if (settled) { position = target; Stop(); }
+        if (settled) position = target;
+        commitTime+=dt;
+        if(shift!=null){shift.Y=viewer.VerticalOffset-position;if(!settled && commitTime<.09)return true;}
+        commitTime=0;
         // ScrollViewer queues layout work. Skip movement smaller than half a device pixel,
         // but always apply the exact target at the end.
         if (settled || Math.Abs(position - requestedOffset) * VisualTreeHelper.GetDpi(viewer).DpiScaleY >= .5)
@@ -148,6 +195,7 @@ sealed class SmoothWheel
             requestedOffset = position;
             applying = true; viewer.ScrollToVerticalOffset(position); applying = false;
         }
+        if(settled)Stop();
         return running;
     }
 }

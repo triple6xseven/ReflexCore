@@ -7,6 +7,21 @@ namespace ReflexCore.Studio;
 public sealed partial class StudioWindow
 {
     readonly System.Collections.Generic.Dictionary<bool,ControlTemplate> classicButtonFaces=new();
+    readonly System.Collections.Generic.Dictionary<bool,ResourceDictionary> historicThemes=new();
+    readonly System.Collections.Generic.Dictionary<System.Type,object> studioStyles=new();
+
+    void SelectControlFamily(int kind)
+    {
+        bool historic=(kind==1 || kind==2) && !SystemParameters.HighContrast;
+        bool luna=kind==1;
+        if(historic)ClassicButtonFace(luna);
+        foreach(var type in new[]{typeof(Slider),typeof(ComboBox),typeof(ComboBoxItem)})
+        {
+            if(!studioStyles.ContainsKey(type))studioStyles[type]=Resources[type];
+            Resources[type]=historic && historicThemes[luna][type] is Style style ? style : studioStyles[type];
+        }
+    }
+
     ControlTemplate ClassicButtonFace(bool luna)
     {
         if(classicButtonFaces.TryGetValue(luna,out var face))return face;
@@ -14,6 +29,7 @@ public sealed partial class StudioWindow
         var uri=new System.Uri("/PresentationFramework."+theme+";v4.0.0.0;31bf3856ad364e35;component/themes/"+
             theme.ToLowerInvariant()+".normalcolor.xaml",System.UriKind.Relative);
         var styles=new ResourceDictionary{Source=uri};
+        historicThemes[luna]=styles;
         var button=new Button{Style=(Style)styles[typeof(Button)]};
         return classicButtonFaces[luna]=button.Template;
     }

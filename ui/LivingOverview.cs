@@ -195,12 +195,23 @@ public sealed partial class StudioWindow
         return AtmosphereCard(activity,.58);
     }
 
+    static System.Windows.Shapes.Path EmblemMark(double width,double height)
+    {
+        var mark = new System.Windows.Shapes.Path {
+            Data=Geometry.Parse("M3,55 L24,4 L52,4 C70,4 71,25 55,31 L44,34 L57,55 L46,55 L31,29 L45,29 C58,29 62,13 52,13 L31,13 L13,55 Z"),
+            Width=width, Height=height, Stretch=Stretch.Uniform, HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Center, IsHitTestVisible=false
+        };
+        mark.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"Accent");
+        return mark;
+    }
+
     void BuildOverview()
     {
         var page = new StackPanel { Margin = new Thickness(13,10,15,12) };
         var main = new StackPanel();
         var hero = new Grid { Height=201,ClipToBounds=true };
-        var atmosphere = living.Waves(.32);
+        var atmosphere = living.Waves(.17);
         atmosphere.VerticalAlignment = VerticalAlignment.Bottom;
         atmosphere.Height = 110;
         hero.Children.Add(atmosphere);
@@ -208,14 +219,11 @@ public sealed partial class StudioWindow
         lead.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
         lead.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
         var emblem = living.Emblem();
-        var monogram = new System.Windows.Shapes.Path {
-            Data=Geometry.Parse("M3,55 L24,4 L52,4 C70,4 71,25 55,31 L44,34 L57,55 L46,55 L31,29 L45,29 C58,29 62,13 52,13 L31,13 L13,55 Z"),
-            Width=62, Height=53, Stretch=Stretch.Uniform, HorizontalAlignment=HorizontalAlignment.Center,
-            VerticalAlignment=VerticalAlignment.Center, IsHitTestVisible=false
-        };
-        monogram.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"Accent");
+        var monogram=EmblemMark(62,53);
         emblem.Children.Add(monogram);
-        lead.Children.Add(new Viewbox { Child=emblem,StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(0,5,0,5) });
+        var orbitAnchor=new Viewbox { Child=emblem,StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(0,5,0,5) };
+        lead.Children.Add(orbitAnchor);
+        AllowOrbitOverflow(orbitAnchor,emblem);
         var state = new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(10,0,0,0) };
         StudioText.SetBaseSize(overviewState,31);
         overviewState.FontWeight=FontWeights.SemiBold;
@@ -237,10 +245,13 @@ public sealed partial class StudioWindow
         var center = new StackPanel();
         center.Children.Add(hero);
         var composer=Composer(true);
+        composer.CacheMode=new BitmapCache{SnapsToDevicePixels=true};
         composer.Margin=new Thickness(11,0,11,11);
         center.Children.Add(composer);
         main.Children.Add(LivingCard(center));
-        Space(main,Workflows("Quick tasks"),12);
+        var quickTasks=Workflows("Quick tasks");
+        quickTasks.CacheMode=new BitmapCache{SnapsToDevicePixels=true};
+        Space(main,quickTasks,12);
 
         var receipt = StatusPanel("Execution & verification","\uE9D9");
         var stages = new UniformGrid { Columns=4 };
@@ -278,6 +289,7 @@ public sealed partial class StudioWindow
         executionCurrent.VerticalAlignment=VerticalAlignment.Bottom;
         executionCurrent.Height=57;
         executionGlass.Children.Add(executionCurrent);
+        receipt.CacheMode=new BitmapCache{SnapsToDevicePixels=true};
         executionGlass.Children.Add(receipt);
         Space(main,AtmosphereCard(executionGlass,.37),12);
 

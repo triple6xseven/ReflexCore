@@ -19,7 +19,7 @@ public sealed partial class StudioWindow
         captionFrame.SetResourceReference(Panel.BackgroundProperty,"HeaderSurface");
         captionFrame.Children.Add(living.LightField(.40));
         var crest = living.Waves(.98, crest:true);
-        crest.OpacityMask = LivingMotion.GradientMask();
+        if(!SilkSurface.Supported)crest.OpacityMask = LivingMotion.GradientMask();
         captionFrame.Children.Add(crest);
         captionFrame.Children.Add(caption);
         DockPanel.SetDock(captionFrame,Dock.Top);
@@ -40,9 +40,10 @@ public sealed partial class StudioWindow
             Padding=new Thickness(3,2,3,2),Margin=primary?new Thickness(12,0,13,0):new Thickness(4,0,5,0),
             VerticalAlignment=VerticalAlignment.Center
         };
+        capsule.CacheMode=new BitmapCache(2);
         GlassMaterial.Clip(keys, 16);
         capsule.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
-        capsule.SetResourceReference(Border.BorderBrushProperty,"GlassRim");
+        capsule.SetResourceReference(Border.BorderBrushProperty,"CaptionOutline");
         WindowChrome.SetIsHitTestVisibleInChrome(capsule,true);
         DockPanel.SetDock(capsule,Dock.Right);
         bar.Children.Add(capsule);
@@ -81,9 +82,9 @@ public sealed partial class StudioWindow
         if(primary && window.Icon!=null)
         {
             var mark=new Border {
-                CornerRadius=new CornerRadius(16),Width=32,Height=32,VerticalAlignment=VerticalAlignment.Center,
+                CornerRadius=new CornerRadius(22),Width=43,Height=38,VerticalAlignment=VerticalAlignment.Center,
                 BorderThickness=new Thickness(1),Margin=new Thickness(16,0,10,0),
-                Child=new Image{Source=window.Icon,Width=23,Height=23}
+                Child=EmblemMark(22,19)
             };
             mark.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
             mark.SetResourceReference(Border.BorderBrushProperty,"CaptionOutline");

@@ -3,6 +3,18 @@
     <CornerRadius x:Key="LivingRadius">15</CornerRadius>
     <Thickness x:Key="LivingInset">16</Thickness>
     <Duration x:Key="LivingFeedback">0:0:0.12</Duration>
+    <DrawingBrush x:Key="LensReflection" Viewbox="0,0,100,100" ViewboxUnits="Absolute" Stretch="Fill">
+        <DrawingBrush.Drawing>
+            <GeometryDrawing Geometry="M0,0 H100 V17 C72,3 58,30 33,34 C16,36 6,28 0,21 Z">
+                <GeometryDrawing.Brush>
+                    <RadialGradientBrush Center=".28,.04" GradientOrigin=".33,-.12" RadiusX=".74" RadiusY="1.1">
+                        <GradientStop Offset="0" Color="#8EF1FFFC"/><GradientStop Offset=".45" Color="#32B9FFF1"/>
+                        <GradientStop Offset="1" Color="#007BFADD"/>
+                    </RadialGradientBrush>
+                </GeometryDrawing.Brush>
+            </GeometryDrawing>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
     <ControlTemplate x:Key="NeonButtonFace" TargetType="Button">
         <Grid x:Name="Body">
             <Border x:Name="Bloom" Margin="-5" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}" Background="{DynamicResource GlassButtonGlow}"
@@ -16,7 +28,8 @@
                     BorderThickness="1" IsHitTestVisible="False"/>
             <Border Margin="1" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}"
                     Background="{DynamicResource GlassFoot}" Opacity=".48" IsHitTestVisible="False"/>
-            <Border x:Name="Light" Background="{DynamicResource GlassHighlight}" Margin="1"
+            <Border Margin="2" CornerRadius="{TemplateBinding local:GlassMaterial.Radius}" IsHitTestVisible="False" Background="{DynamicResource ActiveLensReflection}"/>
+            <Border x:Name="Light" local:GlassMaterial.FollowPointer="{DynamicResource GlassPointerEnabled}" Background="{DynamicResource GlassHighlight}" Margin="1"
                     CornerRadius="{TemplateBinding local:GlassMaterial.Radius}" Opacity="0" IsHitTestVisible="False"/>
             <ContentPresenter Margin="{TemplateBinding Padding}"
                 HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
@@ -90,10 +103,11 @@
                             <Border x:Name="Track" Grid.Column="1" Width="41" Height="22" CornerRadius="11"
                                     Background="{DynamicResource SwitchOff}" BorderBrush="{DynamicResource LivingLine}"
                                     BorderThickness="1" VerticalAlignment="Center">
+                                <Grid><Border CornerRadius="10" Background="{DynamicResource ActiveLensReflection}" IsHitTestVisible="False"/>
                                 <local:SwitchThumb x:Name="Knob" Width="15" Height="15" CornerRadius="8" Margin="3,0,0,0"
                                       HorizontalAlignment="Left" VerticalAlignment="Center" Background="{DynamicResource SwitchThumb}"
                                       IsOn="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}"
-                                      Motion="{Binding Path=(local:SwitchThumb.InteractiveMotion), RelativeSource={RelativeSource TemplatedParent}}"/>
+                                      Motion="{Binding Path=(local:SwitchThumb.InteractiveMotion), RelativeSource={RelativeSource TemplatedParent}}"/></Grid>
                             </Border>
                         </Grid>
                     </Border>
@@ -182,7 +196,7 @@
                                 <Thumb>
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Border x:Name="ThumbFace" Background="{DynamicResource Track}" CornerRadius="4" Margin="2,1"/>
+                                            <Border x:Name="ThumbFace" Background="{DynamicResource LivingLine}" CornerRadius="4" Margin="2,1"/>
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
                                                     <Setter TargetName="ThumbFace" Property="Background" Value="{DynamicResource Accent2}"/>

@@ -84,7 +84,7 @@ public sealed partial class StudioWindow : Window
         LoadLiving(); InitStudioButtons(); InitSurfaceStyles();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
-        var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory);
+        var hostedWheel=new HostedWheel(pages,()=>smooth && SystemParameters.ClientAreaAnimation && !reduceMotion,VisitHistory);
         SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
         pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus();};
         SourceInitialized+=(_,_)=>{
@@ -176,6 +176,7 @@ public sealed partial class StudioWindow : Window
         brand.Text="WORKSPACE";brand.FontSize=10;brand.FontWeight=FontWeights.SemiBold;brand.Margin=new Thickness(20,17,10,9);
         brand.SetResourceReference(TextBlock.ForegroundProperty,"Sub");rail.Children.Add(brand); navGroups.Add(brand);
         navSurface=new Grid { Margin=new Thickness(8,0,8,0) };
+        nav.CacheMode=new BitmapCache{SnapsToDevicePixels=true};
         navSurface.Children.Add(nav);
         navMarker.RenderTransform=navMarkerOffset;
         navMarker.SetResourceReference(Border.BackgroundProperty,"Accent");
@@ -310,7 +311,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         int k=theme.ControlKind;Resources["ControlKind"]=k;
         Resources["ButtonCorner"]=Resources["SurfaceCorner"]=new CornerRadius(k==1||theme.Pixel?1:7);
         Resources["ThumbCorner"]=new CornerRadius(k==1?1:12);Resources["ButtonGloss"]=theme.Glass?.18:0d;
-        string texture=k==3?"alien-alloy.png":k==4?"dark-forged.png":k==6?"zxc-overdrive-rain.png":null;
+        string texture=k==3?"alien-alloy.png":k==4?"dark-forged.png":null;
         Resources["ThemeTexture"]=texture==null?Brushes.Transparent:(System.Windows.Media.Brush)Artwork(texture,600);
         Resources["MaterialButtonTemplate"]=Resources[k==3?"AlienButtonTemplate":k==4?"FantasyButtonTemplate":k==5?"ZxcButtonTemplate":k==6?"OverdriveButtonTemplate":"ModernButtonTemplate"];
         Resources["ActiveButtonFace"]=Resources["NeonButtonFace"];
@@ -319,6 +320,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             var face=ClassicButtonFace(k==1);
             Resources["MaterialButtonTemplate"]=Resources["ActiveButtonFace"]=face;
         }
+        SelectControlFamily(k);
         ApplyTypography();Background=background.Background=Brush(theme.Bg);
         sidebar.Background=Brush(theme.Card);pageHead.Background=Brush(theme.Card);
 
@@ -332,7 +334,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             wallpaper.Background=null;sidebar.Background=pageHead.Background=SystemColors.WindowBrush;
             rain.SetRunning(false);return;
         }
-        string asset=chosenWall ?? current.Artwork ?? (current.Name=="zxc"?"zxc-overdrive-rain.png":null);
+        string asset=chosenWall ?? current.Artwork;
         wallpaper.Background=asset!=null && showWallpaper?Artwork(asset,960):null;
         wallpaper.Opacity=(1-tint/125)*(active==6 ? 1 : .20);
         sidebar.SetResourceReference(Border.BackgroundProperty,"LivingRail");
