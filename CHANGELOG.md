@@ -1,3 +1,7 @@
+## Unreleased - World State Engine
+
+- Add read-only fixture observations with process-local identity, bounded freshness and independent disk comparison.
+
 ## Unreleased - Skill SDK
 
 - Validate and inspect bounded local skill packages with typed ports and exact dependency fingerprints.

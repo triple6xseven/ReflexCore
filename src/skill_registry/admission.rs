@@ -35,6 +35,11 @@ pub(super) fn fingerprint(value: &impl Serialize) -> Result<String> {
 fn compatible_runtime() -> String {
     // Bind to the source that implements the effect and verifies ownership.
     // An unrelated application or documentation update does not stale the slot.
+    // The additive observation module does not participate in skill effects.
+    let flow = normalize_lines(include_bytes!("../flow.rs"));
+    let flow = flow
+        .strip_suffix(b"\n#[path = \"world.rs\"]\npub(crate) mod world;\n")
+        .unwrap_or(&flow);
     let mut hash = Sha256::new();
     for input in [
         env!("CARGO_PKG_VERSION").as_bytes(),
@@ -42,7 +47,7 @@ fn compatible_runtime() -> String {
         include_bytes!("discovery.rs").as_slice(),
         include_bytes!("saved_text.rs").as_slice(),
         include_bytes!("../skill_registry.rs").as_slice(),
-        include_bytes!("../flow.rs").as_slice(),
+        flow,
         include_bytes!("../local_files.rs").as_slice(),
         include_bytes!("../observer.rs").as_slice(),
         include_bytes!("../task_integrity.rs").as_slice(),
@@ -58,7 +63,7 @@ fn compatible_runtime() -> String {
     format!("{:x}", hash.finalize())
 }
 
-fn normalize_lines(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn normalize_lines(bytes: &[u8]) -> Vec<u8> {
     bytes
         .iter()
         .copied()
@@ -68,7 +73,7 @@ fn normalize_lines(bytes: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-fn trusted_fixture() -> Result<File> {
+pub(crate) fn trusted_fixture() -> Result<File> {
     let path = std::env::current_dir()?.join("tools/ReflexCore-Fixture.ps1");
     let mut file = local_files::open_for_readback(&path)?;
     let mut bytes = Vec::new();

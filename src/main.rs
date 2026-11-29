@@ -53,6 +53,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn print_help() {
     #[cfg(windows)]
+    println!("world observe [empty|matching|mismatching]");
     println!("learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory");
     println!("learning discover (fixture descriptor on stdin) | learning qualify (candidate on stdin) | learning registry | learning models | learning experiment | learning validate <checkpoint-id>");
     #[cfg(windows)]
@@ -111,6 +112,8 @@ fn main() -> Result<()> {
     if command == "dev-context" { return dev_context::run(&args[1..]); }
     #[cfg(windows)]
     if command == "handoff" { return handoff::run(&args[1..]); }
+    #[cfg(windows)]
+    if command == "world" { return flow::world::run(&args[1..]); }
     #[cfg(windows)]
     if command == "learning" {
         return learning::run(&args[1..]);

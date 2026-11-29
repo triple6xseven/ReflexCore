@@ -1,0 +1,222 @@
+use super::*;
+
+fn facts() -> Facts {
+    Facts {
+        owned_process: Fact::known(Presence::Present),
+        owned_window: Fact::known(Presence::Present),
+        output_element: Fact::known(Presence::Present),
+        output_value: Fact::known(ValueFinding::Expected),
+        owned_artifact: Fact::Unavailable {
+            reason: Reason::ArtifactMissing,
+        },
+        independent_disk: Fact::Unavailable {
+            reason: Reason::ArtifactMissing,
+        },
+    }
+}
+
+fn entity() -> Entity {
+    Entity {
+        id: new_id(),
+        generation: new_id(),
+    }
+}
+
+fn frame(stream: &Stream, when: Instant, sequence: u64) -> Frame {
+    Frame {
+        session: stream.id.clone(),
+        entity: stream.entity.clone(),
+        sequence,
+        capture_start: when,
+        capture_unix_ms: 10,
+        facts: facts(),
+        capture_us: 1,
+    }
+}
+
+#[test]
+fn freshness_is_per_property_and_only_monotonic() {
+    let mut stream = Stream::new(entity(), Freshness::default()).unwrap();
+    let start = stream.epoch + Duration::from_millis(1);
+    stream.accept(frame(&stream, start, 1), start).unwrap();
+    let report = stream
+        .report(Setup::Empty, true, start + Duration::from_millis(1300))
+        .unwrap();
+    assert_eq!(report["facts"]["owned_window"]["availability"], "stale");
+    assert_eq!(report["facts"]["output_value"]["availability"], "stale");
+    assert_eq!(report["facts"]["output_element"]["value"], "present");
+    assert_eq!(
+        report["facts"]["owned_artifact"]["reason"],
+        "artifact_missing"
+    );
+    assert!(report["facts"]["owned_window"]["value"].is_null());
+    assert!(Stream::new(
+        entity(),
+        Freshness {
+            value_ms: 5001,
+            ..Default::default()
+        }
+    )
+    .is_err());
+}
+
+#[test]
+fn stream_refuses_restarts_generations_gaps_reordering_and_old_captures() {
+    let mut stream = Stream::new(entity(), Freshness::default()).unwrap();
+    let t = stream.epoch + Duration::from_millis(2);
+    stream.accept(frame(&stream, t, 1), t).unwrap();
+    let next = t + Duration::from_millis(1);
+    assert!(stream.accept(frame(&stream, t, 1), next).is_err());
+    assert!(stream.accept(frame(&stream, t, 2), next).is_err());
+    assert!(stream.accept(frame(&stream, next, 3), next).is_err());
+    assert!(stream
+        .accept(frame(&stream, next, 2), next + Duration::from_secs(6))
+        .is_err());
+
+    let mut replacement = frame(&stream, next, 2);
+    replacement.entity.generation = new_id();
+    assert!(stream.accept(replacement, next).is_err());
+
+    let restarted = Stream::new(stream.entity.clone(), Freshness::default()).unwrap();
+    assert!(stream.accept(frame(&restarted, next, 2), next).is_err());
+    stream.accept(frame(&stream, next, 2), next).unwrap();
+}
+
+#[test]
+fn provider_failures_never_turn_into_observed_values() {
+    for (status, reason) in [
+        ("assertion_error", Reason::ProviderFailure),
+        ("scan_incomplete", Reason::TraversalBudget),
+        ("cancelled", Reason::Cancelled),
+        ("not_executed", Reason::ProviderFailure),
+    ] {
+        assert_eq!(classify_ui(Some(status)).1, Fact::Unknown { reason });
+    }
+    assert_eq!(
+        classify_ui(Some("assertion_failed")).1,
+        Fact::known(ValueFinding::Different)
+    );
+    assert_eq!(
+        classify_ui(Some("not_found")).1,
+        Fact::Unavailable {
+            reason: Reason::ElementMissing
+        }
+    );
+    assert_eq!(
+        classify_ui(Some("ambiguous")).1,
+        Fact::Ambiguous {
+            reason: Reason::MultipleElements
+        }
+    );
+}
+
+#[test]
+#[ignore = "requires a local unlocked Windows desktop"]
+fn live_fixture_window_lifetime_and_independent_disk() {
+    let _lock = FlowLock::acquire().unwrap();
+    let foreground = observer::foreground_window();
+    let id = new_id();
+    let mut original = OwnedFixture::prepare(Setup::Empty, id.clone()).unwrap();
+    let empty = original.disk().unwrap();
+    assert_eq!(
+        empty.0,
+        Fact::Unavailable {
+            reason: Reason::ArtifactMissing
+        }
+    );
+    let mut former = Stream::new(original.entity.clone(), Freshness::default()).unwrap();
+    let at = Instant::now();
+    former.accept(frame(&former, at, 1), at).unwrap();
+
+    // A real same-title process must make detection ambiguous. Its lifetime
+    // belongs to this test and does not depend on the assertion succeeding.
+    use std::os::windows::process::CommandExt;
+    let mut foreign_child = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-Sta",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "tools/ReflexCore-Fixture.ps1",
+        ])
+        .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+        .env("REFLEXCORE_FIXTURE_BACKGROUND", "1")
+        .env("REFLEXCORE_FIXTURE_DISCOVERY", "1")
+        .env_remove("REFLEXCORE_FIXTURE_SAVE_PATH")
+        .spawn()
+        .unwrap();
+    let foreign_job = uia_actions::session::contain(&foreign_child).unwrap_or_else(|error| {
+        let _ = foreign_child.kill();
+        let _ = foreign_child.wait();
+        panic!("{error}");
+    });
+    let foreign = FixtureProcess {
+        child: foreign_child,
+        _job: foreign_job,
+    };
+    let ready = Instant::now();
+    while observer::find_window_handle(DISCOVERY_TITLE, Some(foreign.child.id())).is_none() {
+        assert!(ready.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        original.window_identity(),
+        Fact::Ambiguous {
+            reason: Reason::WindowCensusRefused
+        }
+    );
+    drop(foreign);
+    assert_eq!(original.window_identity(), Fact::known(Presence::Present));
+
+    // Removing the witness is equivalent to finding a reused handle with
+    // the same numeric value and no generation marker.
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn RemovePropW(hwnd: Hwnd, name: *const u16) -> *mut c_void;
+    }
+    assert!(!unsafe { RemovePropW(original.hwnd, original.witness.as_ptr()) }.is_null());
+    assert_eq!(
+        original.identity().1,
+        Fact::Ambiguous {
+            reason: Reason::OwnershipLost
+        }
+    );
+    let captured = original.capture(&mut former).unwrap();
+    assert_eq!(captured, 2);
+    assert_eq!(
+        former.last.as_ref().unwrap().facts.output_value,
+        Fact::Ambiguous {
+            reason: Reason::OwnershipLost
+        }
+    );
+    original.process.child.kill().unwrap();
+    original.process.child.wait().unwrap();
+    assert_eq!(
+        original.identity().1,
+        Fact::Unavailable {
+            reason: Reason::ProcessExited
+        }
+    );
+    assert_eq!(
+        original.window_identity(),
+        Fact::Unavailable {
+            reason: Reason::WindowDestroyed
+        }
+    );
+    drop(original);
+
+    let mut next = OwnedFixture::prepare(Setup::Matching, id.clone()).unwrap();
+    assert_eq!(next.entity.id, former.entity.id);
+    assert_ne!(next.entity.generation, former.entity.generation);
+    assert!(next.capture(&mut former).is_err());
+    assert_eq!(next.disk().unwrap().1, Fact::known(DiskFinding::Match));
+    drop(next);
+    let wrong = OwnedFixture::prepare(Setup::Mismatching, id).unwrap();
+    assert_eq!(
+        wrong.disk().unwrap().1,
+        Fact::known(DiskFinding::NegativeControl)
+    );
+    assert_eq!(foreground, observer::foreground_window());
+}

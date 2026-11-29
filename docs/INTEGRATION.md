@@ -131,3 +131,9 @@ contracts. Skill Flow consumes the read-only SDK package section of
 `learning registry`. Studio, queue and MCP retain their existing authority
 boundaries. The Windows fixture acceptance in `tasks/Test-SkillSdk.py`
 uses an isolated registry and explicitly simulated operator decisions.
+
+## 0.8.4 Observation Foundation
+
+Use the read-only world observation CLI against a disposable owned WinForms
+fixture. See [World State](WORLD-STATE.md) for the typed schema, ownership,
+freshness, qualification and scope boundaries.
