@@ -165,6 +165,26 @@
       ],
       "created": "2026-11-29",
       "validated": "2026-11-29"
+    },
+    {
+      "id": "phase-f-declarative-sdk-01",
+      "component": "universal",
+      "topic": "skill-sdk",
+      "kind": "contract",
+      "statement": "SDK v1 validates bounded local declarative packages for two owned saved-text profiles. Each exact resolved package needs runtime-owned qualification, terminal operator approval and a separately authorized run.",
+      "rationale": "A dependency fingerprint closes over its own dependencies. The existing admission transaction protects the independent fixture slot and stores SDK decisions beside it. Compatible Phase E experience is historical evidence and has no admission authority.",
+      "reference": "docs/SKILL-SDK.md",
+      "commit": "fffcb15f16336d9c868d11b6614f1fba041c1d52",
+      "dependencies": [
+        "src/skill_registry/sdk.rs",
+        "src/skill_registry/sdk/effect.rs",
+        "src/skill_registry/admission.rs",
+        "examples/skill-sdk.json",
+        "tasks/Test-SkillSdk.py",
+        "docs/SKILL-SDK.md"
+      ],
+      "created": "2026-11-29",
+      "validated": "2026-11-29"
     }
   ]
 }
