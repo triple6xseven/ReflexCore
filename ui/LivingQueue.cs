@@ -240,6 +240,7 @@ public sealed partial class StudioWindow
         var accessible=(System.Windows.Automation.Provider.IToggleProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle);
         accessible.Toggle();
         if(control.On || notifications!=1)throw new InvalidOperationException("Switch automation did not apply the setting once");
+        if(!LivingMotion.OrbitFits())throw new InvalidOperationException("An orbit exceeds the emblem canvas");
         int before= living.TickCount;
         living.Set(true,false,false,false);
         PumpMotion();

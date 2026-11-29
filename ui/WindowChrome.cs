@@ -38,7 +38,7 @@ public sealed partial class StudioWindow
             VerticalAlignment=VerticalAlignment.Center
         };
         capsule.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
-        capsule.SetResourceReference(Border.BorderBrushProperty,"CaptionOutline");
+        capsule.SetResourceReference(Border.BorderBrushProperty,"GlassRim");
         WindowChrome.SetIsHitTestVisibleInChrome(capsule,true);
         DockPanel.SetDock(capsule,Dock.Right);
         bar.Children.Add(capsule);
