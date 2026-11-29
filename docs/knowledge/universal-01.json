@@ -129,6 +129,24 @@
       ],
       "created": "2026-11-28",
       "validated": "2026-11-28"
+    },
+    {
+      "id": "phase-d-controlled-admission-01",
+      "component": "universal",
+      "topic": "controlled-admission",
+      "kind": "contract",
+      "statement": "An owned fixture binding is admitted only by a terminal operator decision bound to in-process qualification and an immutable proposal.",
+      "rationale": "Single-slot SQLite transactions compare the last inspected record and prevent duplicate or stale decisions. Reuse requires a new explicit decision and independent disk readback.",
+      "reference": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+      "commit": "9f702af31d9c7de97517163b6eefbe8b768f7f65",
+      "dependencies": [
+        "src/skill_registry/admission.rs",
+        "src/skill_registry/discovery.rs",
+        "src/flow.rs",
+        "tasks/Test-SkillAdmission.py"
+      ],
+      "created": "2026-11-29",
+      "validated": "2026-11-29"
     }
   ]
 }
