@@ -15,14 +15,16 @@ public sealed partial class StudioWindow
     readonly DockPanel captionActions=new(){VerticalAlignment=VerticalAlignment.Center};
     void InitCaption()
     {
-        Content=chromeRoot;
-        captionFrame.SetResourceReference(Panel.BackgroundProperty, "CaptionGlass");
+        Content=background;
+        captionFrame.Background=Brushes.Transparent;
         captionFrame.Children.Add(living.LightField(.40));
-        captionFrame.Children.Add(living.Waves(.94,crest:true));
+        var crest = living.Waves(.98, crest:true);
+        crest.OpacityMask = LivingMotion.GradientMask();
+        captionFrame.Children.Add(crest);
         captionFrame.Children.Add(caption);
         DockPanel.SetDock(captionFrame,Dock.Top);
         chromeRoot.Children.Add(captionFrame);
-        chromeRoot.Children.Add(background);
+        chromeRoot.Children.Add(layout);
         PopulateCaption(this,caption,"ReflexCore Studio");
         caption.Background=Brushes.Transparent;
         StateChanged+=(_,_)=>UpdateChromeInset();
@@ -38,6 +40,7 @@ public sealed partial class StudioWindow
             Padding=new Thickness(3,2,3,2),Margin=primary?new Thickness(12,0,13,0):new Thickness(4,0,5,0),
             VerticalAlignment=VerticalAlignment.Center
         };
+        GlassMaterial.Clip(keys, 16);
         capsule.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
         capsule.SetResourceReference(Border.BorderBrushProperty,"GlassRim");
         WindowChrome.SetIsHitTestVisibleInChrome(capsule,true);
@@ -99,6 +102,7 @@ public sealed partial class StudioWindow
             StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,
             Stretch=Stretch.None,IsHitTestVisible=false
         };
+        icon.Fill=Brushes.Transparent;
         icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new System.Windows.Data.Binding(nameof(Control.Foreground)){
             Source=button
         });

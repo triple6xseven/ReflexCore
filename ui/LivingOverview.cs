@@ -208,12 +208,13 @@ public sealed partial class StudioWindow
         lead.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
         lead.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
         var emblem = living.Emblem();
-        emblem.Children.Add(new TextBlock
-        {
-            Text="R", FontSize=74, FontFamily=new FontFamily("Segoe UI"), FontStyle=FontStyles.Italic, FontWeight=FontWeights.Bold,
-            HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center
-        });
-        ((TextBlock)emblem.Children[emblem.Children.Count-1]).SetResourceReference(TextBlock.ForegroundProperty,"Accent");
+        var monogram = new System.Windows.Shapes.Path {
+            Data=Geometry.Parse("M3,55 L24,4 L52,4 C70,4 71,25 55,31 L44,34 L57,55 L46,55 L31,29 L45,29 C58,29 62,13 52,13 L31,13 L13,55 Z"),
+            Width=62, Height=53, Stretch=Stretch.Uniform, HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Center, IsHitTestVisible=false
+        };
+        monogram.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"Accent");
+        emblem.Children.Add(monogram);
         lead.Children.Add(new Viewbox { Child=emblem,StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(0,5,0,5) });
         var state = new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(10,0,0,0) };
         StudioText.SetBaseSize(overviewState,31);

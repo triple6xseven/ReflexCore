@@ -133,6 +133,10 @@ public sealed partial class StudioWindow
         var card = Col(theme.Card);
         var accent = Col(theme.Accent);
         var cyan = Col(theme.Accent2);
+        if (theme.Name == "Emerald Current") {
+            accent = Col("#42FFAD");
+            cyan = Col("#56DFFA");
+        }
         var purple = Col(theme.Dark ? "#A88CFF" : "#594AA2");
         // Concentrate reflected light at grazing angles. Keep the centre clear for text.
         Color ice = Blend(cyan, Colors.White, .57);
@@ -160,7 +164,7 @@ public sealed partial class StudioWindow
         var rim=Blend(Col(theme.Track),cyan,theme.Dark?.31:.19);
         Resources["LivingLine"] = GlassProfile(Blend(rim,cyan,.22), rim, Blend(card,rim,.38), Blend(rim,accent,.32));
         Resources["CaptionOutline"] = Gradient(Blend(rim,cyan,.24),Blend(rim,accent,.66));
-        Resources["CaptionGlass"] = Gradient(Alpha(bg,248),Alpha(Blend(card,accent,.18),233));
+        Resources["CaptionGlass"] = GlassProfile(Blend(bg, cyan, .18), bg, Blend(bg, card, .45), Blend(bg, accent, .25));
         Resources["SwitchOff"] = Gradient(Blend(Col(theme.Track),card,.40),bg);
         Resources["SwitchThumb"] = Fill(Blend(Col(theme.Text),cyan,.16));
         Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.30,.25),theme.Dark?62:32);
@@ -171,7 +175,7 @@ public sealed partial class StudioWindow
             Alpha(Blend(bg, card, .73), panelAlpha), Alpha(Blend(bg, card, .46), panelAlpha),
             Alpha(Blend(card, cyan, .035 * materialIntensity), panelAlpha));
         Resources["LivingRail"] = Gradient(Alpha(Blend(bg,card,.68),238),Alpha(Blend(card,cyan,.09*materialIntensity),218));
-        var selectedWash=new LinearGradientBrush(Blend(bg,accent,.11),Blend(card,accent,.33),new Point(.5,0),new Point(.5,1));
+        var selectedWash=new LinearGradientBrush(Blend(bg,accent,.14),Blend(card,accent,.47),new Point(.5,0),new Point(.5,1));
         selectedWash.GradientStops.Add(new GradientStop(Blend(card,cyan,.12),.45));
         selectedWash.Freeze();
         Resources["LivingNavActive"]=selectedWash;
