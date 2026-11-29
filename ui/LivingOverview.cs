@@ -221,7 +221,9 @@ public sealed partial class StudioWindow
         var emblem = living.Emblem();
         var monogram=EmblemMark(62,53);
         emblem.Children.Add(monogram);
-        lead.Children.Add(new Viewbox { Child=emblem,StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(0,5,0,5) });
+        var orbitAnchor=new Viewbox { Child=emblem,StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(0,5,0,5) };
+        lead.Children.Add(orbitAnchor);
+        AllowOrbitOverflow(orbitAnchor,emblem);
         var state = new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(10,0,0,0) };
         StudioText.SetBaseSize(overviewState,31);
         overviewState.FontWeight=FontWeights.SemiBold;
