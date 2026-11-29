@@ -75,14 +75,14 @@ public sealed partial class StudioWindow
     {
         var row = new DockPanel { Margin=new Thickness(14,6,14,6) };
         var details = LivingButton("Diagnostics", () => SelectPage(2));
-        details.FontSize = 11;
+        StudioText.SetBaseSize(details,11);
         details.MinHeight = 24;
         details.Padding = new Thickness(8,3,8,3);
         DockPanel.SetDock(details,Dock.Right);
         row.Children.Add(details);
         studioResources.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
-        studioResources.FontSize = 11;
-        studioResources.SetResourceReference(TextBlock.FontFamilyProperty,"TypeMetric");
+        StudioText.SetBaseSize(studioResources,11);
+
         row.Children.Add(studioResources);
         return LivingCard(row);
     }

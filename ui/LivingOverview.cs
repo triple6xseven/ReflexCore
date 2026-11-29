@@ -191,7 +191,7 @@ public sealed partial class StudioWindow
         lead.Children.Add(new Viewbox { Child=emblem, StretchDirection=StretchDirection.DownOnly });
         var state = new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(10,0,0,0) };
         state.Children.Add(Label("LOCAL EXECUTION",11,"Sub"));
-        overviewState.FontSize=31;
+        StudioText.SetBaseSize(overviewState,31);
         overviewState.FontWeight=FontWeights.SemiBold;
         overviewState.TextWrapping=TextWrapping.Wrap;
         overviewState.SetResourceReference(TextBlock.ForegroundProperty,"LivingStateText");

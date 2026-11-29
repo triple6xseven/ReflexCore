@@ -25,16 +25,8 @@ public sealed class StudioFont
 public sealed partial class StudioWindow
 {
     const string TypePreferences="studio-typography.json";
-    static readonly string[] FontRoles={"Interface","Heading","Navigation","Button","Technical","Log","Metric"};
+    static readonly string[] PresetFonts={"Manrope","Inter","Exo 2","Onest","Outfit","IBM Plex Sans"};
     static readonly string[] PresetNames={"Emerald Glass","Neural Studio","Cyber Engine","Signature","Soft Pastel","Industrial"};
-    static readonly string[][] PresetFonts={
-        new[]{"Manrope","Manrope","Manrope","Manrope","JetBrains Mono","JetBrains Mono","JetBrains Mono"},
-        new[]{"Inter","Space Grotesk","Inter","Inter","IBM Plex Mono","IBM Plex Mono","IBM Plex Mono"},
-        new[]{"Exo 2","Rajdhani","Exo 2","Exo 2","Cascadia Code","Cascadia Code","Cascadia Code"},
-        new[]{"Onest","Cormorant Garamond","Onest","Onest","IBM Plex Mono","IBM Plex Mono","IBM Plex Mono"},
-        new[]{"Outfit","Comfortaa","Outfit","Outfit","JetBrains Mono","JetBrains Mono","JetBrains Mono"},
-        new[]{"IBM Plex Sans","IBM Plex Sans","IBM Plex Sans","IBM Plex Sans","IBM Plex Mono","IBM Plex Mono","IBM Plex Mono"}
-    };
     static readonly string FontDirectory=Path.Combine(Path.GetDirectoryName(typeof(StudioWindow).Assembly.Location),"Fonts");
     static readonly Uri FontRoot=new(FontDirectory+Path.DirectorySeparatorChar,UriKind.Absolute);
     readonly Dictionary<string,FontFamily> typeFamilies=new();
@@ -75,14 +67,10 @@ public sealed partial class StudioWindow
                 "Emerald Current"=>0,"Graphite Pulse"=>1,"Hacker"=>2,_=>current.Dark?5:4
             };
         }
-        for(int i=0;i<FontRoles.Length;i++)
-        {
-            var key=FontRoles[i];
-            var name=WidgetSettings.String(typeSettings,"font_"+key);
-            Resources["Type"+key]=TypefaceFor(name.Length>0?name:PresetFonts[selected][i]);
-        }
-        SetResourceReference(FontFamilyProperty,"TypeInterface");
+        var selectedName=WidgetSettings.String(typeSettings,"font",WidgetSettings.String(typeSettings,"font_Interface"));
+        FontFamily=TypefaceFor(selectedName.Length>0?selectedName:PresetFonts[selected]);
         FontSize=typeSize;
+        StudioText.SetScale(this,typeSize/14);
         FontWeight=FontWeight.FromOpenTypeWeight(typeWeight);
         Resources["TypeSize"]=typeSize;
     }
@@ -108,23 +96,11 @@ public sealed partial class StudioWindow
     void TypographySettings(StackPanel page)
     {
         var panel=StatusPanel("Typography Studio","\uE8D2");
-        panel.Children.Add(Detail("Choose a role, then select a font. Missing characters use the Windows language fallback.",12));
+        panel.Children.Add(Detail("Choose a font to apply it throughout Studio.",12));
         var pickers=new WrapPanel();
-        var role=new ComboBox{ItemsSource=FontRoles,SelectedIndex=0,MinWidth=130,Margin=new Thickness(0,0,8,6)};
-        AutomationProperties.SetName(role,"Typography role");
         var group=new ComboBox{ItemsSource=new[]{"All","Modern","Cyber","Terminal","Soft","Artistic","Favorites"},SelectedIndex=0,MinWidth=128};
         AutomationProperties.SetName(group,"Font category");
-        pickers.Children.Add(role);
         pickers.Children.Add(group);
-        var applyAll=new Sw(WidgetSettings.Bool(typeSettings,"apply_all",true))
-        {
-            Content="Apply to all roles",
-            Padding=new Thickness(10,6,10,6),
-            Margin=new Thickness(8,0,0,6)
-        };
-
-        role.IsEnabled=applyAll.IsChecked!=true;
-        pickers.Children.Add(applyAll);
         Space(panel,pickers,9);
 
         TextBox Field(string label)
@@ -136,7 +112,7 @@ public sealed partial class StudioWindow
         }
         var search=Field("Search font families");
         var sample=Field("Preview text");
-        sample.Text="ReflexCore · Съёмка · Ґанок, їжак, єдність · Zażółć gęślą jaźń · 012345";
+        sample.Text="ReflexCore Studio · The quick brown fox jumps over the lazy dog · 0123456789";
         Space(panel,Label("Search font families",12),8);
         Space(panel,search,4);
         Space(panel,Label("Preview text",12),8);
@@ -147,21 +123,16 @@ public sealed partial class StudioWindow
         previewBody.SetResourceReference(TextBlock.FontSizeProperty,"TypeSize");
 
         var previewMetrics=Label("12.8 ms  ·  138 MiB",13);
-        previewMetrics.SetResourceReference(TextBlock.FontFamilyProperty,"TypeMetric");
         var preview=new StackPanel{Margin=new Thickness(12)};
         preview.Children.Add(previewHeading);
         Space(preview,previewBody,5);
         var previewNavigation=Label("Overview     Agent     History",12);
-        previewNavigation.SetResourceReference(TextBlock.FontFamilyProperty,"TypeNavigation");
         Space(preview,previewNavigation,8);
         var previewAction=Label("Approve selected",13,"Accent");
-        previewAction.SetResourceReference(TextBlock.FontFamilyProperty,"TypeButton");
         Space(preview,previewAction,8);
         var previewTechnical=Label("artifact.verify_saved_text",12);
-        previewTechnical.SetResourceReference(TextBlock.FontFamilyProperty,"TypeTechnical");
         Space(preview,previewTechnical,8);
         var previewLog=Detail("Verification recorded",12);
-        previewLog.SetResourceReference(TextBlock.FontFamilyProperty,"TypeLog");
         Space(preview,previewLog,4);
         Space(preview,previewMetrics,5);
         var live=LivingCard(preview);
@@ -185,12 +156,6 @@ public sealed partial class StudioWindow
             catch(IOException){feedback.Text="Typography could not be saved.";}
             catch(UnauthorizedAccessException){feedback.Text="Typography settings are unavailable.";}
         }
-        applyAll.Changed+=all=>{
-            role.IsEnabled=!all;
-            typeSettings["apply_all"]=all;
-            feedback.Text=all?"The next selection applies to every role.":"The next selection applies to the selected role.";
-            Save();
-        };
         bool changing=false;
         var favorites=new HashSet<string>(WidgetSettings.String(typeSettings,"favorites").Split('|'));
         void Refresh()
@@ -208,11 +173,9 @@ public sealed partial class StudioWindow
         sample.TextChanged+=(_,_)=>FontSpecimen.SetSample(gallery,sample.Text);
         gallery.SelectionChanged+=(_,_)=>{
             if(changing||!(gallery.SelectedItem is StudioFont font))return;
-            bool all=applyAll.IsChecked==true;
-            foreach(string target in all?FontRoles:new[]{(string)role.SelectedItem})
-                typeSettings["font_"+target]=font.name;
+            typeSettings["font"]=font.name;
             ApplyTypography();
-            feedback.Text=(all?"All roles":(string)role.SelectedItem)+" · "+font.name+" · native coverage "+font.Coverage;
+            feedback.Text="Applied "+font.name+" throughout Studio.";
             Save();
         };
         var commands=new WrapPanel();
@@ -233,7 +196,7 @@ public sealed partial class StudioWindow
         void SelectPreset(string preset)
         {
             typeSettings["preset"]=preset;
-            foreach(var name in FontRoles)typeSettings["font_"+name]="";
+            typeSettings["font"]="";
             ApplyTypography();Save();
         }
         Button("Reset to theme defaults",()=>{
@@ -243,8 +206,7 @@ public sealed partial class StudioWindow
             feedback.Text="Theme typography restored.";
         });
         Button("Save my preset",()=>{
-            foreach(var name in FontRoles)
-                typeSettings["saved_"+name]=WidgetSettings.String(typeSettings,"font_"+name);
+            typeSettings["saved_font"]=WidgetSettings.String(typeSettings,"font",WidgetSettings.String(typeSettings,"font_Interface"));
             typeSettings["saved_preset"]=WidgetSettings.String(typeSettings,"preset");
             typeSettings["saved_size"]=typeSize;
             typeSettings["saved_weight"]=typeWeight;
@@ -252,8 +214,9 @@ public sealed partial class StudioWindow
         });
         Button("Load my preset",()=>{
             if(!typeSettings.ContainsKey("saved_size")){feedback.Text="No personal preset saved.";return;}
-            foreach(string key in FontRoles.Select(item=>"font_"+item).Concat(new[]{"preset","size","weight"}))
-                if(typeSettings.TryGetValue("saved_"+key.Replace("font_",""),out var value))typeSettings[key]=value;
+            foreach(string key in new[]{"font","preset","size","weight"})
+                if(typeSettings.TryGetValue("saved_"+key,out var value))typeSettings[key]=value;
+            if(!typeSettings.ContainsKey("saved_font"))typeSettings["font"]=WidgetSettings.String(typeSettings,"saved_Interface");
             ApplyTypography();Save();
             feedback.Text="Personal preset loaded.";
         });
@@ -265,11 +228,11 @@ public sealed partial class StudioWindow
         presets.SelectionChanged+=(_,_)=>{if(presets.SelectedItem is string value)SelectPreset(value);};
         options.Children.Add(presets);
         var size=new ComboBox{ItemsSource=new[]{12,13,14,15,16,17,18},SelectedItem=(int)typeSize,MinWidth=60,Margin=new Thickness(0,0,8,6)};
-        AutomationProperties.SetName(size,"Body font size");
+        AutomationProperties.SetName(size,"Studio font size");
         size.SelectionChanged+=(_,_)=>{if(size.SelectedItem is int value){typeSettings["size"]=value;ApplyTypography();Save();}};
         options.Children.Add(size);
         var weight=new ComboBox{ItemsSource=new[]{"Regular","Semibold"},SelectedIndex=typeWeight==400?0:1,MinWidth=112};
-        AutomationProperties.SetName(weight,"Body font weight");
+        AutomationProperties.SetName(weight,"Studio font weight");
         weight.SelectionChanged+=(_,_)=>{typeSettings["weight"]=weight.SelectedIndex==1?600:400;ApplyTypography();Save();};
         options.Children.Add(weight);
         Space(panel,Label("Preset, size and weight",12),8);
@@ -303,7 +266,7 @@ public sealed partial class StudioWindow
         void Refresh()
         {
             if(!(DataContext is StudioFont font)||!(GetValue(OwnerProperty) is StudioWindow window))return;
-            label.Text=font.name+"   ·   "+font.category+"   ·   "+font.Coverage;
+            label.Text=font.name+"   ·   "+font.category;
             sample.FontFamily=window.TypefaceFor(font.name);
             sample.Text=(string)GetValue(SampleProperty);
         }

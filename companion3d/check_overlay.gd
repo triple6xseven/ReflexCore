@@ -95,6 +95,9 @@ func _verify() -> void:
 	avatar._input(right)
 	_expect(avatar.preview_until<=avatar.now,"Right click must cancel Dev preview.")
 	_expect(avatar.menu.visible,"Right click must open the overlay menu.")
+	var work: Rect2=Rect2(avatar._screen_rect(root.position+Vector2i(right.position)))
+	var bounds:=Rect2(Vector2(root.position)+avatar.menu.position,avatar.menu.size)
+	_expect(work.encloses(bounds),"Overlay menu crossed the monitor work area.")
 	var far_corner := Vector2.ZERO
 	avatar._track_input(far_corner,far_corner,INF)
 	_expect(avatar.passthrough,"An open menu must pass through the background immediately.")
