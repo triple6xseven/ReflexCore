@@ -165,7 +165,14 @@ public sealed partial class StudioWindow : Window
         var railScroll=new ScrollViewer { Content=rail, VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
         railScroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=Resources["LivingScroll"];
         sidebarLayout.Children.Add(railScroll);
-        sidebar.Child=sidebarLayout;layout.Children.Add(sidebar);
+        var railShell=new Grid{ClipToBounds=true};
+        var railInlay=living.QuietCurrent();
+        railInlay.Height=102;
+        railInlay.Margin=new Thickness(0,0,0,145);
+        railInlay.VerticalAlignment=VerticalAlignment.Bottom;
+        railShell.Children.Add(railInlay);
+        railShell.Children.Add(sidebarLayout);
+        sidebar.Child=railShell;layout.Children.Add(sidebar);
         brand.Text="WORKSPACE";brand.FontSize=10;brand.FontWeight=FontWeights.SemiBold;brand.Margin=new Thickness(20,17,10,9);
         brand.SetResourceReference(TextBlock.ForegroundProperty,"Sub");rail.Children.Add(brand); navGroups.Add(brand);
         navSurface=new Grid { Margin=new Thickness(8,0,8,0) };
@@ -176,7 +183,7 @@ public sealed partial class StudioWindow : Window
         navSurface.Loaded+=(_,_)=>MoveNavMarker(false);
         navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
-        var railBackdrop=living.Waves(.91);railBackdrop.Height=91;railBackdrop.Margin=new Thickness(0,7,0,0);rail.Children.Add(railBackdrop);
+
         foreach (int index in new[]{ OverviewPage,0,QueuePage,SkillsPage,1,3,4,5,2,7,6 }) {
             string group = index==1 ? "RUNTIME" : index==2 ? "ENGINEERING" : index==7 ? "CUSTOMIZATION" : null;
             if(group!=null){
@@ -245,7 +252,11 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         native.Visibility=showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
         if(native.Visibility==Visibility.Visible && index<pages.TabCount)pages.SelectedIndex=index;
         foreach(var button in navButtons)
-            button.SetResourceReference(Control.BackgroundProperty,(int)button.Tag==index?"LivingNavActive":"TransparentBrush");
+                    {
+            bool chosen=(int)button.Tag==index;
+            button.SetResourceReference(Control.BackgroundProperty,chosen?"LivingNavActive":"TransparentBrush");
+            button.SetResourceReference(Control.BorderBrushProperty,chosen?"GlassRim":"TransparentBrush");
+        }
         SizeRail();MoveNavMarker(DecorativeActive);RefreshBackground();RefreshLiving();
     }
     void MoveNavMarker(bool animateMarker)

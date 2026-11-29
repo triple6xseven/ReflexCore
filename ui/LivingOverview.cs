@@ -86,6 +86,7 @@ public sealed partial class StudioWindow
                 SelectPage(0);
                 handoffPanel?.BringIntoView();
             });
+            if(!expanded && !list && command=="demo")button.SetResourceReference(StyleProperty,"LivingFeatured");
             button.ToolTip = action.Hint;
             if (expanded)
             {
@@ -166,19 +167,19 @@ public sealed partial class StudioWindow
             Space(activity,row,3);
         }
         Space(activity,LivingButton("View history  →", () => SelectPage(QueuePage)),12);
-        return AtmosphereCard(activity,.26);
+        return AtmosphereCard(activity,.58);
     }
 
     void BuildOverview()
     {
         var page = new StackPanel { Margin = new Thickness(16,6,16,12) };
         var main = new StackPanel();
-        var hero = new Grid { MinHeight=218 };
-        var atmosphere = living.Waves(.84);
+        var hero = new Grid { Height=216,ClipToBounds=true };
+        var atmosphere = living.Waves(.41);
         atmosphere.VerticalAlignment = VerticalAlignment.Bottom;
         atmosphere.Height = 110;
         hero.Children.Add(atmosphere);
-        var lead = new Grid { Margin=new Thickness(8,3,16,7) };
+        var lead = new Grid { Margin=new Thickness(8,0,16,0) };
         lead.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
         lead.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
         var emblem = living.Emblem();
@@ -188,7 +189,7 @@ public sealed partial class StudioWindow
             HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center
         });
         ((TextBlock)emblem.Children[emblem.Children.Count-1]).SetResourceReference(TextBlock.ForegroundProperty,"Accent");
-        lead.Children.Add(new Viewbox { Child=emblem, StretchDirection=StretchDirection.DownOnly });
+        lead.Children.Add(new Viewbox { Child=emblem,StretchDirection=StretchDirection.DownOnly,Margin=new Thickness(0,5,0,5) });
         var state = new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(10,0,0,0) };
         state.Children.Add(Label("LOCAL EXECUTION",11,"Sub"));
         StudioText.SetBaseSize(overviewState,31);
@@ -210,7 +211,9 @@ public sealed partial class StudioWindow
         hero.Children.Add(lead);
         var center = new StackPanel();
         center.Children.Add(hero);
-        center.Children.Add(Composer());
+        var composer=Composer();
+        composer.Margin=new Thickness(11,0,11,11);
+        center.Children.Add(composer);
         main.Children.Add(LivingCard(center));
         Space(main,Workflows("Quick tasks"),12);
 
@@ -233,7 +236,13 @@ public sealed partial class StudioWindow
         previewEvidence.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         previewEvidence.MaxHeight=75;
         Space(receipt,previewEvidence,12);
-        Space(main,AtmosphereCard(receipt,.32),12);
+        var executionGlass=new Grid();
+        var executionCurrent=living.Waves(.43);
+        executionCurrent.VerticalAlignment=VerticalAlignment.Bottom;
+        executionCurrent.Height=57;
+        executionGlass.Children.Add(executionCurrent);
+        executionGlass.Children.Add(receipt);
+        Space(main,AtmosphereCard(executionGlass,.37),12);
 
         var side = new StackPanel();
         var runtime = StatusPanel("Runtime status","\uE950");
@@ -248,7 +257,9 @@ public sealed partial class StudioWindow
         models.Children.Add(Detail("Inspect availability and manage Ollama leases.",12));
         Space(models,LivingButton("Open Models  →", () => SelectPage(1)),8);
         Space(side,LivingCard(models),12);
-        Space(side,ActivityPanel("Recent activity",true),12);
+        var activity=ActivityPanel("Recent activity",true);
+        activity.MinHeight=299;
+        Space(side,activity,12);
         page.Children.Add(SplitWorkspace(main,side,274));
         ConfigureScroll(overview,page);
         ApplyLivingPalette(current);

@@ -45,7 +45,11 @@ sealed class LivingMotion
     }
     double verifiedAt = double.NegativeInfinity;
     bool working, verifying;
-    readonly List<RotateTransform> orbits = new();
+    const double EmblemWidth=340, EmblemHeight=230;
+    static readonly (double Width,double Height,double Angle)[] OrbitLayout={
+        (275,82,-15), (210,89,54), (222,91,-52)
+    };
+    readonly List<(Grid Layer,RotateTransform Rotation,double Angle)> orbits = new();
     readonly List<Path> accents = new();
     readonly List<Path> secondary = new();
     readonly List<Path> violet = new();
@@ -101,7 +105,7 @@ sealed class LivingMotion
         if(Running)verifiedAt=elapsed+clock.Elapsed.TotalSeconds;
     }
 
-    internal Grid Waves(double opacity)
+    internal Grid Waves(double opacity,bool stationary=false)
     {
         var surface = new Grid { IsHitTestVisible = false, ClipToBounds = true, Opacity = opacity };
         surfaces.Add(surface);
@@ -113,18 +117,24 @@ sealed class LivingMotion
             transform.Children.Add(scale);
             transform.Children.Add(movement);
             var group = new Grid { RenderTransform=transform, RenderTransformOrigin=new Point(.5,.55),
-                Margin=new Thickness(-80,-10,-80,0), IsHitTestVisible=false };
-            waves.Add((group,movement,scale,i*1.65+waves.Count/3*.14));
+                Margin=new Thickness(-42,-2,-42,0), IsHitTestVisible=false };
+            if(!stationary)waves.Add((group,movement,scale,i*1.65+waves.Count/3*.14));
+            else
+            {
+                movement.X = 11-i*16;
+                movement.Y = i*15-7;
+                scale.ScaleY = .76 + i*.13;
+            }
             var fill = new Path { Data = Ribbon, Stretch = Stretch.Fill, Opacity = .54 - .12*i };
             var line = new Path { Data = Strand, Stretch = Stretch.Fill, StrokeThickness = i == 0 ? 1.7 : .9, Opacity = .95 - .14*i };
             (i == 0 ? accents : i == 1 ? secondary : violet).Add(fill);
             (i == 0 ? accents : i == 1 ? secondary : violet).Add(line);
             group.Children.Add(fill);
             group.Children.Add(line);
-            for(int j=0;j<3;j++)
+            for(int j=0;j<6;j++)
             {
                 var weave=new Path { Data=Strand,Stretch=Stretch.Fill,StrokeThickness=.65,
-                    Opacity=.27-j*.046,Margin=new Thickness(0,j*4+3,0,0) };
+                    Opacity=.32-j*.035,Margin=new Thickness(0,j*2+2,0,0) };
                 (i==0?accents:i==1?secondary:violet).Add(weave);
                 group.Children.Add(weave);
             }
@@ -133,9 +143,28 @@ sealed class LivingMotion
         return surface;
     }
 
+    // The rail contours remain independent of pointer and navigation layout.
+    internal Grid QuietCurrent()
+    {
+        var field=Waves(.82,true);
+        field.OpacityMask=GradientMask();
+        return field;
+    }
+
+    static LinearGradientBrush GradientMask()
+    {
+        var mask=new LinearGradientBrush { StartPoint=new Point(.5,0),EndPoint=new Point(.5,1) };
+        mask.GradientStops.Add(new GradientStop(Colors.Transparent,0));
+        mask.GradientStops.Add(new GradientStop(Colors.White,.20));
+        mask.GradientStops.Add(new GradientStop(Colors.White,.75));
+        mask.GradientStops.Add(new GradientStop(Colors.Transparent,1));
+        mask.Freeze();
+        return mask;
+    }
+
     internal Grid Emblem()
     {
-        var mark = new Grid { Width = 320, Height = 216, IsHitTestVisible = false, ClipToBounds = true };
+        var mark = new Grid { Width = EmblemWidth, Height = EmblemHeight, IsHitTestVisible = false, ClipToBounds = true };
 
         var core = new Ellipse { Width = 176, Height = 176, Opacity = .80 };
         core.SetResourceReference(Shape.FillProperty, "LivingHalo");
@@ -143,16 +172,23 @@ sealed class LivingMotion
         cores.Add(core);
         for (int i = 0; i < 3; i++)
         {
-            var rotation = new RotateTransform(i == 0 ? -16 : i == 1 ? 56 : -49);
-            orbits.Add(rotation);
-            var layer = new Grid{Width=275-i*13,Height=96+i*10,HorizontalAlignment=HorizontalAlignment.Center,
+            var spec=OrbitLayout[i];
+            var rotation=new RotateTransform(spec.Angle);
+            var layer = new Grid{Width=spec.Width,Height=spec.Height,HorizontalAlignment=HorizontalAlignment.Center,
                 VerticalAlignment=VerticalAlignment.Center,RenderTransformOrigin=new Point(.5,.5),RenderTransform=rotation};
+            orbits.Add((layer,rotation,spec.Angle));
             mark.Children.Add(layer);
             var palette=i==0?accents:i==1?secondary:violet;
-            for(int strand=0;strand<5;strand++)
+            foreach(double spread in new[]{8d,4d})
+            {
+                var glow=new Path{Data=Orbit,Stretch=Stretch.Fill,StrokeThickness=spread,Opacity=spread==8?.10:.25};
+                palette.Add(glow);
+                layer.Children.Add(glow);
+            }
+            for(int strand=0;strand<8;strand++)
             {
                 var ribbon = new Path { Data=Orbit, Margin=new Thickness(strand*6,strand*4,strand*6,strand*4),
-                    Stretch=Stretch.Fill, StrokeThickness=1, Opacity=.32-strand*.035 };
+                    Stretch=Stretch.Fill, StrokeThickness=1, Opacity=.31-strand*.027 };
                 palette.Add(ribbon);
                 layer.Children.Add(ribbon);
             }
@@ -188,8 +224,11 @@ sealed class LivingMotion
         {
             var gradient = RibbonBrush(color,false);
             var crest = RibbonBrush(color,true);
-            var orbital=new LinearGradientBrush(Color.FromArgb(130,color.R,color.G,color.B),color,35);
-            orbital.GradientStops.Add(new GradientStop(Color.FromArgb(18,color.R,color.G,color.B),.40));
+            var orbital=new LinearGradientBrush(Color.FromArgb(48,color.R,color.G,color.B),color,34);
+            orbital.GradientStops.Add(new GradientStop(Color.FromArgb(23,color.R,color.G,color.B),.30));
+            orbital.GradientStops.Add(new GradientStop(Color.FromArgb(180,color.R,color.G,color.B),.63));
+            orbital.GradientStops.Add(new GradientStop(Color.FromArgb(246,
+                (byte)((color.R+255)/2),(byte)((color.G+255)/2),(byte)((color.B+255)/2)),.81));
             orbital.Freeze();
             foreach (var path in paths)
             {
@@ -215,6 +254,22 @@ sealed class LivingMotion
         var interval = TimeSpan.FromMilliseconds(ultra ? 34 : 67);
         if (timer.Interval != interval) timer.Interval = interval;
         if (!timer.IsEnabled) { clock.Restart(); timer.Start(); }
+    }
+
+    internal static bool OrbitFits()
+    {
+        foreach(var orbit in OrbitLayout)
+        {
+            for(double turn=orbit.Angle-12;turn<=orbit.Angle+12;turn+=.25)
+            {
+                double angle=turn*Math.PI/180;
+                double x=orbit.Width*Math.Cos(angle), y=orbit.Height*Math.Sin(angle);
+                if(Math.Sqrt(x*x+y*y)+8>=EmblemWidth)return false;
+                x=orbit.Width*Math.Sin(angle);y=orbit.Height*Math.Cos(angle);
+                if(Math.Sqrt(x*x+y*y)+8>=EmblemHeight)return false;
+            }
+        }
+        return true;
     }
 
     void Frame()
@@ -254,7 +309,11 @@ sealed class LivingMotion
             wave.Scale.ScaleY=.83+.22*Math.Sin(phase+.8);
             wave.Subject.Opacity=.66+.30*Math.Sin(phase+1.4);
         }
-        for (int i = 0; i < orbits.Count; i++)
-            orbits[i].Angle = (i == 0 ? -16 : i == 1 ? 56 : -49) + Math.Sin(angle*(verifying?.76:working?.56:.43)+i)*(ultra?20:12);
+        for(int i=0;i<orbits.Count;i++)
+        {
+            var orbit=orbits[i];
+            if(orbit.Layer.IsVisible)
+                orbit.Rotation.Angle=orbit.Angle+Math.Sin(angle*(verifying?.76:working?.56:.43)+i)*(ultra?12:8);
+        }
     }
 }
