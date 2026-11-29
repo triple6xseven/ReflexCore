@@ -44,18 +44,24 @@ sealed class LivingMotion
     {
         var surface = new Grid { IsHitTestVisible=false, ClipToBounds=true };
         surfaces.Add(surface);
+        var canvas=new Canvas { IsHitTestVisible=false };
+        surface.Children.Add(canvas);
         for(int i=0;i<2;i++)
         {
             var drift=new TranslateTransform();
-            var glow=new Ellipse { Margin=new Thickness(-60,-40,-60,-45),
-                RenderTransform=drift, Opacity=strength*(i==0?.62:.46) };
+            var glow=new Ellipse { RenderTransform=drift, Opacity=strength*(i==0?.62:.46) };
             glow.SetResourceReference(Shape.FillProperty,i==0?"LivingAmbient":"LivingAmbientSecondary");
-            glow.HorizontalAlignment=i==0?HorizontalAlignment.Left:HorizontalAlignment.Right;
+            bool leading=i==0;
             glow.Width=i==0?660:780;
-            glow.VerticalAlignment=i==0?VerticalAlignment.Top:VerticalAlignment.Bottom;
+
             glow.Height=i==0?420:470;
             fields.Add((glow,drift,i*Math.PI,strength));
-            surface.Children.Add(glow);
+            canvas.Children.Add(glow);
+            surface.SizeChanged+=(_,e)=>
+            {
+                Canvas.SetLeft(glow,leading?-60:e.NewSize.Width-glow.Width+60);
+                Canvas.SetTop(glow,leading?-40:e.NewSize.Height-glow.Height+45);
+            };
         }
         return surface;
     }
