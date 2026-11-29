@@ -1,0 +1,1053 @@
+[
+  {
+    "name": "Manrope",
+    "category": "Modern",
+    "file": "manrope.ttf",
+    "family": "ReflexFacefcf5fab8a3",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/manrope/Manrope%5Bwght%5D.ttf",
+    "source_entry": "ofl/manrope/Manrope[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/manrope/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)",
+    "source_sha256": "3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6",
+    "bundled_sha256": "2d4629404e1115ea7cf489cc286451236a66723bd939742f62d6418f9e3b9ee8",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Inter",
+    "category": "Modern",
+    "file": "inter.ttf",
+    "family": "ReflexFacec84c801635",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+    "source_entry": "ofl/inter/Inter[opsz,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/inter/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)",
+    "source_sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+    "bundled_sha256": "943ae11a63dc6abfd208cb4563ffc27298266ca52784e857639d708763e7b070",
+    "static_axes": {
+      "opsz": 14.0,
+      "wght": 400
+    }
+  },
+  {
+    "name": "Onest",
+    "category": "Modern",
+    "file": "onest.ttf",
+    "family": "ReflexFaceb603e3a90f",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/onest/Onest%5Bwght%5D.ttf",
+    "source_entry": "ofl/onest/Onest[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/onest/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest)",
+    "source_sha256": "966c5c29b4755da84b6854d5c21dd4eaa2420225d0e9874de602de176d4a9f31",
+    "bundled_sha256": "5342f310ae656c499592209b30d331e7417ddb9f56f14842f09db604d83f98f5",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Geist",
+    "category": "Modern",
+    "file": "geist.ttf",
+    "family": "ReflexFacea62a6a58ee",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/geist/Geist%5Bwght%5D.ttf",
+    "source_entry": "ofl/geist/Geist[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/geist/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)",
+    "source_sha256": "73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659",
+    "bundled_sha256": "f6bd46b8dd6f23ab0d678bf93f4dda459a797826a09f49b1540601c4f6805e61",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Golos Text",
+    "category": "Modern",
+    "file": "golostext.ttf",
+    "family": "ReflexFace7e3cace22d",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/golostext/GolosText%5Bwght%5D.ttf",
+    "source_entry": "ofl/golostext/GolosText[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/golostext/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2019 The Golos Text Project Authors (https://github.com/googlefonts/golos-text)",
+    "source_sha256": "7beaf350d662e9304e61f0781d90ff340ed013c04b2e56607a160db444be2a4c",
+    "bundled_sha256": "4b45b94cf0c4431d6125cf4f65fc5859feac4da1bde71dd8cc92812787494a08",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Geologica",
+    "category": "Modern",
+    "file": "geologica.ttf",
+    "family": "ReflexFace81165aab50",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/geologica/Geologica%5BCRSV%2CSHRP%2Cslnt%2Cwght%5D.ttf",
+    "source_entry": "ofl/geologica/Geologica[CRSV,SHRP,slnt,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/geologica/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Geologisk Project Authors (https://github.com/monokromskriftforlag/geologisk)",
+    "source_sha256": "9124d9e88ac6c11d761f35241713a51d68e2c4ebedce0edaca834717a00959ec",
+    "bundled_sha256": "5a4a79ec29c95d9b319082d2c3de0125e2d291bdbe4c2b7ecd9c53f845c0e05a",
+    "static_axes": {
+      "wght": 400,
+      "CRSV": 0.0,
+      "SHRP": 0.0,
+      "slnt": 0.0
+    }
+  },
+  {
+    "name": "IBM Plex Sans",
+    "category": "Modern",
+    "file": "ibmplexsans.ttf",
+    "family": "ReflexFacee89b8e1c3e",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/ibmplexsans/IBMPlexSans%5Bwdth%2Cwght%5D.ttf",
+    "source_entry": "ofl/ibmplexsans/IBMPlexSans[wdth,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/ibmplexsans/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright © 2017 IBM Corp. with Reserved Font Name \"Plex\"",
+    "source_sha256": "3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3",
+    "bundled_sha256": "9f45ba24dc85e8e3603ad57ed2abbf079a1f64fbdae3c2f61cc9280b3772a947",
+    "static_axes": {
+      "wght": 400,
+      "wdth": 100.0
+    }
+  },
+  {
+    "name": "Instrument Sans",
+    "category": "Modern",
+    "file": "instrumentsans.ttf",
+    "family": "ReflexFace4b86013e12",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/instrumentsans/InstrumentSans%5Bwdth%2Cwght%5D.ttf",
+    "source_entry": "ofl/instrumentsans/InstrumentSans[wdth,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/instrumentsans/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)",
+    "source_sha256": "b24f1812584816958afcf22e22d08e44318c5e51651e25d2438efdde389b33b1",
+    "bundled_sha256": "9e18c2bd2da5585a04874382dbaab803fc0d93fb58521fa2d008a09f3e36bd9c",
+    "static_axes": {
+      "wdth": 100.0,
+      "wght": 400
+    }
+  },
+  {
+    "name": "Commissioner",
+    "category": "Modern",
+    "file": "commissioner.ttf",
+    "family": "ReflexFace65714f40dc",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/commissioner/Commissioner%5BFLAR%2CVOLM%2Cslnt%2Cwght%5D.ttf",
+    "source_entry": "ofl/commissioner/Commissioner[FLAR,VOLM,slnt,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/commissioner/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2019 The Commissioner Project Authors (https://github.com/kosbarts/Commissioner)",
+    "source_sha256": "866b403dd8ab4168858e1e8fca6485eea5c3ea7b99f7342039d083f28d561912",
+    "bundled_sha256": "2ebaaaf8cd938123ba80e7b3cd2ce8f08a7b82c38209958b333e48702a474fcc",
+    "static_axes": {
+      "wght": 400,
+      "slnt": 0.0,
+      "FLAR": 0.0,
+      "VOLM": 0.0
+    }
+  },
+  {
+    "name": "Source Sans 3",
+    "category": "Modern",
+    "file": "sourcesans3.ttf",
+    "family": "ReflexFace1029331883",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/sourcesans3/SourceSans3%5Bwght%5D.ttf",
+    "source_entry": "ofl/sourcesans3/SourceSans3[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/sourcesans3/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2010-2020 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries.",
+    "source_sha256": "042fe2cc0b933e328410d7acbd0aa6a1873dca5aef81875f4bc214b08825c7b9",
+    "bundled_sha256": "9c9b449e8789a7c6a6955af641a33a10a6708239f9d82a50d52119993ceb9c44",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Space Grotesk",
+    "category": "Cyber",
+    "file": "spacegrotesk.ttf",
+    "family": "ReflexFace90a3d42d95",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf",
+    "source_entry": "ofl/spacegrotesk/SpaceGrotesk[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/spacegrotesk/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)",
+    "source_sha256": "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72",
+    "bundled_sha256": "f33d5314a4a381596575713f75fd05f638e4dade9e318dee45f4a35be85498c2",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Exo 2",
+    "category": "Cyber",
+    "file": "exo2.ttf",
+    "family": "ReflexFace2c0794f039",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/exo2/Exo2%5Bwght%5D.ttf",
+    "source_entry": "ofl/exo2/Exo2[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/exo2/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2013 The Exo 2 Project Authors (https://github.com/googlefonts/Exo-2.0)",
+    "source_sha256": "205a448676a2586f9c57c25f3d5c58ca8db7e6cf5edf7506783a010c6fe2bfb5",
+    "bundled_sha256": "72d10635bdfe7368b2700977904d43d7f4fa25f9505531524cb55afad2e40109",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Chakra Petch",
+    "category": "Cyber",
+    "file": "chakrapetch.ttf",
+    "family": "ReflexFace26c95ad45b",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/chakrapetch/ChakraPetch-Regular.ttf",
+    "source_entry": "ofl/chakrapetch/ChakraPetch-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/chakrapetch/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)",
+    "source_sha256": "98fcd638baa5c81ff0316b7538ce330ee3b23b1302726de3526d5933a8ecf986",
+    "bundled_sha256": "919f52cd7215682b0826d82892d167a57a20c3aa1fd946dfe692626bf0c5d645",
+    "static_axes": {}
+  },
+  {
+    "name": "Rajdhani",
+    "category": "Cyber",
+    "file": "rajdhani.ttf",
+    "family": "ReflexFace02ee24f975",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/rajdhani/Rajdhani-Regular.ttf",
+    "source_entry": "ofl/rajdhani/Rajdhani-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/rajdhani/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2014, Indian Type Foundry (info@indiantypefoundry.com).",
+    "source_sha256": "6e1fc228a8318251a6e569502ec57bac1e4656c582f92f59ccecc4688e039b98",
+    "bundled_sha256": "7d25d1a1f104b5c69c0b95db6bbe7350bfdd75411d4a00b584f1c0a85ba4cb56",
+    "static_axes": {}
+  },
+  {
+    "name": "Oxanium",
+    "category": "Cyber",
+    "file": "oxanium.ttf",
+    "family": "ReflexFace81e8fec591",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/oxanium/Oxanium%5Bwght%5D.ttf",
+    "source_entry": "ofl/oxanium/Oxanium[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/oxanium/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2019 The Oxanium Project Authors (https://github.com/sevmeyer/oxanium)",
+    "source_sha256": "2ce01d946e1e1ffc8d7eecfffbda8623bedd63eaf811a20488c4b69af45babb0",
+    "bundled_sha256": "f92d630f529066ff83f54c11df908269a1ae767af904e15b7d7af551f0b035ff",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Orbitron",
+    "category": "Cyber",
+    "file": "orbitron.ttf",
+    "family": "ReflexFace830d87ba04",
+    "languages": [
+      "EN"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/orbitron/Orbitron%5Bwght%5D.ttf",
+    "source_entry": "ofl/orbitron/Orbitron[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/orbitron/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron), with Reserved Font Name: \"Orbitron\"",
+    "source_sha256": "f42db2dd16e642258e35782916eceb1dcdbea06fb958d77ad71dc5963587e8fd",
+    "bundled_sha256": "5c358b297e562967575275da541940120072872321d87dcb9844ccd86ee3a5c9",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Unbounded",
+    "category": "Cyber",
+    "file": "unbounded.ttf",
+    "family": "ReflexFace75cf685d06",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/unbounded/Unbounded%5Bwght%5D.ttf",
+    "source_entry": "ofl/unbounded/Unbounded[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/unbounded/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)",
+    "source_sha256": "323b511be380c8d474ef030686b71aedde501f8d9cd46da558b7c40454372c3f",
+    "bundled_sha256": "5fb384e69faed637ce9cbe6f232228947160319829ce48140157b4524680ff89",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Michroma",
+    "category": "Cyber",
+    "file": "michroma.ttf",
+    "family": "ReflexFace98d83c6ef5",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/michroma/Michroma-Regular.ttf",
+    "source_entry": "ofl/michroma/Michroma-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/michroma/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2011 The Michroma Project Authors (https://github.com/googlefonts/Michroma-font)",
+    "source_sha256": "b62301163788bc5b7f8fcac0b74b184e34e1827e577b499ecb724da065098f87",
+    "bundled_sha256": "2634a689ba5b77c2d917a500761d11249e5dde9bd4bec3fe47acb080dc11eb3e",
+    "static_axes": {}
+  },
+  {
+    "name": "Tomorrow",
+    "category": "Cyber",
+    "file": "tomorrow.ttf",
+    "family": "ReflexFacebafd151a86",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/tomorrow/Tomorrow-Regular.ttf",
+    "source_entry": "ofl/tomorrow/Tomorrow-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/tomorrow/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2019 The Tomorrow Project Authors (github.com/MonicaRizzolli/Tomorrow)",
+    "source_sha256": "6bb5534178637f472be093b2df876d580e7cb50df53e1a4b2be9f94070ff1767",
+    "bundled_sha256": "b3a3f36c9a13655c5b8cffec2a85b8c24f27abbbfbd6742511f928fc5294cbb5",
+    "static_axes": {}
+  },
+  {
+    "name": "Saira",
+    "category": "Cyber",
+    "file": "saira.ttf",
+    "family": "ReflexFace8b87cdb7f0",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/saira/Saira%5Bwdth%2Cwght%5D.ttf",
+    "source_entry": "ofl/saira/Saira[wdth,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/saira/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Saira Project Authors (https://github.com/Omnibus-Type/Saira)",
+    "source_sha256": "9d050fc5a01c85f74c4257c207d50b55d1e40c37308c642f974a2c5003231dde",
+    "bundled_sha256": "a331009467897fa97928512fd4d9d5fb7b432bc2c1821d6671f62c2e9f3bea59",
+    "static_axes": {
+      "wght": 400,
+      "wdth": 100.0
+    }
+  },
+  {
+    "name": "JetBrains Mono",
+    "category": "Terminal",
+    "file": "jetbrainsmono.ttf",
+    "family": "ReflexFace95e2b41138",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf",
+    "source_entry": "ofl/jetbrainsmono/JetBrainsMono[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/jetbrainsmono/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)",
+    "source_sha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
+    "bundled_sha256": "5e3269edcf06525388bf034676c27d4455bbc8f9db901da074529a3a64cb25ad",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "IBM Plex Mono",
+    "category": "Terminal",
+    "file": "ibmplexmono.ttf",
+    "family": "ReflexFace4e0c901f6d",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/ibmplexmono/IBMPlexMono-Regular.ttf",
+    "source_entry": "ofl/ibmplexmono/IBMPlexMono-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/ibmplexmono/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright © 2017 IBM Corp. with Reserved Font Name \"Plex\"",
+    "source_sha256": "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46",
+    "bundled_sha256": "12382018bdc6b07a482b16797b231d744529a1828b5d7441ae14505556b719b3",
+    "static_axes": {}
+  },
+  {
+    "name": "Cascadia Code",
+    "category": "Terminal",
+    "file": "cascadiacode.ttf",
+    "family": "ReflexFace9f57052885",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/cascadiacode/CascadiaCode%5Bwght%5D.ttf",
+    "source_entry": "ofl/cascadiacode/CascadiaCode[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/cascadiacode/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2019 - Present, Microsoft Corporation,",
+    "source_sha256": "30f2e14a5c389b346b1fce110c4ddcf0dc5ce8265faf5eca2ab7323f49dba590",
+    "bundled_sha256": "c36a1b0441ed49fd725a5426c7b0de6b0eddd66bfd3a3497f24841b50c278907",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Fira Code",
+    "category": "Terminal",
+    "file": "firacode.ttf",
+    "family": "ReflexFacea71e1e4219",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/firacode/FiraCode%5Bwght%5D.ttf",
+    "source_entry": "ofl/firacode/FiraCode[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/firacode/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2014-2020 The Fira Code Project Authors (https://github.com/tonsky/FiraCode)",
+    "source_sha256": "9335b082b3c7850d98a64b584f3417f65355f3471278bb5eeb8c6c0e8657aeeb",
+    "bundled_sha256": "272e7ff23a204a5e96eaefee1a7893e8ea036b79660020963c25bc7c6b21bb5f",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Iosevka",
+    "category": "Terminal",
+    "file": "iosevka.ttf",
+    "family": "ReflexFace6d53d6e88c",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://github.com/be5invis/Iosevka/releases/download/v34.9.2/PkgTTF-Iosevka-34.9.2.zip",
+    "source_entry": "Iosevka-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/be5invis/Iosevka/v34.9.2/LICENSE.md",
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2015-2026, Renzhi Li (aka. Belleve Invis, belleve@typeof.net)",
+    "source_sha256": "a5bd5e6d986b8be6a05b42092ac87b81535fe91a0cf02182444c7f6ad73a7a24",
+    "bundled_sha256": "9a39780afae7cf2f28e8c8b8185e7b2900bf3eb7e6bf92a4eaf4e1741b5d2c45",
+    "static_axes": {}
+  },
+  {
+    "name": "Geist Mono",
+    "category": "Terminal",
+    "file": "geistmono.ttf",
+    "family": "ReflexFacea14cc979eb",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/geistmono/GeistMono%5Bwght%5D.ttf",
+    "source_entry": "ofl/geistmono/GeistMono[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/geistmono/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)",
+    "source_sha256": "d00e590b8eb3a59acc329b2d044fd143ae935090b7da33199ebee27cc7de8196",
+    "bundled_sha256": "32942f08885d7b00844a7d9c38d9ca0dbd1e98243490b1f967399ad6cb46a7c1",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Martian Mono",
+    "category": "Terminal",
+    "file": "martianmono.ttf",
+    "family": "ReflexFace3dd31774dd",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/martianmono/MartianMono%5Bwdth%2Cwght%5D.ttf",
+    "source_entry": "ofl/martianmono/MartianMono[wdth,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/martianmono/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2021 The Martian Mono Project Authors (https://github.com/evilmartians/mono)",
+    "source_sha256": "c3467843ec1c2574b05fbcfd7147c7bfbcf63ddca8fc2bcb9d117f1bfb1b22e7",
+    "bundled_sha256": "cbb403957107f5f9a6f7abd3b978087dea6d5bb027b91d10c3045d7ee455fe93",
+    "static_axes": {
+      "wght": 400,
+      "wdth": 112.5
+    }
+  },
+  {
+    "name": "Space Mono",
+    "category": "Terminal",
+    "file": "spacemono.ttf",
+    "family": "ReflexFacea74e8c38fb",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/spacemono/SpaceMono-Regular.ttf",
+    "source_entry": "ofl/spacemono/SpaceMono-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/spacemono/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)",
+    "source_sha256": "95837e182baeeada83368f7748db28357f0a1b75c6b84ff7065b5edf933c8e18",
+    "bundled_sha256": "7927d029259857739e0ac2edfdc52267951dd8b24e4f2139ef582991bc84c949",
+    "static_axes": {}
+  },
+  {
+    "name": "Source Code Pro",
+    "category": "Terminal",
+    "file": "sourcecodepro.ttf",
+    "family": "ReflexFace75cc823626",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/sourcecodepro/SourceCodePro%5Bwght%5D.ttf",
+    "source_entry": "ofl/sourcecodepro/SourceCodePro[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/sourcecodepro/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2010, 2012 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe Systems Incorporated in the United States and/or other countries.",
+    "source_sha256": "b400fc584e10aff25d0e775ce181b4fc1c5ea1b5dc37b81aeb2084375b945790",
+    "bundled_sha256": "e3d00b8ed54b7aaed3422a68a5848c9a1658fdf0d476049c56a32f824ab091cf",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Inconsolata",
+    "category": "Terminal",
+    "file": "inconsolata.ttf",
+    "family": "ReflexFace9443e70d2b",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/inconsolata/Inconsolata%5Bwdth%2Cwght%5D.ttf",
+    "source_entry": "ofl/inconsolata/Inconsolata[wdth,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/inconsolata/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2006 The Inconsolata Project Authors",
+    "source_sha256": "23ded25b447074d00659392bf9b1123d89df55cb07b0ad9bfef3366d199b5fcb",
+    "bundled_sha256": "5db5576b6491ffce86ed0e2e8caf8b168abe65eefd8bd0e42dd5fdb6f0cd232b",
+    "static_axes": {
+      "wght": 400,
+      "wdth": 100.0
+    }
+  },
+  {
+    "name": "Outfit",
+    "category": "Soft",
+    "file": "outfit.ttf",
+    "family": "ReflexFace5c7732c423",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/outfit/Outfit%5Bwght%5D.ttf",
+    "source_entry": "ofl/outfit/Outfit[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/outfit/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)",
+    "source_sha256": "fc7287273e66929776e2ba54f144fe699080bec29f61bf649d70d871468aeade",
+    "bundled_sha256": "5f1c16d3f49de1a7fb3ad78b5bf09d0c115e32db747a34c1e584646c38abe36c",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Urbanist",
+    "category": "Soft",
+    "file": "urbanist.ttf",
+    "family": "ReflexFace8d2ade066d",
+    "languages": [
+      "EN"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/urbanist/Urbanist%5Bwght%5D.ttf",
+    "source_entry": "ofl/urbanist/Urbanist[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/urbanist/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2021 The Urbanist Project Authors (https://github.com/coreyhu/Urbanist)",
+    "source_sha256": "748362d51eb276840e9f0023cd2d98299bf709a95fb3a5ae4ffcb624c638ebb9",
+    "bundled_sha256": "364a6e79a93c662b48b754403e3bf8acca4fa1697c42302e84d36ed77977c3c8",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Comfortaa",
+    "category": "Soft",
+    "file": "comfortaa.ttf",
+    "family": "ReflexFacedb0983df54",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/comfortaa/Comfortaa%5Bwght%5D.ttf",
+    "source_entry": "ofl/comfortaa/Comfortaa[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/comfortaa/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2011 The Comfortaa Project Authors (https://github.com/alexeiva/comfortaa), with Reserved Font Name \"Comfortaa\".",
+    "source_sha256": "0fc3f45dc48b614db9c39181502544b37217ecbf8bee2fb35886992bc96c5bd3",
+    "bundled_sha256": "8656c0caaae2a0972826ba5f796a285d0474fa537a2e14ea1c7eb900bbff800e",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Plus Jakarta Sans",
+    "category": "Soft",
+    "file": "plusjakartasans.ttf",
+    "family": "ReflexFace78293e8037",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf",
+    "source_entry": "ofl/plusjakartasans/PlusJakartaSans[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/plusjakartasans/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)",
+    "source_sha256": "89b3fb38aa0d275d7a731d0d817a4f1622b316b4d7fbdedcf02ee9099ff68bc8",
+    "bundled_sha256": "70f83fcdf30abd7d3ae2e9f5c53fb72267779fb3089372e7d043e9bd21704f40",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "DM Sans",
+    "category": "Soft",
+    "file": "dmsans.ttf",
+    "family": "ReflexFaceec810d8eb1",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/dmsans/DMSans%5Bopsz%2Cwght%5D.ttf",
+    "source_entry": "ofl/dmsans/DMSans[opsz,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/dmsans/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)",
+    "source_sha256": "8cd08d97e89c24d0aa92edd2f0f4c8ee6195eee9b7c9f154865a58b02f0c1c0d",
+    "bundled_sha256": "b04e34b6bf95994f607f6f96623e2b95746a02c38d2ddfcce2a72e4b5b5dd0f8",
+    "static_axes": {
+      "opsz": 9.0,
+      "wght": 400
+    }
+  },
+  {
+    "name": "Rubik",
+    "category": "Soft",
+    "file": "rubik.ttf",
+    "family": "ReflexFace85b9350805",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/rubik/Rubik%5Bwght%5D.ttf",
+    "source_entry": "ofl/rubik/Rubik[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/rubik/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)",
+    "source_sha256": "1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88",
+    "bundled_sha256": "790bcb443194b7457831c131aa1d25fa7bf2806135663e3fdf105d675bfc1846",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Nunito",
+    "category": "Soft",
+    "file": "nunito.ttf",
+    "family": "ReflexFace24b2322b41",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/nunito/Nunito%5Bwght%5D.ttf",
+    "source_entry": "ofl/nunito/Nunito[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/nunito/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)",
+    "source_sha256": "bb55a5ca5c2042335b3991af27c4d0705d0ef41cac6164ac737fd8f2a1e85207",
+    "bundled_sha256": "3b68beeaef0820b53256ed32be166e757e97267e038fdd95e63444cbcf643fd1",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Quicksand",
+    "category": "Soft",
+    "file": "quicksand.ttf",
+    "family": "ReflexFace393d9452fa",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/quicksand/Quicksand%5Bwght%5D.ttf",
+    "source_entry": "ofl/quicksand/Quicksand[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/quicksand/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2011 The Quicksand Project Authors (https://github.com/andrew-paglinawan/QuicksandFamily), with Reserved Font Name “Quicksand”.",
+    "source_sha256": "39c9b64223561f56aaff6062a6f04063c4fc86809ad6768722c06614d977e1cc",
+    "bundled_sha256": "08c8fa5a5f77ebb75f1028fd35b1ad5bfeff4c132a0dc1361c68ade878a802ff",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Jost",
+    "category": "Soft",
+    "file": "jost.ttf",
+    "family": "ReflexFace4a4752e210",
+    "languages": [
+      "EN",
+      "RU",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/jost/Jost%5Bwght%5D.ttf",
+    "source_entry": "ofl/jost/Jost[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/jost/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type)",
+    "source_sha256": "6343b70971000b04c5d401c96ae08ce371086135e999d5e1e1413039c0213076",
+    "bundled_sha256": "ed21207a4a4cd06c7c73c0470705c0fd386363782c81419d6778039e6ddaa831",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Bricolage Grotesque",
+    "category": "Soft",
+    "file": "bricolagegrotesque.ttf",
+    "family": "ReflexFace562ee4a846",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/bricolagegrotesque/BricolageGrotesque%5Bopsz%2Cwdth%2Cwght%5D.ttf",
+    "source_entry": "ofl/bricolagegrotesque/BricolageGrotesque[opsz,wdth,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/bricolagegrotesque/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)",
+    "source_sha256": "413e7357809ddd12fd80a96a8a396de0e401638d4acd3cb3e37532f0472ac682",
+    "bundled_sha256": "8aa6614f9b385fc7f64f9ef6df657571078ab5302115c3bab837d4e5f5b96765",
+    "static_axes": {
+      "opsz": 96.0,
+      "wght": 400,
+      "wdth": 100.0
+    }
+  },
+  {
+    "name": "Cormorant Garamond",
+    "category": "Artistic",
+    "file": "cormorantgaramond.ttf",
+    "family": "ReflexFace612309e795",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf",
+    "source_entry": "ofl/cormorantgaramond/CormorantGaramond[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/cormorantgaramond/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2015 the Cormorant Project Authors (github.com/CatharsisFonts/Cormorant)",
+    "source_sha256": "b20b7d9626dd956b2c5e558692ad328b1f19e3275e2782db4fa07670d83f35e0",
+    "bundled_sha256": "e7349f3b2940930c68a409f13257f35448ad6fe126c5c359c19cbcaa3710a132",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Cinzel",
+    "category": "Artistic",
+    "file": "cinzel.ttf",
+    "family": "ReflexFaceb0cccdd90f",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/cinzel/Cinzel%5Bwght%5D.ttf",
+    "source_entry": "ofl/cinzel/Cinzel[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/cinzel/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel)",
+    "source_sha256": "f4d83d34d1f6c741193e4acf4b3dff9531e5a67b6aa65228d00a7db72a4e0f34",
+    "bundled_sha256": "c164bab52e1238916f03762f11547f87f38cadced555537654c104c23b4c0be6",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Bodoni Moda",
+    "category": "Artistic",
+    "file": "bodonimoda.ttf",
+    "family": "ReflexFacec8060798db",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/bodonimoda/BodoniModa%5Bopsz%2Cwght%5D.ttf",
+    "source_entry": "ofl/bodonimoda/BodoniModa[opsz,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/bodonimoda/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2020 The Bodoni Moda Project Authors (https://github.com/indestructible-type/Bodoni)",
+    "source_sha256": "550f5e34ee0a828d7941b1fe9bc58b34e5260d3f33a61532e6d0a0114e79a5cf",
+    "bundled_sha256": "94a93e9131016573c6b53b28ceb53b36a098aee6bade350fbf2614988fabdf97",
+    "static_axes": {
+      "wght": 400,
+      "opsz": 11.0
+    }
+  },
+  {
+    "name": "Playfair Display",
+    "category": "Artistic",
+    "file": "playfairdisplay.ttf",
+    "family": "ReflexFaceddd1d529c3",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf",
+    "source_entry": "ofl/playfairdisplay/PlayfairDisplay[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/playfairdisplay/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name \"Playfair Display\"",
+    "source_sha256": "c40f2293766a503bc70cce9e512ef844a4ccb7cbcde792fe2ea31d191917d8d6",
+    "bundled_sha256": "398997c9b3d1fda10407e48325b46ce3989130fd15208a4bf220549a3b29681c",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Fraunces",
+    "category": "Artistic",
+    "file": "fraunces.ttf",
+    "family": "ReflexFacefa6aed8d25",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/fraunces/Fraunces%5BSOFT%2CWONK%2Copsz%2Cwght%5D.ttf",
+    "source_entry": "ofl/fraunces/Fraunces[SOFT,WONK,opsz,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/fraunces/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2018 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces)",
+    "source_sha256": "177ff6c0f14e5550a3c624247cd1189611d4eb65d000b14944c63d967958abbb",
+    "bundled_sha256": "e98d6cc36832fa1020d5e4f36d9e4f75dfb3ae5b69e7c3d3b58e53ed0912b504",
+    "static_axes": {
+      "opsz": 9.0,
+      "wght": 400,
+      "SOFT": 0.0,
+      "WONK": 1.0
+    }
+  },
+  {
+    "name": "Syne",
+    "category": "Artistic",
+    "file": "syne.ttf",
+    "family": "ReflexFacecb95ff3e35",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/syne/Syne%5Bwght%5D.ttf",
+    "source_entry": "ofl/syne/Syne[wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/syne/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2017 The Syne Project Authors (https://gitlab.com/bonjour-monde/fonderie/syne-typeface)",
+    "source_sha256": "ce5ac77142a65cab2248a1a2ebb740b1d4d9c20b52488877d3ff664d1356104a",
+    "bundled_sha256": "f2f6b9af66cf0dd1f64dc2bc2a4ef5ea1b4cab34a77cacfd0aaaa79633d25468",
+    "static_axes": {
+      "wght": 400
+    }
+  },
+  {
+    "name": "Spectral",
+    "category": "Artistic",
+    "file": "spectral.ttf",
+    "family": "ReflexFacea26ea51cb6",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/spectral/Spectral-Regular.ttf",
+    "source_entry": "ofl/spectral/Spectral-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/spectral/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral)",
+    "source_sha256": "c89021dc20720c8d0dcf40b0b2f6e00c13665fa8041717f581396f51b8c78f5d",
+    "bundled_sha256": "e538d4b5ae58aa3eea2d9cc5eb100c8fc14c806cb05e2cbd4e8e94c491f15fd5",
+    "static_axes": {}
+  },
+  {
+    "name": "Literata",
+    "category": "Artistic",
+    "file": "literata.ttf",
+    "family": "ReflexFace67f0306cd8",
+    "languages": [
+      "EN",
+      "RU",
+      "UK",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/literata/Literata%5Bopsz%2Cwght%5D.ttf",
+    "source_entry": "ofl/literata/Literata[opsz,wght].ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/literata/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata)",
+    "source_sha256": "b41138c9373112f32abb589cc22e8674b06ed4048b0c513be922bdd26f274440",
+    "bundled_sha256": "401b0f6e1ed64d9a1fcd4fa6dd0efbcb92536cc68f09c25fe230b83a3fe3a74a",
+    "static_axes": {
+      "opsz": 12.0,
+      "wght": 400
+    }
+  },
+  {
+    "name": "Marcellus",
+    "category": "Artistic",
+    "file": "marcellus.ttf",
+    "family": "ReflexFace0a8ee2325e",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/marcellus/Marcellus-Regular.ttf",
+    "source_entry": "ofl/marcellus/Marcellus-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/marcellus/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright (c) 2012, Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Names \"Marcellus\"",
+    "source_sha256": "1cf0cd10b17d35e852729962cc1ffaffed94514895972458345e2df34abb2f81",
+    "bundled_sha256": "d02673abc9eeb5350aceeb78695bbe43f11afa0f15355a1788c8034536311642",
+    "static_axes": {}
+  },
+  {
+    "name": "Instrument Serif",
+    "category": "Artistic",
+    "file": "instrumentserif.ttf",
+    "family": "ReflexFace2ad1b876c9",
+    "languages": [
+      "EN",
+      "PL"
+    ],
+    "source": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/instrumentserif/InstrumentSerif-Regular.ttf",
+    "source_entry": "ofl/instrumentserif/InstrumentSerif-Regular.ttf",
+    "notice": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/instrumentserif/OFL.txt",
+    "license": "OFL-1.1",
+    "copyright": "Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)",
+    "source_sha256": "498efd461f6ddfcb7a111bf9a565709d2085d48201d501ead960d93e84ffbb88",
+    "bundled_sha256": "69505e0de609fef5024fa1541845dc91fb1e9fe8cae2b97cd0c2885ac6762aa1",
+    "static_axes": {}
+  }
+]

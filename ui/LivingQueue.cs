@@ -88,6 +88,7 @@ public sealed partial class StudioWindow
         inspectorStatus.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
         Space(inspector, inspectorStatus, 7);
         inspectorEvidence.TextWrapping = TextWrapping.Wrap;
+        inspectorEvidence.SetResourceReference(TextBlock.FontFamilyProperty,"TypeLog");
         inspectorEvidence.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         Space(inspector, inspectorEvidence, 12);
         var pair = new WrapPanel();

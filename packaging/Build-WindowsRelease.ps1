@@ -38,6 +38,11 @@ try {
     $files=git ls-files
     Assert-Exit 'Source inventory'
     foreach($name in $files){
+        # Ship fonts beside the Studio assembly. Notices and provenance remain under ui/Fonts.
+        if($name -match '^ui/Fonts/([^/]+\.ttf|catalog\.json)$'){
+            Put $name "ReflexCore/ui/bin/Release/net48/Fonts/$($Matches[1])"
+            if($name -notlike '*catalog.json'){continue}
+        }
         if($name -match '^(tools|companion3d|examples|tasks|docs|games|assets|src|ui|packaging|sandbox)/' -or $name -in @('LICENSE','README.md','CHANGELOG.md','Cargo.toml','Cargo.lock')){
             Put (Join-Path $root $name) "ReflexCore/$name"
         }

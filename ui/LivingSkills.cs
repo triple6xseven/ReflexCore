@@ -259,6 +259,7 @@ public sealed partial class StudioWindow
             var button=LivingButton(step.skill,() => Select(index));
             var card=new StackPanel();
             var name=Heading(step.skill,11);
+            name.SetResourceReference(TextBlock.FontFamilyProperty,"TypeTechnical");
             name.TextTrimming=TextTrimming.CharacterEllipsis;
             card.Children.Add(name);
             Space(card,Detail("In    "+(step.input??"Start"),11),6);
@@ -280,7 +281,9 @@ public sealed partial class StudioWindow
     {
         ShowSkill(skillCatalog.Skills.FirstOrDefault(skill => skill.Name == step.skill && skill.Version == step.version));
         if (skillInspector.Children.Count == 0) skillInspector.Children.Add(Heading(step.skill,17));
-        Space(skillInspector,Detail("Composition: " + flow.id),7);
+        var identity=Detail("Composition: " + flow.id);
+        identity.SetResourceReference(TextBlock.FontFamilyProperty,"TypeTechnical");
+        Space(skillInspector,identity,7);
         Space(skillInspector,Detail("Typed ports: " + (step.input ?? "Start") + " → " + step.output),7);
         Space(skillInspector,Detail("Composition adapters: " + Join(flow.adapters)),5);
         Space(skillInspector,Detail("Required grants: " + Join(flow.permissions)),5);

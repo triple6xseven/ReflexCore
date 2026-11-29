@@ -49,7 +49,7 @@ public sealed partial class StudioWindow : Window
     bool hostedAgentTest;
     bool smooth = true, animate, showWallpaper = true;
     double tint = 88;
-    string typeface;
+
     readonly WrapPanel gallery = new();
     readonly ComboBox category = new();
     readonly Sw motionSwitch = new(false);
@@ -189,7 +189,7 @@ public sealed partial class StudioWindow : Window
             int page=index;
             var row=new StackPanel{Orientation=Orientation.Horizontal};
             var icon=Label(glyphs[index],16);icon.FontFamily=new FontFamily("Segoe MDL2 Assets");icon.Width=34;row.Children.Add(icon);
-            var caption=Label(names[index],13);row.Children.Add(caption);navLabels.Add(caption);
+            var caption=Label(names[index],13);caption.SetResourceReference(TextBlock.FontFamilyProperty,"TypeNavigation");row.Children.Add(caption);navLabels.Add(caption);
             var button=new Button{Template=tpl,Content=row,ToolTip=names[index],HorizontalContentAlignment=HorizontalAlignment.Left,
                 Padding=new Thickness(12,7,8,7),Margin=new Thickness(0,0,0,3),Cursor=Cursors.Hand};
             AutomationProperties.SetName(button,names[index]);button.Tag=index;button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
@@ -203,7 +203,7 @@ public sealed partial class StudioWindow : Window
         DockPanel.SetDock(stage,Dock.Right);head.Children.Add(stage);
         var find=LivingButton("Find action",ShowCommandPalette);find.ToolTip="Find an action (Ctrl+K)";
         find.Margin=new Thickness(6,0,0,0);DockPanel.SetDock(find,Dock.Right);head.Children.Add(find);
-        title.FontSize=26;title.FontWeight=FontWeights.SemiBold;title.VerticalAlignment=VerticalAlignment.Center;title.SetResourceReference(TextBlock.ForegroundProperty,"Text");head.Children.Add(title);
+        title.SetResourceReference(TextBlock.FontFamilyProperty,"TypeHeading");title.FontSize=26;title.FontWeight=FontWeights.SemiBold;title.VerticalAlignment=VerticalAlignment.Center;title.SetResourceReference(TextBlock.ForegroundProperty,"Text");head.Children.Add(title);
         pageHead.Child=head;DockPanel.SetDock(pageHead,Dock.Top);main.Children.Add(pageHead);
         var footer=ResourceBar();footer.Margin=new Thickness(16,0,16,9);
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
@@ -293,7 +293,7 @@ public sealed partial class StudioWindow : Window
         string texture=k==3?"alien-alloy.png":k==4?"dark-forged.png":k==6?"zxc-overdrive-rain.png":null;
         Resources["ThemeTexture"]=texture==null?Brushes.Transparent:(System.Windows.Media.Brush)Artwork(texture,600);
         Resources["MaterialButtonTemplate"]=Resources[k==3?"AlienButtonTemplate":k==4?"FantasyButtonTemplate":k==5?"ZxcButtonTemplate":k==6?"OverdriveButtonTemplate":"ModernButtonTemplate"];
-        FontFamily=new FontFamily(typeface??theme.Font);Background=background.Background=Brush(theme.Bg);
+        ApplyTypography();Background=background.Background=Brush(theme.Bg);
         sidebar.Background=Brush(theme.Card);pageHead.Background=Brush(theme.Card);
         motionSwitch.RefreshSkin();captionSwitch.RefreshSkin();wallpaperSwitch.RefreshSkin();
         PaintPages(pages,theme);PaintTiles();ApplyLivingPalette(theme);RefreshBackground();

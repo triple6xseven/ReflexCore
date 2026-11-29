@@ -20,7 +20,7 @@ public sealed partial class StudioWindow
         category.SelectedIndex=0;category.MinWidth=140;System.Windows.Automation.AutomationProperties.SetName(category,"Theme category");
         filters.Children.Add(category);page.Children.Add(filters);
         var detail=new Flow{MinW=310,MaxCols=2,Gap=14,Anim=animate};
-        page.Children.Insert(0,new Expander{Header="Background, motion and font",Content=detail,Margin=new Thickness(0,0,0,12)});
+        page.Children.Insert(0,new Expander{Header="Background and motion",Content=detail,Margin=new Thickness(0,0,0,12)});
         page.Children.Add(gallery);category.SelectionChanged+=(_,_)=>FillGallery();
         var material=Section(detail,"Material and background");
         AddSwitch(material,"Show theme artwork",wallpaperSwitch,v=>{showWallpaper=v;RefreshBackground();});
@@ -31,7 +31,7 @@ public sealed partial class StudioWindow
         System.Windows.Automation.AutomationProperties.SetName(slider,"Material opacity");
         void PaintTint(){tintLabel.Text="Material opacity · "+tint.ToString("0")+"%";}
         slider.Changed+=v=>{tint=v;PaintTint();RefreshBackground();};PaintTint();
-        var behaviour=Section(detail,"Motion and type");
+        var behaviour=Section(detail,"Motion");
         var appearanceFeedback = WidgetHint("");
         BuildLivingSettings(behaviour, appearanceFeedback);
         void SaveAppearance(string key, bool value)
@@ -54,8 +54,11 @@ public sealed partial class StudioWindow
             SaveAppearance("themed_title_bar",v);
         });
         behaviour.Children.Add(appearanceFeedback);
-        var fonts=Choice(behaviour,"Studio font",new[]{"Use theme default","Segoe UI","Consolas","Cambria","Tahoma"});
-        fonts.SelectionChanged+=(_,_)=>{typeface=fonts.SelectedIndex==0?null:(string)fonts.SelectedItem;FontFamily=new FontFamily(typeface??current.Font);};
+        var typography=new StackPanel();
+        typographySection=typography;
+        var fontSection=new Expander{Header="Typography Studio",Content=typography,Margin=new Thickness(0,0,0,12)};
+        page.Children.Insert(1,fontSection);
+        fontSection.Expanded+=(_,_)=>{if(typography.Children.Count==0)TypographySettings(typography);};
         FillGallery();
     }
     static StackPanel Section(Panel parent,string text)
@@ -111,6 +114,10 @@ public sealed partial class StudioWindow
         if(!widgets.IsVisible || native.IsVisible || widgets.Content==null)throw new InvalidOperationException("Widget settings page unavailable");
         SelectPage(6);
         foreach(var theme in Theme.All){ApplyTheme(theme,false);UpdateLayout();}
+        VerifyTypography();
+        if(typographySection.Children.Count==0)TypographySettings(typographySection);
+        SelectPage(6);UpdateLayout();
+        if(typographySection.Children.Count!=1)throw new InvalidOperationException("Typography gallery did not initialize");
         Width=900;UpdateLayout();if(railWidth.Width.Value!=66)throw new InvalidOperationException("Compact navigation failed");
         Width=1180;UpdateLayout();ApplyCaption(true);ApplyCaption(false);
         SelectPage(0);VisitHistory(-1);
