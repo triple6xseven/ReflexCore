@@ -162,6 +162,7 @@ struct Entity {
 }
 
 struct Frame {
+    source: &'static str,
     session: String,
     entity: Entity,
     sequence: u64,
@@ -225,7 +226,8 @@ impl Stream {
 
     fn accept(&mut self, frame: Frame, now: Instant) -> Result<()> {
         let next = self.last.as_ref().map_or(1, |prior| prior.sequence + 1);
-        if frame.session != self.id
+        if frame.source != compatibility()
+            || frame.session != self.id
             || frame.entity != self.entity
             || frame.sequence != next
             || frame.capture_start < self.epoch
@@ -288,6 +290,16 @@ struct OwnedFixture {
 
 impl OwnedFixture {
     fn prepare(setup: Setup, entity_id: String) -> Result<Self> {
+        Self::prepare_entity(
+            setup,
+            Entity {
+                id: entity_id,
+                generation: new_id(),
+            },
+        )
+    }
+
+    fn prepare_entity(setup: Setup, entity: Entity) -> Result<Self> {
         // Use the same source-pinned fixture as native admission.
         let _script = skill_registry::admission::trusted_fixture()?;
         let temp = local_files::Directory::local(&std::env::temp_dir())?;
@@ -309,10 +321,6 @@ impl OwnedFixture {
         // The fixture receives no output path. It cannot write the synthetic artifact.
         let (mut process, hwnd_arg) = start_fixture_profile(None, true, true)?;
         let hwnd = usize::from_str_radix(hwnd_arg.trim_start_matches("0x"), 16)? as Hwnd;
-        let entity = Entity {
-            id: entity_id,
-            generation: new_id(),
-        };
         let witness = format!("ReflexCore.World.{}", entity.generation)
             .encode_utf16()
             .chain(Some(0))
@@ -394,6 +402,13 @@ impl OwnedFixture {
     }
 
     fn capture(&mut self, stream: &mut Stream) -> Result<u64> {
+        let frame = self.observe(stream)?;
+        let sequence = frame.sequence;
+        stream.accept(frame, Instant::now())?;
+        Ok(sequence)
+    }
+
+    fn observe(&mut self, stream: &Stream) -> Result<Frame> {
         task_integrity::check_cancel()?;
         if self.entity != stream.entity {
             return Err("World fixture generation does not belong to this stream".into());
@@ -441,26 +456,23 @@ impl OwnedFixture {
         let (owned_artifact, independent_disk) = self.disk()?;
         task_integrity::check_cancel()?;
         let now = Instant::now();
-        stream.accept(
-            Frame {
-                session: stream.id.clone(),
-                entity: self.entity.clone(),
-                sequence,
-                capture_start: start,
-                capture_unix_ms,
-                facts: Facts {
-                    owned_process: process,
-                    owned_window: window,
-                    output_element: ui.0,
-                    output_value: ui.1,
-                    owned_artifact,
-                    independent_disk,
-                },
-                capture_us: elapsed_us(now.duration_since(start)),
+        Ok(Frame {
+            source: compatibility(),
+            session: stream.id.clone(),
+            entity: self.entity.clone(),
+            sequence,
+            capture_start: start,
+            capture_unix_ms,
+            facts: Facts {
+                owned_process: process,
+                owned_window: window,
+                output_element: ui.0,
+                output_value: ui.1,
+                owned_artifact,
+                independent_disk,
             },
-            now,
-        )?;
-        Ok(sequence)
+            capture_us: elapsed_us(now.duration_since(start)),
+        })
     }
 
     fn disk(&self) -> Result<(Fact<Presence>, Fact<DiskFinding>)> {
@@ -575,10 +587,11 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         .collect::<Vec<_>>()
         .as_slice()
     {
+        ["track"] => return tracking::run(),
         ["observe"] | ["observe", "empty"] => Setup::Empty,
         ["observe", "matching"] => Setup::Matching,
         ["observe", "mismatching"] => Setup::Mismatching,
-        _ => return Err("Usage: world observe [empty|matching|mismatching]".into()),
+        _ => return Err("Usage: world track | world observe [empty|matching|mismatching]".into()),
     };
     task_integrity::check_cancel()?;
     let _lock = FlowLock::acquire()?;
@@ -605,3 +618,6 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 #[path = "world/tests.rs"]
 mod tests;
+
+#[path = "world/tracking.rs"]
+mod tracking;

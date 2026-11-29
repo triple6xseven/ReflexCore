@@ -10,8 +10,8 @@ Bridge keeps its own source, checkpoint and evidence model.
 
 A. Observation Foundation defines typed facts, identity, freshness and
 independent fixture comparison.
-B. Entity & State Tracking will maintain a bounded process-local index for
-multiple fixture generations and record replacement/disappearance.
+B. Entity & State Tracking maintains a bounded process-local index for
+appearance, temporary loss, replacement and confirmed disappearance.
 C. State Reconciliation will bind conflicting observations to trusted
 independent evidence and retain unknown states when evidence is insufficient.
 D. State-Aware Planning will consume compatible current facts through a
@@ -107,3 +107,65 @@ fixture, monitors the actual read-only worker request, stalls one owned worker,
 and applies isolated cancellation to a second command. With `--baseline`,
 it also exercises an admission made by the previous binary and reopened by the
 candidate. Test decisions stay in disposable roots.
+
+
+## Entity and State Tracking
+
+Run `reflexcore world track` on an unlocked Windows desktop. The demonstration
+opens fixtures sequentially. The index holds several logical entities, while
+the existing unique-title ownership check still allows only one live fixture of
+this class. It observes one entity twice, reads its value after freshness
+expires, refreshes it, confirms disappearance, replaces its generation, and
+then tracks a second logical entity. Fixture creation and teardown belong to
+the demonstration setup. Each acquisition uses the existing read-only UIA
+assertion and independent disk verifier.
+
+`reflexcore.world.tracking.v1` is a bounded inspection report. Entries carry
+opaque logical and generation IDs, a generation ordinal, the last accepted
+sequence, time, typed facts and the latest blockage reason. Each logical ID
+retains its slot for the life of the process. A fresh generation may replace a
+confirmed disappearance and begins without facts. The supervisor issues
+generation identities internally. A late frame cannot register or revive a
+generation. There is no persisted index or report import.
+
+- Only the current process-local session, trusted source compatibility key
+  and current generation can update a slot. Checkpoint A's sequence, capture
+  order and age checks apply per generation. Query time and application time
+  are monotonic across the index.
+- A held process exit or destroyed window confirms disappearance. Timeout,
+  incomplete reads and ambiguous ownership cause temporary observation loss.
+  The lifecycle state records the last accepted ownership observation, and
+  property freshness is evaluated independently when queried.
+- An unknown or ambiguous value holds onto the previous successful timestamp
+  without exposing its previous value. Expiration remains stale across further
+  failed samples. A fresh observed value or a conclusive unavailable result
+  refreshes that property. Reading the clock alone does not create a history
+  event. The latest provider blockage remains available in a separate field.
+- History records appearance, property changes, temporary loss, recovery,
+  disappearance and replacement. The property list compares effective facts at
+  the update time. UI and disk remain separate properties.
+- The index holds 16 logical slots and a 32-record transition ring. It refuses
+  excess entities before fixture setup and evicts only the oldest history
+  record on overflow. It retains one frame per slot and directly serializes
+  the retained views to a report capped at 24 KiB. There is no database or
+  background task.
+
+Run `cargo test --locked tracking::tests` for deterministic transition,
+capacity, session and stale-frame checks. On an unlocked Windows desktop run
+`cargo test --locked live_ambiguity_does_not_retire_generation -- --ignored`
+for the same-title ownership refusal. After a locked Release build run
+`tasks/Test-WorldTracking.py` with the existing `psutil` and `pywinpty`
+environment. It inspects real worker requests, stalls one owned worker to
+test loss and recovery, and exercises scoped cancellation. The optional
+`--baseline` argument verifies that prior controlled admission and compatible
+experience survive the change in a disposable root.
+
+`cargo test --locked --release benchmark_bounded_index -- --ignored --nocapture`
+measures update and query costs for 1, 4 and 16 synthetic entries with the
+same implementation used by the live demo. See [BENCHMARKS](BENCHMARKS.md)
+for sample sizes and observed costs.
+
+The next checkpoint is State Reconciliation. Define a typed verdict for
+agreement, disagreement and insufficient evidence within one source,
+entity generation and capture window. Bind each verdict to its exact
+observations and the separate disk evidence.

@@ -17,7 +17,7 @@ EXE = REPO / "target/release/reflexcore.exe"
 STAMP = "20261129000000000-" + "1" * 32
 
 
-def observed(root, profile, *, interrupt=None):
+def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1):
     env = dict(os.environ)
     if interrupt == "cancel":
         env["REFLEXCORE_QUEUE_MANIFEST"] = STAMP + ".job"
@@ -26,9 +26,9 @@ def observed(root, profile, *, interrupt=None):
         (bridge / "queue-requests").mkdir(exist_ok=True)
         (bridge / "running" / (STAMP + ".job")).touch()
     start = time.perf_counter()
-    with subprocess.Popen([str(EXE), "world", "observe", profile], cwd=root, env=env,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          creationflags=subprocess.CREATE_NO_WINDOW) as child:
+    with (tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors,
+          subprocess.Popen([str(EXE), "world", *command], cwd=root, env=env,
+                           stdout=output, stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW) as child):
         process = psutil.Process(child.pid)
         last_cpu = {}
         peak = 0
@@ -56,17 +56,20 @@ def observed(root, profile, *, interrupt=None):
                             assert request["action"] == "assert-value" and request["execute"] is False
                             assert request["require_foreground"] is False and request["fixture_owner"] > 0
                             requests[member.pid] = request
-                            if not interrupted and interrupt == "stall":
+                            if len(requests) == interrupt_at and interrupt == "stall":
                                 member.suspend()
                                 interrupted = True
-                            if not interrupted and interrupt == "cancel":
+                            if len(requests) == interrupt_at and interrupt == "cancel":
                                 (bridge / "queue-requests" / (STAMP + ".cancel")).touch()
                                 interrupted = True
                     except (psutil.AccessDenied, psutil.NoSuchProcess):
                         continue
                 peak = max(peak, private)
                 time.sleep(.005)
-            stdout, stderr = child.communicate(timeout=4)
+            child.wait(timeout=4)
+            output.seek(0)
+            errors.seek(0)
+            stdout, stderr = output.read(), errors.read()
         finally:
             if child.poll() is None:
                 child.kill()
@@ -76,9 +79,19 @@ def observed(root, profile, *, interrupt=None):
         assert b"Cancelled" in stderr or b"operator_cancelled" in stderr, stderr
         return None
     assert child.returncode == 0, stderr
+    metrics = dict(bytes=len(stdout.rstrip()), wall_ms=round((time.perf_counter()-start)*1000, 1),
+                   sampled_tree_private_bytes=peak, sampled_tree_cpu_ms=round(sum(last_cpu.values())*1000, 1))
+    return stdout, len(requests), interrupted, metrics
+
+
+def observed(root, profile, *, interrupt=None):
+    measured = monitor_fixture(root, ["observe", profile], interrupt=interrupt)
+    if measured is None:
+        return None
+    stdout, request_count, interrupted, metrics = measured
     records = json.loads(stdout)
     assert len(records) == 2 and len(stdout) <= 8194, stdout
-    assert len(requests) == 2, f"Expected two sampled read-only workers, saw {len(requests)}"
+    assert request_count == 2, f"Expected two sampled read-only workers, saw {request_count}"
     first, second = records
     assert first["entity"] == second["entity"] and first["session"] == second["session"]
     assert first["sequence"] == 1 and second["sequence"] == 2
@@ -103,9 +116,7 @@ def observed(root, profile, *, interrupt=None):
         expected = {"empty": None, "matching": "match", "mismatching": "negative_control"}[profile]
         assert facts["independent_disk"].get("value") == expected, facts
     return dict(profile=profile, generation=first["entity"]["generation"],
-                capture_us=[row["capture_us"] for row in records], bytes=len(stdout.rstrip()),
-                wall_ms=round((time.perf_counter() - start) * 1000, 1),
-                sampled_tree_private_bytes=peak, sampled_tree_cpu_ms=round(sum(last_cpu.values()) * 1000, 1))
+                capture_us=[row["capture_us"] for row in records], **metrics)
 
 
 def check_prior_admission(root, baseline):

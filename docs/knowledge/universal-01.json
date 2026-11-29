@@ -203,6 +203,25 @@
       ],
       "created": "2026-11-29",
       "validated": "2026-11-29"
+    },
+    {
+      "id": "world-entity-tracking-01",
+      "component": "universal",
+      "topic": "world-entity-tracking",
+      "kind": "contract",
+      "statement": "The bounded fixture index accepts only current in-process source, session and generation frames. Confirmed disappearance retires a generation. Replacement starts with empty facts.",
+      "rationale": "A timeout or ambiguous binding remains temporary loss. Loss does not reset a property clock. A separate disk finding retains its own freshness. Fixed slot and history limits keep the state bounded without evicting active entities.",
+      "reference": "docs/WORLD-STATE.md",
+      "commit": "eafaba2feddc7b33a1b8154905830e41d386b512",
+      "dependencies": [
+        "src/world.rs",
+        "src/world/tracking.rs",
+        "src/world/tracking/tests.rs",
+        "tasks/Test-WorldTracking.py",
+        "docs/WORLD-STATE.md"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }

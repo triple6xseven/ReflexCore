@@ -24,6 +24,7 @@ fn entity() -> Entity {
 
 fn frame(stream: &Stream, when: Instant, sequence: u64) -> Frame {
     Frame {
+        source: compatibility(),
         session: stream.id.clone(),
         entity: stream.entity.clone(),
         sequence,
@@ -110,26 +111,7 @@ fn provider_failures_never_turn_into_observed_values() {
     );
 }
 
-#[test]
-#[ignore = "requires a local unlocked Windows desktop"]
-fn live_fixture_window_lifetime_and_independent_disk() {
-    let _lock = FlowLock::acquire().unwrap();
-    let foreground = observer::foreground_window();
-    let id = new_id();
-    let mut original = OwnedFixture::prepare(Setup::Empty, id.clone()).unwrap();
-    let empty = original.disk().unwrap();
-    assert_eq!(
-        empty.0,
-        Fact::Unavailable {
-            reason: Reason::ArtifactMissing
-        }
-    );
-    let mut former = Stream::new(original.entity.clone(), Freshness::default()).unwrap();
-    let at = Instant::now();
-    former.accept(frame(&former, at, 1), at).unwrap();
-
-    // A real same-title process must make detection ambiguous. Its lifetime
-    // belongs to this test and does not depend on the assertion succeeding.
+pub(super) fn same_title_fixture() -> FixtureProcess {
     use std::os::windows::process::CommandExt;
     let mut foreign_child = std::process::Command::new("powershell.exe")
         .args([
@@ -161,6 +143,30 @@ fn live_fixture_window_lifetime_and_independent_disk() {
         assert!(ready.elapsed() < Duration::from_secs(10));
         std::thread::sleep(Duration::from_millis(20));
     }
+    foreign
+}
+
+#[test]
+#[ignore = "requires a local unlocked Windows desktop"]
+fn live_fixture_window_lifetime_and_independent_disk() {
+    let _lock = FlowLock::acquire().unwrap();
+    let foreground = observer::foreground_window();
+    let id = new_id();
+    let mut original = OwnedFixture::prepare(Setup::Empty, id.clone()).unwrap();
+    let empty = original.disk().unwrap();
+    assert_eq!(
+        empty.0,
+        Fact::Unavailable {
+            reason: Reason::ArtifactMissing
+        }
+    );
+    let mut former = Stream::new(original.entity.clone(), Freshness::default()).unwrap();
+    let at = Instant::now();
+    former.accept(frame(&former, at, 1), at).unwrap();
+
+    // A real same-title process must make detection ambiguous. Its lifetime
+    // belongs to this test and does not depend on the assertion succeeding.
+    let foreign = same_title_fixture();
     assert_eq!(
         original.window_identity(),
         Fact::Ambiguous {

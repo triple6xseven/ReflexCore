@@ -676,3 +676,32 @@ called. The harness inspected every live worker request for read-only
 assertion with execution disabled. In separate fault exercises it stalled
 one worker and submitted scoped cancellation to another. The successful UI
 finding remained the same across all three disk states.
+
+
+## 0.8.4 Entity and State Tracking
+
+Windows x64 build 26300, Ryzen 5 4600H, 7.37 GiB usable RAM. Four healthy
+Release demos sampled 20 accepted acquisitions with an owned live window.
+Median acquisition was 138.7 ms and maximum was 173.4 ms. The median
+update was 8.15 microseconds and the median state query was 0.2 microseconds
+for those samples. These separate timers exclude serialization. The delayed
+frame and two disappearance checks per run are outside the acquisition set.
+Twelve fixture starts took 608 to 785 ms each. Total command wall time was
+3.30 to 3.85 s, including setup and the deliberate freshness wait.
+
+Per-command CPU summed from the last sampled counters of the runtime and
+its descendants was 3.02 to 3.36 s. Peak sampled concurrent private memory
+was 83,574,784 bytes. Sampling excludes the harness and can miss short-lived
+processes. Each command emitted 4,164 to 4,198 bytes, with a largest
+individual change record of 257 bytes. Separate runs stalled and cancelled
+owned read-only workers and were excluded from timing. No model was called.
+
+The optimized synthetic workload performed 4,096 updates and 4,096 queries
+at each of 1, 4 and 16 entities. Each count recorded update p50/p95 of
+200/300 ns and query p50/p95 of 100/100 ns at the host timer's resolution.
+Frame construction, acquisition and serialization are outside those timers.
+The index and its retained allocations reserved 3,672, 4,824 and 14,040
+bytes, respectively, excluding allocator bookkeeping. The entity and full
+32-change history views serialized to 6,681, 8,661 and 16,533 bytes. A
+representative change was 186 to 187 bytes. These are local observations
+of the bounded implementation.
