@@ -83,7 +83,7 @@ public sealed partial class StudioWindow : Window
         LoadLiving(); InitStudioButtons(); InitSurfaceStyles();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
-        var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive);
+        var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory);
         SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
         pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus();};
         SourceInitialized+=(_,_)=>{
@@ -94,11 +94,7 @@ public sealed partial class StudioWindow : Window
         StateChanged+=(_,_)=>{ UpdateStatusPolling(); RefreshBackground(); };
         IsVisibleChanged+=(_,_)=>UpdateStatusPolling();
         SizeChanged+=(_,_)=>SizeRail();
-        MouseDown+=(_,e)=>{
-            if(e.ChangedButton==MouseButton.XButton1 || e.ChangedButton==MouseButton.XButton2){
-                VisitHistory(e.ChangedButton==MouseButton.XButton1?-1:1);e.Handled=true;
-            }
-        };
+        MouseDown+=NavigationMouseDown;
         Closing+=(_,e)=>{if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;};
         Closed+=(_,_)=>{hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
     }
@@ -128,7 +124,7 @@ public sealed partial class StudioWindow : Window
     }
     void BuildShell()
     {
-        InitCaption();background.Children.Add(wallpaper);background.Children.Add(living.BackgroundField());background.Children.Add(rain);background.Children.Add(layout);
+        InitCaption();background.Children.Add(wallpaper);background.Children.Add(living.BackgroundField());background.Children.Add(rain);background.Children.Add(chromeRoot);
         layout.ColumnDefinitions.Add(railWidth);layout.ColumnDefinitions.Add(new ColumnDefinition());
         sidebar.BorderThickness=new Thickness(0,0,1,0);sidebar.SetResourceReference(Border.BorderBrushProperty,"PanelOutline");
         var sidebarLayout=new DockPanel();
@@ -201,8 +197,7 @@ public sealed partial class StudioWindow : Window
                 Padding=new Thickness(12,7,8,7),Margin=new Thickness(0,0,0,3),Cursor=Cursors.Hand};
             AutomationProperties.SetName(button,names[index]);button.Tag=index;button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
         }
-        var back=LivingButton("←",()=>VisitHistory(-1));back.ToolTip="Previous page";back.Margin=new Thickness(10,16,10,0);
-        back.HorizontalAlignment=HorizontalAlignment.Left;rail.Children.Add(back);
+        rail.Children.Add(BuildHistoryButton());
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
         var stopper=LivingButton("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";
@@ -239,6 +234,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             if(history.Count==64)history.RemoveAt(0);
             history.Add(index);historyIndex=history.Count-1;
         }
+        if (active!=index) alternatePage=active;
         active=index;title.Text=names[index];
         bool showAppearance=index==6, showWidgets=index==7, showOverview=index==OverviewPage,
             showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;

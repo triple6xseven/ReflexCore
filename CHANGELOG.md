@@ -1,5 +1,7 @@
 ## Unreleased - Studio native workspaces
 
+- Render the Overview emblem with twisted translucent ribbons and share ambient lighting across the title bar and workspace. Add a themed sidebar history menu and mouse navigation.
+
 - Add native Overview, Agent and Queue & History with the existing queue approvals, cancellation and verified evidence.
 
 - Add a command palette, a shared ambient renderer and an effects master switch with resource presets.

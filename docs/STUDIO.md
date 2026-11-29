@@ -62,3 +62,7 @@ On **Agent**, use **Ask Reflex** for a file check or extension change in English
 ## Typography Studio
 
 Open **Appearance → Typography Studio** to browse the curated collection and change type roles live. See [the collection, coverage and attribution](STUDIO-TYPOGRAPHY.md).
+
+## Navigation history
+
+Use the arrow below the sidebar to go back. Mouse buttons 4 and 5 move backward and forward. Middle-click the arrow or the workspace background to switch between the last two pages. Right-click the arrow to choose a visited page. Studio keeps up to 64 visits in the current window. Opening another page after going back starts a new forward history.

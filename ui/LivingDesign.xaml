@@ -92,7 +92,7 @@
                             <Border x:Name="Track" Grid.Column="1" Width="41" Height="22" CornerRadius="11"
                                     Background="{DynamicResource SwitchOff}" BorderBrush="{DynamicResource LivingLine}"
                                     BorderThickness="1" VerticalAlignment="Center">
-                                <local:SwitchThumb Width="15" Height="15" CornerRadius="8" Margin="3,0,0,0"
+                                <local:SwitchThumb x:Name="Knob" Width="15" Height="15" CornerRadius="8" Margin="3,0,0,0"
                                       HorizontalAlignment="Left" VerticalAlignment="Center" Background="{DynamicResource SwitchThumb}"
                                       IsOn="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}"
                                       Motion="{Binding Path=(local:SwitchThumb.InteractiveMotion), RelativeSource={RelativeSource TemplatedParent}}"/>
@@ -103,6 +103,8 @@
                         <Trigger Property="Content" Value="{x:Null}"><Setter TargetName="Text" Property="Visibility" Value="Collapsed"/></Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Track" Property="Background" Value="{DynamicResource LivingAction}"/>
+                            <Setter TargetName="Track" Property="Effect" Value="{DynamicResource FeaturedGlow}"/>
+                            <Setter TargetName="Knob" Property="Background" Value="{DynamicResource OnAccent}"/>
                             <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent2}"/></Trigger>
@@ -115,6 +117,7 @@
         </Setter>
     </Style>
     <Style x:Key="LivingCaptionButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Foreground" Value="{DynamicResource Text}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Template">
@@ -260,4 +263,30 @@
             </StackPanel>
         </DockPanel>
     </DataTemplate>
+    <Style x:Key="HistoryMenu" TargetType="ContextMenu">
+        <Setter Property="Padding" Value="5"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+            <Border CornerRadius="12" Background="{DynamicResource LivingWell}" BorderBrush="{DynamicResource GlassRim}" BorderThickness="1" Padding="{TemplateBinding Padding}"><ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="330"><ItemsPresenter/></ScrollViewer></Border>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="HistoryTip" TargetType="ToolTip">
+        <Setter Property="Padding" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip">
+            <Border CornerRadius="12" Background="{DynamicResource LivingWell}" BorderBrush="{DynamicResource GlassRim}" BorderThickness="1" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="HistoryItem" TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+            <Border x:Name="Face" CornerRadius="8" Background="Transparent" Padding="12,6" MinWidth="152">
+                <ContentPresenter ContentSource="Header"/>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LivingNavActive}"/></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
 </ResourceDictionary>
