@@ -52,6 +52,8 @@ const UNIVERSAL: &[&str] = &[
     "src/skill_registry/composition.rs",
     "src/skill_registry/discovery.rs",
     "src/skill_registry/admission.rs",
+    "src/skill_registry/experience.rs",
+    "src/agent_memory.rs",
     "src/skill_registry/saved_text.rs",
     "tools/ReflexCore-Queue.cs",
     "tools/ReflexCore-Tray.cs",

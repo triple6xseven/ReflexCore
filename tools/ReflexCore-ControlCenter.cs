@@ -880,6 +880,7 @@ namespace ReflexCore.Control
                 throw new InvalidDataException("Invalid skill registry.");
             return new ReflexCore.Studio.StudioSkillCatalog {
                 Admission=report.fixture_admission,
+                Experience=report.fixture_experience,
                 Skills=report.skills.Take(128).Select(s=>new ReflexCore.Studio.StudioSkill {
                     Name=s.id, Category=s.category, Description=s.description, Version=s.version, Effect=s.effect,
                     Verifier=s.verifier, Inputs=s.inputs, Requirements=s.requires,
@@ -911,6 +912,7 @@ namespace ReflexCore.Control
         sealed class SkillLibraryReport
         {
             public ReflexCore.Studio.StudioFixtureAdmission fixture_admission {get;set;}
+            public ReflexCore.Studio.StudioFixtureExperience fixture_experience {get;set;}
             public SkillLibraryEntry[] skills {get;set;}
             public ReflexCore.Studio.StudioSkillFlow[] compositions {get;set;}
             public SkillLibrarySample[] bounded_replay_statistics {get;set;}

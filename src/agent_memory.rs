@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{fs, io::Read, path::Path, time::Duration};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const DB: &str = "data/private/goal-memory-v1.sqlite3";
+pub(crate) const DB: &str = "data/private/goal-memory-v1.sqlite3";
 const LIMIT: i64 = 256;
 
 fn flow_digest(flow: &str) -> Option<Vec<u8>> {
