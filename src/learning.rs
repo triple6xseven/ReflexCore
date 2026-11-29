@@ -409,6 +409,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         ["verify-notepad", run, scope] => skill_registry::saved_text::verify_notepad(run, scope),
         ["bind", id, version, app, mode] => skill_registry::saved_text::describe_binding(id, version, app, mode),
         ["discover"] => skill_registry::discovery::run(),
+        ["qualify"] => skill_registry::discovery::qualify(),
         ["registry"] => {
             let reliability = crate::agent::memory::lab_reliability()?;
             println!("{}", serde_json::to_string_pretty(&serde_json::json!({

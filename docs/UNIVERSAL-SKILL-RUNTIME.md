@@ -302,3 +302,38 @@ Phase C closed at `2b92bff` with successful Windows run 46078707512. The roadmap
 ### Queued Notepad Unicode regression
 
 The composition verifier consumes the exact Unicode fixture produced by the editor. A source encoding regression had changed the expected text and caused a valid edit and save to fail independent verification. The fix preserves strict ordinal equality and the existing Windows foreground policy. Use the queued Notepad and MCP composition fixtures described in [integration](INTEGRATION.md) to check the source and each derived file.
+
+## Phase D independent effect qualification
+
+Run the release binary from the project root on an unlocked Windows desktop.
+Pipe the descriptor to `learning discover`, then pipe that command's JSON
+candidate to `learning qualify`. Qualification accepts at most 4,096 bytes
+and checks the entire candidate contract against the current registry before
+opening any fixture. The registry determines the adapter, operation,
+capabilities, verifier and permitted fixture. The candidate cannot supply
+paths, selectors, input text, action sequences or prior receipts.
+
+Each invocation generates one qualification run and two fresh trial IDs.
+The native UIA sessions bind to owned, non-activating WinForms processes.
+One writes the exact synthetic expected text and one writes the exact
+negative control. Independent bounded disk reads require both contents
+to match their intended cases. Missing files, unreadable files, unintended
+contents, cancellation and incompatible bindings abort the qualification.
+Temporary files and fixture processes are cleaned up when the run exits.
+
+The typed response carries the SHA-256 of the runtime's JSON serialization of
+the candidate, the fresh run and both trial IDs, verifier identity and the
+two disk-readback records. A response is emitted only after both observations
+validate in the current run. The command accepts no external evidence and
+grants no registration, permission, queue or execution authority. Discovery
+observations are descriptive and do not authenticate a candidate. The next
+admission checkpoint must use runtime-owned qualification evidence tied to
+the proposed contract and a separate explicit operator approval.
+
+On the local Windows host, `tasks/Test-SkillQualification.ps1` passed three
+consecutive paired trials using CPU-only execution. Wall time was
+1,617–1,759 ms, root CPU time was 15.6–93.8 ms, and sampled root private
+memory was 1,515,520–1,609,728 bytes. Root process metrics exclude the UIA
+worker and WinForms child, and these runs do not characterize tail latency.
+Run `tasks/Test-SkillDiscovery.ps1` for the existing unattended descriptor
+regressions.

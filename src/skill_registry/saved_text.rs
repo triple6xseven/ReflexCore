@@ -218,7 +218,22 @@ impl Binding {
         self.verify(run, &winforms_folder(run)?.join("saved.txt"), expected)
     }
 
+    // Qualification is the only caller allowed to accept an exact negative
+    // readback. Missing, oversized or unreadable files remain hard failures.
+    pub(crate) fn qualification_readback<'a>(
+        &self, run: &'a str, artifact_run: &str, expected: &str, negative_control: Option<&str>,
+    ) -> Result<Evidence<'a>, Fault> {
+        if self.adapter != Adapter::Winforms {
+            return Err(Fault::PreconditionFailed);
+        }
+        self.readback(run, &winforms_folder(artifact_run)?.join("saved.txt"), expected, negative_control)
+    }
+
     fn verify<'a>(&self, run: &'a str, file: &Path, expected: &str) -> Result<Evidence<'a>, Fault> {
+        self.readback(run, file, expected, None)
+    }
+
+    fn readback<'a>(&self, run: &'a str, file: &Path, expected: &str, negative_control: Option<&str>) -> Result<Evidence<'a>, Fault> {
         if expected.is_empty() || expected.len() > LIMIT {
             return Err(Fault::PreconditionFailed);
         }
@@ -229,6 +244,7 @@ impl Binding {
         }
         let input =
             crate::local_files::open_for_readback(file).map_err(|_| Fault::EffectUnknown)?;
+        if negative_control.is_some() { file_identity(&input)?; }
         input
             .take(LIMIT as u64 + 1)
             .read_to_end(&mut bytes)
@@ -236,7 +252,10 @@ impl Binding {
         if task_integrity::cancelled() {
             return Err(Fault::CancelledUnknown);
         }
-        if bytes.len() > LIMIT || !matches_text(&bytes, expected, self.encoding) {
+        let matched = negative_control.is_none();
+        if bytes.len() > LIMIT || matches_text(&bytes, expected, self.encoding) != matched
+            || negative_control.is_some_and(|control| !matches_text(&bytes, control, self.encoding))
+        {
             return Err(Fault::VerificationFailed);
         }
         Ok(Evidence {
@@ -247,9 +266,18 @@ impl Binding {
             adapter: self.adapter,
             adapter_version: self.adapter_version,
             verifier_version: CONTRACT,
-            outcome: "verified",
+            outcome: if matched { "verified" } else { "mismatch_rejected" },
             readback_us: start.elapsed().as_micros() as u64,
         })
+    }
+}
+
+impl Evidence<'_> {
+    pub(crate) fn matches_qualification(&self, run: &str, matched: bool) -> bool {
+        self.run_id == run && self.skill_id == ID && self.skill_version == 1
+            && self.adapter == Adapter::Winforms && self.adapter_version == 1
+            && self.verifier_version == CONTRACT
+            && self.outcome == if matched { "verified" } else { "mismatch_rejected" }
     }
 }
 
@@ -445,7 +473,7 @@ mod tests {
     fn reopened_evidence_distinguishes_changed_missing_and_oversized_outputs() {
         let run = task_integrity::run_id();
         let file = std::env::temp_dir().join(format!("reflex-skill-{run}"));
-        let expected = "Held-out Ω text\r\n";
+        let expected = "Held-out Î© text\r\n";
         let binding = bind(ID, 1, Adapter::Notepad, false).unwrap();
         std::fs::write(&file, expected).unwrap();
         let receipt = serde_json::to_value(binding.verify(&run, &file, expected).unwrap()).unwrap();
@@ -470,8 +498,30 @@ mod tests {
     }
 
     #[test]
+    fn qualification_negative_requires_an_exact_owned_control() {
+        let trial = task_integrity::run_id();
+        let dir = winforms_folder(&trial).unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("saved.txt");
+        let binding = bind(ID, 1, Adapter::Winforms, true).unwrap();
+        let check = || binding.qualification_readback("fresh", &trial, "expected", Some("control"));
+        assert!(matches!(check(), Err(Fault::EffectUnknown)));
+        std::fs::write(&path, "foreign").unwrap();
+        assert!(matches!(check(), Err(Fault::VerificationFailed)));
+        std::fs::write(&path, "expected").unwrap();
+        assert!(matches!(check(), Err(Fault::VerificationFailed)));
+        std::fs::write(&path, "control").unwrap();
+        let receipt = check().unwrap();
+        assert!(receipt.matches_qualification("fresh", false));
+        assert!(!receipt.matches_qualification("stale", false));
+        assert!(!receipt.matches_qualification("fresh", true));
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
     fn editor_specific_encoding_preserves_ordinal_text() {
-        let text = "π😀";
+        let text = "Ï€ðŸ˜€";
         let bytes: Vec<_> = [0xff, 0xfe]
             .into_iter()
             .chain(text.encode_utf16().flat_map(u16::to_le_bytes))
