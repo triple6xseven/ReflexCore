@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "records": [
+    {
+      "id": "studio-native-queue-01",
+      "component": "bridge",
+      "topic": "studio-native-queue",
+      "kind": "decision",
+      "statement": "Use native WPF workspaces and the existing queue snapshots and immutable workflow approvals.",
+      "rationale": "Studio can present workflow options and independently verified receipts without copying queue authority, allowing a reversible visual rollout.",
+      "reference": "docs/STUDIO-LIVING.md",
+      "commit": "cb5aeaadeff98b7594dd7f73bc098a42d6e8accf",
+      "dependencies": [
+        "ui/LivingQueue.cs",
+        "tools/ReflexCore-ControlCenter.cs",
+        "tools/ReflexCore-Queue.cs"
+      ],
+      "created": "2026-11-29",
+      "validated": "2026-11-29"
+    },
+    {
+      "id": "studio-shared-motion-01",
+      "component": "bridge",
+      "topic": "studio-shared-motion",
+      "kind": "decision",
+      "statement": "Use one suspendable decorative clock for Studio and separate it from runtime state and Companion rendering.",
+      "rationale": "Foreground visual effects can be enabled independently of state updates and unavailable rendering work is avoided while Studio is inactive or minimized.",
+      "reference": "docs/STUDIO-LIVING.md",
+      "commit": "cb5aeaadeff98b7594dd7f73bc098a42d6e8accf",
+      "dependencies": [
+        "ui/LivingMotion.cs",
+        "ui/LivingShell.cs"
+      ],
+      "created": "2026-11-29",
+      "validated": "2026-11-29"
+    },
+    {
+      "id": "studio-typed-skill-flow-01",
+      "component": "bridge",
+      "topic": "studio-typed-skill-flow",
+      "kind": "decision",
+      "statement": "Display the Rust typed composition catalogue and route execution through the existing Studio approval.",
+      "rationale": "Using the runtime catalogue keeps diagrammed skills, typed ports and declared readback requirements aligned with the supported composition.",
+      "reference": "docs/STUDIO-LIVING.md",
+      "commit": "cb5aeaadeff98b7594dd7f73bc098a42d6e8accf",
+      "dependencies": [
+        "ui/LivingSkills.cs",
+        "src/skill_registry/composition.rs"
+      ],
+      "created": "2026-11-29",
+      "validated": "2026-11-29"
+    }
+  ]
+}
