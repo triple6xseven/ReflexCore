@@ -20,12 +20,22 @@ public sealed partial class StudioWindow
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct GlassMargins
+    {
+        public int Left, Right, Top, Bottom;
+    }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmExtendFrameIntoClientArea(IntPtr window,ref GlassMargins margins);
+
     void ApplyBackdrop()
     {
         if(current==null)return;
         var source=PresentationSource.FromVisual(this) as HwndSource;
         var chrome=WindowChrome.GetWindowChrome(this);
-        bool desired=source!=null && chrome!=null && native.Visibility!=Visibility.Visible &&
+        bool hosted=native.Visibility==Visibility.Visible;
+        bool desired=source!=null && chrome!=null && !hosted &&
             backdropAmount>0 && motionPreset!=2 && !SystemParameters.HighContrast;
         if(source!=null && lastBackdropTheme!=current.Dark)
         {
@@ -41,6 +51,11 @@ public sealed partial class StudioWindow
             if(previousBackdropChrome!=null && previousBackdropChrome!=chrome)
                 previousBackdropChrome.GlassFrameThickness=new Thickness(0);
             if(chrome!=null)chrome.GlassFrameThickness=backdropEnabled?new Thickness(-1):new Thickness(0);
+            if(!backdropEnabled)
+            {
+                var margins=new GlassMargins();
+                DwmExtendFrameIntoClientArea(source.Handle,ref margins);
+            }
             previousBackdropChrome=chrome;
         }
         if(source?.CompositionTarget!=null)
@@ -50,8 +65,10 @@ public sealed partial class StudioWindow
         if(SystemParameters.HighContrast)
         {
             Background=background.Background=SystemColors.WindowBrush;
+            body.Background=hosted?SystemColors.WindowBrush:null;
             return;
         }
+        body.Background=hosted?Fill(dark):null;
         Background=backdropEnabled?Brushes.Transparent:Fill(dark);
         var alpha=backdropEnabled?(int)(255*(1-backdropAmount)):255;
         var blue=Blend(dark,Col(current.Accent2),.027);
