@@ -158,3 +158,11 @@ Execution continues through the separate queue, immutable request approval,
 capability and live target checks, and independent terminal verification.
 A planning report supplies no request, consent or executable authority.
 See the [World State contract](WORLD-STATE.md#state-aware-planning).
+
+## Qualified World State boundary
+
+[World State qualification](WORLD-STATE-QUALIFICATION.md) covers the owned
+WinForms observation-to-proposal pipeline and a separately authorized
+composition with independent terminal verification. The preview and the
+executor own different fixtures. Checkpoint E leaves the existing execution
+and verification contracts in place.

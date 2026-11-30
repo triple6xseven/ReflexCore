@@ -261,6 +261,25 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "world-state-qualification-01",
+      "component": "universal",
+      "topic": "world-qualification",
+      "kind": "contract",
+      "statement": "World State ends in an inspection-only proposal. The queue separately approves and claims its immutable copy request and the executor owns and verifies its own fixture and output.",
+      "rationale": "Paired Windows trials used the same normal exact approval and terminal verifier in both arms. Preview, amended reports and historical receipts cannot authorize execution. Recovery retains one interrupted unverified record without replay.",
+      "reference": "docs/WORLD-STATE-QUALIFICATION.md",
+      "commit": "fb07c9dbc201fb74310ec53f452563adf4543632",
+      "dependencies": [
+        "tasks/Test-WorldStateQueue.ps1",
+        "tasks/Test-WorldStateQualification.py",
+        "tasks/Test-Handoff.ps1",
+        "docs/WORLD-STATE-QUALIFICATION.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }

@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$CrashComposition,[switch]$CrashDuringTerminalMove,[switch]$CompareComposition,[switch]$CompareManualComposition,[switch]$NotepadFocus,[switch]$Benchmark,[switch]$Mcp,[switch]$Composition,[switch]$BackgroundCompositionOnly,[ValidateRange(1,30)][int]$Sessions=4,
+param([switch]$WorldStateQualification,[switch]$CrashComposition,[switch]$CrashDuringTerminalMove,[switch]$CompareComposition,[switch]$CompareManualComposition,[switch]$NotepadFocus,[switch]$Benchmark,[switch]$Mcp,[switch]$Composition,[switch]$BackgroundCompositionOnly,[ValidateRange(1,30)][int]$Sessions=4,
       [ValidateRange(1,30)][int]$WarmRuns=5,[string]$MetricsFile,[switch]$RequireOllamaStopped)
 $ErrorActionPreference='Stop'
 if($BackgroundCompositionOnly -and !($Mcp -and $Composition)){throw 'BackgroundCompositionOnly requires -Mcp -Composition'}
@@ -74,7 +74,7 @@ try{
     foreach($f in 'tasks/compose-text.ps1','tools/ReflexCore-Fixture.ps1','tools/ReflexCore-VisionHost.cs','tools/ReflexCore-VisionLoop.ps1','tools/ReflexCore-NotepadReceipt.ps1','tools/ReflexCore-SkillMemory.ps1','tools/ReflexCore-QueuedWorker.ps1','tools/ReflexCore-ExtensionRename.cs','tasks/rename-extensions.ps1','tasks/verify-handoff.ps1','target/release/reflexcore.exe'){
         Copy-Item -LiteralPath (Join-Path $root $f) -Destination (Join-Path $fixture $f)
     }
-    $sources=@('Queue','Tray','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
+    $sources=@('Queue','Tray','ResourceCounters','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
     $assembly=Join-Path $fixture 'QueueFixture.dll'
     $references=@('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Management.dll','System.Web.Extensions.dll')
     if($CrashDuringTerminalMove){
@@ -109,12 +109,15 @@ $tray=$type.GetConstructor([type[]]@([string],[bool])).Invoke([object[]]@($root,
 $queue=[ReflexCore.Bridge.QueueStore]::new($root)
 $request=[ReflexCore.Bridge.CompositionInput]::new()
 $request.version=1
-$request.goal='editor.derive_chain'
+$copyOnly=$env:REFLEX_C_CRASH_COPY_ONLY -ceq '1'
+$request.goal=if($copyOnly){'editor.derive_copy'}else{'editor.derive_chain'}
 $request.editor='winforms-background'
 $request.destination=Join-Path $root 'folder/first.txt'
-$request.second_destination=Join-Path $root 'folder/second.txt'
 $request.suffix=' draft'
-$request.second_suffix=' final'
+if(!$copyOnly){
+    $request.second_destination=Join-Path $root 'folder/second.txt'
+    $request.second_suffix=' final'
+}
 $id=$queue.SubmitComposition($request)
 if(!$queue.ApproveComposition($id,$queue.ReviewComposition($id))){throw 'Review failed'}
 [void]$type.GetMethod('Pump',$private).Invoke($tray,@())
@@ -136,8 +139,12 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
         $launch=[Diagnostics.ProcessStartInfo]::new($ps,"-NoProfile -STA -EncodedCommand $args64")
         $launch.UseShellExecute=$false
         $launch.CreateNoWindow=$true
+        $crashScratch=[IO.Directory]::CreateDirectory((Join-Path $fixture 'scratch')).FullName
+        $launch.EnvironmentVariables['TEMP']=$crashScratch
+        $launch.EnvironmentVariables['TMP']=$crashScratch
         $launch.EnvironmentVariables['REFLEX_C_CRASH_FIXTURE']=$fixture
         $launch.EnvironmentVariables['REFLEX_C_CRASH_TERMINAL']=[string][int][bool]$CrashDuringTerminalMove
+        $launch.EnvironmentVariables['REFLEX_C_CRASH_COPY_ONLY']=[string][int][bool]$WorldStateQualification
         $supervisor=[Diagnostics.Process]::Start($launch)
         try {
             $boundary=Join-Path $fixture 'boundary.txt'
@@ -152,7 +159,9 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             $worker=Join-Path $bridge "running/$id.receipt.json"
             Require ((Test-Path -LiteralPath $claim) -and (Test-Path -LiteralPath $worker)) 'Worker completion evidence missing'
             $proof=Get-Content -Raw -LiteralPath $worker | ConvertFrom-Json
-            Require ($proof.task_id -ceq $id -and $proof.outcome -ceq 'verified' -and $proof.published_outputs -eq 2) 'Unexpected worker evidence'
+            $expectedOutputs=if($WorldStateQualification){1}else{2}
+            Require ($proof.task_id -ceq $id -and $proof.outcome -ceq 'verified' -and
+                $proof.published_outputs -eq $expectedOutputs -and $proof.completed_steps -eq (2+2*$expectedOutputs)) 'Unexpected worker evidence'
             if($CrashDuringTerminalMove){
                 $manifest=[IO.File]::ReadAllLines($claim)
                 Require ($manifest.Count -eq 3) 'Supervisor did not stage the terminal receipt'
@@ -161,8 +170,12 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             }
             Require (@(Get-ChildItem -LiteralPath (Join-Path $bridge 'queue-history') -Filter "$id.*").Count -eq 0) 'Receipt already committed'
             Require ([IO.File]::ReadAllText((Join-Path $folder 'first.txt')) -ceq 'ReflexCore verified 010 draft') 'First published output differs'
-            Require ([IO.File]::ReadAllText((Join-Path $folder 'second.txt')) -ceq 'ReflexCore verified 010 draft final') 'Second published output differs'
-            $outputs=@('first.txt','second.txt' | ForEach-Object { Get-FileHash -LiteralPath (Join-Path $folder $_) })
+            $outputNames=@('first.txt')
+            if(!$WorldStateQualification){
+                Require ([IO.File]::ReadAllText((Join-Path $folder 'second.txt')) -ceq 'ReflexCore verified 010 draft final') 'Second published output differs'
+                $outputNames+='second.txt'
+            }
+            $outputs=@($outputNames | ForEach-Object { Get-FileHash -LiteralPath (Join-Path $folder $_) })
             $supervisor.Kill()
             Require ($supervisor.WaitForExit(5000)) 'Supervisor remained running'
             $store.Recover()
@@ -172,7 +185,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             Require ($recovered[0].Receipt.verification -ceq 'unknown' -and $null -eq $recovered[0].Receipt.published_outputs) 'Recovery promoted uncommitted worker evidence'
             Require (!(Test-Path -LiteralPath $claim) -and !(Test-Path -LiteralPath (Join-Path $bridge "pending/$id.job"))) 'Ambiguous job remains runnable'
             foreach($item in $outputs){Require ((Get-FileHash -LiteralPath $item.Path).Hash -ceq $item.Hash) 'Recovery changed published artifacts'}
-            'PASS: killed the real queue supervisor after worker readback. Repeated recovery preserved both outputs and recorded one interrupted receipt.'
+            'PASS: killed the real queue supervisor after worker readback. Repeated recovery preserved the published outputs and recorded one interrupted receipt.'
         } finally {
             if(!$supervisor.HasExited){$supervisor.Kill();[void]$supervisor.WaitForExit(5000)}
             $supervisor.Dispose()
@@ -180,6 +193,11 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
         return
     }
     Open-Tray
+    if($WorldStateQualification){
+        . (Join-Path $PSScriptRoot 'Test-WorldStateQueue.ps1')
+        Invoke-WorldStateQueueQualification
+        return
+    }
     if($NotepadFocus){
         $clock=[Diagnostics.Stopwatch]::StartNew()
         $job=[ReflexCore.Bridge.CompositionInput]::new()

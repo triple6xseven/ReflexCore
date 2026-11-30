@@ -137,3 +137,9 @@ uses an isolated registry and explicitly simulated operator decisions.
 Use the read-only world observation CLI against a disposable owned WinForms
 fixture. See [World State](WORLD-STATE.md) for the typed schema, ownership,
 freshness, qualification and scope boundaries.
+
+## 0.8.4 World State Engine qualification
+
+Use the [acceptance guide](WORLD-STATE-QUALIFICATION.md) for the source-only
+Windows qualification. Both measurement arms use the regular exact queue
+approval and terminal verification path in disposable roots.

@@ -250,6 +250,7 @@ fn select(input: PlannerInput<'_>) -> (Outcome, Reason, Option<Vec<CopyEdge>>) {
 #[derive(Default, Serialize)]
 struct TimeParts {
     acquisition_us: u64,
+    index_update_ns: u128,
     state_query_ns: u128,
     reconciliation_ns: u128,
     input_ns: u128,
@@ -375,11 +376,12 @@ struct Sample {
     timings: TimeParts,
 }
 
-fn collect(index: &mut Index, slot: usize, fixture: &mut OwnedFixture) -> Result<u64> {
+fn collect(index: &mut Index, slot: usize, fixture: &mut OwnedFixture) -> Result<(u64, u128)> {
     let frame = fixture.observe(&index.entries[slot].stream)?;
     let native = frame.capture_us;
-    index.ingest(frame, Instant::now())?;
-    Ok(native)
+    let started = Instant::now();
+    index.ingest(frame, started)?;
+    Ok((native, started.elapsed().as_nanos()))
 }
 
 fn sample(
@@ -387,10 +389,11 @@ fn sample(
     slot: usize,
     goal: Goal,
     phase: &'static str,
-    acquisition_us: u64,
+    acquisition: (u64, u128),
 ) -> Result<Sample> {
     let mut timings = TimeParts {
-        acquisition_us,
+        acquisition_us: acquisition.0,
+        index_update_ns: acquisition.1,
         ..TimeParts::default()
     };
     let planning = evaluate(
@@ -436,7 +439,7 @@ fn lifecycle(
     let initial_after_expiry = reports[0]
         .planning
         .applicability(index, slot, Instant::now());
-    reports.push(sample(index, slot, goal, "expired", 0)?);
+    reports.push(sample(index, slot, goal, "expired", (0, 0))?);
     let acquisition = collect(index, slot, fixture)?;
     let initial_after_new_frame = reports[0]
         .planning

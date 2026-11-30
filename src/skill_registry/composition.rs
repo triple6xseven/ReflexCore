@@ -975,6 +975,7 @@ mod tests {
         let (mut fresh, id) = plan.create(2, "verified").unwrap();
         fresh.publish(&output).unwrap();
         assert!(std::fs::rename(&output, root.join("substitute")).is_err());
+        assert!(plan.verify_output(3, &output, id, "wrong").is_err());
         plan.verify_output(3, &output, id, "verified").unwrap();
         plan.deadline = Instant::now();
         assert!(plan.check(3).is_err());
