@@ -3,7 +3,7 @@ use crate::flow::world::{
     DiskFinding, Facts, Frame, Reason as ObservationReason, SourceReads, ValueFinding,
 };
 
-fn facts(truth: bool) -> Facts {
+pub(super) fn facts(truth: bool) -> Facts {
     Facts {
         owned_process: Fact::known(Presence::Present),
         owned_window: Fact::known(Presence::Present),
@@ -22,7 +22,7 @@ fn facts(truth: bool) -> Facts {
     }
 }
 
-fn frame(index: &Index, slot: usize, seq: u64, at: Instant, facts: Facts) -> Frame {
+pub(super) fn frame(index: &Index, slot: usize, seq: u64, at: Instant, facts: Facts) -> Frame {
     Frame {
         source: compatibility(),
         capture: seq,
@@ -37,11 +37,11 @@ fn frame(index: &Index, slot: usize, seq: u64, at: Instant, facts: Facts) -> Fra
     }
 }
 
-fn open(index: &mut Index, prior: Option<usize>, at: Instant) -> usize {
+pub(super) fn open(index: &mut Index, prior: Option<usize>, at: Instant) -> usize {
     index.open(prior, at, |_| Ok(())).unwrap().0
 }
 
-fn inspect(index: &mut Index, slot: usize, at: Instant, goal: Goal) -> Evaluation {
+pub(super) fn inspect(index: &mut Index, slot: usize, at: Instant, goal: Goal) -> Evaluation {
     evaluate(
         index,
         slot,

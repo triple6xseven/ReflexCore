@@ -1,5 +1,7 @@
 """Live CPU-only World State acceptance in disposable roots on an unlocked desktop."""
 import argparse
+import ctypes
+from ctypes import wintypes
 import importlib.util
 import json
 import os
@@ -17,7 +19,7 @@ EXE = REPO / "target/release/reflexcore.exe"
 STAMP = "20261129000000000-" + "1" * 32
 
 
-def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1):
+def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1, family="world"):
     env = dict(os.environ)
     if interrupt == "cancel":
         env["REFLEXCORE_QUEUE_MANIFEST"] = STAMP + ".job"
@@ -25,9 +27,15 @@ def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1):
         (bridge / "running").mkdir(parents=True, exist_ok=True)
         (bridge / "queue-requests").mkdir(exist_ok=True)
         (bridge / "running" / (STAMP + ".job")).touch()
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    prior_foreground = user32.GetForegroundWindow()
+    foreground_tree_samples = 0
+    other_foreground_transitions = 0
     start = time.perf_counter()
     with (tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors,
-          subprocess.Popen([str(EXE), "world", *command], cwd=root, env=env,
+          subprocess.Popen([str(EXE), family, *command], cwd=root, env=env,
                            stdout=output, stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW) as child):
         process = psutil.Process(child.pid)
         last_cpu = {}
@@ -41,6 +49,15 @@ def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1):
                     tree = [process, *process.children(recursive=True)]
                 except psutil.NoSuchProcess:
                     break
+                foreground = user32.GetForegroundWindow()
+                foreground_pid = wintypes.DWORD()
+                if foreground:
+                    user32.GetWindowThreadProcessId(foreground, ctypes.byref(foreground_pid))
+                if any(p.pid == foreground_pid.value for p in tree):
+                    foreground_tree_samples += 1
+                elif foreground != prior_foreground:
+                    other_foreground_transitions += 1
+                prior_foreground = foreground
                 private = 0
                 for member in tree:
                     try:
@@ -74,12 +91,13 @@ def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1):
             if child.poll() is None:
                 child.kill()
                 child.wait()
-    if interrupt == "cancel":
+    if interrupt == "cancel" and family == "world":
         assert interrupted and child.returncode != 0 and not stdout, (stdout, stderr)
         assert b"Cancelled" in stderr or b"operator_cancelled" in stderr, stderr
         return None
     assert child.returncode == 0, stderr
     metrics = dict(bytes=len(stdout.rstrip()), wall_ms=round((time.perf_counter()-start)*1000, 1),
+                   foreground_tree_samples=foreground_tree_samples, other_foreground_transitions=other_foreground_transitions,
                    sampled_tree_private_bytes=peak, sampled_tree_cpu_ms=round(sum(last_cpu.values())*1000, 1))
     return stdout, len(requests), interrupted, metrics
 

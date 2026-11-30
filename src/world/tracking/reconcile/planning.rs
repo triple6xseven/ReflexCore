@@ -138,6 +138,8 @@ struct Evaluation {
     outcome: Outcome,
     reason: Reason,
     route: Option<Vec<CopyEdge>>,
+    #[serde(skip)]
+    observation_blockage: Option<crate::flow::world::Reason>,
 }
 
 fn truth(decision: Decision) -> Option<bool> {
@@ -306,6 +308,7 @@ fn evaluate(
         revision,
         goal,
         reconciliation: decision,
+        observation_blockage: super::super::blockage(evidence.projected.output_value),
         input,
         outcome,
         reason,
@@ -538,6 +541,10 @@ pub(in crate::flow::world) fn run(args: &[&str]) -> Result<()> {
     println!("{json}");
     Ok(())
 }
+
+#[path = "planning/router.rs"]
+mod router;
+pub(in crate::flow::world) use router::route;
 
 #[cfg(test)]
 #[path = "planning/tests.rs"]

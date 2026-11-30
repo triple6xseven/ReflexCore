@@ -166,3 +166,10 @@ WinForms observation-to-proposal pipeline and a separately authorized
 composition with independent terminal verification. The preview and the
 executor own different fixtures. Checkpoint E leaves the existing execution
 and verification contracts in place.
+
+## Cognitive routing
+
+[Routing Foundation](COGNITIVE-ROUTER.md) consumes the existing read-only
+World State Goal evaluation. Its diagnostic outcomes carry no queue or executor
+authority. A bounded refresh reuses the owned fixture and invalidates the
+previous observation sequence. Model-assisted modes remain unimplemented.

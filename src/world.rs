@@ -15,6 +15,8 @@ const EXPECTED: &str = "ReflexCore discovery fixture v1";
 const CONTROL: &str = "ReflexCore world negative control v1";
 const UNRECOGNIZED: &str = "ReflexCore unrecognized fixture sample v1";
 const WORKER_TIMEOUT_MS: u64 = 650;
+// The observation adapter uses the existing UIA dispatch supervisor allowance.
+const WORKER_EXIT_ALLOWANCE_MS: u64 = 1_500;
 const MAX_REPORT_BYTES: usize = 8192;
 type Hwnd = *mut c_void;
 
@@ -543,7 +545,7 @@ impl OwnedFixture {
                     Ok(reply) => classify_ui(reply["status"].as_str()),
                     Err(_)
                         if worker_start.elapsed()
-                            >= Duration::from_millis(WORKER_TIMEOUT_MS + 1500) =>
+                            >= Duration::from_millis(WORKER_TIMEOUT_MS + WORKER_EXIT_ALLOWANCE_MS) =>
                     {
                         unknown_ui(Reason::ProviderTimeout)
                     }
@@ -703,6 +705,10 @@ fn classify_ui(status: Option<&str>) -> (Fact<Presence>, Fact<ValueFinding>) {
         Some("scan_incomplete") => unknown_ui(Reason::TraversalBudget),
         _ => unknown_ui(Reason::ProviderFailure),
     }
+}
+
+pub(crate) fn cognitive(args: &[String]) -> Result<()> {
+    tracking::reconcile::planning::route(args)
 }
 
 pub(crate) fn run(args: &[String]) -> Result<()> {
