@@ -35,9 +35,11 @@ Windows Preview 2 is an early alpha with a managed installation wizard. See [Get
 
 ## Studio preview
 
-![ReflexCore Studio — Overview, with the Companion overlay](docs/screenshots/studio-ribbon-01-overview.png)
+![ReflexCore Studio — Overview](docs/screenshots/studio-current-overview.png)
 
 ![ReflexCore Studio — Skill Flow, with the Companion overlay](docs/screenshots/studio-ribbon-02-skill-flow.png)
+
+![ReflexCore Studio — Appearance and theme gallery](docs/screenshots/studio-current-appearance.png)
 
 ![ReflexCore Studio — Agent, with the Companion overlay](docs/screenshots/studio-ribbon-03-agent.png)
 
@@ -47,15 +49,15 @@ Windows Preview 2 is an early alpha with a managed installation wizard. See [Get
 
 ![ReflexCore Studio — CS 1.6 & Control, with the Companion overlay](docs/screenshots/studio-ribbon-06-cs16-control.png)
 
-![ReflexCore Studio — Citadel Lab, with the Companion overlay](docs/screenshots/studio-ribbon-07-citadel-lab.png)
+![ReflexCore Studio — Diagnostics and performance history](docs/screenshots/studio-current-diagnostics.png)
 
-![ReflexCore Studio — Diagnostics, with the Companion overlay](docs/screenshots/studio-ribbon-08-diagnostics.png)
+![ReflexCore Studio — Citadel Lab, with the Companion overlay](docs/screenshots/studio-ribbon-07-citadel-lab.png)
 
 ![ReflexCore Studio — Companion & Widgets, with the Companion overlay](docs/screenshots/studio-ribbon-09-companion-widgets.png)
 
 [Screenshot archive](docs/SCREENSHOTS.md)
 
-*Captured from development revision c4555f1. Windows Preview 2 includes this Agent layout.*
+*Studio captures from multiple development revisions. The published Windows preview can differ.*
 
 ## Explore the project
 
