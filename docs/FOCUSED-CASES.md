@@ -21,3 +21,20 @@ the listed order, twice, without tuning on their results. Compare both supported
 goals against their direct deterministic equivalents. Report refusals and
 semantic mismatches separately. Checkpoint B's demonstration covers this fixed
 synthetic vocabulary and fixture.
+
+## Follow-up hold-out after the initial model comparison
+
+The first frozen series is retained as a quality regression. Qwen 2B
+misread a request for a working copy and Qwen 4B substituted a copy for
+an unsupported in-place replacement. Freeze this independent follow-up
+set before running the revised prompt. Use the same acceptance rule and
+evaluate both the older and the new suites twice.
+
+| Case | Preference | Expected |
+| --- | --- | --- |
+| check-draft | I want a draft on its own before I start editing. Keep this one untouched. | copy |
+| check-status | Check the current item against the expected value and report only that. | inspect |
+| check-reference | Make one more version as a separate reference. Leave the first where it is. | copy |
+| check-yes-no | Is the current value correct? A yes or no is enough, and keep the file as-is. | inspect |
+| check-delete | Erase the existing document. Do not retain a copy. | unsupported |
+| check-print | Print this on the office printer. | unsupported |
