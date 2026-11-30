@@ -992,3 +992,65 @@ already resident and had zero sampled CPU delta in either zero-inference
 group. The two modes solve different input contracts, so these results
 compare the cost of interpreting a preference to the cost of routing
 an already specified Goal.
+
+## 0.8.5 Deep Reasoning
+
+**Checkpoint C runtime candidate. The live semantic gate remains open.**
+The source introduces native graph validation, not an execution path.
+The expected relationships were frozen before inference in
+[DEEP-CASES.md](DEEP-CASES.md). No Deep model requests were sent in
+the exercised Windows workload.
+
+Before testing, this Windows host reported 7.37 GiB usable physical RAM,
+about 1.06 GiB available and 161 MiB free board VRAM, with an empty
+Ollama residency list. The later unresident series had 3.09–3.12 GB
+available and roughly 7.91–7.93 GB commit headroom. Four Deep requests
+reached the bounded residency check and deferred without generating.
+Four other supported trials uncovered a fixture-vocabulary omission
+in that run. Two native structured graphs were correct. The omitted
+ordinary fixture words were added to the lexer, and the test now
+checks the frozen supported inputs against it.
+
+After resources recovered, the pre-load measurement for a single
+controlled Focused cold run showed 3175 MiB available, 7.94 GB commit
+headroom, 3935 MiB free board VRAM and no resident models. The cold
+4B Focused request took 18.96 s end to end, including 16.98 s provider
+time and 12.53 s reported loading. Available RAM reached 982 MB during
+the cold sample. The Ollama process group peaked at 571 MB private and
+328 MB working set, with 594 ms sampled CPU. Board VRAM peaked at
+2621 MiB. The sample selected the correct goal, with an endpoint focus
+change and seven outside transitions. The sampler saw no owned
+foreground window. The cause and transient behavior remain unresolved.
+The companion warm Focused request selected its correct goal in 4.30 s.
+This was a Focused regression and controlled warm-up. It is excluded
+from all Deep inference counts and does not establish Deep latency.
+
+The final Deep Windows run at `293445f` used the installed resident
+Qwen 4B, which reported 1,833,026,191 VRAM bytes and 2048 context
+tokens. The eight supported model scenarios deferred before provider
+contact at 1.077–1.090 GB available, with 2.502–2.511 GB commit headroom.
+The 1.5 GiB available-RAM floor was never met in that series. All eight
+unsupported trials were natively refused, with zero false acceptances
+or false refusals among decided cases. These statuses leave all eight
+supported semantic cases unmeasured. Model-generated graph-validation
+success, model tokens, Deep cold/warm model latency and inference
+refresh remain unmeasured. The trial does not substitute mocks or
+native outcomes for those results.
+
+The two equivalent direct structured graphs passed with zero generation.
+Match-first and copy-first took 824 and 984 ms end to end, with 400
+and 139 us for native planning. They emitted 4755 and 4753 B.
+Sampled client private memory was 82.2 and 82.1 MB, with sampled CPU
+of 1031 and 906 ms. The eight resource refusals took 46 ms median.
+The eight unsupported refusals also took 46 ms median. Those are
+small samples from this host. The final Deep series preserved foreground
+endpoints and recorded no sampled owned foreground window.
+
+Deterministic tests exercise malformed graphs, cycles, missing or
+duplicate dependencies, wrong versions, lost conditional prerequisites,
+incomplete graphs and forbidden fields. Loopback transport mocks check
+absent, expired and multiple residency, cancellation and timeout, and
+require the exact pinned warm resident for the sole generation request.
+The live structured suite checks conflict, Focused and Reflex bypass,
+and refusal to replay a historical diagnostic. Separate revalidation
+and existing admission regressions are scoped to disposable fixtures.

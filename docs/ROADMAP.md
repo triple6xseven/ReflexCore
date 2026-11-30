@@ -80,4 +80,4 @@ Adaptive Cognitive Router 0.8.5 starts with [Routing Foundation](COGNITIVE-ROUTE
 Checkpoint A routes the owned World State preview, with a single optional
 refresh and zero inference. The opt-in [Focused Reasoning checkpoint](COGNITIVE-ROUTER.md#b-focused-reasoning)
 passed its frozen semantic cases with the installed Qwen 4B. The next
-internal checkpoint is a validated [Deep Reasoning decomposition](COGNITIVE-ROUTER.md#next-checkpoint-c-deep-reasoning).
+internal checkpoint is a validated [Deep Reasoning decomposition](COGNITIVE-ROUTER.md#c-deep-reasoning). Native graph and resource checks are in review. The live semantic gate remains open.
