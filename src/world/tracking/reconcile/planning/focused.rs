@@ -9,14 +9,14 @@ use std::process::{Command, Stdio};
 const SCHEMA: &str = "reflexcore.cognitive.focused.v1";
 const DEADLINE: u64 = 50_000;
 const TIMEOUT: u64 = 45_000;
-const CONTEXT_TOKENS: u32 = 1024;
-const INPUT_TOKENS: u32 = 896;
+pub(super) const CONTEXT_TOKENS: u32 = 1024;
+pub(super) const INPUT_TOKENS: u32 = 896;
 const OUTPUT_TOKENS: u32 = 32;
 const MAX_PROMPT: usize = 1400;
-const MAX_PACKET: usize = 4096;
+pub(super) const MAX_PACKET: usize = 4096;
 const MAX_WIRE: usize = 16 * 1024;
 const MAX_PROPOSAL: usize = 256;
-const PORT: u16 = 11434;
+pub(super) const PORT: u16 = 11434;
 const TRANSPORT: &str = include_str!("focused_transport.ps1");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,34 +151,43 @@ fn sentence(id: &str) -> Option<(&'static str, &'static str)> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Status {
+pub(super) enum Status {
     Proposed,
     Refused,
     InvalidProposal,
     Oversize,
     Unavailable,
     ModelNotLocal,
+    ResidencyRequired,
     Timeout,
     EvidenceExpired,
     EvidenceChanged,
     BudgetExhausted,
+    ResourcePressure,
+    InvalidGraph,
+    UnsupportedIntent,
+    UseFocused,
     Cancelled,
 }
 
 #[derive(Default, Serialize)]
-struct ProviderMeasurements {
-    request_bytes: usize,
+pub(super) struct ProviderMeasurements {
+    pub(super) request_bytes: usize,
     response_bytes: usize,
-    generation_requested: Option<bool>,
+    pub(super) generation_requested: Option<bool>,
     model_digest: Option<String>,
     quantization: Option<String>,
     provider_ms: Option<u64>,
     response_headers_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resident_vram_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resident_context_tokens: Option<u64>,
     load_ns: Option<u64>,
     generation_ns: Option<u64>,
     reported_input_tokens: Option<u32>,
     reported_output_tokens: Option<u32>,
-    client_us: u64,
+    pub(super) client_us: u64,
 }
 
 #[derive(Deserialize)]
@@ -189,16 +198,19 @@ enum WireStatus {
     Timeout,
     Oversize,
     ModelNotLocal,
+    ResidencyRequired,
 }
 
 #[derive(Deserialize)]
 struct ModelMetadata {
     digest: String,
     quantization: Option<String>,
+    resident_vram_bytes: Option<u64>,
+    resident_context_tokens: Option<u64>,
 }
 
 #[derive(Deserialize)]
-struct Wire {
+pub(super) struct Wire {
     status: WireStatus,
     sent: bool,
     metadata: Option<ModelMetadata>,
@@ -262,7 +274,7 @@ struct FocusedReport {
 }
 
 impl Budget {
-    fn focused(start: Instant, refresh: bool) -> Self {
+    pub(super) fn focused(start: Instant, refresh: bool) -> Self {
         let mut budget = Self::new(start, refresh);
         budget.deadline = start + Duration::from_millis(DEADLINE);
         budget.limits.deadline_ms = DEADLINE;
@@ -277,6 +289,15 @@ impl Budget {
         now: Instant,
         cancelled: bool,
     ) -> std::result::Result<Instant, Status> {
+        self.reserve_generation_with_validation(now, cancelled, Duration::ZERO)
+    }
+
+    pub(super) fn reserve_generation_with_validation(
+        &mut self,
+        now: Instant,
+        cancelled: bool,
+        validation: Duration,
+    ) -> std::result::Result<Instant, Status> {
         self.check(now, cancelled).map_err(status_from_decision)?;
         let capture = Duration::from_millis(self.limits.capture_allowance_ms);
         let finish = if self.limits.refresh_count > self.used.refreshes_started {
@@ -286,6 +307,9 @@ impl Budget {
         } else {
             self.deadline
         };
+        let finish = finish
+            .checked_sub(validation)
+            .ok_or(Status::BudgetExhausted)?;
         if self.used.model_calls >= self.limits.model_calls
             || finish.saturating_duration_since(now) <= Duration::from_secs(1)
         {
@@ -296,7 +320,7 @@ impl Budget {
     }
 }
 
-fn status_from_decision(decision: Decision) -> Status {
+pub(super) fn status_from_decision(decision: Decision) -> Status {
     match decision.outcome {
         Route::BudgetExhausted => Status::BudgetExhausted,
         Route::Cancelled => Status::Cancelled,
@@ -347,6 +371,16 @@ fn transport(
     deadline: Instant,
     cancelled: impl Fn() -> bool,
 ) -> std::result::Result<Wire, Status> {
+    transport_with_residency(request, port, deadline, cancelled, None)
+}
+
+pub(super) fn transport_with_residency(
+    request: &str,
+    port: u16,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+    resident_digest: Option<&str>,
+) -> std::result::Result<Wire, Status> {
     if cancelled() {
         return Err(Status::Cancelled);
     }
@@ -373,6 +407,10 @@ fn transport(
             remaining.min(TIMEOUT.into()).to_string(),
         )
         .env("REFLEX_FOCUSED_PACKET", request)
+        .env(
+            "REFLEX_FOCUSED_RESIDENT_DIGEST",
+            resident_digest.unwrap_or(""),
+        )
         .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -433,6 +471,27 @@ fn interpret(
     model: &str,
     stats: &mut ProviderMeasurements,
 ) -> std::result::Result<Selection, Status> {
+    let response = completion_payload(
+        wire,
+        model,
+        stats,
+        INPUT_TOKENS,
+        OUTPUT_TOKENS,
+        MAX_PROPOSAL,
+    )?;
+    serde_json::from_str::<SemanticAnswer>(&response)
+        .map(|answer| answer.operation.into())
+        .map_err(|_| Status::InvalidProposal)
+}
+
+pub(super) fn completion_payload(
+    wire: Wire,
+    model: &str,
+    stats: &mut ProviderMeasurements,
+    input_tokens: u32,
+    output_tokens: u32,
+    max_proposal: usize,
+) -> std::result::Result<String, Status> {
     stats.generation_requested = Some(wire.sent);
     stats.provider_ms = wire.request_ms;
     stats.response_headers_ms = wire.header_ms;
@@ -440,10 +499,13 @@ fn interpret(
     if let Some(metadata) = wire.metadata {
         stats.model_digest = Some(metadata.digest);
         stats.quantization = metadata.quantization;
+        stats.resident_vram_bytes = metadata.resident_vram_bytes;
+        stats.resident_context_tokens = metadata.resident_context_tokens;
     }
     match wire.status {
         WireStatus::Unavailable => return Err(Status::Unavailable),
         WireStatus::ModelNotLocal => return Err(Status::ModelNotLocal),
+        WireStatus::ResidencyRequired => return Err(Status::ResidencyRequired),
         WireStatus::Oversize => return Err(Status::Oversize),
         WireStatus::Timeout => return Err(Status::Timeout),
         WireStatus::Ok => (),
@@ -460,10 +522,10 @@ fn interpret(
     if completion.done_reason == "length"
         || completion
             .prompt_eval_count
-            .is_some_and(|tokens| tokens > INPUT_TOKENS)
+            .is_some_and(|tokens| tokens > input_tokens)
         || completion
             .eval_count
-            .is_some_and(|tokens| tokens > OUTPUT_TOKENS)
+            .is_some_and(|tokens| tokens > output_tokens)
     {
         return Err(Status::BudgetExhausted);
     }
@@ -473,15 +535,13 @@ fn interpret(
     {
         return Err(Status::InvalidProposal);
     }
-    if completion.response.len() > MAX_PROPOSAL {
+    if completion.response.len() > max_proposal {
         return Err(Status::Oversize);
     }
-    serde_json::from_str::<SemanticAnswer>(&completion.response)
-        .map(|answer| answer.operation.into())
-        .map_err(|_| Status::InvalidProposal)
+    Ok(completion.response)
 }
 
-fn identify_model(name: &str) -> bool {
+pub(super) fn identify_model(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && name.as_bytes()[0].is_ascii_alphanumeric()
@@ -492,7 +552,7 @@ fn identify_model(name: &str) -> bool {
 }
 
 // Conservative boundary for the fixed English demonstration vocabulary.
-fn explicitly_unsupported(preference: &str) -> bool {
+pub(super) fn explicitly_unsupported(preference: &str) -> bool {
     const UNSUPPORTED: &[&str] = &[
         "delete",
         "email",
@@ -682,6 +742,31 @@ fn validate_current(
     refreshed: &mut bool,
     reacquisition_us: &mut u64,
 ) -> std::result::Result<Evaluation, Status> {
+    renew_evidence(session, original, refreshed, reacquisition_us)?;
+    session.goal = if intent == Selection::Inspect {
+        Goal::ConfirmExpected
+    } else {
+        Goal::DeriveCopy
+    };
+    let (decision, evaluation) = session
+        .assess(1, capabilities)
+        .map_err(status_from_decision)?;
+    match_revision(original, &evaluation, *refreshed)?;
+    if !matches!(
+        (intent, decision.outcome),
+        (Selection::Inspect, Route::ReflexSatisfied) | (Selection::Copy, Route::ReflexPlan)
+    ) {
+        return Err(status_from_decision(decision));
+    }
+    Ok(evaluation)
+}
+
+pub(super) fn renew_evidence(
+    session: &mut Session,
+    original: &Evaluation,
+    refreshed: &mut bool,
+    reacquisition_us: &mut u64,
+) -> std::result::Result<(), Status> {
     session.ownership(&original.revision).map_err(|decision| {
         if decision.reason == Why::GenerationReplaced || decision.reason == Why::Superseded {
             Status::EvidenceChanged
@@ -704,21 +789,21 @@ fn validate_current(
         Applicability::Cancelled => return Err(Status::Cancelled),
         _ => return Err(Status::EvidenceChanged),
     }
-    session.goal = if intent == Selection::Inspect {
-        Goal::ConfirmExpected
-    } else {
-        Goal::DeriveCopy
-    };
-    let (decision, evaluation) = session
-        .assess(1, capabilities)
-        .map_err(status_from_decision)?;
+    Ok(())
+}
+
+pub(super) fn match_revision(
+    original: &Evaluation,
+    evaluation: &Evaluation,
+    refreshed: bool,
+) -> std::result::Result<(), Status> {
     let previous = &original.revision;
     let next = &evaluation.revision;
     if next.session != previous.session
         || next.entity != previous.entity
         || next.source_compatibility != previous.source_compatibility
         || next.verifier != previous.verifier
-        || next.sequence != previous.sequence + u64::from(*refreshed)
+        || next.sequence != previous.sequence + u64::from(refreshed)
         || !evaluation
             .input
             .zip(original.input)
@@ -731,13 +816,7 @@ fn validate_current(
     {
         return Err(Status::EvidenceChanged);
     }
-    if !matches!(
-        (intent, decision.outcome),
-        (Selection::Inspect, Route::ReflexSatisfied) | (Selection::Copy, Route::ReflexPlan)
-    ) {
-        return Err(status_from_decision(decision));
-    }
-    Ok(evaluation)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -978,6 +1057,75 @@ mod tests {
             interpret(wire, MODEL, &mut ProviderMeasurements::default()),
             Err(Status::Unavailable)
         );
+    }
+
+    #[test]
+    fn deep_provider_uses_only_the_pinned_warm_single_model() {
+        let request = json!({"model":MODEL}).to_string();
+        for (loaded, expect_post) in [
+            (json!([]), false),
+            (
+                json!([{"name":MODEL,"digest":"a".repeat(64),"size_vram":1000,
+                "context_length":2048,"expires_at":"2000-01-01T00:00:00Z"}]),
+                false,
+            ),
+            (
+                json!([{"name":MODEL,"digest":"a".repeat(64),"size_vram":1000,
+                "context_length":2048,"expires_at":"2099-01-01T00:00:00Z"},
+                {"name":"other"}]),
+                false,
+            ),
+            (
+                json!([{"name":MODEL,"digest":"a".repeat(64),"size_vram":1000,
+                "context_length":2048,"expires_at":"2099-01-01T00:00:00Z"}]),
+                true,
+            ),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let worker = std::thread::spawn(move || {
+                let (mut tags, _) = listener.accept().unwrap();
+                serve(&mut tags, "GET", "/api/tags");
+                let catalogue = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
+                    "details":{"format":"gguf","quantization_level":"Q4_K_M"},"capabilities":["completion"]}]});
+                send(&mut tags, "200 OK", &catalogue.to_string());
+                drop(tags);
+                let (mut ps, _) = listener.accept().unwrap();
+                serve(&mut ps, "GET", "/api/ps");
+                send(&mut ps, "200 OK", &json!({"models":loaded}).to_string());
+                drop(ps);
+                if expect_post {
+                    let (mut post, _) = listener.accept().unwrap();
+                    serve(&mut post, "POST", "/api/generate");
+                    send(&mut post, "200 OK", &mock_json(r#"{"nodes":[]}"#));
+                } else {
+                    listener.set_nonblocking(true).unwrap();
+                    std::thread::sleep(Duration::from_millis(300));
+                    assert!(
+                        listener.accept().is_err(),
+                        "non-admitted residency must not generate"
+                    );
+                }
+            });
+            let wire = transport_with_residency(
+                &request,
+                port,
+                Instant::now() + Duration::from_secs(8),
+                || false,
+                Some(&"a".repeat(64)),
+            )
+            .unwrap();
+            assert_eq!(wire.sent, expect_post);
+            worker.join().unwrap();
+            let mut stats = ProviderMeasurements::default();
+            let result = completion_payload(wire, MODEL, &mut stats, INPUT_TOKENS, 96, 768);
+            if expect_post {
+                assert_eq!(result.unwrap(), r#"{"nodes":[]}"#);
+                assert_eq!(stats.resident_vram_bytes, Some(1000));
+            } else {
+                assert_eq!(result, Err(Status::ResidencyRequired));
+            }
+        }
     }
 
     #[test]

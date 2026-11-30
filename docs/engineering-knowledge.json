@@ -346,6 +346,16 @@
         "src/world/tracking/reconcile/planning/focused.rs",
         "semantic-qualification"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "deep-reasoning",
+      "shard": "universal-01",
+      "keys": [
+        "docs/DEEP-CASES.md",
+        "src/world/tracking/reconcile/planning/deep.rs",
+        "deep-resource-headroom"
+      ]
     }
   ]
 }

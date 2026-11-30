@@ -202,16 +202,108 @@ test checks replacement using a synthetic model intent. The optional live
 Ollama run evaluates actual completions with no model requirement for ordinary
 CI. [Measurements](BENCHMARKS.md#085-focused-reasoning).
 
-## Next checkpoint C. Deep Reasoning
+## C. Deep Reasoning
 
-Keep the same executor boundary. Define one supported compositional question
-that cannot be expressed as the Focused single-intent choice, with held-out
-expected decompositions fixed before inference. Qualify a bounded local
-provider proposal made of versioned typed subgoals, explicit dependencies and
-a fixed maximum depth, node count, call count and combined token allowance.
-Independently validate the full dependency graph, supported arguments,
-preconditions, current scoped evidence and available capabilities before
-calling the existing planner. Verify deterministic and Focused bypass,
-malformed and cyclic proposals, budget and cancellation behavior, and refusal
-on expired or replaced evidence. Proposals remain diagnostic. Adaptive
-provider selection and dispatch stay outside this checkpoint.
+Deep proposes the relationship between two existing read-only Goal previews.
+One compound request inspects the owned original before conditionally proposing
+a separate copy. The other proposes a separate copy before reporting the
+original's match verdict. The model interprets bounded fixture wording to
+choose both subgoals, their order and whether the copy is conditional. The
+model receives no expected graph or case identifier. A separately declared
+operator contract supplies the required effects and constraint for native
+validation. The fully specified structured version builds the same graph
+without a model. Single typed Goals use Reflex and single semantic intents
+use Focused.
+
+The [frozen case document](DEEP-CASES.md) also defines unsupported mixed
+operations, explicit negation, an unresolved ordering and a future-copy read.
+The vocabulary filter permits only bounded English fixture input. It rejects
+unrecognized tokens, explicit unsupported effects and a restricted set of
+future-copy references. This is a conservative demonstration boundary.
+Execution authority still requires a different fixture and the existing
+authorization contract.
+
+```powershell
+reflexcore cognitive deep structured match-first
+reflexcore cognitive deep structured copy-first
+reflexcore cognitive deep structured match-first --conflict
+reflexcore cognitive deep match-first --model qwen3-vl:4b-instruct --intent "Check whether the original matches. If it does, propose a separate copy." --refresh
+cargo test --locked deep_
+python tasks/Test-DeepReasoning.py
+```
+
+### Graph and evidence
+
+The wire model proposes exactly two nodes and at most two dependency levels,
+the smallest graph that shows composition and prerequisite ordering. Each
+node declares an ID, version 1 Goal alias, predecessor and condition. An
+empty array represents refusal. Validation compares the entire normalized
+graph against the fixed operator contract. This rejects cycles, dangling
+or duplicate IDs, omissions, unsupported Goals, unknown fields, versions,
+and changes of order or condition. Skill, capability, argument binding and
+verifier details are supplied by Rust using the qualified Goal planner and
+registry. The copy retains all four native skill edges and terminal verifier.
+Its destination is a distinct hypothetical execution fixture. The original's
+readback establishes an observed predicate only. A proposed copy has a
+predicted effect, with zero produced artifacts or verifier results.
+
+The existing Focused revalidation logic checks the original evidence
+after the model returns. When a refresh is explicitly permitted, it
+collects one new frame in the same scope and rebuilds and validates both
+plans against that frame. Both plans must still match the original trusted
+session, generation, compatibility, verifier, predicate and capabilities.
+They must agree on the exact accepted sequence and still be current when
+the entire diagnostic response is built. There is no evidence import or
+approval field, and historical reports cannot enter the execution path.
+Output schema is `reflexcore.cognitive.deep.v1`.
+
+### Resource admission and shared limits
+
+Windows `GetPerformanceInfo` samples available physical memory and system
+commit. The guard requires 1.5 GiB available physical RAM and 2 GiB between
+the commit limit and currently committed bytes, both before fixture startup
+and immediately before calling the provider transport. These are different
+counters. Available RAM includes reclaimable pages and does not equal empty
+physical pages. Provider VRAM residency and board-level free VRAM are separate
+diagnostics with different boundaries.
+
+Deep initially restricts inference to the explicitly selected, previously
+qualified 4B digest. The bounded loopback client checks local catalogue
+identity and requires exactly one already resident model, the same digest
+with measured positive VRAM residency, an existing 1024–2048-token context,
+and a lease longer than the remaining client allowance. No cold model
+admission, automatic load, unload or provider switching is requested. Checks
+are snapshots. An external client's concurrent eviction cannot be locked
+out through the provider API. The guard defers when the required measurements
+or residency evidence are unavailable. It was chosen because previous
+cold trials briefly had approximately 3.3 MB available, and the last
+qualified Focused series reached 276 MB available under warm inference.
+
+The one 50 s monotonic budget starts before fixture provisioning. The
+client requests the same 1024 context and bounds serialized input to
+4096 bytes, with 896 reported input tokens, 96 output tokens, an 8192-byte
+provider body and a 768-byte graph. The larger output cap accommodates two
+five-field nodes. The graph must still satisfy the strict two-node
+contract. The client allowance is at most 45 s and leaves 500 ms for
+validation plus the existing acquisition allowance if one refresh is
+permitted. Three planning iterations cover readiness and one attempt per
+node. No model retry is issued. Configured limits are separate from reported
+usage. Cancellation can drop the client but says nothing about the
+moment server-side inference stops.
+
+### Qualification boundary
+
+The [benchmark record](BENCHMARKS.md#085-deep-reasoning) distinguishes
+native structured results and controlled mock coverage from genuine model
+results. Resource or residency deferral preserves the unresolved semantic
+gate. Adaptive model choice, general language parsing and dispatch are
+outside this checkpoint.
+
+## Next checkpoint D. Adaptive Resource Policy after C qualifies
+
+Characterize cold admission and warm reuse separately. Define admission
+inputs for available RAM, commit headroom, provider residency and known
+device capacity. Use explicit latency and token budget contracts. Compare
+model quality and cost on the same frozen workloads before selecting an
+adaptive policy. Preserve the inference-free Reflex path and avoid
+automatically evicting another client's resident model.

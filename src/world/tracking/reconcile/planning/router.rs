@@ -4,6 +4,8 @@ use crate::flow::world::{
     Reason as ObservationReason, WORKER_EXIT_ALLOWANCE_MS, WORKER_TIMEOUT_MS,
 };
 
+#[path = "deep.rs"]
+mod deep;
 #[path = "focused.rs"]
 mod focused;
 
@@ -378,6 +380,9 @@ pub(in crate::flow::world) fn route(args: &[String]) -> Result<()> {
     const USAGE: &str = "Usage: cognitive route [matching|empty|unreadable|conflict|expired|retired|capability|budget|reasoning-policy] [derive-copy|confirm-expected|execute-copy] [--refresh]";
     if args.first().is_some_and(|command| command == "focused") {
         return focused::run(&args[1..]);
+    }
+    if args.first().is_some_and(|command| command == "deep") {
+        return deep::run(&args[1..]);
     }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let Some(("route", params)) = args.split_first().map(|(s, p)| (*s, p)) else {
