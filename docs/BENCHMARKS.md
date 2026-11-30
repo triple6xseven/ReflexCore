@@ -1002,3 +1002,5 @@ The isolated research series evaluated three small model families, trained a lan
 ## Neural Engine managed execution checkpoint
 
 The first managed b7999 CPU inspection took 987,326 µs end to end on one synthetic input, with 242,252 µs of identity verification. See the [measurement boundary and lifecycle tests](NEURAL-MANAGED-EXECUTION.md).
+
+The [bilingual repair study](NEURAL-REPAIR-2.md) records 16 substantive adapter updates, a six-case paired native comparison and an unmet export-agreement gate. The 120-case final was never scored.

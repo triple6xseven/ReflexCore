@@ -351,6 +351,22 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "neural-intent-export-agreement-02",
+      "component": "universal",
+      "topic": "focused-reasoning",
+      "kind": "contract",
+      "statement": "The small bilingual adapter remains inactive after five of six development decisions agreed across backends.",
+      "rationale": "Equivalent input tokens and valid JSON did not establish semantic agreement. The export comparison exhausted its allocated generations before final scoring.",
+      "reference": "docs/NEURAL-REPAIR-2.md",
+      "commit": "284f283df9fb0f94b368ecce31881113b7cffd77",
+      "dependencies": [
+        "src/neural_runtime/llama.rs",
+        "src/neural_runtime/fit.rs"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }

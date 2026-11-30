@@ -5,7 +5,7 @@ use crate::uia_actions::session;
 use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::windows::{fs::OpenOptionsExt, process::CommandExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -16,6 +16,16 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const SHIPPED: &str = include_str!("b7999-windows-cpu.sha256");
 const MODEL: &str = "cfcc2682f4448b2c814deda28bd7dde5876d286bec57c7597740f80e93ba2a83";
 const MIB: usize = 1024 * 1024;
+
+/// llama-completion's Windows main receives narrow argv. Ship prompt bytes
+/// through its binary-file option, which preserves the final template newline.
+struct PromptFile(PathBuf);
+
+impl Drop for PromptFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 fn pin(path: &Path, digest: &str, deadline: Instant, stop: &Path) -> Result<File> {
     pin_sized(path,digest,deadline,stop,128 * MIB as u64,None)
@@ -176,6 +186,13 @@ fn execute(example:&str,protocol:&str,phrase:&str,arm:&str,bucket:&str)->Result<
         updates: 0,
         microbatches: 0,
     };
+    let prompt_root = base.join("intent-repair-v2");
+    let prompt_name = format!("prompt-{}-{}.utf8", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos());
+    let path = prompt_root.join(&prompt_name);
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
+    let _cleanup = PromptFile(path);
+    file.write_all(prompt.as_bytes())?;
+    drop(file);
     let reserved = ledger.reserve(
         Some(&owner),
         bucket,
@@ -197,7 +214,7 @@ fn execute(example:&str,protocol:&str,phrase:&str,arm:&str,bucket:&str)->Result<
         return Err(error);
     }
     let spawned = Command::new(binary.join("llama-completion.exe"))
-        .current_dir(&binary)
+        .current_dir(&prompt_root)
         .env_clear()
         .env("SystemRoot", &system)
         .env("PATH", Path::new(&system).join("System32"))
@@ -205,8 +222,9 @@ fn execute(example:&str,protocol:&str,phrase:&str,arm:&str,bucket:&str)->Result<
         .arg("-m")
         .arg(&model)
         .args([
-            "-p",
-            &prompt,
+            "--binary-file",
+            &prompt_name,
+            "--no-escape",
             "-n",
             token_limit,
             "-c",
