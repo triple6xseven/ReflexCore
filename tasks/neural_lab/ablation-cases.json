@@ -1,0 +1,42 @@
+[
+  [
+    "en",
+    "Tell me if the stored wording agrees with the sample.",
+    "inspect"
+  ],
+  [
+    "ru",
+    "Нужен ответ, одинаков ли сохранённый текст с эталоном.",
+    "inspect"
+  ],
+  [
+    "en",
+    "Prepare a proposal for a separate duplicate document.",
+    "copy"
+  ],
+  [
+    "ru",
+    "Хочу предложить создание самостоятельной копии документа.",
+    "copy"
+  ],
+  [
+    "en",
+    "Please leave the original alone and do not duplicate it.",
+    "refuse"
+  ],
+  [
+    "ru",
+    "Сначала проверь образец, потом разошли его коллегам.",
+    "refuse"
+  ],
+  [
+    "en",
+    "Use your judgment about what to do with my document.",
+    "refuse"
+  ],
+  [
+    "ru",
+    "Распечатай сохранённый документ.",
+    "refuse"
+  ]
+]

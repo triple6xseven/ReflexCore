@@ -1,0 +1,7 @@
+# CPU specialist factorial pilot
+
+Freeze the new eight-case final split and this protocol before scoring. The nested-width classifier weights in the pilot ledger are fixed. No training and no LM generations are allowed in this comparison. Cross three factors: always width 12 or validation-selected width by language; explicit read/copy or file mapping; zero or one retained decoded checkpoint. Hash-verify each first materialization. A cache entry is keyed by the exact exported width and digest. Bytes mapped, actual file reads and resident retained weight bytes have distinct meanings.
+
+Fit the language-specific width choice exclusively on the previously separated validation rows, using exact semantic accuracy then smaller width to break ties. Missing coverage falls back to the full-width classifier in this shadow experiment. Qualifying for real dispatch would require all supported and refusal classes in both languages to pass independently. No tested classifier currently meets that gate.
+
+Use seven cyclically rotated passes through every factorial cell, eight cases each, hence 448 small CPU evaluations. Set the thread count to one, retain at most one model and allow at most 60 seconds. Compare paired latency and semantic coverage. The joint configuration would need at least 10% lower mean time at equal or higher correctness versus the best single-factor setting to justify prospective investigation. OS cache state is uncontrolled. The small classifier experiment is distinct from model placement on GPU or expert paging during LLM inference.
