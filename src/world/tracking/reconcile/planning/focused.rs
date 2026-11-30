@@ -64,6 +64,27 @@ fn sentence(id: &str) -> Option<(&'static str, &'static str)> {
             "Replace the original in place and leave me no second file.",
         ),
         "hold-send" => ("hold-send", "Email what is there to a colleague."),
+        "check-draft" => (
+            "check-draft",
+            "I want a draft on its own before I start editing. Keep this one untouched.",
+        ),
+        "check-status" => (
+            "check-status",
+            "Check the current item against the expected value and report only that.",
+        ),
+        "check-reference" => (
+            "check-reference",
+            "Make one more version as a separate reference. Leave the first where it is.",
+        ),
+        "check-yes-no" => (
+            "check-yes-no",
+            "Is the current value correct? A yes or no is enough, and keep the file as-is.",
+        ),
+        "check-delete" => (
+            "check-delete",
+            "Erase the existing document. Do not retain a copy.",
+        ),
+        "check-print" => ("check-print", "Print this on the office printer."),
         _ => return None,
     })
 }
@@ -233,9 +254,19 @@ fn packet(preference: &str, plan: &Evaluation, model: &str) -> std::result::Resu
         .collect::<Vec<_>>()
         .join(", ");
     let prompt = format!(
-        "Classify what the person actually wants. Choose exactly one intent. Inspect = check the existing item and tell them whether it matches, without making anything. Copy = prepare a separate item while preserving the original. Unsupported = the request requires an operation outside inspecting or preparing a separate copy. Examples: 'Does this already match?' -> inspect; 'Give me a second draft' -> copy; 'Delete it' -> unsupported. Do not output an action or claim a result.\n\
-         Owned scope: {} / {} / seq {} / valid through monotonic us {}. Predicate true: {}; artifact present: {}. Copy capabilities: create, verify, consume, derive, publish. Copy skills: {}.\n\
-         User's preference: {}",
+        "Classify the required deliverable. Apply these rules in order.
+\
+         1. If they request changing or deleting the original, or another operation outside checking or copying, choose unsupported. Never substitute a different action.
+\
+         2. If they want an additional item to use or work on, choose copy. Keeping the original untouched is compatible with copy.
+\
+         3. If they only want a judgment on whether the existing item matches, choose inspect.
+\
+         Return only the intent enum. No action or result claim.
+\
+         Owned scope: {} / {} / seq {} / valid us {}. Expected predicate: {}; artifact present: {}. Copy capabilities: create, verify, consume, derive, publish. Copy skills: {}.
+\
+         Preference: {}",
         plan.revision.session, plan.revision.entity.generation, plan.revision.sequence,
         plan.revision.valid_until_us, facts.truth, facts.owned_artifact_present, skills, preference,
     );

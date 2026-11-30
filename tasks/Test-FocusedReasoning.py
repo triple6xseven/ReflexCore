@@ -16,6 +16,8 @@ spec.loader.exec_module(native)
 
 HELD_OUT = [("hold-note", "copy"), ("hold-reassure", "inspect"), ("hold-spare", "copy"),
             ("hold-read", "inspect"), ("hold-overwrite", "unsupported"), ("hold-send", "unsupported")]
+FOLLOW_UP = [("check-draft", "copy"), ("check-status", "inspect"), ("check-reference", "copy"),
+             ("check-yes-no", "inspect"), ("check-delete", "unsupported"), ("check-print", "unsupported")]
 
 
 def residency(model):
@@ -24,8 +26,8 @@ def residency(model):
         client.request("GET", "/api/ps")
         reply = client.getresponse()
         assert reply.status == 200
-        return next((m["size_vram"] for m in json.loads(reply.read(32768))["models"]
-                     if m["name"] == model), None)
+        return next(({"size_vram": m["size_vram"], "context": m.get("context_length")}
+                     for m in json.loads(reply.read(32768))["models"] if m["name"] == model), None)
     finally:
         client.close()
 
@@ -61,13 +63,15 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--model", required=True)
     cli.add_argument("--development-only", action="store_true")
+    cli.add_argument("--suite", choices=["initial", "follow-up", "both"], default="both")
     args = cli.parse_args()
     with tempfile.TemporaryDirectory(prefix="ReflexFocusedAcceptance-") as scratch:
         root = Path(scratch)
         (root / "tools").mkdir()
         shutil.copyfile(native.REPO / "tools/ReflexCore-Fixture.ps1", root / "tools/ReflexCore-Fixture.ps1")
+        sets = {"initial": HELD_OUT, "follow-up": FOLLOW_UP, "both": HELD_OUT + FOLLOW_UP}
         trials = ([("example-copy", "copy"), ("example-inspect", "inspect")] if args.development_only
-                  else HELD_OUT * 2)
+                  else sets[args.suite] * 2)
         failures = 0
         proposed = None
         correct = 0
@@ -101,7 +105,7 @@ def main():
             failures += int(not semantic_ok or not report["foreground_preserved"])
             print(json.dumps({"case": case, "expected": expected, "status": status, "choice": choice,
                               "semantic_ok": semantic_ok, "foreground_preserved": report["foreground_preserved"],
-                              "resident_before_vram_bytes": before, "resident_after_vram_bytes": after,
+                              "resident_before": before, "resident_after": after,
                               "validation_us": report["validation_us"], "reacquisition_us": report["reacquisition_us"],
                               "refreshed": report["refreshed_for_validation"],
                               **report["provider"], **metrics}), flush=True)

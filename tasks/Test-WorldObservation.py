@@ -41,6 +41,8 @@ def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1, family="wo
         last_cpu = {}
         ollama_cpu = {}
         ollama_peak = 0
+        ollama_working_peak = 0
+        host_free_min = None
         ollama_next = start
         peak = 0
         requests = {}
@@ -88,6 +90,9 @@ def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1, family="wo
                 if sample_ollama and time.perf_counter() >= ollama_next:
                     ollama_next = time.perf_counter() + .06
                     sampled = 0
+                    working = 0
+                    available = psutil.virtual_memory().available
+                    host_free_min = available if host_free_min is None else min(host_free_min, available)
                     for service in psutil.process_iter(["pid", "name"]):
                         if not (service.info["name"] or "").lower().startswith("ollama"):
                             continue
@@ -96,10 +101,13 @@ def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1, family="wo
                             total = cpu.user + cpu.system
                             first, _ = ollama_cpu.get(service.pid, (total, total))
                             ollama_cpu[service.pid] = first, total
-                            sampled += service.memory_info().private
+                            mem = service.memory_info()
+                            sampled += mem.private
+                            working += mem.rss
                         except (psutil.NoSuchProcess, psutil.AccessDenied):
                             continue
                     ollama_peak = max(ollama_peak, sampled)
+                    ollama_working_peak = max(ollama_working_peak, working)
                 time.sleep(.005)
             child.wait(timeout=4)
             output.seek(0)
@@ -119,6 +127,7 @@ def monitor_fixture(root, command, *, interrupt=None, interrupt_at=1, family="wo
                    sampled_tree_private_bytes=peak, sampled_tree_cpu_ms=round(sum(last_cpu.values())*1000, 1))
     if sample_ollama:
         metrics.update(ollama_private_bytes=ollama_peak,
+                       ollama_working_set_bytes=ollama_working_peak, host_min_available_bytes=host_free_min,
                        ollama_cpu_ms=round(sum(last-first for first, last in ollama_cpu.values())*1000, 1))
     return stdout, len(requests), interrupted, metrics
 
