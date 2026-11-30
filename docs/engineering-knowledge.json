@@ -326,6 +326,16 @@
         "adaptive router checkpoint",
         "docs/WORLD-STATE-QUALIFICATION.md"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "cognitive-routing",
+      "shard": "universal-01",
+      "keys": [
+        "docs/COGNITIVE-ROUTER.md",
+        "src/world/tracking/reconcile/planning/router.rs",
+        "reflex-first"
+      ]
     }
   ]
 }

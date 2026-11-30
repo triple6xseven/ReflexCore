@@ -280,6 +280,25 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "cognitive-routing-01",
+      "component": "universal",
+      "topic": "cognitive-routing",
+      "kind": "contract",
+      "statement": "The router is inspection-only. One budget governs the initial read, at most one scoped refresh and two planner evaluations. Existing knowledge and diagnostic reports confer no execution authority.",
+      "rationale": "Live Windows trials selected the same registered four-step Goal route. Refusals cover unreliable or conflicting evidence, incompatibility, cancellation and missing capabilities. Checkpoint A consumes zero model calls and tokens.",
+      "reference": "docs/COGNITIVE-ROUTER.md",
+      "commit": "1927849bbbcbcd8783389b7078b9228ab90d8284",
+      "dependencies": [
+        "src/world/tracking/reconcile/planning/router.rs",
+        "src/world/tracking/reconcile/planning.rs",
+        "tasks/Test-CognitiveRouter.py",
+        "docs/COGNITIVE-ROUTER.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }
