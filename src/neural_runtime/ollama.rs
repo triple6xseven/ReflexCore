@@ -1,6 +1,6 @@
 //! Bounded, opt-in loopback transport shared by native model clients.
 use reqwest::{Client, Response, StatusCode};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,17 @@ pub(crate) struct Wire {
 pub(crate) enum Interrupted {
     Cancelled,
     Timeout,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Submission {
+    #[default]
+    NotAttempted,
+    Unknown,
+    AttemptUnconfirmed,
+    EndpointResponded,
+    CompletionReported,
 }
 
 /// A Windows share-deny handle serializes cooperating clients for a loopback port.
@@ -114,7 +125,12 @@ fn identity(raw: &str, name: &str) -> Option<ModelMetadata> {
     })
 }
 
-async fn exchange(body: &str, port: u16, result: &mut Wire) -> Result<(), WireStatus> {
+async fn exchange(
+    body: &str,
+    port: u16,
+    result: &mut Wire,
+    submission: &mut Submission,
+) -> Result<(), WireStatus> {
     if body.len() > 4096 {
         return Err(WireStatus::Oversize);
     }
@@ -137,6 +153,7 @@ async fn exchange(body: &str, port: u16, result: &mut Wire) -> Result<(), WireSt
         Some(identity(&bounded(tags, 32768).await?, model).ok_or(WireStatus::ModelNotLocal)?);
     let start = Instant::now();
     result.sent = true;
+    *submission = Submission::AttemptUnconfirmed;
     let reply = client
         .post(format!("{base}/api/generate"))
         .header("Content-Type", "application/json")
@@ -145,6 +162,7 @@ async fn exchange(body: &str, port: u16, result: &mut Wire) -> Result<(), WireSt
         .await
         .map_err(|_| WireStatus::Unavailable)?;
     result.header_ms = Some(start.elapsed().as_millis() as u64);
+    *submission = Submission::EndpointResponded;
     let text = bounded(reply, 8192).await?;
     result.request_ms = Some(start.elapsed().as_millis() as u64);
     result.response_bytes = text.len();
@@ -157,6 +175,7 @@ pub(crate) fn generate(
     port: u16,
     deadline: Instant,
     cancelled: impl Fn() -> bool,
+    submission: &mut Submission,
 ) -> Result<Wire, Interrupted> {
     let mut result = Wire {
         status: WireStatus::Unavailable,
@@ -180,7 +199,7 @@ pub(crate) fn generate(
         return Ok(result);
     };
     let status = runtime.block_on(async {
-        let operation = exchange(body, port, &mut result);
+        let operation = exchange(body, port, &mut result, submission);
         tokio::pin!(operation);
         loop {
             tokio::select! {

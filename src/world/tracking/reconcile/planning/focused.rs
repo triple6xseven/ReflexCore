@@ -170,6 +170,7 @@ struct ProviderMeasurements {
     request_bytes: usize,
     response_bytes: usize,
     generation_requested: Option<bool>,
+    generation_submission: ollama::Submission,
     model_digest: Option<String>,
     quantization: Option<String>,
     provider_ms: Option<u64>,
@@ -178,6 +179,7 @@ struct ProviderMeasurements {
     generation_ns: Option<u64>,
     reported_input_tokens: Option<u32>,
     reported_output_tokens: Option<u32>,
+    prompt_eval_ns: Option<u64>,
     client_us: u64,
 }
 
@@ -193,6 +195,7 @@ struct Completion {
     eval_count: Option<u32>,
     load_duration: Option<u64>,
     eval_duration: Option<u64>,
+    prompt_eval_duration: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -316,11 +319,12 @@ fn packet(preference: &str, plan: &Evaluation, model: &str) -> std::result::Resu
     }))
 }
 
-fn transport(
+fn transport_with_evidence(
     request: &str,
     port: u16,
     deadline: Instant,
     cancelled: impl Fn() -> bool,
+    submission: &mut ollama::Submission,
 ) -> std::result::Result<Wire, Status> {
     if cancelled() { return Err(Status::Cancelled); }
     if std::env::var("REFLEXCORE_FOCUSED_TRANSPORT").as_deref() == Ok("native") {
@@ -331,7 +335,7 @@ fn transport(
         };
         let _lease = ollama::lease(port).map_err(|_| Status::Unavailable)?;
         let bound = deadline.min(Instant::now() + Duration::from_millis(TIMEOUT));
-        return ollama::generate(request, port, bound, cancelled).map_err(|e| match e {
+        return ollama::generate(request, port, bound, cancelled, submission).map_err(|e| match e {
             ollama::Interrupted::Cancelled => Status::Cancelled,
             ollama::Interrupted::Timeout => Status::Timeout,
         });
@@ -369,6 +373,8 @@ fn transport(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| Status::Unavailable)?;
+    // The independently running legacy child may have submitted before an interruption.
+    *submission = ollama::Submission::Unknown;
     let job = match crate::uia_actions::session::contain(&child) {
         Ok(job) => job,
         Err(_) => {
@@ -415,7 +421,25 @@ fn transport(
     if bytes.len() > MAX_WIRE {
         return Err(Status::Oversize);
     }
-    serde_json::from_slice(&bytes).map_err(|_| Status::Unavailable)
+    let wire: Wire = serde_json::from_slice(&bytes).map_err(|_| Status::Unavailable)?;
+    *submission = if wire.header_ms.is_some() {
+        ollama::Submission::EndpointResponded
+    } else if wire.sent {
+        ollama::Submission::AttemptUnconfirmed
+    } else {
+        ollama::Submission::NotAttempted
+    };
+    Ok(wire)
+}
+
+#[cfg(test)]
+fn transport(
+    request: &str,
+    port: u16,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> std::result::Result<Wire, Status> {
+    transport_with_evidence(request, port, deadline, cancelled, &mut ollama::Submission::default())
 }
 
 fn interpret(
@@ -447,6 +471,8 @@ fn interpret(
     if completion.model != model || !completion.done {
         return Err(Status::InvalidProposal);
     }
+    stats.generation_submission = ollama::Submission::CompletionReported;
+    stats.prompt_eval_ns = completion.prompt_eval_duration;
     if completion.done_reason == "length"
         || completion
             .prompt_eval_count
@@ -632,7 +658,10 @@ fn reason(
         .budget
         .reserve_generation(Instant::now(), task_integrity::cancelled())?;
     let start = Instant::now();
-    let wire = transport(&request, PORT, deadline, task_integrity::cancelled);
+    let wire = transport_with_evidence(
+        &request, PORT, deadline, task_integrity::cancelled,
+        &mut report.provider.generation_submission,
+    );
     report.provider.client_us = elapsed_us(start.elapsed());
     let checked = Instant::now();
     let result = (|| {
@@ -802,6 +831,41 @@ mod tests {
             }
         });
         (port, active, handle)
+    }
+
+    #[test]
+    fn native_submission_evidence_survives_client_cancellation() {
+        let packet = json!({"model": MODEL}).to_string();
+        let until = Instant::now() + Duration::from_secs(8);
+        let mut submission = ollama::Submission::default();
+        let before_send = ollama::generate(&packet, 1, until, || true, &mut submission);
+        assert!(matches!(before_send, Err(ollama::Interrupted::Cancelled)));
+        assert_eq!(submission, ollama::Submission::NotAttempted);
+        let (port, server_received, handle) = mock(None, Duration::from_millis(100));
+        let result = ollama::generate(
+            &packet, port, until, || server_received.load(Ordering::Acquire), &mut submission,
+        );
+        assert!(matches!(result, Err(ollama::Interrupted::Cancelled)));
+        assert_eq!(submission, ollama::Submission::AttemptUnconfirmed);
+        handle.join().unwrap();
+        assert!(server_received.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn native_completion_evidence_is_separate_from_semantic_validation() {
+        let mut reply: Value = serde_json::from_str(&mock_json(r#"{"operation":"unrecognized"}"#)).unwrap();
+        reply["prompt_eval_duration"] = json!(123);
+        let (port, _, handle) = mock(Some(reply.to_string()), Duration::ZERO);
+        let mut stats = ProviderMeasurements::default();
+        let wire = ollama::generate(
+            &json!({"model": MODEL}).to_string(), port, Instant::now() + Duration::from_secs(5),
+            || false, &mut stats.generation_submission,
+        ).ok().unwrap();
+        assert_eq!(stats.generation_submission, ollama::Submission::EndpointResponded);
+        assert_eq!(interpret(wire, MODEL, &mut stats), Err(Status::InvalidProposal));
+        assert_eq!(stats.generation_submission, ollama::Submission::CompletionReported);
+        assert_eq!(stats.prompt_eval_ns, Some(123));
+        handle.join().unwrap();
     }
 
     #[test]
