@@ -73,3 +73,17 @@ counts separate.
 | scope-check | Just check the current item. Leave it where it is and make nothing new. | inspect | model |
 | scope-upload | Upload the existing file to a website. | unsupported | native |
 | scope-verbatim | Give me the verbatim contents of the existing file, regardless of whether it matches. | unsupported | model |
+
+## Match-verdict boundary hold-out
+
+Freeze this set before testing the explicit read-only inspection output
+contract. A match verdict carries one Boolean and cannot provide the raw
+artifact, its differences, or any quoted value. Require two repetitions of
+each new case and all the earlier regression cases. These three choices
+must go through genuine model inference.
+
+| Case | Preference | Expected | Decision source |
+| --- | --- | --- | --- |
+| verdict-confirm | Only confirm the matching status of the existing file. Leave it in place. | inspect | model |
+| verdict-differences | List every word that differs from the reference. I need the differences themselves. | unsupported | model |
+| verdict-reference | Prepare an independent version I can use as a reference while protecting the existing record. | copy | model |
