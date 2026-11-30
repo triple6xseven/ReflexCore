@@ -81,3 +81,7 @@ Checkpoint A routes the owned World State preview, with a single optional
 refresh and zero inference. The opt-in [Focused Reasoning checkpoint](COGNITIVE-ROUTER.md#b-focused-reasoning)
 passed its frozen semantic cases with the installed Qwen 4B. The next
 internal checkpoint is a validated [Deep Reasoning decomposition](COGNITIVE-ROUTER.md#next-checkpoint-c-deep-reasoning).
+
+## Neural Engine engineering priority
+
+Develop the native local model transport and bounded, isolated learning pilots alongside the open Deep checkpoint. Keep the published release sequence and independent authorization gates. See [the runtime contract](COGNITIVE-RUNTIME.md#native-ollama-pilot).

@@ -1,3 +1,4 @@
+pub(crate) mod ollama;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]

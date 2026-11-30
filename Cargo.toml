@@ -13,6 +13,8 @@ composition-benchmark = []
 windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_Performance", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Threading", "Win32_System_Console", "Win32_UI_Shell"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+reqwest = { version = "0.12", default-features = false }
+tokio = { version = "1", features = ["rt", "time", "net", "sync", "macros"] }
 
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.43", features = ["bundled"] }

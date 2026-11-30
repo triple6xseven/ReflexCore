@@ -41,6 +41,7 @@ $sequence=0
 $watch=[Diagnostics.Stopwatch]::StartNew()
 $mutex=$null
 $mutexHeld=$false
+$providerLease=$null
 $ownedPath=''
 $demoCreated=$false
 $script:lastTps=0.0
@@ -195,7 +196,7 @@ function Test-ModelAlreadyLoaded {
 }
 function Try-UnloadOwnedModel {
     if($script:apiRequests -lt 1 -and !$script:loadRequested){return}
-    if(-not $UnloadModelAfter -and $script:modelLoadedAtStart -cne $false){
+    if(-not $UnloadModelAfter -or $script:modelLoadedAtStart -cne $false){
         Write-Host '[ReflexCore] Ollama model preserved: preloaded or ownership unknown.'
         return
     }
@@ -501,7 +502,12 @@ try {
     try {$mutexHeld=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException] {$mutexHeld=$true}
     if(-not $mutexHeld) {throw 'Another VisionLoop session is active'}
     Require-NotStopped
-    if($Action -ne 'DemoNotepad' -or $Route -eq 'Visual'){$script:modelLoadedAtStart=Test-ModelAlreadyLoaded}
+    if($Action -ne 'DemoNotepad' -or $Route -eq 'Visual'){
+        $leaseDir=Join-Path $env:LOCALAPPDATA 'ReflexCore/provider-leases'
+        [void][IO.Directory]::CreateDirectory($leaseDir)
+        $providerLease=[IO.File]::Open((Join-Path $leaseDir 'ollama-11434.lock'),'OpenOrCreate','Write','None')
+        $script:modelLoadedAtStart=Test-ModelAlreadyLoaded
+    }
     Write-Stage 'ready'
     if($Action -eq 'Probe') {
         $prompt='Classify the dominant BACKGROUND color in the supplied synthetic JPEG (ignore a small white rectangle in the middle). Respond with JSON only: {"dominant_color":"red"} or {"dominant_color":"blue"} or {"dominant_color":"unknown"}. Use pixel evidence.'
@@ -630,6 +636,7 @@ try {
     throw
 } finally {
     try {Try-UnloadOwnedModel}catch{}
+    if($null -ne $providerLease){$providerLease.Dispose()}
     if($mutexHeld -and $null -ne $mutex){try{$mutex.ReleaseMutex()}catch{}}
     if($null -ne $mutex){$mutex.Dispose()}
 }
