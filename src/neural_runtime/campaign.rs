@@ -1,0 +1,302 @@
+//! Durable, process-independent reservation accounting for the checkpoint-two pilot.
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::Deserialize;
+use std::{path::Path, time::Duration};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const CAMPAIGN: &str = "intent-repair-v2";
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Units {
+    pub(super) seconds: u32,
+    pub(super) generations: u32,
+    pub(super) updates: u32,
+    pub(super) microbatches: u32,
+}
+
+impl Units {
+    fn fits(self, cap: Self) -> bool {
+        self.seconds <= cap.seconds
+            && self.generations <= cap.generations
+            && self.updates <= cap.updates
+            && self.microbatches <= cap.microbatches
+    }
+}
+
+pub(super) const CEILING: Units = Units {
+    seconds: 7200,
+    generations: 600,
+    updates: 320,
+    microbatches: 1280,
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    campaign: String,
+    total: Units,
+    buckets: std::collections::BTreeMap<String, Units>,
+}
+
+impl Plan {
+    fn compiled() -> Result<Self> {
+        let plan: Self = serde_json::from_str(include_str!("intent-repair-v2.json"))?;
+        let mut sum = Units {
+            seconds: 0,
+            generations: 0,
+            updates: 0,
+            microbatches: 0,
+        };
+        for u in plan.buckets.values() {
+            sum.seconds = sum
+                .seconds
+                .checked_add(u.seconds)
+                .ok_or("seconds overflow")?;
+            sum.generations = sum
+                .generations
+                .checked_add(u.generations)
+                .ok_or("generation overflow")?;
+            sum.updates = sum
+                .updates
+                .checked_add(u.updates)
+                .ok_or("update overflow")?;
+            sum.microbatches = sum
+                .microbatches
+                .checked_add(u.microbatches)
+                .ok_or("microbatch overflow")?;
+        }
+        if plan.campaign != CAMPAIGN || !sum.fits(plan.total) || !plan.total.fits(CEILING) {
+            return Err("invalid cumulative allocation".into());
+        }
+        Ok(plan)
+    }
+}
+
+pub(crate) struct Ledger(Connection);
+
+/// The short SQLite transaction is complete before control returns to a caller.
+pub(crate) struct SharedRequest {
+    ledger: Ledger,
+    id: i64,
+}
+
+impl SharedRequest {
+    pub(crate) fn begin(client: &str, model: &str) -> Result<Self> {
+        if model.is_empty()
+            || model.len() > 128
+            || !model
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.:/-".contains(&b))
+        {
+            return Err("invalid provider model".into());
+        }
+        let ledger = Ledger::host()?;
+        ledger.0.execute("INSERT INTO attempt(campaign,profile,recipe,status,seconds,generations,updates,microbatches)
+            VALUES('local-provider',?1,?2,'reserved',0,0,0,0)", params![model,client])?;
+        let id = ledger.0.last_insert_rowid();
+        Ok(Self { ledger, id })
+    }
+
+    pub(crate) fn close(mut self, terminal: bool) -> Result<()> {
+        if terminal {
+            self.ledger.finish(
+                self.id,
+                Units {
+                    seconds: 0,
+                    generations: 0,
+                    updates: 0,
+                    microbatches: 0,
+                },
+            )
+        } else {
+            self.ledger.unknown(self.id)
+        }
+    }
+}
+
+/// A private pipe belongs to one cooperating client. EOF or a malformed
+/// acknowledgement leaves the endpoint unavailable for subsequent heavy work.
+pub(crate) fn shared_pipe(client: &str, model: &str) -> Result<()> {
+    use std::io::{Read, Write};
+    if !matches!(client, "vision" | "console") {
+        return Err("unsupported client".into());
+    }
+    let request = SharedRequest::begin(client, model)?;
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "reserved")?;
+    out.flush()?;
+    let mut ack = [0; 1];
+    let ended = std::io::stdin().read_exact(&mut ack).is_ok() && ack == [b'1'];
+    request.close(ended)
+}
+
+pub(crate) fn status() -> Result<()> {
+    let ledger = Ledger::host()?;
+    println!(
+        "{}",
+        serde_json::json!({"campaign":CAMPAIGN,"active":ledger.active()?})
+    );
+    Ok(())
+}
+
+impl Ledger {
+    pub(super) fn host() -> Result<Self> {
+        let local = std::env::var_os("LOCALAPPDATA").ok_or("per-user runtime root unavailable")?;
+        Self::open(
+            &std::path::PathBuf::from(local)
+                .join("ReflexCore")
+                .join("neural-runtime"),
+        )
+    }
+
+    pub(crate) fn open(root: &Path) -> Result<Self> {
+        std::fs::create_dir_all(root)?;
+        let db = Connection::open(root.join("campaign-v2.sqlite"))?;
+        db.busy_timeout(Duration::from_millis(250))?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+            CREATE TABLE IF NOT EXISTS attempt(
+            id INTEGER PRIMARY KEY, bucket TEXT NOT NULL DEFAULT 'outside', campaign TEXT NOT NULL, profile TEXT NOT NULL, recipe TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('reserved','unknown','ended')),
+            seconds INTEGER NOT NULL, generations INTEGER NOT NULL, updates INTEGER NOT NULL, microbatches INTEGER NOT NULL);
+            CREATE UNIQUE INDEX IF NOT EXISTS heavy_slot ON attempt((1)) WHERE status != 'ended';")?;
+        Ok(Self(db))
+    }
+
+    pub(crate) fn reserve(
+        &mut self,
+        bucket: &str,
+        profile: &str,
+        recipe: &str,
+        amount: Units,
+        limit: Units,
+    ) -> Result<i64> {
+        let digest = |s: &str| {
+            s.len() == 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        };
+        if !digest(profile)
+            || !digest(recipe)
+            || !limit.fits(CEILING)
+            || !amount.fits(limit)
+            || amount.seconds == 0
+        {
+            return Err("invalid campaign reservation".into());
+        }
+        let plan = Plan::compiled()?;
+        let allocation = *plan.buckets.get(bucket).ok_or("unknown campaign bucket")?;
+        if !limit.fits(plan.total) || !amount.fits(allocation) {
+            return Err("allocation exceeded".into());
+        }
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for (caps, selected) in [(limit, None), (allocation, Some(bucket))] {
+            let fits: bool = tx.query_row(
+            "SELECT COALESCE(SUM(seconds),0)+?2<=?6
+        AND COALESCE(SUM(generations),0)+?3<=?7 AND COALESCE(SUM(updates),0)+?4<=?8
+        AND COALESCE(SUM(microbatches),0)+?5<=?9 FROM attempt WHERE campaign=?1 AND (?10 IS NULL OR bucket=?10)",
+            params![
+                CAMPAIGN,
+                amount.seconds,
+                amount.generations,
+                amount.updates,
+                amount.microbatches,
+                caps.seconds,
+                caps.generations,
+                caps.updates,
+                caps.microbatches, selected
+            ],
+            |r| r.get(0),
+        )?;
+            if !fits {
+                return Err("campaign allowance exhausted".into());
+            }
+        }
+        tx.execute("INSERT INTO attempt(bucket,campaign,profile,recipe,status,seconds,generations,updates,microbatches)
+        VALUES(?8,?1,?2,?3,'reserved',?4,?5,?6,?7)",params![CAMPAIGN,profile,recipe,amount.seconds,amount.generations,amount.updates,amount.microbatches,bucket])?;
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(id)
+    }
+
+    // Only the owning supervisor may call this after witnessing terminal exit.
+    pub(crate) fn finish(&mut self, id: i64, observed: Units) -> Result<()> {
+        let changed=self.0.execute("UPDATE attempt SET status='ended',seconds=?2,generations=?3,updates=?4,microbatches=?5
+         WHERE id=?1 AND status='reserved' AND seconds>=?2 AND generations>=?3 AND updates>=?4 AND microbatches>=?5",
+         params![id,observed.seconds,observed.generations,observed.updates,observed.microbatches])?;
+        if changed != 1 {
+            return Err("invalid or duplicate terminal accounting".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn unknown(&mut self, id: i64) -> Result<()> {
+        if self.0.execute(
+            "UPDATE attempt SET status='unknown' WHERE id=?1 AND status='reserved'",
+            [id],
+        )? != 1
+        {
+            return Err("invalid unknown termination".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn active(&self) -> Result<Option<(i64, String)>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT id,status FROM attempt WHERE status!='ended'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn budgets_survive_recipes_and_unknown_termination() {
+        let root = std::env::temp_dir().join(crate::task_integrity::run_id());
+        let hash = "a".repeat(64);
+        let caps = Units {
+            seconds: 8,
+            generations: 3,
+            updates: 2,
+            microbatches: 8,
+        };
+        let debit = Units {
+            seconds: 4,
+            generations: 2,
+            updates: 0,
+            microbatches: 0,
+        };
+        let mut a = Ledger::open(&root).unwrap();
+        let id = a.reserve("protocol", &hash, &hash, debit, caps).unwrap();
+        let mut other = Ledger::open(&root).unwrap();
+        assert!(other
+            .reserve("protocol", &hash, &hash, debit, caps)
+            .is_err());
+        a.finish(id, debit).unwrap();
+        assert!(a.finish(id, debit).is_err());
+        drop(a);
+        assert!(other
+            .reserve("protocol", &hash, &"b".repeat(64), debit, caps)
+            .is_err());
+        let one = Units {
+            generations: 1,
+            ..debit
+        };
+        let last = other.reserve("protocol", &hash, &hash, one, caps).unwrap();
+        other.unknown(last).unwrap();
+        drop(other);
+        let mut reopened = Ledger::open(&root).unwrap();
+        assert_eq!(reopened.active().unwrap(), Some((last, "unknown".into())));
+        assert!(reopened.finish(last, one).is_err());
+        drop(reopened);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

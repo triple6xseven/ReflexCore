@@ -658,10 +658,19 @@ fn reason(
         .budget
         .reserve_generation(Instant::now(), task_integrity::cancelled())?;
     let start = Instant::now();
+    let admission = crate::neural_runtime::campaign::SharedRequest::begin("focused", model)
+        .map_err(|_| Status::Unavailable)?;
     let wire = transport_with_evidence(
         &request, PORT, deadline, task_integrity::cancelled,
         &mut report.provider.generation_submission,
     );
+    // A generation can have ended even when its semantic answer is invalid.
+    // The full non-stream response must confirm completion for this model.
+    let ended = report.provider.generation_submission == ollama::Submission::NotAttempted ||
+        wire.as_ref().ok().and_then(|w| w.reply.as_ref())
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            .is_some_and(|v| v["done"] == true && v["model"] == model);
+    admission.close(ended).map_err(|_| Status::Unavailable)?;
     report.provider.client_us = elapsed_us(start.elapsed());
     let checked = Instant::now();
     let result = (|| {

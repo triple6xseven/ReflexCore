@@ -1,0 +1,16 @@
+{
+  "campaign": "intent-repair-v2",
+  "total": {"seconds":7200,"generations":600,"updates":320,"microbatches":1280},
+  "buckets": {
+    "lifecycle": {"seconds":120,"generations":4,"updates":0,"microbatches":0},
+    "protocol": {"seconds":600,"generations":48,"updates":0,"microbatches":0},
+    "fit_diagnostic": {"seconds":180,"generations":0,"updates":8,"microbatches":32},
+    "fit_a": {"seconds":1350,"generations":0,"updates":156,"microbatches":624},
+    "fit_b": {"seconds":1350,"generations":0,"updates":156,"microbatches":624},
+    "validation": {"seconds":900,"generations":120,"updates":0,"microbatches":0},
+    "export_agreement": {"seconds":240,"generations":24,"updates":0,"microbatches":0},
+    "final_base": {"seconds":1180,"generations":120,"updates":0,"microbatches":0},
+    "final_candidate": {"seconds":1180,"generations":120,"updates":0,"microbatches":0},
+    "live": {"seconds":100,"generations":4,"updates":0,"microbatches":0}
+  }
+}

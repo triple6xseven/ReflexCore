@@ -112,6 +112,15 @@ fn main() -> Result<()> {
         .unwrap_or("help");
 
     #[cfg(windows)]
+    if command == "neural-campaign" {
+        return match &args[1..] {
+            [status] if status == "status" => neural_runtime::campaign::status(),
+            [op, client, model] if op == "shared-pipe" => neural_runtime::campaign::shared_pipe(client, model),
+            [op, case] if op == "inspect-cpu" => neural_runtime::llama::inspect(case),
+            _ => Err("expected neural-campaign status or inspect-cpu <inspect|copy>".into()),
+        };
+    }
+    #[cfg(windows)]
     if command == "dev-context" { return dev_context::run(&args[1..]); }
     #[cfg(windows)]
     if command == "handoff" { return handoff::run(&args[1..]); }

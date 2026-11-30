@@ -17,7 +17,19 @@ const LIMIT: usize = 262144;
 const VERSION: u8 = 1;
 
 pub(crate) fn contain(worker: &Child) -> Result<OwnedHandle> {
-    use windows::Win32::Foundation::HANDLE;
+    contain_handle(windows::Win32::Foundation::HANDLE(worker.as_raw_handle()))
+}
+
+/// Called once in a standalone model supervisor. Its non-inherited kill handle
+/// stays live until Windows closes it at supervisor process exit.
+pub(crate) fn contain_model_supervisor() -> Result<()> {
+    use std::os::windows::io::IntoRawHandle;
+    let process = unsafe { windows::Win32::System::Threading::GetCurrentProcess() };
+    let _process_lifetime_handle = contain_handle(process)?.into_raw_handle();
+    Ok(())
+}
+
+fn contain_handle(process: windows::Win32::Foundation::HANDLE) -> Result<OwnedHandle> {
     use windows::Win32::System::JobObjects::*;
     // The kernel closes this non-inheritable handle even on supervisor crash.
     let job = unsafe { CreateJobObjectW(None, None)? };
@@ -31,7 +43,7 @@ pub(crate) fn contain(worker: &Child) -> Result<OwnedHandle> {
             (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
             std::mem::size_of_val(&limits) as u32,
         )?;
-        AssignProcessToJobObject(job, HANDLE(worker.as_raw_handle()))?;
+        AssignProcessToJobObject(job, process)?;
     }
     Ok(owned)
 }
