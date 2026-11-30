@@ -54,6 +54,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn print_help() {
     #[cfg(windows)]
     println!("world plan [matching|mismatching|empty|unreadable|lifecycle] [confirm-expected|derive-copy]");
+    println!("cognitive route [profile] [goal] [--refresh]");
     println!("world track | world reconcile [matching|mismatching|empty|unrecognized|unreadable] | world observe [empty|matching|mismatching]");
     println!("learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory");
     println!("learning discover (fixture descriptor on stdin) | learning qualify (candidate on stdin) | learning registry | learning models | learning experiment | learning validate <checkpoint-id>");
@@ -115,6 +116,8 @@ fn main() -> Result<()> {
     if command == "handoff" { return handoff::run(&args[1..]); }
     #[cfg(windows)]
     if command == "world" { return flow::world::run(&args[1..]); }
+    #[cfg(windows)]
+    if command == "cognitive" { return flow::world::cognitive(&args[1..]); }
     #[cfg(windows)]
     if command == "learning" {
         return learning::run(&args[1..]);

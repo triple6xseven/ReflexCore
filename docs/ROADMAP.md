@@ -75,3 +75,8 @@ Checkpoint D, State-Aware Planning, closed in PR #30 at 96dad43
 with [Windows CI 46326168129](https://github.com/triple6xseven/ReflexCore/actions/runs/46326168129).
 Checkpoint E adds the [World State 0.8.4 acceptance](WORLD-STATE-QUALIFICATION.md).
 The next release begins with a [read-only router decision contract](WORLD-STATE-QUALIFICATION.md#085-first-implementation-checkpoint).
+
+Adaptive Cognitive Router 0.8.5 starts with [Routing Foundation](COGNITIVE-ROUTER.md).
+Checkpoint A routes the owned World State preview, with a single optional
+refresh and zero inference. The next internal checkpoint is a bounded
+[Focused Reasoning proposal](COGNITIVE-ROUTER.md#next-checkpoint-b-focused-reasoning).

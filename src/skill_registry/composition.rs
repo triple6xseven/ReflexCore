@@ -113,7 +113,6 @@ pub(crate) struct CopyCapabilities(u8);
 
 impl CopyCapabilities {
     pub(crate) const OWNED_WINFORMS_PREVIEW: Self = Self(CREATE | READ | CONSUME | DERIVE | PUBLISH);
-    #[cfg(test)]
     pub(crate) const VERIFY_ONLY: Self = Self(READ);
 
     pub(crate) fn includes(self, required: Self) -> bool {
