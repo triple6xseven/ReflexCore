@@ -1,0 +1,31 @@
+# Managed neural execution
+
+The source runtime serializes cooperating heavy work through a per-user SQLite database in LocalAppData/ReflexCore/neural-runtime. All worktrees resolve the same location. Isolated Windows tests set LocalAppData in each child process before startup. A local administrator or another client can bypass cooperation. This facility is independent of skill admission and task execution authority.
+
+## Reservation and failure boundary
+
+A 250 ms SQLite busy timeout bounds admission waits. An immediate write transaction checks spending and reserves a row. A unique partial index covers all campaigns and provider clients. The transaction ends before process creation or network submission. Status and explicit operator Stop/StopAll run outside the heavy slot. Focused and Vision obtain the durable reservation before taking their endpoint lease. Model Console Load and Watch obtain a reservation before issuing a mutating POST. Failed admission leaves a previous model lease intact. Idle residency is independent of request completion.
+
+Native and legacy Focused accept a non-streaming completion for the selected model as provider terminal evidence even when semantic parsing subsequently fails. Vision and Model Console acknowledge completion to the native coordinator through a private anonymous pipe. On cancellation after possible submission, loss of a response, or EOF without acknowledgement, the reservation survives. Provider residency, elapsed time and a closed client socket cannot release it. There is no forced reset exposed by the CLI. The runtime cannot prove when an uncooperative shared server stopped computing. Existing clients outside these source versions, including archived pilot scripts, are unmanaged.
+
+The one-shot CPU inspection uses the pinned b7999 Windows distribution and generic Q4 model from lab revision 3d1d5772e7805f3203a85ffed7a29c8c979809d4. It verifies and holds the manifest-listed binaries and the model open during use. The standalone supervisor joins a named kill-on-close Windows job before launch. The worker inherits containment from birth. A nested job permits cancellation while the supervisor stays alive to measure terminal state. The supervisor samples physical availability and system commit headroom. It records release after the worker exits and the job reports zero active processes. Job CPU time and peak job commit are separate from physical RAM measurements. Sampling cannot rule out a transient pressure spike.
+
+The reservation transaction persists the unique kernel job name, owner PID and process creation time. Recovery requires absence of the exact global job object. An access error, existing job or unrelated shared-provider row cannot qualify. Recovery retains the interrupted reservation's full debit. Job handle semantics follow the Windows platform contract. [Microsoft job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+
+## Accounting and inspection
+
+The compiled intent-repair-v2 plan sets campaign and bucket limits. Reserved budgets for the model comparisons cannot be spent by diagnostics. The immutable campaign ID survives recipe and source changes. The ledger conservatively charges failed and interrupted work. Charged ceilings can exceed measured optimizer updates or tokens. The model experiment supplies training evidence separately.
+
+```text
+reflexcore neural-campaign status
+reflexcore neural-campaign inspect-cpu inspect
+reflexcore neural-campaign recover-owned
+```
+
+The inspection command requires the previously pinned local lab artifacts. It emits diagnostic information only. The shared-pipe subcommand is the cooperating scripts' internal IPC. No command downloads weights. The protected Windows workflow exercises lock contention and fake provider responses without live models.
+
+## Qualification limits
+
+Two processes in different working directories raced for the same slot. A separate observer read status while a reservation was live. A blank acknowledgement retained the slot after restart. A Windows fixture forcibly ended the owning supervisor after job creation, observed its descendant exit and recovered the reservation exactly once. Synthetic memory pressure and cancellation terminated actual disposable processes. The fake loopback provider deliberately stayed alive after the cancelled client returned; new managed work remained refused.
+
+The CPU snapshot used during the original development run predates addition of the job CPU counters. One release-mode inspection completed in 987,326 microseconds, including 242,252 microseconds for identity checks. One sample carries no throughput or speedup claim. The owned CPU and shared Ollama profiles have different identity strengths. Shared model names and observed metadata cannot establish immutable model contents over the entire request. [Ollama residency API](https://docs.ollama.com/api/ps)

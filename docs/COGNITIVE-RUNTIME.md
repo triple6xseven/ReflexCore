@@ -184,3 +184,7 @@ Set REFLEXCORE_FOCUSED_TRANSPORT=native for the bounded Rust Focused transport. 
 ### Provider submission evidence
 
 Focused reports expose generation_submission and prompt_eval_ns. The former distinguishes a request that never reached the send operation, unknown state after an interrupted legacy child, a send attempt without a response, response headers from the generation endpoint and a completion reported for the selected model. A completion may still contain an invalid semantic proposal. The existing generation_requested field and model-call budget keep their published meanings. Client cancellation cannot confirm server-side termination. The optional prefill duration is supplied by Ollama in nanoseconds.
+
+## Neural Engine managed execution checkpoint
+
+Focused model requests use [managed execution](NEURAL-MANAGED-EXECUTION.md) alongside their existing semantic validator and separate authorization boundary.

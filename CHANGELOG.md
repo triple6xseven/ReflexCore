@@ -407,3 +407,7 @@ The prior Windows source identified itself as VisionLoop 0.7.0 Preview3 FIX4. It
 - Added an opt-in bounded native Ollama transport for Focused and a cooperating per-port lease shared with Vision.
 
 Focused diagnostics now distinguish attempted generation, provider response and provider-reported completion, including native client cancellation before a response. An available prefill duration is reported independently of decode time.
+
+## Neural Engine managed execution checkpoint
+
+Managed model work now uses a shared per-user reservation. The source-only CPU lab can recover interrupted owned jobs while retaining their campaign debit.

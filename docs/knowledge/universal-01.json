@@ -335,6 +335,22 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "managed-neural-execution-01",
+      "component": "universal",
+      "topic": "focused-reasoning",
+      "kind": "contract",
+      "statement": "A possibly submitted shared generation retains its durable heavy reservation after disconnect.",
+      "rationale": "An Ollama residency response describes loaded models. It cannot acknowledge the end of one interrupted generation.",
+      "reference": "docs/NEURAL-MANAGED-EXECUTION.md",
+      "commit": "b3cc70bf6fc90fba9fe8b2d0b3a74a59aaaea3e3",
+      "dependencies": [
+        "src/neural_runtime/campaign.rs",
+        "src/neural_runtime/ollama.rs"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }

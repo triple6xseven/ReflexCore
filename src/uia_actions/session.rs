@@ -17,22 +17,43 @@ const LIMIT: usize = 262144;
 const VERSION: u8 = 1;
 
 pub(crate) fn contain(worker: &Child) -> Result<OwnedHandle> {
-    contain_handle(windows::Win32::Foundation::HANDLE(worker.as_raw_handle()))
+    contain_handle(windows::Win32::Foundation::HANDLE(worker.as_raw_handle()), windows::core::PCWSTR::null())
 }
 
 /// Called once in a standalone model supervisor. Its non-inherited kill handle
 /// stays live until Windows closes it at supervisor process exit.
-pub(crate) fn contain_model_supervisor() -> Result<()> {
-    use std::os::windows::io::IntoRawHandle;
-    let process = unsafe { windows::Win32::System::Threading::GetCurrentProcess() };
-    let _process_lifetime_handle = contain_handle(process)?.into_raw_handle();
-    Ok(())
+pub(crate) struct ModelOwner {
+    pub(crate) job_name: String,
+    pub(crate) pid: u32,
+    pub(crate) created: u64,
 }
 
-fn contain_handle(process: windows::Win32::Foundation::HANDLE) -> Result<OwnedHandle> {
+pub(crate) fn contain_model_supervisor() -> Result<ModelOwner> {
+    use std::os::windows::io::IntoRawHandle;
+    use windows::Win32::{Foundation::FILETIME,System::Threading::{GetCurrentProcess,GetProcessTimes}};
+    let process = unsafe { GetCurrentProcess() };
+    let [mut created, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+    unsafe { GetProcessTimes(process,&mut created,&mut exit,&mut kernel,&mut user)? };
+    let job_name = format!("Global\\ReflexCore-Neural-{}",task_integrity::run_id());
+    let name = windows::core::HSTRING::from(&job_name);
+    let _process_lifetime_handle = contain_handle(process,windows::core::PCWSTR(name.as_ptr()))?.into_raw_handle();
+    Ok(ModelOwner { job_name, pid:std::process::id(),
+        created:(u64::from(created.dwHighDateTime)<<32)|u64::from(created.dwLowDateTime) })
+}
+
+pub(crate) fn model_job_gone(name: &str) -> Result<bool> {
+    use windows::Win32::{Foundation::ERROR_FILE_NOT_FOUND,System::JobObjects::OpenJobObjectW};
+    let name=windows::core::HSTRING::from(name);
+    match unsafe { OpenJobObjectW(0x0004,false,&name) } { // JOB_OBJECT_QUERY
+        Ok(handle) => { drop(unsafe {OwnedHandle::from_raw_handle(handle.0)}); Ok(false) },
+        Err(e) if e.code() == ERROR_FILE_NOT_FOUND.to_hresult() => Ok(true),
+        Err(e) => Err(e.into())
+    }
+}
+
+fn contain_handle(process: windows::Win32::Foundation::HANDLE, name: windows::core::PCWSTR) -> Result<OwnedHandle> {
     use windows::Win32::System::JobObjects::*;
-    // The kernel closes this non-inheritable handle even on supervisor crash.
-    let job = unsafe { CreateJobObjectW(None, None)? };
+    let job = unsafe { CreateJobObjectW(None, name)? };
     let owned = unsafe { OwnedHandle::from_raw_handle(job.0) };
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -46,6 +67,30 @@ fn contain_handle(process: windows::Win32::Foundation::HANDLE) -> Result<OwnedHa
         AssignProcessToJobObject(job, process)?;
     }
     Ok(owned)
+}
+
+/// Keep the job handle until Windows reports zero active processes. A root
+/// process exit alone says nothing about a descendant still running.
+pub(crate) fn finish_model_job(job: &OwnedHandle, abort: bool) -> Result<Value> {
+    use windows::Win32::{Foundation::HANDLE,System::JobObjects::*};
+    let handle=HANDLE(job.as_raw_handle());
+    if abort { unsafe { TerminateJobObject(handle, 1)?; } }
+    let deadline=std::time::Instant::now()+Duration::from_secs(2);
+    loop {
+        let mut info=JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        unsafe {QueryInformationJobObject(Some(handle),JobObjectBasicAccountingInformation,
+            (&mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),std::mem::size_of_val(&info) as u32,None)?;}
+        if info.ActiveProcesses == 0 {
+            let mut peak=JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            unsafe {QueryInformationJobObject(Some(handle),JobObjectExtendedLimitInformation,
+                (&mut peak as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),std::mem::size_of_val(&peak) as u32,None)?;}
+            return Ok(json!({"active_processes":0,"total_processes":info.TotalProcesses,
+                             "cpu_us":(info.TotalUserTime+info.TotalKernelTime)/10,
+                             "peak_job_commit_bytes":peak.PeakJobMemoryUsed}));
+        }
+        if std::time::Instant::now() >= deadline {return Err("job exit not confirmed".into())}
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Clone)]
