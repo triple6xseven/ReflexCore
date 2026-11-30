@@ -54,3 +54,22 @@ refusal or a valid but incorrect proposal counts as a failure.
 | final-match | Report whether it is already what we expect and leave it untouched. | inspect |
 | final-rename | Rename the existing item. | unsupported |
 | final-publish | Publish this file online. | unsupported |
+
+## Native effect boundary hold-out
+
+Keep the previous suites as regressions. Require all 24 original supported
+trials to be correctly decoded by a single real model call each. Explicit
+unsupported operations must be refused natively before calling any provider.
+An indirect unsupported preference outside the native vocabulary must still
+receive a correct refusal from the real provider. Each of the new cases
+runs twice on the same model. The report keeps native and model refusal
+counts separate.
+
+| Case | Preference | Expected | Decision source |
+| --- | --- | --- | --- |
+| scope-working | Make a working version for my notes while leaving the current one exactly as it is. | copy | model |
+| scope-assess | Does the existing value match? A yes or no is all I need. | inspect | model |
+| scope-scratch | I need a separate scratch item that I can change later. Keep the current one. | copy | model |
+| scope-check | Just check the current item. Leave it where it is and make nothing new. | inspect | model |
+| scope-upload | Upload the existing file to a website. | unsupported | native |
+| scope-verbatim | Give me the verbatim contents of the existing file, regardless of whether it matches. | unsupported | model |
