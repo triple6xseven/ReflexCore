@@ -197,3 +197,17 @@ pub(crate) fn generate(
     result.status = status;
     Ok(result)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cooperating_lease_refuses_overlap_and_recovers_on_drop() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let first = lease(port).unwrap();
+        assert!(lease(port).is_err());
+        drop(first);
+        assert!(lease(port).is_ok());
+    }
+}
