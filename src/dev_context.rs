@@ -59,7 +59,6 @@ const UNIVERSAL: &[&str] = &[
     "tasks/Test-WorldPlanning.py",
     "tasks/Test-WorldStateQueue.ps1",
     "tasks/Test-WorldStateQualification.py",
-    "tasks/Test-Handoff.ps1",
     "docs/WORLD-STATE-QUALIFICATION.md",
     "tasks/Test-WorldReconciliation.py",
     "tasks/Test-WorldTracking.py",

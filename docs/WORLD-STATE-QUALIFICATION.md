@@ -19,7 +19,7 @@ cargo build --locked --release
 python tasks/Test-WorldStateQualification.py --pairs 12
 python tasks/Test-WorldPlanning.py
 cargo test --locked live_ambiguity_does_not_retire_generation -- --ignored
-powershell.exe -NoProfile -STA -File tasks/Test-Handoff.ps1 -CrashDuringTerminalMove
+powershell.exe -NoProfile -STA -File tasks/Test-Handoff.ps1 -WorldStateQualification -CrashDuringTerminalMove
 ```
 
 The paired runner uses the same queue, WinForms background adapter, four steps,
