@@ -1,0 +1,254 @@
+//! Hash-pinned, one-shot CPU backend for the isolated text experiment.
+use super::ollama;
+use crate::{task_integrity, uia_actions::session};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::ffi::OsStr;
+use std::fs::{File, OpenOptions};
+use std::io::Read;
+use std::os::windows::{fs::OpenOptionsExt, process::CommandExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const SHIPPED: &str = include_str!("b7999-windows-cpu.sha256");
+const MODEL: &str = "cfcc2682f4448b2c814deda28bd7dde5876d286bec57c7597740f80e93ba2a83";
+const MIB: usize = 1024 * 1024;
+
+#[derive(Clone, Copy, Serialize)]
+struct Headroom {
+    available: usize,
+    commit: usize,
+}
+
+fn headroom() -> Result<Headroom> {
+    let mut p = PERFORMANCE_INFORMATION::default();
+    let size = std::mem::size_of_val(&p) as u32;
+    unsafe { GetPerformanceInfo(&mut p, size)? };
+    Ok(Headroom {
+        available: p.PhysicalAvailable.saturating_mul(p.PageSize),
+        commit: p
+            .CommitLimit
+            .saturating_sub(p.CommitTotal)
+            .saturating_mul(p.PageSize),
+    })
+}
+
+fn check(deadline: Instant, stop: &Path) -> Result<()> {
+    task_integrity::check_cancel()?;
+    if stop.try_exists()? {
+        return Err("lab_cancelled".into());
+    }
+    if Instant::now() >= deadline {
+        return Err("deadline".into());
+    }
+    Ok(())
+}
+
+fn pin(path: &Path, digest: &str, deadline: Instant, stop: &Path) -> Result<File> {
+    let mut file = OpenOptions::new().read(true).share_mode(1).open(path)?;
+    if file.metadata()?.len() > 128 * MIB as u64 {
+        return Err("oversized_artifact".into());
+    }
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 65536];
+    loop {
+        check(deadline, stop)?;
+        let len = file.read(&mut buf)?;
+        if len == 0 {
+            break;
+        }
+        hash.update(&buf[..len]);
+    }
+    if format!("{:x}", hash.finalize()) != digest {
+        return Err("artifact_identity".into());
+    }
+    Ok(file)
+}
+
+fn classify(bytes: Vec<u8>) -> Result<&'static str> {
+    if bytes.len() > 8192 {
+        return Err("oversized_reply".into());
+    }
+    let raw = std::str::from_utf8(&bytes)?.trim();
+    match raw.strip_suffix("[end of text]").unwrap_or(raw).trim() {
+        "inspect" => Ok("inspect"),
+        "copy" => Ok("copy"),
+        "refuse" => Ok("refuse"),
+        _ => Ok("malformed"),
+    }
+}
+
+pub(crate) fn inspect(example: &str) -> Result<()> {
+    let phrase = match example {
+        "inspect" => "Is the original identical to the expected version?",
+        "copy" => "I need a working twin kept separately.",
+        _ => return Err("unsupported synthetic example".into()),
+    };
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(20);
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("lab root unavailable")?)
+        .join("ReflexNeuralLab");
+    let stop = base.join("language-pilot-v1").join("STOP");
+    check(deadline, &stop)?;
+    let _lease = ollama::named_lease("neural-cpu-pilot.lock")?;
+    let initial = headroom()?;
+    if initial.available < 1024 * MIB || initial.commit < 1536 * MIB {
+        return Err("experimental_cold_load_refused".into());
+    }
+    let binary = base.join("llama-b7999");
+    let mut pins = Vec::new();
+    let files: Vec<_> = SHIPPED
+        .lines()
+        .map(|line| line.split_once(' ').expect("compiled asset list"))
+        .collect();
+    for entry in std::fs::read_dir(&binary)? {
+        let path = entry?.path();
+        if path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case(OsStr::new("dll")))
+            && !files
+                .iter()
+                .any(|(_, name)| path.file_name() == Some(OsStr::new(name)))
+        {
+            return Err("unrecognized backend library".into());
+        }
+    }
+    for (digest, name) in files {
+        pins.push(pin(&binary.join(name), digest, deadline, &stop)?);
+    }
+    let model = base.join("generic-q4.gguf");
+    pins.push(pin(&model, MODEL, deadline, &stop)?);
+    let verified_us = start.elapsed().as_micros();
+    let system = std::env::var_os("SystemRoot").ok_or("missing system directory")?;
+    let prompt = format!("<|im_start|>system\nClassify the request. Output one word: inspect for a comparison of the original, copy for a separate copy proposal, refuse for unsupported, mixed, negated or ambiguous requests.<|im_end|>\n<|im_start|>user\n{phrase}<|im_end|>\n<|im_start|>assistant\n");
+    check(deadline, &stop)?;
+    let mut child = Command::new(binary.join("llama-completion.exe"))
+        .current_dir(&binary)
+        .env_clear()
+        .env("SystemRoot", &system)
+        .env("PATH", Path::new(&system).join("System32"))
+        .env("OMP_NUM_THREADS", "2")
+        .arg("-m")
+        .arg(&model)
+        .args([
+            "-p",
+            &prompt,
+            "-n",
+            "8",
+            "-c",
+            "256",
+            "-t",
+            "2",
+            "-ngl",
+            "0",
+            "--temp",
+            "0",
+            "--seed",
+            "42",
+            "--no-display-prompt",
+            "--no-conversation",
+            "--no-warmup",
+            "--grammar",
+            "root ::= \"inspect\" | \"copy\" | \"refuse\"",
+        ])
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let job = match session::contain(&child) {
+        Ok(j) => j,
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
+    };
+    let pipe = child.stdout.take().ok_or("no child output")?;
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        pipe.take(8193).read_to_end(&mut bytes).map(|_| bytes)
+    });
+    let diagnostic_pipe = child.stderr.take().ok_or("no child diagnostics")?;
+    let diagnostics = std::thread::spawn(move || {
+        std::io::copy(&mut diagnostic_pipe.take(65537), &mut std::io::sink())
+    });
+    let mut minimum = initial;
+    let status: Result<_> = (|| loop {
+        check(deadline, &stop)?;
+        let now = headroom()?;
+        minimum.available = minimum.available.min(now.available);
+        minimum.commit = minimum.commit.min(now.commit);
+        if now.available < 768 * MIB || now.commit < 1024 * MIB {
+            return Err("resource_floor".into());
+        }
+        if let Some(exit) = child.try_wait()? {
+            break Ok(exit);
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    })();
+    drop(job);
+    child.wait()?;
+    let bytes = reader.join().map_err(|_| "reader interrupted")??;
+    let diagnostic_bytes = diagnostics
+        .join()
+        .map_err(|_| "diagnostics interrupted")??;
+    if diagnostic_bytes > 65536 {
+        return Err("oversized backend diagnostics".into());
+    }
+    let output_bytes = bytes.len();
+    let output_digest = format!("{:x}", Sha256::digest(&bytes));
+    if !status?.success() {
+        return Err("backend_failed".into());
+    }
+    check(deadline, &stop)?;
+    let choice = classify(bytes)?;
+    println!(
+        "{}",
+        serde_json::json!({"schema":"reflex.neural.owned_cpu.v1","profile":"smol-b7999-generic-q4-grammar-v1",
+        "model_sha256":MODEL,"example":example,"choice":choice,"exact":choice==example,
+        "requests_started":1,"backend_exit_observed":true,"authority":"inspection_only",
+        "output_bytes":output_bytes,"output_sha256":output_digest,"diagnostic_bytes":diagnostic_bytes,
+        "context":256,"output_token_limit":8,"reported_tokens":null,"device":"cpu","threads":2,
+        "available_and_commit_initial_bytes":initial,"sampled_minimum_bytes":minimum,
+        "identity_us":verified_us,"total_us":start.elapsed().as_micros()})
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bounded_strict_choices() {
+        assert_eq!(classify(b"copy [end of text]\n".to_vec()).unwrap(), "copy");
+        assert_eq!(classify(b"copy and execute".to_vec()).unwrap(), "malformed");
+        assert!(classify(vec![255]).is_err());
+        assert!(classify(vec![1; 8193]).is_err());
+    }
+
+    #[test]
+    fn identity_stop_and_deadline_precede_launch() {
+        let scope = std::env::temp_dir().join(crate::task_integrity::run_id());
+        std::fs::create_dir(&scope).unwrap();
+        let file = scope.join("fixture");
+        let stop = scope.join("STOP");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        std::fs::write(&file, b"bounded fixture").unwrap();
+        let sha = format!("{:x}", Sha256::digest(b"bounded fixture"));
+        let held = pin(&file, &sha, deadline, &stop).unwrap();
+        assert!(std::fs::write(&file, b"replace").is_err());
+        drop(held);
+        assert!(pin(&file, MODEL, deadline, &stop).is_err());
+        assert!(check(Instant::now(), &stop).is_err());
+        std::fs::write(&stop, []).unwrap();
+        assert!(pin(&file, &sha, deadline, &stop).is_err());
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_file(stop).unwrap();
+        std::fs::remove_dir(scope).unwrap();
+    }
+}

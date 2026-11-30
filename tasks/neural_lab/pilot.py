@@ -11,11 +11,23 @@ import subprocess
 import sys
 import time
 import shutil
-from containment import contain_supervisor
+from containment import contain_supervisor, cpu_lease
 
 SCRIPTS = Path(__file__).parent
 ROOT = Path(os.environ["LOCALAPPDATA"]) / "ReflexNeuralLab"
+PLAN = json.loads((SCRIPTS/"pilot-plan.json").read_text())
 STEPS = (("smol",), ("qwen",), ("smol","--tune"))
+
+
+def retained_bytes(path):
+    total=0
+    with os.scandir(path) as entries:
+        for item in entries:
+            if item.is_dir(follow_symlinks=False):
+                total+=retained_bytes(item.path)
+            elif item.is_file(follow_symlinks=False):
+                total+=item.stat(follow_symlinks=False).st_size
+    return total
 
 
 def last_input():
@@ -33,8 +45,13 @@ def main():
     parser.add_argument("--max-jobs",type=int,choices=(1,2,3),default=3)
     args=parser.parse_args()
     job = ROOT/"language-pilot-v1"
-    identity=hashlib.sha256(b"".join((SCRIPTS/name).read_bytes() for name in ("cases.json","language.py","fetch.py","adapter.py"))).hexdigest()
-    return run(job, identity, [[sys.executable,str(SCRIPTS/"language.py"),*step] for step in STEPS], args.max_jobs)
+    if PLAN["steps"] != [list(step) for step in STEPS] or PLAN["promotion"]!="none":
+        raise ValueError("unapproved pilot operation")
+    identity=hashlib.sha256(b"".join((SCRIPTS/name).read_bytes() for name in ("cases.json","train-v1.json","language.py","fetch.py","adapter.py","resources.py","pilot.py","containment.py","pilot-plan.json"))).hexdigest()
+    with cpu_lease():
+        if retained_bytes(ROOT)+2*1024**2 > min(8,PLAN["max_retained_gib"])*1024**3:
+            raise RuntimeError("retention budget")
+        return run(job, identity, [[sys.executable,str(SCRIPTS/"language.py"),*step] for step in STEPS], args.max_jobs)
 
 
 def run(job, identity, commands, max_jobs, activity=last_input):
@@ -50,7 +67,7 @@ def run(job, identity, commands, max_jobs, activity=last_input):
     initial=activity()
     started=time.monotonic()
     spent=database.execute("SELECT coalesce(sum(wall),0) FROM attempts WHERE identity=?",(identity,)).fetchone()[0]
-    deadline=started+max(0,2700-spent)
+    deadline=started+max(0,min(2700,PLAN["max_wall_seconds"])-spent)
     for _ in range(max_jobs):
         if (job/"STOP").exists() or activity()!=initial or time.monotonic()>=deadline: break
         if shutil.disk_usage(job).free < 12*1024**3: raise RuntimeError("disk reserve")

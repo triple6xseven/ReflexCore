@@ -1,0 +1,37 @@
+{
+  "schema": "reflex.neural.pilot.plan.v1",
+  "dataset": "cases.json",
+  "training_dataset": "train-v1.json",
+  "profiles": [
+    "smol",
+    "qwen"
+  ],
+  "steps": [
+    [
+      "smol"
+    ],
+    [
+      "qwen"
+    ],
+    [
+      "smol",
+      "--tune"
+    ]
+  ],
+  "max_jobs": 3,
+  "max_attempts_per_step": 2,
+  "max_wall_seconds": 2700,
+  "max_step_seconds": 900,
+  "max_training_updates_per_job": 24,
+  "max_output_tokens": 8,
+  "max_total_generation_trials": 64,
+  "max_download_gib": 5,
+  "max_retained_gib": 8,
+  "min_free_disk_gib": 12,
+  "threads": 2,
+  "resource_profile": "cpu-pilot-headroom-v2",
+  "fixture_operations": [
+    "classify_synthetic_text"
+  ],
+  "promotion": "none"
+}

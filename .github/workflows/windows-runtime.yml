@@ -11,6 +11,8 @@ jobs:
         shell: powershell
         run: ./tasks/Test-RepositoryConsistency.ps1
       - run: cargo test --locked
+      - name: Check opt-in local CPU backend contracts without model downloads
+        run: cargo test --locked --features neural-lab --bin reflexcore neural_runtime
       - run: cargo build --release --locked
       - name: Qualify worktree-scoped development recovery
         shell: powershell

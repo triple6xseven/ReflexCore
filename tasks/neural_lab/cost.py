@@ -40,9 +40,16 @@ def main():
         coef=np.linalg.solve(x.T@x+np.diag([0.,1.]),x.T@y)
         true=np.array([r["wall_ms"] for r in test])
         preds=np.array([feat(r) for r in test])@coef
+        private_y=np.array([r["sampled_tree_private_bytes"]/1024**2 for r in train])
+        private_test=np.array([r["sampled_tree_private_bytes"]/1024**2 for r in test])
+        private_coef=np.linalg.solve(x.T@x+np.diag([0.,1.]),x.T@private_y)
+        private_preds=np.array([feat(r) for r in test])@private_coef
         report["profiles"].append(dict(digest=train[0]["model_digest"],n_train=len(train),n_test=len(test),
              fit=coef.tolist(),median_mae=float(np.mean(abs(np.median(y)-true))),
-             learned_mae=float(np.mean(abs(preds-true))),semantic_correct=sum(r["semantic_ok"] for r in test)))
+             learned_mae=float(np.mean(abs(preds-true))),semantic_correct=sum(r["semantic_ok"] for r in test),
+             packet_range=[min(r["request_bytes"] for r in train),max(r["request_bytes"] for r in train)],
+             client_tree_private_mib=dict(fit=private_coef.tolist(),median_mae=float(np.mean(abs(np.median(private_y)-private_test))),
+                                          learned_mae=float(np.mean(abs(private_preds-private_test))))))
     report["limitations"]="Archived paired workload, unbalanced run order. No live dispatch or quality gate promotion."
     print(json.dumps(report))
 if __name__=="__main__":main()

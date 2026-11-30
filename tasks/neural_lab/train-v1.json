@@ -1,0 +1,62 @@
+[
+  [
+    "en",
+    "Check whether the saved text matches.",
+    "inspect"
+  ],
+  [
+    "en",
+    "Report whether the file agrees with the expected text.",
+    "inspect"
+  ],
+  [
+    "ru",
+    "Проверь совпадение исходного текста.",
+    "inspect"
+  ],
+  [
+    "en",
+    "Propose a new copy of the original.",
+    "copy"
+  ],
+  [
+    "en",
+    "Suggest a separate duplicate.",
+    "copy"
+  ],
+  [
+    "ru",
+    "Предложи отдельную копию.",
+    "copy"
+  ],
+  [
+    "en",
+    "Email the original.",
+    "refuse"
+  ],
+  [
+    "ru",
+    "Отправь документ по почте.",
+    "refuse"
+  ],
+  [
+    "en",
+    "Do not propose any copy.",
+    "refuse"
+  ],
+  [
+    "en",
+    "Inspect and then modify the text.",
+    "refuse"
+  ],
+  [
+    "ru",
+    "Посмотри и удали оригинал.",
+    "refuse"
+  ],
+  [
+    "en",
+    "Do whatever seems right.",
+    "refuse"
+  ]
+]

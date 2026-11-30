@@ -38,6 +38,10 @@ pub(crate) enum Interrupted {
 
 /// A Windows share-deny handle serializes cooperating clients for a loopback port.
 pub(crate) fn lease(port: u16) -> std::io::Result<std::fs::File> {
+    named_lease(&format!("ollama-{port}.lock"))
+}
+
+pub(super) fn named_lease(name: &str) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     let base = std::env::var_os("LOCALAPPDATA").ok_or(std::io::ErrorKind::NotFound)?;
     let dir = std::path::PathBuf::from(base)
@@ -49,7 +53,7 @@ pub(crate) fn lease(port: u16) -> std::io::Result<std::fs::File> {
         .truncate(false)
         .write(true)
         .share_mode(0)
-        .open(dir.join(format!("ollama-{port}.lock")))
+        .open(dir.join(name))
 }
 
 async fn bounded(mut response: Response, max: usize) -> Result<String, WireStatus> {

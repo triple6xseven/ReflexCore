@@ -406,6 +406,8 @@ fn validate_saved(id: &str) -> Result<()> {
 
 pub(crate) fn run(args: &[String]) -> Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        #[cfg(feature = "neural-lab")]
+        ["llama-pilot", example] => crate::neural_runtime::llama::inspect(example),
         ["verify-notepad", run, scope] => skill_registry::saved_text::verify_notepad(run, scope),
         ["bind", id, version, app, mode] => skill_registry::saved_text::describe_binding(id, version, app, mode),
         ["discover"] => skill_registry::discovery::run(),

@@ -1,6 +1,27 @@
 """Join the pilot supervisor and its future children to a private Windows kill-on-close job."""
 import ctypes
 from ctypes import wintypes
+from contextlib import contextmanager
+import os
+from pathlib import Path
+
+
+@contextmanager
+def cpu_lease():
+    """Same share-deny lease as the experimental Rust CPU backend."""
+    directory = Path(os.environ["LOCALAPPDATA"])/"ReflexCore"/"provider-leases"
+    directory.mkdir(parents=True,exist_ok=True)
+    kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+    kernel.CreateFileW.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD,wintypes.DWORD,wintypes.HANDLE]
+    kernel.CreateFileW.restype=wintypes.HANDLE
+    kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+    handle=kernel.CreateFileW(str(directory/"neural-cpu-pilot.lock"),0x40000000,0,None,4,0x80,None)
+    if handle==ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(handle)
 
 
 class Limits(ctypes.Structure):

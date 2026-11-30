@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from fetch import ROOT
+from resources import headroom, shortfalls
 
 def trial(key,index):
     from language import CASES, REVISIONS, INSTRUCTION
@@ -37,5 +38,9 @@ if __name__=="__main__":
     else:
         for i,models in enumerate([("smol","qwen"),("qwen","smol")]):
             for key in models:
-                if psutil.virtual_memory().available<({"smol":1024,"qwen":2454}[key]+768)*1024**2: print(json.dumps(dict(profile=key,case=i,status="defer")));continue
+                reading=headroom()
+                missing=shortfalls(key,reading,cold=True)
+                if any(missing.values()):
+                    print(json.dumps(dict(profile=key,case=i,status="defer",shortfall=missing,available=reading)),flush=True)
+                    continue
                 subprocess.run([sys.executable,__file__,"--trial",key,str(i)],check=True,timeout=120)

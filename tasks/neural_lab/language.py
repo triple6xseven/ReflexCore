@@ -13,8 +13,10 @@ from safetensors.torch import save_file
 from adapter import read_adapter
 from transformers import AutoModelForCausalLM, AutoTokenizer, __version__
 from fetch import ROOT, REVISIONS, WEIGHTS
+from resources import check
 
 CASES = Path(__file__).with_name("cases.json")
+TRAIN = Path(__file__).with_name("train-v1.json")
 INSTRUCTION = "Classify the request. Output one word: inspect for a comparison of the original, copy for a separate copy proposal, refuse for unsupported, mixed, negated or ambiguous requests."
 
 
@@ -35,8 +37,9 @@ class LowRank(torch.nn.Module):
         return self.base(x) + self.up(self.down(x.float())).to(x.dtype)
 
 
-def run(key, tune):
+def run(key, tune, train_only=False):
     start = time.monotonic()
+    check(key,cold=True)
     torch.manual_seed(42)
     torch.set_num_threads(2)
     root = ROOT / key / REVISIONS[key]
@@ -56,10 +59,10 @@ def run(key, tune):
         return tokenizer(prompt, add_special_tokens=False, return_tensors="pt").input_ids
 
     def guard():
-        if time.monotonic()-start > 900 or psutil.virtual_memory().available < 768*1024**2:
+        check(key,cold=False)
+        if time.monotonic()-start > 900:
             raise RuntimeError("experimental pilot time or RAM floor")
 
-    cases = json.loads(CASES.read_text(encoding="utf-8"))
     checkpoint = None
     trainable = 0
     if tune:
@@ -71,9 +74,10 @@ def run(key, tune):
         params = dict((n,p) for n,p in model.named_parameters() if p.requires_grad)
         trainable = sum(p.numel() for p in params.values())
         optimizer = torch.optim.AdamW(params.values(), lr=0.003)
+        training = json.loads(TRAIN.read_text(encoding="utf-8"))
         for step in range(24):
             guard()
-            _, text, label = cases["train"][step % len(cases["train"])]
+            _, text, label = training[step % len(training)]
             prefix = inputs(text)
             target = tokenizer(label,add_special_tokens=False,return_tensors="pt").input_ids
             ids = torch.cat((prefix,target),dim=1)
@@ -83,22 +87,32 @@ def run(key, tune):
             loss = model(input_ids=ids,labels=labels,use_cache=False).loss
             loss.backward()
             optimizer.step()
-        path = ROOT / "smol-pilot-adapter.safetensors"
-        tmp = path.with_suffix(".partial")
+        import tempfile
+        outdir=ROOT/"candidates"
+        outdir.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=outdir,suffix=".partial",delete=False) as pending:
+            tmp=Path(pending.name)
         save_file({n:p.detach().contiguous() for n,p in params.items()},str(tmp),
-                  metadata={"base":manifest["files"]["model.safetensors"],"corpus":digest(CASES)})
-        tmp.replace(path)
-        checkpoint = digest(path)
-        stored = read_adapter(path,checkpoint,manifest["files"]["model.safetensors"],digest(CASES),
+                  metadata={"base":manifest["files"]["model.safetensors"],"corpus":digest(TRAIN)})
+        checkpoint=digest(tmp)
+        path=outdir/(checkpoint+".safetensors")
+        try:
+            try: os.link(tmp,path)
+            except FileExistsError: pass
+        finally:
+            tmp.unlink()
+        stored = read_adapter(path,checkpoint,manifest["files"]["model.safetensors"],digest(TRAIN),
                               {n:p.shape for n,p in params.items()})
         with torch.no_grad():
             for n,p in params.items():
                 p.copy_(stored[n])
         assert torch.count_nonzero(adapter.up.weight)
     print(json.dumps(dict(profile=key, revision=REVISIONS[key], tuned=tune, total=total,
-          trainable=trainable, adapter=checkpoint, dataset=digest(CASES), torch=torch.__version__,
+          trainable=trainable, adapter=checkpoint, training_data=digest(TRAIN), torch=torch.__version__,
           transformers=__version__, setup_training_s=time.monotonic()-start)),flush=True)
-    for lang,text,label in cases["test"]:
+    if train_only:
+        return
+    for lang,text,label in json.loads(CASES.read_text(encoding="utf-8"))["test"]:
         guard()
         ids = inputs(text)
         ts = time.monotonic()
@@ -115,5 +129,7 @@ if __name__ == "__main__":
     cli=argparse.ArgumentParser()
     cli.add_argument("key",choices=REVISIONS)
     cli.add_argument("--tune",action="store_true")
+    cli.add_argument("--train-only",action="store_true",help="Stop after writing the content-addressed candidate, before reading evaluation rows")
     args=cli.parse_args()
-    run(args.key,args.tune)
+    if args.train_only and not args.tune: cli.error("--train-only requires --tune")
+    run(args.key,args.tune,args.train_only)
