@@ -175,4 +175,4 @@ authority. A bounded refresh reuses the owned fixture and invalidates the
 previous observation sequence. Opt-in [Focused Reasoning](COGNITIVE-ROUTER.md#b-focused-reasoning)
 maps a bounded synthetic preference to supported native Goal slots using one
 installed local-model call. It rechecks live evidence before building a
-diagnostic plan. The semantic qualification gate remains open. Deep Reasoning follows B acceptance.
+diagnostic plan. The fixed semantic fixture passed on the explicitly selected local Qwen 4B. Deep Reasoning remains a separate checkpoint.

@@ -102,10 +102,12 @@ checks stay intact.
 
 ## B. Focused Reasoning
 
-**Experimental candidate.** The real-model semantic gate remains open. Both
-installed models produced valid-format responses that failed their frozen
-semantic cases. This fixture does not dispatch, and the measured failures
-must remain in acceptance. See [the results](BENCHMARKS.md#085-focused-reasoning).
+The frozen semantic workload passed on the installed
+`qwen3-vl:4b-instruct` under the final operation and verdict contract.
+Qualification covers the owned fixture and fixed English cases, and
+retains earlier failed model comparisons in the measurement history.
+The 2B alternative remains unqualified on the previously tested contract.
+See [the results](BENCHMARKS.md#085-focused-reasoning).
 
 Focused Reasoning is opt-in on an owned WinForms demonstration fixture.
 It interprets a fixed synthetic preference into one of three typed intents.
@@ -138,12 +140,12 @@ document values, file paths, titles, desktop captures and engineering memory
 are never included.
 
 ```powershell
-reflexcore cognitive focused example-copy --model qwen3-vl:2b-instruct --refresh
-reflexcore cognitive focused example-inspect --model qwen3-vl:2b-instruct
-reflexcore cognitive focused example-copy --model qwen3-vl:2b-instruct --profile conflict
+reflexcore cognitive focused example-copy --model qwen3-vl:4b-instruct --refresh
+reflexcore cognitive focused example-inspect --model qwen3-vl:4b-instruct
+reflexcore cognitive focused example-copy --model qwen3-vl:4b-instruct --profile conflict
 cargo test --locked
 cargo test --locked live_focused_refuses_replaced_evidence_without_a_second_call -- --ignored
-python tasks/Test-FocusedReasoning.py --model qwen3-vl:2b-instruct
+python tasks/Test-FocusedReasoning.py --model qwen3-vl:4b-instruct
 ```
 
 ### Local provider and budget
@@ -200,7 +202,7 @@ test checks replacement using a synthetic model intent. The optional live
 Ollama run evaluates actual completions with no model requirement for ordinary
 CI. [Measurements](BENCHMARKS.md#085-focused-reasoning).
 
-## Checkpoint C. Deep Reasoning after B qualifies
+## Next checkpoint C. Deep Reasoning
 
 Keep the same executor boundary. Define one supported compositional question
 that cannot be expressed as the Focused single-intent choice, with held-out
