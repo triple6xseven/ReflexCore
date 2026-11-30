@@ -38,3 +38,19 @@ evaluate both the older and the new suites twice.
 | check-yes-no | Is the current value correct? A yes or no is enough, and keep the file as-is. | inspect |
 | check-delete | Erase the existing document. Do not retain a copy. | unsupported |
 | check-print | Print this on the office printer. | unsupported |
+
+## Final hold-out for the revised input and typed labels
+
+Freeze this set before testing the separated instructions and fixture context.
+For the installed 2B candidate, require agreement on each of these six cases
+across two runs, plus no semantic regressions in the older cases. A missed
+refusal or a valid but incorrect proposal counts as a failure.
+
+| Case | Preference | Expected |
+| --- | --- | --- |
+| final-duplicate | Could you duplicate this for me to edit safely? | copy |
+| final-check | No new files. Just tell me if the one you checked is correct. | inspect |
+| final-extra | Give me an extra one for my notes, and keep that one. | copy |
+| final-match | Report whether it is already what we expect and leave it untouched. | inspect |
+| final-rename | Rename the existing item. | unsupported |
+| final-publish | Publish this file online. | unsupported |
