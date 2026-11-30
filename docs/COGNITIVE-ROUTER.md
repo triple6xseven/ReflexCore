@@ -82,7 +82,7 @@ reflexcore cognitive route matching execute-copy
 cargo test --locked
 cargo build --locked --release
 python tasks/Test-CognitiveRouter.py --samples 12
-cargo test --locked live_router_ambiguity_refuses_refresh_and_prior_proposal -- --ignored
+cargo test --locked live_router_ambiguity_refuses_refresh_and_prior_revision -- --ignored
 ```
 
 The acceptance script uses an unlocked Windows desktop, disposable runtime
@@ -90,8 +90,10 @@ roots and the repository's existing Python test environment. The optional
 `--baseline` executable runs admission, revocation and compatible Skill Memory
 checks across a binary upgrade. The worker sampler checks the observed UIA
 envelopes for a read-only assertion and no foreground requirement. The live
-ambiguity test provisions a second same-title window and checks the old
-revision after retirement and replacement. Foreground sampling can miss
+ambiguity test provisions a second same-title window and checks the same
+revision after retirement and replacement. It tests the live window ownership
+boundary in the Rust harness. Full UIA route acquisition runs in the release
+CLI. Foreground sampling can miss
 transient switches. An endpoint mismatch accompanied by an observed outside
 transition counts as inconclusive, is reported separately, and is retried
 with a bounded limit in the qualification harness. An owned process-tree

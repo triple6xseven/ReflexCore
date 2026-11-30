@@ -802,3 +802,47 @@ Sampling can miss transient children and their final CPU counters.
 p95 is nearest-rank and is the maximum at this sample size. The results
 measure the incremental preview in this fixture, and do not establish
 an execution speedup.
+
+## 0.8.5 Routing Foundation
+
+On the Windows x64 Ryzen 5 4600H host with 7.37 GiB usable RAM, 12 alternating
+pairs compared direct World State planning and the router over equivalent
+fresh evidence. Twelve separate trials waited for fixture evidence to expire
+and then performed one refresh. All 36 measured trials produced the
+registered four-step copy proposal. All used a CPU-only owned WinForms
+fixture, zero model calls and zero inference tokens.
+
+The p50/p95 external wall times in ms were 959.8/1158.7 direct,
+885.1/1009.5 routed and 1749.3/1776.2 refreshed. Fixture startup accounted
+for 770.5/778.1, 695.1/771.5, and 769.2/771.4 ms respectively. The fresh
+router measured 843.1/961.7 ms from entry to completed routing before
+serialization, including fixture startup. The refreshed path measured
+1709.0/1738.7 ms on the same boundary. It includes the deliberate TTL wait.
+The difference between the fresh wall times does not establish a speedup.
+
+Direct and routed native acquisition p50/p95 were 128.8/167.2 and
+129.5/169.7 ms. The additional capture itself was 135.3/151.0 ms. Direct
+and routed planner route selection took 36.25/52.80 and 38.55/73.60 us.
+After refresh, route selection took 42.35/82.80 us. The policy and budget
+checks separately took 0.20/0.60 and 0.20/0.40 us in fresh routing. They
+totaled 0.40/0.90 and 0.30/0.70 us respectively in refreshed routing.
+Live ownership checks added 117.8/211.8 us fresh and 456.1/813.8 us across
+the refreshed path. These short durations are indicative at clock resolution.
+
+Serialized stdout p50/p95 was 1820/1822 bytes direct, 2532/2533 routed and
+2615/2616 refreshed. The measured routing structure floor was 1984 bytes
+including inline session/report structures and proposal allocations. The
+figure excludes the existing World State index and fixture heap, and
+there is no persistent router state. Sampled process-tree private memory
+was 82.11/82.35, 82.03/82.26 and 82.58/83.16 decimal MB. Sampled CPU total
+was 859.4/1031.2, 859.4/1078.1 and 984.4/1109.4 ms. Short-lived child
+processes and final counters can be missed. Nearest-rank p95 is the maximum
+with 12 trials. Metrics describe this fixture only.
+
+The qualified run reported zero inconclusive foreground outcomes. During
+earlier runs the endpoint anomaly recurred in both a refresh and direct
+planning. One direct run had one sampled outside foreground transition
+and zero owned foreground samples. These earlier observations do not
+identify the cause or rule out an unsampled switch. Ownership and strict
+endpoint checks were retained. See [the routing contract](COGNITIVE-ROUTER.md)
+for adversarial and compatibility coverage.

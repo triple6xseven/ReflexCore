@@ -673,7 +673,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires an unlocked Windows desktop"]
-    fn live_router_ambiguity_refuses_refresh_and_prior_proposal() {
+    fn live_router_ambiguity_refuses_refresh_and_prior_revision() {
         let _lock = FlowLock::acquire().unwrap();
         let foreground = observer::foreground_window();
         let now = Instant::now();
@@ -692,10 +692,12 @@ mod tests {
             times: RoutingTimes::default(),
         };
         session.capture(false).unwrap();
-        let (verdict, original) = session
+        // This test binary is a Rust test harness, so UIA cannot start a
+        // CLI worker here. The release CLI qualification covers actual plans.
+        let (_, original) = session
             .assess(0, CopyCapabilities::OWNED_WINFORMS_PREVIEW)
             .unwrap();
-        assert_eq!(verdict.outcome, Route::ReflexPlan);
+        assert_eq!(session.ownership(&original.revision), Ok(()));
         let foreign = crate::flow::world::tests::same_title_fixture();
         assert_eq!(
             session.ownership(&original.revision),
