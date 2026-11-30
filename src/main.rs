@@ -117,6 +117,7 @@ fn main() -> Result<()> {
             [op] if op == "recover-owned" => neural_runtime::campaign::recover(),
             [status] if status == "status" => neural_runtime::campaign::status(),
             [op, client, model] if op == "shared-pipe" => neural_runtime::campaign::shared_pipe(client, model),
+            [op,stage,arm,index] if op=="sample" => neural_runtime::llama::sample(stage,arm,index.parse()?),
             [op, protocol, case] if op == "diagnose" => neural_runtime::llama::protocol(case, protocol),
             [op, mode] if op == "fit" => neural_runtime::fit::run(mode),
             [op, case] if op == "inspect-cpu" => neural_runtime::llama::inspect(case),

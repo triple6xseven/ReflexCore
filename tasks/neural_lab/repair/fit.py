@@ -5,7 +5,8 @@ import math
 import os
 from pathlib import Path
 import sys
-import time
+import shutil
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -46,6 +47,20 @@ def main():
     recipe = packet["recipe"]
     if len(recipe) != 64:
         raise ValueError("invalid recipe")
+    # Reserve room for the largest local export plus the previous checkpoint.
+    growth = 640 * 1024**2
+    if shutil.disk_usage(ROOT).free < 12*1024**3 + growth:
+        raise ValueError("free disk below campaign floor")
+    retained = 0
+    for directory, folders, files in os.walk(ROOT, onerror=lambda e: (_ for _ in ()).throw(e)):
+        for name in folders:
+            entry = Path(directory) / name
+            if entry.is_symlink() or entry.is_junction():
+                raise ValueError("unaccounted redirected lab directory")
+        for name in files:
+            retained += (Path(directory) / name).stat().st_size
+        if retained + growth > 16*1024**3:
+            raise ValueError("lab retention allowance exhausted")
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     torch.use_deterministic_algorithms(True)
@@ -61,6 +76,13 @@ def main():
     manifest = json.loads((base_path / "manifest.json").read_text())
     if manifest["revision"] != BASE_REV or manifest["files"]["model.safetensors"] != WEIGHTS:
         raise ValueError("base identity")
+    for name, required in {
+        "tokenizer.json":"9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+        "tokenizer_config.json":"4ec77d44f62efeb38d7e044a1db318f6a939438425312dfa333b8382dbad98df",
+        "config.json":"8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a",
+    }.items():
+        if manifest["files"].get(name) != required:
+            raise ValueError("unrecognized base or tokenizer configuration")
     for name, sha in manifest["files"].items():
         if Path(name).name != name:
             raise ValueError("invalid manifest path")
@@ -135,12 +157,15 @@ def main():
     # Accumulate the update in FP32, then explicitly round the merged layer to BF16.
     if mode == "a":
         merged = OUT / f"merged-{recipe}"
-        merged.mkdir(exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix="export-stage-",dir=OUT))
         with torch.no_grad():
             linear.weight.copy_(linear.weight.float().addmm(adapter.up.weight,adapter.down.weight))
         model.model.layers[-1].mlp.down_proj = linear
-        model.save_pretrained(merged, safe_serialization=True)
-        tokenizer.save_pretrained(merged)
+        model.save_pretrained(stage, safe_serialization=True)
+        tokenizer.save_pretrained(stage)
+        if merged.exists():
+            raise ValueError("existing export preserved")
+        stage.rename(merged)
     print(json.dumps({"complete":True,"mode":mode,"resumed_at":completed,"steps":steps,
                       "microbatches":steps*micro,"training_tokens":tokens,"base_revision":BASE_REV}),flush=True)
 

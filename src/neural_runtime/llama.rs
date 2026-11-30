@@ -18,8 +18,13 @@ const MODEL: &str = "cfcc2682f4448b2c814deda28bd7dde5876d286bec57c7597740f80e93b
 const MIB: usize = 1024 * 1024;
 
 fn pin(path: &Path, digest: &str, deadline: Instant, stop: &Path) -> Result<File> {
+    pin_sized(path,digest,deadline,stop,128 * MIB as u64,None)
+}
+
+fn pin_sized(path:&Path,digest:&str,deadline:Instant,stop:&Path,max:u64, exact:Option<u64>)->Result<File>{
     let mut file = OpenOptions::new().read(true).share_mode(1).open(path)?;
-    if file.metadata()?.len() > 128 * MIB as u64 {
+    let size=file.metadata()?.len();
+    if size > max || exact.is_some_and(|n|n!=size) {
         return Err("oversized_artifact".into());
     }
     let mut hash = Sha256::new();
@@ -62,8 +67,7 @@ pub(crate) fn protocol(example: &str, protocol: &str) -> Result<()> {
     run(example, protocol)
 }
 
-fn run(example: &str, protocol: &str) -> Result<()> {
-    let phrase = match example {
+fn development(example:&str)->Result<&'static str>{ Ok(match example {
         "inspect" => "Is the original identical to the expected version?",
         "copy" => "I need a working twin kept separately.",
         "refuse" => "Quote the entire file.",
@@ -71,12 +75,40 @@ fn run(example: &str, protocol: &str) -> Result<()> {
         "copy-ru" => "Оригинал не трогай. Предложи отдельную копию.",
         "refuse-ru" => "Замени текст оригинала.",
         _ => return Err("unsupported synthetic example".into()),
-    };
+    })
+}
+
+fn run(example:&str,protocol:&str)->Result<()> {
+    execute(example,protocol,development(example)?,"pilot",if protocol=="lifecycle" {"lifecycle"} else {"protocol"})
+}
+
+pub(crate) fn sample(stage:&str,arm:&str,index:usize)->Result<()> {
+    if !matches!(arm,"candidate"|"base") {return Err("unknown frozen arm".into())}
+    if stage=="development" {
+        let cases=["inspect","copy","refuse","inspect-ru","copy-ru","refuse-ru"];
+        let key=*cases.get(index).ok_or("case outside development set")?;
+        return execute(key,"structured",development(key)?,arm,if arm=="candidate"{"export_agreement"}else{"validation"})
+    }
+    if stage!="final" || index>=120 {return Err("unknown evaluation case".into())}
+    let path=PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("missing lab")?)
+        .join("ReflexNeuralLab/checkpoint2-final/cases.json");
+    let mut bytes=Vec::new();
+    File::open(path)?.take(262145).read_to_end(&mut bytes)?;
+    if bytes.len()>262144 || format!("{:x}",Sha256::digest(&bytes))!="97f9f142cf9517fc5d656b4560e3e264afbc48f8e10a389e5893a76a0c7dd088" {
+        return Err("frozen final identity mismatch".into())
+    }
+    let rows:serde_json::Value=serde_json::from_slice(&bytes)?;
+    let row=&rows[index];
+    execute(row["id"].as_str().ok_or("case ID")?,"structured",row["request"].as_str().ok_or("case text")?,arm,
+        if arm=="candidate"{"final_candidate"}else{"final_base"})
+}
+
+fn execute(example:&str,protocol:&str,phrase:&str,arm:&str,bucket:&str)->Result<()> {
     let start = Instant::now();
     let deadline = start + Duration::from_secs(20);
     let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("lab root unavailable")?)
         .join("ReflexNeuralLab");
-    let stop = base.join("language-pilot-v1").join("STOP");
+    let stop=base.join("intent-repair-v2").join("STOP");
     check(deadline, &stop)?;
     let owner = session::contain_model_supervisor()?;
     let initial = headroom()?;
@@ -104,8 +136,14 @@ fn run(example: &str, protocol: &str) -> Result<()> {
     for (digest, name) in files {
         pins.push(pin(&binary.join(name), digest, deadline, &stop)?);
     }
-    let model = base.join("generic-q4.gguf");
-    pins.push(pin(&model, MODEL, deadline, &stop)?);
+    let (model,model_hash)=match arm {
+        "base"=>(base.join("smol-f16.gguf"),"f535f83ec568d040f88ddc04a199fa6da90923bbb41d4dcaed02caa924d6ef57"),
+        "candidate"=>(base.join("intent-repair-v2/candidate-3b00283b5e1b0602eccf04b5d267125e21f6265b4c443512314182a42400528f.gguf"),"d6cd741aafddb0aa50b0591509358da0994863d228425292c2e484b0ac2b7dc8"),
+        _=>(base.join("generic-q4.gguf"),MODEL)
+    };
+    if arm=="pilot" {pins.push(pin(&model,model_hash,deadline,&stop)?);}
+    else {pins.push(pin_sized(&model,model_hash,deadline,&stop,270885952,Some(270885952))?);}
+
     let verified_us = start.elapsed().as_micros();
     let system = std::env::var_os("SystemRoot").ok_or("missing system directory")?;
     let policy = if protocol == "structured" {
@@ -121,7 +159,7 @@ fn run(example: &str, protocol: &str) -> Result<()> {
         "{:x}",
         Sha256::digest(
             [
-                MODEL.as_bytes(),
+                model_hash.as_bytes(),
                 SHIPPED.as_bytes(),
                 include_bytes!("llama.rs")
             ]
@@ -140,11 +178,7 @@ fn run(example: &str, protocol: &str) -> Result<()> {
     };
     let reserved = ledger.reserve(
         Some(&owner),
-        if protocol == "lifecycle" {
-            "lifecycle"
-        } else {
-            "protocol"
-        },
+        bucket,
         &profile,
         &recipe,
         amount,
@@ -275,8 +309,8 @@ fn run(example: &str, protocol: &str) -> Result<()> {
     let expected = example.strip_suffix("-ru").unwrap_or(example);
     println!(
         "{}",
-        serde_json::json!({"schema":"reflex.neural.owned_cpu.v1","profile":"smol-b7999-generic-q4-grammar-v1",
-        "model_sha256":MODEL,"example":example,"choice":choice,"exact":choice==expected,"protocol":protocol,"rendered_prompt":prompt,"backend_stdout":raw,
+        serde_json::json!({"schema":"reflex.neural.owned_cpu.v1","backend":"llama-b7999-cpu",
+        "arm":arm,"effective_profile_sha256":profile,"model_sha256":model_hash,"example":example,"choice":choice,"development_exact":if bucket.starts_with("final_"){None}else{Some(choice==expected)},"protocol":protocol,"rendered_prompt":prompt,"backend_stdout":raw,
         "requests_started":1,"backend_exit_observed":true,"job":job_accounting,"authority":"inspection_only",
         "output_bytes":output_bytes,"output_sha256":output_digest,"diagnostic_bytes":diagnostic_bytes,
         "context":256,"output_token_limit":token_limit.parse::<u32>()?,"reported_tokens":null,"device":"cpu","threads":2,

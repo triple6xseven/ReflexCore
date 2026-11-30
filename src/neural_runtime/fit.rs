@@ -36,6 +36,8 @@ pub(crate) fn run(mode: &str) -> Result<()> {
     let (bucket, seconds, updates, microbatches) = match mode {
         "diagnostic" => ("fit_diagnostic", 168, 4, 4),
         "a" => ("fit_a", 900, 16, 16),
+        "export" => ("export_agreement",45,0,0),
+        "reference" => ("export_agreement",120,0,0),
         _ => return Err("unsupported training recipe".into()),
     };
     let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("runtime root unavailable")?)
@@ -46,7 +48,7 @@ pub(crate) fn run(mode: &str) -> Result<()> {
     let memory = headroom()?;
     // Previous measured BF16 Smol process private footprint was ~958 MB.
     // Reuse the published conservative 1024 MiB working envelope and floors.
-    let ram_min = (768 + if mode == "a" { 1280 } else { 1024 }) * MIB;
+    let ram_min = (768 + match mode {"a"|"reference"=>1280,"export"=>256,_=>1024}) * MIB;
     let commit_min = (1024 + 1024) * MIB;
     if memory.available < ram_min || memory.commit < commit_min {
         return Err(format!(
@@ -58,7 +60,7 @@ pub(crate) fn run(mode: &str) -> Result<()> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tasks/neural_lab/repair");
     let mut recipe = Sha256::new();
     recipe.update(b"smol:12fd25f:cpu-bf16:rank8:last-down:adamw:seed1731:v2");
-    recipe.update(mode.as_bytes());
+    recipe.update(if matches!(mode,"export"|"reference") {b"a"} else {mode.as_bytes()});
     let mut pins = Vec::new();
     for &(name, expected) in RECIPE {
         let mut file = OpenOptions::new()
@@ -76,13 +78,24 @@ pub(crate) fn run(mode: &str) -> Result<()> {
         pins.push(file);
     }
     let recipe = format!("{:x}", recipe.finalize());
+    let fit_recipe=recipe.clone();
+    let script=match mode {"export"=>"export.py","reference"=>"reference.py",_=>"fit.py"};
+    let recipe=if matches!(mode,"export"|"reference") {
+        let expected:&[u8]=if mode=="reference"{include_bytes!("../../tasks/neural_lab/repair/reference.py")}else{include_bytes!("../../tasks/neural_lab/repair/export.py")};
+        let mut file=OpenOptions::new().read(true).share_mode(1).open(dir.join(script))?;
+        let mut content=Vec::new();
+        (&mut file).take((expected.len()+1) as u64).read_to_end(&mut content)?;
+        if content!=expected {return Err("export source changed".into())}
+        pins.push(file);
+        format!("{:x}",Sha256::digest([fit_recipe.as_bytes(),expected].concat()))
+    }else{recipe};
     let profile = format!(
         "{:x}",
         Sha256::digest(b"smol:12fd25f77366fa6b3b4b768ec3050bf629380bac:cpu:bfloat16:2:256:v2")
     );
     let amount = Units {
         seconds,
-        generations: 0,
+        generations: if mode=="reference"{6}else{0},
         updates,
         microbatches,
     };
@@ -92,7 +105,7 @@ pub(crate) fn run(mode: &str) -> Result<()> {
     let started = Instant::now();
     let mut child = Command::new(root.join("venv/Scripts/python.exe"))
         .args(["-I", "-B", "-X", "utf8"])
-        .arg(dir.join("fit.py"))
+        .arg(dir.join(script))
         .arg(mode)
         .env("HF_HUB_OFFLINE", "1")
         .env("TRANSFORMERS_OFFLINE", "1")
@@ -102,7 +115,7 @@ pub(crate) fn run(mode: &str) -> Result<()> {
         .spawn()?;
     let job = session::contain(&child)?;
     let mut input = child.stdin.take().ok_or("worker stdin unavailable")?;
-    let packet = serde_json::json!({"schema":"reflex.managed.fit.v2","recipe":recipe,"mode":mode});
+    let packet = serde_json::json!({"schema":"reflex.managed.fit.v2","recipe":recipe,"mode":mode,"fit_recipe":fit_recipe});
     writeln!(input, "{packet}")?;
     drop(input);
     let (status,minimum,job_accounting)=super::owned::wait(&mut child,&job,deadline,&stop,memory,headroom)?;
