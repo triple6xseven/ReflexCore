@@ -41,7 +41,7 @@ $sequence=0
 $watch=[Diagnostics.Stopwatch]::StartNew()
 $mutex=$null
 $mutexHeld=$false
-$providerLease=$null
+
 $ownedPath=''
 $demoCreated=$false
 $script:lastTps=0.0
@@ -225,10 +225,16 @@ function Try-UnloadOwnedModel {
 function Send-GuardedModelRequest($client,$content) {
     $cancel=[Threading.CancellationTokenSource]::new()
     $reservation=$null
-    $ended=$false
+    $requestLease=$null
+    $ended=$true
     try{
         Require-NotStopped
         $reservation=Start-NeuralReservation 'vision' $Model
+        $leaseDir=Join-Path $env:LOCALAPPDATA 'ReflexCore/provider-leases'
+        [void][IO.Directory]::CreateDirectory($leaseDir)
+        $requestLease=[IO.File]::Open((Join-Path $leaseDir 'ollama-11434.lock'),'OpenOrCreate','Write','None')
+        Require-NotStopped
+        $ended=$false
         $pending=$client.PostAsync('http://127.0.0.1:11434/api/generate',$content,$cancel.Token)
         while(!$pending.IsCompleted){
             if(!$pending.Wait(150) -and (Test-StopRequested)){
@@ -245,7 +251,7 @@ function Send-GuardedModelRequest($client,$content) {
             Require-NotStopped
         }catch{$reply.Dispose();throw}
         return $reply
-    }finally{$cancel.Dispose();if($reservation){Close-NeuralReservation $reservation $ended}}
+    }finally{$cancel.Dispose();if($requestLease){$requestLease.Dispose()};if($reservation){Close-NeuralReservation $reservation $ended}}
 }
 function Initialize-VisualModel {
     if($script:modelLoadedAtStart -cne $false){return}
@@ -513,9 +519,6 @@ try {
     if(-not $mutexHeld) {throw 'Another VisionLoop session is active'}
     Require-NotStopped
     if($Action -ne 'DemoNotepad' -or $Route -eq 'Visual'){
-        $leaseDir=Join-Path $env:LOCALAPPDATA 'ReflexCore/provider-leases'
-        [void][IO.Directory]::CreateDirectory($leaseDir)
-        $providerLease=[IO.File]::Open((Join-Path $leaseDir 'ollama-11434.lock'),'OpenOrCreate','Write','None')
         $script:modelLoadedAtStart=Test-ModelAlreadyLoaded
     }
     Write-Stage 'ready'
@@ -646,7 +649,7 @@ try {
     throw
 } finally {
     try {Try-UnloadOwnedModel}catch{}
-    if($null -ne $providerLease){$providerLease.Dispose()}
+
     if($mutexHeld -and $null -ne $mutex){try{$mutex.ReleaseMutex()}catch{}}
     if($null -ne $mutex){$mutex.Dispose()}
 }

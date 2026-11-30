@@ -114,6 +114,7 @@ fn main() -> Result<()> {
     #[cfg(windows)]
     if command == "neural-campaign" {
         return match &args[1..] {
+            [op] if op == "recover-owned" => neural_runtime::campaign::recover(),
             [status] if status == "status" => neural_runtime::campaign::status(),
             [op, client, model] if op == "shared-pipe" => neural_runtime::campaign::shared_pipe(client, model),
             [op, protocol, case] if op == "diagnose" => neural_runtime::llama::protocol(case, protocol),

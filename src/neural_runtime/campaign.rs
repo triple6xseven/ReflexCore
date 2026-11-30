@@ -91,10 +91,27 @@ impl SharedRequest {
         {
             return Err("invalid provider model".into());
         }
+        let sampled=super::owned::headroom()?;
+        if sampled.available < 768*1024*1024 || sampled.commit < 1024*1024*1024 {
+            return Err("provider admission deferred under measured host pressure".into());
+        }
         let ledger = Ledger::host()?;
-        ledger.0.execute("INSERT INTO attempt(campaign,profile,recipe,status,seconds,generations,updates,microbatches)
+        Self::begin_in(ledger, client, model)
+    }
+
+    pub(crate) fn begin_in(mut ledger: Ledger, client: &str, model: &str) -> Result<Self> {
+        let tx = ledger
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Completed non-campaign requests have no historical spending authority.
+        tx.execute(
+            "DELETE FROM attempt WHERE campaign='local-provider' AND status='ended'",
+            [],
+        )?;
+        tx.execute("INSERT INTO attempt(campaign,profile,recipe,status,seconds,generations,updates,microbatches)
             VALUES('local-provider',?1,?2,'reserved',0,0,0,0)", params![model,client])?;
-        let id = ledger.0.last_insert_rowid();
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
         Ok(Self { ledger, id })
     }
 
@@ -131,11 +148,23 @@ pub(crate) fn shared_pipe(client: &str, model: &str) -> Result<()> {
     request.close(ended)
 }
 
-pub(crate) fn status() -> Result<()> {
-    let ledger = Ledger::host()?;
+pub(crate) fn recover() -> Result<()> {
     println!(
         "{}",
-        serde_json::json!({"campaign":CAMPAIGN,"active":ledger.active()?})
+        serde_json::json!({"recovered":Ledger::host()?.recover_owned()?})
+    );
+    Ok(())
+}
+
+pub(crate) fn status() -> Result<()> {
+    let ledger = Ledger::host()?;
+    let mut statement=ledger.0.prepare("SELECT bucket,COUNT(*),SUM(seconds),SUM(generations),SUM(updates),SUM(microbatches) FROM attempt WHERE campaign=?1 GROUP BY bucket ORDER BY bucket")?;
+    let charges=statement.query_map([CAMPAIGN],|r|Ok(serde_json::json!({"bucket":r.get::<_,String>(0)?,
+        "attempts":r.get::<_,i64>(1)?,"charged_seconds":r.get::<_,i64>(2)?,"generations":r.get::<_,i64>(3)?,
+        "charged_updates":r.get::<_,i64>(4)?,"charged_microbatches":r.get::<_,i64>(5)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    println!(
+        "{}",
+        serde_json::json!({"campaign":CAMPAIGN,"active":ledger.active()?,"charges":charges})
     );
     Ok(())
 }
@@ -159,12 +188,14 @@ impl Ledger {
             id INTEGER PRIMARY KEY, bucket TEXT NOT NULL DEFAULT 'outside', campaign TEXT NOT NULL, profile TEXT NOT NULL, recipe TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN ('reserved','unknown','ended')),
             seconds INTEGER NOT NULL, generations INTEGER NOT NULL, updates INTEGER NOT NULL, microbatches INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS owned_job(attempt INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, pid INTEGER NOT NULL, created INTEGER NOT NULL);
             CREATE UNIQUE INDEX IF NOT EXISTS heavy_slot ON attempt((1)) WHERE status != 'ended';")?;
         Ok(Self(db))
     }
 
     pub(crate) fn reserve(
         &mut self,
+        owner: Option<&crate::uia_actions::session::ModelOwner>,
         bucket: &str,
         profile: &str,
         recipe: &str,
@@ -192,6 +223,9 @@ impl Ledger {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if matches!(bucket,"fit_a"|"fit_b") && tx.query_row("SELECT EXISTS(SELECT 1 FROM attempt WHERE campaign=?1 AND bucket=?2 AND recipe<>?3)",params![CAMPAIGN,bucket,recipe],|r|r.get::<_,bool>(0))? {
+            return Err("substantive recipe already frozen".into());
+        }
         for (caps, selected) in [(limit, None), (allocation, Some(bucket))] {
             let fits: bool = tx.query_row(
             "SELECT COALESCE(SUM(seconds),0)+?2<=?6
@@ -217,14 +251,41 @@ impl Ledger {
         tx.execute("INSERT INTO attempt(bucket,campaign,profile,recipe,status,seconds,generations,updates,microbatches)
         VALUES(?8,?1,?2,?3,'reserved',?4,?5,?6,?7)",params![CAMPAIGN,profile,recipe,amount.seconds,amount.generations,amount.updates,amount.microbatches,bucket])?;
         let id = tx.last_insert_rowid();
+        if let Some(owner) = owner {
+            tx.execute(
+                "INSERT INTO owned_job VALUES(?1,?2,?3,?4)",
+                params![id, owner.job_name, owner.pid, i64::try_from(owner.created)?],
+            )?;
+        }
         tx.commit()?;
         Ok(id)
+    }
+
+    pub(super) fn recover_owned(&mut self) -> Result<bool> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let row:Option<(i64,String)>=tx.query_row("SELECT a.id,j.name FROM attempt a JOIN owned_job j ON j.attempt=a.id WHERE a.status='reserved'",[],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+        let Some((id, name)) = row else {
+            return Ok(false);
+        };
+        // The global kernel object outlives every associated process. A denied
+        // open or existing object cannot prove the previously owned tree ended.
+        if !crate::uia_actions::session::model_job_gone(&name)? {
+            return Ok(false);
+        }
+        tx.execute(
+            "UPDATE attempt SET status='ended' WHERE id=?1 AND status='reserved'",
+            [id],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     // Only the owning supervisor may call this after witnessing terminal exit.
     pub(crate) fn finish(&mut self, id: i64, observed: Units) -> Result<()> {
         let changed=self.0.execute("UPDATE attempt SET status='ended',seconds=?2,generations=?3,updates=?4,microbatches=?5
-         WHERE id=?1 AND status='reserved' AND seconds>=?2 AND generations>=?3 AND updates>=?4 AND microbatches>=?5",
+         WHERE id=?1 AND status='reserved' AND generations>=?3 AND updates>=?4 AND microbatches>=?5",
          params![id,observed.seconds,observed.generations,observed.updates,observed.microbatches])?;
         if changed != 1 {
             return Err("invalid or duplicate terminal accounting".into());
@@ -275,22 +336,26 @@ mod tests {
             microbatches: 0,
         };
         let mut a = Ledger::open(&root).unwrap();
-        let id = a.reserve("protocol", &hash, &hash, debit, caps).unwrap();
+        let id = a
+            .reserve(None, "protocol", &hash, &hash, debit, caps)
+            .unwrap();
         let mut other = Ledger::open(&root).unwrap();
         assert!(other
-            .reserve("protocol", &hash, &hash, debit, caps)
+            .reserve(None, "protocol", &hash, &hash, debit, caps)
             .is_err());
         a.finish(id, debit).unwrap();
         assert!(a.finish(id, debit).is_err());
         drop(a);
         assert!(other
-            .reserve("protocol", &hash, &"b".repeat(64), debit, caps)
+            .reserve(None, "protocol", &hash, &"b".repeat(64), debit, caps)
             .is_err());
         let one = Units {
             generations: 1,
             ..debit
         };
-        let last = other.reserve("protocol", &hash, &hash, one, caps).unwrap();
+        let last = other
+            .reserve(None, "protocol", &hash, &hash, one, caps)
+            .unwrap();
         other.unknown(last).unwrap();
         drop(other);
         let mut reopened = Ledger::open(&root).unwrap();
@@ -300,3 +365,6 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+mod recovery_tests;

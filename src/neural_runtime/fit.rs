@@ -1,5 +1,5 @@
 use super::campaign::{Ledger, Units, CEILING};
-use super::llama::{check, headroom};
+use super::owned::{check, headroom};
 use crate::uia_actions::session;
 use sha2::{Digest, Sha256};
 use std::fs::OpenOptions;
@@ -86,9 +86,9 @@ pub(crate) fn run(mode: &str) -> Result<()> {
         updates,
         microbatches,
     };
-    session::contain_model_supervisor()?;
+    let owner=session::contain_model_supervisor()?;
     let mut ledger = Ledger::host()?;
-    let id = ledger.reserve(bucket, &profile, &recipe, amount, CEILING)?;
+    let id = ledger.reserve(Some(&owner),bucket, &profile, &recipe, amount, CEILING)?;
     let started = Instant::now();
     let mut child = Command::new(root.join("venv/Scripts/python.exe"))
         .args(["-I", "-B", "-X", "utf8"])
@@ -105,19 +105,8 @@ pub(crate) fn run(mode: &str) -> Result<()> {
     let packet = serde_json::json!({"schema":"reflex.managed.fit.v2","recipe":recipe,"mode":mode});
     writeln!(input, "{packet}")?;
     drop(input);
-    let status: Result<_> = (|| loop {
-        check(deadline, &stop)?;
-        let sampled = headroom()?;
-        if sampled.available < 768 * MIB || sampled.commit < 1024 * MIB {
-            return Err(format!("fit pressure floor: available={} commit_headroom={}",sampled.available,sampled.commit).into());
-        }
-        if let Some(exit) = child.try_wait()? {
-            break Ok(exit);
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    })();
-    drop(job);
-    child.wait()?;
+    let (status,minimum,job_accounting)=super::owned::wait(&mut child,&job,deadline,&stop,memory,headroom)?;
+    println!("{}",serde_json::json!({"job":job_accounting,"headroom_minimum_bytes":minimum}));
     // A worker interruption can occur between a real optimizer step and its
     // checkpoint. Charge the upper bound; recovery cannot refund that step.
     let measured = started.elapsed().as_millis().div_ceil(1000).try_into()?;

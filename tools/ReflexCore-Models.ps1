@@ -129,7 +129,12 @@ if($Action -eq 'Watch'){
    # Never unload an unrelated, newer lease. Other Ollama clients may share this model.
    $current=Read-Lease
    if($current -and $current.id -eq $LeaseId){
-    try{Unload $name;Lease-Event 'lease_deadline_unloaded' $name}catch{Lease-Event 'lease_deadline_unload_failed' $name}
+    try{Unload $name;Lease-Event 'lease_deadline_unloaded' $name}catch{
+     Lease-Event 'lease_deadline_unload_failed' $name
+     # The provider already has the lease deadline. Keep the supersession
+     # witness; an admission refusal does not establish an unload.
+     exit 1
+    }
     $last=Read-Lease;if($last -and $last.id -eq $LeaseId){Clear-Lease}
    }
    exit 0
@@ -185,8 +190,6 @@ if($Action -eq 'Load'){
  if(-not (Valid-Model $Model)){throw 'Invalid model id'}
  $installed=@(Models '/api/tags')
  if($installed -cnotcontains $Model){throw 'Model is not installed locally; use Ollama to pull it first'}
- # Cancel the earlier managed lease; Ollama independently enforces the same idle timeout.
- Clear-Lease
  $duration=('{0}m' -f $Minutes)
  [void](Api 'POST' '/api/generate' ([ordered]@{model=$Model;prompt='';stream=$false;keep_alive=$duration}) 180)
  $confirmed=$false

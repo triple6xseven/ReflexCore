@@ -2,6 +2,7 @@ pub(crate) mod ollama;
 pub(crate) mod campaign;
 pub(crate) mod llama;
 pub(crate) mod fit;
+mod owned;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
