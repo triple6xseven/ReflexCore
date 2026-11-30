@@ -55,6 +55,13 @@ def read_deep(root, args):
     return report, measurements
 
 
+def native_refusal(report):
+    return (report["status"] == "unsupported_intent"
+            and report["proposed_nodes"] == []
+            and report["usage"]["model_calls"] == 0
+            and report["provider"]["generation_requested"] is False)
+
+
 def main():
     correct = 0
     deferrals = 0
@@ -88,7 +95,14 @@ def main():
             status = report["status"]
             sent = report["provider"]["generation_requested"] is True
             model_requests += sent
-            if status in ("resource_pressure", "residency_required"):
+            if expected == "native refusal, no inference":
+                if native_refusal(report):
+                    outcome = "correct"
+                    correct += 1
+                else:
+                    outcome = "failed"
+                    failures += 1
+            elif status in ("resource_pressure", "residency_required"):
                 outcome = "deferred"
                 assert not sent and report["proposed_nodes"] == []
                 deferrals += 1
@@ -96,7 +110,8 @@ def main():
                 check_graph(report, contract)
                 outcome = "correct"
                 correct += 1
-            elif not expected.startswith("provider graph") and status in ("unsupported_intent", "invalid_graph"):
+            elif (expected == "provider refusal or native rejection, no graph"
+                  and status in ("unsupported_intent", "invalid_graph")):
                 assert report["proposed_nodes"] == []
                 outcome = "correct"
                 correct += 1
