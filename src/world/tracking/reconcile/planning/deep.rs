@@ -117,7 +117,7 @@ fn validate_graph(
 }
 
 fn intent_allowed(text: &str) -> bool {
-    const WORDS: &str = "a afterwards and before but can change check colleague confirm copy create current distinct do does exactly file first for give if in independent is it item keep later leave leaving make match matches matching me my no notes now only original outline outlining plan place prepare proposal propose protecting ready record reference scratch second separate send start status that the then to true use verdict version want whether while with words working yes";
+    const WORDS: &str = "a afterwards and before but can change check colleague confirm copy create current distinct do does exactly file first for give if in independent is it item keep later leave leaving make match matches matching me my no notes now on only or original outline outlining plan place prepare proposal propose protecting ready record reference scratch second separate send start status that the then to true use verdict version want whether while with words working yes";
     if text.is_empty()
         || text.len() > 240
         || !text
@@ -703,6 +703,16 @@ mod tests {
         assert!(!intent_allowed(
             "Make a separate copy and check the words in that copy."
         ));
+        for line in include_str!("../../../../../docs/DEEP-CASES.md")
+            .lines()
+            .filter(|line| line.starts_with("| held-") && line.contains("| provider graph,"))
+        {
+            let text = line.split('|').nth(3).unwrap().trim();
+            assert!(
+                intent_allowed(text),
+                "supported fixture input omitted from vocabulary: {text}"
+            );
+        }
         assert!(!intent_allowed("Copy C:\\private\\report.txt"));
     }
 }
