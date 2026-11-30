@@ -71,7 +71,7 @@ Checkpoint B, Entity and State Tracking, closed in PR #28 at 937dada
 with [Windows CI 46321522182](https://github.com/triple6xseven/ReflexCore/actions/runs/46321522182).
 Checkpoint C, State Reconciliation, closed in PR #29 at 520ed40
 with [Windows CI 46323794246](https://github.com/triple6xseven/ReflexCore/actions/runs/46323794246).
-Checkpoint D adds [State-Aware Planning](WORLD-STATE.md#state-aware-planning)
-for the read-only current-generation fixture preview. Checkpoint E will
-qualify the full observation-to-proposal path and the separate authorization,
-owned execution and terminal verification boundary.
+Checkpoint D, State-Aware Planning, closed in PR #30 at 96dad43
+with [Windows CI 46326168129](https://github.com/triple6xseven/ReflexCore/actions/runs/46326168129).
+Checkpoint E adds the [World State 0.8.4 acceptance](WORLD-STATE-QUALIFICATION.md).
+The next release begins with a [read-only router decision contract](WORLD-STATE-QUALIFICATION.md#085-first-implementation-checkpoint).

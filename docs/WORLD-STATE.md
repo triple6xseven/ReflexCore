@@ -311,3 +311,10 @@ WinForms composition through its normal execution boundary and independently
 read back the terminal artifact. Verify that the observed preview grants no
 authority, the real executor owns its distinct fixture and outputs, and
 historical reports cannot cross the approval or dispatch boundary.
+
+## End-to-end qualification
+
+The [World State qualification guide](WORLD-STATE-QUALIFICATION.md) documents
+the live Windows preview, separate exact queue approval, owned composition,
+recovery and independent byte readback. The fixture and report remain private
+and process-local. The scope covers the registered WinForms copy workflow.

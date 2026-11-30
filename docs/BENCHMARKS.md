@@ -765,3 +765,40 @@ including its identifier strings and route buffer and excluding allocator
 overhead. The index retains zero proposals. The synthetic proposal
 serialized to 1,421 bytes. These measurements apply to the bounded
 fixture route. They exclude work for larger graphs, routing and execution.
+
+
+## 0.8.4 World State Qualification
+
+On Windows x64 build 26300, Ryzen 5 4600H and 7.37 GiB usable RAM,
+12 alternating pairs compared direct queue authorization with a live
+World State preview followed by the same authorization path. Each arm
+used the background WinForms four-step copy, the same fixture content,
+suffix and verification contract, and a unique destination. Both arms
+verified 12/12, with zero failures and zero model calls.
+
+Direct versus preview p50/p95 in milliseconds was 1967/2738 versus
+2704/3779 for total wall time, 8.4/19.6 versus 7.8/12.0 for review and
+approval processing, 1948/2711 versus 1850/2486 for authorized execution,
+and 1.36/15.23 versus 1.00/2.38 for separate terminal disk readback.
+Execution time includes the runtime verifier and terminal queue commit.
+External readback independently reopened both the owned source and the
+derived file. The test operator waited zero milliseconds in each arm.
+Process setup for the harness and tray compilation are outside the totals.
+
+The preview's fixture startup and acquisition p50/p95 were 619.7/927.8
+and 148.0/259.7 ms, respectively. Index update, state query,
+reconciliation, planner-input construction, route selection and
+applicability checking p50/p95 in microseconds were 17.05/20.40,
+3.35/4.10, 2.55/18.30, 0.50/0.70, 55.7/85.1 and 2.85/5.70.
+These timings are from the same 12 preview trials. The full preview
+report was 1821/1822 bytes p50/p95. The queue receipt was 435 bytes
+in both arms.
+
+Sampled process-tree CPU p50/p95 was 2039/3141 ms direct and 2750/3953 ms
+with preview. Sampled concurrent private memory was 225.2/232.5 MB and
+224.8/231.9 MB, respectively. The tree includes the test PowerShell
+supervisor and its subprocesses. The Python sampler is excluded.
+Sampling can miss transient children and their final CPU counters.
+p95 is nearest-rank and is the maximum at this sample size. The results
+measure the incremental preview in this fixture, and do not establish
+an execution speedup.

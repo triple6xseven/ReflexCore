@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$CrashComposition,[switch]$CrashDuringTerminalMove,[switch]$CompareComposition,[switch]$CompareManualComposition,[switch]$NotepadFocus,[switch]$Benchmark,[switch]$Mcp,[switch]$Composition,[switch]$BackgroundCompositionOnly,[ValidateRange(1,30)][int]$Sessions=4,
+param([switch]$WorldStateQualification,[switch]$CrashComposition,[switch]$CrashDuringTerminalMove,[switch]$CompareComposition,[switch]$CompareManualComposition,[switch]$NotepadFocus,[switch]$Benchmark,[switch]$Mcp,[switch]$Composition,[switch]$BackgroundCompositionOnly,[ValidateRange(1,30)][int]$Sessions=4,
       [ValidateRange(1,30)][int]$WarmRuns=5,[string]$MetricsFile,[switch]$RequireOllamaStopped)
 $ErrorActionPreference='Stop'
 if($BackgroundCompositionOnly -and !($Mcp -and $Composition)){throw 'BackgroundCompositionOnly requires -Mcp -Composition'}
@@ -74,7 +74,7 @@ try{
     foreach($f in 'tasks/compose-text.ps1','tools/ReflexCore-Fixture.ps1','tools/ReflexCore-VisionHost.cs','tools/ReflexCore-VisionLoop.ps1','tools/ReflexCore-NotepadReceipt.ps1','tools/ReflexCore-SkillMemory.ps1','tools/ReflexCore-QueuedWorker.ps1','tools/ReflexCore-ExtensionRename.cs','tasks/rename-extensions.ps1','tasks/verify-handoff.ps1','target/release/reflexcore.exe'){
         Copy-Item -LiteralPath (Join-Path $root $f) -Destination (Join-Path $fixture $f)
     }
-    $sources=@('Queue','Tray','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
+    $sources=@('Queue','Tray','ResourceCounters','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
     $assembly=Join-Path $fixture 'QueueFixture.dll'
     $references=@('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Management.dll','System.Web.Extensions.dll')
     if($CrashDuringTerminalMove){
@@ -136,6 +136,9 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
         $launch=[Diagnostics.ProcessStartInfo]::new($ps,"-NoProfile -STA -EncodedCommand $args64")
         $launch.UseShellExecute=$false
         $launch.CreateNoWindow=$true
+        $crashScratch=[IO.Directory]::CreateDirectory((Join-Path $fixture 'scratch')).FullName
+        $launch.EnvironmentVariables['TEMP']=$crashScratch
+        $launch.EnvironmentVariables['TMP']=$crashScratch
         $launch.EnvironmentVariables['REFLEX_C_CRASH_FIXTURE']=$fixture
         $launch.EnvironmentVariables['REFLEX_C_CRASH_TERMINAL']=[string][int][bool]$CrashDuringTerminalMove
         $supervisor=[Diagnostics.Process]::Start($launch)
@@ -180,6 +183,11 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
         return
     }
     Open-Tray
+    if($WorldStateQualification){
+        . (Join-Path $PSScriptRoot 'Test-WorldStateQueue.ps1')
+        Invoke-WorldStateQueueQualification
+        return
+    }
     if($NotepadFocus){
         $clock=[Diagnostics.Stopwatch]::StartNew()
         $job=[ReflexCore.Bridge.CompositionInput]::new()
