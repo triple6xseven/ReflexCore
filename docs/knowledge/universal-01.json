@@ -299,6 +299,25 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "focused-reasoning-gate-01",
+      "component": "universal",
+      "topic": "focused-reasoning",
+      "kind": "unresolved",
+      "statement": "Focused diagnostic transport and revalidation have live evidence, but neither installed Ollama model qualified on the frozen semantic cases.",
+      "rationale": "Both scored 32 of 36 with explicit labels. The 2B candidate missed supported preferences; 4B substituted a copy for unsupported outbound operations. Preserve the gate and defer Deep Reasoning.",
+      "reference": "docs/FOCUSED-CASES.md",
+      "commit": "18db47904e7eed793522675d539f96ae604c27b1",
+      "dependencies": [
+        "src/world/tracking/reconcile/planning/focused.rs",
+        "tools/ReflexCore-FocusedTransport.ps1",
+        "tasks/Test-FocusedReasoning.py",
+        "docs/FOCUSED-CASES.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }
