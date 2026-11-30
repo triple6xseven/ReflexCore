@@ -315,6 +315,17 @@
         "src/world/tracking/reconcile/planning.rs",
         "docs/WORLD-STATE.md"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "world-qualification",
+      "shard": "universal-01",
+      "keys": [
+        "world state qualification",
+        "authorization boundary",
+        "adaptive router checkpoint",
+        "docs/WORLD-STATE-QUALIFICATION.md"
+      ]
     }
   ]
 }
