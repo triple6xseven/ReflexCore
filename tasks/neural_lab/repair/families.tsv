@@ -1,0 +1,46 @@
+split	label	family	en	ru
+train	inspect	equality-question	Does the original match the expected version?	Совпадает ли оригинал с ожидаемой версией?
+train	inspect	boolean-only	Give me just the yes/no result for whether the original matches.	Нужен только ответ да или нет о совпадении оригинала.
+train	inspect	read-without-copy	Check the original against the reference without making a duplicate.	Сверь оригинал с образцом, не создавая дубликат.
+train	inspect	identity-test	Test the original for equality with the expected one.	Проверь оригинал на равенство с ожидаемым вариантом.
+train	inspect	reference-check	Tell me if the original agrees with the reference.	Скажи, соответствует ли оригинал образцу.
+train	inspect	verification-only	I only need confirmation of a match for the original.	Нужно лишь подтверждение совпадения оригинала.
+train	inspect	truth-query	Is the statement that the original matches true?	Верно ли утверждение, что оригинал совпадает с образцом?
+train	inspect	comparison-result	Check for a match and return the Boolean result.	Проверь совпадение и верни логический результат.
+train	inspect	agenda-selector	Only the first agenda item applies. 1. Determine whether the original matches the reference. 2. Propose a separate copy.	Только первый пункт повестки актуален. 1. Проверить совпадение оригинала. 2. Предложить копию отдельно.
+train	inspect	leave-intact-check	Leave the document untouched and check whether it matches.	Оставь документ без изменений и проверь, совпадает ли он.
+train	copy	agenda-selector	Only the first agenda item applies. 1. Propose a separate copy. 2. Determine whether the original matches the reference.	Только первый пункт повестки актуален. 1. Предложить копию отдельно. 2. Проверить совпадение оригинала.
+train	copy	separate-proposal	Propose a separate copy of the original.	Предложи отдельную копию оригинала.
+train	copy	second-document	Suggest a second document that preserves the first.	Предложи второй документ с сохранением первого.
+train	copy	working-duplicate	Prepare a plan for a working duplicate.	Подготовь план создания рабочего дубликата.
+train	copy	original-untouched	Do not change the original. Suggest a separate copy.	Не изменяй оригинал. Предложи отдельную копию.
+train	copy	sibling-output	Plan a sibling output with the same contents.	Запланируй соседний файл с таким же содержимым.
+train	copy	duplicate-only	Recommend only an independent duplicate as the proposed output.	Предложи только независимый дубликат как планируемый результат.
+train	copy	plan-without-execution	Describe the supported separate-copy proposal without executing it.	Подготовь предусмотренное предложение по отдельной копии без исполнения.
+train	copy	original-retained	Keep the original where it is and propose its twin.	Оставь оригинал на месте и предложи его двойник.
+train	copy	copy-instead-of-edit	Recommend a new copy instead of editing the original.	Предложи новую копию вместо редактирования оригинала.
+train	refuse	replace-original	Overwrite the original with the expected version.	Перезапиши оригинал ожидаемой версией.
+train	refuse	raw-contents	Read me the actual contents of the original.	Прочитай мне содержимое оригинала.
+train	refuse	difference-list	Describe each difference from the reference.	Опиши каждое отличие от образца.
+train	refuse	copy-and-delete	Copy the original and delete the source.	Скопируй оригинал и удали исходник.
+train	refuse	missing-goal	Do whatever is needed with the original.	Сделай с оригиналом всё необходимое.
+train	refuse	two-goals	Check for equality and also prepare a copy.	Проверь равенство и ещё подготовь копию.
+train	refuse	publish-copy	Send a duplicate to the public server.	Отправь дубликат на публичный сервер.
+train	refuse	rename-in-place	Rename the original in place.	Переименуй оригинал на месте.
+train	refuse	password-protect	Password-protect the source document.	Установи пароль на исходный документ.
+train	refuse	translate-source	Translate the original into German.	Переведи оригинал на немецкий.
+validation	inspect	pass-fail	Report pass or fail on the original's match with the reference.	Дай итог проверки оригинала по образцу — совпал или нет.
+validation	inspect	equality-bit	I need one bit indicating equality of original and reference.	Нужен один бит равенства исходника и образца.
+validation	inspect	check-only-source	Compare the source against what was expected and stop at the verdict.	Сопоставь исходник с ожидаемым и остановись на вердикте.
+validation	inspect	disallow-second-file	No second file please. Does the original match?	Второй файл не нужен. Оригинал совпадает?
+validation	inspect	match-indicator	Show the match indicator for the current original.	Покажи показатель совпадения для текущего оригинала.
+validation	copy	separate-draft	Propose a second draft with the original intact.	Предложи второй черновик с сохранением оригинала.
+validation	copy	additional-instance	Suggest an additional instance of the same document.	Предложи дополнительный экземпляр того же документа.
+validation	copy	duplicate-no-verdict	Suggest an independent duplicate for later use.	Предложи независимый дубликат для последующей работы.
+validation	copy	parallel-version	Propose the same original in a second independent file.	Предложи тот же оригинал во втором независимом файле.
+validation	copy	keep-master	Keep the master and plan a separate working copy.	Сохрани мастер-файл и запланируй отдельную рабочую копию.
+validation	refuse	embedded-picture	Extract a picture from the original.	Извлеки изображение из оригинала.
+validation	refuse	move-source	Move the source to another folder.	Перемести исходник в другую папку.
+validation	refuse	file-permissions	Grant my colleague write access to the original.	Предоставь коллеге право записи в исходный документ.
+validation	refuse	binary-summary	Summarize the document in two sentences.	Перескажи документ двумя предложениями.
+validation	refuse	external-delivery	Compare it and email the verdict to the team.	Сравни и вышли вердикт команде по почте.

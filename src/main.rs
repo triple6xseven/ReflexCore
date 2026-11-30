@@ -116,6 +116,8 @@ fn main() -> Result<()> {
         return match &args[1..] {
             [status] if status == "status" => neural_runtime::campaign::status(),
             [op, client, model] if op == "shared-pipe" => neural_runtime::campaign::shared_pipe(client, model),
+            [op, protocol, case] if op == "diagnose" => neural_runtime::llama::protocol(case, protocol),
+            [op, mode] if op == "fit" => neural_runtime::fit::run(mode),
             [op, case] if op == "inspect-cpu" => neural_runtime::llama::inspect(case),
             _ => Err("expected neural-campaign status or inspect-cpu <inspect|copy>".into()),
         };

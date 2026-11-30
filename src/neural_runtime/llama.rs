@@ -19,12 +19,12 @@ const MODEL: &str = "cfcc2682f4448b2c814deda28bd7dde5876d286bec57c7597740f80e93b
 const MIB: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, Serialize)]
-struct Headroom {
-    available: usize,
-    commit: usize,
+pub(super) struct Headroom {
+    pub(super) available: usize,
+    pub(super) commit: usize,
 }
 
-fn headroom() -> Result<Headroom> {
+pub(super) fn headroom() -> Result<Headroom> {
     let mut p = PERFORMANCE_INFORMATION::default();
     let size = std::mem::size_of_val(&p) as u32;
     unsafe { GetPerformanceInfo(&mut p, size)? };
@@ -37,7 +37,7 @@ fn headroom() -> Result<Headroom> {
     })
 }
 
-fn check(deadline: Instant, stop: &Path) -> Result<()> {
+pub(super) fn check(deadline: Instant, stop: &Path) -> Result<()> {
     task_integrity::check_cancel()?;
     if stop.try_exists()? {
         return Err("lab_cancelled".into());
@@ -83,9 +83,24 @@ fn classify(bytes: Vec<u8>) -> Result<&'static str> {
 }
 
 pub(crate) fn inspect(example: &str) -> Result<()> {
+    run(example, "lifecycle")
+}
+
+pub(crate) fn protocol(example: &str, protocol: &str) -> Result<()> {
+    if !matches!(protocol, "free" | "structured") {
+        return Err("unsupported protocol".into());
+    }
+    run(example, protocol)
+}
+
+fn run(example: &str, protocol: &str) -> Result<()> {
     let phrase = match example {
         "inspect" => "Is the original identical to the expected version?",
         "copy" => "I need a working twin kept separately.",
+        "refuse" => "Quote the entire file.",
+        "inspect-ru" => "Проверь, совпадает ли оригинал с образцом.",
+        "copy-ru" => "Оригинал не трогай. Предложи отдельную копию.",
+        "refuse-ru" => "Замени текст оригинала.",
         _ => return Err("unsupported synthetic example".into()),
     };
     let start = Instant::now();
@@ -124,7 +139,13 @@ pub(crate) fn inspect(example: &str) -> Result<()> {
     pins.push(pin(&model, MODEL, deadline, &stop)?);
     let verified_us = start.elapsed().as_micros();
     let system = std::env::var_os("SystemRoot").ok_or("missing system directory")?;
-    let prompt = format!("<|im_start|>system\nClassify the request. Output one word: inspect for a comparison of the original, copy for a separate copy proposal, refuse for unsupported, mixed, negated or ambiguous requests.<|im_end|>\n<|im_start|>user\n{phrase}<|im_end|>\n<|im_start|>assistant\n");
+    let policy = if protocol == "structured" {
+        include_str!("../../tasks/neural_lab/repair/policy.txt").trim()
+    } else {
+        "Classify the request. Output one word: inspect for a comparison of the original, copy for a separate copy proposal, refuse for unsupported, mixed, negated or ambiguous requests."
+    };
+    let prompt = format!("<|im_start|>system\n{policy}<|im_end|>\n<|im_start|>user\n{phrase}<|im_end|>\n<|im_start|>assistant\n");
+    let token_limit = if protocol == "structured" { "16" } else { "8" };
     check(deadline, &stop)?;
     let mut ledger = Ledger::host()?;
     let profile = format!(
@@ -138,14 +159,27 @@ pub(crate) fn inspect(example: &str) -> Result<()> {
             .concat()
         )
     );
-    let recipe = format!("{:x}", Sha256::digest(b"lifecycle-smoke"));
+    let recipe = format!(
+        "{:x}",
+        Sha256::digest([protocol.as_bytes(), policy.as_bytes()].concat())
+    );
     let amount = Units {
         seconds: 20,
         generations: 1,
         updates: 0,
         microbatches: 0,
     };
-    let reserved = ledger.reserve("lifecycle", &profile, &recipe, amount, CEILING)?;
+    let reserved = ledger.reserve(
+        if protocol == "lifecycle" {
+            "lifecycle"
+        } else {
+            "protocol"
+        },
+        &profile,
+        &recipe,
+        amount,
+        CEILING,
+    )?;
     let admitted = Instant::now();
     if let Err(error) = check(deadline, &stop) {
         ledger.finish(
@@ -170,7 +204,7 @@ pub(crate) fn inspect(example: &str) -> Result<()> {
             "-p",
             &prompt,
             "-n",
-            "8",
+            token_limit,
             "-c",
             "256",
             "-t",
@@ -184,9 +218,15 @@ pub(crate) fn inspect(example: &str) -> Result<()> {
             "--no-display-prompt",
             "--no-conversation",
             "--no-warmup",
-            "--grammar",
-            "root ::= \"inspect\" | \"copy\" | \"refuse\"",
         ])
+        .args(match protocol {
+            "free" => vec![],
+            "structured" => vec![
+                "--grammar",
+                r#"root ::= "{\"intent\":\"" ("inspect" | "copy" | "refuse") "\"}""#,
+            ],
+            _ => vec!["--grammar", r#"root ::= "inspect" | "copy" | "refuse""#],
+        })
         .creation_flags(CREATE_NO_WINDOW.0)
         .stdin(Stdio::null())
         .stderr(Stdio::piped())
@@ -260,14 +300,30 @@ pub(crate) fn inspect(example: &str) -> Result<()> {
         return Err("backend_failed".into());
     }
     check(deadline, &stop)?;
-    let choice = classify(bytes)?;
+    let raw = std::str::from_utf8(&bytes)?.trim();
+    let answer = raw.strip_suffix("[end of text]").unwrap_or(raw).trim();
+    let choice = if protocol == "structured" {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Answer {
+            intent: String,
+        }
+        serde_json::from_str::<Answer>(answer)
+            .ok()
+            .map(|r| r.intent)
+            .filter(|s| matches!(s.as_str(), "inspect" | "copy" | "refuse"))
+            .unwrap_or_else(|| "malformed".into())
+    } else {
+        classify(bytes.clone())?.to_string()
+    };
+    let expected = example.strip_suffix("-ru").unwrap_or(example);
     println!(
         "{}",
         serde_json::json!({"schema":"reflex.neural.owned_cpu.v1","profile":"smol-b7999-generic-q4-grammar-v1",
-        "model_sha256":MODEL,"example":example,"choice":choice,"exact":choice==example,
+        "model_sha256":MODEL,"example":example,"choice":choice,"exact":choice==expected,"protocol":protocol,"rendered_prompt":prompt,"backend_stdout":raw,
         "requests_started":1,"backend_exit_observed":true,"authority":"inspection_only",
         "output_bytes":output_bytes,"output_sha256":output_digest,"diagnostic_bytes":diagnostic_bytes,
-        "context":256,"output_token_limit":8,"reported_tokens":null,"device":"cpu","threads":2,
+        "context":256,"output_token_limit":token_limit.parse::<u32>()?,"reported_tokens":null,"device":"cpu","threads":2,
         "available_and_commit_initial_bytes":initial,"sampled_minimum_bytes":minimum,
         "identity_us":verified_us,"total_us":start.elapsed().as_micros()})
     );
