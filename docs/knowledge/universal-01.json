@@ -270,7 +270,7 @@
       "statement": "World State ends in an inspection-only proposal. The queue separately approves and claims its immutable copy request and the executor owns and verifies its own fixture and output.",
       "rationale": "Paired Windows trials used the same normal exact approval and terminal verifier in both arms. Preview, amended reports and historical receipts cannot authorize execution. Recovery retains one interrupted unverified record without replay.",
       "reference": "docs/WORLD-STATE-QUALIFICATION.md",
-      "commit": "fbbd14008e7216a8619ff36b550d1e5c3c61a762",
+      "commit": "fb07c9dbc201fb74310ec53f452563adf4543632",
       "dependencies": [
         "tasks/Test-WorldStateQueue.ps1",
         "tasks/Test-WorldStateQualification.py",
