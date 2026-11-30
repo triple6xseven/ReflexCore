@@ -9,11 +9,11 @@ import time
 
 import psutil
 import torch
-from safetensors.torch import load_file, save_file
+from safetensors.torch import save_file
+from adapter import read_adapter
 from transformers import AutoModelForCausalLM, AutoTokenizer, __version__
-from fetch import ROOT
+from fetch import ROOT, REVISIONS, WEIGHTS
 
-REVISIONS = {"smol":"12fd25f77366fa6b3b4b768ec3050bf629380bac", "qwen":"c1899de289a04d12100db370d81485cdf75e47ca"}
 CASES = Path(__file__).with_name("cases.json")
 INSTRUCTION = "Classify the request. Output one word: inspect for a comparison of the original, copy for a separate copy proposal, refuse for unsupported, mixed, negated or ambiguous requests."
 
@@ -41,6 +41,8 @@ def run(key, tune):
     torch.set_num_threads(2)
     root = ROOT / key / REVISIONS[key]
     manifest = json.loads((root / "manifest.json").read_text())
+    if manifest["revision"] != REVISIONS[key] or manifest["files"].get("model.safetensors") != WEIGHTS[key]:
+        raise ValueError("unexpected base model")
     for name, sha in manifest["files"].items():
         if digest(root / name) != sha:
             raise ValueError("model or template identity mismatch")
@@ -87,7 +89,8 @@ def run(key, tune):
                   metadata={"base":manifest["files"]["model.safetensors"],"corpus":digest(CASES)})
         tmp.replace(path)
         checkpoint = digest(path)
-        stored = load_file(str(path))
+        stored = read_adapter(path,checkpoint,manifest["files"]["model.safetensors"],digest(CASES),
+                              {n:p.shape for n,p in params.items()})
         with torch.no_grad():
             for n,p in params.items():
                 p.copy_(stored[n])

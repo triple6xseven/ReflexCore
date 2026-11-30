@@ -1,0 +1,5 @@
+# Dispatch comparison protocol
+
+Use the archived paired English Focused validation workload. The latency fits and their prediction errors have already been inspected. This comparison therefore provides retrospective evidence. Use the hold family for fitting. Evaluate check and final families. Compare always-small, always-large, the training median and the existing ridge fit using identical recorded attempts. Charge the wall time of each consumed attempt and the actual local policy lookup. For the cascade comparator only, request the large result when the small profile failed to return a structurally usable proposal. The semantic label is unavailable at dispatch.
+
+The practical bar for future prospective adoption is at least 10% lower mean complete wall time versus the faster fixed choice, with equal or better exact accuracy and supported coverage. Both candidates must qualify for that contract independently. The older data carry no automatic eligibility for this pilot. CPU placement and OS cache state were not randomized in the archives. A qualified end-to-end placement/cache comparison needs its own paired data.
