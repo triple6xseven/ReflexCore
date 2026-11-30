@@ -1,6 +1,14 @@
 # Studio screenshots
 
-## Current development preview
+## Current Studio gallery additions
+
+![ReflexCore Studio — Overview](screenshots/studio-current-overview.png)
+
+![ReflexCore Studio — Appearance and theme gallery](screenshots/studio-current-appearance.png)
+
+![ReflexCore Studio — Diagnostics and performance history](screenshots/studio-current-diagnostics.png)
+
+## Earlier development preview
 
 ![Studio Agent page with workflow previews, permission controls and the task queue](screenshots/studio-agent-preview.png)
 

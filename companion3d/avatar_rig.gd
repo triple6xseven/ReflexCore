@@ -441,15 +441,13 @@ func set_legwear(stocking_asset: bool, den: int, color: String) -> void:
 		welt=welt.lightened(.115 if color=="black" else .082)
 	for record in legwear_surfaces:
 		var variant: ShaderMaterial = record[3]
-		var bare_zxc: bool = record[4] and not stocking_asset
-		if customized or bare_zxc:
+		if customized:
 			if record[4]:
-				variant.set_shader_parameter("bare_skin", bare_zxc)
 				variant.set_shader_parameter("stocking_tint", knit)
 				variant.set_shader_parameter("welt_tint", welt)
 			else:
 				variant.set_shader_parameter("base_tint", welt if record[5] else knit)
-		record[0].set_surface_override_material(record[1], variant if customized or bare_zxc else record[2])
+		record[0].set_surface_override_material(record[1], variant if customized else record[2])
 
 func _expression_key(name: String) -> String:
 	var key := _normalize(name)

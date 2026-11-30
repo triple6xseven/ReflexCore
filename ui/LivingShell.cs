@@ -44,7 +44,7 @@ public sealed partial class StudioWindow
     const string LivingPreferences = "studio-living.json";
     readonly LivingMotion living = new();
     readonly StudioActions actions;
-    bool livingEffects, ambientEnabled, reduceMotion;
+    bool livingEffects;
     int motionPreset;
     double materialIntensity;
     double panelOpacity;
@@ -58,9 +58,9 @@ public sealed partial class StudioWindow
         });
         var values = WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, LivingPreferences));
         for(int i=0;i<meterNames.Length;i++)showMeter[i]=WidgetSettings.Bool(values,"show_"+meterNames[i],true);
-        livingEffects = WidgetSettings.Bool(values, "effects", true);
-        ambientEnabled = WidgetSettings.Bool(values, "ambient", true);
-        reduceMotion = WidgetSettings.Bool(values, "reduced_motion");
+        var legacyEffects = WidgetSettings.Bool(values, "effects", true) &&
+            WidgetSettings.Bool(values, "ambient", true) && !WidgetSettings.Bool(values, "reduced_motion");
+        livingEffects = WidgetSettings.Bool(values, "visual_effects", legacyEffects);
         smooth = WidgetSettings.Bool(values, "smooth_scrolling", true);
         motionPreset = Math.Max(0, Math.Min(2, (int)WidgetSettings.Number(values, "motion_preset", 1)));
         materialIntensity = Math.Max(.25, Math.Min(1, WidgetSettings.Number(values, "material_intensity", .72)));
@@ -99,15 +99,13 @@ public sealed partial class StudioWindow
         Dispatcher.BeginInvoke(new Action(() => { ApplyTheme(current, false); UpdateLivingClock(); }));
     }
 
-    bool DecorativeMotion => livingEffects && !reduceMotion && motionPreset != 2 &&
+    bool DecorativeMotion => livingEffects && motionPreset != 2 &&
         SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
     bool DecorativeActive => DecorativeMotion && IsVisible && IsActive && WindowState != WindowState.Minimized;
 
     void UpdateLivingClock()
     {
-        living.Set(DecorativeActive && ambientEnabled, motionPreset == 0, !DecorativeActive,
-            !livingEffects || !ambientEnabled || motionPreset==2 || reduceMotion ||
-            !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast);
+        living.Set(DecorativeActive, motionPreset == 0, !DecorativeActive, !DecorativeMotion);
         Fx.MotionEnabled = DecorativeActive;
         Resources["StudioMotionEnabled"]=DecorativeActive;
         if (!DecorativeActive) MoveNavMarker(false);
@@ -381,9 +379,7 @@ public sealed partial class StudioWindow
             UpdateLivingClock();
         }
         presets.SelectionChanged += (_, _) => { motionPreset = presets.SelectedIndex; Save("motion_preset", motionPreset); };
-        AddSwitch(panel, "Visual Effects", new Sw(livingEffects), value => { livingEffects = value; Save("effects", value); });
-        AddSwitch(panel, "Ambient animations", new Sw(ambientEnabled), value => { ambientEnabled = value; Save("ambient", value); });
-        AddSwitch(panel, "Reduced motion", new Sw(reduceMotion), value => { reduceMotion = value; Save("reduced_motion", value); });
+        AddSwitch(panel, "Visual Effects", new Sw(livingEffects), value => { livingEffects = value; Save("visual_effects", value); });
         AddSwitch(panel, "Smooth scrolling", new Sw(smooth), value => { smooth = value; Save("smooth_scrolling", value); });
         var intensity = new Slider { Minimum = .25, Maximum = 1, Value = materialIntensity };
         System.Windows.Automation.AutomationProperties.SetName(intensity, "Material intensity");
