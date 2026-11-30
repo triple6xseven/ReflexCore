@@ -70,8 +70,27 @@ try {
         $quant = $tag[0].details.quantization_level
         if ($quant -cnotmatch '^[A-Za-z0-9_]{1,24}$') { $quant = $null }
         $metadata = [ordered]@{ digest = $tag[0].digest; quantization = $quant }
-        $reply = Read-Response ([Net.Http.HttpMethod]::Post) '/api/generate' $env:REFLEX_FOCUSED_PACKET 8192
-        $status = 'ok'
+        $required = $env:REFLEX_FOCUSED_RESIDENT_DIGEST
+        if ($required) {
+            $loaded = Read-Response ([Net.Http.HttpMethod]::Get) '/api/ps' $null 32768 | ConvertFrom-Json
+            $resident = @($loaded.models | Where-Object { $_ })
+            $expires = [DateTimeOffset]::MinValue
+            $leaseKnown = [DateTimeOffset]::TryParse([string]$resident[0].expires_at, [ref]$expires)
+            if ($tag[0].digest -cne $required -or $resident.Count -ne 1 -or
+                $resident[0].name -cne $packet.model -or $resident[0].digest -cne $required -or
+                $resident[0].size_vram -le 0 -or $resident[0].context_length -lt 1024 -or
+                $resident[0].context_length -gt 2048 -or !$leaseKnown -or
+                $expires -le [DateTimeOffset]::Now.AddMilliseconds($ms - $clock.ElapsedMilliseconds)) {
+                $status = 'residency_required'
+            } else {
+                $metadata.resident_vram_bytes = [uint64]$resident[0].size_vram
+                $metadata.resident_context_tokens = [uint64]$resident[0].context_length
+            }
+        }
+        if ($status -cne 'residency_required') {
+            $reply = Read-Response ([Net.Http.HttpMethod]::Post) '/api/generate' $env:REFLEX_FOCUSED_PACKET 8192
+            $status = 'ok'
+        }
     }
 } catch {
     if ($cancel -and $cancel.IsCancellationRequested) { $status = 'timeout' }
