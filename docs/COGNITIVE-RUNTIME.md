@@ -172,4 +172,7 @@ and verification contracts in place.
 [Routing Foundation](COGNITIVE-ROUTER.md) consumes the existing read-only
 World State Goal evaluation. Its diagnostic outcomes carry no queue or executor
 authority. A bounded refresh reuses the owned fixture and invalidates the
-previous observation sequence. Model-assisted modes remain unimplemented.
+previous observation sequence. Opt-in [Focused Reasoning](COGNITIVE-ROUTER.md#b-focused-reasoning)
+maps a bounded synthetic preference to supported native Goal slots using one
+installed local-model call. It rechecks live evidence before building a
+diagnostic plan. The semantic qualification gate remains open. Deep Reasoning follows B acceptance.
