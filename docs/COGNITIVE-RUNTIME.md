@@ -176,3 +176,7 @@ previous observation sequence. Opt-in [Focused Reasoning](COGNITIVE-ROUTER.md#b-
 maps a bounded synthetic preference to supported native Goal slots using one
 installed local-model call. It rechecks live evidence before building a
 diagnostic plan. The fixed semantic fixture passed on the explicitly selected local Qwen 4B. Deep Reasoning remains a separate checkpoint.
+
+## Native Ollama pilot
+
+Set REFLEXCORE_FOCUSED_TRANSPORT=native for the bounded Rust Focused transport. REFLEXCORE_NATIVE_OLLAMA_PORT selects an explicit loopback development port. The policy validates a unique local GGUF inventory entry and preserves the existing planner, one generation, typed decoder and revision checks. The async HTTP client disables redirects, proxies and retry and checks response size and UTF-8. A single deadline includes inventory, generation and response reads. Client cancellation drops the request. Server termination is unknown. A Windows share-deny handle per user and port coordinates cooperating Focused and Vision clients. External clients retain access to their own server. Vision relies on expiry by default and explicit unload only for a model observed absent at startup. The established Focused transport remains the default pending the full pinned 4B comparison.

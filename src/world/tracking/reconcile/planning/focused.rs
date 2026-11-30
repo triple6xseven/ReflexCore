@@ -181,32 +181,7 @@ struct ProviderMeasurements {
     client_us: u64,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum WireStatus {
-    Ok,
-    Unavailable,
-    Timeout,
-    Oversize,
-    ModelNotLocal,
-}
-
-#[derive(Deserialize)]
-struct ModelMetadata {
-    digest: String,
-    quantization: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Wire {
-    status: WireStatus,
-    sent: bool,
-    metadata: Option<ModelMetadata>,
-    reply: Option<String>,
-    request_ms: Option<u64>,
-    header_ms: Option<u64>,
-    response_bytes: usize,
-}
+use crate::neural_runtime::ollama::{self, Wire, WireStatus};
 
 #[derive(Deserialize)]
 struct Completion {
@@ -347,9 +322,24 @@ fn transport(
     deadline: Instant,
     cancelled: impl Fn() -> bool,
 ) -> std::result::Result<Wire, Status> {
+    if cancelled() { return Err(Status::Cancelled); }
+    if std::env::var("REFLEXCORE_FOCUSED_TRANSPORT").as_deref() == Ok("native") {
+        let port = match std::env::var("REFLEXCORE_NATIVE_OLLAMA_PORT") {
+            Ok(raw) => raw.parse::<u16>().ok().filter(|v| *v > 0).ok_or(Status::Unavailable)?,
+            Err(std::env::VarError::NotPresent) => port,
+            Err(_) => return Err(Status::Unavailable),
+        };
+        let _lease = ollama::lease(port).map_err(|_| Status::Unavailable)?;
+        let bound = deadline.min(Instant::now() + Duration::from_millis(TIMEOUT));
+        return ollama::generate(request, port, bound, cancelled).map_err(|e| match e {
+            ollama::Interrupted::Cancelled => Status::Cancelled,
+            ollama::Interrupted::Timeout => Status::Timeout,
+        });
+    }
     if cancelled() {
         return Err(Status::Cancelled);
     }
+    let _lease = ollama::lease(port).map_err(|_| Status::Unavailable)?;
     let remaining = deadline
         .saturating_duration_since(Instant::now())
         .as_millis();
