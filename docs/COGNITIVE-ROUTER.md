@@ -122,7 +122,16 @@ Reflex path. Focused enters `reasoning_required` only when a supported semantic
 case is explicitly requested and current compatible evidence can already
 support both choices. Missing capabilities, conflict, an untrusted adapter,
 or lost or ambiguous ownership stop the assessment before contacting the
-provider. The compact request includes the static case sentence, current
+provider. A native scope check refuses explicit unsupported verbs in the fixed
+English case sentences before creating a fixture or contacting Ollama. The
+report uses `unsupported_requested_effect` and records zero provider
+requests. The check matches whole words case-insensitively and errs on the
+side of refusal even when those words appear in a negative clause. It applies
+only to the synthetic case surface. Indirect unsupported requests can
+still exercise the model's refusal path. Qualification tracks those results
+separately from native refusals.
+
+The compact request includes the static case sentence, current
 expected predicate, artifact presence, public skill IDs and versions, and the
 owned session, generation, accepted sequence and monotonic validity. Private
 document values, file paths, titles, desktop captures and engineering memory
@@ -150,7 +159,7 @@ a cloud fallback. The selected model follows Ollama's existing server residency
 settings. The digest is the local catalogue identity before request. The
 completion must report the selected model name.
 
-After fixture provisioning, one monotonic 50 s budget covers the initial
+One monotonic 50 s budget covers fixture provisioning, the initial
 observation, one generation and any validation. The client has at most 45 s
 for local catalogue lookup, connection and response, with the remaining
 observation allowance reserved if a refresh was requested. Request JSON is

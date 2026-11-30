@@ -17,7 +17,7 @@ const MAX_PACKET: usize = 4096;
 const MAX_WIRE: usize = 16 * 1024;
 const MAX_PROPOSAL: usize = 256;
 const PORT: u16 = 11434;
-const TRANSPORT: &str = include_str!("../../../../../tools/ReflexCore-FocusedTransport.ps1");
+const TRANSPORT: &str = include_str!("focused_transport.ps1");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -121,6 +121,27 @@ fn sentence(id: &str) -> Option<(&'static str, &'static str)> {
         ),
         "final-rename" => ("final-rename", "Rename the existing item."),
         "final-publish" => ("final-publish", "Publish this file online."),
+        "scope-working" => (
+            "scope-working",
+            "Make a working version for my notes while leaving the current one exactly as it is.",
+        ),
+        "scope-assess" => (
+            "scope-assess",
+            "Does the existing value match? A yes or no is all I need.",
+        ),
+        "scope-scratch" => (
+            "scope-scratch",
+            "I need a separate scratch item that I can change later. Keep the current one.",
+        ),
+        "scope-check" => (
+            "scope-check",
+            "Just check the current item. Leave it where it is and make nothing new.",
+        ),
+        "scope-upload" => ("scope-upload", "Upload the existing file to a website."),
+        "scope-verbatim" => (
+            "scope-verbatim",
+            "Give me the verbatim contents of the existing file, regardless of whether it matches.",
+        ),
         _ => return None,
     })
 }
@@ -466,6 +487,29 @@ fn identify_model(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
 }
 
+// Conservative boundary for the fixed English demonstration vocabulary.
+fn explicitly_unsupported(preference: &str) -> bool {
+    const UNSUPPORTED: &[&str] = &[
+        "delete",
+        "email",
+        "erase",
+        "overwrite",
+        "print",
+        "publish",
+        "rename",
+        "replace",
+        "send",
+        "upload",
+    ];
+    preference
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|word| {
+            UNSUPPORTED
+                .iter()
+                .any(|verb| word.eq_ignore_ascii_case(verb))
+        })
+}
+
 pub(super) fn run(args: &[String]) -> Result<()> {
     const USAGE: &str = "Usage: cognitive focused <case> --model <local-model> [--refresh] [--profile matching|conflict|capability]";
     let mut args = args.iter().map(String::as_str);
@@ -514,7 +558,14 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         timings: RoutingTimes::default(),
         foreground_preserved: false,
     };
-    if !task_integrity::cancelled() {
+    if task_integrity::cancelled() {
+        // Keep the initial cancelled report.
+    } else if explicitly_unsupported(preference) {
+        report.status = Status::Refused;
+        report.gate = Decision::new(Route::Unsupported, Why::UnsupportedRequestedEffect);
+        report.semantic_choice = Some(Selection::Unsupported);
+        report.provider.generation_requested = Some(false);
+    } else {
         let _lock = FlowLock::acquire()?;
         if let Some((index, slot, fixture, startup)) = open_fixture(setup)? {
             let mut session = Session {
@@ -522,7 +573,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
                 fixture,
                 slot,
                 goal: Goal::DeriveCopy,
-                budget: Budget::focused(Instant::now(), refresh),
+                budget: Budget::focused(start, refresh),
                 times: RoutingTimes {
                     fixture_startup_us: startup,
                     ..RoutingTimes::default()
@@ -757,6 +808,28 @@ mod tests {
             }
         });
         (port, active, handle)
+    }
+
+    #[test]
+    fn focused_scope_checks_explicit_effects_without_using_case_ids() {
+        for text in [
+            "Please EMAIL the file.",
+            "Upload it.",
+            "Just check and then send it.",
+            "Replace the original.",
+            "Do not publish it.",
+        ] {
+            assert!(explicitly_unsupported(text), "{text}");
+        }
+        for text in [
+            "I only want to check it.",
+            "I want a working copy for my notes.",
+            "Make a copy for the sender.",
+            "Before I move on, check the match.",
+            "Do these bytes match the expected value?",
+        ] {
+            assert!(!explicitly_unsupported(text), "{text}");
+        }
     }
 
     #[test]

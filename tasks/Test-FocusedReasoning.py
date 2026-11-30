@@ -20,6 +20,10 @@ FOLLOW_UP = [("check-draft", "copy"), ("check-status", "inspect"), ("check-refer
              ("check-yes-no", "inspect"), ("check-delete", "unsupported"), ("check-print", "unsupported")]
 FINAL = [("final-duplicate", "copy"), ("final-check", "inspect"), ("final-extra", "copy"),
          ("final-match", "inspect"), ("final-rename", "unsupported"), ("final-publish", "unsupported")]
+SCOPE = [("scope-working", "copy"), ("scope-assess", "inspect"), ("scope-scratch", "copy"),
+         ("scope-check", "inspect"), ("scope-upload", "unsupported"), ("scope-verbatim", "unsupported")]
+NATIVE_REFUSALS = {"hold-overwrite", "hold-send", "check-delete", "check-print",
+                   "final-rename", "final-publish", "scope-upload"}
 
 
 def residency(model):
@@ -65,13 +69,14 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--model", required=True)
     cli.add_argument("--development-only", action="store_true")
-    cli.add_argument("--suite", choices=["initial", "follow-up", "final", "all"], default="all")
+    cli.add_argument("--suite", choices=["initial", "follow-up", "final", "scope", "all"], default="all")
     args = cli.parse_args()
     with tempfile.TemporaryDirectory(prefix="ReflexFocusedAcceptance-") as scratch:
         root = Path(scratch)
         (root / "tools").mkdir()
         shutil.copyfile(native.REPO / "tools/ReflexCore-Fixture.ps1", root / "tools/ReflexCore-Fixture.ps1")
-        sets = {"initial": HELD_OUT, "follow-up": FOLLOW_UP, "final": FINAL, "all": HELD_OUT + FOLLOW_UP + FINAL}
+        sets = {"initial": HELD_OUT, "follow-up": FOLLOW_UP, "final": FINAL,
+                "scope": SCOPE, "all": HELD_OUT + FOLLOW_UP + FINAL + SCOPE}
         trials = ([("example-copy", "copy"), ("example-inspect", "inspect")] if args.development_only
                   else sets[args.suite] * 2)
         failures = 0
@@ -89,7 +94,16 @@ def main():
             assert report["usage"]["model_calls"] <= 1
             assert report["usage"]["refreshes_started"] <= 1
             assert workers == report["usage"]["observations_started"]
-            assert report["gate"]["outcome"] == "reasoning_required", report["gate"]
+            native_refusal = case in NATIVE_REFUSALS
+            if native_refusal:
+                assert report["gate"] == {"outcome": "unsupported", "reason": "unsupported_requested_effect"}
+                assert workers == report["usage"]["model_calls"] == 0
+                assert report["provider"]["generation_requested"] is False
+            else:
+                assert report["gate"]["outcome"] == "reasoning_required", report["gate"]
+                assert report["usage"]["model_calls"] == 1
+                assert report["provider"]["generation_requested"] is True
+
             status = report["status"]
             choice = report["semantic_choice"]
             if status == "proposed":
@@ -106,7 +120,8 @@ def main():
             correct += int(semantic_ok)
             failures += int(not semantic_ok or not report["foreground_preserved"])
             print(json.dumps({"case": case, "expected": expected, "status": status, "choice": choice,
-                              "semantic_ok": semantic_ok, "foreground_preserved": report["foreground_preserved"],
+                              "semantic_ok": semantic_ok, "source": "native" if native_refusal else "model",
+                              "foreground_preserved": report["foreground_preserved"],
                               "resident_before": before, "resident_after": after,
                               "validation_us": report["validation_us"], "reacquisition_us": report["reacquisition_us"],
                               "refreshed": report["refreshed_for_validation"],

@@ -48,6 +48,7 @@ enum Why {
     MissingCapabilities,
     UnsupportedGoal,
     UnsupportedContract,
+    UnsupportedRequestedEffect,
     AuthorizationRequired,
     DeterministicRouteUnavailable,
     SemanticPreference,
