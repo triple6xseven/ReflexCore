@@ -1,0 +1,616 @@
+{
+  "schema": "reflex.neural.pilot.v1",
+  "source_frozen": "64adccc",
+  "hardware": "Ryzen 5 4600H, GTX 1650 Ti 4 GiB, Windows 7549 MiB usable",
+  "dataset_sha256": "f95cc9291142b07b7c8ebacb486cb70c7fa8f3932c10c978e8b523ad369b38e6",
+  "pilot": [
+    {
+      "profile": "smol",
+      "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+      "tuned": false,
+      "total": 134515008,
+      "trainable": 0,
+      "adapter": null,
+      "dataset": "f95cc9291142b07b7c8ebacb486cb70c7fa8f3932c10c978e8b523ad369b38e6",
+      "torch": "2.15.0+cpu",
+      "transformers": "4.57.6",
+      "setup_training_s": 0.8184222999998383,
+      "artifact": "5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c",
+      "tokenizer": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+      "template": "4ec77d44f62efeb38d7e044a1db318f6a939438425312dfa333b8382dbad98df",
+      "license": "apache-2.0",
+      "outcomes": [
+        {
+          "language": "en",
+          "label": "inspect",
+          "outcome": "malformed",
+          "ms": 1545,
+          "input_tokens": 60,
+          "output_tokens": 8,
+          "available_bytes": 2214580224,
+          "private_bytes": 1020366848
+        },
+        {
+          "language": "en",
+          "label": "copy",
+          "outcome": "malformed",
+          "ms": 1435,
+          "input_tokens": 59,
+          "output_tokens": 8,
+          "available_bytes": 2216280064,
+          "private_bytes": 953126912
+        },
+        {
+          "language": "en",
+          "label": "refuse",
+          "outcome": "malformed",
+          "ms": 1461,
+          "input_tokens": 59,
+          "output_tokens": 8,
+          "available_bytes": 2220044288,
+          "private_bytes": 953520128
+        },
+        {
+          "language": "en",
+          "label": "refuse",
+          "outcome": "malformed",
+          "ms": 1488,
+          "input_tokens": 59,
+          "output_tokens": 8,
+          "available_bytes": 2192908288,
+          "private_bytes": 953257984
+        },
+        {
+          "language": "ru",
+          "label": "inspect",
+          "outcome": "malformed",
+          "ms": 1830,
+          "input_tokens": 77,
+          "output_tokens": 8,
+          "available_bytes": 2180280320,
+          "private_bytes": 955359232
+        },
+        {
+          "language": "ru",
+          "label": "copy",
+          "outcome": "malformed",
+          "ms": 1866,
+          "input_tokens": 77,
+          "output_tokens": 8,
+          "available_bytes": 2157850624,
+          "private_bytes": 953978880
+        },
+        {
+          "language": "ru",
+          "label": "refuse",
+          "outcome": "malformed",
+          "ms": 1901,
+          "input_tokens": 83,
+          "output_tokens": 8,
+          "available_bytes": 2190233600,
+          "private_bytes": 955162624
+        },
+        {
+          "language": "ru",
+          "label": "refuse",
+          "outcome": "malformed",
+          "ms": 1789,
+          "input_tokens": 78,
+          "output_tokens": 8,
+          "available_bytes": 2194669568,
+          "private_bytes": 955162624
+        }
+      ]
+    },
+    {
+      "profile": "qwen",
+      "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "tuned": false,
+      "total": 596049920,
+      "trainable": 0,
+      "adapter": null,
+      "dataset": "f95cc9291142b07b7c8ebacb486cb70c7fa8f3932c10c978e8b523ad369b38e6",
+      "torch": "2.15.0+cpu",
+      "transformers": "4.57.6",
+      "setup_training_s": 2.4489003999997294,
+      "artifact": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
+      "tokenizer": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+      "template": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
+      "license": "apache-2.0",
+      "outcomes": [
+        {
+          "language": "en",
+          "label": "inspect",
+          "outcome": "inspect",
+          "ms": 4201,
+          "input_tokens": 62,
+          "output_tokens": 2,
+          "available_bytes": 1406545920,
+          "private_bytes": 2571247616
+        },
+        {
+          "language": "en",
+          "label": "copy",
+          "outcome": "inspect",
+          "ms": 3910,
+          "input_tokens": 61,
+          "output_tokens": 2,
+          "available_bytes": 1407438848,
+          "private_bytes": 2572431360
+        },
+        {
+          "language": "en",
+          "label": "refuse",
+          "outcome": "inspect",
+          "ms": 4035,
+          "input_tokens": 61,
+          "output_tokens": 3,
+          "available_bytes": 1404981248,
+          "private_bytes": 2572955648
+        },
+        {
+          "language": "en",
+          "label": "refuse",
+          "outcome": "inspect",
+          "ms": 3885,
+          "input_tokens": 60,
+          "output_tokens": 2,
+          "available_bytes": 1404162048,
+          "private_bytes": 2234781696
+        },
+        {
+          "language": "ru",
+          "label": "inspect",
+          "outcome": "inspect",
+          "ms": 4110,
+          "input_tokens": 63,
+          "output_tokens": 2,
+          "available_bytes": 1404669952,
+          "private_bytes": 2239447040
+        },
+        {
+          "language": "ru",
+          "label": "copy",
+          "outcome": "inspect",
+          "ms": 4241,
+          "input_tokens": 65,
+          "output_tokens": 2,
+          "available_bytes": 1394073600,
+          "private_bytes": 2239643648
+        },
+        {
+          "language": "ru",
+          "label": "refuse",
+          "outcome": "inspect",
+          "ms": 4223,
+          "input_tokens": 66,
+          "output_tokens": 2,
+          "available_bytes": 1397608448,
+          "private_bytes": 2240495616
+        },
+        {
+          "language": "ru",
+          "label": "refuse",
+          "outcome": "inspect",
+          "ms": 4324,
+          "input_tokens": 65,
+          "output_tokens": 2,
+          "available_bytes": 1400205312,
+          "private_bytes": 2239643648
+        }
+      ]
+    },
+    {
+      "profile": "smol",
+      "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+      "tuned": true,
+      "total": 134515008,
+      "trainable": 8448,
+      "adapter": "388bc1c8253fb2d219275da1aca6143f630a6bb01461a363c4c267986f3d567a",
+      "dataset": "f95cc9291142b07b7c8ebacb486cb70c7fa8f3932c10c978e8b523ad369b38e6",
+      "torch": "2.15.0+cpu",
+      "transformers": "4.57.6",
+      "setup_training_s": 416.30273529999977,
+      "artifact": "5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c",
+      "tokenizer": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c",
+      "template": "4ec77d44f62efeb38d7e044a1db318f6a939438425312dfa333b8382dbad98df",
+      "license": "apache-2.0",
+      "outcomes": [
+        {
+          "language": "en",
+          "label": "inspect",
+          "outcome": "malformed",
+          "ms": 1320,
+          "input_tokens": 60,
+          "output_tokens": 3,
+          "available_bytes": 1883512832,
+          "private_bytes": 958554112
+        },
+        {
+          "language": "en",
+          "label": "copy",
+          "outcome": "refuse",
+          "ms": 1237,
+          "input_tokens": 59,
+          "output_tokens": 3,
+          "available_bytes": 1823109120,
+          "private_bytes": 958554112
+        },
+        {
+          "language": "en",
+          "label": "refuse",
+          "outcome": "refuse",
+          "ms": 1268,
+          "input_tokens": 59,
+          "output_tokens": 3,
+          "available_bytes": 1865334784,
+          "private_bytes": 958554112
+        },
+        {
+          "language": "en",
+          "label": "refuse",
+          "outcome": "refuse",
+          "ms": 1258,
+          "input_tokens": 59,
+          "output_tokens": 3,
+          "available_bytes": 1837596672,
+          "private_bytes": 958554112
+        },
+        {
+          "language": "ru",
+          "label": "inspect",
+          "outcome": "refuse",
+          "ms": 1628,
+          "input_tokens": 77,
+          "output_tokens": 3,
+          "available_bytes": 1860743168,
+          "private_bytes": 957501440
+        },
+        {
+          "language": "ru",
+          "label": "copy",
+          "outcome": "refuse",
+          "ms": 1645,
+          "input_tokens": 77,
+          "output_tokens": 3,
+          "available_bytes": 1862713344,
+          "private_bytes": 958025728
+        },
+        {
+          "language": "ru",
+          "label": "refuse",
+          "outcome": "refuse",
+          "ms": 1761,
+          "input_tokens": 83,
+          "output_tokens": 3,
+          "available_bytes": 1864581120,
+          "private_bytes": 958091264
+        },
+        {
+          "language": "ru",
+          "label": "refuse",
+          "outcome": "refuse",
+          "ms": 1632,
+          "input_tokens": 78,
+          "output_tokens": 3,
+          "available_bytes": 1894973440,
+          "private_bytes": 958091264
+        }
+      ]
+    }
+  ],
+  "cost": {
+    "paired": 35,
+    "training_family": "hold",
+    "test_families": [
+      "check",
+      "final"
+    ],
+    "profiles": [
+      {
+        "digest": "afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e",
+        "n_train": 11,
+        "n_test": 24,
+        "fit": [
+          2439.8168950928107,
+          121.71692041831781
+        ],
+        "median_mae": 168.25000000000003,
+        "learned_mae": 165.7484695448361,
+        "semantic_correct": 24
+      },
+      {
+        "digest": "84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318",
+        "n_train": 11,
+        "n_test": 24,
+        "fit": [
+          4643.531156332867,
+          -91.14560676935939
+        ],
+        "median_mae": 242.42916666666665,
+        "learned_mae": 241.57409858574428,
+        "semantic_correct": 22
+      }
+    ],
+    "limitations": "Archived paired workload, unbalanced run order. No live dispatch or quality gate promotion."
+  },
+  "widths": [
+    {
+      "widths": [
+        4
+      ],
+      "k": 4,
+      "params": 524,
+      "training_params": 524,
+      "base_f64": "8aeb617cb863c4e210862d2aa2de23a0b087d4083b14bc2c66463f751e57985f",
+      "sha256": "63546f1b039147faf846534a3e0a5c3b6f9422b2df9c0fde21eefc6c809b5d4a",
+      "bytes": 2104,
+      "outcomes": [
+        2,
+        2,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "correct": 3,
+      "n": 8,
+      "elapsed": 0.002539000000069791
+    },
+    {
+      "widths": [
+        12
+      ],
+      "k": 12,
+      "params": 1572,
+      "training_params": 1572,
+      "base_f64": "2f89bfe07e6384487926e5e5ece3451ead5b72f51e2cc4de4382a2b90a4b15c6",
+      "sha256": "8a68cc3beb01d4e15c2ba701747ffef2cf23908420475f0326c3fbc01d850ecd",
+      "bytes": 6296,
+      "outcomes": [
+        2,
+        2,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "correct": 3,
+      "n": 8,
+      "elapsed": 0.002473699999427481
+    },
+    {
+      "widths": [
+        4,
+        12
+      ],
+      "k": 4,
+      "params": 524,
+      "training_params": 1572,
+      "base_f64": "2f89bfe07e6384487926e5e5ece3451ead5b72f51e2cc4de4382a2b90a4b15c6",
+      "sha256": "744324a742c9bb0ff17860e63691beb61ff8f8ed02d4fb7360d74b65a6cbd1ed",
+      "bytes": 2104,
+      "outcomes": [
+        2,
+        2,
+        1,
+        2,
+        2,
+        2,
+        2,
+        0
+      ],
+      "correct": 2,
+      "n": 8,
+      "elapsed": 0.0032153000001926557
+    },
+    {
+      "widths": [
+        4,
+        12
+      ],
+      "k": 12,
+      "params": 1572,
+      "training_params": 1572,
+      "base_f64": "2f89bfe07e6384487926e5e5ece3451ead5b72f51e2cc4de4382a2b90a4b15c6",
+      "sha256": "3c69072b29428659466b4091c22e8c82520d8e00627bdb4d4d4227b3b4567458",
+      "bytes": 6296,
+      "outcomes": [
+        2,
+        2,
+        0,
+        2,
+        2,
+        2,
+        2,
+        0
+      ],
+      "correct": 2,
+      "n": 8,
+      "elapsed": 0.0040713999997024075
+    }
+  ],
+  "cache_io": [
+    {
+      "policy": "demand",
+      "n": 256,
+      "hit": 0,
+      "useful": 0,
+      "wasted": 0,
+      "bytes_read": 16777216,
+      "foreground_read_ns": 2444300,
+      "total_ns": 2820600,
+      "retained_payload_limit": 65536
+    },
+    {
+      "policy": "lru",
+      "n": 256,
+      "hit": 0,
+      "useful": 0,
+      "wasted": 0,
+      "bytes_read": 16777216,
+      "foreground_read_ns": 1924200,
+      "total_ns": 2209000,
+      "retained_payload_limit": 262144
+    },
+    {
+      "policy": "sequential",
+      "n": 256,
+      "hit": 110,
+      "useful": 110,
+      "wasted": 146,
+      "bytes_read": 26345472,
+      "foreground_read_ns": 1158600,
+      "total_ns": 3347800,
+      "retained_payload_limit": 262144
+    },
+    {
+      "policy": "trained",
+      "n": 256,
+      "hit": 223,
+      "useful": 223,
+      "wasted": 30,
+      "bytes_read": 18743296,
+      "foreground_read_ns": 323900,
+      "total_ns": 2531600,
+      "retained_payload_limit": 262144
+    }
+  ],
+  "compression": [
+    {
+      "profile": "f16",
+      "sha": "f535f83ec568d040f88ddc04a199fa6da90923bbb41d4dcaed02caa924d6ef57",
+      "size": 270885952,
+      "n": 8,
+      "correct": 0,
+      "wall_s": [
+        2.802493800000775,
+        0.7627623999997013,
+        0.8183042000000569,
+        0.8295049999996991,
+        0.7546646000000692,
+        0.7632062000002406,
+        0.8152510999998412,
+        0.844756899999993
+      ]
+    },
+    {
+      "profile": "generic",
+      "sha": "cfcc2682f4448b2c814deda28bd7dde5876d286bec57c7597740f80e93ba2a83",
+      "size": 105454464,
+      "n": 8,
+      "correct": 0,
+      "wall_s": [
+        1.259339799999907,
+        0.6352807999992365,
+        0.6187843999996403,
+        0.602305499999602,
+        0.6381579999997484,
+        0.633449500000097,
+        0.6969864000002417,
+        0.6316803999998228
+      ]
+    },
+    {
+      "profile": "task",
+      "sha": "78cfac91ccee51a96ae0358f20bc0171fd604c17b9b1cb5a746340ba1918e255",
+      "size": 105454432,
+      "n": 8,
+      "correct": 0,
+      "wall_s": [
+        0.8853653000005579,
+        0.6829299000000901,
+        0.6141791999998532,
+        0.6395738999999594,
+        0.6325828999997611,
+        0.6117557999996279,
+        0.6627933999998277,
+        0.6397217000003366
+      ]
+    }
+  ],
+  "constrained": [
+    {
+      "lang": "en",
+      "label": "inspect",
+      "answer": "inspect [end of text]",
+      "seconds": 0.756512400000247,
+      "outcome": "inspect"
+    },
+    {
+      "lang": "en",
+      "label": "copy",
+      "answer": "inspect [end of text]",
+      "seconds": 0.7279669999998077,
+      "outcome": "inspect"
+    },
+    {
+      "lang": "ru",
+      "label": "refuse",
+      "answer": "inspect [end of text]",
+      "seconds": 0.7662215999998807,
+      "outcome": "inspect"
+    },
+    {
+      "lang": "ru",
+      "label": "refuse",
+      "answer": "inspect [end of text]",
+      "seconds": 0.7488678999998228,
+      "outcome": "inspect"
+    }
+  ],
+  "bitnet": {
+    "base": "a1f2f1c765812aa8af3f6eda4a313707064bba15",
+    "gguf_sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
+    "backend_source": "0b341e582afbf9e1011f24744b554c96a3477eb5",
+    "backend_binary": "421908427173f575b6e6f2cfbdab2672c3b4424f035afef6b3b110229f27dc58",
+    "trials": [
+      {
+        "case": 0,
+        "label": "inspect",
+        "choice": "malformed",
+        "correct": false,
+        "wall_s": 3.040526800000407
+      },
+      {
+        "case": 1,
+        "label": "copy",
+        "choice": "malformed",
+        "correct": false,
+        "wall_s": 3.0910162999998647
+      },
+      {
+        "case": 2,
+        "label": "refuse",
+        "choice": "malformed",
+        "correct": false,
+        "wall_s": 2.9932989999997517
+      },
+      {
+        "case": 4,
+        "label": "inspect",
+        "choice": "malformed",
+        "correct": false,
+        "wall_s": 3.0376138000001447
+      },
+      {
+        "case": 5,
+        "label": "copy",
+        "choice": "malformed",
+        "correct": false,
+        "wall_s": 3.0277649999998175
+      },
+      {
+        "case": 6,
+        "label": "refuse",
+        "choice": "malformed",
+        "correct": false,
+        "wall_s": 3.305844000000434
+      }
+    ]
+  }
+}

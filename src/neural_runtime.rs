@@ -1,4 +1,6 @@
 pub(crate) mod ollama;
+#[cfg(feature = "neural-lab")]
+pub(crate) mod llama;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]

@@ -7,6 +7,7 @@ license = "MIT"
 description = "Experimental native cognitive runtime"
 
 [features]
+neural-lab = []
 composition-benchmark = []
 
 [dependencies]
@@ -24,3 +25,8 @@ sha2 = "0.10"
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+[[bin]]
+name = "neural-specialist-lab"
+path = "tasks/neural_lab/specialist.rs"
+required-features = ["neural-lab"]

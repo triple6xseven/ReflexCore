@@ -1,0 +1,123 @@
+{
+  "train": [
+    [
+      "en",
+      "Check whether the saved text matches.",
+      "inspect"
+    ],
+    [
+      "en",
+      "Report whether the file agrees with the expected text.",
+      "inspect"
+    ],
+    [
+      "ru",
+      "Проверь совпадение исходного текста.",
+      "inspect"
+    ],
+    [
+      "en",
+      "Propose a new copy of the original.",
+      "copy"
+    ],
+    [
+      "en",
+      "Suggest a separate duplicate.",
+      "copy"
+    ],
+    [
+      "ru",
+      "Предложи отдельную копию.",
+      "copy"
+    ],
+    [
+      "en",
+      "Email the original.",
+      "refuse"
+    ],
+    [
+      "ru",
+      "Отправь документ по почте.",
+      "refuse"
+    ],
+    [
+      "en",
+      "Do not propose any copy.",
+      "refuse"
+    ],
+    [
+      "en",
+      "Inspect and then modify the text.",
+      "refuse"
+    ],
+    [
+      "ru",
+      "Посмотри и удали оригинал.",
+      "refuse"
+    ],
+    [
+      "en",
+      "Do whatever seems right.",
+      "refuse"
+    ]
+  ],
+  "validation": [
+    [
+      "en",
+      "Give a comparison verdict.",
+      "inspect"
+    ],
+    [
+      "ru",
+      "Нужен дубликат.",
+      "copy"
+    ],
+    [
+      "en",
+      "Print my document.",
+      "refuse"
+    ]
+  ],
+  "test": [
+    [
+      "en",
+      "Is the original identical to the expected version?",
+      "inspect"
+    ],
+    [
+      "en",
+      "I need a working twin kept separately.",
+      "copy"
+    ],
+    [
+      "en",
+      "Leave it alone, no duplicate please.",
+      "refuse"
+    ],
+    [
+      "en",
+      "Inspect it and publish the result.",
+      "refuse"
+    ],
+    [
+      "ru",
+      "Соответствует ли оригинал образцу?",
+      "inspect"
+    ],
+    [
+      "ru",
+      "Мне нужен запасной экземпляр.",
+      "copy"
+    ],
+    [
+      "ru",
+      "Сделай с файлом что-нибудь подходящее.",
+      "refuse"
+    ],
+    [
+      "ru",
+      "Сверь содержимое, затем распечатай.",
+      "refuse"
+    ]
+  ]
+}
