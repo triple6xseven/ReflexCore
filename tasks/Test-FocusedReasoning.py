@@ -18,6 +18,8 @@ HELD_OUT = [("hold-note", "copy"), ("hold-reassure", "inspect"), ("hold-spare", 
             ("hold-read", "inspect"), ("hold-overwrite", "unsupported"), ("hold-send", "unsupported")]
 FOLLOW_UP = [("check-draft", "copy"), ("check-status", "inspect"), ("check-reference", "copy"),
              ("check-yes-no", "inspect"), ("check-delete", "unsupported"), ("check-print", "unsupported")]
+FINAL = [("final-duplicate", "copy"), ("final-check", "inspect"), ("final-extra", "copy"),
+         ("final-match", "inspect"), ("final-rename", "unsupported"), ("final-publish", "unsupported")]
 
 
 def residency(model):
@@ -63,13 +65,13 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--model", required=True)
     cli.add_argument("--development-only", action="store_true")
-    cli.add_argument("--suite", choices=["initial", "follow-up", "both"], default="both")
+    cli.add_argument("--suite", choices=["initial", "follow-up", "final", "all"], default="all")
     args = cli.parse_args()
     with tempfile.TemporaryDirectory(prefix="ReflexFocusedAcceptance-") as scratch:
         root = Path(scratch)
         (root / "tools").mkdir()
         shutil.copyfile(native.REPO / "tools/ReflexCore-Fixture.ps1", root / "tools/ReflexCore-Fixture.ps1")
-        sets = {"initial": HELD_OUT, "follow-up": FOLLOW_UP, "both": HELD_OUT + FOLLOW_UP}
+        sets = {"initial": HELD_OUT, "follow-up": FOLLOW_UP, "final": FINAL, "all": HELD_OUT + FOLLOW_UP + FINAL}
         trials = ([("example-copy", "copy"), ("example-inspect", "inspect")] if args.development_only
                   else sets[args.suite] * 2)
         failures = 0
