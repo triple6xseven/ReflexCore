@@ -151,7 +151,7 @@ def main():
             check(stable(lambda: route(root, profile, goal, refresh))[0], outcome, reason, count)
         report, _ = stable(lambda: route(root, "matching", refresh=True, interrupt="stall"))
         check(report, "reflex_plan", "trusted_plan", 1)
-        assert report["initial_decision"]["reason"] == "provider_timeout"
+        assert report["initial_decision"]["reason"] == "provider_timeout", report
         report, _ = stable(lambda: route(root, "matching", refresh=True, interrupt="cancel"))
         check(report, "cancelled", "cancelled")
         def routed_report():

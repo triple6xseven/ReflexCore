@@ -187,6 +187,11 @@ fn policy(planning: &Evaluation, applicability: Applicability) -> Decision {
             }
         }
         Reason::InsufficientEvidence => match planning.reconciliation.reason {
+            Explanation::OwnershipExpired | Explanation::UiUnavailable | Explanation::UiExpired
+                if planning.observation_blockage == Some(ObservationReason::ProviderTimeout) =>
+            {
+                refresh(Why::ProviderTimeout)
+            }
             Explanation::OwnershipExpired
             | Explanation::UiExpired
             | Explanation::DiskExpired
@@ -195,7 +200,6 @@ fn policy(planning: &Evaluation, applicability: Applicability) -> Decision {
             Explanation::ArtifactUnreadable => refresh(Why::UnreadableEvidence),
             Explanation::OutsideCaptureWindow => refresh(Why::IncoherentEvidence),
             Explanation::UiUnavailable => match planning.observation_blockage {
-                Some(ObservationReason::ProviderTimeout) => refresh(Why::ProviderTimeout),
                 Some(ObservationReason::ProviderFailure) => refresh(Why::ProviderUnavailable),
                 _ => blocked(Why::MissingEvidence),
             },

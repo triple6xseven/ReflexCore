@@ -308,7 +308,7 @@ fn evaluate(
         revision,
         goal,
         reconciliation: decision,
-        observation_blockage: super::super::blockage(evidence.projected.output_value),
+        observation_blockage: super::super::blockage(evidence.frame.facts.output_value),
         input,
         outcome,
         reason,
