@@ -318,6 +318,25 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "deep-reasoning-headroom-01",
+      "component": "universal",
+      "topic": "deep-reasoning",
+      "kind": "unresolved",
+      "statement": "Deep validates two native Goal nodes against an independent ordering contract. Genuine Deep semantics remain unmeasured because the resident 4B host fell below the required available RAM.",
+      "rationale": "Commit headroom was about 2.5 GB but available RAM was about 1.08 GB after the controlled warm-up. The 1.5 GiB physical floor deferred all eight supported model trials before generation. A cold attempt must not bypass the gate.",
+      "reference": "docs/DEEP-CASES.md",
+      "commit": "7c203ecc1650186d60fc1b0a6d5ae8d406312516",
+      "dependencies": [
+        "src/world/tracking/reconcile/planning/deep.rs",
+        "src/world/tracking/reconcile/planning/focused_transport.ps1",
+        "tasks/Test-DeepReasoning.py",
+        "docs/DEEP-CASES.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }
