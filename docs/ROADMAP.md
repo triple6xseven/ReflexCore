@@ -78,5 +78,6 @@ The next release begins with a [read-only router decision contract](WORLD-STATE-
 
 Adaptive Cognitive Router 0.8.5 starts with [Routing Foundation](COGNITIVE-ROUTER.md).
 Checkpoint A routes the owned World State preview, with a single optional
-refresh and zero inference. The next internal checkpoint is a bounded
-[Focused Reasoning proposal](COGNITIVE-ROUTER.md#next-checkpoint-b-focused-reasoning).
+refresh and zero inference. The opt-in [Focused Reasoning checkpoint](COGNITIVE-ROUTER.md#b-focused-reasoning)
+passed its frozen semantic cases with the installed Qwen 4B. The next
+internal checkpoint is a validated [Deep Reasoning decomposition](COGNITIVE-ROUTER.md#next-checkpoint-c-deep-reasoning).

@@ -100,18 +100,118 @@ with a bounded limit in the qualification harness. An owned process-tree
 foreground sample fails the check. The runtime's ownership and endpoint
 checks stay intact.
 
-## Next checkpoint B. Focused Reasoning
+## B. Focused Reasoning
 
-Introduce one bounded local-provider call only for a current
-`reasoning_required` decision. Accept a compact typed bundle of reconciled
-predicates with their session, generation and validity, a supported goal, and
-only compatible versioned skill references and typed argument slots. Give the
-provider an explicit maximum deadline, call count, input/output token caps
-and cancellation propagated from the shared request budget. Fail closed on
-timeout, malformed output, overflow, cancellation and stale evidence.
-Checkpoint B must return a typed proposal with bounded length and a closed
-action vocabulary. Validate schema, known skills, versions, preconditions,
-capabilities and exact evidence applicability before showing it. Keep provider
-selection and authorization separate. Verify deterministic bypass, offline
-failure handling, privacy and no execution authority. Deep and automatic
-dispatch remain outside Checkpoint B.
+The frozen semantic workload passed on the installed
+`qwen3-vl:4b-instruct` under the final operation and verdict contract.
+Qualification covers the owned fixture and fixed English cases, and
+retains earlier failed model comparisons in the measurement history.
+The 2B alternative remains unqualified on the previously tested contract.
+See [the results](BENCHMARKS.md#085-focused-reasoning).
+
+Focused Reasoning is opt-in on an owned WinForms demonstration fixture.
+It interprets a fixed synthetic preference into one of three typed intents.
+The predeclared development and held-out cases are listed in
+[FOCUSED-CASES.md](FOCUSED-CASES.md). Inspect selects
+`fixture.confirm_expected`, copy selects `editor.derive_copy`, and unsupported
+returns a refusal with no plan. The model supplies only a single JSON field
+named `operation`. There are no commands, paths, skill override slots, dependency
+trees, grants, or verification fields. Rust maps the enum to the existing Goal
+planner, which builds the actual inspection or registered copy proposal.
+
+A structured goal sent to `cognitive route` still uses the zero-inference
+Reflex path. Focused enters `reasoning_required` only when a supported semantic
+case is explicitly requested and current compatible evidence can already
+support both choices. Missing capabilities, conflict, an untrusted adapter,
+or lost or ambiguous ownership stop the assessment before contacting the
+provider. A native scope check refuses explicit unsupported verbs in the fixed
+English case sentences before creating a fixture or contacting Ollama. The
+report uses `unsupported_requested_effect` and records zero provider
+requests. The check matches whole words case-insensitively and errs on the
+side of refusal even when those words appear in a negative clause. It applies
+only to the synthetic case surface. Indirect unsupported requests can
+still exercise the model's refusal path. Qualification tracks those results
+separately from native refusals.
+
+The compact request includes the static case sentence, current
+expected predicate, artifact presence, public skill IDs and versions, and the
+owned session, generation, accepted sequence and monotonic validity. Private
+document values, file paths, titles, desktop captures and engineering memory
+are never included.
+
+```powershell
+reflexcore cognitive focused example-copy --model qwen3-vl:4b-instruct --refresh
+reflexcore cognitive focused example-inspect --model qwen3-vl:4b-instruct
+reflexcore cognitive focused example-copy --model qwen3-vl:4b-instruct --profile conflict
+cargo test --locked
+cargo test --locked live_focused_refuses_replaced_evidence_without_a_second_call -- --ignored
+python tasks/Test-FocusedReasoning.py --model qwen3-vl:4b-instruct
+```
+
+### Local provider and budget
+
+The Windows adapter uses the existing Ollama HTTP contract and the Windows
+PowerShell/.NET HTTP stack used by the model tools. One contained short-lived
+client uses fixed IPv4 loopback port 11434. It disables proxies, redirects and
+cookies. It finds the explicitly named local GGUF model in `/api/tags` before
+submitting a generation. Tagged remote models, reported missing completion
+capability, and missing or ambiguous local matches are refused. The adapter
+does not pull models, set a residency lease, change saved preferences or use
+a cloud fallback. The selected model follows Ollama's existing server residency
+settings. The digest is the local catalogue identity before request. The
+completion must report the selected model name.
+
+One monotonic 50 s budget covers fixture provisioning, the initial
+observation, one generation and any validation. The client has at most 45 s
+for local catalogue lookup, connection and response, with the remaining
+observation allowance reserved if a refresh was requested. Request JSON is
+capped at 4096 bytes, instructions and prompt together at 1400 bytes, catalogue response at 32768 bytes,
+generation response at 8192 bytes and semantic proposal at 256 bytes. The
+request sets context to 1024, output to 32 tokens, temperature to zero, seed
+to 42 and thinking off. A JSON schema restricts the response and Rust rejects
+unknown, malformed, missing or duplicate proposal fields. Provider-reported
+counts must be present, nonzero and no greater than 896 prompt tokens and
+32 output tokens. The input byte limit applies before the request. Tokenization
+is checked against provider reports afterward, which may reflect provider
+cache behavior. The report distinguishes the reserved call from a recorded
+POST attempt and reports unknown delivery if its transport is terminated.
+No retries are issued. Cancellation and expiry drop the client and the pending
+result. This does not establish when server-side inference stops.
+
+### Evidence after inference
+
+The model's response can express a semantic preference only. It carries no
+revision and contains no plan. Rust rechecks the original session, generation,
+sequence, compatible source and verifier, ownership and predicate before
+using that preference. With valid evidence, it creates a fresh assessment
+on the same revision. With expired evidence and explicit `--refresh`, it can
+capture one more observation in the same owned fixture. It checks the new
+accepted sequence, fresh applicability, identical predicate and available
+capabilities, then builds a new native proposal from the bounded intent.
+The report records the original inference revision and the reconstructed
+planning revision separately. A replacement, supersession, changed facts,
+missing capability or refusal never inherits the earlier proposal. Without
+a requested refresh, expired evidence is refused.
+
+The report schema is `reflexcore.cognitive.focused.v1` and its authority
+is `inspection_only`. Execution and verification remain behind the existing
+separate queue authorization and owned execution fixture. The test suite uses
+a controlled loopback mock for transport failure, timeouts, cancellation,
+redirect refusal and malformed or excessive outputs. A live Windows lifecycle
+test checks replacement using a synthetic model intent. The optional live
+Ollama run evaluates actual completions with no model requirement for ordinary
+CI. [Measurements](BENCHMARKS.md#085-focused-reasoning).
+
+## Next checkpoint C. Deep Reasoning
+
+Keep the same executor boundary. Define one supported compositional question
+that cannot be expressed as the Focused single-intent choice, with held-out
+expected decompositions fixed before inference. Qualify a bounded local
+provider proposal made of versioned typed subgoals, explicit dependencies and
+a fixed maximum depth, node count, call count and combined token allowance.
+Independently validate the full dependency graph, supported arguments,
+preconditions, current scoped evidence and available capabilities before
+calling the existing planner. Verify deterministic and Focused bypass,
+malformed and cyclic proposals, budget and cancellation behavior, and refusal
+on expired or replaced evidence. Proposals remain diagnostic. Adaptive
+provider selection and dispatch stay outside this checkpoint.

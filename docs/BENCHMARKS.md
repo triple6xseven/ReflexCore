@@ -846,3 +846,149 @@ and zero owned foreground samples. These earlier observations do not
 identify the cause or rule out an unsampled switch. Ownership and strict
 endpoint checks were retained. See [the routing contract](COGNITIVE-ROUTER.md)
 for adversarial and compatibility coverage.
+
+## 0.8.5 Focused Reasoning
+
+Windows host: Ryzen 5 4600H, 7.37 GiB usable RAM, GTX 1650 Ti 4 GiB,
+Ollama 0.40.19. Tests used an unlocked desktop and disposable WinForms
+fixtures. Both local models used Q4_K_M weights. The provider reported a
+2048-token resident context while the request specified `num_ctx=1024`.
+The client bounded context contents separately and checked reported token
+usage. Settings also requested `num_predict=32`, temperature 0, seed 42 and
+thinking disabled. Each semantic trial issued one generate request.
+The end-to-end stopwatch includes fixture setup, client startup, and optional
+reacquisition. The headers metric is time to the first HTTP response headers.
+Nonstreaming generation cannot reveal time to first token.
+
+The first frozen six-case series, repeated twice under `4eabdfb`, scored 10/12
+on both models. The 2B model twice selected inspection for a working-copy
+request. The 4B model twice suggested a separate copy for an unsupported
+in-place replacement. A later ordered-rule prompt at `246a708` scored
+16/24 on 2B across the original and independently frozen follow-up suites.
+These are semantic failures even where the proposal was structurally valid.
+No accepted diagnostic could execute or authorize a mutation.
+
+The separated system instruction and explicit operation labels at
+`b2bc3d2` gave 2B **32/36 correct** across the three frozen six-case suites,
+two repeats each. Both newer suites were 12/12. The initial suite regressed
+on two preferences in both repeats, a copy request refused as unsupported and
+a read-only request mapped to copy. Twelve of twelve expected refusals were
+correct. Twenty of twenty-four expected proposals were semantically correct.
+The 22 produced proposals all passed native validation, including the two
+wrong-goal proposals. Four valid-format results were semantic failures.
+This 2B candidate does not meet the frozen acceptance rule.
+
+For that final 2B series, warm end-to-end p50/p95 was 2385/2933 ms,
+provider time 673/922 ms, response headers 672/921 ms, and native
+post-response validation 331/590 us excluding reacquisition. Reacquisition
+was performed on the 22 produced proposals. Provider reports ranged from
+343 to 361 input and 10 to 13 output tokens. Request and response bodies
+spanned 1462–1514 B and 1795–1869 B. Sampled median/p95 private memory was
+152.2/152.8 MB for the client and its children, plus 118.1/118.6 MB for
+Ollama processes. Ollama working set was 36.7/37.4 MB and sampled CPU
+46.9/93.8 ms. Client process-tree CPU was 1750/1938 ms. The board reached
+2543 MiB used, with the selected model reporting 1,764,690,492 resident
+VRAM bytes. The model is
+`qwen3-vl:2b-instruct` at digest
+`afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e`.
+
+The six equivalent direct Goal calls on the same fixture required
+978/989 ms p50/p95 and no generation, with all six correct. Their sampled
+client tree private memory was 82.2/82.4 MB and CPU 867/922 ms. Ollama was
+already resident. Its CPU sample delta was zero and the board peak was
+2543 MiB. This compares cost on this fixture, without attributing existing
+GPU residency to the deterministic calls.
+
+On that same final protocol, `qwen3-vl:4b-instruct` at digest
+`84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318` also
+scored **32/36 correct**. It returned the correct goal in all 24 supported
+cases. It accepted four wrong substitute-copy requests rather than refusing
+email and publishing; its refusal rate was 8/12. The 28 returned native plans
+were structurally valid, with four semantic errors. The model and prompt
+therefore also fail the frozen gate.
+
+The 35 warm 4B calls had end-to-end p50/p95 of 4651/5250 ms, provider
+2916/3458 ms, response headers 2914/3457 ms and post-response native
+validation 416/817 us excluding reacquisition. Provider counts ranged
+from 339 to 362 input and 8 to 13 output tokens. Request and response
+bodies spanned 1462–1514 B and 1803–1881 B. Sampled client tree private
+memory was 152.2/152.6 MB and CPU 1781/2219 ms. Ollama private memory was
+118.9/119.4 MB and working set 29.8/34.2 MB, with CPU 46.9/78.1 ms.
+Peak board VRAM was 2651 MiB, and reported 4B model residency was
+1,833,026,191 bytes. The minimum sampled available host RAM reached
+264 MB. The cold 4B sample took 20.19 s end to end, with 18.38 s provider
+time including 14.22 s reported load time and 602.6 MB peak Ollama
+private memory. That sample produced the expected copy proposal.
+
+The earlier cold 2B sample on the ordered-rule prompt took 11.96 s end
+to end, including 9.97 s at the provider and 8.91 s reported load time.
+It returned the wrong goal, so it is performance evidence for a failed
+semantic attempt. It followed a 4B run and its sampled board peak
+includes residual GPU use. An earlier cold development example on 2B
+did select the correct copy, with 16.06 s end to end and 13.26 s at the
+provider. Neither earlier result is treated as a cold sample of the final
+explicit operation protocol.
+
+In both final series, generated proposals required the one approved
+reacquisition. The no-refresh control gave `evidence_expired` and no
+proposal on each model. No live series spent more than one generation or
+missed its deadline. The controlled transport tests exercised timeouts
+and cancellation independently. Foreground endpoints matched in both
+final series. An earlier cold 4B comparison showed an endpoint change
+with two outside transitions and no owned foreground observed in the
+sampler. This leaves the cause and unsampled behavior unresolved.
+
+Measurements describe the fixture and these model configurations.
+The 4B timings and memory do not represent CPU-only performance.
+Process-tree CPU and memory are sampled, may miss short-lived child
+processes, and do not measure mapped GPU allocations. Resident VRAM is
+the provider's model report. Board VRAM includes other consumers.
+Percentiles use nearest-rank p95 and the declared small sample counts.
+
+### Native scope and Boolean-verdict qualification
+
+At `9a0e5dd` the 4B candidate scored 46/48. Native refusal covered all
+14 explicit unsupported requests. The provider got all 32 supported
+requests right and misclassified both requests for verbatim contents.
+Two supported cases showed foreground endpoint changes with outside
+transitions and zero sampled owned foreground. Their cause remains
+unresolved. A cold supported trial on that candidate took 25.41 s end
+to end, with 22.85 s provider time including 18.38 s reported load.
+Ollama peak private memory reached 598.2 MB and peak working set
+363.6 MB. Available host RAM briefly reached 3.3 MB during that
+cold run. All figures are measured samples, and this represents
+severe host memory pressure.
+
+The Boolean-verdict contract at `a958d89` passed **54/54** on the same
+installed 4B digest. This includes all earlier frozen cases plus the
+two independently frozen boundary suites, each exercised twice.
+There were 36/36 correct model-selected supported proposals,
+4/4 correct model refusals, and 14/14 correct native refusals
+before fixture startup or provider contact. All accepted proposals
+used a new observation of the same generation. Each model case made
+one generation request. The separate no-refresh control produced
+`evidence_expired` with no plan. Historical replay, conflict and
+missing capability tests also passed. All measured foreground endpoints
+matched, and no owned foreground was observed in the sampler.
+
+All 40 model samples were warm. End-to-end p50/p95 was 4838/5761 ms,
+provider time 3121/3529 ms and first response headers 3120/3528 ms.
+Native post-response validation was 374/748 us excluding reacquisition.
+Reported usage ranged from 370 to 390 input and 9 to 13 output tokens.
+Request and response bodies ranged from 1620–1666 B and 1935–1996 B.
+Sampled client-tree private memory was 152.1/152.7 MB and CPU
+1836/2000 ms. Ollama private memory was 117.5/117.9 MB, working set
+33.4/36.5 MB and sampled CPU 46.9/78.1 ms. The board reached 2651 MiB
+used, and Ollama reported 1,833,026,191 resident VRAM bytes. The lowest
+available RAM in the final model series was 276 MB. These GPU-assisted
+measurements establish narrow fixture behavior under observed conditions.
+They do not establish CPU-only latency or comfortable resource headroom.
+
+Native refusals took 50/68 ms p50/p95 end to end across 14 trials and
+issued no generation. Six equivalent direct Goal trials returned the
+correct plans without inference in 810/983 ms, with sampled client
+private memory of 81.9/82.3 MB and CPU of 891/1016 ms. Ollama was
+already resident and had zero sampled CPU delta in either zero-inference
+group. The two modes solve different input contracts, so these results
+compare the cost of interpreting a preference to the cost of routing
+an already specified Goal.

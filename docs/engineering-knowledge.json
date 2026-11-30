@@ -336,6 +336,16 @@
         "src/world/tracking/reconcile/planning/router.rs",
         "reflex-first"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "focused-reasoning",
+      "shard": "universal-01",
+      "keys": [
+        "docs/FOCUSED-CASES.md",
+        "src/world/tracking/reconcile/planning/focused.rs",
+        "semantic-qualification"
+      ]
     }
   ]
 }

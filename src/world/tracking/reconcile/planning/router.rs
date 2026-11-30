@@ -1,8 +1,11 @@
-//! Reflex-first advice over process-local World State. No dispatch or provider interface.
+//! Reflex-first advice over process-local World State. No mutation dispatch.
 use super::*;
 use crate::flow::world::{
     Reason as ObservationReason, WORKER_EXIT_ALLOWANCE_MS, WORKER_TIMEOUT_MS,
 };
+
+#[path = "focused.rs"]
+mod focused;
 
 const SCHEMA: &str = "reflexcore.cognitive.route.v1";
 const CAPTURE_ALLOWANCE_MS: u64 = WORKER_TIMEOUT_MS + WORKER_EXIT_ALLOWANCE_MS + 100;
@@ -45,8 +48,10 @@ enum Why {
     MissingCapabilities,
     UnsupportedGoal,
     UnsupportedContract,
+    UnsupportedRequestedEffect,
     AuthorizationRequired,
     DeterministicRouteUnavailable,
+    SemanticPreference,
     AcquisitionFailed,
     BudgetExhausted,
     Cancelled,
@@ -371,6 +376,9 @@ impl Session {
 
 pub(in crate::flow::world) fn route(args: &[String]) -> Result<()> {
     const USAGE: &str = "Usage: cognitive route [matching|empty|unreadable|conflict|expired|retired|capability|budget|reasoning-policy] [derive-copy|confirm-expected|execute-copy] [--refresh]";
+    if args.first().is_some_and(|command| command == "focused") {
+        return focused::run(&args[1..]);
+    }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let Some(("route", params)) = args.split_first().map(|(s, p)| (*s, p)) else {
         return Err(USAGE.into());
@@ -470,6 +478,19 @@ pub(in crate::flow::world) fn route(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn open_fixture(setup: Setup) -> Result<Option<(Index, usize, OwnedFixture, u64)>> {
+    let start = Instant::now();
+    let mut index = Index::new(Freshness::default(), start)?;
+    let prepared = index.open(None, start, |entity| {
+        OwnedFixture::prepare_entity(setup, entity)
+    });
+    if task_integrity::cancelled() {
+        return Ok(None);
+    }
+    let (slot, fixture) = prepared?;
+    Ok(Some((index, slot, fixture, elapsed_us(start.elapsed()))))
+}
+
 fn run_owned(
     profile: &str,
     setup: Setup,
@@ -478,15 +499,9 @@ fn run_owned(
     report: &mut Report,
 ) -> Result<Decision> {
     let _lock = FlowLock::acquire()?;
-    let start = Instant::now();
-    let mut index = Index::new(Freshness::default(), start)?;
-    let prepared = index.open(None, start, |entity| {
-        OwnedFixture::prepare_entity(setup, entity)
-    });
-    if task_integrity::cancelled() {
+    let Some((index, slot, fixture, startup)) = open_fixture(setup)? else {
         return Ok(Decision::CANCELLED);
-    }
-    let (slot, fixture) = prepared?;
+    };
     let mut session = Session {
         index,
         fixture,
@@ -494,7 +509,7 @@ fn run_owned(
         goal,
         budget: Budget::new(Instant::now(), refresh),
         times: RoutingTimes {
-            fixture_startup_us: elapsed_us(start.elapsed()),
+            fixture_startup_us: startup,
             ..RoutingTimes::default()
         },
     };

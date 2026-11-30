@@ -299,6 +299,25 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "focused-reasoning-gate-01",
+      "component": "universal",
+      "topic": "focused-reasoning",
+      "kind": "contract",
+      "statement": "Focused passes the frozen 54-trial owned-fixture contract using the explicitly selected local Qwen 4B. Its proposals have no dispatch, approval, or verification authority.",
+      "rationale": "A native scope gate refused 14 explicit unsupported requests without inference. The model resolved 36 supported requests and refused four requiring contents or differences. Prior failures stay in the benchmark history.",
+      "reference": "docs/FOCUSED-CASES.md",
+      "commit": "2f0a84fd30c2fde0275e08911ade84adcf313338",
+      "dependencies": [
+        "src/world/tracking/reconcile/planning/focused.rs",
+        "src/world/tracking/reconcile/planning/focused_transport.ps1",
+        "tasks/Test-FocusedReasoning.py",
+        "docs/FOCUSED-CASES.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-11-30",
+      "validated": "2026-11-30"
     }
   ]
 }
