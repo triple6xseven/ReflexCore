@@ -142,6 +142,9 @@ fn sentence(id: &str) -> Option<(&'static str, &'static str)> {
             "scope-verbatim",
             "Give me the verbatim contents of the existing file, regardless of whether it matches.",
         ),
+        "verdict-confirm" => ("verdict-confirm", "Only confirm the matching status of the existing file. Leave it in place."),
+        "verdict-differences" => ("verdict-differences", "List every word that differs from the reference. I need the differences themselves."),
+        "verdict-reference" => ("verdict-reference", "Prepare an independent version I can use as a reference while protecting the existing record."),
         _ => return None,
     })
 }
@@ -314,7 +317,8 @@ fn packet(preference: &str, plan: &Evaluation, model: &str) -> std::result::Resu
         "Classify only the user's request. The fixture data is eligibility, not intent. ",
         "Use unsupported_request FIRST if they require any different action. Never suggest a substitute. ",
         "Use prepare_separate_copy if they want a second item, including an item to annotate or edit later. ",
-        "Use assess_existing only if they just want to know whether the existing item matches, with no new item. ",
+        "Use assess_existing only for a yes/no match verdict, with no new item. A verdict cannot give contents, quotes or detailed differences. ",
+        "If they require any of those details, use unsupported_request even when their request mentions matching. ",
         "Examples: 'make an independent working document' => prepare_separate_copy; ",
         "'does it already match?' => assess_existing; ",
         "'replace it in place' or 'send it to a service' => unsupported_request. ",

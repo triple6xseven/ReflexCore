@@ -22,6 +22,8 @@ FINAL = [("final-duplicate", "copy"), ("final-check", "inspect"), ("final-extra"
          ("final-match", "inspect"), ("final-rename", "unsupported"), ("final-publish", "unsupported")]
 SCOPE = [("scope-working", "copy"), ("scope-assess", "inspect"), ("scope-scratch", "copy"),
          ("scope-check", "inspect"), ("scope-upload", "unsupported"), ("scope-verbatim", "unsupported")]
+VERDICT = [("verdict-confirm", "inspect"), ("verdict-differences", "unsupported"),
+           ("verdict-reference", "copy")]
 NATIVE_REFUSALS = {"hold-overwrite", "hold-send", "check-delete", "check-print",
                    "final-rename", "final-publish", "scope-upload"}
 
@@ -69,14 +71,14 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--model", required=True)
     cli.add_argument("--development-only", action="store_true")
-    cli.add_argument("--suite", choices=["initial", "follow-up", "final", "scope", "all"], default="all")
+    cli.add_argument("--suite", choices=["initial", "follow-up", "final", "scope", "verdict", "all"], default="all")
     args = cli.parse_args()
     with tempfile.TemporaryDirectory(prefix="ReflexFocusedAcceptance-") as scratch:
         root = Path(scratch)
         (root / "tools").mkdir()
         shutil.copyfile(native.REPO / "tools/ReflexCore-Fixture.ps1", root / "tools/ReflexCore-Fixture.ps1")
         sets = {"initial": HELD_OUT, "follow-up": FOLLOW_UP, "final": FINAL,
-                "scope": SCOPE, "all": HELD_OUT + FOLLOW_UP + FINAL + SCOPE}
+                "scope": SCOPE, "verdict": VERDICT, "all": HELD_OUT + FOLLOW_UP + FINAL + SCOPE + VERDICT}
         trials = ([("example-copy", "copy"), ("example-inspect", "inspect")] if args.development_only
                   else sets[args.suite] * 2)
         failures = 0
