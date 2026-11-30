@@ -41,7 +41,7 @@ $sequence=0
 $watch=[Diagnostics.Stopwatch]::StartNew()
 $mutex=$null
 $mutexHeld=$false
-$providerLease=$null
+
 $ownedPath=''
 $demoCreated=$false
 $script:lastTps=0.0
@@ -194,6 +194,7 @@ function Test-ModelAlreadyLoaded {
     } catch {return $null}
     finally {if($null -ne $client){$client.Dispose()};if($null -ne $handler){$handler.Dispose()}}
 }
+. (Join-Path $PSScriptRoot 'ReflexCore-NeuralReservation.ps1')
 function Try-UnloadOwnedModel {
     if($script:apiRequests -lt 1 -and !$script:loadRequested){return}
     if(-not $UnloadModelAfter -or $script:modelLoadedAtStart -cne $false){
@@ -211,7 +212,7 @@ function Try-UnloadOwnedModel {
         # This unloads ONLY the selected local model, not Ollama and not arbitrary processes.
         $data=ConvertTo-Json -InputObject ([ordered]@{model=$Model;keep_alive=0;stream=$false}) -Compress
         $content=[System.Net.Http.StringContent]::new($data,[Text.Encoding]::UTF8,'application/json')
-        $http=$client.PostAsync('http://127.0.0.1:11434/api/generate',$content).GetAwaiter().GetResult()
+        $http=Send-GuardedModelRequest $client $content
         if(-not $http.IsSuccessStatusCode){throw ('HTTP '+[int]$http.StatusCode)}
         Write-Host '[ReflexCore] VisionLoop requested unload of its selected Ollama model.'
     } catch {
@@ -223,8 +224,17 @@ function Try-UnloadOwnedModel {
 }
 function Send-GuardedModelRequest($client,$content) {
     $cancel=[Threading.CancellationTokenSource]::new()
+    $reservation=$null
+    $requestLease=$null
+    $ended=$true
     try{
         Require-NotStopped
+        $reservation=Start-NeuralReservation 'vision' $Model
+        $leaseDir=Join-Path $env:LOCALAPPDATA 'ReflexCore/provider-leases'
+        [void][IO.Directory]::CreateDirectory($leaseDir)
+        $requestLease=[IO.File]::Open((Join-Path $leaseDir 'ollama-11434.lock'),'OpenOrCreate','Write','None')
+        Require-NotStopped
+        $ended=$false
         $pending=$client.PostAsync('http://127.0.0.1:11434/api/generate',$content,$cancel.Token)
         while(!$pending.IsCompleted){
             if(!$pending.Wait(150) -and (Test-StopRequested)){
@@ -233,9 +243,15 @@ function Send-GuardedModelRequest($client,$content) {
             }
         }
         $reply=$pending.GetAwaiter().GetResult()
-        try{Require-NotStopped}catch{$reply.Dispose();throw}
+        try{
+            if ($reply.IsSuccessStatusCode) {
+                $obj=ConvertFrom-Json -InputObject ($reply.Content.ReadAsStringAsync().GetAwaiter().GetResult())
+                $ended=($obj.done -is [bool] -and $obj.done -and $obj.model -ceq $Model)
+            }
+            Require-NotStopped
+        }catch{$reply.Dispose();throw}
         return $reply
-    }finally{$cancel.Dispose()}
+    }finally{$cancel.Dispose();if($requestLease){$requestLease.Dispose()};if($reservation){Close-NeuralReservation $reservation $ended}}
 }
 function Initialize-VisualModel {
     if($script:modelLoadedAtStart -cne $false){return}
@@ -503,9 +519,6 @@ try {
     if(-not $mutexHeld) {throw 'Another VisionLoop session is active'}
     Require-NotStopped
     if($Action -ne 'DemoNotepad' -or $Route -eq 'Visual'){
-        $leaseDir=Join-Path $env:LOCALAPPDATA 'ReflexCore/provider-leases'
-        [void][IO.Directory]::CreateDirectory($leaseDir)
-        $providerLease=[IO.File]::Open((Join-Path $leaseDir 'ollama-11434.lock'),'OpenOrCreate','Write','None')
         $script:modelLoadedAtStart=Test-ModelAlreadyLoaded
     }
     Write-Stage 'ready'
@@ -636,7 +649,7 @@ try {
     throw
 } finally {
     try {Try-UnloadOwnedModel}catch{}
-    if($null -ne $providerLease){$providerLease.Dispose()}
+
     if($mutexHeld -and $null -ne $mutex){try{$mutex.ReleaseMutex()}catch{}}
     if($null -ne $mutex){$mutex.Dispose()}
 }

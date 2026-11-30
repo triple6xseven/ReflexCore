@@ -29,17 +29,28 @@ function Put-Lease([object]$lease){
   else{[IO.File]::Move($tmp,$leasePath)}
  }finally{if(Test-Path $tmp){Remove-Item -LiteralPath $tmp -Force}}
 }
+. (Join-Path $PSScriptRoot 'ReflexCore-NeuralReservation.ps1')
 function Api([string]$method,[string]$path,[object]$body=$null,[int]$seconds=30){
  Add-Type -AssemblyName System.Net.Http
  $handler=New-Object System.Net.Http.HttpClientHandler
  $handler.UseProxy=$false
+ $handler.AllowAutoRedirect=$false
  $client=[System.Net.Http.HttpClient]::new($handler)
  $client.Timeout=[TimeSpan]::FromSeconds($seconds)
  $response=$null
+ $reservation=$null
+ $ended=$false
  try{
   $uri=$api+$path
   if($method -eq 'GET'){$response=$client.GetAsync($uri).GetAwaiter().GetResult()}
   else{
+   if ($Action -in @('Load','Watch')) {
+    $reservation=Start-NeuralReservation 'console' $body.model
+    if ($Action -eq 'Watch') {
+     $current=Read-Lease
+     if (!$current -or $current.id -cne $LeaseId) { $ended=$true; throw 'Lease superseded.' }
+    }
+   }
    $json=ConvertTo-Json -InputObject $body -Depth 8 -Compress
    $content=[System.Net.Http.StringContent]::new($json,[Text.Encoding]::UTF8,'application/json')
    try{$response=$client.PostAsync($uri,$content).GetAwaiter().GetResult()}finally{$content.Dispose()}
@@ -47,8 +58,13 @@ function Api([string]$method,[string]$path,[object]$body=$null,[int]$seconds=30)
   if(-not $response.IsSuccessStatusCode){throw ('Ollama HTTP '+[int]$response.StatusCode)}
   $s=$response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
   if($s.Length -gt 524288){throw 'Ollama metadata response exceeded limit'}
-  return ($s | ConvertFrom-Json -ErrorAction Stop)
- }finally{if($response){$response.Dispose()};$client.Dispose();$handler.Dispose()}
+  $parsed=$s | ConvertFrom-Json -ErrorAction Stop
+  if ($reservation) {
+   $ended=($parsed.done -is [bool] -and $parsed.done -and $parsed.model -ceq $body.model)
+   if (!$ended) { throw 'Provider completion unconfirmed.' }
+  }
+  return $parsed
+ }finally{if($response){$response.Dispose()};$client.Dispose();$handler.Dispose();if($reservation){Close-NeuralReservation $reservation $ended}}
 }
 function Models([string]$kind){
  $o=Api 'GET' $kind
@@ -113,7 +129,12 @@ if($Action -eq 'Watch'){
    # Never unload an unrelated, newer lease. Other Ollama clients may share this model.
    $current=Read-Lease
    if($current -and $current.id -eq $LeaseId){
-    try{Unload $name;Lease-Event 'lease_deadline_unloaded' $name}catch{Lease-Event 'lease_deadline_unload_failed' $name}
+    try{Unload $name;Lease-Event 'lease_deadline_unloaded' $name}catch{
+     Lease-Event 'lease_deadline_unload_failed' $name
+     # The provider already has the lease deadline. Keep the supersession
+     # witness; an admission refusal does not establish an unload.
+     exit 1
+    }
     $last=Read-Lease;if($last -and $last.id -eq $LeaseId){Clear-Lease}
    }
    exit 0
@@ -169,8 +190,6 @@ if($Action -eq 'Load'){
  if(-not (Valid-Model $Model)){throw 'Invalid model id'}
  $installed=@(Models '/api/tags')
  if($installed -cnotcontains $Model){throw 'Model is not installed locally; use Ollama to pull it first'}
- # Cancel the earlier managed lease; Ollama independently enforces the same idle timeout.
- Clear-Lease
  $duration=('{0}m' -f $Minutes)
  [void](Api 'POST' '/api/generate' ([ordered]@{model=$Model;prompt='';stream=$false;keep_alive=$duration}) 180)
  $confirmed=$false

@@ -1,0 +1,33 @@
+# The native child owns the reservation. Closing its pipe without an exact
+# acknowledgement leaves possibly submitted provider work durably unresolved.
+function Start-NeuralReservation([string]$Owner, [string]$ModelName) {
+    if ($Owner -notin @('console','vision') -or $ModelName -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$') {
+        throw 'Invalid managed request identity.'
+    }
+    $candidate = Join-Path (Split-Path $PSScriptRoot -Parent) 'target/release/reflexcore.exe'
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $candidate
+    $start.Arguments = "neural-campaign shared-pipe $Owner $ModelName"
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $p = [Diagnostics.Process]::Start($start)
+    try {
+        $ready = $p.StandardOutput.ReadLineAsync()
+        if (!$ready.Wait(5000) -or $ready.Result -cne 'reserved') { throw 'Managed admission unavailable.' }
+        return $p
+    } catch {
+        # No request was submitted by this caller.
+        try { $p.StandardInput.Write('1'); $p.StandardInput.Close() } catch {}
+        $p.Dispose()
+        throw
+    }
+}
+function Close-NeuralReservation($Process, [bool]$Ended) {
+    try {
+        if ($Ended) { $Process.StandardInput.Write('1') }
+        $Process.StandardInput.Close()
+        if (!$Process.WaitForExit(5000) -or $Process.ExitCode -ne 0) { throw 'Managed finalization was not confirmed.' }
+    } finally { $Process.Dispose() }
+}

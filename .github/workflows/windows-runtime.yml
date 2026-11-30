@@ -12,6 +12,8 @@ jobs:
         run: ./tasks/Test-RepositoryConsistency.ps1
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Verify managed Model Console lifecycle against an isolated endpoint
+        run: python tests/managed_console.py target/release/reflexcore.exe
       - name: Qualify worktree-scoped development recovery
         shell: powershell
         run: ./tasks/Test-DevContext.ps1 -Executable ./target/release/reflexcore.exe

@@ -326,13 +326,20 @@ fn transport_with_evidence(
     cancelled: impl Fn() -> bool,
     submission: &mut ollama::Submission,
 ) -> std::result::Result<Wire, Status> {
-    if cancelled() { return Err(Status::Cancelled); }
-    if std::env::var("REFLEXCORE_FOCUSED_TRANSPORT").as_deref() == Ok("native") {
-        let port = match std::env::var("REFLEXCORE_NATIVE_OLLAMA_PORT") {
+    let native = std::env::var("REFLEXCORE_FOCUSED_TRANSPORT").as_deref() == Ok("native");
+    let port = if native {
+        match std::env::var("REFLEXCORE_NATIVE_OLLAMA_PORT") {
             Ok(raw) => raw.parse::<u16>().ok().filter(|v| *v > 0).ok_or(Status::Unavailable)?,
             Err(std::env::VarError::NotPresent) => port,
             Err(_) => return Err(Status::Unavailable),
-        };
+        }
+    } else { port };
+    transport_backend(native,request,port,deadline,cancelled,submission)
+}
+
+fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, cancelled:impl Fn()->bool, submission:&mut ollama::Submission) -> std::result::Result<Wire, Status> {
+    if cancelled() { return Err(Status::Cancelled); }
+    if native {
         let _lease = ollama::lease(port).map_err(|_| Status::Unavailable)?;
         let bound = deadline.min(Instant::now() + Duration::from_millis(TIMEOUT));
         return ollama::generate(request, port, bound, cancelled, submission).map_err(|e| match e {
@@ -439,7 +446,14 @@ fn transport(
     deadline: Instant,
     cancelled: impl Fn() -> bool,
 ) -> std::result::Result<Wire, Status> {
-    transport_with_evidence(request, port, deadline, cancelled, &mut ollama::Submission::default())
+    transport_backend(false,request, port, deadline, cancelled, &mut ollama::Submission::default())
+}
+
+fn terminal_or_unsubmitted(wire: &std::result::Result<Wire,Status>, model:&str, submission:ollama::Submission) -> bool {
+    submission == ollama::Submission::NotAttempted ||
+        wire.as_ref().ok().and_then(|w| w.reply.as_ref())
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            .is_some_and(|v| v["done"] == true && v["model"] == model)
 }
 
 fn interpret(
@@ -658,10 +672,16 @@ fn reason(
         .budget
         .reserve_generation(Instant::now(), task_integrity::cancelled())?;
     let start = Instant::now();
+    let admission = crate::neural_runtime::campaign::SharedRequest::begin("focused", model)
+        .map_err(|_| Status::Unavailable)?;
     let wire = transport_with_evidence(
         &request, PORT, deadline, task_integrity::cancelled,
         &mut report.provider.generation_submission,
     );
+    // A generation can have ended even when its semantic answer is invalid.
+    // The full non-stream response must confirm completion for this model.
+    admission.close(terminal_or_unsubmitted(&wire,model,report.provider.generation_submission))
+        .map_err(|_|Status::Unavailable)?;
     report.provider.client_us = elapsed_us(start.elapsed());
     let checked = Instant::now();
     let result = (|| {
@@ -811,6 +831,10 @@ mod tests {
         body: Option<String>,
         delay: Duration,
     ) -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+        mock_gated(body,delay,None)
+    }
+
+    fn mock_gated(body: Option<String>, delay:Duration, hold:Option<std::sync::mpsc::Receiver<()>>) -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let active = Arc::new(AtomicBool::new(false));
@@ -825,6 +849,7 @@ mod tests {
             let (mut generate, _) = listener.accept().unwrap();
             serve(&mut generate, "POST", "/api/generate");
             sent.store(true, Ordering::Release);
+            if let Some(hold)=hold { hold.recv_timeout(Duration::from_secs(8)).unwrap(); }
             std::thread::sleep(delay);
             if let Some(body) = body {
                 send(&mut generate, "200 OK", &body);
@@ -841,13 +866,23 @@ mod tests {
         let before_send = ollama::generate(&packet, 1, until, || true, &mut submission);
         assert!(matches!(before_send, Err(ollama::Interrupted::Cancelled)));
         assert_eq!(submission, ollama::Submission::NotAttempted);
-        let (port, server_received, handle) = mock(None, Duration::from_millis(100));
-        let result = ollama::generate(
+        let (release,hold)=std::sync::mpsc::channel();
+        let (port, server_received, handle) = mock_gated(None,Duration::ZERO,Some(hold));
+        use crate::neural_runtime::campaign::{Ledger,SharedRequest};
+        let root=std::env::temp_dir().join(task_integrity::run_id());
+        let admission=SharedRequest::begin_in(Ledger::open(&root).unwrap(),"focused",MODEL).unwrap();
+        let result = transport_backend(true,
             &packet, port, until, || server_received.load(Ordering::Acquire), &mut submission,
         );
-        assert!(matches!(result, Err(ollama::Interrupted::Cancelled)));
+        assert!(matches!(result, Err(Status::Cancelled)));
         assert_eq!(submission, ollama::Submission::AttemptUnconfirmed);
+        admission.close(terminal_or_unsubmitted(&Err(Status::Cancelled),MODEL,submission)).unwrap();
+        assert!(!handle.is_finished());
+        assert!(SharedRequest::begin_in(Ledger::open(&root).unwrap(),"console",MODEL).is_err());
+        release.send(()).unwrap();
         handle.join().unwrap();
+        assert_eq!(Ledger::open(&root).unwrap().active().unwrap().unwrap().1,"unknown");
+        std::fs::remove_dir_all(root).unwrap();
         assert!(server_received.load(Ordering::Acquire));
     }
 
