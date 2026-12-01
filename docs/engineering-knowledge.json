@@ -9,6 +9,9 @@
         "docs/CODEX-INTEGRATION.md",
         "rollback",
         "tools/Invoke-DevObserver.ps1"
+      ],
+      "record_ids": [
+        "build-from-target-01"
       ]
     },
     {
@@ -21,6 +24,10 @@
         "provenance",
         "src/bin/reflex-observer.rs",
         "tools/Invoke-DevObserver.ps1"
+      ],
+      "record_ids": [
+        "observer-pin-01",
+        "observer-pin-02"
       ]
     },
     {
@@ -32,6 +39,9 @@
         "tools/ReflexCore-DevGuard.ps1",
         "tools/ReflexCore-Mcp.ps1",
         "worktree"
+      ],
+      "record_ids": [
+        "scope-fix-01"
       ]
     },
     {
@@ -42,6 +52,9 @@
         "docs/BENCHMARKS.md",
         "latency",
         "src/skill_registry/composition.rs"
+      ],
+      "record_ids": [
+        "composition-files-01"
       ]
     },
     {
@@ -55,6 +68,9 @@
         "milestone",
         "src/skill_registry/composition.rs",
         "tasks/Test-Handoff.ps1"
+      ],
+      "record_ids": [
+        "phase-c-close"
       ]
     },
     {
@@ -66,6 +82,9 @@
         "docs/UNIVERSAL-SKILL-RUNTIME.md",
         "src/skill_registry/composition.rs",
         "tools/ReflexCore-Queue.cs"
+      ],
+      "record_ids": [
+        "phase-c-queue-01"
       ]
     },
     {
@@ -78,6 +97,10 @@
         "readback",
         "src/skill_registry/composition.rs",
         "src/skill_registry/saved_text.rs"
+      ],
+      "record_ids": [
+        "verified-copy-contract-01",
+        "verified-copy-contract-02"
       ]
     },
     {
@@ -91,6 +114,9 @@
         "milestone",
         "queue",
         "tools/ReflexCore-Mcp.cs"
+      ],
+      "record_ids": [
+        "integration-policy-01"
       ]
     },
     {
@@ -101,6 +127,9 @@
         "startup",
         "tools/Start-ReflexCore-TrayHidden.vbs",
         "companion3d/companion.gd"
+      ],
+      "record_ids": [
+        "overlay-port-01"
       ]
     },
     {
@@ -110,6 +139,9 @@
       "keys": [
         "provenance",
         "tools/Measure-DevBuild.ps1"
+      ],
+      "record_ids": [
+        "provenance-collation-01"
       ]
     },
     {
@@ -120,6 +152,9 @@
         "descriptor",
         "src/skill_registry/discovery.rs",
         "tasks/Test-SkillDiscovery.ps1"
+      ],
+      "record_ids": [
+        "discovery-utf8-01"
       ]
     },
     {
@@ -130,6 +165,9 @@
         "foreground",
         "notepad",
         "tools/ReflexCore-VisionHost.cs"
+      ],
+      "record_ids": [
+        "notepad-grant-01"
       ]
     },
     {
@@ -141,6 +179,9 @@
         "overlay",
         "tools/ReflexCore-CompanionHost.cs",
         "companion3d/companion.gd"
+      ],
+      "record_ids": [
+        "companion-gesture-01"
       ]
     },
     {
@@ -151,6 +192,9 @@
         "shared-control",
         "tools/ReflexCore-SharedControl.cs",
         "studio"
+      ],
+      "record_ids": [
+        "shared-control-teardown-01"
       ]
     },
     {
@@ -161,6 +205,9 @@
         "foreground",
         "tools/ReflexCore-VisionHost.cs",
         "cancellation"
+      ],
+      "record_ids": [
+        "notepad-cancel-wait-01"
       ]
     },
     {
@@ -172,6 +219,9 @@
         "tools/score-reflexvision.mjs",
         "tools/evaluate-reflexvision.py",
         "benchmark"
+      ],
+      "record_ids": [
+        "reflexvision-scoring-01"
       ]
     },
     {
@@ -182,6 +232,9 @@
         "offline-game",
         "cs16",
         "games/cs16-practice/reflexcore_lobby_actor.inc"
+      ],
+      "record_ids": [
+        "owned-lobby-policy-01"
       ]
     },
     {
@@ -192,6 +245,9 @@
         "notepad",
         "unicode",
         "src/skill_registry/composition.rs"
+      ],
+      "record_ids": [
+        "notepad-composition-unicode-01"
       ]
     },
     {
@@ -203,6 +259,9 @@
         "github",
         "ruleset",
         "docs/REPOSITORY-SECURITY.md"
+      ],
+      "record_ids": [
+        "protected-main-gates-01"
       ]
     },
     {
@@ -214,6 +273,9 @@
         "games/cs16-practice/reflexcore_lobby_actor.inc",
         "local teammate",
         "actor ownership"
+      ],
+      "record_ids": [
+        "lobby-actor-lifecycle-01"
       ]
     },
     {
@@ -225,6 +287,9 @@
         "packaging/Build-WindowsRelease.ps1",
         "release",
         "companion qualification"
+      ],
+      "record_ids": [
+        "windows-preview-qualification-01"
       ]
     },
     {
@@ -236,6 +301,9 @@
         "packaging/Build-WindowsRelease.ps1",
         "release",
         "installer"
+      ],
+      "record_ids": [
+        "windows-preview-2-release-01"
       ]
     },
     {
@@ -247,6 +315,9 @@
         "explicit operator approval",
         "src/skill_registry/admission.rs",
         "docs/UNIVERSAL-SKILL-RUNTIME.md"
+      ],
+      "record_ids": [
+        "phase-d-controlled-admission-01"
       ]
     },
     {
@@ -258,6 +329,9 @@
         "compatibility",
         "src/skill_registry/experience.rs",
         "docs/UNIVERSAL-SKILL-RUNTIME.md"
+      ],
+      "record_ids": [
+        "phase-e-compatible-experience-01"
       ]
     },
     {
@@ -270,6 +344,9 @@
         "docs/SKILL-SDK.md",
         "src/skill_registry/sdk.rs",
         "examples/skill-sdk.json"
+      ],
+      "record_ids": [
+        "phase-f-declarative-sdk-01"
       ]
     },
     {
@@ -281,6 +358,9 @@
         "observation foundation",
         "docs/WORLD-STATE.md",
         "src/world.rs"
+      ],
+      "record_ids": [
+        "world-observation-foundation-01"
       ]
     },
     {
@@ -292,6 +372,9 @@
         "fixture generation",
         "src/world/tracking.rs",
         "docs/WORLD-STATE.md"
+      ],
+      "record_ids": [
+        "world-entity-tracking-01"
       ]
     },
     {
@@ -303,6 +386,9 @@
         "predicate evidence",
         "src/world/tracking/reconcile.rs",
         "docs/WORLD-STATE.md"
+      ],
+      "record_ids": [
+        "world-state-reconciliation-01"
       ]
     },
     {
@@ -314,6 +400,9 @@
         "goal preview",
         "src/world/tracking/reconcile/planning.rs",
         "docs/WORLD-STATE.md"
+      ],
+      "record_ids": [
+        "world-state-aware-planning-01"
       ]
     },
     {
@@ -325,6 +414,9 @@
         "authorization boundary",
         "adaptive router checkpoint",
         "docs/WORLD-STATE-QUALIFICATION.md"
+      ],
+      "record_ids": [
+        "world-state-qualification-01"
       ]
     },
     {
@@ -335,6 +427,9 @@
         "docs/COGNITIVE-ROUTER.md",
         "src/world/tracking/reconcile/planning/router.rs",
         "reflex-first"
+      ],
+      "record_ids": [
+        "cognitive-routing-01"
       ]
     },
     {
@@ -343,8 +438,53 @@
       "shard": "universal-01",
       "keys": [
         "docs/FOCUSED-CASES.md",
-        "src/world/tracking/reconcile/planning/focused.rs",
-        "semantic-qualification"
+        "focused semantic qualification",
+        "semantic-qualification",
+        "54/54",
+        "Qwen 4B Boolean verdict"
+      ],
+      "record_ids": [
+        "focused-reasoning-gate-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "native-focused-transport",
+      "shard": "universal-01",
+      "keys": [
+        "native Ollama transport",
+        "Focus transport",
+        "src/neural_runtime/ollama.rs"
+      ],
+      "record_ids": [
+        "native-focused-transport-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "managed-neural-execution",
+      "shard": "universal-01",
+      "keys": [
+        "shared generation reservation",
+        "campaign accounting",
+        "docs/NEURAL-MANAGED-EXECUTION.md",
+        "src/neural_runtime/campaign.rs"
+      ],
+      "record_ids": [
+        "managed-neural-execution-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "smollm2-training-export",
+      "shard": "universal-01",
+      "keys": [
+        "SmolLM2 export agreement",
+        "SmolLM2 adapter training",
+        "docs/NEURAL-REPAIR-2.md"
+      ],
+      "record_ids": [
+        "neural-intent-export-agreement-02"
       ]
     }
   ]

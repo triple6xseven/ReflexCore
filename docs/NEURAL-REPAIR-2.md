@@ -48,3 +48,7 @@ The final driver refused before opening the private final corpus. There were zer
 Infrastructure merged in PR #39 at `bc572cdc19f39d6f78a585a720b3d911fa62ea8e`. Protected Windows runs 46532328984 and 46532335106 passed on its head; 46533476407 passed on main. In an isolated private root, 32 serial release-mode reserve/acknowledge/exit operations without a model took 49.28 ms median and 80.54 ms p95 including process creation and SQLite work. This boundary cannot isolate pure SQLite overhead.
 
 The source-only experiment stays in draft PR #40. Keep the 120 cases sealed. A future study can instrument native per-token logits on the remaining development discrepancy and compare equivalent arithmetic and decoder states. Additional model calls require a separately allocated experiment. Retain the checked training state and base/merged artifacts. Rollback consists of using the existing default routing path; installing the research branch or altering existing operator grants is unnecessary.
+
+### Engineering knowledge lookup
+
+On this experimental branch, use `reflex-observer find auto universal smollm2-training-export` or search for `SmolLM2 export agreement`. Use `neural-intent-export-agreement-02` for the exact record. Its evidence is historical and cites the report at `94225f1694c479b52ca1fa1b96bb07d52006df44`, which also contains the exact-byte serving correction used in the final development comparison. The earlier training and export implementation at `284f283df9fb0f94b368ecce31881113b7cffd77` predates the report and corrected serving run.
