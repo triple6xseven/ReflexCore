@@ -368,6 +368,24 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "smollm2-sanity-negative-01",
+      "component": "universal",
+      "topic": "smollm2-followup-sanity",
+      "kind": "evidence",
+      "statement": "The disposable SmolLM2 follow-up reduced loss while exact choices regressed from 3/6 to 2/6.",
+      "rationale": "Native admission retained the terminal debit. This experiment used six training rows and never opened the sealed final cases.",
+      "reference": "docs/NEURAL-REPAIR-3.md",
+      "commit": "639b17db33e346fa952865e354333fcc5f9d0920",
+      "tested_commit": "4fbd0d91c2d885149378f7f10d0c4cdd19518973",
+      "dependencies": [
+        "docs/NEURAL-REPAIR-3.md",
+        "tasks/neural_lab/repair/sanity.py",
+        "src/neural_runtime/fit.rs"
+      ],
+      "created": "2026-12-01",
+      "validated": "2026-12-01"
     }
   ]
 }

@@ -502,6 +502,19 @@
       "record_ids": [
         "neural-intent-export-agreement-02"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "smollm2-followup-sanity",
+      "shard": "universal-01",
+      "keys": [
+        "SmolLM2 sanity fit",
+        "intent-repair-v3",
+        "docs/NEURAL-REPAIR-3.md"
+      ],
+      "record_ids": [
+        "smollm2-sanity-negative-01"
+      ]
     }
   ]
 }
