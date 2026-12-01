@@ -361,7 +361,7 @@
       "statement": "Only exact terminal ledger witnesses can complete a frozen paired neural evaluation.",
       "rationale": "Matched profiles, the first attempt and conservative denominators prevent stale, duplicate or unconfirmed evidence from becoming qualification.",
       "reference": "docs/NEURAL-EVALUATION.md",
-      "commit": "124112aaf49bac361568e8fb2ace1148c4d32788",
+      "commit": "0b4ab3b5ffab03309154fa05e5fb08a99d59d3f2",
       "dependencies": [
         "src/neural_runtime/evaluation.rs",
         "src/neural_runtime/campaign.rs",
