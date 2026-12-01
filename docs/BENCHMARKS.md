@@ -1002,3 +1002,11 @@ The isolated research series evaluated three small model families, trained a lan
 ## Neural Engine managed execution checkpoint
 
 The first managed b7999 CPU inspection took 987,326 µs end to end on one synthetic input, with 242,252 µs of identity verification. See the [measurement boundary and lifecycle tests](NEURAL-MANAGED-EXECUTION.md).
+
+## Recovery protocol v3
+
+One cold Windows PowerShell MCP fixture completed in 3,080 ms with a 1,918-byte packet. A separate model-free probe through the installed Codex App Server returned a 2,595-byte structured task packet. These byte counts exclude JSON-RPC framing. Acceptance turns and compaction use the Codex host separately from the native observer. No token savings are inferred. See [the v3 context contract](CODEX-INTEGRATION.md#context-protocol-v3).
+
+Five direct native reads of an isolated upgraded checkpoint returned 1,882 bytes each and took 760–768 ms, with a median of 764 ms. The previous observer refused the newer record without modifying the database. The retained v3 observer reopened it and recovered the unresolved operation.
+
+Two read-only host acceptance turns used the configured Codex account with one explicit compaction between them. The fresh turn retrieved the pending Violet receipt and the post-compaction turn retrieved the newly saved Cobalt receipt. Both preserved the historical draft status and four-receipt bound. Successful task packets were 2,595–2,648 bytes. The agent attempted five context-tool requests on the first turn and two on the second, including optional lookups. The client reported the hook untrusted. These turns qualify explicit MCP recovery and leave automatic delivery pending client trust review.

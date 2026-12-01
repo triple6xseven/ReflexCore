@@ -41,6 +41,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         $targetPin=Join-Path $target.private 'reflex-observer/active-v2'
         if([IO.File]::ReadAllText($launcherPin) -cne [IO.File]::ReadAllText($targetPin)){throw 'Installed observer differs from the launcher observer'}
         $resumeArguments=@('resume',$session,$scope)
+        $task=$null
         if($request.ContainsKey('task_id')){
             $task=$request['task_id']
             if($task -isnot [string] -or $task -cnotmatch '^[A-Za-z0-9_-]{1,64}$'){throw 'Invalid task ID'}
@@ -67,11 +68,26 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         }elseif($request.ContainsKey('since_commit') -or $request.ContainsKey('memory_history')){
             throw 'A comparison commit requires a memory topic'
         }
+        $lookupOnly=$false
+        if($request.ContainsKey('recovery_mode')){
+            $mode=$request['recovery_mode']
+            if($mode -cnotin 'context','lookup'){throw 'Invalid recovery_mode'}
+            $lookupOnly=$mode -ceq 'lookup'
+            if($lookupOnly -and (!$observerArguments -or $task)){throw 'Lookup mode requires an engineering-memory query without a task'}
+        }
+        if($request.ContainsKey('detail_cursor')){
+            $cursor=$request['detail_cursor']
+            if(!$task -or $observerArguments -or $cursor -isnot [string] -or $cursor -cnotmatch '^[a-f0-9]{64}\.[0-9]$'){
+                throw 'Detail cursor requires a task_id and no optional query'
+            }
+            $resumeArguments+=@($cursor)
+        }
         $invoke=Join-Path $root 'tools/Invoke-DevObserver.ps1'
-        $packet = & $invoke -Worktree $target.root -RequireGuard -ObserverArgs $resumeArguments | ConvertFrom-Json
+        $primary=if($lookupOnly){$observerArguments}else{$resumeArguments}
+        $packet = & $invoke -Worktree $target.root -RequireGuard -ObserverArgs $primary | ConvertFrom-Json
         $expectedTree=Get-DevHash ('\\?\'+$target.private)
         if($packet.tree -and $packet.tree -cne $expectedTree){throw 'Observer returned a foreign worktree identity'}
-        if($observerArguments){
+        if($observerArguments -and !$lookupOnly){
             $details=$null
             try { $details=& $invoke -Worktree $target.root -RequireGuard -ObserverArgs $observerArguments 2>$null | ConvertFrom-Json }
             catch { $packet | Add-Member -NotePropertyName knowledge_details -NotePropertyValue 'unavailable' }
@@ -84,7 +100,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         }
         $scopeInfo=@{tree=$expectedTree;head=$target.head;branch=$target.branch;historical=$target.historical}
         $packet | Add-Member -NotePropertyName binding -NotePropertyValue $scopeInfo
-        if($name -in 'get_development_context','get_validation_evidence'){
+        if(!$request.ContainsKey('detail_cursor') -and !$lookupOnly -and $name -in 'get_development_context','get_validation_evidence'){
             $evidence=$null
             try { $evidence=& (Join-Path $root 'tools/Measure-DevBuild.ps1') -Action Check -Worktree $target.root | ConvertFrom-Json } catch {}
             if(!$evidence){$evidence=@{build='unknown';worktree_recovery_test='unknown'}}
@@ -109,7 +125,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
                 try {
                     if((Get-Item -LiteralPath $path -ErrorAction Stop).Length -le 8192){
                         $observations=Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
-                        $entry=@($observations.runs | Where-Object {$_.id -ceq $packet.pending_ci.run_id -and $_.commit -ceq $packet.pending_ci.commit -and $_.attempt -eq 1})
+                        $entry=@($observations.runs | Where-Object {$_.id -ceq $packet.pending_ci.run_id -and $_.commit -ceq $packet.pending_ci.commit -and $_.attempt -eq $(if($packet.task.ci.attempt){$packet.task.ci.attempt}else{1})})
                         if($observations.repo -ceq 'triple6xseven/ReflexCore' -and $entry.Count -eq 1 -and $entry[0].attempt -gt 0){
                             $status=switch($entry[0].status){
                                 'in_progress' {'pending'}
@@ -120,7 +136,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
                                 default {'unknown'}
                             }
                             $packet.pending_ci.outcome=$status
-                            $packet.pending_ci | Add-Member -NotePropertyName attempt -NotePropertyValue ([int]$entry[0].attempt)
+                            $packet.pending_ci | Add-Member -Force -NotePropertyName attempt -NotePropertyValue ([int]$entry[0].attempt)
                         }
                     }
                 } catch {}
@@ -140,11 +156,16 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         }
     }
     $serialized=$packet|ConvertTo-Json -Depth 12 -Compress
-    foreach($optional in 'managed_turn','references','native_hook_arrivals','recent_events_newest_first','changed_inputs_since_declaration','records','changes','knowledge'){
+    foreach($optional in 'managed_turn','references','native_hook_arrivals','recent_events_newest_first','changed_inputs_since_declaration','records','changes','knowledge','related_evidence','preflight'){
         if([Text.Encoding]::UTF8.GetByteCount($serialized) -le 3990){break}
-        if(!$packet.PSObject.Properties[$optional]){continue}
+        if($optional -eq 'preflight'){
+            if(!$packet.binding.ContainsKey('preflight')){continue}
+            $packet.binding.Remove('preflight')
+        }else{
+            if(!$packet.PSObject.Properties[$optional]){continue}
+            $packet.PSObject.Properties.Remove($optional)
+        }
         $omitted=@($packet.details_omitted | Where-Object {$_})
-        $packet.PSObject.Properties.Remove($optional)
         $packet | Add-Member -Force -NotePropertyName details_omitted -NotePropertyValue @($omitted+$optional)
         $serialized=$packet|ConvertTo-Json -Depth 12 -Compress
     }

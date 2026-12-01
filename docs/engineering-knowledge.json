@@ -482,10 +482,12 @@
         "SessionStart",
         "compaction recovery",
         "task checkpoint",
-        "src/dev_task.rs"
+        "src/dev_task.rs",
+        "snapshot-bound evidence"
       ],
       "record_ids": [
-        "cross-session-recovery-01"
+        "cross-session-recovery-01",
+        "recovery-snapshot-pages-01"
       ]
     }
   ]

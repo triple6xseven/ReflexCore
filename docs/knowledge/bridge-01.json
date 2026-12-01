@@ -260,6 +260,26 @@
       ],
       "created": "2026-12-01",
       "validated": "2026-12-01"
+    },
+    {
+      "id": "recovery-snapshot-pages-01",
+      "component": "bridge",
+      "topic": "task-recovery",
+      "kind": "contract",
+      "statement": "Recovery pages are bounded to the selected task, source, catalog and campaign snapshot.",
+      "rationale": "Separate scoped evidence and task detail pages preserve the mandatory summary and reject a changed snapshot. Only explicit task updates can reconcile pending operation IDs.",
+      "reference": "docs/CODEX-INTEGRATION.md",
+      "commit": "9fd4487378a6bc95cd1b95544a2849f5a33bf162",
+      "dependencies": [
+        "src/dev_context.rs",
+        "src/dev_task.rs",
+        "tools/ReflexCore-Mcp.ps1",
+        "tools/ReflexCore-Mcp.cs",
+        "docs/dev-context-dependencies.json"
+      ],
+      "created": "2026-12-01",
+      "validated": "2026-12-01",
+      "supersedes": "cross-session-recovery-01"
     }
   ]
 }

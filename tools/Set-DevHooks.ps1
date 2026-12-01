@@ -38,7 +38,7 @@ foreach($event in 'PreToolUse','PostToolUse','PreCompact','Interrupt','Stop'){
 if(!$Diagnostic){
     $startup='cmd.exe /d /v:off /s /c ""'+$observer+'" session-start "'+$root+'""'
     $config['SessionStart']=@([ordered]@{
-        matcher='^(startup|resume|compact)$'
+        matcher='^(startup|resume|compact|clear|fork)$'
         hooks=@([ordered]@{type='command';command=$startup;timeout=12})
     })
 }

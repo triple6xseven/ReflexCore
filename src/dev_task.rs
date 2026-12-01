@@ -20,6 +20,14 @@ pub(super) struct Task {
     pending: Option<Pending>,
     #[serde(default)]
     required: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    blockers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    result_evidence: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unresolved: Vec<Pending>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ci: Option<Ci>,
     #[serde(default)]
     pub dependencies: Vec<String>,
     #[serde(default)]
@@ -36,6 +44,7 @@ pub(super) enum Status {
     Active,
     Blocked,
     Completed,
+    Archived,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -43,6 +52,14 @@ pub(super) enum Status {
 struct Pending {
     id: String,
     operation: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Ci {
+    commit: String,
+    run: u64,
+    attempt: u16,
 }
 
 pub(super) struct Stored {
@@ -80,7 +97,8 @@ impl Task {
         }
         let input: Self =
             serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
-        if input.version < 0
+        if serde_json::to_string(&input)?.len() > 2600
+            || input.version < 0
             || ![
                 &input.objective,
                 &input.criteria,
@@ -118,7 +136,29 @@ impl Task {
                 .pending
                 .as_ref()
                 .is_some_and(|p| !engineering_memory::valid_topic(&p.id) || !line(&p.operation, 96))
-            || (input.status == Status::Completed && input.pending.is_some())
+            || input.blockers.len() > 2
+            || input.blockers.iter().any(|b| !line(b, 100))
+            || input.result_evidence.len() > 3
+            || input
+                .result_evidence
+                .iter()
+                .any(|id| !engineering_memory::valid_topic(id))
+            || input.unresolved.len() > 3
+            || input
+                .unresolved
+                .iter()
+                .any(|p| !engineering_memory::valid_topic(&p.id) || !line(&p.operation, 96))
+            || input.ci.as_ref().is_some_and(|ci| {
+                ci.attempt == 0
+                    || ci.run == 0
+                    || ci.commit.len() != 40
+                    || !ci
+                        .commit
+                        .bytes()
+                        .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            })
+            || (matches!(input.status, Status::Completed | Status::Archived)
+                && (input.pending.is_some() || !input.unresolved.is_empty()))
         {
             return Err("Invalid task checkpoint".into());
         }
@@ -228,20 +268,24 @@ pub(super) fn save(
     if prior.as_ref().map_or(0, |p| p.version) != task.version {
         return Ok(json!({"state":"version_conflict","task_id":id,"current":prior}));
     }
-    if prior
-        .as_ref()
-        .is_some_and(|p| p.status == Status::Completed)
-    {
-        return Err("Completed tasks are immutable".into());
+    match (prior.as_ref().map(|p| p.status), task.status) {
+        (Some(Status::Archived), _)
+        | (Some(Status::Completed), Status::Active | Status::Blocked | Status::Completed)
+        | (None | Some(Status::Active | Status::Blocked), Status::Archived) => {
+            return Err("Invalid task lifecycle transition".into())
+        }
+        _ => {}
     }
-    if prior
-        .as_ref()
-        .and_then(|p| p.pending.as_ref())
-        .is_some_and(|p| Some(p) != task.pending.as_ref())
-        && prior
-            .as_ref()
-            .is_some_and(|p| p.last_verified == task.last_verified)
-    {
+    if prior.as_ref().is_some_and(|p| {
+        p.last_verified == task.last_verified
+            && (p
+                .pending
+                .as_ref()
+                .is_some_and(|old| Some(old) != task.pending.as_ref())
+                || p.unresolved
+                    .iter()
+                    .any(|old| !task.unresolved.contains(old)))
+    }) {
         return Err("Record the observed outcome before replacing a pending operation".into());
     }
     if prior.is_none()
@@ -301,11 +345,22 @@ fn budget(campaign: &str) -> Result<Value> {
     )
 }
 
-pub(super) fn summary(stored: &Stored, common: &Path, head: &str, component: &str) -> Value {
+pub(super) fn summary(
+    stored: &Stored,
+    common: &Path,
+    head: &str,
+    component: &str,
+) -> (Value, Vec<Value>) {
     let t = &stored.task;
     let mut included = Vec::new();
     let mut unavailable = Vec::new();
-    for id in &t.required {
+    let mut pages = Vec::new();
+    for id in t
+        .required
+        .iter()
+        .chain(&t.result_evidence)
+        .collect::<std::collections::BTreeSet<_>>()
+    {
         match engineering_memory::repository_knowledge::lookup(common, head, component, id, false) {
             Ok(records) => match records.iter().find(|r| r["id"] == *id) {
                 Some(r) => {
@@ -314,15 +369,24 @@ pub(super) fn summary(stored: &Stored, common: &Path, head: &str, component: &st
                         entry["tested_commit"] = tested.clone();
                     }
                     included.push(entry);
+                    pages.push(r.clone());
                 }
-                None => unavailable.push(json!({"id":id,"reason":"missing"})),
+                None => {
+                    unavailable.push(json!({"id":id,"reason":"missing"}));
+                    pages.push(json!({"id":id,"status":"unavailable","reason":"missing"}));
+                }
             },
-            Err(_) => unavailable.push(json!({"id":id,"reason":"unavailable"})),
+            Err(_) => {
+                unavailable.push(json!({"id":id,"reason":"unavailable"}));
+                pages.push(json!({"id":id,"status":"unavailable","reason":"lookup_failed"}));
+            }
         }
     }
-    json!({"id":stored.id,"version":t.version,"status":t.status,"objective":t.objective,"criteria":t.criteria,
+    let summary = json!({"id":stored.id,"version":t.version,"status":t.status,"objective":t.objective,"criteria":t.criteria,
         "last_verified":t.last_verified,"next":t.next,"pending":t.pending,"checkpoint_head":stored.head,
+        "blockers":t.blockers,"result_evidence":t.result_evidence,"unresolved":t.unresolved,"ci":t.ci,
         "experiment":t.experiment,"artifact":t.artifact,"budget":t.campaign.as_deref().map(|c|budget(c).unwrap_or_else(|_|json!({"campaign":c,"status":"unknown"}))),
         "required_evidence":{"included":included,"unavailable":unavailable,
-            "detail_query":(!t.required.is_empty()).then_some("memory_query by listed evidence ID")}})
+            "detail_query":(!t.required.is_empty()).then_some("Use a snapshot-bound evidence page or an exact memory_query")}});
+    (summary, pages)
 }

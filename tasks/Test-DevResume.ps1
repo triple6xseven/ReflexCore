@@ -90,6 +90,9 @@ try {
     $archived.status='completed'
     $archived.pending=$null
     $null=SaveTask 'task-a' $archived
+    $archived.version=1
+    $archived.status='archived'
+    if((SaveTask 'task-a' $archived).version -ne 2){throw 'Completed task did not archive'}
     if((SaveTask 'task-b' $task).version -ne 1){throw 'Missing task version'}
     if((SaveTask 'task-b' $task).state -ne 'version_conflict'){throw 'Stale writer overwrote task'}
     New-Item -ItemType Directory -Force src/neural_runtime | Out-Null
@@ -99,6 +102,8 @@ try {
     try {
         $env:LOCALAPPDATA=Join-Path $root 'empty-local'
         $active=(Resume @{component='universal';session='new-session'}).structuredContent.packet
+        $retained=(Resume @{component='universal';task_id='task-a'}).structuredContent.packet
+        if($retained.task.status -ne 'archived'){throw 'Archived task not retained through exact lookup'}
         if($active.task.id -ne 'task-b' -or $active.task.pending.id -ne 'fit-1' -or $active.task.budget.status -ne 'unknown' -or
             $active.task.required_evidence.included[0].id -ne 'fixture-report-01' -or $active.task.required_evidence.unavailable[0].id -ne 'missing-id' -or
             $active.changed_inputs_since_declaration -notcontains 'src/neural_runtime/new_source.rs' -or
@@ -109,13 +114,30 @@ try {
         if($combined.task.id -ne 'task-b' -or $combined.knowledge[0].id -ne 'fixture-report-01' -or $combined.release_build -ne 'unknown'){
             throw 'Knowledge lookup displaced task or build evidence'
         }
-        foreach($source in 'startup','resume','compact'){
+        foreach($source in 'startup','resume','compact','clear','fork'){
             $payload=@{cwd=$root;hook_event_name='SessionStart';source=$source;session_id='new-session'}
             $hook=$payload|ConvertTo-Json -Compress | & $observer session-start $root | ConvertFrom-Json
             if($LASTEXITCODE -ne 0 -or $hook.hookSpecificOutput.hookEventName -ne 'SessionStart' -or $hook.hookSpecificOutput.additionalContext -notmatch 'task-b'){
                 throw "Missing native context for $source"
             }
         }
+        $firstPage=(Resume @{component='universal';task_id='task-b';detail_cursor=$active.evidence_cursor}).structuredContent.packet
+        $secondPage=(Resume @{component='universal';task_id='task-b';detail_cursor=$firstPage.next_cursor}).structuredContent.packet
+        if($firstPage.state -ne 'detail' -or $firstPage.evidence.id -ne 'fixture-report-01' -or
+            $firstPage.evidence.commit -cne $commit -or $secondPage.evidence.id -ne 'missing-id' -or
+            $firstPage.snapshot -ne $secondPage.snapshot){throw 'Evidence pages changed snapshot or failed provenance'}
+        $exactOnly=(Resume @{component='universal';recovery_mode='lookup';memory_query='fixture-report-01'}).structuredContent.packet
+        if($exactOnly.task -or $exactOnly.knowledge[0].id -ne 'fixture-report-01'){throw 'Lookup-only compatibility failed'}
+        git add src/neural_runtime/new_source.rs
+        git mv src/neural_runtime/new_source.rs src/neural_runtime/renamed.rs
+        $newPacket=(Resume @{component='universal';task_id='task-b'}).structuredContent.packet
+        if($newPacket.snapshot -eq $active.snapshot -or $newPacket.changed_inputs_since_declaration -notcontains 'src/neural_runtime/renamed.rs'){
+            throw 'Rename did not invalidate the observation'
+        }
+        $stalePage=(Resume @{component='universal';task_id='task-b';detail_cursor=$active.evidence_cursor}).structuredContent.packet
+        if($stalePage.state -ne 'stale_or_invalid_cursor' -or $stalePage.evidence){throw 'Replayed cursor accepted a new source revision'}
+        git rm -f src/neural_runtime/renamed.rs | Out-Null
+        if($LASTEXITCODE){throw 'Could not remove the scoped fixture input'}
         $ledger=Join-Path $env:LOCALAPPDATA 'ReflexCore/neural-runtime/campaign-v2.sqlite'
         [void][IO.Directory]::CreateDirectory((Split-Path $ledger -Parent))
         $seedLedger=@'
