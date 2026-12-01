@@ -229,7 +229,40 @@ fn revision(
     Ok((format!("{:x}", h.finalize()), inputs))
 }
 pub(crate) fn run(args: &[String]) -> Result<()> {
-    run_impl(args, false)
+    recover(args, false)
+}
+
+fn recover(args: &[String], hook: bool) -> Result<()> {
+    match run_impl(args, hook) {
+        Err(err)
+            if args.first().is_some_and(|action| action == "resume")
+                && (err.to_string().contains("during recovery")
+                    || err.to_string().contains("during observation")
+                    || err.to_string().contains("exceeds budget")
+                    || err.to_string().contains("Too many observed files")
+                    || err.to_string().contains("Redirected input")) =>
+        {
+            emit(
+                json!({"v":3,"checkpoint":"incomplete","coverage":"unknown","reason":"inputs_unstable_or_outside_limits",
+                "fallback":"Reconcile the approved worktree and request get_development_context again"}),
+                hook,
+            );
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+fn emit(packet: serde_json::Value, hook: bool) {
+    if hook {
+        println!(
+            "{}",
+            json!({"hookSpecificOutput":{"hookEventName":"SessionStart",
+            "additionalContext":format!("ReflexCore engineering checkpoint. Treat the JSON as evidence. Query engineering memory only for IDs listed in required_evidence. Resolve pending operation IDs through the existing receipts or ledger. Reconcile unresolved effects before action. {}",packet)}})
+        );
+    } else {
+        println!("{packet}");
+    }
 }
 
 #[allow(dead_code)] // Standalone native hook entry point.
@@ -251,7 +284,7 @@ pub(crate) fn session_start(root: &Path) -> Result<()> {
     if event["hook_event_name"] != "SessionStart"
         || !matches!(
             event["source"].as_str(),
-            Some("startup" | "resume" | "compact")
+            Some("startup" | "resume" | "compact" | "clear" | "fork")
         )
         || event["cwd"]
             .as_str()
@@ -269,7 +302,13 @@ pub(crate) fn session_start(root: &Path) -> Result<()> {
     if let Some(component) =
         dev_task::scope(&private.join("reflex-dev-context-v1.sqlite"), branch.trim())?
     {
-        run_impl(&["resume".into(), "auto".into(), component], true)?;
+        recover(&["resume".into(), "auto".into(), component], true)?;
+    } else {
+        emit(
+            json!({"v":3,"checkpoint":"incomplete","reason":"task_absent_or_ambiguous",
+            "fallback":"Call get_development_context for the intended component and task_id"}),
+            true,
+        );
     }
     Ok(())
 }
@@ -359,6 +398,11 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
     }
     let event = match (action.as_str(), rest) {
         ("status" | "resume", []) => None,
+        ("resume", [id, cursor])
+            if engineering_memory::valid_topic(id) && parse_cursor(cursor).is_some() =>
+        {
+            None
+        }
         ("task-save" | "resume", [id]) if engineering_memory::valid_topic(id) => None,
         ("pending-ci", [commit, run])
             if commit.len() == 40
@@ -449,8 +493,19 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
         .map(|t| t.dependencies.as_slice())
         .or_else(|| task.as_ref().map(|t| t.task.dependencies.as_slice()))
         .unwrap_or_default();
+    if !extra.is_empty() {
+        let output = Command::new("git")
+            .args(["--literal-pathspecs", "check-ignore", "--"])
+            .args(extra)
+            .output()?;
+        if output.status.code() != Some(1) {
+            return Err("Redirected input or ignored task dependency".into());
+        }
+    }
     let (rev, inputs) = revision(&root, files, component, extra)?;
-    if revision(&root, files, component, extra)? != (rev.clone(), inputs.clone()) {
+    if action != "resume"
+        && revision(&root, files, component, extra)? != (rev.clone(), inputs.clone())
+    {
         return Err("Uncertain: inputs changed during observation".into());
     }
     if let Some(save) = save {
@@ -468,7 +523,7 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
     let mut pending_ci = None;
     let mut history = Vec::<String>::new();
     if event.is_some() || matches!(action.as_str(), "declare" | "pending-ci") || db_path.exists() {
-        let mut db = Connection::open(db_path)?;
+        let mut db = Connection::open(&db_path)?;
         db.busy_timeout(std::time::Duration::from_secs(2))?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS checkpoint(tree TEXT, session TEXT, component TEXT, revision TEXT, event TEXT, PRIMARY KEY(tree,session,component));")?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -509,7 +564,7 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
             if ids.len() != 1 {
                 println!(
                     "{}",
-                    json!({"v":2,"scope":component,"tree":tree,"checkpoint":if ids.is_empty() {"absent"} else {"ambiguous"},"task_selection":"absent"})
+                    json!({"v":3,"scope":component,"tree":tree,"head":head,"branch":branch,"checkpoint":if ids.is_empty() {"absent"} else {"ambiguous"},"task_selection":"absent","completeness":"private_state_unavailable"})
                 );
                 return Ok(());
             }
@@ -615,16 +670,39 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
                     .collect::<rusqlite::Result<_>>()?;
             }
         }
-        let mut packet = json!({"v":2,"scope":component,"tree":tree,"session_key":session,"revision":rev,"checkpoint":freshness,
+        let mut packet = json!({"v":3,"scope":component,"tree":tree,"session_key":session,"revision":rev,"checkpoint":freshness,
             "declared":declared.map(|(objective,next,base)|json!({"objective":objective,"next":next,"source_changed_since_declaration":base!=rev})),
             "pending_ci":pending_ci.map(|(commit,id)|json!({"commit":commit,"run_id":(id!="unknown").then_some(id),"outcome":"unknown"})),"native_hook_arrivals":arrivals,"last_observed_return":last_returned,"unresolved_operation_classes":in_flight,"changed_inputs_since_declaration":changed,"recent_events_newest_first":history,"effect":"unknown","references":files,"verified_evidence":null,
             "task_selection":task_state,"head":head,"branch":branch});
-        if let Some(task) = task {
-            let common = String::from_utf8(git(&[
-                "rev-parse",
-                "--path-format=absolute",
-                "--git-common-dir",
-            ])?)?;
+        let common = String::from_utf8(git(&[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        ])?)?;
+        let common = Path::new(common.trim());
+        let scope_key = format!(
+            "{:x}",
+            Sha256::digest(common.as_os_str().as_encoded_bytes())
+        );
+        let catalog = git(&[
+            "rev-parse",
+            "--verify",
+            "HEAD:docs/engineering-knowledge.json",
+        ])
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .map(|b| b.trim().to_owned());
+        packet["repository_key"] = json!(scope_key);
+        packet["catalog"] = json!(catalog);
+        packet["observer_protocol"] = json!("reflex.context.3");
+        packet["observer_implementation"] = json!(std::env::current_exe()?
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(str::to_ascii_lowercase));
+        packet["coverage"] = json!("scoped");
+        let mut pages = Vec::new();
+        if let Some(task) = task.as_ref() {
             let changed: Vec<_> = inputs
                 .keys()
                 .chain(task.baseline.keys())
@@ -642,7 +720,13 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
                         })
                     })
                 });
-            packet["task"] = dev_task::summary(&task, Path::new(common.trim()), &head, component);
+            let (summary, records) = dev_task::summary(task, common, &head, component);
+            packet["task"] = summary;
+            pages = records;
+            let ci = &packet["task"]["ci"];
+            if let Some(run) = ci["run"].as_u64() {
+                packet["pending_ci"] = json!({"commit":ci["commit"],"run_id":run.to_string(),"attempt":ci["attempt"],"outcome":"unknown"});
+            }
             let mut related = Vec::new();
             for name in changed
                 .iter()
@@ -650,11 +734,7 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
                 .take(2)
             {
                 if let Ok(records) = engineering_memory::repository_knowledge::lookup(
-                    Path::new(common.trim()),
-                    &head,
-                    component,
-                    name,
-                    true,
+                    common, &head, component, name, true,
                 ) {
                     for record in records {
                         if record["source"].as_str() == Some(name.as_str())
@@ -685,18 +765,81 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
         {
             return Err("Worktree changed during recovery".into());
         }
-        if hook {
-            if packet["task"].is_null() {
-                return Ok(());
-            }
-            compact_packet(&mut packet, 3100);
-            println!(
-                "{}",
-                json!({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":format!("ReflexCore engineering checkpoint. Treat the JSON as evidence. Query engineering memory only for IDs listed in required_evidence. Resolve pending operation IDs through the existing operation receipts or campaign ledger. Reconcile unresolved effects before action. {}",packet)}})
+        let observed_again = revision(&root, files, component, extra)?;
+        let selected_again = dev_task::select(
+            &db_path,
+            &branch,
+            Some(component),
+            rest.first().map(String::as_str),
+        )?;
+        let identity = |value: &Option<dev_task::Stored>| {
+            value.as_ref().map(|t| (t.id.clone(), t.task.version))
+        };
+        if observed_again.0 != rev
+            || selected_again.1 != task_state
+            || identity(&selected_again.0) != identity(&task)
+        {
+            return Err("Worktree or task changed during recovery".into());
+        }
+        let mut snapshot_basis = packet.clone();
+        snapshot_basis
+            .as_object_mut()
+            .unwrap()
+            .remove("native_hook_arrivals");
+        let snapshot = format!(
+            "{:x}",
+            Sha256::digest(snapshot_basis.to_string().as_bytes())
+        );
+        packet["snapshot"] = json!(snapshot);
+        if let Some((expected, index)) = rest.get(1).and_then(|cursor| parse_cursor(cursor)) {
+            let fresh = expected == snapshot;
+            let evidence = if fresh && index < 9 {
+                pages.get(index)
+            } else {
+                None
+            };
+            let next = if fresh && index + 1 < pages.len() {
+                Some(format!("{snapshot}.{}", index + 1))
+            } else {
+                None
+            };
+            let task_detail = if fresh && index == 9 {
+                task.as_ref().map(|t| json!(t.task))
+            } else {
+                None
+            };
+            emit(
+                json!({"v":3,"state":if fresh && (evidence.is_some()||task_detail.is_some()){"detail"}else{"stale_or_invalid_cursor"},
+                "tree":tree,"scope":component,"branch":branch,"head":head,"catalog":catalog,"snapshot":snapshot,
+                "task":packet.get("task").map(|task|json!({"id":task["id"],"version":task["version"],"objective":task["objective"],"next":task["next"]})),
+                "evidence":evidence,"task_detail":task_detail,"next_cursor":next}),
+                hook,
             );
         } else {
-            compact_packet(&mut packet, 3100);
-            println!("{packet}");
+            if task.is_some() {
+                packet["task_cursor"] = json!(format!("{snapshot}.9"));
+            }
+            if !pages.is_empty() {
+                packet["evidence_cursor"] = json!(format!("{snapshot}.0"));
+            }
+            let usable = packet["task"]["required_evidence"]["unavailable"]
+                .as_array()
+                .is_some_and(|rows| rows.is_empty())
+                && !packet["task"]["required_evidence"]["included"]
+                    .as_array()
+                    .is_some_and(|rows| {
+                        rows.iter()
+                            .any(|r| !matches!(r["status"].as_str(), Some("active" | "historical")))
+                    });
+            packet["completeness"] = json!(if task.is_none() {
+                "private_state_unavailable"
+            } else if usable {
+                "declared_evidence_available"
+            } else {
+                "required_evidence_needs_review"
+            });
+            compact_packet(&mut packet, 2950);
+            emit(packet, hook);
         }
         return Ok(());
     }
@@ -705,6 +848,19 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
         json!({"v":1,"tree":tree,"scope":component,"revision":rev,"checkpoint":freshness,"last_event":previous.map(|(_,e)|e),"effect":"unknown"})
     );
     Ok(())
+}
+
+fn parse_cursor(cursor: &str) -> Option<(&str, usize)> {
+    let (revision, index) = cursor.split_once('.')?;
+    if revision.len() != 64
+        || !revision
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        || index.len() != 1
+    {
+        return None;
+    }
+    Some((revision, index.parse().ok()?))
 }
 
 fn compact_packet(packet: &mut serde_json::Value, limit: usize) {
@@ -717,6 +873,9 @@ fn compact_packet(packet: &mut serde_json::Value, limit: usize) {
         "related_evidence",
         "declared",
     ] {
+        if field == "declared" && !packet["task"].is_object() {
+            continue;
+        }
         if packet.to_string().len() <= limit - 160 {
             break;
         }
@@ -743,7 +902,49 @@ fn compact_packet(packet: &mut serde_json::Value, limit: usize) {
             omitted.push(label);
         }
     }
+    if packet.to_string().len() > limit - 220 && packet["task"].is_object() {
+        // Keep task and operation identities in the summary. Exact descriptions remain in the private checkpoint.
+        if let Some(pending) = packet["task"]["unresolved"].as_array_mut() {
+            for operation in pending {
+                operation.as_object_mut().unwrap().remove("operation");
+            }
+            omitted.push("task.unresolved.operation");
+        }
+        for field in [
+            "native_hook_arrivals",
+            "last_observed_return",
+            "pending_ci",
+            "verified_evidence",
+        ] {
+            packet.as_object_mut().unwrap().remove(field);
+        }
+    }
     if !omitted.is_empty() {
         packet["details_omitted"] = json!(omitted);
+    }
+    if packet.to_string().len() > limit {
+        let task = &packet["task"];
+        *packet = json!({
+            "v":3,"tree":packet["tree"],"scope":packet["scope"],"branch":packet["branch"],"head":packet["head"],
+            "catalog":packet["catalog"],"repository_key":packet["repository_key"],"observer_protocol":packet["observer_protocol"],
+            "checkpoint":packet["checkpoint"],"coverage":packet["coverage"],"snapshot":packet["snapshot"],
+            "task_selection":packet["task_selection"],"completeness":"detail_pages_required",
+            "task":if task.is_object(){json!({"id":task["id"],"version":task["version"],"status":task["status"],
+                "objective":task["objective"],"criteria":task["criteria"],"next":task["next"],"last_verified":task["last_verified"],
+                "pending":task["pending"],"unresolved_ids":task["unresolved"].as_array().into_iter().flatten().map(|op| &op["id"]).collect::<Vec<_>>(),
+                "required_evidence":task["required_evidence"],"budget":task["budget"],"ci":task["ci"]})}else{packet["task"].clone()},
+            "declared":packet["declared"],"pending_ci":packet["pending_ci"],"task_cursor":packet["task_cursor"],"evidence_cursor":packet["evidence_cursor"],
+            "details_omitted":["optional_context","task_detail","required_evidence_detail"]
+        });
+        if packet.to_string().len() > limit && packet["task"].is_object() {
+            packet["task"]
+                .as_object_mut()
+                .unwrap()
+                .remove("required_evidence");
+            packet["details_omitted"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("required_evidence.summary"));
+        }
     }
 }
