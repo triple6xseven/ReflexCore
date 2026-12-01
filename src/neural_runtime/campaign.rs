@@ -230,7 +230,8 @@ impl Ledger {
             let fits: bool = tx.query_row(
             "SELECT COALESCE(SUM(seconds),0)+?2<=?6
         AND COALESCE(SUM(generations),0)+?3<=?7 AND COALESCE(SUM(updates),0)+?4<=?8
-        AND COALESCE(SUM(microbatches),0)+?5<=?9 FROM attempt WHERE campaign=?1 AND (?10 IS NULL OR bucket=?10)",
+        AND COALESCE(SUM(microbatches),0)+?5<=?9 FROM attempt WHERE (campaign=?1 OR (?10 IS NULL AND campaign='intent-repair-v3'))
+                 AND (?10 IS NULL OR bucket=?10)",
             params![
                 CAMPAIGN,
                 amount.seconds,
@@ -257,6 +258,47 @@ impl Ledger {
                 params![id, owner.job_name, owner.pid, i64::try_from(owner.created)?],
             )?;
         }
+        tx.commit()?;
+        Ok(id)
+    }
+
+    pub(super) fn reserve_followup_sanity(
+        &mut self,
+        owner: &crate::uia_actions::session::ModelOwner,
+        profile: &str,
+        recipe: &str,
+        amount: Units,
+    ) -> Result<i64> {
+        const STUDY: &str = "intent-repair-v3";
+        const FINAL: Units = Units { seconds: 2360, generations: 244, updates: 0, microbatches: 0 };
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM attempt WHERE campaign=?1)", [STUDY], |r| r.get::<_, bool>(0))? {
+            return Err("follow-up sanity allocation already used".into());
+        }
+        let fits: bool = tx.query_row(
+            "SELECT COALESCE(SUM(seconds),0)+?1<=?5
+             AND COALESCE(SUM(generations),0)+?2<=?6
+             AND COALESCE(SUM(updates),0)+?3<=?7
+             AND COALESCE(SUM(microbatches),0)+?4<=?8
+             FROM attempt WHERE campaign IN (?9,?10)",
+            params![amount.seconds+FINAL.seconds,amount.generations+FINAL.generations,amount.updates,
+                amount.microbatches,CEILING.seconds,CEILING.generations,CEILING.updates,CEILING.microbatches,
+                CAMPAIGN,STUDY], |r| r.get(0)
+        )?;
+        if !fits {
+            return Err("cumulative allowance or final reserve exceeded".into());
+        }
+        tx.execute(
+            "INSERT INTO attempt(bucket,campaign,profile,recipe,status,seconds,generations,updates,microbatches)
+             VALUES('sanity',?1,?2,?3,'reserved',?4,?5,?6,?7)",
+            params![STUDY,profile,recipe,amount.seconds,amount.generations,amount.updates,amount.microbatches],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.execute("INSERT INTO owned_job VALUES(?1,?2,?3,?4)",
+            params![id,owner.job_name,owner.pid,i64::try_from(owner.created)?])?;
+        // Reserve the entire forward diagnostic allowance conservatively even on interruption.
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS forward_diagnostic (attempt INTEGER PRIMARY KEY, evaluations INTEGER NOT NULL CHECK(evaluations BETWEEN 1 AND 24))")?;
+        tx.execute("INSERT INTO forward_diagnostic VALUES(?1,12)",[id])?;
         tx.commit()?;
         Ok(id)
     }
