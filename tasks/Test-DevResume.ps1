@@ -1,5 +1,6 @@
 #Requires -Version 5.1
 $ErrorActionPreference='Stop'
+$OutputEncoding=[Text.UTF8Encoding]::new($false)
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $root=Join-Path ([IO.Path]::GetTempPath()) ('reflex-resume-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
@@ -149,7 +150,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         [IO.File]::WriteAllText($raceFile,@'
 import json, subprocess, sys
 payload = json.dumps(dict(version=2, status="active", objective="Recovery fixture",
-    criteria="Preserve the accepted version", last_verified="Receipt inspected", next="Inspect final state")).encode()
+    criteria="Preserve the accepted version", last_verified="Receipt inspected", next="Inspect final state")).encode("utf-8-sig")
 args = [sys.argv[1], "task-save", "auto", "universal", "task-b"]
 first = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 second = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)

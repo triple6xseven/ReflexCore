@@ -78,7 +78,8 @@ impl Task {
         if bytes.len() > 8192 {
             return Err("Task input exceeds budget".into());
         }
-        let input: Self = serde_json::from_slice(&bytes)?;
+        let input: Self =
+            serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
         if input.version < 0
             || ![
                 &input.objective,

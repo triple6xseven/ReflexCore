@@ -161,6 +161,7 @@ The native observer stores a task checkpoint in the existing worktree-private SQ
 Save a checkpoint at the start of the task, before a consequential operation, after independently inspecting its result, and when its verification or CI status changes. Store only short descriptions and opaque experiment or artifact IDs. Keep dataset contents, credentials and private paths outside the packet. For example, from a qualified worktree root on Windows PowerShell:
 
 ```powershell
+$OutputEncoding=[Text.UTF8Encoding]::new($false)
 $task=@{
     version=0; status='active'
     objective='Validate the existing diagnostic result'
