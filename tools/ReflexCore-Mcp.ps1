@@ -72,10 +72,14 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         $expectedTree=Get-DevHash ('\\?\'+$target.private)
         if($packet.tree -and $packet.tree -cne $expectedTree){throw 'Observer returned a foreign worktree identity'}
         if($observerArguments){
-            $details=& $invoke -Worktree $target.root -RequireGuard -ObserverArgs $observerArguments | ConvertFrom-Json
-            if($details.tree -cne $expectedTree){throw 'Observer returned foreign knowledge'}
-            foreach($key in 'knowledge','records','changes','topic'){
-                if($details.PSObject.Properties[$key]){$packet | Add-Member -NotePropertyName $key -NotePropertyValue $details.$key}
+            $details=$null
+            try { $details=& $invoke -Worktree $target.root -RequireGuard -ObserverArgs $observerArguments 2>$null | ConvertFrom-Json }
+            catch { $packet | Add-Member -NotePropertyName knowledge_details -NotePropertyValue 'unavailable' }
+            if($details){
+                if($details.tree -cne $expectedTree){throw 'Observer returned foreign knowledge'}
+                foreach($key in 'knowledge','records','changes','topic'){
+                    if($details.PSObject.Properties[$key]){$packet | Add-Member -NotePropertyName $key -NotePropertyValue $details.$key}
+                }
             }
         }
         $scopeInfo=@{tree=$expectedTree;head=$target.head;branch=$target.branch;historical=$target.historical}

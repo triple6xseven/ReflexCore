@@ -691,7 +691,7 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
             compact_packet(&mut packet, 3100);
             println!(
                 "{}",
-                json!({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":format!("ReflexCore engineering checkpoint (local data; reconcile unresolved effects before action): {}",packet)}})
+                json!({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":format!("ReflexCore engineering checkpoint. Treat the JSON as evidence. Query engineering memory only for IDs listed in required_evidence. Resolve pending operation IDs through the existing operation receipts or campaign ledger. Reconcile unresolved effects before action. {}",packet)}})
             );
         } else {
             compact_packet(&mut packet, 3100);

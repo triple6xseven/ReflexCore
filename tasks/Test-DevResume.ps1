@@ -145,6 +145,23 @@ with sqlite3.connect(sys.argv[1]) as db:
         $limited=(Resume @{component='universal';task_id='task-b'}).structuredContent.packet
         if($limited.task.id -ne 'task-b' -or $limited.task.required_evidence.unavailable.Count -ne 6 -or
             !$limited.details_omitted){throw 'Size pressure erased the task or hid omitted details'}
+        $raceFile=Join-Path $root 'race-task.py'
+        [IO.File]::WriteAllText($raceFile,@'
+import json, subprocess, sys
+payload = json.dumps(dict(version=2, status="active", objective="Recovery fixture",
+    criteria="Preserve the accepted version", last_verified="Receipt inspected", next="Inspect final state")).encode()
+args = [sys.argv[1], "task-save", "auto", "universal", "task-b"]
+first = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+second = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+for process in (first, second):
+    process.stdin.write(payload)
+    process.stdin.close()
+states = sorted(json.load(process.stdout)["state"] for process in (first, second))
+assert all(process.wait(timeout=15) == 0 for process in (first, second)), states
+assert states == ["saved", "version_conflict"], states
+'@)
+        & python $raceFile $observer
+        if($LASTEXITCODE){throw 'Parallel writers did not elect exactly one checkpoint version'}
     } finally { $env:LOCALAPPDATA=$previousLocal }
     'PASS: task recovery, dependency coverage, concurrent writer refusal, combined knowledge and native SessionStart.'
     [IO.File]::WriteAllText((Join-Path $root '.git/reflex-observer/active-v2'),'invalid')

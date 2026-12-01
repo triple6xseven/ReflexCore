@@ -322,5 +322,6 @@ pub(super) fn summary(stored: &Stored, common: &Path, head: &str, component: &st
     json!({"id":stored.id,"version":t.version,"status":t.status,"objective":t.objective,"criteria":t.criteria,
         "last_verified":t.last_verified,"next":t.next,"pending":t.pending,"checkpoint_head":stored.head,
         "experiment":t.experiment,"artifact":t.artifact,"budget":t.campaign.as_deref().map(|c|budget(c).unwrap_or_else(|_|json!({"campaign":c,"status":"unknown"}))),
-        "required_evidence":{"included":included,"unavailable":unavailable,"detail_query":"memory_query by exact ID"}})
+        "required_evidence":{"included":included,"unavailable":unavailable,
+            "detail_query":(!t.required.is_empty()).then_some("memory_query by listed evidence ID")}})
 }
