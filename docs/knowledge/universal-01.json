@@ -365,7 +365,7 @@
       "dependencies": [
         "tools/ReflexCore-Models.ps1",
         "tools/ReflexCore-NeuralReservation.ps1",
-        "tests/managed_console.py"
+        "docs/NEURAL-MANAGED-EXECUTION.md"
       ],
       "created": "2026-12-01",
       "validated": "2026-12-01"
