@@ -495,7 +495,7 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
         .unwrap_or_default();
     if !extra.is_empty() {
         let output = Command::new("git")
-            .args(["--literal-pathspecs", "check-ignore", "--"])
+            .args(["check-ignore", "--"])
             .args(extra)
             .output()?;
         if output.status.code() != Some(1) {
