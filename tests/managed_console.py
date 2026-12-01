@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 MODEL = "fixture:local"
 LEASE = "a" * 32
@@ -102,6 +103,14 @@ def run(binary):
             out, err = process.communicate(timeout=15)
             return process.returncode, out, err
 
+        def await_barrier(process, name):
+            deadline = time.monotonic() + 20
+            while not entered.wait(0.1):
+                if process.poll() is not None:
+                    raise AssertionError((name, finish(process)))
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f"load never reached the {name} barrier")
+
         def assert_pending(result):
             assert result.returncode == 0, result.stderr
             body = json.loads(result.stdout)
@@ -135,7 +144,7 @@ def run(binary):
         arm("residency")
         with start_load() as load:
             try:
-                assert entered.wait(12), "load never reached residency verification"
+                await_barrier(load, "residency")
                 invoke("-Action", "Watch", "-LeaseId", LEASE)
                 assert [r["keep_alive"] for r in server.requests] == ["15m"], "expired Watch unloaded during residency verification"
                 other = invoke("-Action", "Load", "-Model", MODEL)
@@ -152,7 +161,7 @@ def run(binary):
         arm("load")
         with start_load() as load:
             try:
-                assert entered.wait(12), "load POST was not called"
+                await_barrier(load, "load")
                 assert_pending(invoke("-Action", "Stop", "-Model", MODEL, timeout=8))
                 status = invoke("-Action", "List", timeout=8)
                 assert status.returncode == 0 and json.loads(status.stdout)["cancellation_pending"]
@@ -168,7 +177,7 @@ def run(binary):
         arm("load")
         with start_load() as load:
             try:
-                assert entered.wait(12)
+                await_barrier(load, "load")
                 assert_pending(invoke("-Action", "Stop", "-Model", MODEL, timeout=8))
             finally:
                 release.set()
