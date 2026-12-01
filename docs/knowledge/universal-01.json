@@ -366,7 +366,7 @@
         "src/neural_runtime/evaluation.rs",
         "src/neural_runtime/campaign.rs",
         "docs/NEURAL-EVALUATION.md",
-        "tests/neural_evaluation.rs"
+        "src/neural_runtime/evaluation/tests.rs"
       ],
       "created": "2026-12-01",
       "validated": "2026-12-01"
