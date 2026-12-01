@@ -188,3 +188,5 @@ Focused reports expose generation_submission and prompt_eval_ns. The former dist
 ## Neural Engine managed execution checkpoint
 
 Focused model requests use [managed execution](NEURAL-MANAGED-EXECUTION.md) alongside their existing semantic validator and separate authorization boundary.
+
+The [frozen neural evaluator](NEURAL-EVALUATION.md) checks terminal qualification evidence and final-case prerequisites in the native diagnostic CLI. It has no model-execution, queue, promotion or operator-approval authority.
