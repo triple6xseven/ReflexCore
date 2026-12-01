@@ -99,18 +99,9 @@ pub(crate) fn sample(stage:&str,arm:&str,index:usize)->Result<()> {
         let key=*cases.get(index).ok_or("case outside development set")?;
         return execute(key,"structured",development(key)?,arm,if arm=="candidate"{"export_agreement"}else{"validation"})
     }
-    if stage!="final" || index>=120 {return Err("unknown evaluation case".into())}
-    let path=PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("missing lab")?)
-        .join("ReflexNeuralLab/checkpoint2-final/cases.json");
-    let mut bytes=Vec::new();
-    File::open(path)?.take(262145).read_to_end(&mut bytes)?;
-    if bytes.len()>262144 || format!("{:x}",Sha256::digest(&bytes))!="97f9f142cf9517fc5d656b4560e3e264afbc48f8e10a389e5893a76a0c7dd088" {
-        return Err("frozen final identity mismatch".into())
-    }
-    let rows:serde_json::Value=serde_json::from_slice(&bytes)?;
-    let row=&rows[index];
-    execute(row["id"].as_str().ok_or("case ID")?,"structured",row["request"].as_str().ok_or("case text")?,arm,
-        if arm=="candidate"{"final_candidate"}else{"final_base"})
+    // The historical final gate did not bind native requests to frozen
+    // admission. Keep the sealed set outside this legacy entry point.
+    Err("unsupported sample: legacy final is sealed".into())
 }
 
 fn execute(example:&str,protocol:&str,phrase:&str,arm:&str,bucket:&str)->Result<()> {

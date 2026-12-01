@@ -34,6 +34,7 @@ const RECIPE: &[(&str, &[u8])] = &[
 
 pub(crate) fn run(mode: &str) -> Result<()> {
     let (bucket, seconds, updates, microbatches) = match mode {
+        "sanity-v3" => ("sanity", 300, 24, 24),
         "diagnostic" => ("fit_diagnostic", 168, 4, 4),
         "a" => ("fit_a", 900, 16, 16),
         "export" => ("export_agreement",45,0,0),
@@ -42,13 +43,14 @@ pub(crate) fn run(mode: &str) -> Result<()> {
     };
     let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("runtime root unavailable")?)
         .join("ReflexNeuralLab");
-    let stop = root.join("intent-repair-v2").join("STOP");
+    let sanity = mode == "sanity-v3";
+    let stop = root.join(if sanity { "intent-repair-v3" } else { "intent-repair-v2" }).join("STOP");
     let deadline = Instant::now() + Duration::from_secs(seconds as u64);
     check(deadline, &stop)?;
     let memory = headroom()?;
     // Previous measured BF16 Smol process private footprint was ~958 MB.
     // Reuse the published conservative 1024 MiB working envelope and floors.
-    let ram_min = (768 + match mode {"a"|"reference"=>1280,"export"=>256,_=>1024}) * MIB;
+    let ram_min = (768 + match mode {"a"|"reference"|"sanity-v3"=>1280,"export"=>256,_=>1024}) * MIB;
     let commit_min = (1024 + 1024) * MIB;
     if memory.available < ram_min || memory.commit < commit_min {
         return Err(format!(
@@ -79,9 +81,13 @@ pub(crate) fn run(mode: &str) -> Result<()> {
     }
     let recipe = format!("{:x}", recipe.finalize());
     let fit_recipe=recipe.clone();
-    let script=match mode {"export"=>"export.py","reference"=>"reference.py",_=>"fit.py"};
-    let recipe=if matches!(mode,"export"|"reference") {
-        let expected:&[u8]=if mode=="reference"{include_bytes!("../../tasks/neural_lab/repair/reference.py")}else{include_bytes!("../../tasks/neural_lab/repair/export.py")};
+    let script=match mode {"export"=>"export.py","reference"=>"reference.py","sanity-v3"=>"sanity.py",_=>"fit.py"};
+    let recipe=if matches!(mode,"export"|"reference"|"sanity-v3") {
+        let expected:&[u8]=match mode {
+            "reference"=>include_bytes!("../../tasks/neural_lab/repair/reference.py"),
+            "sanity-v3"=>include_bytes!("../../tasks/neural_lab/repair/sanity.py"),
+            _=>include_bytes!("../../tasks/neural_lab/repair/export.py")
+        };
         let mut file=OpenOptions::new().read(true).share_mode(1).open(dir.join(script))?;
         let mut content=Vec::new();
         (&mut file).take((expected.len()+1) as u64).read_to_end(&mut content)?;
@@ -95,13 +101,14 @@ pub(crate) fn run(mode: &str) -> Result<()> {
     );
     let amount = Units {
         seconds,
-        generations: if mode=="reference"{6}else{0},
+        generations: match mode { "reference"=>6, "sanity-v3"=>12, _=>0 },
         updates,
         microbatches,
     };
     let owner=session::contain_model_supervisor()?;
     let mut ledger = Ledger::host()?;
-    let id = ledger.reserve(Some(&owner),bucket, &profile, &recipe, amount, CEILING)?;
+    let id = if sanity { ledger.reserve_followup_sanity(&owner, &profile, &recipe, amount)? }
+        else { ledger.reserve(Some(&owner),bucket, &profile, &recipe, amount, CEILING)? };
     let started = Instant::now();
     let mut child = Command::new(root.join("venv/Scripts/python.exe"))
         .args(["-I", "-B", "-X", "utf8"])
@@ -115,11 +122,11 @@ pub(crate) fn run(mode: &str) -> Result<()> {
         .spawn()?;
     let job = session::contain(&child)?;
     let mut input = child.stdin.take().ok_or("worker stdin unavailable")?;
-    let packet = serde_json::json!({"schema":"reflex.managed.fit.v2","recipe":recipe,"mode":mode,"fit_recipe":fit_recipe});
+    let packet = serde_json::json!({"schema":"reflex.managed.fit.v2","recipe":recipe,"mode":mode,"fit_recipe":fit_recipe,"ledger_attempt":id});
     writeln!(input, "{packet}")?;
     drop(input);
     let (status,minimum,job_accounting)=super::owned::wait(&mut child,&job,deadline,&stop,memory,headroom)?;
-    println!("{}",serde_json::json!({"job":job_accounting,"headroom_minimum_bytes":minimum}));
+    println!("{}",serde_json::json!({"ledger_attempt":id,"job":job_accounting,"headroom_initial_bytes":memory,"headroom_minimum_bytes":minimum,"wall_ms":started.elapsed().as_millis(),"charged_generations":amount.generations,"charged_updates":amount.updates,"charged_microbatches":amount.microbatches,"charged_forward_evaluations":if sanity{12}else{0}}));
     // A worker interruption can occur between a real optimizer step and its
     // checkpoint. Charge the upper bound; recovery cannot refund that step.
     let measured = started.elapsed().as_millis().div_ceil(1000).try_into()?;
