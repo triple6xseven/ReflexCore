@@ -91,8 +91,8 @@ def run(binary):
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
              f". '{reservation}'; $stream=[IO.MemoryStream]::new(); "
              "$writer=[IO.StreamWriter]::new($stream,[Text.UTF8Encoding]::new($true)); "
-             "Confirm-NeuralReservation ([pscustomobject]@{StandardInput=$writer}); "
-             "if ([BitConverter]::ToString($stream.ToArray()) -cne '31') {exit 1}"],
+             "$writer.AutoFlush=$true; Confirm-NeuralReservation ([pscustomobject]@{StandardInput=$writer}); "
+             "if ([BitConverter]::ToString($stream.ToArray()) -cne 'EF-BB-BF-31') {exit 1}"],
             env=env, capture_output=True, timeout=8,
         )
         assert probe.returncode == 0 and not probe.stderr, probe.stderr

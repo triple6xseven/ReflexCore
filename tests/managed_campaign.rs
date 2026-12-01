@@ -65,6 +65,11 @@ fn separate_processes_share_admission_and_preserve_uncertainty() {
     winner.stdin.take().unwrap().write_all(b"1").unwrap();
     assert!(winner.wait().unwrap().success());
     assert!(current()["active"].is_null());
+    let (mut redirected, ready) = start(&root, &left, "console");
+    assert_eq!(ready, "reserved");
+    redirected.stdin.take().unwrap().write_all(b"\xef\xbb\xbf1").unwrap();
+    assert!(redirected.wait().unwrap().success());
+    assert!(current()["active"].is_null());
     let (mut abandoned, ready) = start(&root, &left, "vision");
     assert_eq!(ready, "reserved");
     drop(abandoned.stdin.take());
