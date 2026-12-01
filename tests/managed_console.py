@@ -85,6 +85,17 @@ def run(binary):
         # Watch is invoked explicitly under the barrier's control.
         source = source.replace("[void](Start-Process -FilePath $ps -ArgumentList $args -WorkingDirectory $root -WindowStyle Hidden -PassThru)", "$null=$args")
         script.write_text(source.replace(endpoint, f"http://127.0.0.1:{server.server_port}"), encoding="utf-8-sig")
+        # The pipe acknowledgement is independent of the host's default encoding.
+        reservation = scripts / "ReflexCore-NeuralReservation.ps1"
+        probe = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             f". '{reservation}'; $stream=[IO.MemoryStream]::new(); "
+             "$writer=[IO.StreamWriter]::new($stream,[Text.UTF8Encoding]::new($true)); "
+             "Confirm-NeuralReservation ([pscustomobject]@{StandardInput=$writer}); "
+             "if ([BitConverter]::ToString($stream.ToArray()) -cne '31') {exit 1}"],
+            env=env, capture_output=True, timeout=8,
+        )
+        assert probe.returncode == 0 and not probe.stderr, probe.stderr
         lease = local / "ReflexCore/runtime/model-lease.json"
         lease.parent.mkdir(parents=True)
 
