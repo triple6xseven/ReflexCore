@@ -489,6 +489,19 @@
         "cross-session-recovery-01",
         "recovery-snapshot-pages-01"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "model-console-lifecycle",
+      "shard": "universal-01",
+      "keys": [
+        "model lease ownership",
+        "load watch stop",
+        "tools/ReflexCore-Models.ps1"
+      ],
+      "record_ids": [
+        "model-console-ownership-01"
+      ]
     }
   ]
 }

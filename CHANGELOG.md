@@ -1,3 +1,8 @@
+## Unreleased - Model Console lifecycle
+
+- Fence load, residency verification and lease publication against competing watchers and loads.
+- Report cancellation and provider cleanup separately without killing a cooperating load on Stop All.
+
 ## Unreleased - Engineering recovery protocol v3
 
 - Add snapshot-bound evidence and task detail pages, archived task state, unresolved operation lists and exact CI attempt references.

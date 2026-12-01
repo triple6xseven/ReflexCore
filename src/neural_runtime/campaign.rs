@@ -132,10 +132,27 @@ impl SharedRequest {
     }
 }
 
+fn terminal_ack(mut input: impl std::io::Read) -> bool {
+    let mut first = [0; 1];
+    if input.read_exact(&mut first).is_err() {
+        return false;
+    }
+    match first[0] {
+        b'1' => true,
+        // .NET Framework can eagerly write a UTF-8 preamble while opening its
+        // redirected StreamWriter, before the script can access the raw pipe.
+        0xef => {
+            let mut rest = [0; 3];
+            input.read_exact(&mut rest).is_ok() && rest == [0xbb, 0xbf, b'1']
+        }
+        _ => false,
+    }
+}
+
 /// A private pipe belongs to one cooperating client. EOF or a malformed
 /// acknowledgement leaves the endpoint unavailable for subsequent heavy work.
 pub(crate) fn shared_pipe(client: &str, model: &str) -> Result<()> {
-    use std::io::{Read, Write};
+    use std::io::Write;
     if !matches!(client, "vision" | "console") {
         return Err("unsupported client".into());
     }
@@ -143,8 +160,7 @@ pub(crate) fn shared_pipe(client: &str, model: &str) -> Result<()> {
     let mut out = std::io::stdout().lock();
     writeln!(out, "reserved")?;
     out.flush()?;
-    let mut ack = [0; 1];
-    let ended = std::io::stdin().read_exact(&mut ack).is_ok() && ack == [b'1'];
+    let ended = terminal_ack(std::io::stdin().lock());
     request.close(ended)
 }
 
@@ -319,6 +335,16 @@ impl Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_ack_accepts_an_eager_utf8_preamble_but_not_partial_or_wrong_bytes() {
+        for ack in [b"1".as_slice(), b"\xef\xbb\xbf1"] {
+            assert!(terminal_ack(ack));
+        }
+        for ack in [b"".as_slice(), b"\xef", b"\xef\xbb\xbf", b"\xef\xbb\xbf0", b"0", b" 1"] {
+            assert!(!terminal_ack(ack));
+        }
+    }
+
     #[test]
     fn budgets_survive_recipes_and_unknown_termination() {
         let root = std::env::temp_dir().join(crate::task_integrity::run_id());
