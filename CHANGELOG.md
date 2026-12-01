@@ -411,3 +411,7 @@ Focused diagnostics now distinguish attempted generation, provider response and 
 ## Neural Engine managed execution checkpoint
 
 Managed model work now uses a shared per-user reservation. The source-only CPU lab can recover interrupted owned jobs while retaining their campaign debit.
+
+## Experimental bilingual intent repair
+
+- Added resumable supervised adapter training, checked GGUF export and a gated comparison of two native CPU profiles. The profile remains unqualified.

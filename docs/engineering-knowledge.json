@@ -473,6 +473,19 @@
       "record_ids": [
         "managed-neural-execution-01"
       ]
+    },
+    {
+      "component": "universal",
+      "topic": "smollm2-training-export",
+      "shard": "universal-01",
+      "keys": [
+        "SmolLM2 export agreement",
+        "SmolLM2 adapter training",
+        "docs/NEURAL-REPAIR-2.md"
+      ],
+      "record_ids": [
+        "neural-intent-export-agreement-02"
+      ]
     }
   ]
 }
