@@ -1,3 +1,4 @@
+pub(crate) mod evaluation;
 pub(crate) mod ollama;
 pub(crate) mod campaign;
 pub(crate) mod llama;
