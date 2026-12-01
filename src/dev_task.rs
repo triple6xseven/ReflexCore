@@ -276,13 +276,16 @@ pub(super) fn save(
         }
         _ => {}
     }
-    if prior
-        .as_ref()
-        .is_some_and(|prior| prior.pending != task.pending || prior.unresolved != task.unresolved)
-        && prior
-            .as_ref()
-            .is_some_and(|p| p.last_verified == task.last_verified)
-    {
+    if prior.as_ref().is_some_and(|p| {
+        p.last_verified == task.last_verified
+            && (p
+                .pending
+                .as_ref()
+                .is_some_and(|old| Some(old) != task.pending.as_ref())
+                || p.unresolved
+                    .iter()
+                    .any(|old| !task.unresolved.contains(old)))
+    }) {
         return Err("Record the observed outcome before replacing a pending operation".into());
     }
     if prior.is_none()
