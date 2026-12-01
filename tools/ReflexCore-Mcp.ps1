@@ -40,7 +40,13 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         $launcherPin=Join-Path (Get-DevGit $root @('rev-parse','--absolute-git-dir')) 'reflex-observer/active-v2'
         $targetPin=Join-Path $target.private 'reflex-observer/active-v2'
         if([IO.File]::ReadAllText($launcherPin) -cne [IO.File]::ReadAllText($targetPin)){throw 'Installed observer differs from the launcher observer'}
-        $observerArguments=@('resume',$session,$scope)
+        $resumeArguments=@('resume',$session,$scope)
+        if($request.ContainsKey('task_id')){
+            $task=$request['task_id']
+            if($task -isnot [string] -or $task -cnotmatch '^[A-Za-z0-9_-]{1,64}$'){throw 'Invalid task ID'}
+            $resumeArguments+=@($task)
+        }
+        $observerArguments=$null
         if($request.ContainsKey('memory_query')){
             $query=$request['memory_query']
             if($query -isnot [string] -or $query -cnotmatch '\A[A-Za-z0-9._/ -]{1,128}\z' -or $request.ContainsKey('memory_topic') -or $request.ContainsKey('memory_history') -or $request.ContainsKey('since_commit')){throw 'Invalid knowledge query'}
@@ -61,12 +67,20 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         }elseif($request.ContainsKey('since_commit') -or $request.ContainsKey('memory_history')){
             throw 'A comparison commit requires a memory topic'
         }
-        $packet = & (Join-Path $root 'tools/Invoke-DevObserver.ps1') -Worktree $target.root -RequireGuard -ObserverArgs $observerArguments | ConvertFrom-Json
+        $invoke=Join-Path $root 'tools/Invoke-DevObserver.ps1'
+        $packet = & $invoke -Worktree $target.root -RequireGuard -ObserverArgs $resumeArguments | ConvertFrom-Json
         $expectedTree=Get-DevHash ('\\?\'+$target.private)
         if($packet.tree -and $packet.tree -cne $expectedTree){throw 'Observer returned a foreign worktree identity'}
+        if($observerArguments){
+            $details=& $invoke -Worktree $target.root -RequireGuard -ObserverArgs $observerArguments | ConvertFrom-Json
+            if($details.tree -cne $expectedTree){throw 'Observer returned foreign knowledge'}
+            foreach($key in 'knowledge','records','changes','topic'){
+                if($details.PSObject.Properties[$key]){$packet | Add-Member -NotePropertyName $key -NotePropertyValue $details.$key}
+            }
+        }
         $scopeInfo=@{tree=$expectedTree;head=$target.head;branch=$target.branch;historical=$target.historical}
         $packet | Add-Member -NotePropertyName binding -NotePropertyValue $scopeInfo
-        if(!$request.ContainsKey('memory_topic') -and !$request.ContainsKey('memory_query') -and $name -in 'get_development_context','get_validation_evidence'){
+        if($name -in 'get_development_context','get_validation_evidence'){
             $evidence=$null
             try { $evidence=& (Join-Path $root 'tools/Measure-DevBuild.ps1') -Action Check -Worktree $target.root | ConvertFrom-Json } catch {}
             if(!$evidence){$evidence=@{build='unknown';worktree_recovery_test='unknown'}}
@@ -121,7 +135,16 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
             }
         }
     }
-    return ($packet|ConvertTo-Json -Depth 9 -Compress)
+    $serialized=$packet|ConvertTo-Json -Depth 12 -Compress
+    foreach($optional in 'managed_turn','references','native_hook_arrivals','recent_events_newest_first','changed_inputs_since_declaration','records','changes','knowledge'){
+        if([Text.Encoding]::UTF8.GetByteCount($serialized) -le 3990){break}
+        if(!$packet.PSObject.Properties[$optional]){continue}
+        $omitted=@($packet.details_omitted | Where-Object {$_})
+        $packet.PSObject.Properties.Remove($optional)
+        $packet | Add-Member -Force -NotePropertyName details_omitted -NotePropertyValue @($omitted+$optional)
+        $serialized=$packet|ConvertTo-Json -Depth 12 -Compress
+    }
+    return $serialized
 }
 $runtimeCheck=[Func[string]]{
     & (Join-Path $root 'tools/Measure-DevBuild.ps1') -Action Check -Worktree $RuntimeRoot

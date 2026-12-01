@@ -8,9 +8,11 @@ function RunObserver([string[]]$Arguments){(& ./tools/Invoke-DevObserver.ps1 -Ob
 function Fire($event,$tool,$inputData){
     @{cwd=$root;session_id='original';hook_event_name=$event;tool_name=$tool;tool_input=$inputData}|ConvertTo-Json -Compress | powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Record-DevHook.ps1 -Worktree $root
 }
-function Resume {
+function Resume([hashtable]$options=@{}) {
     $OutputEncoding=New-Object Text.UTF8Encoding($false)
-    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',(@{jsonrpc='2.0';id=2;method='tools/call';params=@{name='get_development_context';arguments=@{cwd=$root;branch=(& git rev-parse --abbrev-ref HEAD)}}}|ConvertTo-Json -Depth 6 -Compress))
+    $arguments=@{cwd=$root;branch=(& git rev-parse --abbrev-ref HEAD)}
+    foreach($key in $options.Keys){$arguments[$key]=$options[$key]}
+    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',(@{jsonrpc='2.0';id=2;method='tools/call';params=@{name='get_development_context';arguments=$arguments}}|ConvertTo-Json -Depth 6 -Compress))
     # Exercise the stdio child with an isolated module search path like a desktop host.
     $savedModulePath=$env:PSModulePath
     try {
@@ -67,6 +69,84 @@ try {
     $null=RunObserver @('record','original','bridge','usage-limit')
     $null=RunObserver @('declare','another','bridge','Concurrent task','Keep separate')
     if((Resume).structuredContent.packet.checkpoint -ne 'ambiguous'){throw 'Ambiguous task selected'}
+
+    $catalog=[ordered]@{schema=1;records=@(@{
+        id='fixture-report-01';component='universal';topic='fixture-report';kind='experiment'
+        statement='Observed a synthetic interruption';rationale='The effect remains unknown'
+        reference='src/main.rs';commit=$commit;dependencies=@('src/main.rs');created='2026-12-01';validated='2026-12-01'
+    })}
+    [void][IO.Directory]::CreateDirectory((Join-Path $root 'docs'))
+    [IO.File]::WriteAllText((Join-Path $root 'docs/engineering-knowledge.json'),($catalog|ConvertTo-Json -Depth 8))
+    git add docs
+    git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm catalogue
+    $observer=Join-Path $root ".git/reflex-observer/$hash.exe"
+    function SaveTask($id,$fields){
+        $fields|ConvertTo-Json -Depth 8 -Compress | & $observer task-save auto universal $id | ConvertFrom-Json
+        if($LASTEXITCODE){throw 'Task update failed'}
+    }
+    $task=@{version=0;status='active';objective='Resume the fixture experiment';criteria='Inspect the terminal record';last_verified='Synthetic verification completed';next='Read the saved receipt';required=@('fixture-report-01','missing-id');campaign='intent-repair-v2';pending=@{id='fit-1';operation='Check the interrupted run'}}
+    $archived=$task.Clone()
+    $archived.status='completed'
+    $archived.pending=$null
+    $null=SaveTask 'task-a' $archived
+    if((SaveTask 'task-b' $task).version -ne 1){throw 'Missing task version'}
+    if((SaveTask 'task-b' $task).state -ne 'version_conflict'){throw 'Stale writer overwrote task'}
+    New-Item -ItemType Directory -Force src/neural_runtime | Out-Null
+    Set-Content src/neural_runtime/new_source.rs '// relevant added input'
+    Set-Content outside.txt 'observe only as out-of-scope'
+    $previousLocal=$env:LOCALAPPDATA
+    try {
+        $env:LOCALAPPDATA=Join-Path $root 'empty-local'
+        $active=(Resume @{component='universal';session='new-session'}).structuredContent.packet
+        if($active.task.id -ne 'task-b' -or $active.task.pending.id -ne 'fit-1' -or $active.task.budget.status -ne 'unknown' -or
+            $active.task.required_evidence.included[0].id -ne 'fixture-report-01' -or $active.task.required_evidence.unavailable[0].id -ne 'missing-id' -or
+            $active.changed_inputs_since_declaration -notcontains 'src/neural_runtime/new_source.rs' -or
+            !$active.changes_outside_scope){throw 'Structured recovery lost required state'}
+        $same=(Resume @{component='universal';session='new-session';known_revision=$active.context_revision}).structuredContent.packet
+        if($same.state -ne 'unchanged' -or $same.task.next -ne $task.next){throw 'Known revision erased the task'}
+        $combined=(Resume @{component='universal';task_id='task-b';memory_query='fixture-report-01'}).structuredContent.packet
+        if($combined.task.id -ne 'task-b' -or $combined.knowledge[0].id -ne 'fixture-report-01' -or $combined.release_build -ne 'unknown'){
+            throw 'Knowledge lookup displaced task or build evidence'
+        }
+        foreach($source in 'startup','resume','compact'){
+            $payload=@{cwd=$root;hook_event_name='SessionStart';source=$source;session_id='new-session'}
+            $hook=$payload|ConvertTo-Json -Compress | & $observer session-start $root | ConvertFrom-Json
+            if($LASTEXITCODE -ne 0 -or $hook.hookSpecificOutput.hookEventName -ne 'SessionStart' -or $hook.hookSpecificOutput.additionalContext -notmatch 'task-b'){
+                throw "Missing native context for $source"
+            }
+        }
+        $ledger=Join-Path $env:LOCALAPPDATA 'ReflexCore/neural-runtime/campaign-v2.sqlite'
+        [void][IO.Directory]::CreateDirectory((Split-Path $ledger -Parent))
+        $seedLedger=@'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("CREATE TABLE attempt(id INTEGER PRIMARY KEY, campaign TEXT, status TEXT, seconds INTEGER, generations INTEGER, updates INTEGER, microbatches INTEGER)")
+    db.execute("INSERT INTO attempt VALUES(1, 'intent-repair-v2', 'ended', 3, 1, 0, 0)")
+    db.execute("INSERT INTO attempt VALUES(2, 'intent-repair-v2', 'unknown', 7, 0, 1, 2)")
+'@
+        $seedFile=Join-Path $root 'seed-ledger.py'
+        [IO.File]::WriteAllText($seedFile,$seedLedger)
+        & python $seedFile $ledger
+        if($LASTEXITCODE){throw 'Ledger fixture could not be seeded'}
+        $ledgerBefore=(Get-FileHash -LiteralPath $ledger).Hash
+        $readback=(Resume @{component='universal';task_id='task-b'}).structuredContent.packet.task.budget
+        if($readback.status -ne 'observed' -or $readback.charged_seconds -ne 10 -or
+            $readback.pending[0] -ne 2 -or $readback.pending[1] -ne 'unknown' -or
+            (Get-FileHash -LiteralPath $ledger).Hash -cne $ledgerBefore){throw 'Budget recovery changed or misclassified the ledger'}
+        $long=$task.Clone()
+        $long.version=1
+        $long.last_verified='Recovered the durable receipt'
+        $long.pending=$null
+        $long.objective='"'*180
+        $long.criteria='\'*180
+        $long.next='x'*180
+        $long.required=@(0..5 | ForEach-Object {('case-' + $_) + ('x'*57)})
+        if((SaveTask 'task-b' $long).version -ne 2){throw 'Could not save maximum-size checkpoint'}
+        $limited=(Resume @{component='universal';task_id='task-b'}).structuredContent.packet
+        if($limited.task.id -ne 'task-b' -or $limited.task.required_evidence.unavailable.Count -ne 6 -or
+            !$limited.details_omitted){throw 'Size pressure erased the task or hid omitted details'}
+    } finally { $env:LOCALAPPDATA=$previousLocal }
+    'PASS: task recovery, dependency coverage, concurrent writer refusal, combined knowledge and native SessionStart.'
     [IO.File]::WriteAllText((Join-Path $root '.git/reflex-observer/active-v2'),'invalid')
     if(!(Resume).isError){throw 'Unknown observer executed'}
 } finally {

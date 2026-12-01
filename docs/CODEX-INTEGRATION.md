@@ -153,3 +153,38 @@ observer pin with the verified launcher executable and guard protocol.
 Keep backups of both private files. Recover using an explicit session,
 worktree, intended branch and `preflight=yes`. Source HEAD, runtime HEAD,
 observer hash and plugin version are separate identities.
+
+## Cross-session task recovery
+
+The native observer stores a task checkpoint in the existing worktree-private SQLite database. A stable task ID can outlive a Codex session. Automatic recovery selects a single active or blocked task for the requested component on the current branch. Completed rows are available by exact ID and excluded from automatic selection. Legacy declarations still work when the branch has no selected task. A clean clone can recover committed knowledge. It reports private task state as absent until a local checkpoint is saved.
+
+Save a checkpoint at the start of the task, before a consequential operation, after independently inspecting its result, and when its verification or CI status changes. Store only short descriptions and opaque experiment or artifact IDs. Keep dataset contents, credentials and private paths outside the packet. For example, from a qualified worktree root on Windows PowerShell:
+
+```powershell
+$task=@{
+    version=0; status='active'
+    objective='Validate the existing diagnostic result'
+    criteria='Reconcile the receipt, source and recorded campaign debit'
+    last_verified='Qualification record recovered from Git'
+    next='Inspect the terminal record for trial-01'
+    pending=@{id='trial-01'; operation='Inspect the previously started fixture trial'}
+    required=@('focused-reasoning-gate-01','managed-neural-execution-01')
+    dependencies=@('docs/COGNITIVE-ROUTER.md')
+    experiment='intent-repair-v2'
+    campaign='intent-repair-v2'
+}
+$task | ConvertTo-Json -Depth 6 -Compress | & .\target\release\reflex-observer.exe task-save auto universal task-review
+& .\target\release\reflex-observer.exe resume auto universal task-review
+```
+
+Use version zero for creation. Later updates use the last observed version. A version conflict returns the current payload and leaves it intact. To clear a pending operation, record the newly observed result in last_verified in that update. An unresolved operation survives journal rotation. Record a terminal engineering result before marking the task completed.
+
+The recovery packet identifies the branch, worktree, current source fingerprint, checkpoint HEAD, task version and evidence status. It reads the nominated campaign ledger through a read-only SQLite connection. Missing or unreadable campaign rows yield unknown and require reconciliation before a new attempt. The packet reports charges and any pending reservation directly from existing rows. It issues no commands to the runtime.
+
+The observer uses [the versioned folder inventory](dev-context-dependencies.json), component entry points, applicable AGENTS files and task dependencies. It includes new Git-visible files under declared folders. Ignored artifacts stay outside inventory. A task packet signals Git-visible changes outside its observed path set. A changed HEAD or relevant input marks the checkpoint changed.
+
+MCP always returns the compact recovery summary. Optional memory_query or memory_topic adds details to the same reply and retains build provenance. An equal known_revision marks the reply unchanged while returning the summary. Required evidence is retrieved by exact ID. Each entry supplies its status and report SHA, with a tested SHA when available. Missing or unreadable records are explicit. Optional fields omitted to stay within the 4096-byte MCP limit are listed under details_omitted. Use exact memory queries and source references for detail.
+
+`Set-DevHooks.ps1 -Action Inspect` displays the pinned native SessionStart handler for startup, resume and compact. Review and merge it with existing project hooks where applicable. Codex requires trust for the current hook definition. For an approved checkout with one active or blocked structured task, the handler reads the same summary without waiting for MCP. Workspace or task ambiguity yields no automatic injection. Explicit recovery remains available through the observer or MCP.
+
+[Codex hook documentation](https://learn.chatgpt.com/docs/hooks)
