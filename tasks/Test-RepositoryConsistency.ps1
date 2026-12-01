@@ -33,8 +33,15 @@ try {
         foreach($record in $catalog.records){
             $scope=$record.component+'/'+$record.topic
             if($seen.ContainsKey($record.id) -or ($record.supersedes -and $seen[$record.supersedes] -cne $scope)){throw "Invalid supersession in $path"}
-            if(!($group.Group | Where-Object {($_.component+'/'+$_.topic) -ceq $scope})){throw "Missing route in $path"}
+            $route=@($group.Group | Where-Object {($_.component+'/'+$_.topic) -ceq $scope})
+            if($route.Count -ne 1 -or $route[0].record_ids -cnotcontains $record.id){throw "Missing exact ID route for $($record.id) in $path"}
             $seen[$record.id]=$scope
+        }
+        foreach($route in $group.Group){
+            $scope=$route.component+'/'+$route.topic
+            foreach($id in $route.record_ids){
+                if($seen[$id] -cne $scope){throw "Misrouted knowledge ID $id in $path"}
+            }
         }
         foreach($route in $group.Group){
             if($seen.Values -cnotcontains ($route.component+'/'+$route.topic)){throw "Route has no record in $path"}

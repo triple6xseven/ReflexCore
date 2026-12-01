@@ -30,6 +30,8 @@ struct Record {
     rationale: String,
     reference: String,
     commit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tested_commit: Option<String>,
     dependencies: Vec<String>,
     created: String,
     validated: String,
@@ -95,6 +97,7 @@ impl Record {
             && plain(&self.statement, 300)
             && plain(&self.rationale, 300)
             && oid(&self.commit)
+            && self.tested_commit.as_deref().is_none_or(oid)
             && path(&self.reference)
             && !self.dependencies.is_empty()
             && self.dependencies.len() <= 6
@@ -111,7 +114,10 @@ impl Record {
         if superseded {
             return "superseded";
         }
-        if !ancestry(&self.commit, head) {
+        let tested_commit = self.tested_commit.as_deref().unwrap_or(&self.commit);
+        if !ancestry(&self.commit, head)
+            || (tested_commit != self.commit && !ancestry(tested_commit, &self.commit))
+        {
             return "uncertain";
         }
         if git(&[
@@ -133,10 +139,7 @@ impl Record {
             return "historical";
         }
         // Verify both the index and the current working content against the evidence commit.
-        for flags in [
-            &["--cached", self.commit.as_str()][..],
-            &[self.commit.as_str()][..],
-        ] {
+        for flags in [&["--cached", tested_commit][..], &[tested_commit][..]] {
             let status = Command::new("git")
                 .args(["--literal-pathspecs", "diff", "--quiet"])
                 .args(flags)
@@ -155,12 +158,18 @@ impl Record {
     }
 }
 
-fn read_topic(
+enum Selection<'a> {
+    Topic(&'a str),
+    Id { id: &'a str, topic: &'a str },
+    Legacy(&'a str),
+}
+
+fn read_records(
     blob: &str,
     common: &Path,
     head: &str,
     component: &str,
-    topic: &str,
+    selection: Selection<'_>,
 ) -> Result<Vec<Value>> {
     let mut db = Connection::open(common.join("reflex-knowledge-index-v1.sqlite"))?;
     db.busy_timeout(std::time::Duration::from_secs(2))?;
@@ -216,8 +225,26 @@ fn read_topic(
         )?;
         tx.commit()?;
     }
-    let mut query=db.prepare("SELECT record FROM knowledge WHERE blob=?1 AND component=?2 AND topic=?3 ORDER BY rowid DESC LIMIT 2")?;
-    let mut rows = query.query(params![blob, component, topic])?;
+    let (query, topic, exact) = match selection {
+        Selection::Topic(topic) => (topic, None, false),
+        Selection::Id { id, topic } => (id, Some(topic), true),
+        // The legacy directory is itself the only shard.
+        Selection::Legacy(query) => (
+            query,
+            None,
+            db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM knowledge WHERE blob=?1 AND component=?2 AND id=?3)",
+                params![blob, component, query],
+                |r| r.get::<_, bool>(0),
+            )?,
+        ),
+    };
+    let mut statement = db.prepare(if exact {
+        "SELECT record FROM knowledge WHERE blob=?1 AND component=?2 AND id=?3 AND (?4 IS NULL OR topic=?4)"
+    } else {
+        "SELECT record FROM knowledge WHERE blob=?1 AND component=?2 AND topic=?3 AND ?4 IS NULL ORDER BY rowid DESC LIMIT 2"
+    })?;
+    let mut rows = statement.query(params![blob, component, query, topic])?;
     let mut result = Vec::new();
     while let Some(row) = rows.next()? {
         let record: Record = serde_json::from_str(&row.get::<_, String>(0)?)?;
@@ -226,14 +253,25 @@ fn read_topic(
         }
         let newer:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM knowledge
             WHERE blob=?1 AND component=?2 AND topic=?3 AND json_extract(record,'$.supersedes')=?4)",
-            params![blob,component,topic,record.id],|r|r.get(0))?;
-        if record.component != component || record.topic != topic {
+            params![blob,component,record.topic,record.id],|r|r.get(0))?;
+        if record.component != component
+            || topic.is_some_and(|t| record.topic != t)
+            || if exact {
+                record.id != query
+            } else {
+                record.topic != query
+            }
+        {
             return Err("Indexed scope mismatch".into());
         }
         let status = record.status(head, newer);
-        result.push(json!({"id":record.id,"schema":1,"kind":record.kind,"statement":record.statement,
+        let mut value = json!({"id":record.id,"schema":1,"kind":record.kind,"statement":record.statement,
             "rationale":record.rationale,"source":record.reference,"commit":record.commit,
-            "dependencies":record.dependencies,"created":record.created,"validated":record.validated,"status":status}));
+            "dependencies":record.dependencies,"created":record.created,"validated":record.validated,"status":status});
+        if let Some(tested_commit) = record.tested_commit {
+            value["tested_commit"] = tested_commit.into();
+        }
+        result.push(value);
     }
     Ok(result)
 }
@@ -252,6 +290,8 @@ struct Route {
     topic: String,
     shard: String,
     keys: Vec<String>,
+    #[serde(default)]
+    record_ids: Vec<String>,
 }
 
 fn blob_at(head: &str, file: &str) -> Result<String> {
@@ -311,7 +351,7 @@ pub(in super::super) fn lookup(
     let bytes = git(&["cat-file", "blob", &root])?;
     let header: Value = serde_json::from_slice(&bytes)?;
     if header["schema"] == 1 {
-        return read_topic(&root, common, head, component, query);
+        return read_records(&root, common, head, component, Selection::Legacy(query));
     }
     let directory: Directory = serde_json::from_slice(&bytes)?;
     if directory.schema != 2 || directory.routes.len() > 512 {
@@ -319,6 +359,7 @@ pub(in super::super) fn lookup(
     }
     let mut candidates = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut ids = std::collections::HashSet::new();
     for route in &directory.routes {
         if !super::valid_topic(&route.shard)
             || !super::valid_topic(&route.topic)
@@ -326,10 +367,19 @@ pub(in super::super) fn lookup(
             || route.keys.len() > 24
             || route.keys.iter().any(|s| !plain(s, 128))
             || !seen.insert((&route.component, &route.topic))
+            || route.record_ids.len() > 96
+            || route
+                .record_ids
+                .iter()
+                .any(|id| !super::valid_topic(id) || !ids.insert((&route.component, id)))
         {
             return Err("Invalid knowledge route".into());
         }
         if route.component != component {
+            continue;
+        }
+        if route.record_ids.iter().any(|id| id == query) {
+            candidates.push((std::cmp::Reverse(4), &route.topic, &route.shard));
             continue;
         }
         let rank = route.rank(query);
@@ -339,10 +389,29 @@ pub(in super::super) fn lookup(
     }
     candidates.sort_unstable();
     let mut result = Vec::new();
-    for (_, topic, shard) in candidates.into_iter().take(2) {
+    let limit = if matches!(candidates.first(), Some((std::cmp::Reverse(4), ..))) {
+        1
+    } else {
+        2
+    };
+    for (std::cmp::Reverse(rank), topic, shard) in candidates.into_iter().take(limit) {
         let file = format!("docs/knowledge/{shard}.json");
         let blob = blob_at(head, &file)?;
-        let mut records = read_topic(&blob, common, head, component, topic)?;
+        let mut records = if rank == 4 {
+            let records = read_records(
+                &blob,
+                common,
+                head,
+                component,
+                Selection::Id { id: query, topic },
+            )?;
+            if records.len() != 1 {
+                return Err("Missing exact knowledge record".into());
+            }
+            records
+        } else {
+            read_records(&blob, common, head, component, Selection::Topic(topic))?
+        };
         if search {
             records.truncate(1);
         }
