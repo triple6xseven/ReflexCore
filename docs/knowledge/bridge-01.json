@@ -249,7 +249,7 @@
       "statement": "Recovery always returns a bounded task summary and retains required evidence IDs across sessions. A matching revision does not erase the task.",
       "rationale": "Versioned saves preserve pending operation identity and reject a stale writer. A missing campaign ledger leaves spending unknown. SessionStart uses the same native summary.",
       "reference": "docs/CODEX-INTEGRATION.md",
-      "commit": "fea75dd6db02fd1d97f934bc88c499ea9166ee5d",
+      "commit": "368c7562eaa7fcd02a654fcacfa51996bb74b89b",
       "dependencies": [
         "src/dev_task.rs",
         "src/dev_context.rs",
