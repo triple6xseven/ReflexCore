@@ -24,11 +24,18 @@ class Provider(http.server.BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
-        self.reply({"models": [{"name": MODEL, "model": MODEL, "expires_at": "2000-01-01T00:00:00Z"}]})
+        if self.path == "/api/ps":
+            self.server.pause("residency")
+        self.reply({"models": [{"name": MODEL, "model": MODEL, "expires_at": "2099-01-01T00:00:00Z"}]})
 
     def do_POST(self):
         packet = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append(packet)
+        if packet.get("keep_alive") != 0:
+            self.server.pause("load")
+            if self.server.fail_load:
+                self.reply({"done": False, "model": MODEL})
+                return
         self.reply({"done": True, "model": MODEL})
 
     def log_message(self, *args):
@@ -39,6 +46,24 @@ def run(binary):
     repo = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, ExitStack() as cleanup:
         server.requests = []
+        server.fail_load = False
+        barrier = [None]
+        entered = threading.Event()
+        release = threading.Event()
+
+        def pause(operation):
+            if barrier[0] == operation:
+                barrier[0] = None
+                entered.set()
+                if not release.wait(25):
+                    raise TimeoutError("fixture barrier was not released")
+
+        def arm(operation):
+            entered.clear()
+            release.clear()
+            barrier[0] = operation
+
+        server.pause = pause
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         cleanup.callback(thread.join, 3)
@@ -56,13 +81,31 @@ def run(binary):
         source = (repo / "tools" / script.name).read_text(encoding="utf-8-sig")
         endpoint = "http://127.0.0.1:11434"
         assert source.count(endpoint) == 1
+        # Watch is invoked explicitly under the barrier's control.
+        source = source.replace("[void](Start-Process -FilePath $ps -ArgumentList $args -WorkingDirectory $root -WindowStyle Hidden -PassThru)", "$null=$args")
         script.write_text(source.replace(endpoint, f"http://127.0.0.1:{server.server_port}"), encoding="utf-8-sig")
         lease = local / "ReflexCore/runtime/model-lease.json"
         lease.parent.mkdir(parents=True)
 
-        def invoke(*args):
-            return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                                   "Bypass", "-File", str(script), *args], env=env, capture_output=True, timeout=35)
+        def command(*args):
+            return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-File", str(script), *args]
+
+        def invoke(*args, timeout=15):
+            return subprocess.run(command(*args), env=env, capture_output=True, timeout=timeout)
+
+        def start_load():
+            return subprocess.Popen(command("-Action", "Load", "-Model", MODEL), env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        def finish(process):
+            out, err = process.communicate(timeout=15)
+            return process.returncode, out, err
+
+        def assert_pending(result):
+            assert result.returncode == 0, result.stderr
+            body = json.loads(result.stdout)
+            assert body["cancellation_requested"] and body["cleanup"] == "pending", body
 
         def create_lease(seconds):
             end = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=seconds)
@@ -87,7 +130,58 @@ def run(binary):
         result = invoke("-Action","Watch","-LeaseId",LEASE)
         assert result.returncode == 0, result.stderr.decode(errors="replace")
         assert len(server.requests)==2 and not lease.exists()
-    print("Blocked overlapping Load and Watch, responsive List and explicit Stop, confirmed admitted expiry.")
+        create_lease(-86400)
+        server.requests.clear()
+        arm("residency")
+        with start_load() as load:
+            try:
+                assert entered.wait(12), "load never reached residency verification"
+                invoke("-Action", "Watch", "-LeaseId", LEASE)
+                assert [r["keep_alive"] for r in server.requests] == ["15m"], "expired Watch unloaded during residency verification"
+                other = invoke("-Action", "Load", "-Model", MODEL)
+                assert other.returncode != 0 and len(server.requests) == 1, other.stdout
+            finally:
+                release.set()
+            code, out, err = finish(load)
+            assert code == 0 and json.loads(out)["verified_loaded"], (out, err)
+        current = lease.read_bytes()
+        assert invoke("-Action", "Watch", "-LeaseId", LEASE).returncode == 0
+        assert lease.read_bytes() == current and len(server.requests) == 1
+
+        # Stop records intent and List remains readable while the owner waits for POST.
+        arm("load")
+        with start_load() as load:
+            try:
+                assert entered.wait(12), "load POST was not called"
+                assert_pending(invoke("-Action", "Stop", "-Model", MODEL, timeout=8))
+                status = invoke("-Action", "List", timeout=8)
+                assert status.returncode == 0 and json.loads(status.stdout)["cancellation_pending"]
+                assert server.requests[-1]["keep_alive"] != 0
+            finally:
+                release.set()
+            code, out, err = finish(load)
+            assert code != 0 and not out, (out, err)
+        assert not lease.exists() and server.requests[-1]["keep_alive"] == 0
+        assert not json.loads(invoke("-Action", "List").stdout)["cancellation_pending"]
+
+        server.fail_load = True
+        arm("load")
+        with start_load() as load:
+            try:
+                assert entered.wait(12)
+                assert_pending(invoke("-Action", "Stop", "-Model", MODEL, timeout=8))
+            finally:
+                release.set()
+            code, out, err = finish(load)
+            assert code != 0 and not out and not lease.exists(), (out, err)
+        assert server.requests[-1]["keep_alive"] != 0
+        status = json.loads(invoke("-Action", "List").stdout)
+        assert status["cancellation_pending"] and status["cleanup"] == "unknown"
+        assert invoke("-Action", "Load", "-Model", MODEL).returncode != 0
+        probe = subprocess.run([exe, "neural-campaign", "status"], env=env,
+                               capture_output=True, timeout=8, check=True)
+        assert json.loads(probe.stdout)["active"][1] == "unknown"
+    print("Confirmed admission, continuous lease ownership, bounded Stop/List, and unknown shared termination.")
 
 
 if __name__ == "__main__":
