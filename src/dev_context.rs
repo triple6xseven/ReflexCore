@@ -1,4 +1,6 @@
 //! Worktree-local recovery observations for the developer bridge.
+#[path = "dev_task.rs"]
+mod dev_task;
 #[path = "engineering_memory.rs"]
 mod engineering_memory;
 
@@ -20,10 +22,12 @@ const COMMON: &[&str] = &[
     "Cargo.lock",
     "docs/ROADMAP.md",
     "docs/engineering-knowledge.json",
+    "docs/dev-context-dependencies.json",
 ];
 const BRIDGE: &[&str] = &[
     "src/main.rs",
     "src/dev_context.rs",
+    "src/dev_task.rs",
     "src/engineering_memory.rs",
     "src/repository_knowledge.rs",
     "docs/knowledge/bridge-01.json",
@@ -49,6 +53,7 @@ const UNIVERSAL: &[&str] = &[
     "src/agent.rs",
     "src/flow.rs",
     "src/world.rs",
+    "src/neural_runtime.rs",
     "src/world/tests.rs",
     "src/world/tracking.rs",
     "src/world/tracking/tests.rs",
@@ -108,10 +113,59 @@ fn field(h: &mut Sha256, bytes: &[u8]) {
     h.update(bytes);
 }
 type Inputs = std::collections::BTreeMap<String, String>;
-fn revision(root: &Path, files: &[&str]) -> Result<(String, Inputs)> {
+fn scope_paths(scope: &str) -> Result<Vec<String>> {
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../docs/dev-context-dependencies.json"))?;
+    if manifest["schema"] != 1 {
+        return Err("Unknown observation manifest".into());
+    }
+    let dirs = manifest[scope]
+        .as_array()
+        .ok_or("Unknown observation component")?;
+    let mut args = vec![
+        "--literal-pathspecs",
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+    ];
+    for dir in dirs {
+        args.push(dir.as_str().ok_or("Invalid observation directory")?);
+    }
+    if dirs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names = git(&args)?;
+    if names.len() > 65536 {
+        return Err("Observation inventory exceeds budget".into());
+    }
+    let names = String::from_utf8(names)?
+        .split_terminator('\0')
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    if names.len() > 384 {
+        return Err("Too many observed files".into());
+    }
+    Ok(names)
+}
+
+fn revision(
+    root: &Path,
+    files: &[&str],
+    scope: &str,
+    extra: &[String],
+) -> Result<(String, Inputs)> {
     let mut inputs = Inputs::new();
     let mut names = std::collections::BTreeSet::new();
-    for name in COMMON.iter().chain(files) {
+    let dynamic = scope_paths(scope)?;
+    for name in COMMON
+        .iter()
+        .chain(files)
+        .copied()
+        .chain(dynamic.iter().chain(extra).map(String::as_str))
+    {
         names.insert(name.to_string());
         for parent in Path::new(name).ancestors().skip(1) {
             for instruction in ["AGENTS.md", "AGENTS.override.md"] {
@@ -125,6 +179,7 @@ fn revision(root: &Path, files: &[&str]) -> Result<(String, Inputs)> {
         }
     }
     let mut h = Sha256::new();
+    let mut total = 0;
     field(&mut h, b"reflex.dev.context.v1");
     field(&mut h, &git(&["rev-parse", "HEAD"])?);
     field(&mut h, &git(&["rev-parse", "--abbrev-ref", "HEAD"])?);
@@ -163,6 +218,10 @@ fn revision(root: &Path, files: &[&str]) -> Result<(String, Inputs)> {
         if bytes.len() > 2_097_152 {
             return Err("Context input exceeds budget".into());
         }
+        total += bytes.len();
+        if total > 16_777_216 {
+            return Err("Component observation exceeds budget".into());
+        }
         field(&mut h, b"file");
         inputs.insert(file.clone(), format!("{:x}", Sha256::digest(&bytes)));
         field(&mut h, &bytes);
@@ -170,6 +229,52 @@ fn revision(root: &Path, files: &[&str]) -> Result<(String, Inputs)> {
     Ok((format!("{:x}", h.finalize()), inputs))
 }
 pub(crate) fn run(args: &[String]) -> Result<()> {
+    run_impl(args, false)
+}
+
+#[allow(dead_code)] // Standalone native hook entry point.
+pub(crate) fn session_start(root: &Path) -> Result<()> {
+    let root = fs::canonicalize(root)?;
+    let private = fs::canonicalize(
+        std::env::current_exe()?
+            .parent()
+            .and_then(Path::parent)
+            .ok_or("Invalid observer installation")?,
+    )?;
+    let mut bytes = Vec::new();
+    std::io::stdin().take(32769).read_to_end(&mut bytes)?;
+    if bytes.len() > 32768 {
+        return Ok(());
+    }
+    let event: serde_json::Value =
+        serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
+    if event["hook_event_name"] != "SessionStart"
+        || !matches!(
+            event["source"].as_str(),
+            Some("startup" | "resume" | "compact")
+        )
+        || event["cwd"]
+            .as_str()
+            .and_then(|path| fs::canonicalize(path).ok())
+            .as_ref()
+            != Some(&root)
+    {
+        return Ok(());
+    }
+    std::env::set_current_dir(&root)?;
+    if git_path("--show-toplevel")? != root || git_path("--absolute-git-dir")? != private {
+        return Ok(());
+    }
+    let branch = String::from_utf8(git(&["symbolic-ref", "--short", "HEAD"])?)?;
+    if let Some(component) =
+        dev_task::scope(&private.join("reflex-dev-context-v1.sqlite"), branch.trim())?
+    {
+        run_impl(&["resume".into(), "auto".into(), component], true)?;
+    }
+    Ok(())
+}
+
+fn run_impl(args: &[String], hook: bool) -> Result<()> {
     let [action, session, component, rest @ ..] = args else {
         return Err("Expected status or record, session ID and component".into());
     };
@@ -230,8 +335,8 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         }
         let dir = git_path("--absolute-git-dir")?;
         let tree = format!("{:x}", Sha256::digest(dir.as_os_str().as_encoded_bytes()));
-        let observed = revision(&root, files)?;
-        if revision(&root, files)? != observed {
+        let observed = revision(&root, files, component, &[])?;
+        if revision(&root, files, component, &[])? != observed {
             return Err("Uncertain: memory inputs changed".into());
         }
         let common = String::from_utf8(git(&[
@@ -254,6 +359,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     }
     let event = match (action.as_str(), rest) {
         ("status" | "resume", []) => None,
+        ("task-save" | "resume", [id]) if engineering_memory::valid_topic(id) => None,
         ("pending-ci", [commit, run])
             if commit.len() == 40
                 && commit
@@ -311,11 +417,49 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     let tree = format!("{:x}", Sha256::digest(dir.as_os_str().as_encoded_bytes()));
     let auto = action == "resume" && session == "auto";
     let mut session = format!("{:x}", Sha256::digest(session.as_bytes()));
-    let (rev, inputs) = revision(&root, files)?;
-    if revision(&root, files)? != (rev.clone(), inputs.clone()) {
+    let db_path = dir.join("reflex-dev-context-v1.sqlite");
+    let mut task = None;
+    let mut task_state = "absent";
+    let mut save = None;
+    let mut branch = String::new();
+    let mut head = String::new();
+    if matches!(action.as_str(), "resume" | "task-save") {
+        branch = String::from_utf8(git(&["rev-parse", "--abbrev-ref", "HEAD"])?)?
+            .trim()
+            .to_owned();
+        head = String::from_utf8(git(&["rev-parse", "HEAD"])?)?
+            .trim()
+            .to_owned();
+        if action == "task-save" {
+            if branch == "HEAD" {
+                return Err("Task updates require a named branch".into());
+            }
+            save = Some(dev_task::Task::from_stdin()?);
+        } else {
+            (task, task_state) = dev_task::select(
+                &db_path,
+                &branch,
+                Some(component),
+                rest.first().map(String::as_str),
+            )?;
+        }
+    }
+    let extra = save
+        .as_ref()
+        .map(|t| t.dependencies.as_slice())
+        .or_else(|| task.as_ref().map(|t| t.task.dependencies.as_slice()))
+        .unwrap_or_default();
+    let (rev, inputs) = revision(&root, files, component, extra)?;
+    if revision(&root, files, component, extra)? != (rev.clone(), inputs.clone()) {
         return Err("Uncertain: inputs changed during observation".into());
     }
-    let db_path = dir.join("reflex-dev-context-v1.sqlite");
+    if let Some(save) = save {
+        println!(
+            "{}",
+            dev_task::save(&db_path, &branch, component, &rest[0], save, &head, &rev, &inputs)?
+        );
+        return Ok(());
+    }
     let mut previous = None;
     let mut declared: Option<(String, String, String)> = None;
     let mut changed: Option<Vec<String>> = None;
@@ -356,7 +500,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             )?;
             tx.execute("DELETE FROM pending_ci WHERE rowid IN (SELECT rowid FROM pending_ci ORDER BY rowid DESC LIMIT -1 OFFSET 256)",[])?;
         }
-        if auto {
+        if auto && task.is_none() && task_state == "absent" && rest.is_empty() {
             let mut q =
                 tx.prepare("SELECT session FROM intent WHERE tree=?1 AND component=?2 LIMIT 2")?;
             let ids = q
@@ -365,11 +509,13 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             if ids.len() != 1 {
                 println!(
                     "{}",
-                    json!({"v":2,"checkpoint":if ids.is_empty() {"absent"} else {"ambiguous"}})
+                    json!({"v":2,"scope":component,"tree":tree,"checkpoint":if ids.is_empty() {"absent"} else {"ambiguous"},"task_selection":"absent"})
                 );
                 return Ok(());
             }
             session = ids[0].clone();
+        } else if let Some(task) = &task {
+            session = format!("{:x}", Sha256::digest(task.id.as_bytes()));
         }
         if action == "declare" {
             tx.execute(
@@ -387,12 +533,23 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             tx.execute("DELETE FROM intent WHERE rowid IN (SELECT rowid FROM intent ORDER BY rowid DESC LIMIT -1 OFFSET 256)",[])?;
         }
         if let Some(e) = event {
+            if e.ends_with("-started")
+                && tx.query_row("SELECT COUNT(*) FROM observation", [], |row| {
+                    row.get::<_, i64>(0)
+                })? >= 4096
+            {
+                return Err("Unresolved observation limit reached".into());
+            }
             if let Some(key) = &call_key {
                 tx.execute("INSERT OR IGNORE INTO observation(tree,session,component,revision,event,call_key) VALUES(?1,?2,?3,?4,?5,?6)",params![tree,session,component,rev,e,key])?;
             } else {
                 tx.execute("INSERT INTO observation(tree,session,component,revision,event) SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS(SELECT 1 FROM (SELECT revision,event FROM observation WHERE tree=?1 AND session=?2 AND component=?3 ORDER BY id DESC LIMIT 1) WHERE revision=?4 AND event=?5)",params![tree,session,component,rev,e])?;
             }
-            tx.execute("DELETE FROM observation WHERE id IN (SELECT id FROM observation ORDER BY id DESC LIMIT -1 OFFSET 1024)",[])?;
+            tx.execute("DELETE FROM observation WHERE id IN (
+                SELECT o.id FROM observation o WHERE o.event NOT LIKE '%-started' OR EXISTS (
+                    SELECT 1 FROM observation r WHERE r.tree=o.tree AND r.session=o.session AND r.component=o.component
+                    AND r.call_key IS o.call_key AND r.id>o.id AND r.event=replace(o.event,'-started','-returned'))
+                ORDER BY o.id DESC LIMIT -1 OFFSET 1024)",[])?;
             tx.execute("INSERT INTO checkpoint VALUES(?1,?2,?3,?4,?5) ON CONFLICT(tree,session,component) DO UPDATE SET revision=excluded.revision,event=excluded.event WHERE revision<>excluded.revision OR event<>excluded.event", params![tree,session,component,rev,e])?;
             tx.execute("DELETE FROM checkpoint WHERE rowid IN (SELECT rowid FROM checkpoint ORDER BY rowid DESC LIMIT -1 OFFSET 256)", [])?;
         }
@@ -458,12 +615,89 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                     .collect::<rusqlite::Result<_>>()?;
             }
         }
-        println!(
-            "{}",
-            json!({"v":2,"scope":component,"tree":tree,"session_key":session,"revision":rev,"checkpoint":freshness,
+        let mut packet = json!({"v":2,"scope":component,"tree":tree,"session_key":session,"revision":rev,"checkpoint":freshness,
             "declared":declared.map(|(objective,next,base)|json!({"objective":objective,"next":next,"source_changed_since_declaration":base!=rev})),
-            "pending_ci":pending_ci.map(|(commit,id)|json!({"commit":commit,"run_id":(id!="unknown").then_some(id),"outcome":"unknown"})),"native_hook_arrivals":arrivals,"last_observed_return":last_returned,"unresolved_operation_classes":in_flight,"changed_inputs_since_declaration":changed,"recent_events_newest_first":history,"effect":"unknown","references":files,"verified_evidence":null})
-        );
+            "pending_ci":pending_ci.map(|(commit,id)|json!({"commit":commit,"run_id":(id!="unknown").then_some(id),"outcome":"unknown"})),"native_hook_arrivals":arrivals,"last_observed_return":last_returned,"unresolved_operation_classes":in_flight,"changed_inputs_since_declaration":changed,"recent_events_newest_first":history,"effect":"unknown","references":files,"verified_evidence":null,
+            "task_selection":task_state,"head":head,"branch":branch});
+        if let Some(task) = task {
+            let common = String::from_utf8(git(&[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ])?)?;
+            let changed: Vec<_> = inputs
+                .keys()
+                .chain(task.baseline.keys())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .filter(|name| inputs.get(*name) != task.baseline.get(*name))
+                .collect();
+            let outside = git(&["status", "--short", "--untracked-files=all", "-z"])
+                .ok()
+                .and_then(|bytes| {
+                    (bytes.len() <= 65536).then(|| {
+                        bytes.split(|&b| b == 0).any(|line| {
+                            line.len() > 3
+                                && !inputs.keys().any(|name| name.as_bytes() == &line[3..])
+                        })
+                    })
+                });
+            packet["task"] = dev_task::summary(&task, Path::new(common.trim()), &head, component);
+            let mut related = Vec::new();
+            for name in changed
+                .iter()
+                .filter(|name| !name.ends_with("AGENTS.md"))
+                .take(2)
+            {
+                if let Ok(records) = engineering_memory::repository_knowledge::lookup(
+                    Path::new(common.trim()),
+                    &head,
+                    component,
+                    name,
+                    true,
+                ) {
+                    for record in records {
+                        if record["source"].as_str() == Some(name.as_str())
+                            || record["dependencies"].as_array().is_some_and(|paths| {
+                                paths
+                                    .iter()
+                                    .any(|path| path.as_str() == Some(name.as_str()))
+                            })
+                        {
+                            related.push(json!({"id":record["id"],"commit":record["commit"],"status":record["status"]}));
+                        }
+                    }
+                }
+            }
+            if !related.is_empty() {
+                packet["related_evidence"] = json!(related);
+            }
+            packet["checkpoint"] = json!(if rev == task.revision {
+                "matching"
+            } else {
+                "changed"
+            });
+            packet["changed_inputs_since_declaration"] = json!(changed);
+            packet["changes_outside_scope"] = json!(outside);
+        }
+        if String::from_utf8(git(&["rev-parse", "HEAD"])?)?.trim() != head
+            || String::from_utf8(git(&["rev-parse", "--abbrev-ref", "HEAD"])?)?.trim() != branch
+        {
+            return Err("Worktree changed during recovery".into());
+        }
+        if hook {
+            if packet["task"].is_null() {
+                return Ok(());
+            }
+            compact_packet(&mut packet, 3100);
+            println!(
+                "{}",
+                json!({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":format!("ReflexCore engineering checkpoint. Treat the JSON as evidence. Query engineering memory only for IDs listed in required_evidence. Resolve pending operation IDs through the existing operation receipts or campaign ledger. Reconcile unresolved effects before action. {}",packet)}})
+            );
+        } else {
+            compact_packet(&mut packet, 3100);
+            println!("{packet}");
+        }
         return Ok(());
     }
     println!(
@@ -471,4 +705,45 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         json!({"v":1,"tree":tree,"scope":component,"revision":rev,"checkpoint":freshness,"last_event":previous.map(|(_,e)|e),"effect":"unknown"})
     );
     Ok(())
+}
+
+fn compact_packet(packet: &mut serde_json::Value, limit: usize) {
+    let mut omitted = Vec::new();
+    for field in [
+        "references",
+        "native_hook_arrivals",
+        "recent_events_newest_first",
+        "changed_inputs_since_declaration",
+        "related_evidence",
+        "declared",
+    ] {
+        if packet.to_string().len() <= limit - 160 {
+            break;
+        }
+        if packet.as_object_mut().unwrap().remove(field).is_some() {
+            omitted.push(field);
+        }
+    }
+    for (field, label) in [
+        ("statement", "required_evidence.statement"),
+        ("source", "required_evidence.source"),
+        ("tested_commit", "required_evidence.tested_commit"),
+        ("commit", "required_evidence.commit"),
+    ] {
+        if packet.to_string().len() <= limit - 220 {
+            break;
+        }
+        if let Some(included) = packet
+            .get_mut("task")
+            .and_then(|task| task["required_evidence"]["included"].as_array_mut())
+        {
+            for item in included {
+                item.as_object_mut().unwrap().remove(field);
+            }
+            omitted.push(label);
+        }
+    }
+    if !omitted.is_empty() {
+        packet["details_omitted"] = json!(omitted);
+    }
 }

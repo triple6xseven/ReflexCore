@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "bridge": ["plugins/reflexcore"],
+  "mcp": [],
+  "universal": ["src/world", "src/skill_registry", "src/neural_runtime", "tasks/neural_lab"]
+}
