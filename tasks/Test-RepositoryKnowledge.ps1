@@ -24,7 +24,7 @@ try{
     [IO.File]::WriteAllText((Join-Path $up 'docs/CODEX-INTEGRATION.md'),'Recovery is independent of the current runtime.')
     Commit $up 'decision source'
     $base=GitOk @('-C',$up,'rev-parse','HEAD')
-    $record=@{id='policy-01';component='bridge';topic='policy';kind='decision';statement='Pin the observer';rationale='Recovery survives failed runtime builds.';
+    $record=@{id='original-decision-01';component='bridge';topic='policy';kind='decision';statement='Pin the observer';rationale='Recovery survives failed runtime builds.';
        reference='docs/CODEX-INTEGRATION.md';commit=$base;dependencies=@('docs/CODEX-INTEGRATION.md');created='2026-11-28';validated='2026-11-28'}
     [IO.File]::WriteAllText((Join-Path $up 'docs/engineering-knowledge.json'),(@{schema=1;records=@($record)}|ConvertTo-Json -Depth 5))
     Commit $up 'durable record'
@@ -37,8 +37,8 @@ try{
     Require ($packet.knowledge[0].status -ceq 'active' -and $packet.knowledge[0].commit -ceq $base) 'Fresh clone did not recover original rationale'
     Push-Location $local
     try {
-        $sample=& $exe find auto bridge policy-01 | ConvertFrom-Json
-        Require (!$LASTEXITCODE -and $sample.knowledge[0].id -ceq 'policy-01') 'Legacy catalogue lost exact ID lookup'
+        $sample=& $exe find auto bridge original-decision-01 | ConvertFrom-Json
+        Require (!$LASTEXITCODE -and $sample.knowledge[0].id -ceq 'original-decision-01') 'Legacy catalogue lost exact ID lookup'
     } finally {Pop-Location}
     $index=Join-Path $local '.git/reflex-knowledge-index-v1.sqlite'
     Remove-Item -LiteralPath $index
@@ -64,7 +64,7 @@ try{
     $part=Join-Path $shards 'bridge-01.json'
     $later=$record.Clone()
     $later.id='policy-02'
-    $later.supersedes='policy-01'
+    $later.supersedes='original-decision-01'
     $latest=$record.Clone()
     $latest.id='policy-03'
     $history=$record.Clone()
@@ -81,9 +81,9 @@ try{
     $competing.topic='key-collision'
     [IO.File]::WriteAllText($part,(@{schema=1;records=@($record,$later,$latest,$history,$uncertain,$competing)}|ConvertTo-Json -Depth 6))
     $directory=@{schema=2;routes=@(
-        @{component='bridge';topic='policy';shard='bridge-01';keys=@('artifact.verify_saved_text','docs/CODEX-INTEGRATION.md','recovery');record_ids=@('policy-01','policy-02','policy-03')},
+        @{component='bridge';topic='policy';shard='bridge-01';keys=@('artifact.verify_saved_text','docs/CODEX-INTEGRATION.md','recovery');record_ids=@('original-decision-01','policy-02','policy-03')},
         @{component='bridge';topic='qualification';shard='bridge-01';keys=@('historical experiment');record_ids=@('qualification-01','qualification-02')},
-        @{component='bridge';topic='key-collision';shard='bridge-01';keys=@('policy-01');record_ids=@('conflicting-key-01')}
+        @{component='bridge';topic='key-collision';shard='bridge-01';keys=@('original-decision-01');record_ids=@('conflicting-key-01')}
     )}
     [IO.File]::WriteAllText($catalog,($directory|ConvertTo-Json -Depth 6))
     GitOk @('-C',$local,'add','docs/knowledge','docs/engineering-knowledge.json')|Out-Null
@@ -97,15 +97,15 @@ try{
         $sample=& $exe find auto bridge bridge | ConvertFrom-Json
         Require (!$LASTEXITCODE -and $sample.knowledge.Count -eq 2) 'Discovery changed its two-topic limit'
         $byTopic=Recall
-        Require ($byTopic.knowledge.Count -eq 2 -and $byTopic.knowledge.id -notcontains 'policy-01') 'Topic tail changed its two-record limit'
-        $exact=& $exe find auto bridge policy-01 | ConvertFrom-Json
-        Require (!$LASTEXITCODE -and $exact.knowledge.Count -eq 1 -and $exact.knowledge[0].id -ceq 'policy-01' -and $exact.knowledge[0].status -ceq 'superseded') 'Exact ID lost to recency or a competing key'
+        Require ($byTopic.knowledge.Count -eq 2 -and $byTopic.knowledge.id -notcontains 'original-decision-01') 'Topic tail changed its two-record limit'
+        $exact=& $exe find auto bridge original-decision-01 | ConvertFrom-Json
+        Require (!$LASTEXITCODE -and $exact.knowledge.Count -eq 1 -and $exact.knowledge[0].id -ceq 'original-decision-01' -and $exact.knowledge[0].status -ceq 'superseded') 'Exact ID lost to recency or a competing key'
         $historical=& $exe recall qualification-01 bridge | ConvertFrom-Json
         Require (!$LASTEXITCODE -and $historical.knowledge[0].status -ceq 'historical' -and $historical.knowledge[0].commit -ceq $head -and $historical.knowledge[0].tested_commit -ceq $base) 'Report and tested provenance were conflated'
         $sample=& $exe find auto bridge qualification-02 | ConvertFrom-Json
         Require (!$LASTEXITCODE -and $sample.knowledge[0].status -ceq 'uncertain') 'Unknown tested revision was accepted'
         Remove-Item -LiteralPath $index
-        $rebuilt=& $exe find auto bridge policy-01 | ConvertFrom-Json
+        $rebuilt=& $exe find auto bridge original-decision-01 | ConvertFrom-Json
         Require (!$LASTEXITCODE -and ($rebuilt.knowledge | ConvertTo-Json -Depth 9 -Compress) -ceq ($exact.knowledge | ConvertTo-Json -Depth 9 -Compress)) 'Exact ID changed after index rebuild'
         foreach($scope in 'universal','mcp'){
             $sample=& $exe find auto $scope recovery|ConvertFrom-Json
