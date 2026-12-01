@@ -118,10 +118,10 @@ fn main() -> Result<()> {
             [status] if status == "status" => neural_runtime::campaign::status(),
             [op, client, model] if op == "shared-pipe" => neural_runtime::campaign::shared_pipe(client, model),
             [op, case] if op == "inspect-cpu" => neural_runtime::llama::inspect(case),
-            [_, _, action, freeze, evidence] if action == "evaluate" => {
+            [action, freeze, evidence] if action == "evaluate" => {
                 neural_runtime::evaluation::report(freeze, evidence)
             }
-            [_, _, action, final_freeze, validation, receipts, transfer, case, arm] if action == "check-final" =>
+            [action, final_freeze, validation, receipts, transfer, case, arm] if action == "check-final" =>
                 neural_runtime::evaluation::inspect_admission(final_freeze, validation, receipts, transfer, case, arm),
             _ => Err("expected neural-campaign status, inspect-cpu, evaluate or check-final".into()),
         };
