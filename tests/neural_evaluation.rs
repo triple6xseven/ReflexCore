@@ -70,6 +70,8 @@ fn cli_reports_absent_terminal_evidence_without_creating_a_ledger() {
     );
     let report: Value = serde_json::from_slice(&scored.stdout).unwrap();
     assert_eq!(report["verdict"], "INCOMPLETE");
+    assert_eq!(report["stage"], "final");
+    assert_eq!(report["authority"], "inspection_only");
     assert_eq!(report["per_arm_denominator"], 120);
     assert_eq!(report["missing"].as_array().unwrap().len(), 240);
     let final_case = run(&[

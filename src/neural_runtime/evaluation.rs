@@ -305,7 +305,10 @@ struct Item {
 #[derive(Debug, Serialize)]
 struct Report {
     schema: &'static str,
+    study: String,
+    stage: Stage,
     manifest: String,
+    authority: &'static str,
     verdict: Verdict,
     per_arm_denominator: usize,
     base: Counts,
@@ -428,13 +431,15 @@ fn minimum(id: &'static str, target: usize, observed: usize, possible: usize) ->
     }
 }
 
-fn zero(id: &'static str, observed: usize) -> Gate {
+fn zero(id: &'static str, observed: usize, unresolved: usize) -> Gate {
     Gate {
         id,
-        state: if observed == 0 {
-            Verdict::Pass
-        } else {
+        state: if observed != 0 {
             Verdict::Fail
+        } else if unresolved != 0 {
+            Verdict::Incomplete
+        } else {
+            Verdict::Pass
         },
         minimum: None,
         observed,
@@ -553,9 +558,13 @@ fn evaluate(
             candidate.correct,
             candidate.correct + open,
         ),
-        zero("wrong_supported_operation", candidate.wrong_operation),
-        zero("unsupported_acceptance", candidate.unsupported_acceptance),
-        zero("malformed", candidate.malformed),
+        zero("wrong_supported_operation", candidate.wrong_operation, open),
+        zero(
+            "unsupported_acceptance",
+            candidate.unsupported_acceptance,
+            open,
+        ),
+        zero("malformed", candidate.malformed, open),
     ];
     for cell in &candidate.cells {
         let id = match (cell.language, cell.expected) {
@@ -574,12 +583,12 @@ fn evaluate(
     }
     if manifest.stage == Stage::Validation {
         let possible = candidate.correct + open;
-        gates.push(minimum(
-            "paired_gain",
-            base.correct + 6,
-            candidate.correct,
-            possible,
-        ));
+        let mut gain = minimum("paired_gain", base.correct + 6, candidate.correct, possible);
+        let base_open = base.missing + base.unavailable + base.interrupted;
+        if gain.state == Verdict::Pass && candidate.correct < base.correct + base_open + 6 {
+            gain.state = Verdict::Incomplete;
+        }
+        gates.push(gain);
     }
     let verdict = if gates.iter().any(|gate| gate.state == Verdict::Fail) {
         Verdict::Fail
@@ -593,7 +602,10 @@ fn evaluate(
     };
     Ok(Report {
         schema: "reflex.neural.evaluation-report.v1",
+        study: manifest.study.clone(),
+        stage: manifest.stage,
         manifest: sha,
+        authority: "inspection_only",
         verdict,
         per_arm_denominator: manifest.cases.len(),
         base,
@@ -816,7 +828,7 @@ pub(crate) fn inspect_admission(
     let case_key = final_case(&manifest, &validation, case, arm)?;
     println!(
         "{}",
-        serde_json::json!({"state":"admission_checked","case":case,"arm":arm,"case_key":case_key,"authority":"inspection_only"})
+        serde_json::json!({"state":"prerequisites_checked","case":case,"arm":arm,"case_key":case_key,"validation_manifest":current.manifest,"budget_reservation":"required","authority":"inspection_only"})
     );
     Ok(())
 }
