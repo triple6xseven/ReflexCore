@@ -19,14 +19,21 @@ function Start-NeuralReservation([string]$Owner, [string]$ModelName) {
         return $p
     } catch {
         # No request was submitted by this caller.
-        try { $p.StandardInput.Write('1'); $p.StandardInput.Close() } catch {}
+        try { Confirm-NeuralReservation $p; $p.StandardInput.Close() } catch {}
         $p.Dispose()
         throw
     }
 }
+function Confirm-NeuralReservation($Process) {
+    # The native pipe protocol is one literal byte. A console encoding can
+    # prepend a BOM if the StreamWriter is used for this acknowledgement.
+    $pipe = $Process.StandardInput.BaseStream
+    $pipe.WriteByte(49)
+    $pipe.Flush()
+}
 function Close-NeuralReservation($Process, [bool]$Ended) {
     try {
-        if ($Ended) { $Process.StandardInput.Write('1') }
+        if ($Ended) { Confirm-NeuralReservation $Process }
         $Process.StandardInput.Close()
         if (!$Process.WaitForExit(5000) -or $Process.ExitCode -ne 0) { throw 'Managed finalization was not confirmed.' }
     } finally { $Process.Dispose() }

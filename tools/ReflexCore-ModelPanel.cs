@@ -49,7 +49,7 @@ namespace ReflexCore.Control
         readonly Color bg=Color.FromArgb(11,19,18), panel=Color.FromArgb(18,35,32), fg=Color.FromArgb(221,244,231), muted=Color.FromArgb(151,187,174), green=Color.FromArgb(143,246,113);
         bool busy;
         volatile int operation=0;
-        Process activeTool;
+        readonly object modelLaunchGate=new object();
         bool initialSelection;
         string savedModel="qwen3-vl:2b-instruct";
         readonly JavaScriptSerializer json=new JavaScriptSerializer();
@@ -182,13 +182,16 @@ namespace ReflexCore.Control
         void EmergencyStop()
         {
             // STOP must not wait for the current model loading or benchmark request to finish.
-            try{
-                string path=Path.Combine(root,"data","bridge");Directory.CreateDirectory(path);
-                File.WriteAllText(Path.Combine(path,"control.txt"),"stop-all");
-                File.WriteAllText(Path.Combine(path,"global-stop.signal"),DateTime.UtcNow.ToString("o"));
-            }catch{}
-            try{if(activeTool!=null&&!activeTool.HasExited)activeTool.Kill();}catch{}
-            ++operation;busy=false;
+            lock(modelLaunchGate){
+                ++operation;
+                try{
+                    string path=Path.Combine(root,"data","bridge");Directory.CreateDirectory(path);
+                    File.WriteAllText(Path.Combine(path,"control.txt"),"stop-all");
+                    File.WriteAllText(Path.Combine(path,"global-stop.signal"),DateTime.UtcNow.ToString("o"));
+                }catch{}
+            }
+            // Let the previous owner observe provider completion and handle cancellation.
+            busy=false;
             Call("StopAll",false);
         }
         void Call(string action,bool requiresModel)
@@ -208,23 +211,24 @@ namespace ReflexCore.Control
                         Arguments="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+"\""+args,
                         WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
                     using(var p=new Process{StartInfo=psi}){
-                        if(!p.Start())throw new Exception("Tool start failed");
-                        activeTool=p;
-                        if(myOperation!=operation){try{p.Kill();}catch{}return;}
+                        lock(modelLaunchGate){
+                            if(myOperation!=operation)return;
+                            if(!p.Start())throw new Exception("Tool start failed");
+                        }
                         var outTask=p.StandardOutput.ReadToEndAsync();var errTask=p.StandardError.ReadToEndAsync();
-                        if(!p.WaitForExit(action=="Load"?205000:110000)){
+                        if(!p.WaitForExit(action=="Load"?270000:110000)){
                             try{p.Kill();}catch{}throw new Exception("Timeout");
                         }
                         response=outTask.GetAwaiter().GetResult();errTask.GetAwaiter().GetResult();
                         if(response.Length>65536)throw new Exception("Local tool response exceeded size limit");
                         // Failed fixed-model tasks still provide a sanitized result record.
-                        if(p.ExitCode!=0 && action!="Benchmark")throw new Exception("Local manager returned error code "+p.ExitCode);
+                        if(p.ExitCode!=0 && action!="Benchmark" && action!="Stop" && action!="StopAll")throw new Exception("Local manager returned error code "+p.ExitCode);
                     }
                 }catch(Exception ex){error=ex.GetType().Name;}
                 if(IsDisposed||!IsHandleCreated)return;
                 try{BeginInvoke((Action)(()=>{
                     if(myOperation!=operation)return;
-                    activeTool=null;Busy(false);
+                    Busy(false);
                     if(error.Length>0){stage.Text="Ollama / "+error+" — check that the local server is running.";return;}
                     if(action=="List"||action=="Stop"||action=="Load"||action=="StopAll"||action=="Benchmark"){
                         if(action=="Benchmark"){
@@ -244,11 +248,26 @@ namespace ReflexCore.Control
                                 else if(models.Items.Count>0)models.SelectedIndex=0;
                                 var loaded=obj["loaded"] as System.Collections.IEnumerable;int count=0;
                                 if(loaded!=null)foreach(object v in loaded)count++;
-                                stage.Text="Ollama · Installed "+models.Items.Count+" · Loaded "+count;
+                                object cleanup;
+                                obj.TryGetValue("cleanup",out cleanup);
+                                string stop=Convert.ToString(cleanup);
+                                stage.Text="Ollama · Installed "+models.Items.Count+" · Loaded "+count+
+                                    (stop=="pending"?" · Stop requested":stop=="unknown"?" · Cleanup unconfirmed":"");
                             }catch{stage.Text="Invalid response from local Ollama.";}
                         }else{
-                            stage.Text=action=="Load"?"Model loaded. Unload timer set for "+span+" min.":action=="Stop"?"Model unloaded.":"Requested a stop for supervised tasks and model unloading.";
-                            PollLease(); // Live, read-only status; no additional model generation.
+                            try{
+                                var obj=json.Deserialize<Dictionary<string,object>>(response);
+                                if(Convert.ToString(obj["schema"])!="reflexcore.models.action.v1")throw new InvalidOperationException();
+                                if(action=="Load"){
+                                    if(!Equals(obj["verified_loaded"],true))throw new InvalidOperationException();
+                                    stage.Text="Model loaded. Unload timer set for "+span+" min.";
+                                }else{
+                                    string cleanup=Convert.ToString(obj["cleanup"]);
+                                    stage.Text=cleanup=="confirmed"?"Model cleanup confirmed.":cleanup=="pending"?
+                                        "Cancellation requested. Model cleanup is pending.":"Model cleanup remains unconfirmed.";
+                                }
+                            }catch{stage.Text="Model action result unavailable.";}
+                            PollLease();
                         }
                     }
                 }));}catch{}

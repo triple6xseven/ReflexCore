@@ -12,6 +12,8 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2.0
 $root=Split-Path $PSScriptRoot -Parent
 $runtime=Join-Path $env:LOCALAPPDATA 'ReflexCore\runtime'
+$globalStopPath=Join-Path $root 'data\bridge\global-stop.signal'
+$startedUtc=[Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime()
 $leasePath=Join-Path $runtime 'model-lease.json'
 $api='http://127.0.0.1:11434'
 $utf8=[Text.UTF8Encoding]::new($false)
@@ -20,13 +22,13 @@ function Read-Lease {
  if(-not (Test-Path -LiteralPath $leasePath -PathType Leaf)){return $null}
  try{ return (Get-Content -LiteralPath $leasePath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop)} catch {return $null}
 }
-function Put-Lease([object]$lease){
+function Put-Json([string]$path,[object]$value){
  if(-not(Test-Path $runtime)){[void](New-Item -ItemType Directory -Path $runtime -Force)}
- $tmp=$leasePath+'.reflex-tmp-'+[guid]::NewGuid().ToString('N')
+ $tmp=$path+'.reflex-tmp-'+[guid]::NewGuid().ToString('N')
  try{
-  [IO.File]::WriteAllText($tmp,($lease | ConvertTo-Json -Depth 5 -Compress),$utf8)
-  if(Test-Path $leasePath){Move-Item -LiteralPath $tmp -Destination $leasePath -Force}
-  else{[IO.File]::Move($tmp,$leasePath)}
+  [IO.File]::WriteAllText($tmp,($value | ConvertTo-Json -Depth 5 -Compress),$utf8)
+  if([IO.File]::Exists($path)){[IO.File]::Replace($tmp,$path,[NullString]::Value)}
+  else{[IO.File]::Move($tmp,$path)}
  }finally{if(Test-Path $tmp){Remove-Item -LiteralPath $tmp -Force}}
 }
 . (Join-Path $PSScriptRoot 'ReflexCore-NeuralReservation.ps1')
@@ -38,19 +40,10 @@ function Api([string]$method,[string]$path,[object]$body=$null,[int]$seconds=30)
  $client=[System.Net.Http.HttpClient]::new($handler)
  $client.Timeout=[TimeSpan]::FromSeconds($seconds)
  $response=$null
- $reservation=$null
- $ended=$false
  try{
   $uri=$api+$path
   if($method -eq 'GET'){$response=$client.GetAsync($uri).GetAwaiter().GetResult()}
   else{
-   if ($Action -in @('Load','Watch')) {
-    $reservation=Start-NeuralReservation 'console' $body.model
-    if ($Action -eq 'Watch') {
-     $current=Read-Lease
-     if (!$current -or $current.id -cne $LeaseId) { $ended=$true; throw 'Lease superseded.' }
-    }
-   }
    $json=ConvertTo-Json -InputObject $body -Depth 8 -Compress
    $content=[System.Net.Http.StringContent]::new($json,[Text.Encoding]::UTF8,'application/json')
    try{$response=$client.PostAsync($uri,$content).GetAwaiter().GetResult()}finally{$content.Dispose()}
@@ -59,15 +52,11 @@ function Api([string]$method,[string]$path,[object]$body=$null,[int]$seconds=30)
   $s=$response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
   if($s.Length -gt 524288){throw 'Ollama metadata response exceeded limit'}
   $parsed=$s | ConvertFrom-Json -ErrorAction Stop
-  if ($reservation) {
-   $ended=($parsed.done -is [bool] -and $parsed.done -and $parsed.model -ceq $body.model)
-   if (!$ended) { throw 'Provider completion unconfirmed.' }
-  }
   return $parsed
- }finally{if($response){$response.Dispose()};$client.Dispose();$handler.Dispose();if($reservation){Close-NeuralReservation $reservation $ended}}
+ }finally{if($response){$response.Dispose()};$client.Dispose();$handler.Dispose()}
 }
-function Models([string]$kind){
- $o=Api 'GET' $kind
+function Models([string]$kind,[int]$seconds=30){
+ $o=Api 'GET' $kind $null $seconds
  if($null -eq $o.models){return @()}
  return @($o.models | ForEach-Object {
   $name=if($_.name){[string]$_.name}elseif($_.model){[string]$_.model}else{''}
@@ -91,14 +80,151 @@ function Lease-Refresh-Needed([DateTime]$expires,[DateTime]$deadline,[DateTime]$
  # Reassert only if another client shortened Ollama's independent keep_alive.
  return (($deadline-$now).TotalSeconds -gt 18 -and ($expires-$now).TotalSeconds -lt 16)
 }
-function Unload([string]$name){
- if(-not(Valid-Model $name)){throw 'Invalid model id'}
- [void](Api 'POST' '/api/generate' ([ordered]@{model=$name;prompt='';stream=$false;keep_alive=0}) 90)
+function Generate([string]$name,$keepAlive,[int]$seconds){
+ $reply=Api 'POST' '/api/generate' @{model=$name;prompt='';stream=$false;keep_alive=$keepAlive} $seconds
+ if($reply.done -isnot [bool] -or !$reply.done -or $reply.model -cne $name){
+  throw 'Provider completion unconfirmed.'
+ }
 }
-function Clear-Lease([string]$specific=''){
+function Clear-Lease([string]$id){
  $prev=Read-Lease
- if($null -ne $prev -and ($specific -eq '' -or $prev.model -eq $specific)){
-  try{Remove-Item -LiteralPath $leasePath -Force -ErrorAction Stop}catch{}
+ if($prev -and $prev.id -ceq $id){[IO.File]::Delete($leasePath)}
+}
+# The short state mutex orders cancellation, publication and owner handoff.
+# The separate owner mutex fences endpoint mutations without blocking List or Stop.
+$stopPath=Join-Path $runtime 'model-stop.json'
+function Enter-Mutex($mutex,[int]$timeout){
+ try{return $mutex.WaitOne($timeout)}catch [Threading.AbandonedMutexException]{return $true}
+}
+function Read-Stops {
+ if(![IO.File]::Exists($stopPath)){return @{models=@();all=$false;unknown=$false}}
+ $state=Get-Content -LiteralPath $stopPath -Raw -Encoding UTF8 | ConvertFrom-Json
+ if($state.schema -cne 'reflexcore.models.stop.v1' -or @($state.models).Count -gt 16 -or
+    @($state.models | Where-Object {!(Valid-Model $_)}).Count){throw 'Invalid model cancellation state'}
+ return $state
+}
+function Write-Stops($state){
+ if(!$state.all -and !@($state.models).Count){[IO.File]::Delete($stopPath);return}
+ Put-Json $stopPath @{schema='reflexcore.models.stop.v1';models=@($state.models);all=$state.all;unknown=$state.unknown}
+}
+function Lock-State {
+ if(!(Enter-Mutex $stateMutex 1500)){throw 'Model lifecycle state busy.'}
+}
+function Enter-Owner([string]$stop=''){
+ Lock-State
+ try{
+  if($stop){
+   $state=Read-Stops
+   if($stop -ceq '*'){$state.all=$true;$state.models=@()}
+   elseif(!$state.all -and $state.models -cnotcontains $stop){
+    if(@($state.models).Count -ge 16){throw 'Model cancellation capacity reached.'}
+    $state.models=@($state.models)+@($stop)
+   }
+   Write-Stops $state
+  }
+  return (Enter-Mutex $ownerMutex 0)
+ }finally{$stateMutex.ReleaseMutex()}
+}
+function Finish-Owner([bool]$providerKnown,[bool]$explicitStop=$false){
+ $stopwatch=[Diagnostics.Stopwatch]::StartNew()
+ $owns=$true
+ try{
+  while($true){
+   Lock-State
+   try{
+    $state=Read-Stops
+    if(!$state.all -and !@($state.models).Count){
+     $ownerMutex.ReleaseMutex();$owns=$false
+     return 'confirmed'
+    }
+    if(!$providerKnown -or ($state.unknown -and !$explicitStop) -or $stopwatch.Elapsed.TotalSeconds -ge 50){
+     $state.unknown=$true;Write-Stops $state
+     $ownerMutex.ReleaseMutex();$owns=$false
+     return 'unknown'
+    }
+   }finally{$stateMutex.ReleaseMutex()}
+   # The owner alone can mutate the provider and complete pending requests.
+   # Keep the request visible during the POST so matching Stop calls coalesce.
+   $all=$state.all
+   $target=''
+   try{
+    if($all){$targets=@(Models '/api/ps' 5)}
+    else{$target=$state.models[0];$targets=@($target)}
+    foreach($name in $targets){
+     if($stopwatch.Elapsed.TotalSeconds -ge 50){throw 'Model cleanup deadline reached'}
+     Generate $name 0 15
+    }
+    $previous=Read-Lease
+    if($previous -and ($all -or $previous.model -ceq $target)){Clear-Lease $previous.id}
+   }catch{
+    $providerKnown=$false
+    continue
+   }
+   Lock-State
+   try{
+    $state=Read-Stops
+    if($all){$state.all=$false;$state.models=@()}
+    elseif(!$state.all){$state.models=@($state.models | Where-Object {$_ -cne $target})}
+    if($explicitStop){$state.unknown=$false}
+    Write-Stops $state
+   }finally{$stateMutex.ReleaseMutex()}
+  }
+ }finally{if($owns){$ownerMutex.ReleaseMutex()}}
+}
+function Assert-NotStopped([string]$name){
+ if($Action -eq 'Load' -and [IO.File]::Exists($globalStopPath)){
+  $stop=[DateTime]::MinValue
+  $stamp=[IO.File]::ReadAllText($globalStopPath)
+  if([DateTime]::TryParse($stamp,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind,[ref]$stop) -and
+     $stop.ToUniversalTime() -ge $startedUtc){throw 'Model load cancelled by Stop All.'}
+ }
+ $state=Read-Stops
+ if($state.all -or $state.models -ccontains $name){throw 'Model operation cancelled by Stop.'}
+}
+function Watch-Once {
+ if(!(Enter-Owner)){return 'busy'}
+ $reservation=$null
+ $providerKnown=$true
+ try{
+  $l=Read-Lease
+  if(!$l -or $l.schema -cne 'reflexcore.model.lease.v1' -or $l.id -cne $LeaseId){return 'ended'}
+  if(!(Valid-Model $l.model)){throw 'Invalid model lease'}
+  $name=$l.model
+  Assert-NotStopped $name
+  $end=[DateTime]::Parse($l.until_utc,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind)
+  $now=[DateTime]::UtcNow
+  if($now -ge $end){$keepAlive=0}
+  else{
+   try{$ps=Api 'GET' '/api/ps' $null 5}catch{
+    Lease-Event 'status_probe_failed' $name
+    return 'waiting'
+   }
+   $loaded=@($ps.models | Where-Object {$_ -and ($_.name -ceq $name -or $_.model -ceq $name)}) | Select-Object -First 1
+   if(!$loaded){
+    Clear-Lease $LeaseId
+    Lease-Event 'unloaded_before_deadline' $name
+    return 'ended'
+   }
+   $expires=$now.AddSeconds(15)
+   [void][DateTime]::TryParse([string]$loaded.expires_at,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind,[ref]$expires)
+   if(!(Lease-Refresh-Needed $expires.ToUniversalTime() $end $now)){return 'waiting'}
+   $keepAlive=('{0}s' -f [Math]::Max(1,[Math]::Ceiling(($end-[DateTime]::UtcNow).TotalSeconds)))
+  }
+  $reservation=Start-NeuralReservation 'console' $name
+  Assert-NotStopped $name
+  $providerKnown=$false
+  Generate $name $keepAlive 60
+  $providerKnown=$true
+  if($keepAlive -eq 0){
+   Clear-Lease $LeaseId
+   Lease-Event 'lease_deadline_unloaded' $name
+   return 'ended'
+  }
+  Lease-Event 'keep_alive_reasserted' $name
+  return 'waiting'
+ }finally{
+  try{if($reservation){Close-NeuralReservation $reservation $providerKnown}}
+  finally{[void](Finish-Owner $providerKnown)}
  }
 }
 # Keep both supported forms: -Action SelfTest (original public API) and
@@ -115,63 +241,28 @@ if($Action -eq 'SelfTest'){
  Write-Host '[ReflexCore] Model manager guard self-test passed; no Ollama request or process created.'
  exit 0
 }
+# Hash the per-user state directory so disposable test roots never share locks.
+$hash=[Security.Cryptography.SHA256]::Create()
+try{$key=[BitConverter]::ToString($hash.ComputeHash($utf8.GetBytes([IO.Path]::GetFullPath($runtime).ToUpperInvariant()))).Replace('-','')}
+finally{$hash.Dispose()}
+$stateMutex=[Threading.Mutex]::new($false,"Local\ReflexCoreModelState-$key")
+$ownerMutex=[Threading.Mutex]::new($false,"Local\ReflexCoreModelOwner-$key")
 if($Action -eq 'Watch'){
- if($LeaseId -notmatch '^[a-f0-9]{32}$'){throw 'Invalid lease id'}
- $wasLoaded=$false
+ if($LeaseId -cnotmatch '^[a-f0-9]{32}$'){throw 'Invalid lease id'}
  while($true){
-  $l=Read-Lease
-  if($null -eq $l -or [string]$l.schema -ne 'reflexcore.model.lease.v1' -or [string]$l.id -ne $LeaseId){exit 0}
-  $name=[string]$l.model
-  if(-not(Valid-Model $name)){exit 2}
-  $end=[DateTime]::Parse([string]$l.until_utc,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind)
-  $now=[DateTime]::UtcNow
-  if($now -ge $end){
-   # Never unload an unrelated, newer lease. Other Ollama clients may share this model.
-   $current=Read-Lease
-   if($current -and $current.id -eq $LeaseId){
-    try{Unload $name;Lease-Event 'lease_deadline_unloaded' $name}catch{
-     Lease-Event 'lease_deadline_unload_failed' $name
-     # The provider already has the lease deadline. Keep the supersession
-     # witness; an admission refusal does not establish an unload.
-     exit 1
-    }
-    $last=Read-Lease;if($last -and $last.id -eq $LeaseId){Clear-Lease}
-   }
-   exit 0
-  }
   try{
-   $ps=Api 'GET' '/api/ps' $null 5
-   $models=@($ps.models)
-   $loaded=$null
-   foreach($entry in $models){
-    if($null -eq $entry){continue}
-    if(([string]$entry.name -ceq $name) -or ([string]$entry.model -ceq $name)){$loaded=$entry;break}
-   }
-   if($null -eq $loaded){
-    # Respect an external manual unload: do NOT silently restart a model.
-    Lease-Event 'unloaded_before_deadline' $name
-    $current=Read-Lease;if($current -and $current.id -eq $LeaseId){Clear-Lease}
-    exit 0
-   }
-   $wasLoaded=$true
-   $expires=[DateTime]::MinValue
-   $rawExpires=[string]$loaded.expires_at
-   if(-not [DateTime]::TryParse($rawExpires,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind,[ref]$expires)){
-    $expires=$now.AddSeconds(15)
-   }
-   if(Lease-Refresh-Needed ($expires.ToUniversalTime()) $end $now){
+   $result=Watch-Once
+   if($result -eq 'ended'){exit 0}
+   if($result -eq 'busy'){
     $current=Read-Lease
-    if($current -and $current.id -eq $LeaseId){
-     $remaining=[Math]::Max(1,[Math]::Ceiling(($end-[DateTime]::UtcNow).TotalSeconds))
-     [void](Api 'POST' '/api/generate' ([ordered]@{model=$name;prompt='';stream=$false;keep_alive=('{0}s' -f $remaining)}) 60)
-     Lease-Event 'keep_alive_reasserted' $name
-    }
+    if(!$current -or $current.id -cne $LeaseId -or [DateTime]::Parse($current.until_utc).ToUniversalTime() -le [DateTime]::UtcNow){exit 0}
    }
   }catch{
-   Lease-Event 'status_probe_failed' $name
-   # A transient Ollama outage is not proof that the model should be restarted.
+   # Keep the lease on admission or provider failure. Wait for Ollama's deadline.
+   Lease-Event 'lease_watch_failed'
+   exit 1
   }
-  Start-Sleep -Seconds ([Math]::Max(1,[Math]::Min(4,[Math]::Ceiling(($end-[DateTime]::UtcNow).TotalSeconds))))
+  Start-Sleep -Seconds 4
  }
 }
 if($Action -eq 'List'){
@@ -182,58 +273,76 @@ if($Action -eq 'List'){
  if($lease -and $lease.schema -eq 'reflexcore.model.lease.v1' -and (Valid-Model ([string]$lease.model))){
   $safeLease=[ordered]@{model=[string]$lease.model;until_utc=[string]$lease.until_utc}
  }
- $result=[ordered]@{schema='reflexcore.models.status.v1';installed=@($installed);loaded=@($loaded);lease=$safeLease}
+ $state=Read-Stops
+ $pending=$state.all -or @($state.models).Count -gt 0
+ $cleanup=if($state.unknown){'unknown'}elseif($pending){'pending'}else{'none'}
+ $result=[ordered]@{schema='reflexcore.models.status.v1';installed=@($installed);loaded=@($loaded);lease=$safeLease;cancellation_pending=$pending;cleanup=$cleanup}
  ConvertTo-Json -InputObject $result -Depth 5 -Compress
  exit 0
 }
 if($Action -eq 'Load'){
  if(-not (Valid-Model $Model)){throw 'Invalid model id'}
- $installed=@(Models '/api/tags')
- if($installed -cnotcontains $Model){throw 'Model is not installed locally; use Ollama to pull it first'}
- $duration=('{0}m' -f $Minutes)
- [void](Api 'POST' '/api/generate' ([ordered]@{model=$Model;prompt='';stream=$false;keep_alive=$duration}) 180)
- $confirmed=$false
- for($attempt=0;$attempt -lt 3;$attempt++){
-  $active=@(Models '/api/ps')
-  if($active -ccontains $Model){$confirmed=$true;break}
-  Start-Sleep -Seconds 1
+ if(!(Enter-Owner)){throw 'Another Model Console operation owns the provider.'}
+ $reservation=$null
+ $providerKnown=$true
+ try{
+  Assert-NotStopped $Model
+  $installed=@(Models '/api/tags')
+  if($installed -cnotcontains $Model){throw 'Model is not installed locally; use Ollama to pull it first'}
+  $reservation=Start-NeuralReservation 'console' $Model
+  Assert-NotStopped $Model
+  $providerKnown=$false
+  Generate $Model ('{0}m' -f $Minutes) 180
+  $providerKnown=$true
+  $confirmed=$false
+  for($attempt=0;$attempt -lt 3;$attempt++){
+   Assert-NotStopped $Model
+   if(@(Models '/api/ps' 5) -ccontains $Model){$confirmed=$true;break}
+   Start-Sleep -Seconds 1
+  }
+  if(!$confirmed){throw 'Ollama did not confirm model residency in /api/ps'}
+  $id=[guid]::NewGuid().ToString('N')
+  $expires=[DateTime]::UtcNow.AddMinutes($Minutes).ToString('o')
+  Lock-State
+  try{
+   Assert-NotStopped $Model
+   Put-Json $leasePath @{schema='reflexcore.model.lease.v1';id=$id;model=$Model;until_utc=$expires}
+   $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+   $args='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$PSCommandPath+'" -Action Watch -LeaseId '+$id
+   try{[void](Start-Process -FilePath $ps -ArgumentList $args -WorkingDirectory $root -WindowStyle Hidden -PassThru)}
+   catch{
+    Clear-Lease $id
+    $state=Read-Stops
+    if(!$state.all -and $state.models -cnotcontains $Model){$state.models=@($state.models)+@($Model);Write-Stops $state}
+    throw 'Timed lease supervisor could not start.'
+   }
+   Lease-Event 'lease_started_confirmed' $Model
+   ConvertTo-Json -InputObject ([ordered]@{schema='reflexcore.models.action.v1';ok=$true;action='load';model=$Model;verified_loaded=$true;until_utc=$expires}) -Compress
+  }finally{$stateMutex.ReleaseMutex()}
+ }finally{
+  try{if($reservation){Close-NeuralReservation $reservation $providerKnown}}
+  finally{[void](Finish-Owner $providerKnown)}
  }
- if(-not $confirmed){Lease-Event 'load_not_present_in_ollama_ps' $Model;throw 'Ollama did not confirm model residency in /api/ps'}
- $id=[guid]::NewGuid().ToString('N')
- $expires=[DateTime]::UtcNow.AddMinutes($Minutes).ToString('o')
- Put-Lease ([ordered]@{schema='reflexcore.model.lease.v1';id=$id;model=$Model;until_utc=$expires})
- Lease-Event 'lease_started_confirmed' $Model
- # Enforce a wall-clock deadline even if the model remains busy. Survives closing the main UI/tray.
- $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
- $args='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$PSCommandPath+'" -Action Watch -LeaseId '+$id
- try{[void](Start-Process -FilePath $ps -ArgumentList $args -WorkingDirectory $root -WindowStyle Hidden -PassThru)}
- catch {Clear-Lease $Model;Unload $Model;throw 'Timed lease supervisor could not start; model unloaded for safety'}
- ConvertTo-Json -InputObject ([ordered]@{schema='reflexcore.models.action.v1';ok=$true;action='load';model=$Model;verified_loaded=$true;until_utc=$expires}) -Compress
  exit 0
 }
-if($Action -eq 'Stop'){
- if(-not(Valid-Model $Model)){throw 'Invalid model id'}
- Clear-Lease $Model
- Unload $Model
- Write-Output '{"schema":"reflexcore.models.action.v1","ok":true,"action":"stop"}'
- exit 0
-}
-if($Action -eq 'StopAll'){
- # Stop only known local Reflex tasks and locally loaded Ollama models, not unrelated Windows processes.
- $bridge=Join-Path $root 'data\bridge'
- if(-not(Test-Path $bridge)){[void](New-Item -ItemType Directory -Path $bridge -Force)}
- $stamp=[DateTime]::UtcNow.ToString('o')
- [IO.File]::WriteAllText((Join-Path $bridge 'control.txt'),'stop-all',$utf8)
- [IO.File]::WriteAllText((Join-Path $bridge 'global-stop.signal'),$stamp,$utf8)
- # Tell the Citadel native bridge to stop but never assume it stops browser JS by itself.
- try{[void](Api 'POST' '/api/agent/stop' ([ordered]@{}) 2)}catch{}
- Clear-Lease
- $reachable=$true
- try{$all=@(Models '/api/ps')}catch{$reachable=$false;$all=@()}
- $errors=0
- foreach($m in $all){try{Unload $m}catch{$errors++}}
- ConvertTo-Json -InputObject ([ordered]@{schema='reflexcore.models.action.v1';ok=($errors -eq 0);action='stop-all';unload_attempts=$all.Count;unload_errors=$errors;ollama_reachable=$reachable;tasks_stop_requested=$true}) -Compress
- if($errors){exit 2}
+if($Action -in @('Stop','StopAll')){
+ $all=$Action -eq 'StopAll'
+ if(!$all -and !(Valid-Model $Model)){throw 'Invalid model id'}
+ $stop=if($all){'*'}else{$Model}
+ $owned=Enter-Owner $stop
+ $cleanup='pending'
+ try{
+  if($all){
+   $bridge=Join-Path $root 'data\bridge'
+   if(!(Test-Path $bridge)){[void](New-Item -ItemType Directory -Path $bridge -Force)}
+   [IO.File]::WriteAllText((Join-Path $bridge 'control.txt'),'stop-all',$utf8)
+   [IO.File]::WriteAllText($globalStopPath,[DateTime]::UtcNow.ToString('o'),$utf8)
+   try{[void](Api 'POST' '/api/agent/stop' @{} 2)}catch{}
+  }
+ }finally{if($owned){$cleanup=Finish-Owner $true $true}}
+ $actionName=if($all){'stop-all'}else{'stop'}
+ ConvertTo-Json -InputObject ([ordered]@{schema='reflexcore.models.action.v1';ok=($cleanup -eq 'confirmed');action=$actionName;cancellation_requested=$true;cleanup=$cleanup;tasks_stop_requested=$all}) -Compress
+ if($cleanup -eq 'unknown'){exit 2}
  exit 0
 }
 throw 'Unsupported operation'
