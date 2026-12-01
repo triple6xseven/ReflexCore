@@ -17,8 +17,6 @@ namespace ReflexCore.Bridge
         readonly bool developerTools, separateRuntime;
         readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=262144,RecursionLimit=20};
         bool initialized, ready;
-        readonly Dictionary<string,Dictionary<string,string>> recoveryCache=new Dictionary<string,Dictionary<string,string>>();
-        readonly Queue<string> recoveryOrder=new Queue<string>();
 
         McpServer(string project,Func<string> inspect,bool developer,Func<string,string,string,Dictionary<string,object>,string> read,bool legacyRuntime,Func<string> runtimeBuild)
         {
@@ -172,7 +170,7 @@ namespace ReflexCore.Bridge
                 Tool("list_combat_runs","Discover measured offline combat trials. Results use engine evidence, with no visual detector in the loop.",new[]{"runs"}),
                 Tool("get_combat_run","Read the stage and evidence for a specific offline combat trial.",new[]{"run"},new[]{"run_id"}),
                 Tool("compare_combat_runs","Compare a completed baseline and candidate from the same controlled scenario and suite.",
-                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history"}),
+                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"}),
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
                     Tool("get_usage_status","Read the local usage snapshot. Pass refresh to query the signed-in account.",new[]{"packet"},null,new[]{"refresh"}),
                     Tool("get_validation_evidence","Check the local development release against current build inputs.",new[]{"build","profile","worktree_recovery_test","runtime_build","runtime_composition"},null,new[]{"cwd","branch","historical_head"})} : new object[0]).ToArray();
@@ -185,7 +183,7 @@ namespace ReflexCore.Bridge
                 case "get_development_context":
                 case "get_checkpoint":
                 case "get_usage_status":
-                    if(!developerTools || readDeveloper==null || args.Keys.Any(k=>name=="get_usage_status" ? k!="refresh" : !new[]{"component","session","cwd","branch","preflight","historical_head"}.Contains(k) && (name!="get_development_context" || (k!="known_revision" && k!="memory_topic" && k!="memory_query" && k!="since_commit" && k!="memory_history"))))
+                    if(!developerTools || readDeveloper==null || args.Keys.Any(k=>name=="get_usage_status" ? k!="refresh" : !new[]{"component","session","cwd","branch","preflight","historical_head"}.Contains(k) && (name!="get_development_context" || (k!="known_revision" && k!="memory_topic" && k!="memory_query" && k!="since_commit" && k!="memory_history" && k!="task_id" && k!="recovery_mode" && k!="detail_cursor"))))
                         throw new ArgumentException("Unsupported developer request.");
                     var devScope=args.ContainsKey("component")?StringArg(args,"component"):"bridge";
                     var session=args.ContainsKey("session")?StringArg(args,"session"):"auto";
@@ -391,28 +389,16 @@ namespace ReflexCore.Bridge
 
         object AdaptiveRecovery(Dictionary<string,object> recovered,string revision,Dictionary<string,object> args)
         {
-            var current=recovered.ToDictionary(entry=>entry.Key,entry=>json.Serialize(entry.Value));
-            Dictionary<string,string> previous=null;
             if(args.ContainsKey("known_revision")) {
                 var known=StringArg(args,"known_revision");
                 if(!System.Text.RegularExpressions.Regex.IsMatch(known,@"\A[0-9a-f]{64}\z"))
                     throw new ArgumentException("Invalid recovery revision.");
-                if(known==revision)return new {state="unchanged",context_revision=revision};
-                recoveryCache.TryGetValue(known,out previous);
-            }
-            if(!recoveryCache.ContainsKey(revision)) {
-                if(recoveryOrder.Count==8)recoveryCache.Remove(recoveryOrder.Dequeue());
-                recoveryCache.Add(revision,current);
-                recoveryOrder.Enqueue(revision);
+                if(!recovered.ContainsKey("state"))recovered["state"]=known==revision?"unchanged":"changed";
             }
             recovered["context_revision"]=revision;
-            if(previous==null || !new[]{"scope","tree","session_key"}.All(key=>current.ContainsKey(key) && previous.ContainsKey(key) && current[key]==previous[key]))
-                return recovered;
-            var changes=recovered.Where(item=>item.Key!="context_revision" && (!previous.ContainsKey(item.Key) || previous[item.Key]!=current[item.Key])).ToDictionary(item=>item.Key,item=>item.Value);
-            var removed=previous.Keys.Where(key=>!current.ContainsKey(key)).OrderBy(key=>key,StringComparer.Ordinal).ToArray();
-            var delta=new {state="changed",context_revision=revision,changes,removed};
-            return json.Serialize(delta).Length<json.Serialize(recovered).Length ? (object)delta : recovered;
+            return recovered;
         }
+
         Dictionary<string,object> BuildEvidence()
         {
             var evidence=new Dictionary<string,object>{{"build","unknown"},{"profile","release"},{"worktree_recovery_test","unknown"}};

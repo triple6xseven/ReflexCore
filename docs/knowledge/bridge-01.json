@@ -240,6 +240,46 @@
       ],
       "created": "2026-11-28",
       "validated": "2026-11-28"
+    },
+    {
+      "id": "cross-session-recovery-01",
+      "component": "bridge",
+      "topic": "task-recovery",
+      "kind": "contract",
+      "statement": "Recovery always returns a bounded task summary and retains required evidence IDs across sessions. A matching revision does not erase the task.",
+      "rationale": "Versioned saves preserve pending operation identity and reject a stale writer. A missing campaign ledger leaves spending unknown. SessionStart uses the same native summary.",
+      "reference": "docs/CODEX-INTEGRATION.md",
+      "commit": "4fb987d2088c0ec07a0a6d32d2bdaea16924a6e5",
+      "dependencies": [
+        "src/dev_task.rs",
+        "src/dev_context.rs",
+        "tools/ReflexCore-Mcp.ps1",
+        "tools/ReflexCore-Mcp.cs",
+        "tools/Set-DevHooks.ps1",
+        "docs/dev-context-dependencies.json"
+      ],
+      "created": "2026-12-01",
+      "validated": "2026-12-01"
+    },
+    {
+      "id": "recovery-snapshot-pages-01",
+      "component": "bridge",
+      "topic": "task-recovery",
+      "kind": "contract",
+      "statement": "Recovery pages are bounded to the selected task, source, catalog and campaign snapshot.",
+      "rationale": "Separate scoped evidence and task detail pages preserve the mandatory summary and reject a changed snapshot. Only explicit task updates can reconcile pending operation IDs.",
+      "reference": "docs/CODEX-INTEGRATION.md",
+      "commit": "9fd4487378a6bc95cd1b95544a2849f5a33bf162",
+      "dependencies": [
+        "src/dev_context.rs",
+        "src/dev_task.rs",
+        "tools/ReflexCore-Mcp.ps1",
+        "tools/ReflexCore-Mcp.cs",
+        "docs/dev-context-dependencies.json"
+      ],
+      "created": "2026-12-01",
+      "validated": "2026-12-01",
+      "supersedes": "cross-session-recovery-01"
     }
   ]
 }

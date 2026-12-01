@@ -1,3 +1,8 @@
+## Unreleased - Engineering recovery protocol v3
+
+- Add snapshot-bound evidence and task detail pages, archived task state, unresolved operation lists and exact CI attempt references.
+- Cover current Neural Engine dependencies and all five Codex SessionStart sources in the developer observer.
+
 ## 0.8.4 - World State Engine
 
 - Qualify state-aware preview, separate exact approval and independently verified WinForms execution.
