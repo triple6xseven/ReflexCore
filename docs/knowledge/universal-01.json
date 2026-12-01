@@ -304,10 +304,10 @@
       "id": "focused-reasoning-gate-01",
       "component": "universal",
       "topic": "focused-reasoning",
-      "kind": "contract",
-      "statement": "Focused passes the frozen 54-trial owned-fixture contract using the explicitly selected local Qwen 4B. Its proposals have no dispatch, approval, or verification authority.",
+      "kind": "experiment",
+      "statement": "The owned Windows fixture qualified 54/54 frozen cases on the pinned local Qwen 4B and Boolean-verdict contract.",
       "rationale": "A native scope gate refused 14 explicit unsupported requests without inference. The model resolved 36 supported requests and refused four requiring contents or differences. Prior failures stay in the benchmark history.",
-      "reference": "docs/FOCUSED-CASES.md",
+      "reference": "docs/BENCHMARKS.md",
       "commit": "2f0a84fd30c2fde0275e08911ade84adcf313338",
       "dependencies": [
         "src/world/tracking/reconcile/planning/focused.rs",
@@ -317,16 +317,17 @@
         "docs/BENCHMARKS.md"
       ],
       "created": "2026-11-30",
-      "validated": "2026-11-30"
+      "validated": "2026-11-30",
+      "tested_commit": "a958d89016ebbf31fb2a862e24ab8a56f8b766b6"
     },
     {
       "id": "native-focused-transport-01",
       "component": "universal",
-      "topic": "focused-reasoning",
+      "topic": "native-focused-transport",
       "kind": "contract",
       "statement": "Opt-in native Ollama uses bounded loopback HTTP and preserves Focused proposal validation.",
       "rationale": "The real CPU SmolLM2 fixture exercised one generation and one re-observation. The pinned 4B default qualification remains separate.",
-      "reference": "docs/COGNITIVE-RUNTIME.md",
+      "reference": "docs/BENCHMARKS.md",
       "commit": "f2f0a70c4d23bf4b27a83f0e07da3bc97b59c0b8",
       "dependencies": [
         "src/neural_runtime/ollama.rs",
@@ -339,12 +340,12 @@
     {
       "id": "managed-neural-execution-01",
       "component": "universal",
-      "topic": "focused-reasoning",
+      "topic": "managed-neural-execution",
       "kind": "contract",
       "statement": "A possibly submitted shared generation retains its durable heavy reservation after disconnect.",
       "rationale": "An Ollama residency response describes loaded models. It cannot acknowledge the end of one interrupted generation.",
       "reference": "docs/NEURAL-MANAGED-EXECUTION.md",
-      "commit": "b3cc70bf6fc90fba9fe8b2d0b3a74a59aaaea3e3",
+      "commit": "72ed3ef2c06cd8842296a52424dd377411214bb5",
       "dependencies": [
         "src/neural_runtime/campaign.rs",
         "src/neural_runtime/ollama.rs"

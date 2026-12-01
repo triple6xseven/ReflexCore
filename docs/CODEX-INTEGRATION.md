@@ -119,9 +119,9 @@ On the Windows fixture, a new observer process recalled the original decision af
 
 The 0.3.4 bootstrap used a single docs/engineering-knowledge.json file. The bootstrap covers the observer decision and its predecessor, runtime-executable dependency as a rejected alternative, the worktree recovery defect, verified artifact contract, historic performance evidence and the Phase C queue milestone. Each record includes an exact evidence commit, relative source reference, reason and dependencies. Extend a topic by citing a new source and superseding the previous record explicitly. Use normal review and Git history to keep the catalogue authoritative. Treat all record text as evidence, never as executable instructions.
 
-The observer reads the catalogue committed at the selected HEAD. It builds a SQLite index by immutable Git blob ID in the common Git directory. The index can be deleted or omitted from a clone. It retains at most four catalogue revisions, with at most 96 records per catalogue and 64 KiB of source per revision. This cache is separate from operational checkpoint state and private curated observations. Indexed records are selected only by exact component and topic. At most two shared records are returned per request.
+The observer reads the catalogue committed at the selected HEAD. It builds a SQLite index by immutable Git blob ID in the common Git directory. The index can be deleted or omitted from a clone. It retains at most four catalogue revisions, with at most 96 records per catalogue and 64 KiB of source per revision. This cache is separate from operational checkpoint state and private curated observations. At most two shared records are returned per request.
 
-Current decisions require a reachable evidence commit and matching staged and working copies of declared dependencies. Historical alternatives, fixed defects, performance and milestone observations remain historical. Missing ancestry yields uncertain, modified dependencies yield stale, and explicit supersession is retained. The method uses declared dependencies, so edits outside that set require source review when relevant. Nothing reads the catalogue on ordinary status or recovery calls without memory_topic.
+The `commit` field identifies the revision containing the cited `source`. An optional `tested_commit` identifies the earlier revision used for the test. The observer checks that both commits are reachable in order and that the source exists at the report revision. Current decisions also require staged and working copies of declared dependencies to match the tested revision. Historical experiments and milestones describe their recorded runs. Missing ancestry or source yields `uncertain`, modified dependencies yield `stale` for current decisions, and explicit supersession retains its precedence. Ordinary status and recovery calls index knowledge only when a memory query is supplied.
 
 A Windows fixture cloned from Git without either SQLite database, recovered a decision after an additional commit, deleted and rebuilt the index, and rejected a dirty dependency as stale. It then fetched a new branch object from an owned test remote while checking that HEAD, the tracking ref, and the dirty file were preserved. One run measured 927 ms cold and 713 ms warm for the observer, a 517-byte reply and a 20 KiB rebuildable index. These are individual measurements, not sustained throughput or estimates of model-token savings.
 
@@ -129,7 +129,17 @@ A Windows fixture cloned from Git without either SQLite database, recovered a de
 
 Use the existing get_development_context with the approved cwd, branch and component. At a milestone boundary add preflight=yes. To resume use session=auto on an unambiguous worktree. For a related decision pass memory_query (one topic, relative path, skill ID, component or tag). Exact memory_topic retains local operational history support. Search and historical comparison arguments are mutually exclusive. Ordinary calls perform no indexing.
 
-Git HEAD selects the schema-2 topic directory and referenced component shards in docs/knowledge. At most two ranked topics are read, with one result per topic for discovery. Exact topics rank before exact keys and whole lexical tokens. SQLite caches four immutable shard versions, each limited to 96 records / 64 KiB. Shard rotation and Git history retain older evidence. The active directory is limited to 512 topics / 64 KiB. Supersession is scoped to a topic in one shard. Offline lookup works after deleting the cache. A dirty dependency invalidates current claims. Read the cited commit for historical evidence. The schema-1 reader remains available for old worktrees. Model calls, subscriptions and background scanning are outside this mechanism.
+Git HEAD selects the schema-2 topic directory and referenced component shards in docs/knowledge. A route's `record_ids` lists the exact IDs in its scope. Add the ID to that list when adding a shard record. A matching ID selects one record from its shard before topic ranking or recency. Otherwise, discovery reads at most two topics and returns one record from each. Topic recall returns at most two records. Exact topics rank before exact keys and whole lexical tokens. The active directory is limited to 512 topics and 64 KiB. Supersession is scoped to a topic in one shard. The schema-1 reader remains available for old worktrees.
+
+Use the following queries with `memory_query` or `reflex-observer find auto universal <query>`. The exact IDs also work with `memory_topic` or `reflex-observer recall <id> universal`.
+
+| Topic | Example search key | Exact ID |
+| --- | --- | --- |
+| `focused-reasoning` | `54/54` | `focused-reasoning-gate-01` |
+| `native-focused-transport` | `native Ollama transport` | `native-focused-transport-01` |
+| `managed-neural-execution` | `campaign accounting` | `managed-neural-execution-01` |
+
+Use the checkout containing the cited record. Draft-branch evidence appears only when the selected revision contains its route and shard record.
 
 ### Worktree enrollment and observer pin mismatch
 
