@@ -240,6 +240,26 @@
       ],
       "created": "2026-11-28",
       "validated": "2026-11-28"
+    },
+    {
+      "id": "cross-session-recovery-01",
+      "component": "bridge",
+      "topic": "task-recovery",
+      "kind": "contract",
+      "statement": "Recovery always returns a bounded task summary and retains required evidence IDs across sessions. A matching revision does not erase the task.",
+      "rationale": "Versioned saves preserve pending operation identity and reject a stale writer. A missing campaign ledger leaves spending unknown. SessionStart uses the same native summary.",
+      "reference": "docs/CODEX-INTEGRATION.md",
+      "commit": "35fdeeecb54936a0672d4297f58e66998792efda",
+      "dependencies": [
+        "src/dev_task.rs",
+        "src/dev_context.rs",
+        "tools/ReflexCore-Mcp.ps1",
+        "tools/ReflexCore-Mcp.cs",
+        "tools/Set-DevHooks.ps1",
+        "docs/dev-context-dependencies.json"
+      ],
+      "created": "2026-12-01",
+      "validated": "2026-12-01"
     }
   ]
 }

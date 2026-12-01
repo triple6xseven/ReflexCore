@@ -473,6 +473,20 @@
       "record_ids": [
         "managed-neural-execution-01"
       ]
+    },
+    {
+      "component": "bridge",
+      "topic": "task-recovery",
+      "shard": "bridge-01",
+      "keys": [
+        "SessionStart",
+        "compaction recovery",
+        "task checkpoint",
+        "src/dev_task.rs"
+      ],
+      "record_ids": [
+        "cross-session-recovery-01"
+      ]
     }
   ]
 }
