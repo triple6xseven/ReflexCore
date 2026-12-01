@@ -86,6 +86,7 @@ try {
         if($LASTEXITCODE){throw 'Task update failed'}
     }
     $task=@{version=0;status='active';objective='Resume the fixture experiment';criteria='Inspect the terminal record';last_verified='Synthetic verification completed';next='Read the saved receipt';required=@('fixture-report-01','missing-id');campaign='intent-repair-v2';pending=@{id='fit-1';operation='Check the interrupted run'}}
+    $task.dependencies=@('src/main.rs','docs/engineering-knowledge.json')
     $archived=$task.Clone()
     $archived.status='completed'
     $archived.pending=$null
