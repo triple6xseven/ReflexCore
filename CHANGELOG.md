@@ -421,3 +421,8 @@ Focused diagnostics now distinguish attempted generation, provider response and 
 ## Neural Engine managed execution checkpoint
 
 Managed model work now uses a shared per-user reservation. The source-only CPU lab can recover interrupted owned jobs while retaining their campaign debit.
+
+## Unreleased - Neural evaluation
+
+- Score frozen diagnostic evidence with exact terminal receipt identity and explicit PASS, FAIL and INCOMPLETE outcomes.
+- Inspect final-case prerequisites against paired validation and six pinned transfer comparisons.

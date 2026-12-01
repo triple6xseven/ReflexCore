@@ -492,6 +492,19 @@
     },
     {
       "component": "universal",
+      "topic": "frozen-neural-evaluation",
+      "shard": "universal-01",
+      "keys": [
+        "frozen validation",
+        "evaluation receipt",
+        "src/neural_runtime/evaluation.rs"
+      ],
+      "record_ids": [
+        "frozen-neural-evaluation-01"
+      ]
+    },
+    {
+      "component": "universal",
       "topic": "model-console-lifecycle",
       "shard": "universal-01",
       "keys": [

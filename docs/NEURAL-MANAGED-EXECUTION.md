@@ -36,3 +36,7 @@ Two processes in different working directories raced for the same slot. A separa
 The Model Console Windows barrier fixture reproduced an expired Watch issuing an unload while Load was paused at residency readback. The revised path prevents that request and rejects a competing Load. A second barrier pauses a load POST while Stop records cancellation and List reads it. Confirmed replies drain pending cleanup, and nonterminal replies leave an unknown durable reservation. These checks use a synthetic loopback provider without loading a model.
 
 The CPU snapshot used during the original development run predates addition of the job CPU counters. One release-mode inspection completed in 987,326 microseconds, including 242,252 microseconds for identity checks. One sample carries no throughput or speedup claim. The owned CPU and shared Ollama profiles have different identity strengths. Shared model names and observed metadata cannot establish immutable model contents over the entire request. [Ollama residency API](https://docs.ollama.com/api/ps)
+
+## Frozen evaluation
+
+The read-only [evaluation contract](NEURAL-EVALUATION.md) checks terminal receipt identities against an additive table in the existing campaign ledger. No model is loaded by the evaluator.

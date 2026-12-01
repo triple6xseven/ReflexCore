@@ -85,3 +85,5 @@ internal checkpoint is a validated [Deep Reasoning decomposition](COGNITIVE-ROUT
 ## Neural Engine engineering priority
 
 Develop the native local model transport and bounded, isolated learning pilots alongside the open Deep checkpoint. Keep the published release sequence and independent authorization gates. See [the runtime contract](COGNITIVE-RUNTIME.md#native-ollama-pilot).
+
+Checkpoint 3 separates the Model Console lifecycle and [evaluation contract](NEURAL-EVALUATION.md) from model qualification. The bounded SmolLM2 follow-up closed at a negative sanity gate with the final cases untouched. A subsequent learning experiment needs a new, explicit hypothesis and a frozen allocation under the remaining cumulative limit.

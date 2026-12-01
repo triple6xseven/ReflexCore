@@ -354,6 +354,24 @@
       "validated": "2026-11-30"
     },
     {
+      "id": "frozen-neural-evaluation-01",
+      "component": "universal",
+      "topic": "frozen-neural-evaluation",
+      "kind": "contract",
+      "statement": "Only exact terminal ledger witnesses can complete a frozen paired neural evaluation.",
+      "rationale": "Matched profiles, the first attempt and conservative denominators prevent stale, duplicate or unconfirmed evidence from becoming qualification.",
+      "reference": "docs/NEURAL-EVALUATION.md",
+      "commit": "0b4ab3b5ffab03309154fa05e5fb08a99d59d3f2",
+      "dependencies": [
+        "src/neural_runtime/evaluation.rs",
+        "src/neural_runtime/campaign.rs",
+        "docs/NEURAL-EVALUATION.md",
+        "src/neural_runtime/evaluation/tests.rs"
+      ],
+      "created": "2026-12-01",
+      "validated": "2026-12-01"
+    },
+    {
       "id": "model-console-ownership-01",
       "component": "universal",
       "topic": "model-console-lifecycle",
@@ -364,8 +382,7 @@
       "commit": "3c3aa726b806bbf6974d06fb4b20982edd834350",
       "dependencies": [
         "tools/ReflexCore-Models.ps1",
-        "tools/ReflexCore-NeuralReservation.ps1",
-        "docs/NEURAL-MANAGED-EXECUTION.md"
+        "tools/ReflexCore-NeuralReservation.ps1"
       ],
       "created": "2026-12-01",
       "validated": "2026-12-01"
