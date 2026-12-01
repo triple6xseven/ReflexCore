@@ -160,6 +160,11 @@ for process in (first, second):
 states = sorted(json.load(process.stdout)["state"] for process in (first, second))
 assert all(process.wait(timeout=15) == 0 for process in (first, second)), states
 assert states == ["saved", "version_conflict"], states
+import os
+cwd = os.getcwd()
+event = json.dumps(dict(cwd=cwd, hook_event_name="SessionStart", source="compact", session_id="new-session"))
+hook = json.loads(subprocess.check_output([sys.argv[1], "session-start", cwd], input=event.encode("utf-8-sig")))
+assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
 '@)
         & python $raceFile $observer
         if($LASTEXITCODE){throw 'Parallel writers did not elect exactly one checkpoint version'}

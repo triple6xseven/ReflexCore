@@ -246,7 +246,8 @@ pub(crate) fn session_start(root: &Path) -> Result<()> {
     if bytes.len() > 32768 {
         return Ok(());
     }
-    let event: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let event: serde_json::Value =
+        serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
     if event["hook_event_name"] != "SessionStart"
         || !matches!(
             event["source"].as_str(),
