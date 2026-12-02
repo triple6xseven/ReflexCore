@@ -25,6 +25,14 @@ Run the bounded acquisition-only practice driver with a prepared, inactive loopb
 reflexcore cs16 learning inspect-v2 <owned-lobby-learning-dir>
 ~~~
 
+The practice runner admits launch only after five Windows samples with
+at least 2,048 MiB available RAM and 2,560 MiB commit headroom. It retains
+the established 1,536 MiB and 2,048 MiB hard floors during setup and
+execution, refuses conflicting active compilation and capture processes,
+and records resource samples by phase. Reports are replaced atomically.
+A terminal resource stop preserves the partial evidence and operation
+charge. See the [isolated 24-start acquisition](BENCHMARKS.md#owned-cs-16-v2-acquisition-without-build-overlap).
+
 The driver copies the server to a short disposable path, uses the pinned YaPB opponent and freezes 24 route positions and a disjoint 12-position panel before the first round. It sets initial positions and orders, then lets the engine move, fight and resolve objectives. It records actual engine events, resource minima and sampled server memory. The campaign uses no model fitting and does not run the withheld panel. Its budget includes setup and teardown. Evidence from its instrumented module is scoped to the exact build. It does not grant portable experience or gameplay activation.
 
 The first acquisition pilot completed all 24 seeded starts with 34 distinct retained attempts and 32 attempts with a legal alternative. The independent inspector matched one useful damage witness, across three engine damage events. It found 20 replans and eight goal changes, no completed site reach and no attributed plant in the pilot. Only six observations remained on their approach through the horizon. Those numbers do not satisfy the evidence needed for a fit or the prospective comparison. Run time was 321.59 s including setup and teardown. Sampled minimum available host RAM was 2,320 MiB, peak server private memory was 115.09 MiB and sampled server CPU time was 9.31 s. The held-out starts remained untouched. No fit reservation, update, learned ranking or Active policy was produced.

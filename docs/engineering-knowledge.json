@@ -16,6 +16,19 @@
     },
     {
       "component": "bridge",
+      "topic": "cs16-adaptive-v2-headroom",
+      "shard": "bridge-01",
+      "keys": [
+        "cs16-adaptive-v2-pass-02",
+        "isolated practice",
+        "fit distance collisions"
+      ],
+      "record_ids": [
+        "cs16-adaptive-v2-headroom-04"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "cs16-adaptive-v2-acquisition",
       "shard": "bridge-01",
       "keys": [

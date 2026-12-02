@@ -1,5 +1,34 @@
 # Windows acceptance measurements
 
+## Owned CS 1.6 v2 acquisition without build overlap
+
+A second prospective run kept the 24-start plan and the same withheld
+12-start panel. It used the installed deterministic baseline
+`b819f349b083b0f41366b7fc41f73e8560535100` and the disposable fixture
+compiled from `b8489aae2ad2fc2c7393f648c82e562283d1e8f1`. Its module SHA-256
+was `f3495da8c7eeb353dbf622c1a3c44ab0b5a930f33a0853aebe3e00cd53061464`.
+
+All 24 starts reached a terminal marker in 331.06 s including setup and
+teardown. Independent readback retained 25 approaches and selected 19
+first outcomes. Across all rows there were nine arrivals, ten elapsed
+horizons, six interruptions, and one corroborated engagement. The
+eligible rows contained nine arrivals, zero corroborated engagements,
+zero stall, and zero damage received. The engine independently logged
+two plants across the run. The available alternatives had the same
+effective model inputs for 16 of the 19 eligible decisions.
+
+Available-memory and commit-headroom minima from the hard-floor sampler
+were 2,472 MiB and 7,099 MiB. The owned server peaked at 125.10 MiB working
+set and 115.14 MiB private memory and used 10.81 CPU s. The separate
+resource-attribution series recorded five preflight, seven copy, one Pawn
+compile, 59 live server and one cleanup sample. Live samples found zero
+Rust compiler, observer, vision capture, or Ollama runner processes.
+The pre-existing idle Ollama daemon held no loaded model. The same
+series logged 2,915 MiB of available memory after teardown. A Rust build
+run after gameplay used approximately 390 to 444 MiB private memory in
+two snapshots. Past overlap is a plausible contributor to the historical
+stop. The historical telemetry is insufficient to attribute that stop.
+
 ## Owned CS 1.6 v2 acquisition on repaired routes
 
 The prospective fresh acquisition used installed controller baseline
