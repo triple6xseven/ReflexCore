@@ -95,6 +95,7 @@ public sealed partial class StudioWindow
         var backendReady = false;
         var currentMode = "off";
         var eligible = 0L;
+        var fitAllowed = false;
         var localFit = false;
         var cancelRequested = false;
         var fitStarted = DateTime.MinValue;
@@ -111,7 +112,7 @@ public sealed partial class StudioWindow
         void Enable()
         {
             foreach (var button in actions) button.IsEnabled = !isBusy && csLobby.Ready;
-            fitButton.IsEnabled = backendReady && !isBusy && csLobby.Ready && currentMode == "learn" && eligible >= 24 &&
+            fitButton.IsEnabled = backendReady && fitAllowed && !isBusy && csLobby.Ready && currentMode == "learn" && eligible >= 24 &&
                 csLobby.Actor("learning_admitted").Length == 0;
             cancelButton.IsEnabled = localFit && !cancelRequested;
             refreshButton.IsEnabled = !isBusy && !reading;
@@ -188,8 +189,21 @@ public sealed partial class StudioWindow
                     "  ·  V1 evaluation " + Display(validation);
                 progress.Text = eligible.ToString(CultureInfo.InvariantCulture) + " eligible v1 samples  ·  " +
                     ((long)WidgetSettings.Number(values, "experience_entries", 0)).ToString(CultureInfo.InvariantCulture) + " experience entries";
+                fitAllowed = false;
                 if (values.TryGetValue("fit_budget", out var budget) && budget is Dictionary<string, object> reservation)
-                    progress.Text += "  ·  " + (long)WidgetSettings.Number(reservation, "attempts_remaining", 0) + " fit attempts available";
+                {
+                    var availability = WidgetSettings.String(reservation, "availability");
+                    fitAllowed = availability == "available";
+                    progress.Text += "  ·  " + (availability switch
+                    {
+                        "available" => (long)WidgetSettings.Number(reservation, "attempts_remaining", 0) + " fit slots within the campaign limit",
+                        "window_expired" => "Fit window expired",
+                        "clock_uncertain" => "Fit blocked: system time is inconsistent",
+                        "attempts_exhausted" => "Fit attempts exhausted",
+                        "updates_exhausted" => "Fit update budget exhausted",
+                        _ => "Fit budget unavailable"
+                    });
+                }
                 if (livePolicy.Length == 64) progress.Text += "  ·  Live policy " + livePolicy.Substring(0, 12);
                 var activeExperience = WidgetSettings.String(values, "active_experience");
                 if (activeExperience.Length != 0) progress.Text += "  ·  Experience " + activeExperience;
@@ -256,7 +270,7 @@ public sealed partial class StudioWindow
 
         void Fit()
         {
-            if (isBusy || !backendReady || !csLobby.Ready || eligible < 24 || currentMode != "learn" ||
+            if (isBusy || !backendReady || !fitAllowed || !csLobby.Ready || eligible < 24 || currentMode != "learn" ||
                 csLobby.Actor("learning_admitted").Length > 0 ||
                 !TryLearningPaths(out var runner, out var learning)) return;
             isBusy = localFit = true;
