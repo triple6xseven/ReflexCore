@@ -2,6 +2,8 @@
 
 This guide describes the current development Studio. Start with [Getting Started](WINDOWS-DOWNLOADS.md) for the published Windows package. See the [screenshot gallery](SCREENSHOTS.md) for capture revisions.
 
+**CS 1.6 & Control** runs the owned loopback lobby in the Play section. Choose **Start local teammate**, open the client, join T or CT and press **H** in the game. Stop and restart stay in the same workspace. Learning shows the server's acknowledged mode and policy. New fits remain inactive pending independent comparison. Vision offers selected-window capture and an optional detached stream. Offline Practice and Shared Control are available from the advanced section. See the [owned lobby qualification](CS16-PLAYABLE-TEAMMATE.md) for tested behavior and limits.
+
 The primary launcher opens a WPF window at **Overview**. **Agent** and **Queue & History** are native WPF workspaces. The remaining runtime panels and workflow configuration dialogs reuse the existing authorized WinForms handlers in the same process. Appearance and Companion & Widgets retain their native WPF workspaces. The .NET Framework 4.8 host uses the .NET SDK's C# compiler and keeps the original single-instance routing.
 
 - **Overview** shows the local queue state, the current task when present, recent activity and the latest terminal evidence. **Ask Reflex** previews supported folder checks and extension changes before submission.
