@@ -3,6 +3,8 @@
 mod observation;
 #[path = "cs16_learning/qualification.rs"]
 mod qualification;
+#[path = "cs16_learning/status_v2.rs"]
+mod status_v2;
 #[path = "cs16_learning/store.rs"]
 mod store;
 

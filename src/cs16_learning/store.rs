@@ -294,6 +294,7 @@ pub(super) fn status(path: &Path) -> Result<()> {
     let source = baseline(&path)?;
     let mut busy = false;
     let mut latest: Option<String> = None;
+    let mut v2_status = None;
     let mut experience_entries = 0;
     let mut budget = (0_u32, 0_u32);
     if let Some(db) = db(&path, false)? {
@@ -308,8 +309,14 @@ pub(super) fn status(path: &Path) -> Result<()> {
             |r| r.get(0),
         )?;
         if let Some((map, _)) = &scope {
-            latest = db.query_row("SELECT candidate_sha FROM fit WHERE state='finished' AND map_sha=?1 ORDER BY id DESC LIMIT 1", [map],
-                |r| r.get(0)).optional()?;
+            latest = db.query_row("SELECT candidate_sha FROM fit
+                WHERE state='finished' AND map_sha=?1 AND json_valid(payload)
+                AND json_extract(payload,'$.schema')=?2 ORDER BY id DESC LIMIT 1",
+                params![map,STUDY], |r| r.get(0)).optional()?;
+            if let Some(controller) = &source {
+                // Inactive v2 evidence must not make legacy Learning unavailable.
+                v2_status = super::status_v2::read(&db, &path, map, controller).ok().flatten();
+            }
         }
     }
     if let Some(candidate) = &latest {
@@ -335,7 +342,7 @@ pub(super) fn status(path: &Path) -> Result<()> {
         serde_json::json!({"schema":"reflexcore.cs16.learning.status.v1",
         "ready":scope.is_some() && source.is_some(),
         "session":scope.as_ref().map(|(_, session)| session),"mode":mode.name(),"samples":samples,"observed_samples":observed_samples,"latest_candidate":latest,
-        "experience_entries":experience_entries,"active_experience":null,"legacy_marker_present":legacy_marker_present,
+        "experience_entries":experience_entries,"v2_status":v2_status,"active_experience":null,"legacy_marker_present":legacy_marker_present,
         "active_checkpoint":null,"qualification":"NOT_RUN","busy":busy,
         "fit_budget":{"attempts_reserved":budget.0,"updates_reserved":budget.1,
                       "attempts_remaining":FITS.saturating_sub(budget.0),
