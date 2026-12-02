@@ -117,3 +117,27 @@ does not impute distances for absent options or count duplicate attempts.
 These are input-quality diagnostics. Equal distances expose one source of
 feature aliasing, and different distances alone cannot establish
 distinct first actions, observed alternative outcomes or fit readiness.
+
+### Reversible obstruction development result
+
+The frozen single-pose probe recorded four terminal starts in 57.78 s.
+The read-only inspect-obstruction verifier classified all four as
+unobserved: no obstruction or recovery motor witness was retained. The
+isolated server stayed on loopback. Available RAM reached a sampled
+minimum of 2620 MiB and commit headroom reached 6990 MiB. Peak sampled
+HLDS private memory was 114.55 MiB. The result is a failed qualification.
+Do not promote it to training evidence.
+
+The static review found a fixture issue worth testing independently:
+the navigator deliberately traces with IGNORE_MONSTERS, while the probe
+used a stationary SOLID_BBOX. ReHLDS's MOVE_NOMONSTERS filter omits that
+class of entity. Treat its applicability to this exact closed binary as
+a hypothesis until paired runtime traces prove it. Freeze a trace-visible
+brush or pushable fixture and distinguish physical obstruction, pose
+eligibility, and actor interruption before another trial.
+
+Studio's Learning page can explicitly inspect an owned recovery probe
+receipt through the existing local runtime. It shows classified outcomes
+and the probe gate. This read-only display never updates experience.
+The terminal classification is shared with the existing Windows
+saved-text verifier. The adapters independently witness poses and bytes.

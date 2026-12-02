@@ -254,7 +254,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
     Ok(engine)
 }
 
-fn for_line(
+pub(super) fn for_line(
     mut reader: impl BufRead,
     bound: u64,
     mut visit: impl FnMut(&str) -> Result<()>,

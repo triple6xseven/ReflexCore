@@ -81,10 +81,12 @@ public sealed partial class StudioWindow
         var modeResult = Detail("");
         var fitResult = Detail("");
         var collection = Detail("");
+        var recovery = Detail("");
         Space(pane, Detail("In the private match, join T or CT and press F9 to enable the teammate and Learning."), 4);
         Space(pane, summary, 8);
         Space(pane, progress, 3);
         Space(pane, collection, 3);
+        Space(pane, recovery, 3);
         Space(pane, modeResult, 3);
         Space(pane, fitResult, 3);
         var row = new WrapPanel();
@@ -292,6 +294,63 @@ public sealed partial class StudioWindow
                 ReadStatus();
             });
         }
+
+        Button inspectRecovery = null;
+        void InspectRecovery()
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Open recovery probe evidence",
+                Filter = "Recovery probe receipt (recovery-obstruction.json)|recovery-obstruction.json",
+                CheckFileExists = true
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            TryLearningPaths(out var runner, out _);
+            if (!File.Exists(runner))
+            {
+                recovery.Text = "Recovery verification is unavailable in this runtime.";
+                return;
+            }
+            inspectRecovery.IsEnabled = false;
+            recovery.Text = "Reading recovery evidence…";
+            RunLocalPlayCommand(runner, "cs16 learning inspect-obstruction " +
+                Cs16LobbySession.Quote(Path.GetDirectoryName(dialog.FileName)), TimeSpan.FromSeconds(6), result =>
+            {
+                inspectRecovery.IsEnabled = true;
+                var values = result.Object();
+                if (WidgetSettings.String(values, "schema") != "reflexcore.cs16.obstruction-readback.v1" ||
+                    !values.TryGetValue("trials", out var items) || items is not System.Collections.IList trials ||
+                    trials.Count != 4)
+                {
+                    recovery.Text = "Recovery evidence could not be verified.";
+                    return;
+                }
+                var verified = 0;
+                var disproved = 0;
+                var interrupted = 0;
+                var unobserved = 0;
+                foreach (var item in trials)
+                {
+                    if (item is not Dictionary<string, object> trial) continue;
+                    switch (WidgetSettings.String(trial, "outcome"))
+                    {
+                        case "verified": verified++; break;
+                        case "disproved": disproved++; break;
+                        case "interrupted": interrupted++; break;
+                        case "unobserved": unobserved++; break;
+                    }
+                }
+                if (verified + disproved + interrupted + unobserved != 4)
+                {
+                    recovery.Text = "Recovery evidence contained an unknown outcome.";
+                    return;
+                }
+                var gate = WidgetSettings.Bool(values, "qualified_probe") ? "passed" : "not qualified";
+                recovery.Text = $"Recovery probe {gate} · {verified}/4 verified · {disproved} disproved · " +
+                    $"{interrupted} interrupted · {unobserved} unobserved";
+            });
+        }
+        inspectRecovery = Add("Inspect recovery probe", InspectRecovery);
 
         actions.Add(Add("Learning Off", () => SetMode("off")));
         actions.Add(Add("Observe", () => SetMode("observe")));

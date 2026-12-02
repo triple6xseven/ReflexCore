@@ -253,8 +253,15 @@ impl Binding {
         if task_integrity::cancelled() {
             return Err(Fault::CancelledUnknown);
         }
-        let matched = negative_control.is_none();
-        if bytes.len() > LIMIT || matches_text(&bytes, expected, self.encoding) != matched
+        if bytes.len() > LIMIT {
+            return Err(Fault::VerificationFailed);
+        }
+        use crate::recovery_outcome::{classify, Outcome};
+        let identity = (run, self.adapter, self.adapter_version);
+        let outcome = classify(Some(identity), Some((identity,
+            matches_text(&bytes, expected, self.encoding))), false);
+        let matched = outcome == Outcome::Verified;
+        if matched != negative_control.is_none()
             || negative_control.is_some_and(|control| !matches_text(&bytes, control, self.encoding))
         {
             return Err(Fault::VerificationFailed);
