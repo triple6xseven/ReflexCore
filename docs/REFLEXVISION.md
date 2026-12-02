@@ -18,6 +18,8 @@ The Windows two-window paint fixture passed foreground ownership, occlusion excl
 
 A repeat run on the same host yielded 25.30 controlled updates/s, 7.52 ms p50 and 24.62 ms p95. An isolated GoldSrc window delivered 150 nonblank 480×360 frames in five seconds at a 30 FPS cap while showing a connection screen. The frame contents stayed static. These samples do not establish active match capture with a separate game client in the foreground.
 
+The standalone moving WinForms preview completed 20 measured frames per backend with a 15 FPS cap and person detection disabled. Windows Graphics Capture delivered 14.75 FPS at 38.46 ms p50 and 74.30 ms p95 capture-to-paint age, with 26.50% of one CPU core and 101.22 MiB of peak private memory in the preview host. Foreground Direct delivered 12.83 FPS with 9.13 ms p50 and 9.52 ms p95 grab-to-paint time, 19.05% of one core and 99.93 MiB of peak private memory in the host. The timing origins differ, and these process samples exclude the native capture helper and GPU load.
+
 Run `powershell.exe -STA -NoProfile -File tasks/Test-ReflexVisionWindow.ps1 -AllowVisibleFixture` to repeat the measurement on an unlocked desktop.
 
 ## Legacy desktop compatibility and fixtures

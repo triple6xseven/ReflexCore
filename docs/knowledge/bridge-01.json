@@ -162,6 +162,23 @@
       "validated": "2026-11-28"
     },
     {
+      "id": "reflexvision-wgc-fixture-01",
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "kind": "experiment",
+      "statement": "Opt-in Windows Graphics Capture verified a selected paint window under occlusion with another foreground owner. Resize, minimize, restore and source loss passed.",
+      "rationale": "Ten controlled samples on Windows build 26300 produced a reader age of 7.52 ms p50 and 24.62 ms p95 on repeat. Static GoldSrc connection frames did not qualify active gameplay, Sandboxie or two-client capture.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "3cad69f55605917d95e2b2b7fba2b5a6684330fe",
+      "dependencies": [
+        "src/bin/reflex-vision-capture/wgc.rs",
+        "tools/ReflexVision-WindowSession.cs",
+        "tasks/Test-ReflexVisionWindow.ps1"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "owned-lobby-policy-01",
       "component": "bridge",
       "topic": "owned-lobby-policy",

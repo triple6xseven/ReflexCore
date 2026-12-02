@@ -226,6 +226,19 @@
     },
     {
       "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "shard": "bridge-01",
+      "keys": [
+        "window capture",
+        "tools/ReflexCore-ReflexVision.ps1",
+        "occlusion"
+      ],
+      "record_ids": [
+        "reflexvision-wgc-fixture-01"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "owned-lobby-policy",
       "shard": "bridge-01",
       "keys": [
