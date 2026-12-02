@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$AutoStart,[switch]$Match,[switch]$SelfTest,[switch]$BrowseReplays,[ValidatePattern('^de_[a-z0-9_]{1,29}$')][string]$Map)
+param([switch]$AutoStart,[switch]$Match,[switch]$SelfTest,[switch]$BrowseReplays,[switch]$ListReplays,[string]$ReplayName,[ValidatePattern('^de_[a-z0-9_]{1,29}$')][string]$Map)
 
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
@@ -10,6 +10,14 @@ Add-Type -Path $sources -ReferencedAssemblies @(
 )
 if($SelfTest){
     [ReflexCore.Practice.PracticePanel]::SelfTest()
+    exit 0
+}
+if($ListReplays){
+    [ReflexCore.Practice.PracticePanel]::ListReplays($root)
+    exit 0
+}
+if($ReplayName){
+    [ReflexCore.Practice.PracticePanel]::PlayLocalReplay($root,$ReplayName)
     exit 0
 }
 if($BrowseReplays){

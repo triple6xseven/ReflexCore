@@ -121,7 +121,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Cell" Background="{TemplateBinding Background}" CornerRadius="16"
+                    <Border x:Name="Cell" Margin="3,2" Background="{TemplateBinding Background}" CornerRadius="12"
                             BorderBrush="Transparent" BorderThickness="1">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>

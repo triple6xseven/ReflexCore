@@ -2,6 +2,55 @@
   "schema": 1,
   "records": [
     {
+      "id": "game-ai-engine-sources-01",
+      "component": "bridge",
+      "topic": "game-ai-engine-sources",
+      "kind": "contract",
+      "statement": "The pinned gameplay registry records separate visibility, native weapon execution and game effects.",
+      "rationale": "Aura and Recast are design references. YaPB remains the comparator and AMX Mod X supplies the existing API. The matched GoldSrc exposure and the ordinary round verify scoped engine outcomes.",
+      "reference": "docs/GAME-AI-REFERENCES.md",
+      "commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
+      "dependencies": [
+        "docs/game-ai-references.json",
+        "docs/CS16-PLAYABLE-TEAMMATE.md"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
+      "id": "game-ai-learning-sources-01",
+      "component": "bridge",
+      "topic": "game-ai-learning-sources",
+      "kind": "contract",
+      "statement": "The pinned learning registry supports bounded reservations and comparing inactive candidates under frozen evaluation.",
+      "rationale": "Game Autoresearch and the other research sources were reviewed for design. Local A/B/C still requires eligible observed engagements and exact live receipts.",
+      "reference": "docs/GAME-AI-REFERENCES.md",
+      "commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
+      "dependencies": [
+        "docs/game-ai-references.json",
+        "src/cs16_learning/store.rs",
+        "src/cs16_learning/qualification.rs"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
+      "id": "game-ai-vision-sources-01",
+      "component": "bridge",
+      "topic": "game-ai-vision-sources",
+      "kind": "contract",
+      "statement": "The pinned Vision registry records latest-only scheduling and selected-window lifecycle rules.",
+      "rationale": "FireFly is AGPL reference material. ReflexVision keeps its native WGC path with generation-checked results. No FireFly source, model or asset is incorporated.",
+      "reference": "docs/GAME-AI-REFERENCES.md",
+      "commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
+      "dependencies": [
+        "docs/game-ai-references.json",
+        "tools/ReflexVision-WindowSession.cs"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "observer-pin-01",
       "component": "bridge",
       "topic": "observer-pin",
@@ -160,6 +209,40 @@
       ],
       "created": "2026-11-28",
       "validated": "2026-11-28"
+    },
+    {
+      "id": "cs16-playable-teammate-probes-01",
+      "component": "bridge",
+      "topic": "cs16-playable-teammate",
+      "kind": "experiment",
+      "statement": "The draft lobby passed team reassignment and H orders. Two owned clients connected and Sandboxie capture continued at 14.31 FPS with the direct player in foreground.",
+      "rationale": "The spectator still showed its team menu. The draft's combat rounds did not independently verify damage, so the complete teammate and installed server remain unqualified.",
+      "reference": "docs/CS16-PLAYABLE-TEAMMATE.md",
+      "commit": "8f11a770bca4e18681621dde1047b270aac7eaf9",
+      "dependencies": [
+        "tools/ReflexCore-CS16Lobby.ps1",
+        "docs/CS16-PLAYABLE-TEAMMATE.md",
+        "tools/ReflexCore-CS16LobbyService.ps1"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
+      "id": "cs16-approach-candidate-01",
+      "component": "bridge",
+      "topic": "cs16-approach-learning",
+      "kind": "experiment",
+      "statement": "Draft approach learning stores bounded selected outcomes and tests a 57-parameter CPU scorer under a frozen comparison contract.",
+      "rationale": "Synthetic tests exercise storage and policy gating. A real matched comparison, live fit and promoted policy remain unqualified. No human demonstration was used as training evidence.",
+      "reference": "docs/CS16-LEARNING.md",
+      "commit": "6b1fba9d9a9e023ab81aff8d915b42fb42404690",
+      "dependencies": [
+        "src/cs16_learning.rs",
+        "src/cs16_learning/qualification.rs",
+        "docs/CS16-LEARNING.md"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
     },
     {
       "id": "reflexvision-wgc-fixture-01",

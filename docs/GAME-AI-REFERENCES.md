@@ -1,0 +1,13 @@
+# Game AI references
+
+The versioned [source registry](game-ai-references.json) records the exact source reviewed, the decision and the gate for a future review. It separates existing dependencies, independently implemented ideas and research that was deferred. The registry does not retain models, game assets or third-party source files.
+
+| Area | Exact engineering-memory ID | Local use |
+| --- | --- | --- |
+| Gameplay and engine integration | `game-ai-engine-sources-01` | Owned engine observations, grounded route repair and independent hit evidence |
+| Learning and verification | `game-ai-learning-sources-01` | Charged fit attempts, immutable candidate artifacts and a frozen comparison |
+| Vision and window identity | `game-ai-vision-sources-01` | Selected window capture, bounded presentation buffers and generation checks |
+
+Use an exact ID with the existing Intelligence Bridge lookup. Before relevant work, open the pinned files in the registry. Check a newer upstream revision only when the recorded trigger applies. Review the pertinent delta, update the registry and preserve the original evidence. Commit hashes identify reviewed source, while the local implementation and validation fields identify the adaptation. Upstream updates require their own licensing and qualification review.
+
+YaPB remains a separately installed comparison opponent. AMX Mod X and Windows capture are existing SDK integrations. The new implementation contains independently written application code. The FireFly, ReGameDLL_CS and GameDojo records preserve the terms and limits present in the relevant files. No third-party source, game asset, weight or telemetry implementation was incorporated in this pass.

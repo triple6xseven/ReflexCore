@@ -540,7 +540,14 @@ Return only action and at_bombsite as strict JSON.";
             FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;Width=570;Height=66;
             BackColor=Color.FromArgb(8,22,20);Opacity=.87;
             text=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.FromArgb(162,255,116),Font=new Font("Consolas",12,FontStyle.Bold)};
-            Controls.Add(text);Location=new Point(Screen.PrimaryScreen.WorkingArea.Right-Width-25,25);
+            Controls.Add(text);
+        }
+        public void Place(Form owner)
+        {
+            Rectangle area=Screen.FromControl(owner).WorkingArea;
+            Width=Math.Min(570,area.Width);
+            Height=Math.Min(66,area.Height);
+            Location=new Point(Math.Max(area.Left,area.Right-Width-25),Math.Min(area.Bottom-Height,area.Top+25));
         }
         public void Set(string value){text.Text=value;}
     }
@@ -671,13 +678,25 @@ Return only action and at_bombsite as strict JSON.";
             modePanel.Controls.Add(navMode);modePanel.Controls.Add(modeLabel);
             pilotGrid.Controls.Add(modePanel,0,4);
             pilotGrid.Controls.Add(PageNote("Start navigation, then switch to CS 1.6 to observe.\nPhysical input pauses the agent for three seconds. Press F12 or Ctrl+Alt+P to stop."),0,5);
+            string overlaySetting=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ReflexCore","runtime","cs16-shared-overlay.txt");
+            bool overlayEnabled=false;
+            try{if(File.Exists(overlaySetting) && new FileInfo(overlaySetting).Length<=8)
+                overlayEnabled=File.ReadAllText(overlaySetting)=="on";}
+            catch(IOException){}
+            catch(UnauthorizedAccessException){}
             CheckBox hudToggle=new CheckBox{Text="Show a compact status overlay in the game",Dock=DockStyle.Top,Height=30,
-                ForeColor=Color.FromArgb(192,217,198),Checked=true,Margin=new Padding(4,12,4,4)};
+                ForeColor=Color.FromArgb(192,217,198),Checked=overlayEnabled,Margin=new Padding(4,12,4,4)};
             hudToggle.CheckedChanged+=delegate{
-                if(hudToggle.Checked){hud.Show(this);hud.Set("REFLEXCORE | "+summary.Text);}else hud.Hide();
+                try{
+                    Directory.CreateDirectory(Path.GetDirectoryName(overlaySetting));
+                    File.WriteAllText(overlaySetting,hudToggle.Checked?"on":"off");
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+                if(hudToggle.Checked){hud.Place(this);hud.Show(this);hud.Set("REFLEXCORE | "+summary.Text);}else hud.Hide();
             };
+            LocationChanged+=delegate{if(hud.Visible)hud.Place(this);};
             pilotGrid.Controls.Add(hudToggle,0,6);pilot.Controls.Add(pilotGrid);
-            Shown+=delegate{if(hudToggle.Checked){hud.Show(this);hud.Set("REFLEXCORE | IDLE - NO INPUT");}};
+            Shown+=delegate{if(hudToggle.Checked){hud.Place(this);hud.Show(this);hud.Set("REFLEXCORE | IDLE - NO INPUT");}};
 
             TableLayoutPanel plantGrid=PageGrid(7);
             plantGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,52));

@@ -719,6 +719,42 @@ namespace ReflexCore.Practice
             }
         }
 
+        private static bool InlineReplayName(string name)
+        {
+            return !String.IsNullOrEmpty(name) &&
+                Regex.IsMatch(name, @"\A[a-zA-Z0-9][a-zA-Z0-9._+-]{0,117}\.dem\z", RegexOptions.CultureInvariant) &&
+                !name.Contains("..");
+        }
+
+        public static string ListReplays(string root)
+        {
+            string folder=Path.Combine(root,"data","replays","cs16");
+            var names=new List<string>();
+            if(Directory.Exists(folder))
+            {
+                foreach(var file in new DirectoryInfo(folder).EnumerateFiles("*.dem").Take(512)
+                    .OrderByDescending(item=>item.LastWriteTimeUtc).ThenBy(item=>item.Name,StringComparer.OrdinalIgnoreCase))
+                {
+                    if(names.Count==32)break;
+                    if(!InlineReplayName(file.Name) || (file.Attributes&FileAttributes.ReparsePoint)!=0)continue;
+                    try{if(HasClosedDemo(file.FullName))names.Add(file.Name);}
+                    catch(IOException){}
+                    catch(UnauthorizedAccessException){}
+                }
+            }
+            return new JavaScriptSerializer().Serialize(new {schema="reflexcore.cs16.replays.v1",replays=names});
+        }
+
+        public static void PlayLocalReplay(string root,string name)
+        {
+            if(!InlineReplayName(name))throw new IOException("Invalid local replay name.");
+            string demo=Path.Combine(root,"data","replays","cs16",name);
+            var file=new FileInfo(demo);
+            if(!file.Exists || (file.Attributes&FileAttributes.ReparsePoint)!=0 || !HasClosedDemo(demo))
+                throw new IOException("This recording is incomplete or unavailable.");
+            LaunchReplay(demo,null,false);
+        }
+
         public static void BrowseReplays(string root)
         {
             string folder=Path.Combine(root,"data","replays","cs16");
@@ -818,11 +854,17 @@ namespace ReflexCore.Practice
             }
         }
 
-        private static bool LaunchReplay(string demo, IWin32Window owner)
+        private static bool LaunchReplay(string demo, IWin32Window owner, bool interactive=true)
         {
             string settings=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ReflexCore","cs16-replay-client.txt");
             string client=File.Exists(settings)?File.ReadAllText(settings):null;
+            if(!IsReplayClient(client) && !interactive)
+            {
+                string lobby=Path.Combine(Path.GetDirectoryName(settings),"cs16-lobby-client.txt");
+                client=File.Exists(lobby)?File.ReadAllText(lobby).Trim():null;
+                if(!IsReplayClient(client))throw new IOException("Choose a local client in Play before playback.");
+            }
             if(!IsReplayClient(client))
             {
                 using(var picker=new OpenFileDialog {Title="Choose hl.exe from Counter-Strike 1.6",

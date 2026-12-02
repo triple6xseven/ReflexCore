@@ -36,13 +36,12 @@ public sealed partial class StudioWindow
         bool primary = window is StudioWindow;
         var keys = new StackPanel { Orientation=Orientation.Horizontal };
         var capsule = new Border {
-            Child=keys,CornerRadius=new CornerRadius(20),BorderThickness=new Thickness(1),
+            Child=keys,CornerRadius=new CornerRadius(22),BorderThickness=new Thickness(1),
             Padding=new Thickness(3,2,3,2),Margin=primary?new Thickness(12,0,13,0):new Thickness(4,0,5,0),
             VerticalAlignment=VerticalAlignment.Center
         };
-        GlassMaterial.Clip(keys, 16);
         capsule.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
-        capsule.SetResourceReference(Border.BorderBrushProperty,"GlassRim");
+        capsule.SetResourceReference(Border.BorderBrushProperty,"CaptionOutline");
         WindowChrome.SetIsHitTestVisibleInChrome(capsule,true);
         DockPanel.SetDock(capsule,Dock.Right);
         bar.Children.Add(capsule);
