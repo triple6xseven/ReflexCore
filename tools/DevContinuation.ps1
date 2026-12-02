@@ -80,17 +80,23 @@ function Get-InstallState {
             root_runtime=Get-ExecutableIdentity (Join-Path $install.RuntimeRoot 'reflexcore.exe')
         }
         $module=@{state='unavailable'}
+        $ledger=[ordered]@{}
         try {
             $settings=Join-Path $install.RuntimeRoot 'data/settings/cs16-practice.json'
             $game=$utf8.GetString((Read-Bounded $settings 32768)).TrimStart([char]0xfeff)|ConvertFrom-Json
             if($game.server_exe -match '^[A-Za-z]:[\\/]' -and [IO.Path]::GetFileName($game.server_exe) -ieq 'hlds.exe'){
-                $plugin=Join-Path ([IO.Path]::GetDirectoryName($game.server_exe)) 'cstrike/addons/amxmodx/plugins/reflexcore_lobby.amxx'
+                $server=[IO.Path]::GetDirectoryName($game.server_exe)
+                $plugin=Join-Path $server 'cstrike/addons/amxmodx/plugins/reflexcore_lobby.amxx'
                 $module=Get-FileIdentity $plugin
+                $learning=Join-Path $server 'cstrike/addons/reflex-lobby/learning'
+                foreach($name in 'approach-v1.sqlite','approach-v1.sqlite-wal','approach-v1.sqlite-journal'){
+                    $ledger[$name]=Get-FileIdentity (Join-Path $learning $name)
+                }
             }
         } catch { }
         [ordered]@{
             state='pointer_read'; revision=$install.Revision; pointer=(Get-Digest $bytes)
-            executables=$executables; server_module_on_disk=$module
+            executables=$executables; server_module_on_disk=$module; cs16_ledger_files=$ledger
         }
     } catch {
         [ordered]@{state='unavailable'; pointer=(Get-FileIdentity $pointer 32768)}
@@ -164,8 +170,8 @@ function Write-Atomic([string]$Path,[byte[]]$Bytes) {
 
 $gitDir=& git -C $root rev-parse --absolute-git-dir
 if($LASTEXITCODE -or !$gitDir){throw 'Continuation requires a Git worktree'}
-$originMain=& git -C $root rev-parse --verify refs/remotes/origin/main 2>$null
-if($LASTEXITCODE){$originMain=$null}
+$originMain=& git -C $root for-each-ref --format='%(objectname)' refs/remotes/origin/main
+if($LASTEXITCODE){throw 'Local remote tracking refs could not be inspected'}
 $origin=& git -C $root config --get remote.origin.url
 $github=$origin -cmatch '^https://github\.com/triple6xseven/ReflexCore(?:\.git)?$|^git@github\.com:triple6xseven/ReflexCore(?:\.git)?$'
 $context=Get-Context

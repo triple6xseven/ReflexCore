@@ -29,7 +29,7 @@ try {
     [IO.File]::WriteAllText($draft,'Continue from the explicitly interrupted disposable task.')
     $arguments=@{TaskId='continue-fixture';Worktree=$fixture;Offline=$true;PullRequests=@(1);EvidenceFiles=@('test/receipt.json')}
     try { & $helper @arguments | Out-Null; throw 'Missing checkpoint was accepted' }
-    catch { Assert ($_.Exception.Message -like '*structured task*') 'Unexpected missing-task result' }
+    catch { if($_.Exception.Message -notlike '*structured task*'){throw} }
 
     $checkpoint=@{
         version=0;status='blocked';objective='Resume after a failed synthetic experiment'
@@ -76,7 +76,7 @@ try {
     try {
         & $helper @arguments -Action Save -ExpectedFingerprint $snapshot.fingerprint -PromptFile $draft | Out-Null
         throw 'Stale snapshot was published'
-    } catch { Assert ($_.Exception.Message -like '*snapshot is stale*') 'Unexpected stale write result' }
+    } catch { if($_.Exception.Message -notlike '*snapshot is stale*'){throw} }
 
     $checkpoint.version=$snapshot.context.task.version
     $checkpoint.status='completed'
