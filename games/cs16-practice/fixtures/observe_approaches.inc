@@ -34,6 +34,7 @@ public approach_practice()
 practice_next_round()
 {
     g_hold=true;
+    g_lr_explore=false;
     practice_at=get_gametime();
     practice_placed=false;
     server_cmd("sv_restart 1");
@@ -50,12 +51,14 @@ public approach_practice_tick()
         engfunc(EngFunc_DropToFloor,g_reflex);
         actor_order("objective");
         g_site_choice=practice_site[practice_trial];
+        g_lr_explore=(practice_trial % 2)==1;
         practice_placed=true;
         practice_at=now;
         log_message("RC_PRACTICE_START %d %d %d",practice_trial+1,g_round,g_player_life[g_reflex]);
     }
     new Float:limit=practice_placed ? 9.0 : 7.0;
     if(now-practice_at<limit) return;
+    g_lr_explore=false;
     if(g_lr_in_flight) cancel_approach(lr_goal_changed);
     log_message("RC_PRACTICE_TERMINAL %d placed=%d",practice_trial+1,_:practice_placed);
     if(++practice_trial>=practice_count){

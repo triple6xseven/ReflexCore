@@ -1,11 +1,11 @@
-//! Diagnostic v2 readback. The engine-log corroboration grants no fit or policy authority.
+//! Scope and corroborate v2 approach outcomes from the owned engine.
 use super::{digest, store, Result, HORIZON_MS};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct Attempt {
     round: u32,
     life: u32,
@@ -32,11 +32,34 @@ impl Attempt {
     }
 }
 
-struct Row {
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Row {
     attempt: Attempt,
-    alternative: i32,
+    pub team: u8,
+    pub goal: u8,
+    pub selected: u16,
+    pub alternative: i32,
+    pub travel: u32,
     reason: u32,
+    elapsed: u32,
+    progress: u16,
+    stall: u32,
+    damage_in: u16,
     damage_out: u32,
+}
+
+impl Row {
+    pub fn effect(self, engaged: bool) -> super::Effect {
+        super::Effect {
+            elapsed_ms: self.elapsed,
+            progress_bp: self.progress,
+            stall_ms: self.stall,
+            damage: self.damage_in,
+            reached: self.reason == 3,
+            engaged,
+        }
+    }
 }
 
 impl Row {
@@ -71,8 +94,16 @@ impl Row {
         }
         Some(Self {
             attempt,
+            team: team as u8,
+            goal: goal as u8,
+            selected: selected as u16,
             alternative,
+            travel: travel as u32,
             reason: reason as u32,
+            elapsed: elapsed as u32,
+            progress: progress as u16,
+            stall: stall as u32,
+            damage_in: damage_in as u16,
             damage_out: damage_out as u32,
         })
     }
@@ -86,6 +117,26 @@ struct Summary {
     unmatched_damage: u32,
     interruption: u32,
     legal_alternative: u32,
+    reached: u32,
+    completed_horizon: u32,
+    replanned: u32,
+    goal_changed: u32,
+    life_ended: u32,
+}
+
+#[derive(Default)]
+struct Practice {
+    active: Option<(u32, u32, u32)>,
+    first: Option<Attempt>,
+    first_ended: Option<(u32, u32)>,
+    completed: u32,
+}
+
+#[derive(Default)]
+struct Engine {
+    hits: BTreeMap<Attempt, (u32, u32)>,
+    trials: BTreeMap<Attempt, (u32, u32, u32)>,
+    campaign_completed: bool,
 }
 
 fn observed_attack(payload: &str, userid: u32) -> bool {
@@ -103,8 +154,9 @@ fn observed_attack(payload: &str, userid: u32) -> bool {
             .is_some_and(|n| n > 0)
 }
 
-fn scan_engine(reader: impl BufRead, session: &str) -> Result<BTreeMap<Attempt, (u32, u32)>> {
-    let mut matched = BTreeMap::new();
+fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
+    let mut engine = Engine::default();
+    let mut practice = Practice::default();
     let mut started = BTreeSet::new();
     let mut open: Option<(Attempt, bool)> = None;
     for_line(reader, 4096, |line| {
@@ -113,13 +165,62 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<BTreeMap<Attempt, 
         };
         let words: Vec<_> = payload.split_ascii_whitespace().take(9).collect();
         match words.as_slice() {
+            ["RC_PRACTICE_START", index, round, life] => {
+                let (index, round, life) = (
+                    index.parse::<u32>()?,
+                    round.parse::<u32>()?,
+                    life.parse::<u32>()?,
+                );
+                if practice.active.is_some() || index != practice.completed + 1 || index > 24 {
+                    return Err("invalid or duplicate practice start".into());
+                }
+                practice.active = Some((index, round, life));
+                practice.first = None;
+                practice.first_ended = None;
+            }
+            ["RC_PRACTICE_TERMINAL", index, placed] => {
+                let index = index.parse::<u32>()?;
+                if index != practice.completed + 1
+                    || index > 24
+                    || !matches!(*placed, "placed=0" | "placed=1")
+                {
+                    return Err("invalid or duplicate practice terminal witness".into());
+                }
+                if let Some((start, _, _)) = practice.active.take() {
+                    if start != index || *placed != "placed=1" {
+                        return Err("mismatched practice terminal witness".into());
+                    }
+                    if let (Some(first), Some((reason, total))) =
+                        (practice.first.take(), practice.first_ended)
+                    {
+                        engine.trials.insert(first, (index, reason, total));
+                    }
+                } else if *placed == "placed=1" {
+                    return Err("missing practice start".into());
+                }
+                practice.completed += 1;
+            }
+            ["RC_PRACTICE_COMPLETE", "24"] if practice.completed == 24 => {
+                engine.campaign_completed = true;
+            }
             ["RC_APPROACH_START", id, round, life, actor, sequence] if *id == session => {
                 if let Some(attempt) = Attempt::parse(&[round, life, actor, sequence]) {
                     // A missing terminal witness cannot be joined over the next attempt.
                     open = None;
                     if !started.insert(attempt) {
-                        matched.remove(&attempt);
+                        engine.hits.remove(&attempt);
+                        engine.trials.remove(&attempt);
+                        if practice.first == Some(attempt) {
+                            practice.first_ended = None;
+                        }
                     } else {
+                        if practice.first.is_none()
+                            && practice.active.is_some_and(|(_, round, life)| {
+                                round == attempt.round && life == attempt.life
+                            })
+                        {
+                            practice.first = Some(attempt);
+                        }
                         open = Some((attempt, false));
                     }
                 }
@@ -130,14 +231,19 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<BTreeMap<Attempt, 
                 if let (Some((attempt, hit)), Some(end)) =
                     (open.take(), Attempt::parse(&[round, life, actor, sequence]))
                 {
-                    if hit && attempt == end {
+                    if attempt == end {
                         if let (Some(reason), Some(total)) = (
                             reason.strip_prefix("reason=").and_then(|n| n.parse().ok()),
                             total
                                 .strip_prefix("damage_out=")
                                 .and_then(|n| n.parse().ok()),
                         ) {
-                            matched.insert(attempt, (reason, total));
+                            if hit {
+                                engine.hits.insert(attempt, (reason, total));
+                            }
+                            if practice.first == Some(attempt) && matches!(reason, 3..=5) {
+                                practice.first_ended = Some((reason, total));
+                            }
                         }
                     }
                 }
@@ -155,7 +261,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<BTreeMap<Attempt, 
         }
         Ok(())
     })?;
-    Ok(matched)
+    Ok(engine)
 }
 
 fn for_line(
@@ -182,8 +288,8 @@ fn for_line(
 fn summarize(
     reader: impl BufRead,
     scope: &[&str; 4],
-    engine: &BTreeMap<Attempt, (u32, u32)>,
-) -> Result<Summary> {
+    engine: &Engine,
+) -> Result<(Summary, Vec<Sample>)> {
     let mut rows = BTreeMap::new();
     let mut duplicate = BTreeSet::new();
     let mut summary = Summary::default();
@@ -203,6 +309,7 @@ fn summarize(
         }
         Ok(())
     })?;
+    let mut eligible = Vec::new();
     for (attempt, row) in rows {
         if duplicate.contains(&attempt) {
             continue;
@@ -210,18 +317,54 @@ fn summarize(
         summary.retained += 1;
         summary.legal_alternative += u32::from(row.alternative > 0);
         summary.interruption += u32::from(row.reason >= 6);
+        summary.reached += u32::from(row.reason == 3);
+        summary.completed_horizon += u32::from(matches!(row.reason, 4 | 5));
+        summary.replanned += u32::from(row.reason == 6);
+        summary.goal_changed += u32::from(row.reason == 7);
+        summary.life_ended += u32::from(row.reason == 8);
+        let engaged =
+            row.damage_out > 0 && engine.hits.get(&attempt) == Some(&(row.reason, row.damage_out));
         if row.damage_out > 0 {
-            if engine.get(&attempt) == Some(&(row.reason, row.damage_out)) {
+            if engaged {
                 summary.corroborated_damage += 1;
             } else {
                 summary.unmatched_damage += 1;
             }
         }
+        if let Some(&(start, reason, damage_out)) = engine.trials.get(&attempt) {
+            if row.selected > 0 && row.reason == reason && row.damage_out == damage_out {
+                eligible.push(Sample {
+                    start,
+                    row,
+                    engaged,
+                });
+            }
+        }
     }
-    Ok(summary)
+    eligible.sort_by_key(|sample: &Sample| sample.start);
+    Ok((summary, eligible))
 }
 
-pub(super) fn inspect(path: &Path) -> Result<()> {
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Sample {
+    pub start: u32,
+    pub row: Row,
+    pub engaged: bool,
+}
+
+#[derive(Serialize)]
+pub(super) struct Cohort {
+    pub map: String,
+    pub routes: String,
+    pub behavior: String,
+    pub session: String,
+    pub campaign_completed: bool,
+    summary: Summary,
+    pub eligible: Vec<Sample>,
+}
+
+pub(super) fn cohort(path: &Path) -> Result<Cohort> {
     let path = store::root(path)?;
     let (map, session) = store::scope(&path)?.ok_or("no owned lobby identity")?;
     let behavior = store::baseline(&path)?.ok_or("no owned behavior identity")?;
@@ -238,21 +381,36 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
     let witness = store::safe_file(&server.join("qconsole.log"), 32 * 1024 * 1024)?;
     let engine = match witness {
         Some(file) => scan_engine(BufReader::new(file.take(32 * 1024 * 1024 + 1)), &session)?,
-        None => BTreeMap::new(),
+        None => Engine::default(),
     };
-    let stats = match store::safe_file(&path.join("approaches-v2.tsv"), 8 * 1024 * 1024)? {
-        Some(file) => summarize(
-            BufReader::new(file.take(8 * 1024 * 1024 + 1)),
-            &[&map, routes, &behavior, &session],
-            &engine,
-        )?,
-        None => Summary::default(),
-    };
+    let (summary, eligible) =
+        match store::safe_file(&path.join("approaches-v2.tsv"), 8 * 1024 * 1024)? {
+            Some(file) => summarize(
+                BufReader::new(file.take(8 * 1024 * 1024 + 1)),
+                &[&map, routes, &behavior, &session],
+                &engine,
+            )?,
+            None => (Summary::default(), Vec::new()),
+        };
+    Ok(Cohort {
+        map,
+        routes: routes.into(),
+        behavior,
+        session,
+        campaign_completed: engine.campaign_completed,
+        summary,
+        eligible,
+    })
+}
+
+pub(super) fn inspect(path: &Path) -> Result<()> {
+    let data = cohort(path)?;
     println!(
         "{}",
         serde_json::json!({
-            "schema":"reflexcore.cs16.learning.observation.v2","map":map,"routes":routes,"behavior":behavior,
-            "session":session,"summary":stats,"qualification":"NOT_RUN"
+            "schema":"reflexcore.cs16.learning.observation.v2","map":data.map,"routes":data.routes,"behavior":data.behavior,
+            "session":data.session,"summary":data.summary,"practice_complete":data.campaign_completed,
+            "eligible_practice_starts":data.eligible.len(),"qualification":"NOT_RUN"
         })
     );
     Ok(())
@@ -273,7 +431,7 @@ mod tests {
         );
         let engine = scan_engine(Cursor::new(trace.as_bytes()), &session).unwrap();
         let scope = ["map", "routes", "behavior", session.as_str()];
-        let summary = summarize(Cursor::new(row.as_bytes()), &scope, &engine).unwrap();
+        let (summary, _) = summarize(Cursor::new(row.as_bytes()), &scope, &engine).unwrap();
         assert_eq!(summary.corroborated_damage, 1);
         assert_eq!(summary.legal_alternative, 1);
         for bad in [
@@ -283,11 +441,11 @@ mod tests {
             trace.replace("damage_out=21", "damage_out=22"),
         ] {
             let engine = scan_engine(Cursor::new(bad.as_bytes()), &session).unwrap();
-            let summary = summarize(Cursor::new(row.as_bytes()), &scope, &engine).unwrap();
+            let (summary, _) = summarize(Cursor::new(row.as_bytes()), &scope, &engine).unwrap();
             assert_eq!(summary.corroborated_damage, 0);
             assert_eq!(summary.unmatched_damage, 1);
         }
-        let duplicate = summarize(Cursor::new(row.repeat(2)), &scope, &engine).unwrap();
+        let (duplicate, _) = summarize(Cursor::new(row.repeat(2)), &scope, &engine).unwrap();
         assert_eq!(duplicate.retained, 0);
         assert_eq!(duplicate.duplicate_or_invalid, 1);
     }

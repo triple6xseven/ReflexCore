@@ -28,6 +28,11 @@ if(!(Test-Path -LiteralPath (Join-Path $game 'rc-practice.cfg')) -or
 }
 $stage=Join-Path (Resolve-Path $env:TEMP).Path ('rc-ap-'+[guid]::NewGuid().ToString('N').Substring(0,8))
 $report=Join-Path ([IO.Directory]::CreateDirectory($EvidenceDirectory).FullName) 'approach-collection.json'
+# Reserve this campaign before copying the server or launching any fixture.
+# A crash leaves the reservation in place for reconciliation.
+$reservation=Join-Path (Split-Path $report) 'acquisition.owner'
+$charged=[IO.File]::Open($reservation,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
+$charged.Dispose()
 if(Test-Path -LiteralPath $report){throw 'Choose a new evidence directory.'}
 $data=[ordered]@{
     schema='reflexcore.cs16.practice-collection.v1'; state='preparing'; acquisition_only=$true; planned=24
@@ -76,8 +81,12 @@ try{
     if(@($starts+$withheld | Select-Object -Unique).Count -ne 36){throw 'Practice and withheld starts must be distinct.'}
     [IO.File]::WriteAllLines((Join-Path $lobby 'practice-starts.txt'),[string[]]$starts,[Text.Encoding]::ASCII)
     [IO.File]::WriteAllLines((Join-Path (Split-Path $report) 'withheld-starts.txt'),[string[]]$withheld,[Text.Encoding]::ASCII)
+    $data.protocol_sha256=(Get-FileHash -LiteralPath (Join-Path $root 'docs/CS16-LEARNING.md')).Hash
+    $data.opponent_sha256=(Get-FileHash -LiteralPath $yapb).Hash
     $data.starts_sha256=(Get-FileHash (Join-Path $lobby 'practice-starts.txt')).Hash
     $data.withheld_starts_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'withheld-starts.txt')).Hash
+    $data.parent_controller_sha256=(Get-FileHash -LiteralPath (Join-Path $game 'addons/amxmodx/plugins/reflexcore_lobby.amxx')).Hash
+    $data.exploration='alternate odd zero-based starts, at most 128 extra engine units'
     $data.stage=$stage
     $session=[guid]::NewGuid().ToString('N')
     $data.session=$session

@@ -31,6 +31,50 @@ The first acquisition pilot completed all 24 seeded starts with 34 distinct reta
 
 The 1.2 lobby refuses legacy experience-active.txt markers. An actual approval path, a v2 training recipe and deterministic scorer agreement, three live comparison arms, atomic activation and rollback qualification remain open. No v2 record is silently ingested by the v1 fitter.
 
+## Prospective v2 route study
+
+The v2 short-approach study keeps the original eight-second episode envelope
+and the 12 withheld starts from the first study. The same 24 acquisition
+starts may be replayed against the repaired controller. The first decision
+in each acquisition start can explore the second hull-checked graph
+attachment on alternating starts, provided its path costs at most 128
+engine units more. Ordinary play and evaluation never explore. Only the
+first selected graph approach for each logical practice start can contribute
+one fit sample. A direct path and unselected options carry no training target.
+
+An eligible first approach has a paired start and terminal witness from one
+owned session and is an arrival, an elapsed horizon, or an observed contact
+horizon. Replans, goal changes, death and operator cancellation remain
+measured interruptions. In-game arrival is an observed approach outcome.
+An engine-attributed plant is separate objective evidence, and useful
+engagement requires the independently attributed damaging attack. We require
+at least 18 eligible distinct training starts for this separately scoped v2
+recipe. The original v1 minimum and verdict are unchanged.
+
+The inputs are planned travel distance, team and destination site, all
+known at the branch decision. The retained scorer channels unused by this
+recipe are fixed to zero and never trained as risk values. The native
+runtime fits the same small deterministic MLP on observed selected actions
+only. A costs the current legal route length. B adds a confidence-weighted
+penalty keyed by team, site and option. C applies the bounded learned score
+to B. The rule for equal costs retains the baseline attachment.
+
+Evaluation uses the original six counterbalanced orders, twice, across
+the 12 withheld starts. All arms must use the same fixture, trainer-free
+settings and independent evidence boundaries. A missing terminal witness,
+a changed policy identity, or an unexecuted C is incomplete. Compare B to
+A and C to B. The promotion gate requires at least six arrivals and four
+corroborated engagements in the comparison baseline, with no regressions
+in arrivals, engagement or damage, and a stall reduction of at least
+250 ms per start and 10 percent in total. Record the mean progress and
+separate verified plants; training loss does not qualify a policy.
+
+One campaign and one fit admission are allowed for this pass. The local
+attempt ceiling, remaining cumulative allowance, stop signal, capture
+limits and host floors continue to apply. Setup and teardown count against
+the game budget. Once the planned cohort is read, an insufficient sample
+count leaves the holdout unopened and the current controller selected.
+
 ## Operating modes
 
 For manual testing, start the private lobby with **Start local teammate** in

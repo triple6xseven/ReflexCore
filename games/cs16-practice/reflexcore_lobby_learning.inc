@@ -11,6 +11,7 @@ new bool:g_lr_in_flight;
 new g_lr_travel, g_lr_alternate_travel;
 new g_lr_mode;
 new Float:g_lr_last_read;
+new bool:g_lr_explore;
 
 // Approach v2 is a separate observational stream. Its results are not v1 labels.
 #define LEARN_V2_LOG "addons/reflex-lobby/learning/approaches-v2.tsv"
@@ -92,6 +93,7 @@ stock learning_begin_v2(round, life, userid, team, goal, primary, alternate, tra
     g_lr_team=team; g_lr_goal=goal; g_lr_primary=primary; g_lr_alternate=alternate;
     g_lr_travel=travel; g_lr_alternate_travel=alternate_travel;
     g_lr_in_flight=true;
+    g_lr_explore=false;
     g_lr_seq++;
     learning_count(lr_admitted);
     if (!primary) learning_count(lr_direct);
