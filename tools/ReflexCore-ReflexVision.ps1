@@ -82,7 +82,7 @@ if (!$fixture -and $Action -in 'Preview','BenchmarkGame') {
     })
     $settingsPath = Join-Path $root 'data/settings/cs16-practice.json'
     $eligible = @()
-    if (Test-Path -LiteralPath $settingsPath) {
+    if ($Capture -ne 'Window' -and (Test-Path -LiteralPath $settingsPath)) {
         try { $configured = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).server_exe }
         catch { $configured = $null }
         $serverProcess = @(Get-Process hlds -ErrorAction SilentlyContinue | Where-Object Path -eq $configured)
@@ -130,7 +130,7 @@ if (!$fixture -and $Action -in 'Preview','BenchmarkGame') {
         }
     }
     finally { $game.Dispose() }
-    if (!$lobbyLease) {
+    if (!$lobbyLease -and $Capture -ne 'Window') {
         $engine = Join-Path $root 'target/release/reflexcore.exe'
         if (!(Test-Path -LiteralPath $engine -PathType Leaf)) { throw 'Build ReflexCore with cargo build --release --locked first.' }
         $probe = & $engine cs16 probe --port $GamePort --pid $GamePid
