@@ -226,6 +226,33 @@
     },
     {
       "component": "bridge",
+      "topic": "cs16-playable-teammate",
+      "shard": "bridge-01",
+      "keys": ["teammate", "spectator", "Sandboxie", "combat"],
+      "record_ids": ["cs16-playable-teammate-probes-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "cs16-approach-learning",
+      "shard": "bridge-01",
+      "keys": ["cs16-approach-v1", "approach scorer", "policy gate"],
+      "record_ids": ["cs16-approach-candidate-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "shard": "bridge-01",
+      "keys": [
+        "window capture",
+        "tools/ReflexCore-ReflexVision.ps1",
+        "occlusion"
+      ],
+      "record_ids": [
+        "reflexvision-wgc-fixture-01"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "owned-lobby-policy",
       "shard": "bridge-01",
       "keys": [

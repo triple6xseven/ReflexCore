@@ -6,7 +6,7 @@ param(
     [ValidateRange(1,65535)][int]$GamePort = 27015,
     [ValidateRange(256,640)][int]$Width = 480,
     [ValidateRange(10,400)][int]$Samples = 100,
-    [ValidateSet('Window','Direct','CpuScale')][string]$Capture = 'Window',
+    [ValidateSet('Window','Direct','CpuScale')][string]$Capture = 'Direct',
     [ValidateRange(1,60)][int]$PreviewFps = 15,
     [ValidateRange(0,10)][int]$DetectionFps = 5,
     [switch]$StreamView
@@ -130,7 +130,7 @@ if (!$fixture -and $Action -in 'Preview','BenchmarkGame') {
         }
     }
     finally { $game.Dispose() }
-    if (!$lobbyLease -and ($Capture -ne 'Window' -or $Action -eq 'BenchmarkGame')) {
+    if (!$lobbyLease) {
         $engine = Join-Path $root 'target/release/reflexcore.exe'
         if (!(Test-Path -LiteralPath $engine -PathType Leaf)) { throw 'Build ReflexCore with cargo build --release --locked first.' }
         $probe = & $engine cs16 probe --port $GamePort --pid $GamePid

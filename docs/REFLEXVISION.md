@@ -4,17 +4,27 @@ ReflexVision provides a live preview for windowed Counter-Strike 1.6 and publish
 
 ## Selected-window capture
 
-Open **CS 1.6 & Control / Vision** to pick the source by PID and window handle, set separate preview and detection caps, and optionally open a clean stream view. Keep the selected game window rendered and non-minimized. **Detection Off** releases the optional person detector while preview continues. Source loss requires a fresh selection.
+From the project directory, run the launcher below to choose a source explicitly. The game must belong to the configured owned lobby or a verified local listen server. A synthetic sandbox source is also available for testing without a game.
 
-The default backend is Windows Graphics Capture. It requires Windows 10 version 1903 or later and Direct3D support. A locked release build produces the native companion at `target/release/reflex-vision-capture.exe`. The process creation time and HWND owner must match the selected source. The helper delivers a verified client rectangle, source generation, sequence and monotonic capture time. The consumer keeps two reusable pixel buffers. The optional person detector runs separately in a supervised job and drops results more than 350 ms from capture or from another source generation. Generic detections carry no team or verified player identity. A stock opaque console suppresses inference.
+```powershell
+powershell.exe -STA -NoProfile -File tools/ReflexCore-ReflexVision.ps1 -Capture Window -PreviewFps 15 -DetectionFps 0
+```
+
+Keep the selected game window rendered and non-minimized. Detection can run at a separate rate or stay off while preview continues. Add `-StreamView` to open a clean view. Source loss requires a fresh selection. The existing Studio launcher continues to use the foreground compatibility backend.
+
+Windows Graphics Capture requires Windows 10 version 1903 or later and Direct3D support. A locked release build produces the native companion at `target/release/reflex-vision-capture.exe`. The process creation time and HWND owner must match the selected source. The helper delivers a verified client rectangle, source generation, sequence and monotonic capture time. The consumer keeps two reusable pixel buffers. The optional person detector runs separately in a supervised job and drops results more than 350 ms from capture or from another source generation. Generic detections carry no team or verified player identity. A stock opaque console suppresses inference.
 
 The Windows two-window paint fixture passed foreground ownership, occlusion exclusion, resize generation, minimize/restore and source loss. On Windows build 26300, ten controlled updates at a 30 FPS cap yielded 18.75 updates/s with a frame-reader age of 16.47 ms p50 and 17.29 ms p95. This sample measures the reader for a synthetic paint workload. Game performance, Sandboxie identity and background game rendering require separate qualification. [Window capture interop](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) and [frame-pool documentation](https://learn.microsoft.com/windows/apps/develop/media-authoring-processing/screen-capture).
+
+A repeat run on the same host yielded 25.30 controlled updates/s, 7.52 ms p50 and 24.62 ms p95. An isolated GoldSrc window delivered 150 nonblank 480×360 frames in five seconds at a 30 FPS cap while showing a connection screen. The frame contents stayed static. These samples do not establish active match capture with a separate game client in the foreground.
+
+The standalone moving WinForms preview completed 20 measured frames per backend with a 15 FPS cap and person detection disabled. Windows Graphics Capture delivered 14.75 FPS at 38.46 ms p50 and 74.30 ms p95 capture-to-paint age, with 26.50% of one CPU core and 101.22 MiB of peak private memory in the preview host. Foreground Direct delivered 12.83 FPS with 9.13 ms p50 and 9.52 ms p95 grab-to-paint time, 19.05% of one core and 99.93 MiB of peak private memory in the host. The timing origins differ, and these process samples exclude the native capture helper and GPU load.
 
 Run `powershell.exe -STA -NoProfile -File tasks/Test-ReflexVisionWindow.ps1 -AllowVisibleFixture` to repeat the measurement on an unlocked desktop.
 
 ## Legacy desktop compatibility and fixtures
 
-Run the detached launcher with `-Capture Direct` or `-Capture CpuScale` to opt into desktop compatibility. Keep the game foreground and unobstructed. Leave room beside or below the game for its preview. **Stop Capture** or the PowerShell stop action closes the preview. **Ctrl+Alt+F10** triggers [emergency stop](EMERGENCY-STOP.md). The compatibility path checks an owned lobby or single-human loopback listen server.
+The detached launcher defaults to `-Capture Direct`. Use `-Capture CpuScale` to select desktop capture with CPU scaling. Keep the game foreground and unobstructed. Leave room beside or below the game for its preview. **Stop Capture** or the PowerShell stop action closes the preview. **Ctrl+Alt+F10** triggers [emergency stop](EMERGENCY-STOP.md). The compatibility path checks an owned lobby or single-human loopback listen server.
 
 **Start Offline Plant Drill** opens a second panel with the real position of the ReflexCore player, the route and the controller's progress. The fixture launches a dedicated loopback server with no human clients. The player moves through ordinary game ticks and holds Attack with C4 equipped inside an engine-confirmed plant zone. The Rust result requires the owned actor's plant event. The panel's Stop button cancels that run. The movement display is a route view, while ReflexVision displays video from a windowed client.
 

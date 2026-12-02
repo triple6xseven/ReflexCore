@@ -162,6 +162,57 @@
       "validated": "2026-11-28"
     },
     {
+      "id": "cs16-playable-teammate-probes-01",
+      "component": "bridge",
+      "topic": "cs16-playable-teammate",
+      "kind": "experiment",
+      "statement": "The draft lobby passed team reassignment and H orders. Two owned clients connected and Sandboxie capture continued at 14.31 FPS with the direct player in foreground.",
+      "rationale": "The spectator still showed its team menu. The draft's combat rounds did not independently verify damage, so the complete teammate and installed server remain unqualified.",
+      "reference": "docs/CS16-PLAYABLE-TEAMMATE.md",
+      "commit": "8f11a770bca4e18681621dde1047b270aac7eaf9",
+      "dependencies": [
+        "tools/ReflexCore-CS16Lobby.ps1",
+        "docs/CS16-PLAYABLE-TEAMMATE.md",
+        "tools/ReflexCore-CS16LobbyService.ps1"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
+      "id": "cs16-approach-candidate-01",
+      "component": "bridge",
+      "topic": "cs16-approach-learning",
+      "kind": "experiment",
+      "statement": "Draft approach learning stores bounded selected outcomes and tests a 57-parameter CPU scorer under a frozen comparison contract.",
+      "rationale": "Synthetic tests exercise storage and policy gating. A real matched comparison, live fit and promoted policy remain unqualified. No human demonstration was used as training evidence.",
+      "reference": "docs/CS16-LEARNING.md",
+      "commit": "6b1fba9d9a9e023ab81aff8d915b42fb42404690",
+      "dependencies": [
+        "src/cs16_learning.rs",
+        "src/cs16_learning/qualification.rs",
+        "docs/CS16-LEARNING.md"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
+      "id": "reflexvision-wgc-fixture-01",
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "kind": "experiment",
+      "statement": "Opt-in Windows Graphics Capture verified a selected paint window under occlusion with another foreground owner. Resize, minimize, restore and source loss passed.",
+      "rationale": "Ten controlled samples on Windows build 26300 produced a reader age of 7.52 ms p50 and 24.62 ms p95 on repeat. Static GoldSrc connection frames did not qualify active gameplay, Sandboxie or two-client capture.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "3cad69f55605917d95e2b2b7fba2b5a6684330fe",
+      "dependencies": [
+        "src/bin/reflex-vision-capture/wgc.rs",
+        "tools/ReflexVision-WindowSession.cs",
+        "tasks/Test-ReflexVisionWindow.ps1"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "owned-lobby-policy-01",
       "component": "bridge",
       "topic": "owned-lobby-policy",
