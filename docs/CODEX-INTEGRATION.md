@@ -209,3 +209,39 @@ The v3 checkpoint uses the existing private SQLite table. Optional blockers, res
 SessionStart supports startup, resume, compact, clear and fork on an approved worktree. Its native path performs no MCP, network refresh or model calls. The client must trust the reviewed command for the pinned observer hash. An unavailable or ambiguous task produces a compact condition with explicit MCP fallback. Use the existing project hook source, keeping unrelated entries and a single SessionStart handler for the pinned observer.
 
 Qualify a developer integration switch on an isolated checkout first. Preserve the existing registration and application runtime directory. Back up the current developer scripts, plugin source, Git-private observer pointer files and private checkpoint state. The rollback restores developer files and pointers from that backup while preserving the live SQLite database. Retain the new binary for task reads when the previous observer cannot read a newer record.
+
+
+## Continuation prompt handoff
+
+The local ReflexCore plugin 0.4.0 exposes the Codex skill
+reflex-continue-prompt. Use it with an exact structured task ID either
+after the last verified boundary of an authorized pass or in prompt-only
+mode. Prompt-only mode recovers facts and saves the document. It has no
+execution, retry or approval authority.
+
+Run tools/DevContinuation.ps1 with Action Snapshot, TaskId, Component and
+Worktree. Add PullRequests and private EvidenceFiles relative to the
+ReflexCore evidence directory where needed. Snapshot reads the guarded
+observer and its snapshot-bound pages. GitHub identities are queried
+only for the configured ReflexCore origin. Unavailable remote data stays
+unavailable. The installed Studio pointer and the executables it
+identifies are hashed separately. A SHA does not attest a loaded
+process or a server module. Inspect those and the authoritative
+operation ledgers independently. Bind relevant private result receipts
+as evidence files and record verified facts in the existing checkpoint.
+
+Use Action Save with the same arguments, a private PromptFile and the
+ExpectedFingerprint returned by Snapshot. Run Action Check with the same
+arguments immediately before presentation or reuse. A changed checkpoint,
+dependency, checked receipt, install pointer, observed remote identity,
+or prompt bytes will make Check report stale. Missing evidence cannot
+establish an experiment result. The private document and manifest live
+under the selected worktree's Git administrative directory. The prompt
+limit is 24 KiB and the combined source context is capped at 96 KiB.
+Separate atomic replacements are protected by a worktree-local lock.
+An interrupted replacement may invalidate the previous prompt and
+will never validate mismatched document and manifest bytes.
+
+Existing MCP registration, hook trust, task SQLite database and protocol
+v3 remain in use. The skill uses the current model and does not add a
+model turn, resident worker or command alias.
