@@ -31,6 +31,14 @@ The first acquisition pilot completed all 24 seeded starts with 34 distinct reta
 
 The 1.2 lobby refuses legacy experience-active.txt markers. An actual approval path, a v2 training recipe and deterministic scorer agreement, three live comparison arms, atomic activation and rollback qualification remain open. No v2 record is silently ingested by the v1 fitter.
 
+The v2 inspector reports completed horizons, arrivals and the three
+interruption classes separately. In a disposable practice session, it
+counts at most the first selected graph approach per start when the
+practice and approach terminal evidence agree. The number can be
+nonzero even when the campaign is incomplete. See the [repaired-route
+acquisition result](BENCHMARKS.md#owned-cs-16-v2-acquisition-on-repaired-routes)
+for a real example.
+
 ## Operating modes
 
 For manual testing, start the private lobby with **Start local teammate** in
