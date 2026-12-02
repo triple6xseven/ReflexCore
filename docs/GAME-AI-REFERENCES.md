@@ -12,6 +12,18 @@ Use an exact ID with the existing Intelligence Bridge lookup. Before relevant wo
 
 YaPB remains a separately installed comparison opponent. AMX Mod X and Windows capture are existing SDK integrations. The new implementation contains independently written application code. The FireFly, ReGameDLL_CS and GameDojo records preserve the terms and limits present in the relevant files. No third-party source, game asset, weight or telemetry implementation was incorporated in this pass.
 
+### Adaptive approach experiment
+
+The pinned Aura executor pattern keeps a route decision separate from motor
+ticks. The bounded acquisition follows the Game Autoresearch separation
+between a charged run and a withheld comparison. The readback preserves the
+first valid witness per start, applying FireFly's bounded-result principle
+independently. Imitation's explicit expert demonstration boundary remains
+reference-only. The sample target describes the selected autonomous action.
+The repository retains the existing upstream versions and licensing
+decisions. There is no imported code or telemetry. See the [actual v2
+acquisition result](BENCHMARKS.md#owned-cs-16-v2-acquisition-on-repaired-routes).
+
 ### First-play follow-up
 
 The existing pinned Aura harness separates a chosen option from its multi-tick execution. The teammate applies that pattern to reachable trail options, native contact and interruption of a retained approach. The Game Autoresearch harness informed fixed start identities and bounded acquisition. ReflexVision follows the independently implemented FireFly latest-result pattern when paint and capture run at different rates. Imitation remains reference-only. Operator controls are never recorded as implicit expert actions. The game controller does not use a model or cloud service. See the [owned lobby evidence](CS16-PLAYABLE-TEAMMATE.md), [Approach v2 contract](CS16-LEARNING.md) and [ReflexVision measurements](REFLEXVISION.md).
