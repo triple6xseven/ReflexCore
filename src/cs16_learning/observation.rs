@@ -171,7 +171,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                     round.parse::<u32>()?,
                     life.parse::<u32>()?,
                 );
-                if practice.active.is_some() || index != practice.completed + 1 || index > 24 {
+                if practice.active.is_some() || index != practice.completed + 1 || index > 36 {
                     return Err("invalid or duplicate practice start".into());
                 }
                 practice.active = Some((index, round, life));
@@ -181,7 +181,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
             ["RC_PRACTICE_TERMINAL", index, placed] => {
                 let index = index.parse::<u32>()?;
                 if index != practice.completed + 1
-                    || index > 24
+                    || index > 36
                     || !matches!(*placed, "placed=0" | "placed=1")
                 {
                     return Err("invalid or duplicate practice terminal witness".into());
@@ -202,6 +202,9 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
             }
             ["RC_PRACTICE_COMPLETE", "24"] if practice.completed == 24 => {
                 engine.campaign_completed = true;
+            }
+            ["RC_PRACTICE_COMPLETE", "36"] if practice.completed == 36 => {
+                engine.trials.clear();
             }
             ["RC_APPROACH_START", id, round, life, actor, sequence] if *id == session => {
                 if let Some(attempt) = Attempt::parse(&[round, life, actor, sequence]) {

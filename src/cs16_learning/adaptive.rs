@@ -110,6 +110,7 @@ fn freeze(ledger: &Path, evidence: &Path) -> Result<Frozen> {
     if !data.campaign_completed
         || parent != run.parent_controller_sha256.to_ascii_lowercase()
         || data.map != map
+        || data.map != sha_bytes(&game.join("maps/de_dust2.bsp"), 64 << 20)?
         || data.routes != fixed_routes(installed_lobby)?
         || data.routes != fixed_routes(&lobby)?
         || data.session != run.session

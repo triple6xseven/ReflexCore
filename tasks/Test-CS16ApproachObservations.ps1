@@ -4,12 +4,20 @@ param(
     [Parameter(Mandatory)][string]$Server,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [switch]$AllowOwnedFixture,
-    [ValidateRange(1024,65535)][int]$Port=27174
+    [ValidateRange(1024,65535)][int]$Port=27174,
+    [string]$EvaluationLedger,
+    [string]$LearningRunner
 )
 $ErrorActionPreference='Stop'
 if(!$AllowOwnedFixture){throw 'Use -AllowOwnedFixture with the prepared offline server.'}
 $clock=[Diagnostics.Stopwatch]::StartNew()
-$deadline=420
+$evaluating=[bool]$EvaluationLedger
+$planned=if($evaluating){36}else{24}
+$deadline=if($evaluating){720}else{420}
+if($evaluating -and (!$LearningRunner -or !(Test-Path -LiteralPath $LearningRunner -PathType Leaf))){
+    throw 'Evaluation requires the verified v2 runtime executable.'
+}
+if(Get-Process hl,cstrike -ErrorAction SilentlyContinue){throw 'Defer practice while an interactive game client is active.'}
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
 $serverPath=(Resolve-Path -LiteralPath $Server).ProviderPath
@@ -27,15 +35,16 @@ if(!(Test-Path -LiteralPath (Join-Path $game 'rc-practice.cfg')) -or
     throw 'The Dust II fixture or pinned YaPB dependency differs.'
 }
 $stage=Join-Path (Resolve-Path $env:TEMP).Path ('rc-ap-'+[guid]::NewGuid().ToString('N').Substring(0,8))
-$report=Join-Path ([IO.Directory]::CreateDirectory($EvidenceDirectory).FullName) 'approach-collection.json'
+$reportName=if($evaluating){'approach-evaluation.json'}else{'approach-collection.json'}
+$report=Join-Path ([IO.Directory]::CreateDirectory($EvidenceDirectory).FullName) $reportName
 # Reserve this campaign before copying the server or launching any fixture.
 # A crash leaves the reservation in place for reconciliation.
-$reservation=Join-Path (Split-Path $report) 'acquisition.owner'
+$reservation=Join-Path (Split-Path $report) $(if($evaluating){'evaluation.owner'}else{'acquisition.owner'})
 $charged=[IO.File]::Open($reservation,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
 $charged.Dispose()
 if(Test-Path -LiteralPath $report){throw 'Choose a new evidence directory.'}
 $data=[ordered]@{
-    schema='reflexcore.cs16.practice-collection.v1'; state='preparing'; acquisition_only=$true; planned=24
+    schema='reflexcore.cs16.practice-collection.v1'; state='preparing'; acquisition_only=(!$evaluating); planned=$planned
     placed=0; terminal=0; retained=0; damage_events=0; plants=0; minimum_available_mib=$null
     server_peak_private_mib=0; server_cpu_s=$null; spent_s=0; fixture_module_sha256=$null
 }
@@ -71,30 +80,50 @@ try{
     $newGame=Join-Path $serverStage 'cstrike'
     $lobby=Join-Path $newGame 'addons/reflex-lobby'
     $routeHashes=@(0..3|ForEach-Object {(Get-FileHash -LiteralPath (Join-Path $lobby ('route'+$_+'.txt'))).Hash.ToLowerInvariant()})
-    $poolA=Get-Content -LiteralPath (Join-Path $oldLobby 'route0.txt')
-    $poolB=Get-Content -LiteralPath (Join-Path $oldLobby 'route1.txt')
-    if($poolA.Count -lt 21 -or $poolB.Count -lt 36){throw 'The fixed practice starts require the qualified route geometry.'}
-    $starts=@($poolA[9..20]|ForEach-Object {'0 '+$_})
-    $starts+=@($poolB[23..34]|ForEach-Object {'1 '+$_})
-    $withheld=@($poolA[2..7]|ForEach-Object {'0 '+$_})
-    $withheld+=@($poolB[11..16]|ForEach-Object {'1 '+$_})
-    if(@($starts+$withheld | Select-Object -Unique).Count -ne 36){throw 'Practice and withheld starts must be distinct.'}
+    $session=[guid]::NewGuid().ToString('N')
+    $data.session=$session
+    $data.stage=$stage
+    $protocol=Join-Path $EvidenceDirectory 'protocol.md'
+    if($evaluating){
+        $receipt=& $LearningRunner cs16 learning export-v2-evaluation $EvaluationLedger $EvidenceDirectory $session
+        if($LASTEXITCODE -ne 0){throw 'A retained and compatible v2 fit is required before evaluation.'}
+        $binding=$receipt|ConvertFrom-Json
+        if($binding.session -cne $session -or $binding.state -cne 'evaluation_export_saved' -or
+           $binding.candidate -cnotmatch '^[0-9a-f]{64}$'){throw 'Invalid evaluation export receipt.'}
+        $data.candidate=$binding.candidate
+        $orders=@('012','021','102','120','201','210')
+        $withheld=@(Get-Content -LiteralPath (Join-Path $EvidenceDirectory 'withheld-starts.txt'))
+        if($withheld.Count -ne 12){throw 'The withheld starts must have twelve frozen rows.'}
+        $starts=@(for($i=0;$i -lt 12;$i++){
+            foreach($arm in $orders[$i % $orders.Count].ToCharArray()){ $withheld[$i]+' '+$arm }
+        })
+    }else{
+        $poolA=Get-Content -LiteralPath (Join-Path $oldLobby 'route0.txt')
+        $poolB=Get-Content -LiteralPath (Join-Path $oldLobby 'route1.txt')
+        if($poolA.Count -lt 21 -or $poolB.Count -lt 36){throw 'The fixed practice starts require the qualified route geometry.'}
+        $starts=@($poolA[9..20]|ForEach-Object {'0 '+$_})
+        $starts+=@($poolB[23..34]|ForEach-Object {'1 '+$_})
+        $withheld=@($poolA[2..7]|ForEach-Object {'0 '+$_})
+        $withheld+=@($poolB[11..16]|ForEach-Object {'1 '+$_})
+        if(@($starts+$withheld | Select-Object -Unique).Count -ne 36){throw 'Practice and withheld starts must be distinct.'}
+        [IO.File]::WriteAllLines((Join-Path $EvidenceDirectory 'withheld-starts.txt'),[string[]]$withheld,[Text.Encoding]::ASCII)
+        Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-LEARNING.md') -Destination $protocol
+    }
     [IO.File]::WriteAllLines((Join-Path $lobby 'practice-starts.txt'),[string[]]$starts,[Text.Encoding]::ASCII)
-    [IO.File]::WriteAllLines((Join-Path (Split-Path $report) 'withheld-starts.txt'),[string[]]$withheld,[Text.Encoding]::ASCII)
-    $protocol=Join-Path (Split-Path $report) 'protocol.md'
-    Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-LEARNING.md') -Destination $protocol
     $data.protocol_sha256=(Get-FileHash -LiteralPath $protocol).Hash
     $data.opponent_sha256=(Get-FileHash -LiteralPath $yapb).Hash
     $data.starts_sha256=(Get-FileHash (Join-Path $lobby 'practice-starts.txt')).Hash
     $data.withheld_starts_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'withheld-starts.txt')).Hash
     $data.parent_controller_sha256=(Get-FileHash -LiteralPath (Join-Path $game 'addons/amxmodx/plugins/reflexcore_lobby.amxx')).Hash
-    $data.exploration='alternate odd zero-based starts, at most 128 extra engine units'
-    $data.stage=$stage
-    $session=[guid]::NewGuid().ToString('N')
-    $data.session=$session
+    $data.exploration=if($evaluating){'off'}else{'alternate odd zero-based starts, at most 128 extra engine units'}
     $stageSources=[IO.Directory]::CreateDirectory((Join-Path $stage 'src')).FullName
     foreach($part in 'actor','learning','navigation'){Copy-Item -LiteralPath (Join-Path $assets ("reflexcore_lobby_$part.inc")) -Destination $stageSources}
     $source=[IO.File]::ReadAllText((Join-Path $assets 'reflexcore_lobby.sma'))
+    if($evaluating){
+        Copy-Item -LiteralPath (Join-Path $assets 'fixtures/score_approach_v2.inc'),(Join-Path $EvidenceDirectory 'reflexcore_v2_export.inc') -Destination $stageSources
+        $source='#define RC_V2_POLICY_FIXTURE'+[Environment]::NewLine+$source
+        [IO.File]::WriteAllText((Join-Path $lobby 'learning-controller.txt'),$data.parent_controller_sha256.ToLowerInvariant(),[Text.Encoding]::ASCII)
+    }
     $hook='register_srvcmd("rc_lobby_probe","probe_lobby");'
     if(!$source.Contains($hook)){throw 'Missing fixture registration point.'}
     $source=$source.Replace($hook,$hook+'register_srvcmd("rc_approach_practice","approach_practice");')+
@@ -134,6 +163,7 @@ try{
         Start-Sleep -Milliseconds 850
         if(Test-Path -LiteralPath (Join-Path (Split-Path $report) 'stop.signal')){throw 'The practice collector was stopped.'}
         if($process.HasExited){throw 'The owned practice server exited.'}
+        if(Get-Process hl,cstrike -ErrorAction SilentlyContinue){throw 'Stopped practice for an interactive game client.'}
         Check-Headroom
         $process.Refresh()
         $data.server_peak_private_mib=[math]::Round([Math]::Max($process.PrivateMemorySize64/1MB,$data.server_peak_private_mib),2)
@@ -157,8 +187,10 @@ try{
         $rows=Join-Path $learning 'approaches-v2.tsv'
         if(Test-Path -LiteralPath $rows){$data.retained=@(Get-Content -LiteralPath $rows).Count}
         Save-Report
-    }while($text -notmatch 'RC_PRACTICE_COMPLETE 24' -and $clock.Elapsed.TotalSeconds -lt $deadline)
-    $data.state=if($listenerVerified -and $data.terminal -eq 24 -and $text -match 'RC_PRACTICE_COMPLETE 24'){'collection_complete'}else{'incomplete'}
+    }while($text -notmatch ("RC_PRACTICE_COMPLETE "+$planned) -and $clock.Elapsed.TotalSeconds -lt $deadline)
+    $data.state=if($listenerVerified -and $data.terminal -eq $planned -and $text -match ("RC_PRACTICE_COMPLETE "+$planned)){
+        if($evaluating){'evaluation_captured'}else{'collection_complete'}
+    }else{'incomplete'}
 } catch {
     $data.state='failed'
     $data.reason=$_.Exception.Message

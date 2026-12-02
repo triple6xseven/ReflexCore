@@ -75,7 +75,11 @@ starts before it can reserve a fit. The same SQLite lease and cumulative
 ceiling apply. `export-v2-evaluation <ledger-dir> <evidence-dir> <session>`
 requires the exact retained fit and writes a bounded include for an
 isolated evaluation module. Its scorer is absent from ordinary builds.
-The current comparison runner and production activation remain pending.
+The disposable practice driver accepts `-EvaluationLedger` and
+`-LearningRunner` to capture the 36-A/B/C schedule using the untouched
+withheld file and the exact retained fit. This branch has not exercised
+that schedule with learned weights. The v2 evidence-based promotion
+check and production activation remain pending.
 
 One campaign and one fit admission are allowed for this pass. The local
 attempt ceiling, remaining cumulative allowance, stop signal, capture

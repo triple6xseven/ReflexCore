@@ -1,5 +1,10 @@
 // Included only in the disposable campaign build. No fixture commands ship in the lobby.
+#if defined RC_V2_POLICY_FIXTURE
+#define PRACTICE_LIMIT 36
+new practice_arm[PRACTICE_LIMIT];
+#else
 #define PRACTICE_LIMIT 24
+#endif
 
 new Float:practice_start[PRACTICE_LIMIT][3];
 new practice_site[PRACTICE_LIMIT], practice_count, practice_trial;
@@ -15,8 +20,15 @@ public approach_practice()
     if(!file) return PLUGIN_HANDLED;
     new line[96],site[4],x[22],y[22],z[22];
     while(practice_count<PRACTICE_LIMIT && fgets(file,line,charsmax(line))){
-        if(parse(line,site,charsmax(site),x,charsmax(x),y,charsmax(y),z,charsmax(z))!=4 ||
-            !(equal(site,"0") || equal(site,"1"))) break;
+#if defined RC_V2_POLICY_FIXTURE
+        new arm[4];
+        if(parse(line,site,charsmax(site),x,charsmax(x),y,charsmax(y),z,charsmax(z),arm,charsmax(arm))!=5 ||
+            !(equal(arm,"0") || equal(arm,"1") || equal(arm,"2"))) break;
+        practice_arm[practice_count]=str_to_num(arm);
+#else
+        if(parse(line,site,charsmax(site),x,charsmax(x),y,charsmax(y),z,charsmax(z))!=4) break;
+#endif
+        if(!(equal(site,"0") || equal(site,"1"))) break;
         practice_site[practice_count]=str_to_num(site);
         practice_start[practice_count][0]=str_to_float(x);
         practice_start[practice_count][1]=str_to_float(y);
@@ -35,6 +47,9 @@ practice_next_round()
 {
     g_hold=true;
     g_lr_explore=false;
+#if defined RC_V2_POLICY_FIXTURE
+    g_lr_eval_arm=-1;
+#endif
     practice_at=get_gametime();
     practice_placed=false;
     server_cmd("sv_restart 1");
@@ -51,7 +66,12 @@ public approach_practice_tick()
         engfunc(EngFunc_DropToFloor,g_reflex);
         actor_order("objective");
         g_site_choice=practice_site[practice_trial];
+#if defined RC_V2_POLICY_FIXTURE
+        g_lr_eval_arm=practice_arm[practice_trial];
+        log_message("RC_V2_ARM %d %d %s",practice_trial+1,g_lr_eval_arm,V2_CANDIDATE);
+#else
         g_lr_explore=(practice_trial % 2)==1;
+#endif
         practice_placed=true;
         practice_at=now;
         log_message("RC_PRACTICE_START %d %d %d",practice_trial+1,g_round,g_player_life[g_reflex]);
