@@ -1,5 +1,9 @@
 # Windows acceptance measurements
 
+## Owned CS 1.6 first-play follow-up
+
+The Windows candidate's detached ReflexVision window continued reporting fresh detections while Studio was minimized. Four measured capture ceilings, positive person-box evidence and limits are in [ReflexVision](REFLEXVISION.md). The paired site A camera diagnostic and six-trial ready-rifle comparison are in [Local teammate](CS16-PLAYABLE-TEAMMATE.md). The separate 24-start acquisition pilot retained 34 attempts with one independently useful contact and 28 interruptions. Its evidence and resource spending are in [Approach learning](CS16-LEARNING.md). The scorer and the held-out comparison were outside the acquisition run.
+
 ## Native UIA execution sessions
 
 Run `cargo build --release --locked` and then

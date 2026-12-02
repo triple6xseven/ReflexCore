@@ -19,6 +19,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal string Detail { get; private set; } = "Start a private Dust II lobby.";
     internal bool Active => worker != null;
     internal bool Ready => Active && State == "running";
+    internal string Identity => Ready ? Path.GetFileName(session) : "";
     internal int Port => Ready ? (int)WidgetSettings.Number(packet, "port", 0) : 0;
     internal string Actor(string key) =>
         packet.TryGetValue("actor", out var actor) && actor is Dictionary<string, object> values

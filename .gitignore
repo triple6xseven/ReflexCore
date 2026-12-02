@@ -25,6 +25,7 @@
 !/tasks/Test-Citadel.ps1
 !/tasks/Test-CS16CombatFixture.ps1
 !/tasks/Test-CS16AutoRoute.ps1
+!/tasks/Test-CS16ApproachObservations.ps1
 !/tasks/Test-NotepadSkill.ps1
 !/tasks/Test-SkillMemory.ps1
 !/tasks/agent-demo.ps1

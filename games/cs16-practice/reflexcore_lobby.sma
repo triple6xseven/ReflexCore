@@ -41,6 +41,8 @@ public plugin_init()
     RegisterHam(Ham_Killed,"player","actor_death",1);
     RegisterHam(Ham_TraceAttack,"player","actor_hit",1);
     RegisterHam(Ham_TakeDamage,"player","actor_under_fire",1);
+    RegisterHam(Ham_TakeDamage,"player","episode_damage_pre");
+    RegisterHam(Ham_TakeDamage,"player","episode_damage_post",1);
     register_logevent("lobby_round_end",2,"1=Round_End");
     register_event("TeamInfo","team_changed","a");
     register_event("CurWeapon", "supply_ammo", "be", "1=1");
@@ -71,7 +73,9 @@ bool:local_player(id)
 public show_lobby(id)
 {
     if (!local_player(id)) return PLUGIN_HANDLED;
-    new menu = menu_create("ReflexCore | Local team play", "choose");
+    new title[96];
+    formatex(title,charsmax(title),"ReflexCore | Local team play^nAim profile: %s",g_precision ? "Precision" : "Normal");
+    new menu = menu_create(title, "choose");
     menu_additem(menu,"Follow me","5");
     menu_additem(menu,"Play Objective","8");
     menu_additem(menu,"Hold / Cover","6");
@@ -81,7 +85,8 @@ public show_lobby(id)
     menu_additem(menu,"Bot settings (J)","10");
     menu_additem(menu,"Restart round","4");
     menu_additem(menu,"Regroup","11");
-    menu_additem(menu,g_precision ? "Aim: Precision (switch to Normal)" : "Aim: Normal (switch to Precision)","12");
+    menu_additem(menu,g_precision ? "Aim profile: Normal" : "Aim profile: Normal (active)","12");
+    menu_additem(menu,g_precision ? "Aim profile: Precision (active)" : "Aim profile: Precision","13");
     menu_display(id, menu);
     return PLUGIN_HANDLED;
 }
@@ -108,9 +113,7 @@ public choose(id, menu, item)
     }
     if (item == 8) {
         if (!owned_reflex() || !g_nav_count) {client_print(id,print_chat,"[ReflexCore] Waiting for the actor and map route.");return PLUGIN_HANDLED;}
-        g_roam=true;
-        g_hold=false;
-        nav_reset();g_site_choice=-1;g_tactical_at=0.0;
+        actor_order("objective");
         client_print(id,print_chat,"[ReflexCore] Playing the current objective.");
         return PLUGIN_HANDLED;
     }
@@ -119,13 +122,21 @@ public choose(id, menu, item)
         client_print(id, print_chat, "[ReflexCore] Join T or CT first.");
         return PLUGIN_HANDLED;
     }
+    if (item == 12 || item == 13) {
+        if (!owned_reflex() || g_leader_userid != get_user_userid(id)) {
+            client_print(id, print_chat, "[ReflexCore] The player who selected the teammate controls its aim profile.");
+            return PLUGIN_HANDLED;
+        }
+        actor_order(item == 13 ? "precision" : "normal");
+        client_print(id,print_chat,"[ReflexCore] Aim profile: %s",g_precision ? "Precision" : "Normal");
+        return show_lobby(id);
+    }
     if (get_gametime() < g_lastChange + 2.0) return PLUGIN_HANDLED;
-    if (item == 5 || item == 6 || item == 11 || item == 12) {
+    if (item == 5 || item == 6 || item == 11) {
         if (!owned_reflex() || cs_get_user_team(g_reflex) != team) {
             client_print(id, print_chat, "[ReflexCore] Put ReflexCore on your team first.");
             return PLUGIN_HANDLED;
         }
-        if(item==12){g_precision=!g_precision;g_tactical_at=0.0;return PLUGIN_HANDLED;}
         g_leader_userid=get_user_userid(id);
         actor_order(item==6 ? "hold" : (item==11 ? "regroup" : "follow"));
         client_print(id,print_chat,g_hold ? "[ReflexCore] Holding position." : "[ReflexCore] Regrouping to your reachable position.");
@@ -133,6 +144,7 @@ public choose(id, menu, item)
     }
     g_hold = false;
     g_roam = false;
+    g_manual_follow = false;
     nav_reset();
     g_lastChange = get_gametime();
     new ally = _:team, enemy = 3 - ally;
@@ -264,6 +276,7 @@ public lobby_spawn(id) {
     if(id==g_reflex && owned_reflex()) reset_actor_life();
 }
 public lobby_round_end(){
+    cancel_approach(lr_goal_changed);
     g_frozen=true;
     if(owned_reflex()) server_print("Lobby life: patrol_cells_entered=%d visible_enemy_ticks=%d attack_clip_decrements=%d",g_cell_transitions,g_visible_samples,g_clip_decrements);
     if(g_probe && owned_reflex()) server_print("Lobby fire gates: contact_ticks=%d lost_contact=%d ready_ticks=%d aim_refused=%d attack_requests=%d enemy_hit_traces=%d",
@@ -271,20 +284,28 @@ public lobby_round_end(){
 }
 
 actor_order(const order[]){
-    if(equal(order,"precision")) g_precision=true;
-    else if(equal(order,"normal")) g_precision=false;
-    else {
+    if(equal(order,"precision") || equal(order,"normal")){
+        new bool:precision=bool:equal(order,"precision");
+        if(g_precision==precision) return;
+        g_precision=precision;
+        g_yaw_velocity=g_pitch_velocity=0.0;
+        g_precision_lost_at=0.0;
+        g_burst=0;
+        g_shot_at=floatmax(g_shot_at,get_gametime()+0.04);
+        g_scan_until=0.0;
+    }else{
+        cancel_approach(lr_goal_changed);
         g_hold=bool:equal(order,"hold");
         g_roam=bool:equal(order,"objective");
+        g_manual_follow=bool:(equal(order,"follow") || equal(order,"regroup"));
         g_following=bool:equal(order,"regroup");
         g_site_choice=-1;
+        g_site_failed[0]=g_site_failed[1]=0;
+        g_site_retry=0.0;
         nav_reset();
     }
-    learning_cancel();
-    g_contact=0;
-    g_burst=0;
     g_move_speed=0.0;
-    g_tactical_at=0.0;
+    g_tactical_at=g_perception_at=0.0;
 }
 
 public lobby_state(){
@@ -311,9 +332,22 @@ public lobby_state(){
     fprintf(status,"schema=reflexcore.cs16.actor.v1^nversion=%s^ngoal=%s^naim=%s^nreason=%s^nteam=%s^nround=%d^nlife=%d^nbomb=%s^nlast=%s^nlearning_samples=%d^n",
         LOBBY_VERSION,g_goal,g_precision ? "precision" : "normal",g_reason,team==CS_TEAM_T ? "t" : (team==CS_TEAM_CT ? "ct" : "none"),
         g_round,g_reflex ? g_player_life[g_reflex] : 0,bomb,g_last,g_lr_seq);
+    fprintf(status,"camera=%s^nmove_start_ms=%d^nshot_ms=%d^ndamage_reaction_ms=%d^n",
+        g_camera_intent,g_first_move>0.0 && g_round_ready>0.0 ? floatround((g_first_move-g_round_ready)*1000.0) : -1,
+        g_first_discharge>0.0 && g_contact_at>0.0 ? floatround((g_first_discharge-g_contact_at)*1000.0) : -1,
+        g_damage_at>0.0 && g_contact_at>=g_damage_at && g_contact_at-g_damage_at<=1.5 ?
+            floatround((g_contact_at-g_damage_at)*1000.0) : -1);
     new mode=learning_mode();
     fprintf(status,"learning_mode=%s^nlearning_policy=%s^nlearning_experience=%s^n",
         mode==LEARN_ADAPT ? "learn" : (mode==LEARN_OBSERVE ? "observe" : "off"),g_lr_behavior,g_lr_cost_id);
+    fprintf(status,"learning_admitted=%d^nlearning_finished=%d^nlearning_direct=%d^nlearning_reached=%d^nlearning_contact=%d^nlearning_horizon=%d^n",
+        g_lr_counts[lr_admitted],g_lr_counts[lr_finished],g_lr_counts[lr_direct],g_lr_counts[lr_reached],
+        g_lr_counts[lr_contact],g_lr_counts[lr_horizon]);
+    fprintf(status,"learning_replanned=%d^nlearning_goal_changed=%d^nlearning_life_ended=%d^nlearning_mode_disabled=%d^n",
+        g_lr_counts[lr_replanned],g_lr_counts[lr_goal_changed],g_lr_counts[lr_life_ended],g_lr_counts[lr_mode_disabled]);
+    fprintf(status,"learning_ineligible=%d^nlearning_no_route=%d^nlearning_no_alternative=%d^nlearning_cooldown=%d^nlearning_invalid=%d^nlearning_io_error=%d^nlearning_memory_rejected=%d^n",
+        g_lr_counts[lr_ineligible],g_lr_counts[lr_no_route],g_lr_counts[lr_no_alternative],g_lr_counts[lr_cooldown],
+        g_lr_counts[lr_invalid],g_lr_counts[lr_io_error],g_lr_memory_rejected);
     fclose(status);
 }
 

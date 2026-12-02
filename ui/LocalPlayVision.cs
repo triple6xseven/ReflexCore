@@ -369,7 +369,13 @@ public sealed partial class StudioWindow
         detach = Add("Detach preview", ShowStream);
         var toggleDetection = Add("Enable person detection", () =>
             detectMode.SelectedIndex = detectMode.SelectedIndex == 0 ? 2 : 0);
-        toggleDetection.Content = detectMode.SelectedIndex == 0 ? "Enable person detection" : "Disable person detection";
+        void UpdateDetectionButton()
+        {
+            var label = detectMode.SelectedIndex == 0 ? "Enable person detection" : "Disable person detection";
+            toggleDetection.Content = label;
+            AutomationProperties.SetName(toggleDetection, label);
+        }
+        UpdateDetectionButton();
         source.SelectionChanged += (_, _) =>
         {
             if (capture != null && source.SelectedItem is VisionWindowSource selected && captureSource != null &&
@@ -392,7 +398,7 @@ public sealed partial class StudioWindow
         detectMode.SelectionChanged += (_, _) =>
         {
             if (detectMode.SelectedIndex < 0) return;
-            toggleDetection.Content = detectMode.SelectedIndex == 0 ? "Enable person detection" : "Disable person detection";
+            UpdateDetectionButton();
             Persist("detection_hz", detectRates[detectMode.SelectedIndex]);
             ResetDetector();
         };

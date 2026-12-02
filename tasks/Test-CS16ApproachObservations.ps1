@@ -1,0 +1,159 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Server,
+    [Parameter(Mandatory)][string]$EvidenceDirectory,
+    [switch]$AllowOwnedFixture,
+    [ValidateRange(1024,65535)][int]$Port=27174
+)
+$ErrorActionPreference='Stop'
+if(!$AllowOwnedFixture){throw 'Use -AllowOwnedFixture with the prepared offline server.'}
+$clock=[Diagnostics.Stopwatch]::StartNew()
+$deadline=420
+$root=Split-Path $PSScriptRoot -Parent
+$assets=Join-Path $root 'games/cs16-practice'
+$serverPath=(Resolve-Path -LiteralPath $Server).ProviderPath
+if((Split-Path $serverPath -Leaf) -ine 'hlds.exe'){throw 'Choose the owned HLDS executable.'}
+$original=Split-Path $serverPath -Parent
+if((Get-Process hlds -ErrorAction SilentlyContinue | Where-Object Path -eq $serverPath) -or
+   (Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue)){throw 'The server or loopback fixture port is in use.'}
+$game=Join-Path $original 'cstrike'
+$map=Join-Path $game 'maps/de_dust2.bsp'
+$yapb=Join-Path $game 'addons/yapb/bin/yapb.dll'
+$oldLobby=Join-Path $game 'addons/reflex-lobby'
+if(!(Test-Path -LiteralPath (Join-Path $game 'rc-practice.cfg')) -or
+    (Get-FileHash $map).Hash -cne '15945389528D113562EDE0A2C80647EBFA799079ED1C05A25379BCF84E4E9286' -or
+    (Get-FileHash $yapb).Hash -cne '7F4C2F661E8F177FB3AA14B54FE370482C74A00AF432C884CB928B76CDDF4504'){
+    throw 'The Dust II fixture or pinned YaPB dependency differs.'
+}
+$stage=Join-Path (Resolve-Path $env:TEMP).Path ('rc-ap-'+[guid]::NewGuid().ToString('N').Substring(0,8))
+$report=Join-Path ([IO.Directory]::CreateDirectory($EvidenceDirectory).FullName) 'approach-collection.json'
+if(Test-Path -LiteralPath $report){throw 'Choose a new evidence directory.'}
+$data=[ordered]@{
+    schema='reflexcore.cs16.practice-collection.v1'; state='preparing'; acquisition_only=$true; planned=24
+    placed=0; terminal=0; retained=0; damage_events=0; plants=0; minimum_available_mib=$null
+    server_peak_private_mib=0; server_cpu_s=$null; spent_s=0; fixture_module_sha256=$null
+}
+function Save-Report {
+    $data.spent_s=[math]::Round($clock.Elapsed.TotalSeconds,2)
+    $data | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $report -Encoding UTF8
+}
+function Check-Headroom {
+    $memory=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
+    if($null -eq $data.minimum_available_mib -or $memory.AvailableMBytes -lt $data.minimum_available_mib){
+        $data.minimum_available_mib=$memory.AvailableMBytes
+    }
+    if($memory.AvailableMBytes -lt 1536 -or ($memory.CommitLimit-$memory.CommittedBytes) -lt 2GB){
+        throw 'Memory headroom fell below the owned practice floor.'
+    }
+}
+$process=$null
+try{
+    Save-Report
+    Check-Headroom
+    $serverStage=Join-Path $stage 's'
+    $copyArgs='"'+$original+'" "'+$serverStage+'" /E /XJ /R:0 /W:0 /NFL /NDL /NJH /NJS /NP /XF qconsole.log /XD logs learning'
+    $copy=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32/robocopy.exe') -ArgumentList $copyArgs -WindowStyle Hidden -PassThru
+    try {
+        if(!$copy.WaitForExit(90000)){
+            $copy.Kill()
+            [void]$copy.WaitForExit(3000)
+            throw 'The disposable server copy reached its deadline.'
+        }
+        if($copy.ExitCode -gt 7){throw 'Could not stage the disposable server.'}
+    }finally{$copy.Dispose()}
+    if($clock.Elapsed.TotalSeconds -ge $deadline){throw 'Setup exhausted the practice allocation.'}
+    $newGame=Join-Path $serverStage 'cstrike'
+    $lobby=Join-Path $newGame 'addons/reflex-lobby'
+    $routeHashes=@(0..3|ForEach-Object {(Get-FileHash -LiteralPath (Join-Path $lobby ('route'+$_+'.txt'))).Hash.ToLowerInvariant()})
+    $poolA=Get-Content -LiteralPath (Join-Path $oldLobby 'route0.txt')
+    $poolB=Get-Content -LiteralPath (Join-Path $oldLobby 'route1.txt')
+    if($poolA.Count -lt 21 -or $poolB.Count -lt 36){throw 'The fixed practice starts require the qualified route geometry.'}
+    $starts=@($poolA[9..20]|ForEach-Object {'0 '+$_})
+    $starts+=@($poolB[23..34]|ForEach-Object {'1 '+$_})
+    $withheld=@($poolA[2..7]|ForEach-Object {'0 '+$_})
+    $withheld+=@($poolB[11..16]|ForEach-Object {'1 '+$_})
+    if(@($starts+$withheld | Select-Object -Unique).Count -ne 36){throw 'Practice and withheld starts must be distinct.'}
+    [IO.File]::WriteAllLines((Join-Path $lobby 'practice-starts.txt'),[string[]]$starts,[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllLines((Join-Path (Split-Path $report) 'withheld-starts.txt'),[string[]]$withheld,[Text.Encoding]::ASCII)
+    $data.starts_sha256=(Get-FileHash (Join-Path $lobby 'practice-starts.txt')).Hash
+    $data.withheld_starts_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'withheld-starts.txt')).Hash
+    $data.stage=$stage
+    $session=[guid]::NewGuid().ToString('N')
+    $data.session=$session
+    $stageSources=[IO.Directory]::CreateDirectory((Join-Path $stage 'src')).FullName
+    foreach($part in 'actor','learning','navigation'){Copy-Item -LiteralPath (Join-Path $assets ("reflexcore_lobby_$part.inc")) -Destination $stageSources}
+    $source=[IO.File]::ReadAllText((Join-Path $assets 'reflexcore_lobby.sma'))
+    $hook='register_srvcmd("rc_lobby_probe","probe_lobby");'
+    if(!$source.Contains($hook)){throw 'Missing fixture registration point.'}
+    $source=$source.Replace($hook,$hook+'register_srvcmd("rc_approach_practice","approach_practice");')+
+        [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $assets 'fixtures/observe_approaches.inc'))
+    $pawn=Join-Path $stageSources 'reflexcore_lobby.sma'
+    [IO.File]::WriteAllText($pawn,$source,[Text.UTF8Encoding]::new($false))
+    $compiler=Join-Path $newGame 'addons/amxmodx/scripting/amxxpc.exe'
+    $module=Join-Path $newGame 'addons/amxmodx/plugins/reflexcore_lobby.amxx'
+    Push-Location (Split-Path $compiler -Parent)
+    try{
+        & $compiler $pawn ('-i'+(Join-Path (Split-Path $compiler -Parent) 'include')) ('-i'+$stageSources) ('-o'+$module)
+        if($LASTEXITCODE -ne 0){throw 'The campaign fixture did not compile.'}
+    }finally{Pop-Location}
+    $data.fixture_module_sha256=(Get-FileHash -LiteralPath $module).Hash.ToLowerInvariant()
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{$routes=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes(($routeHashes -join ':'))))).Replace('-','').ToLowerInvariant()}
+    finally{$sha.Dispose()}
+    [IO.File]::WriteAllText((Join-Path $lobby 'learning-map.txt'),(Get-FileHash $map).Hash.ToLowerInvariant(),[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $lobby 'learning-routes.txt'),$routes,[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$session,[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$data.fixture_module_sha256,[Text.Encoding]::ASCII)
+    $learning=[IO.Directory]::CreateDirectory((Join-Path $lobby 'learning')).FullName
+    [IO.File]::WriteAllText((Join-Path $learning 'mode.txt'),"observe",[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllLines((Join-Path $newGame 'rc-approach.cfg'),[string[]]@(
+        'sv_lan 1','rc_practice_enabled 0','mp_autoteambalance 0','mp_limitteams 0','mp_freezetime 1',
+        'mp_logdetail 3','mp_startmoney 16000','yb_quota 0','log on','rc_approach_practice'))
+    Check-Headroom
+    if($clock.Elapsed.TotalSeconds -ge $deadline){throw 'Setup exhausted the practice allocation.'}
+    $env:SteamAppId='10';$env:SteamGameId='10'
+    $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll +localinfo mm_pluginsfile addons/reflex-lobby/meta.ini +localinfo amxx_cfg addons/reflex-lobby/core.ini +localinfo amxx_plugins addons/reflex-lobby/plugins.ini +ip 127.0.0.1 +sv_lan 1 -port $Port +maxplayers 8 +servercfgfile rc-approach.cfg +map de_dust2"
+    $process=Start-Process -FilePath (Join-Path $serverStage 'hlds.exe') -ArgumentList $argsLine -WorkingDirectory $serverStage -WindowStyle Hidden -PassThru
+    $log=Join-Path $serverStage 'qconsole.log'
+    $listenerVerified=$false
+    $data.state='running'
+    Save-Report
+    do{
+        Start-Sleep -Milliseconds 850
+        if(Test-Path -LiteralPath (Join-Path (Split-Path $report) 'stop.signal')){throw 'The practice collector was stopped.'}
+        if($process.HasExited){throw 'The owned practice server exited.'}
+        Check-Headroom
+        $process.Refresh()
+        $data.server_peak_private_mib=[math]::Round([Math]::Max($process.PrivateMemorySize64/1MB,$data.server_peak_private_mib),2)
+        $data.server_cpu_s=$process.TotalProcessorTime.TotalSeconds
+        if(!(Test-Path -LiteralPath $log)){continue}
+        $stream=[IO.File]::Open($log,'Open','Read','ReadWrite')
+        try{
+            if($stream.Length -gt 4194304){throw 'Practice log exceeded its read bound.'}
+            $reader=[IO.StreamReader]::new($stream)
+            $text=$reader.ReadToEnd()
+        }finally{$stream.Dispose()}
+        $listeners=@(Get-NetUDPEndpoint -OwningProcess $process.Id -LocalPort $Port -ErrorAction SilentlyContinue)
+        if($listeners.Count -and ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1')){
+            throw 'Practice is outside the private loopback boundary.'
+        }
+        if($listeners.Count -eq 1){$listenerVerified=$true}
+        $data.placed=[regex]::Matches($text,'RC_PRACTICE_START \d+ \d+ \d+').Count
+        $data.terminal=[regex]::Matches($text,'RC_PRACTICE_TERMINAL \d+ placed=').Count
+        $data.damage_events=[regex]::Matches($text,'"ReflexCore<[^"\r\n]+" attacked ').Count
+        $data.plants=[regex]::Matches($text,'"ReflexCore<[^"\r\n]+" triggered "Planted_The_Bomb"').Count
+        $rows=Join-Path $learning 'approaches-v2.tsv'
+        if(Test-Path -LiteralPath $rows){$data.retained=@(Get-Content -LiteralPath $rows).Count}
+        Save-Report
+    }while($text -notmatch 'RC_PRACTICE_COMPLETE 24' -and $clock.Elapsed.TotalSeconds -lt $deadline)
+    $data.state=if($listenerVerified -and $data.terminal -eq 24 -and $text -match 'RC_PRACTICE_COMPLETE 24'){'collection_complete'}else{'incomplete'}
+} catch {
+    $data.state='failed'
+    $data.reason=$_.Exception.Message
+    throw
+} finally {
+    if($process){try{if(!$process.HasExited){$process.Kill();[void]$process.WaitForExit(3000)}}finally{$process.Dispose()}}
+    Save-Report
+}
+Get-Content -LiteralPath $report

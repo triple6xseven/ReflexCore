@@ -78,7 +78,7 @@ function Start-Lobby {
     }
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-map.txt'),$mapSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
     $key=(Get-FileHash -LiteralPath $planner).Hash+$mapSha
-    foreach($corridor in 0..3){
+    $routeHashes=@(foreach($corridor in 0..3){
         $site=$corridor % 2
         $side=if($corridor -lt 2){'t'}else{'ct'}
         $cache=Join-Path $lobby ("route-"+$corridor+"-"+$key+".txt")
@@ -91,11 +91,18 @@ function Start-Lobby {
             $lines=foreach($point in $points){[string]::Format([cultureinfo]::InvariantCulture,'{0} {1} {2}',$point.x,$point.y,$point.z)}
             [IO.File]::WriteAllLines($cache,[string[]]$lines)
         }
-        if($prepared -and $prepared.routes[$corridor] -ine (Get-FileHash -LiteralPath $cache).Hash){
+        $routeHash=(Get-FileHash -LiteralPath $cache).Hash
+        if($prepared -and $prepared.routes[$corridor] -ine $routeHash){
             throw 'An offline lobby route differs from the qualified build.'
         }
         Copy-Item -LiteralPath $cache -Destination (Join-Path $lobby ("route"+$corridor+".txt")) -Force
-    }
+        $routeHash.ToLowerInvariant()
+    })
+    $hasher=[Security.Cryptography.SHA256]::Create()
+    try {
+        $routeIdentity=[BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::ASCII.GetBytes(($routeHashes -join ':'))))
+        [IO.File]::WriteAllText((Join-Path $lobby 'learning-routes.txt'),$routeIdentity.Replace('-','').ToLowerInvariant(),[Text.Encoding]::ASCII)
+    }finally{$hasher.Dispose()}
     $compiler=Join-Path $addons 'amxmodx/scripting/amxxpc.exe'
     $binary=Join-Path $addons 'amxmodx/plugins/reflexcore_lobby.amxx'
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
@@ -163,7 +170,14 @@ function Start-Lobby {
 
 function Get-LobbyClientPath {
     $selected=Join-Path $private 'cs16-lobby-client.txt'
-    if(Test-Path -LiteralPath $selected -PathType Leaf){
+    $configured=$null
+    if($ServiceRoot){
+        $configured=(Get-Content -LiteralPath (Join-Path $root 'data/settings/cs16-practice.json') -Raw | ConvertFrom-Json).client_exe
+    }
+    if($configured){
+        if($configured -isnot [string] -or $configured.Length -gt 4096){throw 'Invalid configured game client.'}
+        $second=$configured
+    }elseif(Test-Path -LiteralPath $selected -PathType Leaf){
         if((Get-Item -LiteralPath $selected).Length -gt 4096){throw 'The saved client selection is invalid.'}
         $second=[IO.File]::ReadAllText($selected).Trim()
     }elseif(!(Test-Path -LiteralPath $second -PathType Leaf)){
@@ -174,15 +188,20 @@ function Get-LobbyClientPath {
     if((Split-Path -Leaf $second) -ine 'hl.exe'){throw 'Choose an installed Counter-Strike hl.exe.'}
     return (Resolve-Path -LiteralPath $second).ProviderPath
 }
-function Open-LobbyClient {
+function Open-LobbyClient([ValidateSet('auto','primary','spectator')][string]$Kind='auto') {
     $second=Get-LobbyClientPath
-    $same=@(Get-Process hl -ErrorAction SilentlyContinue | Where-Object Path -eq $second)
+    $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
+    if($Kind -eq 'primary' -and $clients.Count){
+        throw "A game client is already open. Use Copy join command and paste it into that client's console."
+    }
+    $same=@($clients | Where-Object Path -eq $second)
     if($same.Count -gt 1 -or ($same.Count -eq 1 -and ($same[0].MainWindowTitle.StartsWith('[#]') -or
         $second -eq (Join-Path $private 'CS16ReplayClient\hl.exe')))){throw 'The second client is already open.'}
     Set-LobbyKeys $second
-    $clientPort=if(Get-Process hl -ErrorAction SilentlyContinue){27166}else{27165}
+    $sandbox=($Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
+    $clientPort=[int]$port+$(if($sandbox){2}else{1})
     $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort +exec reflexcore-lobby.cfg +connect 127.0.0.1:$port"
-    if(Get-Process hl -ErrorAction SilentlyContinue){
+    if($sandbox){
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
         if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
         Start-Process $launcher -WorkingDirectory (Split-Path $second) -ArgumentList ('/box:DefaultBox "'+$second+'" '+$gameArgs)

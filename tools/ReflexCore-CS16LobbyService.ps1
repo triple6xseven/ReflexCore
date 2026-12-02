@@ -37,14 +37,17 @@ function Read-InlineActor([string]$Addons){
     $path=Join-Path $Addons 'status.txt'
     try{
         $item=Get-Item -LiteralPath $path -ErrorAction Stop
-        if($item.Length -gt 1024 -or $item.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddSeconds(-4)){return $null}
+        if($item.Length -gt 2048 -or $item.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddSeconds(-4)){return $null}
         $snapshot=@{}
         foreach($line in [IO.File]::ReadLines($path)){
-            if($line -cmatch '^((?:schema|version|goal|aim|reason|team|round|life|bomb|last))=([a-z0-9._-]{1,48})$'){
+            if($line -cmatch '^((?:schema|version|goal|aim|reason|team|round|life|bomb|last|camera))=([a-z0-9._-]{1,48})$'){
                 $snapshot[$matches[1]]=$matches[2]
             }
             elseif($line -cmatch '^(learning_mode)=(off|observe|learn)$' -or
                    $line -cmatch '^(learning_policy|learning_experience)=([a-f0-9]{64})$'){
+                $snapshot[$matches[1]]=$matches[2]
+            }
+            elseif($line -cmatch '^((?:learning_(?:admitted|finished|direct|reached|contact|horizon|replanned|goal_changed|life_ended|mode_disabled|ineligible|no_route|no_alternative|cooldown|invalid|io_error|memory_rejected))|(?:move_start_ms|shot_ms|damage_reaction_ms))=(-?[0-9]{1,7})$'){
                 $snapshot[$matches[1]]=$matches[2]
             }
         }
@@ -82,6 +85,13 @@ function Invoke-InlineLobby {
     $script:lobbyAddonRoot=$null
     $script:lanAddress=$null
     $script:port=27164
+    $settings=Get-Content -LiteralPath (Join-Path $root 'data/settings/cs16-practice.json') -Raw | ConvertFrom-Json
+    if($null -ne $settings.lobby_port){
+        if($settings.lobby_port -isnot [int] -or $settings.lobby_port -lt 1024 -or $settings.lobby_port -gt 65533){
+            throw 'Invalid private lobby port.'
+        }
+        $script:port=$settings.lobby_port
+    }
     $first=$false
     $instance=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
     try{
@@ -90,17 +100,23 @@ function Invoke-InlineLobby {
         $owned=Start-Lobby
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
-        $detail="Lobby running. Connect to 127.0.0.1:$port and press H for teammate orders."
+        $detail="Private loopback lobby at 127.0.0.1:$port. Use Launch and join or Copy join command. It does not advertise on the LAN."
         $orderFile=Join-Path $script:lobbyAddonRoot 'order.txt'
         $packetKey=''
         $written=[DateTime]::MinValue
         $nextSlot=0
         while(!$owned.HasExited -and !(Test-InlineLobbyCancelled)){
             $now=[DateTime]::UtcNow
-            if(Read-InlineLobbyRequest 'join' @('join')){
+            $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator')
+            if($join){
                 if($now -ge $joinAllowed){
                     $joinAllowed=$now.AddSeconds(5)
-                    try{Open-LobbyClient;$detail='Client launch requested. Join a team or choose Spectate.'}
+                    $kind=if($join -eq 'join'){'auto'}else{$join}
+                    try{
+                        Open-LobbyClient -Kind $kind
+                        $detail=if($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
+                            else{'Client launch requested. Join T or CT, then press H for teammate orders.'}
+                    }
                     catch{$detail=$_.Exception.Message}
                 }
             }

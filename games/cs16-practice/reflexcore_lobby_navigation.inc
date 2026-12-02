@@ -106,7 +106,6 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
     g_nav_progress=now;
     g_nav_retry=now+0.65;
     copy_point(g_nav_dest,goal);
-    if(nav_walk(from,goal,trace)) return true;
     // Search backwards from the known goal to price alternative attachments
     // under the same graph and legality checks.
     for(new n=0;n<g_nav_count;n++){
@@ -128,38 +127,27 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
             if(link<cost[n]){cost[n]=link;parents[n]=best;}
         }
     }
-    new primary=NAV_NONE,alternate=NAV_NONE,without_cost=NAV_NONE;
-    new Float:first=999999.0,Float:second=999999.0,Float:base=999999.0;
-    new zone_goal=equal(g_goal,"objective") && g_site_choice>=0 && !g_plant_observed ? 1+g_site_choice : 0;
-    new side=_:cs_get_user_team(g_reflex);
+    new primary=NAV_NONE,alternate=NAV_NONE;
+    new Float:first=999999.0,Float:second=999999.0;
+    new zone_goal=equal(g_goal,"objective") && equal(g_reason,"approach_site") && g_site_choice>=0 ? 1+g_site_choice : 0;
     for(new n=0;n<g_nav_count;n++){
         if(cost[n]>=999999.0 || !nav_walk(from,g_nav_node[n],trace)) continue;
         new Float:score=cost[n]+get_distance_f(from,g_nav_node[n]);
-        if(score<base){base=score;without_cost=n;}
-        if(zone_goal) score+=float(learning_penalty(side,zone_goal,n+1))*0.065;
         if(score<first){
             second=first;alternate=primary;
             first=score;primary=n;
         }else if(score<second){second=score;alternate=n;}
     }
-    if(primary==NAV_NONE) return false;
-    if(zone_goal && primary!=without_cost){
-        actor_reason("objective","experience_changed_route");
-        server_print("Reflex approach changed baseline_node=%d chosen_node=%d baseline_cost=%.1f chosen_cost=%.1f experience=%s",
-            without_cost+1,primary+1,base,first,g_lr_cost_id);
+    if(primary==NAV_NONE){
+        if(!g_probe && zone_goal && learning_mode()!=LEARN_OFF) learning_count(lr_no_route);
+        return false;
     }
-    if(!g_probe && zone_goal && alternate!=NAV_NONE && get_distance_f(g_nav_node[primary],g_nav_node[alternate])>30.0){
-        new selected[5],other[5];
-        selected[0]=clamp(floatround((cost[primary]+get_distance_f(from,g_nav_node[primary]))*4.0),0,10000);
-        other[0]=clamp(floatround((cost[alternate]+get_distance_f(from,g_nav_node[alternate]))*4.0),0,10000);
-        selected[3]=learning_penalty(side,zone_goal,primary+1);
-        other[3]=learning_penalty(side,zone_goal,alternate+1);
-        selected[4]=other[4]=4500;
-        if(learning_begin(g_round,g_player_life[g_reflex],g_reflex_userid,side,zone_goal,primary+1,alternate+1,primary+1,selected,other)){
-            g_episode_start=g_episode_last_at=now;g_episode_distance=get_distance_f(from,goal);
-            g_episode_hp=get_user_health(g_reflex);g_episode_stall=0;
-            copy_point(g_episode_goal,goal);
-        }
+    if(g_lr_in_flight && (!zone_goal || g_lr_primary!=primary+1 || g_lr_goal!=zone_goal ||
+        get_distance_f(goal,g_episode_goal)>35.0)) finish_approach(lr_replanned,from,now);
+    if(zone_goal){
+        if(alternate!=NAV_NONE && get_distance_f(g_nav_node[primary],g_nav_node[alternate])<=30.0) alternate=NAV_NONE;
+        start_approach(from,goal,now,zone_goal,primary+1,alternate==NAV_NONE ? -1 : alternate+1,
+            floatround(first),alternate==NAV_NONE ? -1 : floatround(second));
     }
     new destination=primary;
     while(destination!=NAV_NONE && g_nav_count_path<NAV_LIMIT){
@@ -179,6 +167,9 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
     new trace=create_tr2(), bool:reachable=false, Float:point[3];
     if(nav_walk(origin,goal,trace)){
         reachable=true;
+        if(!g_probe && equal(g_goal,"objective") && equal(g_reason,"approach_site") && g_site_choice>=0 &&
+            !g_lr_in_flight && now>=g_episode_retry && get_distance_f(origin,goal)>=80.0)
+            start_approach(origin,goal,now,1+g_site_choice,0,-1,floatround(get_distance_f(origin,goal)),-1);
         copy_point(point,goal);
         g_nav_cursor=g_nav_count_path=0;
     }else{
@@ -192,7 +183,13 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
         }
         if(g_nav_cursor){
             new node=g_nav_path[g_nav_cursor-1];
-            if(get_distance_f(origin,g_nav_node[node])<25.0){
+            new Float:dx=g_nav_node[node][0]-origin[0],Float:dy=g_nav_node[node][1]-origin[1];
+            new bool:passed=get_distance_f(origin,g_nav_node[node])<25.0;
+            if(!passed && g_nav_cursor>1 && dx*dx+dy*dy<24.0*24.0 &&
+                floatabs(g_nav_node[node][2]-origin[2])<=32.0){
+                passed=nav_walk(origin,g_nav_node[g_nav_path[g_nav_cursor-2]],trace);
+            }
+            if(passed && g_nav_cursor>1){
                 g_nav_last_node=node;
                 g_nav_best=999999.0;
                 g_nav_progress=now;
