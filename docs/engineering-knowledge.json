@@ -3,6 +3,46 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "game-ai-engine-sources",
+      "shard": "bridge-01",
+      "keys": [
+        "gameplay",
+        "yapb",
+        "amx mod x",
+        "typed delegation"
+      ],
+      "record_ids": [
+        "game-ai-engine-sources-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "game-ai-learning-sources",
+      "shard": "bridge-01",
+      "keys": [
+        "game-autoresearch",
+        "frozen evaluation",
+        "approach scorer"
+      ],
+      "record_ids": [
+        "game-ai-learning-sources-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "game-ai-vision-sources",
+      "shard": "bridge-01",
+      "keys": [
+        "firefly",
+        "vision recency",
+        "capture generations"
+      ],
+      "record_ids": [
+        "game-ai-vision-sources-01"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "observer-alternatives",
       "shard": "bridge-01",
       "keys": [

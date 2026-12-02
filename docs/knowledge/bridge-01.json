@@ -2,6 +2,55 @@
   "schema": 1,
   "records": [
     {
+      "id": "game-ai-engine-sources-01",
+      "component": "bridge",
+      "topic": "game-ai-engine-sources",
+      "kind": "contract",
+      "statement": "The pinned gameplay registry records separate visibility, native weapon execution and game effects.",
+      "rationale": "Aura and Recast are design references. YaPB remains the comparator and AMX Mod X supplies the existing API. The matched GoldSrc exposure and the ordinary round verify scoped engine outcomes.",
+      "reference": "docs/GAME-AI-REFERENCES.md",
+      "commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
+      "dependencies": [
+        "docs/game-ai-references.json",
+        "docs/CS16-PLAYABLE-TEAMMATE.md"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
+      "id": "game-ai-learning-sources-01",
+      "component": "bridge",
+      "topic": "game-ai-learning-sources",
+      "kind": "contract",
+      "statement": "The pinned learning registry supports bounded reservations and comparing inactive candidates under frozen evaluation.",
+      "rationale": "Game Autoresearch and the other research sources were reviewed for design. Local A/B/C still requires eligible observed engagements and exact live receipts.",
+      "reference": "docs/GAME-AI-REFERENCES.md",
+      "commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
+      "dependencies": [
+        "docs/game-ai-references.json",
+        "src/cs16_learning/store.rs",
+        "src/cs16_learning/qualification.rs"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
+      "id": "game-ai-vision-sources-01",
+      "component": "bridge",
+      "topic": "game-ai-vision-sources",
+      "kind": "contract",
+      "statement": "The pinned Vision registry records latest-only scheduling and selected-window lifecycle rules.",
+      "rationale": "FireFly is AGPL reference material. ReflexVision keeps its native WGC path with generation-checked results. No FireFly source, model or asset is incorporated.",
+      "reference": "docs/GAME-AI-REFERENCES.md",
+      "commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
+      "dependencies": [
+        "docs/game-ai-references.json",
+        "tools/ReflexVision-WindowSession.cs"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "observer-pin-01",
       "component": "bridge",
       "topic": "observer-pin",
