@@ -5,6 +5,10 @@ $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $token=[guid]::NewGuid().ToString('N')
 $fixture=Join-Path $temp ('ReflexCoreLobbyService-'+$token)
 [void][IO.Directory]::CreateDirectory($fixture)
+# The service opens this file before starting the owned child.
+$settings=Join-Path $fixture 'data/settings'
+[void][IO.Directory]::CreateDirectory($settings)
+[IO.File]::WriteAllText((Join-Path $settings 'cs16-practice.json'),'{}')
 $engine=Join-Path $fixture 'InlineLobbyService.ps1'
 $source=[IO.File]::ReadAllText((Join-Path $root 'tools/ReflexCore-CS16LobbyService.ps1'))
 $original='Local\ReflexCoreTeamPlay'
