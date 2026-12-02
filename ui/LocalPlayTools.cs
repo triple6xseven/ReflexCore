@@ -185,7 +185,7 @@ public sealed partial class StudioWindow
                     "Requested " + Display(currentMode) + "  ·  Server " +
                     (serverMode.Length == 0 ? "waiting for actor status" : Display(serverMode)) +
                     (serverMode.Length != 0 && serverMode != currentMode ? " (awaiting acknowledgement)" : "") +
-                    "  ·  Evaluation " + Display(validation);
+                    "  ·  V1 evaluation " + Display(validation);
                 progress.Text = eligible.ToString(CultureInfo.InvariantCulture) + " eligible v1 samples  ·  " +
                     ((long)WidgetSettings.Number(values, "experience_entries", 0)).ToString(CultureInfo.InvariantCulture) + " experience entries";
                 if (values.TryGetValue("fit_budget", out var budget) && budget is Dictionary<string, object> reservation)
@@ -194,11 +194,32 @@ public sealed partial class StudioWindow
                 var activeExperience = WidgetSettings.String(values, "active_experience");
                 if (activeExperience.Length != 0) progress.Text += "  ·  Experience " + activeExperience;
                 var candidate = WidgetSettings.String(values, "latest_candidate");
-                if (candidate.Length != 0) progress.Text += "  ·  Candidate " + candidate;
+                if (candidate.Length != 0) progress.Text += "  ·  v1 candidate " + candidate;
+                if (values.TryGetValue("v2_status", out var v2) && v2 is Dictionary<string, object> trained)
+                {
+                    var v2Candidate = WidgetSettings.String(trained, "candidate");
+                    var generation = WidgetSettings.String(trained, "final_weights");
+                    var updates = (long)WidgetSettings.Number(trained, "updates", 0);
+                    if (v2Candidate.Length == 64 && generation.Length == 64)
+                        progress.Text += $"\nV2 candidate {v2Candidate.Substring(0, 12)}  ·  Weights {generation.Substring(0, 12)}  ·  {updates} updates";
+                    if (trained.TryGetValue("assessment", out var assessment) && assessment is Dictionary<string, object> panel)
+                    {
+                        var empirical = WidgetSettings.String(panel, "experience_vs_baseline");
+                        var neural = WidgetSettings.String(panel, "neural_vs_experience");
+                        var empiricallyChanged = (long)WidgetSettings.Number(panel, "changed_empirical", 0);
+                        var neurallyChanged = (long)WidgetSettings.Number(panel, "changed_neural", 0);
+                        progress.Text += $"\nEvaluation  ·  Experience vs baseline {empirical} ({empiricallyChanged} changed)  ·  Neural vs experience {neural} ({neurallyChanged} changed)";
+                        if (panel.TryGetValue("observed", out var observed) && observed is System.Collections.IList arms &&
+                            arms.Count == 3 && arms[0] is int a && arms[1] is int b && arms[2] is int c)
+                            progress.Text += $"\nVerified decision and outcome pairs (A/B/C)  ·  {a}/{b}/{c} of 12 per arm";
+                    }
+                    else progress.Text += "\nEvaluation pending";
+                    progress.Text += "\nV2 candidate inactive";
+                }
                 if (WidgetSettings.Bool(values, "busy")) progress.Text += "  ·  Training";
                 else if (currentMode == "learn" && eligible < 24)
                     progress.Text += Count("admitted").Length > 0
-                        ? "  ·  Recording v2 evidence. The v2 fitter and evaluation are not qualified."
+                        ? "  ·  Recording v2 evidence. Policy changes require independent evaluation."
                         : $"  ·  Collecting. {24 - eligible} more eligible samples needed for fitting.";
                 Enable();
             });
@@ -261,7 +282,7 @@ public sealed partial class StudioWindow
         actions.Add(Add("Learning Off", () => SetMode("off")));
         actions.Add(Add("Observe", () => SetMode("observe")));
         actions.Add(Add("Learn while playing", () => SetMode("learn")));
-        fitButton = Add("Fit practice candidate", Fit);
+        fitButton = Add("Fit v1 practice candidate", Fit);
         cancelButton = Add("Cancel fit", CancelFit);
         refreshButton = Add("Refresh status", ReadStatus);
         Enable();
