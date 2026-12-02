@@ -1,3 +1,9 @@
+## Unreleased - Local CS 1.6 teammate
+
+- Add inline controls for the owned loopback lobby and selected-window ReflexVision.
+- Separate target visibility, shot eligibility, weapon readback and independent damage evidence.
+- Keep local training outputs inactive and report reservations and owned server policy separately.
+
 ## Unreleased - Model Console lifecycle
 
 - Fence load, residency verification and lease publication against competing watchers and loads.

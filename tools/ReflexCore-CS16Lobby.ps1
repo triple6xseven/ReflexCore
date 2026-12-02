@@ -1,14 +1,18 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
-    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$AllowLan)
+param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
+    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime)
 $ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
 $private=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $second=Join-Path $private 'CS16ReplayClient/hl.exe'
 $port=27164
 if ($ProbeVision) { $ProbeClient = $true }
+if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke -or $InstallKeys -or $ServiceRoot)) {
+    throw 'Choose the normal round probe by itself.'
+}
 function Set-LobbyKeys([string]$Exe){
     if(!(Test-Path -LiteralPath $Exe -PathType Leaf) -or (Split-Path $Exe -Leaf) -ine 'hl.exe'){throw 'Choose hl.exe from Counter-Strike 1.6.'}
     $game=Join-Path (Split-Path $Exe -Parent) 'cstrike'
@@ -41,7 +45,13 @@ function Start-Lobby {
     if((Get-Process hlds -ErrorAction SilentlyContinue | Where-Object Path -eq $server) -or (Get-NetUDPEndpoint -LocalPort $port -ErrorAction SilentlyContinue)){throw 'The lab server or lobby port is busy.'}
     $addons=Join-Path $game 'addons'
     $bot=Join-Path $addons 'yapb'
+    $buildManifest=Join-Path $root 'data/settings/cs16-lobby-build.json'
+    $prepared=if(Test-Path -LiteralPath $buildManifest -PathType Leaf){
+        if((Get-Item -LiteralPath $buildManifest).Length -gt 8192){throw 'The local lobby build manifest is too large.'}
+        Get-Content -LiteralPath $buildManifest -Raw | ConvertFrom-Json
+    }else{$null}
     if(!(Test-Path $bot)){
+        if($prepared -or $ServiceRoot){throw 'Prepare the qualified local YaPB files before starting the lobby.'}
         $stage=Join-Path $private ('staging/lobby-'+[guid]::NewGuid())
         [void][IO.Directory]::CreateDirectory($stage)
         $archive=Join-Path $stage 'bot.zip'
@@ -61,6 +71,11 @@ function Start-Lobby {
     $planner=Join-Path $root 'examples/plan_cs16_bsp_route.py'
     $map=Join-Path $game 'maps/de_dust2.bsp'
     $mapSha=(Get-FileHash -LiteralPath $map).Hash
+    if($prepared -and ($prepared.schema -cne 'reflexcore.cs16.lobby-build.v1' -or
+        $prepared.server_sha256 -ine (Get-FileHash -LiteralPath $server).Hash -or $prepared.map_sha256 -ine $mapSha -or
+        $prepared.plugin_sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $prepared.routes.Count -ne 4)){
+        throw 'The prepared lobby does not match the owned server or map.'
+    }
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-map.txt'),$mapSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
     $key=(Get-FileHash -LiteralPath $planner).Hash+$mapSha
     foreach($corridor in 0..3){
@@ -68,6 +83,7 @@ function Start-Lobby {
         $side=if($corridor -lt 2){'t'}else{'ct'}
         $cache=Join-Path $lobby ("route-"+$corridor+"-"+$key+".txt")
         if(!(Test-Path -LiteralPath $cache)){
+            if($prepared){throw 'An offline lobby route is missing. Restore the qualified build.'}
             $json=& py.exe -3 $planner $map --auto --lobby-spawn --lobby-team $side --lobby-site $site 2>$null
             if($LASTEXITCODE -ne 0){throw 'Dust II corridor planning failed.'}
             $points=($json -join ' ' | ConvertFrom-Json).waypoints
@@ -75,13 +91,19 @@ function Start-Lobby {
             $lines=foreach($point in $points){[string]::Format([cultureinfo]::InvariantCulture,'{0} {1} {2}',$point.x,$point.y,$point.z)}
             [IO.File]::WriteAllLines($cache,[string[]]$lines)
         }
+        if($prepared -and $prepared.routes[$corridor] -ine (Get-FileHash -LiteralPath $cache).Hash){
+            throw 'An offline lobby route differs from the qualified build.'
+        }
         Copy-Item -LiteralPath $cache -Destination (Join-Path $lobby ("route"+$corridor+".txt")) -Force
     }
     $compiler=Join-Path $addons 'amxmodx/scripting/amxxpc.exe'
     $binary=Join-Path $addons 'amxmodx/plugins/reflexcore_lobby.amxx'
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     $staged=Join-Path (Split-Path $binary -Parent) ('reflex-lobby-'+[guid]::NewGuid().ToString('N')+'.amxx')
-    try{
+    if($prepared){
+        $pluginSha=(Get-FileHash -LiteralPath $binary).Hash
+        if($prepared.plugin_sha256 -ine $pluginSha){throw 'The installed lobby plugin differs from the qualified build.'}
+    }else{try{
         & $compiler (Join-Path $assets 'reflexcore_lobby.sma') ("-i"+(Split-Path $compiler)+"/include") ("-i"+$assets) ("-o"+$staged) | Out-Null
         if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $staged -PathType Leaf)){throw 'The lobby plugin did not compile.'}
         $pluginSha=(Get-FileHash -LiteralPath $staged).Hash
@@ -90,7 +112,7 @@ function Start-Lobby {
                 [IO.File]::Replace($staged,$binary,(Join-Path $lobby 'reflexcore_lobby.amxx.previous'))
             }
         }else{[IO.File]::Move($staged,$binary)}
-    }finally{if([IO.File]::Exists($staged)){[IO.File]::Delete($staged)}}
+    }finally{if([IO.File]::Exists($staged)){[IO.File]::Delete($staged)}}}
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     # The single lobby owner has fenced this directory. Clear commands and
     # status from the previous server before registering the new process.
@@ -104,9 +126,10 @@ function Start-Lobby {
     $commands=@('hostname "ReflexCore | Local team play"','sv_lan 1','rc_practice_enabled 0','mp_autoteambalance 0','mp_limitteams 0','mp_freezetime 1','mp_startmoney 16000','mp_logdetail 3','yb_quota 0','log on','meta list','amxx plugins')
     if($lanAddress){$commands+="rc_lobby_host $lanAddress"}
     if($ProbeRound){$commands+='mp_roundtime 1';$commands+='mp_c4timer 15'}
+    if($ProbeNormalRound){$commands+='mp_roundtime';$commands+='mp_c4timer'}
     if($ProbeClient){$commands+='rc_lobby_probe_client 1'}
-    if($Probe -or $ProbeRound){$commands+='rc_lobby_probe'}
-    $configName=if($Probe -or $ProbeClient -or $ProbeRound){'rc-lobby-probe.cfg'}else{'rc-lobby.cfg'}
+    if($Probe -or $ProbeRound -or $ProbeNormalRound){$commands+='rc_lobby_probe'}
+    $configName=if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){'rc-lobby-probe.cfg'}else{'rc-lobby.cfg'}
     [IO.File]::WriteAllLines((Join-Path $game $configName),[string[]]$commands)
     $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll +localinfo mm_pluginsfile addons/reflex-lobby/meta.ini +localinfo amxx_cfg addons/reflex-lobby/core.ini +localinfo amxx_plugins addons/reflex-lobby/plugins.ini +ip $bind +sv_lan 1 -port $port +maxplayers 8 +servercfgfile $configName +map de_dust2"
     $script:logPath=Join-Path $lab 'qconsole.log'
@@ -139,12 +162,16 @@ function Start-Lobby {
 }
 
 function Get-LobbyClientPath {
-    if(!(Test-Path -LiteralPath $second)){
+    $selected=Join-Path $private 'cs16-lobby-client.txt'
+    if(Test-Path -LiteralPath $selected -PathType Leaf){
+        if((Get-Item -LiteralPath $selected).Length -gt 4096){throw 'The saved client selection is invalid.'}
+        $second=[IO.File]::ReadAllText($selected).Trim()
+    }elseif(!(Test-Path -LiteralPath $second -PathType Leaf)){
         $saved=Join-Path $private 'cs16-replay-client.txt'
-        if(Test-Path (Join-Path $private 'cs16-lobby-client.txt')){$saved=Join-Path $private 'cs16-lobby-client.txt'}
-        if(!(Test-Path -LiteralPath $saved)){throw 'Choose your client using Install keys for my game first.'}
+        if(!(Test-Path -LiteralPath $saved -PathType Leaf)){throw 'Choose your client using Install keys for my game first.'}
         $second=[IO.File]::ReadAllText($saved).Trim()
     }
+    if((Split-Path -Leaf $second) -ine 'hl.exe'){throw 'Choose an installed Counter-Strike hl.exe.'}
     return (Resolve-Path -LiteralPath $second).ProviderPath
 }
 function Open-LobbyClient {
@@ -153,7 +180,8 @@ function Open-LobbyClient {
     if($same.Count -gt 1 -or ($same.Count -eq 1 -and ($same[0].MainWindowTitle.StartsWith('[#]') -or
         $second -eq (Join-Path $private 'CS16ReplayClient\hl.exe')))){throw 'The second client is already open.'}
     Set-LobbyKeys $second
-    $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport 27165 +exec reflexcore-lobby.cfg +connect 127.0.0.1:$port"
+    $clientPort=if(Get-Process hl -ErrorAction SilentlyContinue){27166}else{27165}
+    $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort +exec reflexcore-lobby.cfg +connect 127.0.0.1:$port"
     if(Get-Process hl -ErrorAction SilentlyContinue){
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
         if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
@@ -168,7 +196,7 @@ if($ServiceRoot){
     Invoke-InlineLobby
     return
 }
-if($Probe -or $ProbeClient -or $ProbeRound){
+if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){
     if($ProbeClient){$expectedSecond=Get-LobbyClientPath}
     $proc=Start-Lobby
     $before=Get-Date
@@ -193,8 +221,9 @@ if($Probe -or $ProbeClient -or $ProbeRound){
                 & (Join-Path $PSScriptRoot 'ReflexCore-ReflexVision.ps1') -Action BenchmarkGame -GamePid $testGame[0].Id -Samples 10
             }
         }
-        elseif($ProbeRound){
-            $deadline=[DateTime]::UtcNow.AddSeconds(105)
+        elseif($ProbeRound -or $ProbeNormalRound){
+            $limit=if($ProbeNormalRound){330}else{105}
+            $deadline=[DateTime]::UtcNow.AddSeconds($limit)
             do{
                 Start-Sleep -Seconds 1
                 $stream=[IO.File]::Open($logPath,'Open','Read','ReadWrite')
@@ -224,12 +253,13 @@ if($Probe -or $ProbeClient -or $ProbeRound){
     }
     if($fresh -notmatch 'ReflexCore Local Lobby' -or $fresh -notmatch '"ReflexCore<.*joined team "TERRORIST"' -or $fresh -notmatch 'Probe-CT.*joined team "CT"'){throw 'Lobby or bot join was not confirmed by the server.'}
     if($fresh -notmatch 'Lobby Reflex patrol displacement exceeded 160 units'){throw 'Reflex joined but map movement was not observed.'}
-    if($ProbeRound){
+    if($ProbeRound -or $ProbeNormalRound){
         $round=[regex]::Match($fresh,'(?s)World triggered "Round_Start".*?Team "(CT|TERRORIST)" triggered "([^"]+)"')
         if(!$round.Success){throw 'No terminal team result was recorded before the round deadline.'}
         $hits=[regex]::Matches($round.Value,'"ReflexCore<[^"]+" attacked ').Count
         $kills=[regex]::Matches($round.Value,'"ReflexCore<[^"]+" killed ').Count
         "Round result: $($round.Groups[2].Value); Reflex damage events: $hits; kills: $kills"
+        if($ProbeNormalRound -and $hits -eq 0 -and $kills -eq 0){throw 'No attributed Reflex damage in the normal round.'}
     }
     'Local teams and independent Reflex movement verified.'
     return

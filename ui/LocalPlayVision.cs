@@ -82,6 +82,7 @@ public sealed partial class StudioWindow
         var lastUpdate = 0L;
         var lastDelivery = 0L;
         var delivered = 0;
+        var superseded = 0L;
         var detected = 0;
         var lastDetected = 0L;
         var ages = new List<double>(120);
@@ -158,6 +159,7 @@ public sealed partial class StudioWindow
             sequence = 0;
             generation = -1;
             delivered = 0;
+            superseded = 0;
             ages.Clear();
             ClearFrame(message);
             viewport.Height = 136;
@@ -174,6 +176,7 @@ public sealed partial class StudioWindow
             sequence = 0;
             generation = -1;
             delivered = 0;
+            superseded = 0;
             ages.Clear();
             lastUpdate = lastDelivery = time.ElapsedMilliseconds;
             capturedSince = DateTime.UtcNow;
@@ -202,6 +205,10 @@ public sealed partial class StudioWindow
                 var sources = VisionFrameSession.Enumerate();
                 int index = selected == null ? -1 : Array.FindIndex(sources, item =>
                     item.Pid == selected.Pid && item.Window == selected.Window && item.CreationFileTime == selected.CreationFileTime);
+                if (capture != null && !Array.Exists(sources, item => captureSource != null &&
+                    item.Pid == captureSource.Pid && item.Window == captureSource.Window &&
+                    item.CreationFileTime == captureSource.CreationFileTime))
+                    StopPreview("Capture source closed or changed. Select the current window.");
                 source.ItemsSource = sources;
                 source.SelectedIndex = index >= 0 ? index : (sources.Length == 1 ? 0 : -1);
                 if (capture == null && sources.Length == 0) state.Text = "Open CS 1.6 and refresh the source list.";
@@ -222,7 +229,7 @@ public sealed partial class StudioWindow
             {
                 Owner = this, Title = "ReflexVision Stream", Width = 720, Height = 460,
                 MinWidth = 320, MinHeight = 240, Background = Brushes.Black, Content = contents,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowActivated = false
             };
             stream.Closed += (_, _) =>
             {
@@ -240,6 +247,14 @@ public sealed partial class StudioWindow
         timer.Tick += (_, _) =>
         {
             if (capture == null) return;
+            var sourceState = capture.State;
+            if (sourceState == VisionCaptureState.SourceLost || sourceState == VisionCaptureState.ProtocolError ||
+                sourceState == VisionCaptureState.Unsupported || sourceState == VisionCaptureState.AccessDenied ||
+                sourceState == VisionCaptureState.Unresponsive)
+            {
+                StopPreview(capture.Status);
+                return;
+            }
             var now = time.ElapsedMilliseconds;
             if (now >= nextStopRead)
             {
@@ -262,6 +277,7 @@ public sealed partial class StudioWindow
                     if (streamImage != null) streamImage.Source = frame;
                 }
                 frame.WritePixels(new Int32Rect(0, 0, data.Width, data.Height), pixels, data.Stride, 0);
+                if (generation == data.Generation && sequence > 0) superseded += Math.Max(0, data.Sequence - sequence - 1);
                 sequence = data.Sequence;
                 generation = data.Generation;
                 lastDelivery = now;
@@ -294,7 +310,7 @@ public sealed partial class StudioWindow
                 ageText = $"  ·  Frame age p50 {median:F0} ms, p95 {tail:F0} ms";
             }
             var dimensions = frame == null ? "" : $"  ·  {frame.PixelWidth}×{frame.PixelHeight}";
-            state.Text = $"{capture.Status}  ·  {capture.Backend}  ·  {actual:F1}/{capture.RequestedFps} FPS" + dimensions + ageText;
+            state.Text = $"{capture.Status}  ·  {capture.Backend}  ·  {actual:F1}/{capture.RequestedFps} FPS  ·  {superseded} frames superseded" + dimensions + ageText;
             if (detector != null)
             {
                 var rate = detected * 1000.0 / (now - lastUpdate);
@@ -340,6 +356,11 @@ public sealed partial class StudioWindow
             else if (capture != null && stream == null) StopPreview("Preview stopped.");
         };
         Closed += (_, _) => StopPreview("Preview stopped.");
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized && capture != null && stream == null)
+                StopPreview("Preview stopped while Studio was minimized.");
+        };
         RefreshSources();
     }
 }

@@ -4,6 +4,7 @@ use serde::de::DeserializeOwned;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::time::{Duration, Instant};
 use std::{fs, path::PathBuf};
 
 const MAX_LOG: u64 = 16 * 1024 * 1024;
@@ -294,7 +295,13 @@ pub(super) fn status(path: &Path) -> Result<()> {
     let mut busy = false;
     let mut latest: Option<String> = None;
     let mut experience_entries = 0;
+    let mut budget = (0_u32, 0_u32);
     if let Some(db) = db(&path, false)? {
+        budget = db.query_row(
+            "SELECT COUNT(*),COALESCE(SUM(reserved_updates),0) FROM fit",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         busy = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM fit WHERE state='running')",
             [],
@@ -341,7 +348,10 @@ pub(super) fn status(path: &Path) -> Result<()> {
         serde_json::json!({"schema":"reflexcore.cs16.learning.status.v1",
         "ready":scope.is_some() && source.is_some(),"mode":mode.name(),"samples":samples,"observed_samples":observed_samples,"latest_candidate":latest,
         "experience_entries":experience_entries,"active_experience":active_experience,
-        "active_checkpoint":null,"qualification":"NOT_RUN","busy":busy})
+        "active_checkpoint":null,"qualification":"NOT_RUN","busy":busy,
+        "fit_budget":{"attempts_reserved":budget.0,"updates_reserved":budget.1,
+                      "attempts_remaining":FITS.saturating_sub(budget.0),
+                      "updates_remaining":MAX_UPDATES.saturating_sub(budget.1)}})
     );
     Ok(())
 }
@@ -381,6 +391,7 @@ pub(super) fn cancel(path: &Path) -> Result<()> {
 }
 
 pub(super) fn fit(path: &Path) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(55);
     let path = root(path)?;
     let (map, _) = scope(&path)?.ok_or("no owned lobby identity")?;
     if mode(&path)?.0 != Mode::Learn {
@@ -415,8 +426,8 @@ pub(super) fn fit(path: &Path) -> Result<()> {
         [],
     )?;
     let (fits, updates, earliest): (u32, u32, Option<i64>) = tx.query_row(
-        "SELECT COUNT(*),COALESCE(SUM(reserved_updates),0),MIN(started) FROM fit WHERE map_sha=?1",
-        [&map],
+        "SELECT COUNT(*),COALESCE(SUM(reserved_updates),0),MIN(started) FROM fit",
+        [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let now: i64 = tx.query_row("SELECT unixepoch()", [], |r| r.get(0))?;
@@ -427,13 +438,31 @@ pub(super) fn fit(path: &Path) -> Result<()> {
         tx.commit()?;
         return Err("approach study fitting allowance exhausted".into());
     }
+    let duplicate: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM fit WHERE map_sha=?1 AND data_sha=?2 AND state='finished')",
+        params![map, data_sha],
+        |r| r.get(0),
+    )?;
+    if duplicate {
+        tx.commit()?;
+        return Err("a candidate already exists for the frozen training set".into());
+    }
+    let headroom = crate::neural_runtime::local_resource_headroom()?;
+    if Instant::now() >= deadline
+        || headroom.available < 768 * 1024 * 1024
+        || headroom.commit < 1024 * 1024 * 1024
+    {
+        return Err("insufficient Windows resource headroom for a fit".into());
+    }
     tx.execute("INSERT INTO fit(map_sha,data_sha,reserved_updates,started,state) VALUES(?1,?2,?3,?4,'running')",
         params![map,data_sha,FIT_UPDATES,now])?;
     let id = tx.last_insert_rowid();
     tx.commit()?;
     let stop = path.join("fit.stop");
     let cancelled = || {
-        mode(&path).map_or(true, |value| value.0 != Mode::Learn)
+        Instant::now() >= deadline
+            || crate::task_integrity::cancelled()
+            || mode(&path).map_or(true, |value| value.0 != Mode::Learn)
             || read_text(&stop, 32)
                 .map_or(true, |v| v.as_deref().is_some_and(|s| s == id.to_string()))
     };
@@ -444,6 +473,23 @@ pub(super) fn fit(path: &Path) -> Result<()> {
                 return Err("frozen training identity changed".into());
             }
             let sha = hash(&artifact)?;
+            // An orphaned export has no effect. Publish the completed receipt after writing the immutable export.
+            if let Err(error) =
+                save_experience_artifact(&path, &map, &sha, &base, &artifact.experience)
+            {
+                db.execute(
+                    "UPDATE fit SET state='refused' WHERE id=?1 AND state='running'",
+                    [id],
+                )?;
+                return Err(error);
+            }
+            if cancelled() {
+                db.execute(
+                    "UPDATE fit SET state='cancelled' WHERE id=?1 AND state='running'",
+                    [id],
+                )?;
+                return Err("fit cancelled before publication".into());
+            }
             db.execute("UPDATE fit SET state='finished',candidate_sha=?2,payload=?3 WHERE id=?1 AND state='running'",
                 params![id,sha,serde_json::to_string(&artifact)?])?;
             // Preview includes the observed available alternatives. They were not given outcome labels.
@@ -461,14 +507,12 @@ pub(super) fn fit(path: &Path) -> Result<()> {
                 Some(&artifact.scorer),
             )
             .map(|(c, cost)| (c.option, cost));
-            // Between-round publication applies only empirical costs. The scalar candidate is shadow-only pending held-out acceptance.
-            publish_experience(&path, &map, &sha, &base, &artifact.experience)?;
             println!(
                 "{}",
                 serde_json::json!({"schema":"reflexcore.cs16.learning.fit.v1",
                 "state":"candidate_saved","candidate":sha,"samples":rows.len(),"updates":artifact.updates,
                 "parameters":PARAMS,"threads":1,"qualification":"NOT_RUN","scorer_active":false,
-                "initial_weights":artifact.initial_weights_sha,"experience_staged":true,
+                "initial_weights":artifact.initial_weights_sha,"experience_staged":false,
                 "replay_diagnostic":{"baseline":baseline,"experience":adapted,"scorer":neural}})
             );
             Ok(())
@@ -490,7 +534,7 @@ pub(super) fn fit(path: &Path) -> Result<()> {
     }
 }
 
-fn publish_experience(
+fn save_experience_artifact(
     path: &Path,
     map: &str,
     sha: &str,
@@ -511,11 +555,7 @@ fn publish_experience(
             e.count
         )?;
     }
-    atomic(&path.join(format!("experience-{sha}.txt")), text.as_bytes())?;
-    atomic(
-        &path.join("experience-next.txt"),
-        format!("{sha}\n").as_bytes(),
-    )
+    atomic(&path.join(format!("experience-{sha}.txt")), text.as_bytes())
 }
 
 pub(super) fn observed_rows(path: &Path, map: &str) -> Result<Vec<Episode>> {
@@ -587,11 +627,17 @@ mod tests {
         fs::write(root.join(SOURCE), replay).unwrap();
         assert_eq!(log(&root, &row.map_sha).unwrap().len(), TRAIN_EPISODES);
         fit(&root).unwrap();
-        let next = read_text(&root.join("experience-next.txt"), 80)
-            .unwrap()
+        assert!(!root.join("experience-next.txt").exists());
+        assert!(!root.join("experience-active.txt").exists());
+        let ledger = db(&root, false).unwrap().unwrap();
+        let sha: String = ledger
+            .query_row(
+                "SELECT candidate_sha FROM fit WHERE state='finished'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
-        let sha = next.trim();
-        let policy = load_artifact(&root, sha).unwrap().unwrap();
+        let policy = load_artifact(&root, &sha).unwrap().unwrap();
         assert_eq!(policy.data_sha, hash(&stored).unwrap());
         assert_eq!(policy.experience.len(), 2);
         let receipt = format!("experience-{sha}.txt");
@@ -601,6 +647,15 @@ mod tests {
             row.map_sha, row.behavior
         )));
         assert_eq!(text.lines().count(), 3);
+        assert!(fit(&root)
+            .unwrap_err()
+            .to_string()
+            .contains("already exists"));
+        let attempts: u32 = ledger
+            .query_row("SELECT COUNT(*) FROM fit", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(attempts, 1);
+        drop(ledger);
         set_mode(&root, Mode::Off).unwrap();
         assert!(fit(&root).is_err());
         assert_eq!(read_text(&root.join(receipt), 4096).unwrap().unwrap(), text);

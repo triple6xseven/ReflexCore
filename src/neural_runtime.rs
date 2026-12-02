@@ -3,6 +3,7 @@ pub(crate) mod ollama;
 pub(crate) mod campaign;
 pub(crate) mod llama;
 mod owned;
+pub(crate) use owned::headroom as local_resource_headroom;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]

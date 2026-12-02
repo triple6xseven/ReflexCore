@@ -266,7 +266,8 @@ public lobby_spawn(id) {
 public lobby_round_end(){
     g_frozen=true;
     if(owned_reflex()) server_print("Lobby life: patrol_cells_entered=%d visible_enemy_ticks=%d attack_clip_decrements=%d",g_cell_transitions,g_visible_samples,g_clip_decrements);
-    if(g_probe && owned_reflex()) server_print("Lobby fire gates: contact_ticks=%d ready_ticks=%d attack_requests=%d",g_probe_contact_ticks,g_probe_ready_ticks,g_probe_fire_requests);
+    if(g_probe && owned_reflex()) server_print("Lobby fire gates: contact_ticks=%d lost_contact=%d ready_ticks=%d aim_refused=%d attack_requests=%d enemy_hit_traces=%d",
+        g_probe_contact_ticks,g_probe_lost_contact,g_probe_ready_ticks,g_probe_aim_refused,g_probe_fire_requests,g_probe_hits);
 }
 
 actor_order(const order[]){
@@ -310,6 +311,9 @@ public lobby_state(){
     fprintf(status,"schema=reflexcore.cs16.actor.v1^nversion=%s^ngoal=%s^naim=%s^nreason=%s^nteam=%s^nround=%d^nlife=%d^nbomb=%s^nlast=%s^nlearning_samples=%d^n",
         LOBBY_VERSION,g_goal,g_precision ? "precision" : "normal",g_reason,team==CS_TEAM_T ? "t" : (team==CS_TEAM_CT ? "ct" : "none"),
         g_round,g_reflex ? g_player_life[g_reflex] : 0,bomb,g_last,g_lr_seq);
+    new mode=learning_mode();
+    fprintf(status,"learning_mode=%s^nlearning_policy=%s^nlearning_experience=%s^n",
+        mode==LEARN_ADAPT ? "learn" : (mode==LEARN_OBSERVE ? "observe" : "off"),g_lr_behavior,g_lr_cost_id);
     fclose(status);
 }
 

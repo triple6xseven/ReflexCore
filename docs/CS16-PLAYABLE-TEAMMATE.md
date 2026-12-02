@@ -16,6 +16,12 @@ The two-client fixture uses a private loopback server and reserved client ports 
 
 ## Implementation and evidence
 
+The resumed controlled panel ran two paired Normal exposures against the archived main and two Precision exposures in the original lab map. Both actors used the same engine, AK-47, 160-unit spacing and an unarmored, stationary opponent. The fixture waited for engine round start and settled the passive target. Main recorded two damaging attacks and two rounds expended per exposure. The repaired Normal profile recorded three of each. Precision recorded one expended round, one verified first head hit and one damage event in each exposure. This is a narrow positive sample, with no armored, moving or occluded Precision denominator.
+
+The repaired actor separates current enemy visibility from shot eligibility, including head-only aiming in Precision. It reads the same owned active weapon entity before and after the engine tick. The old player-state accessor had undercounted the last shot when the round ended. The independent hit and damage logs remain distinct from contact, aim refusal and requested fire.
+
+In the full-timer Dust II probe against pinned YaPB, the normal profile moved more than 160 units and independently logged two damaging attacks. CT won the round. The server reported its existing settings of a 5-minute round and 45-second bomb timer. No plant or defuse was verified in that round. The earlier 210-second run reached contact but did not wait for a terminal round. The full probe is `-ProbeNormalRound` on a disposable owned server.
+
 The current navigation graph is a bounded union of four BSP-validated corridors from T and CT spawns. Active paths are found from the live actor position to a current reachable goal. Hull and floor checks guard attachments and waypoint progress. Temporarily blocked edges are penalized, with conservative failure when no path can be attached. A model or experience score cannot legalize an edge.
 
 Target observations use engine hit traces, distance, finite view angles, expiry and player generation. Target evidence is separate from movement intents. Precision accepts only traces through a verified animated head hitgroup. No origin offset alone establishes a head target. Objective state uses the engine's plant, defuse, drop, pickup and terminal events. Planted location is learned from local observation, not route ordinal. Opponent position and damage logs are evaluator evidence.

@@ -124,22 +124,6 @@ stock learning_setup() {
     }
 }
 
-stock learning_round() {
-    if (!g_lr_map[0] || learning_mode() != LEARN_ADAPT) return;
-    new queued[65], path[192];
-    if (!learning_read_line("addons/reflex-lobby/learning/experience-next.txt", queued, charsmax(queued)) ||
-        !learning_hash(queued, 64) || equal(queued, g_lr_cost_id)) return;
-    formatex(path, charsmax(path), "%s/experience-%s.txt", LEARN_DIR, queued);
-    if (learning_load_costs(path, queued)) {
-        new file = fopen("addons/reflex-lobby/learning/experience-active.txt", "wt");
-        if (file) {
-            fprintf(file, "%s^n", queued);
-            fclose(file);
-        }
-        server_print("Reflex approach experience applied at round boundary %s", queued);
-    }
-}
-
 stock learning_penalty(team, goal, option) {
     for (new i; i < g_lr_used; i++) {
         if (g_lr_rows[i][0] == team && g_lr_rows[i][1] == goal && g_lr_rows[i][2] == option)

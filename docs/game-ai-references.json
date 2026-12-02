@@ -1,0 +1,366 @@
+{
+  "schema": "reflexcore.game-ai-references.v1",
+  "entries": [
+    {
+      "id": "aura-autopilot",
+      "url": "https://github.com/ramenvr/autopilot",
+      "revision": "d6cd88c9a119f776b515d4e769e9427c4c5e5b41",
+      "reviewed": "2026-12-02",
+      "files": [
+        "autopilot/KIT.md",
+        "autopilot/kit/harness.py",
+        "autopilot/runtime.py",
+        "autopilot/evolve.py",
+        "autopilot/memory.py"
+      ],
+      "license": "Apache-2.0",
+      "disposition": "independent-pattern",
+      "mechanism": "Harness.Option stores legal options and drives a running executor over multiple ticks. Runtime, evolve and memory separate scheduling, a frozen evaluation identity and checkpoints.",
+      "decision": "Keep the engine tick independent from slower decisions. Recheck option legality after a generation change. No Jev, generated executors or observation/telemetry transfer.",
+      "local_paths": [
+        "games/cs16-practice/reflexcore_lobby_actor.inc"
+      ],
+      "validation": "Controlled GoldSrc contact and independent effects.",
+      "review_trigger": "Review changes to the option/executor boundary before adding optional planning."
+    },
+    {
+      "id": "game-autoresearch",
+      "url": "https://github.com/gameautoresearch/gameautoresearch.github.io",
+      "revision": "5c6eaac8e1a143d9d46d56c9aafdf4e7683d4d4e",
+      "reviewed": "2026-12-02",
+      "files": [
+        "harness/budget.py",
+        "harness/policy.py",
+        "harness/README.md",
+        "simulators/clash/autoresearch/starter/learner.py",
+        "simulators/polytopia/autoresearch/README.md"
+      ],
+      "license": "MIT for original code. Research environments and vendored game content have separate terms.",
+      "disposition": "independent-pattern",
+      "mechanism": "budget.choose and policy.source_identity separate budget charging, source identity and policy evaluation. Clash and Polytopia examples show starter and held-out boundaries.",
+      "decision": "Retain charge-before-fit and explicit frozen outcomes. Avoid Modal/CUDA and bundled environments.",
+      "local_paths": [
+        "src/cs16_learning/store.rs",
+        "src/cs16_learning/qualification.rs"
+      ],
+      "validation": "Synthetic ledger, interruption and frozen matched evaluator tests. Live comparison pending.",
+      "review_trigger": "Review when the first independently verified campaign can run or upstream receipt semantics change."
+    },
+    {
+      "id": "firefly",
+      "url": "https://github.com/AndrewAhn1000/FireFly",
+      "revision": "409377bfb46a8d5caf7282ada6932652154e9da7",
+      "reviewed": "2026-12-02",
+      "files": [
+        "native/latest_worker.hpp",
+        "native/capture_windows.cpp",
+        "native/recording.cpp",
+        "native/graph.cpp",
+        "native/onnx_node.cpp",
+        "worker/collection.py",
+        "docs/live-inference.md"
+      ],
+      "license": "AGPL-3.0. Models and data require separate terms.",
+      "disposition": "independent-pattern",
+      "mechanism": "LatestWorker keeps a bounded pending slot. Capture, recording, ONNX graph and collection are separate. The live guide describes fresh output and capture limits.",
+      "decision": "Keep bounded selected-window buffers and reject old-generation results. No code, capture assets, input hooks or models imported.",
+      "local_paths": [
+        "tools/ReflexVision-WindowSession.cs",
+        "tools/ReflexVision-PersonSession.cs",
+        "ui/LocalPlayVision.cs"
+      ],
+      "validation": "Owned paint fixture and two-window GoldSrc capture. Clean spectator and detector comparison tracked separately.",
+      "review_trigger": "Review on capture or explicit correction-pipeline changes."
+    },
+    {
+      "id": "game2player",
+      "url": "https://github.com/game2player/Game2Player",
+      "revision": "ea62b0db14efd2a85d30240d7b89dc36077a91fa",
+      "reviewed": "2026-12-02",
+      "files": [
+        "README.md",
+        "harnesses/policy/policies/base.py"
+      ],
+      "license": "Apache-2.0 for the reviewed source. Game assets and weights have independent terms.",
+      "disposition": "reference-only",
+      "mechanism": "Policy.act consumes a probe and emits canonical actions. The README separates collection and evaluation. No policy probes directory was found at this revision.",
+      "decision": "Keep native engine traces separate from action requests and from pixels.",
+      "local_paths": [
+        "src/cs16_combat_fixture.rs"
+      ],
+      "validation": "Existing fixture and new matched GoldSrc diagnostics independently verify hits.",
+      "review_trigger": "Review when a new game adapter is in scope."
+    },
+    {
+      "id": "yapb",
+      "url": "https://github.com/yapb/yapb",
+      "revision": "71bc38dfb82390f636b48091bc93e0916c9c955a",
+      "reviewed": "2026-12-02",
+      "files": [
+        "src/vision.cpp",
+        "src/weapons.cpp",
+        "src/combat.cpp",
+        "src/navigate.cpp",
+        "src/planner.cpp",
+        "src/practice.cpp"
+      ],
+      "license": "Unlicense in reviewed source headers. Verify binary and file notices before distribution.",
+      "disposition": "existing-dependency-and-independent-pattern",
+      "mechanism": "Vision, weapons, combat, navigation, planner and practice files separate visibility, weapon state and route experience. The pinned 4.4.957 binary is used as the existing independent opponent.",
+      "decision": "Preserve the opponent as comparator. Use independent hit traces, target continuity and bounded route repair.",
+      "local_paths": [
+        "games/cs16-practice/reflexcore_lobby_actor.inc"
+      ],
+      "validation": "Actual local comparison and loopback binary SHA check.",
+      "review_trigger": "Review before updating the installed comparator or candidate control mechanics."
+    },
+    {
+      "id": "amx-mod-x",
+      "url": "https://github.com/alliedmodders/amxmodx",
+      "revision": "edfa842d75d261bce362d40642a8c9731f75529e",
+      "reviewed": "2026-12-02",
+      "files": [
+        "plugins/include/csx.inc",
+        "plugins/include/fakemeta.inc"
+      ],
+      "license": "GPL-3.0-or-later with linked exceptions documented by AMX Mod X.",
+      "disposition": "existing-sdk",
+      "mechanism": "CSX and FakeMeta supply objective and native engine APIs. The installed 1.10.0.5488 SDK supplies Ham and CStrike item access for verified shots.",
+      "decision": "Use existing API calls and compare the same active weapon entity before and after the engine tick.",
+      "local_paths": [
+        "games/cs16-practice/reflexcore_lobby_actor.inc"
+      ],
+      "validation": "AMXX compile and verified shot and damage evidence.",
+      "review_trigger": "Review on server SDK or supported game DLL change."
+    },
+    {
+      "id": "regamedll-cs",
+      "url": "https://github.com/rehlds/ReGameDLL_CS",
+      "revision": "1f16a7f25c14225931f8df1abc51f68d18ded839",
+      "reviewed": "2026-12-02",
+      "files": [
+        "regamedll/dlls/bot/states/cs_bot_plant_bomb.cpp",
+        "regamedll/dlls/bot/states/cs_bot_defuse_bomb.cpp"
+      ],
+      "license": "Root MIT license. Reviewed PlantBombState and DefuseBombState retain older GPL and Valve exception headers.",
+      "disposition": "reference-only",
+      "mechanism": "The bot updates equip, objective location, cancel and completion separately.",
+      "decision": "Use real game mechanics and independent effects. Keep the existing DLL.",
+      "local_paths": [
+        "games/cs16-practice/reflexcore_lobby_actor.inc"
+      ],
+      "validation": "Objective implementation uses existing game events. Full A/B and CT campaign pending.",
+      "review_trigger": "Review exact per-file license and lifecycle when touching objective handling."
+    },
+    {
+      "id": "recast-detour",
+      "url": "https://github.com/recastnavigation/recastnavigation",
+      "revision": "9f4ce64458dfae86e1239c525ddc219c4e9e06f1",
+      "reviewed": "2026-12-02",
+      "files": [
+        "DetourCrowd/Source/DetourPathCorridor.cpp"
+      ],
+      "license": "Zlib-style terms in License.txt.",
+      "disposition": "independent-pattern",
+      "mechanism": "dtPathCorridor owns a bounded path and repairs it on topology and visibility changes.",
+      "decision": "Keep graph reattachment and bounded local repair on the existing map graph. No native dependency imported.",
+      "local_paths": [
+        "games/cs16-practice/reflexcore_lobby_navigation.inc"
+      ],
+      "validation": "Engine hull checks and Dust II internal route traces. Broad coverage pending.",
+      "review_trigger": "Review when measured map coverage is the next actionable blocker."
+    },
+    {
+      "id": "autoresearch",
+      "url": "https://github.com/karpathy/autoresearch",
+      "revision": "228791fb499afffb54b46200aca536f79142f117",
+      "reviewed": "2026-12-02",
+      "files": [
+        "program.md",
+        "train.py",
+        "prepare.py"
+      ],
+      "license": "Root LICENSE was unavailable in the pinned raw fetch. No source used.",
+      "disposition": "reference-only",
+      "mechanism": "program.md fixes the metric and editable scope. train.py and prepare.py separate the recipe and evaluation setup.",
+      "decision": "Use frozen candidate identities, capped fit attempts and independent outcome tests.",
+      "local_paths": [
+        "src/cs16_learning/store.rs"
+      ],
+      "validation": "Deduplicated fitting and scoped budget controls exercised in tests.",
+      "review_trigger": "Recheck license and evaluation changes before further use."
+    },
+    {
+      "id": "cleanrl",
+      "url": "https://github.com/vwxyzjn/cleanrl",
+      "revision": "fe8d8a03c41a7ef5b523e2e354bd01c363e786bb",
+      "reviewed": "2026-12-02",
+      "files": [
+        "cleanrl/ppo.py"
+      ],
+      "license": "MIT at the root. Dependencies have their own terms.",
+      "disposition": "deferred",
+      "mechanism": "cleanrl/ppo.py links bounded rollout buffers, advantage estimation, clipping and seeded evaluation.",
+      "decision": "Keep as a reference for a future resettable RL experiment. No Python RL in the game runtime.",
+      "local_paths": [],
+      "validation": "No local PPO experiment.",
+      "review_trigger": "Revisit only with a resettable target and fixed evaluation."
+    },
+    {
+      "id": "imitation-dagger",
+      "url": "https://github.com/HumanCompatibleAI/imitation",
+      "revision": "e5ef18806c449ca47153b494a02471c5e2ae3a14",
+      "reviewed": "2026-12-02",
+      "files": [
+        "src/imitation/algorithms/dagger.py"
+      ],
+      "license": "MIT for reviewed code.",
+      "disposition": "reference-only",
+      "mechanism": "dagger.py defines explicit expert actions through trajectory aggregation and a per-round demonstration schedule.",
+      "decision": "Keep explicit corrections separate from autonomous outcomes and general input capture.",
+      "local_paths": [],
+      "validation": "No live DAgger training or correction claim.",
+      "review_trigger": "Review before admitting an explicit correction collection contract."
+    },
+    {
+      "id": "minigrid",
+      "url": "https://github.com/Farama-Foundation/Minigrid",
+      "revision": "1806d1efd29c1dee575c63999e5c3f5e19875463",
+      "reviewed": "2026-12-02",
+      "files": [
+        "minigrid/minigrid_env.py"
+      ],
+      "license": "Apache-2.0. Dependency terms are separate.",
+      "disposition": "deferred",
+      "mechanism": "MiniGridEnv distinguishes reset, termination and time truncation.",
+      "decision": "Use as a reference for a future small adapter-neutral test. No Gymnasium runtime dependency.",
+      "local_paths": [],
+      "validation": "No transfer result.",
+      "review_trigger": "Review only for cross-adapter qualification."
+    },
+    {
+      "id": "gamedojo",
+      "url": "https://github.com/THUSI-Lab/GameDojo",
+      "revision": "37acad5fed3363a93a54d8404aeb495c505fe5c0",
+      "reviewed": "2026-12-02",
+      "files": [
+        "examples/ppo.py",
+        "README.md"
+      ],
+      "license": "GameDojo Non-Commercial Research License 1.0 at the reviewed revision.",
+      "disposition": "reference-only",
+      "mechanism": "README and examples/ppo.py distinguish training environments and evaluate game clocks.",
+      "decision": "Retain the real-time versus paused evaluation distinction. No copied source or assets.",
+      "local_paths": [],
+      "validation": "No locally incorporated implementation.",
+      "review_trigger": "Review exact terms if future research needs this environment."
+    },
+    {
+      "id": "gamer",
+      "url": "https://github.com/RainBowLuoCS/Gamer",
+      "revision": "69a4f980c48e34a953d20b8ff4e44b0f1597791a",
+      "reviewed": "2026-12-02",
+      "files": [
+        "readme.md",
+        "streaming-vllm/readme.md"
+      ],
+      "license": "Apache-2.0 on reviewed source. Models and serving may have separate terms.",
+      "disposition": "deferred",
+      "mechanism": "The README describes task memory and sparse decisions. streaming-vllm/readme.md still marks implementation as forthcoming.",
+      "decision": "Keep sparse decisions as research context. No remote serving dependency.",
+      "local_paths": [],
+      "validation": "No runtime module ported.",
+      "review_trigger": "Review only when streaming implementation is actually published and relevant."
+    },
+    {
+      "id": "nitrogen",
+      "url": "https://github.com/MineDojo/NitroGen",
+      "revision": "32608444660950ffda95e1e57c79632ad65bea10",
+      "reviewed": "2026-12-02",
+      "files": [
+        "nitrogen/game_env.py",
+        "README.md",
+        "nitrogen/inference_client.py",
+        "nitrogen/inference_session.py"
+      ],
+      "license": "NVIDIA License. Review model and training-data terms separately.",
+      "disposition": "deferred",
+      "mechanism": "GameEnv, ModelClient and the inference session split environment capture, local history and model invocation.",
+      "decision": "Use only the separation principle for future visual policy work. No weights, dependencies or transport copied.",
+      "local_paths": [],
+      "validation": "No NitroGen inference or training.",
+      "review_trigger": "Revisit with explicit resource and asset-license qualification."
+    },
+    {
+      "id": "voyager",
+      "url": "https://github.com/MineDojo/Voyager",
+      "revision": "55e45a880755d0c8c66ca7fb5fe7962ac8974f89",
+      "reviewed": "2026-12-02",
+      "files": [
+        "README.md",
+        "voyager/agents/skill.py"
+      ],
+      "license": "MIT for reviewed source. Game and API terms remain separate.",
+      "disposition": "deferred",
+      "mechanism": "The skill manager retains reusable verified behavior and feedback.",
+      "decision": "Preserve reusable-skill ideas as roadmap context. No Minecraft adapter or arbitrary generated programs.",
+      "local_paths": [],
+      "validation": "No implementation in this task.",
+      "review_trigger": "Revisit only on an explicit separate milestone."
+    },
+    {
+      "id": "autopilot-research",
+      "url": "https://arxiv.org/abs/2611.28202v2",
+      "revision": "2611.28202v2",
+      "reviewed": "2026-12-02",
+      "files": [
+        "Abstract",
+        "AFK-Bench"
+      ],
+      "license": "Paper license applies to the publication. Controller-code license and release unverified.",
+      "disposition": "reference-only",
+      "mechanism": "Closed-loop delegated actions and real-time versus paused evaluation.",
+      "decision": "Use existing typed native behaviors. No execution of generated controllers.",
+      "local_paths": [
+        "games/cs16-practice/reflexcore_lobby_actor.inc"
+      ],
+      "validation": "Owned game outcomes are separate from paper scores.",
+      "review_trigger": "Revisit only when a public controller artifact or comparable benchmark is relevant."
+    },
+    {
+      "id": "windows-graphics-capture",
+      "url": "https://learn.microsoft.com/windows/apps/develop/media-authoring-processing/screen-capture",
+      "revision": "CreateForWindow Windows build 18362 contract and WinRT frame pool API",
+      "reviewed": "2026-12-02",
+      "files": [
+        "Direct3D11CaptureFramePool.FrameArrived",
+        "GraphicsCaptureItem.Closed",
+        "IGraphicsCaptureItemInterop.CreateForWindow"
+      ],
+      "license": "Microsoft Learn documentation terms. Win32 API use. No sample code imported in this pass.",
+      "disposition": "existing-sdk",
+      "mechanism": "Window-scoped frames and capture lifecycle events.",
+      "decision": "Preserve explicit source identity, frame invalidation and no desktop fallback.",
+      "local_paths": [
+        "src/bin/reflex-vision-capture/wgc.rs",
+        "tools/ReflexVision-WindowSession.cs"
+      ],
+      "validation": "Live paint fixture, prior PR49 and scoped Sandboxie captures.",
+      "review_trigger": "Review if supported Windows build or capture interop changes."
+    },
+    {
+      "id": "fps-vision-agent",
+      "url": "https://github.com/IcyPerson/fps-vision-agent",
+      "revision": null,
+      "reviewed": "2026-12-02",
+      "files": [],
+      "license": "Unverified",
+      "disposition": "unavailable",
+      "mechanism": "Indexed description suggests a goal-conditioned fast visual model. Source was unavailable.",
+      "decision": "No adaptation or dependency.",
+      "local_paths": [],
+      "validation": "No source-based implementation claim.",
+      "review_trigger": "Check source availability and license before considering adoption."
+    }
+  ]
+}

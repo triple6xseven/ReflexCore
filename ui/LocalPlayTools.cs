@@ -114,7 +114,8 @@ public sealed partial class StudioWindow
         {
             var settings = WidgetSettings.Read(Path.Combine(projectRoot, "data", "settings", "cs16-practice.json"));
             var server = WidgetSettings.String(settings, "server_exe");
-            runner = Path.Combine(projectRoot, "target", "release", "reflexcore.exe");
+            runner = Path.Combine(projectRoot, "target", "release", "reflexcore-cs16-learning.exe");
+            if (!File.Exists(runner)) runner = Path.Combine(projectRoot, "target", "release", "reflexcore.exe");
             if (!File.Exists(runner)) runner = WidgetSettings.String(settings, "runner_exe");
             learning = "";
             if (server.Length == 0 || !File.Exists(server) || !File.Exists(runner) ||
@@ -150,11 +151,17 @@ public sealed partial class StudioWindow
                 var reportedMode = WidgetSettings.String(values, "mode");
                 currentMode = reportedMode.Length == 0 ? "off" : reportedMode;
                 eligible = (long)WidgetSettings.Number(values, "samples", 0);
-                var active = WidgetSettings.String(values, "active_checkpoint", "Baseline");
                 var validation = WidgetSettings.String(values, "qualification", "NOT_RUN");
-                summary.Text = "Mode " + Display(currentMode) + "  ·  Policy " + active + "  ·  Evaluation " + Display(validation);
+                var serverMode = csLobby.Actor("learning_mode");
+                var livePolicy = csLobby.Actor("learning_policy");
+                summary.Text = "Requested " + Display(currentMode) + "  ·  Server " +
+                    (serverMode.Length == 0 ? "unavailable" : Display(serverMode)) +
+                    "  ·  Evaluation " + Display(validation);
                 progress.Text = eligible.ToString(CultureInfo.InvariantCulture) + " samples  ·  " +
                     ((long)WidgetSettings.Number(values, "experience_entries", 0)).ToString(CultureInfo.InvariantCulture) + " experience entries";
+                if (values.TryGetValue("fit_budget", out var budget) && budget is Dictionary<string, object> reservation)
+                    progress.Text += "  ·  " + (long)WidgetSettings.Number(reservation, "attempts_remaining", 0) + " fit attempts available";
+                if (livePolicy.Length == 64) progress.Text += "  ·  Live policy " + livePolicy.Substring(0, 12);
                 var activeExperience = WidgetSettings.String(values, "active_experience");
                 if (activeExperience.Length != 0) progress.Text += "  ·  Experience " + activeExperience;
                 var candidate = WidgetSettings.String(values, "latest_candidate");
@@ -204,7 +211,7 @@ public sealed partial class StudioWindow
             fitResult.Text = "Training a bounded candidate. The selected policy remains active during fitting.";
             Enable();
             RunLocalPlayCommand(runner, "cs16 learning fit " + Cs16LobbySession.Quote(learning),
-                TimeSpan.FromSeconds(130), result =>
+                TimeSpan.FromSeconds(58), result =>
             {
                 isBusy = localFit = false;
                 var values = result.Object();

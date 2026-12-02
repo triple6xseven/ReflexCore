@@ -11,12 +11,12 @@ use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFO
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const MIB: usize = 1024 * 1024;
 #[derive(Clone, Copy, Serialize)]
-pub(super) struct Headroom {
-    pub(super) available: usize,
-    pub(super) commit: usize,
+pub(crate) struct Headroom {
+    pub(crate) available: usize,
+    pub(crate) commit: usize,
 }
 
-pub(super) fn headroom() -> Result<Headroom> {
+pub(crate) fn headroom() -> Result<Headroom> {
     let mut p = PERFORMANCE_INFORMATION::default();
     let size = std::mem::size_of_val(&p) as u32;
     unsafe { GetPerformanceInfo(&mut p, size)? };

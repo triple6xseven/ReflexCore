@@ -13,6 +13,7 @@ new Float:g_move_yaw, Float:g_move_speed, Float:g_spawn_origin[3], Float:g_sense
 new g_contact, g_contact_userid, g_contact_life;
 new g_last_weapon, g_buy_attempts, g_burst, g_visible_samples, g_clip_decrements;
 new g_probe_contact_ticks, g_probe_ready_ticks, g_probe_fire_requests;
+new g_probe_lost_contact, g_probe_aim_refused, g_probe_hits;
 new g_cell_transitions, bool:g_travel_reported, Float:g_next_buy;
 new bool:g_following, bool:g_anchor_valid, Float:g_anchor[3], Float:g_anchor_at;
 new g_goal[20]="follow",g_reason[36]="waiting_for_actor",g_last[32]="none";
@@ -68,6 +69,7 @@ reset_actor_life()
     g_contact=g_contact_userid=g_contact_life=g_last_weapon=0;
     g_buy_attempts=g_burst=g_visible_samples=g_clip_decrements=g_cell_transitions=0;
     g_probe_contact_ticks=g_probe_ready_ticks=g_probe_fire_requests=0;
+    g_probe_lost_contact=g_probe_aim_refused=g_probe_hits=0;
     g_following=g_anchor_valid=g_travel_reported=g_look_fixed=false;
     g_site_choice=-1;
     g_detection_at=g_sensed_until=0.0;
@@ -152,15 +154,17 @@ bool:visible_hit(id,const Float:eye[3],const Float:point[3],trace,bool:head)
     return get_tr2(trace,TR_pHit)==id && (!head || get_tr2(trace,TR_iHitgroup)==HIT_HEAD);
 }
 
-bool:aim_point(id,const Float:eye[3],Float:point[3],trace)
+bool:visible_body(id,const Float:eye[3],Float:point[3],trace)
 {
-    if(!g_precision){
-        pev(id,pev_origin,point);
-        point[2]+=12.0;
-        if(visible_hit(id,eye,point,trace,false)) return true;
-        eye_position(id,point);
-        return visible_hit(id,eye,point,trace,false);
-    }
+    pev(id,pev_origin,point);
+    point[2]+=12.0;
+    if(visible_hit(id,eye,point,trace,false)) return true;
+    eye_position(id,point);
+    return visible_hit(id,eye,point,trace,false);
+}
+
+bool:visible_head(id,const Float:eye[3],Float:point[3],trace)
+{
     // Probe around the current stance-dependent eye position. Only an engine
     // line trace resolving to this player's animated head hitgroup is accepted.
     new Float:anchor[3],Float:right[2];
@@ -184,7 +188,7 @@ bool:aim_point(id,const Float:eye[3],Float:point[3],trace)
 
 bool:known_enemy(id,CsTeams:team)
 {
-    if(id<1 || id==g_reflex || !is_user_alive(id)) return false;
+    if(id<1 || id>get_maxplayers() || id==g_reflex || !is_user_alive(id)) return false;
     new CsTeams:other=cs_get_user_team(id);
     return (other==CS_TEAM_T || other==CS_TEAM_CT) && other!=team;
 }
@@ -201,7 +205,7 @@ select_contact(CsTeams:team,const Float:eye[3])
         if(dist>2048.0) continue;
         if(floatabs(angle_delta(yaw,g_yaw))>(previous ? 110.0 : 80.0)
             && (!previous || g_sensed_until<get_gametime())) continue;
-        if(!aim_point(id,eye,point,trace)) continue;
+        if(!visible_body(id,eye,point,trace)) continue;
         new Float:score=dist*(previous ? 0.60 : 1.0);
         if(score<best){
             best=score;selected=id;
@@ -444,14 +448,26 @@ public lobby_tick()
     }
     new buttons,clip,reserve,Float:desired_yaw=g_move_yaw,Float:desired_pitch=0.0;
     new weapon=get_user_weapon(g_reflex,clip,reserve);
+    new active_item=get_ent_data_entity(g_reflex,"CBasePlayer","m_pActiveItem");
+    if(pev_valid(active_item)==2 && cs_get_weapon_id(active_item)==weapon) clip=cs_get_weapon_ammo(active_item);
+    else active_item=0;
     if(weapon!=g_last_weapon){g_last_weapon=weapon;g_burst=0;g_shot_at=now+0.16;}
-    new bool:combat=false;
+    new bool:combat=false, bool:aim_eligible=false;
     new trace=create_tr2();
     if(known_enemy(g_contact,team) && get_user_userid(g_contact)==g_contact_userid
         && g_player_life[g_contact]==g_contact_life && now-g_detection_at<0.26){
-        combat=aim_point(g_contact,eye,target,trace);
+        combat=visible_body(g_contact,eye,target,trace);
+        aim_eligible=combat;
+        if(combat && g_precision){
+            new Float:head[3];
+            aim_eligible=visible_head(g_contact,eye,head,trace);
+            if(aim_eligible) copy_point(target,head);
+        }
     }
-    if(combat && g_probe) g_probe_contact_ticks++;
+    if(g_probe && g_contact){
+        if(combat) g_probe_contact_ticks++;
+        else g_probe_lost_contact++;
+    }
     if(!combat && g_look_fixed) copy_point(target,g_look_point);
     if(combat || g_look_fixed){
         new Float:dx=target[0]-eye[0],Float:dy=target[1]-eye[1];
@@ -479,16 +495,16 @@ public lobby_tick()
         else engclient_cmd(g_reflex,"weapon_c4");
     }else if(equal(g_goal,"defuse") && g_look_fixed && !combat && floatabs(angle_delta(g_yaw,desired_yaw))<18.0){
         buttons|=IN_USE;
-    }else if(weapon==CSW_C4 && (combat || g_plant_observed)) switch_combat_weapon();
+    }else if((weapon==CSW_C4 && (combat || g_plant_observed)) || (combat && weapon==CSW_KNIFE)) switch_combat_weapon();
     else if(weapon>0 && weapon!=CSW_KNIFE && clip==0 && reserve>0 && now>=g_reload_at){
         buttons|=IN_RELOAD;g_reload_at=now+0.55;
     }else if(combat && clip==0 && reserve==0 && weapon!=CSW_KNIFE){
         if(weapon!=CSW_USP && user_has_weapon(g_reflex,CSW_USP)) engclient_cmd(g_reflex,"weapon_usp");
         else if(weapon!=CSW_GLOCK18 && user_has_weapon(g_reflex,CSW_GLOCK18)) engclient_cmd(g_reflex,"weapon_glock18");
-    }else if(combat && clip>0 && weapon!=CSW_KNIFE && now>=g_shot_at){
+    }else if(combat && active_item && clip>0 && weapon!=CSW_KNIFE && now>=g_shot_at){
         if(g_probe) g_probe_ready_ticks++;
         pev(g_reflex,pev_velocity,velocity);
-        if(vector_length(velocity)<(g_precision ? 32.0 : 84.0)
+        if(aim_eligible && vector_length(velocity)<(g_precision ? 32.0 : 84.0)
             && floatabs(angle_delta(g_yaw,desired_yaw))<(g_precision ? 1.8 : 4.5)
             && floatabs(angle_delta(g_pitch,desired_pitch))<(g_precision ? 1.8 : 4.5)){
             new Float:actual[3],Float:direction[3],Float:line[3];
@@ -497,6 +513,7 @@ public lobby_tick()
             for(new k=0;k<3;k++) line[k]=eye[k]+direction[k]*2300.0;
             if(visible_hit(g_contact,eye,line,trace,g_precision)) buttons|=IN_ATTACK;
         }
+        if(g_probe && !(buttons&IN_ATTACK)) g_probe_aim_refused++;
     }
     free_tr2(trace);
     new Float:speed=g_move_speed, Float:motor_heading=g_move_yaw;
@@ -515,10 +532,10 @@ public lobby_tick()
     if(pev(g_reflex,pev_fixangle)==1) set_pev(g_reflex,pev_fixangle,0);
     engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,
         -floatsin(delta,degrees)*speed,0.0,buttons,0,clamp(floatround(dt*1000.0),1,50));
-    if((buttons&IN_ATTACK) && weapon!=CSW_C4){
+    if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){
         if(g_probe) g_probe_fire_requests++;
-        new after,ammo;
-        if(get_user_weapon(g_reflex,after,ammo)==weapon && after>=0 && clip>after){
+        new after=pev_valid(active_item)==2 && cs_get_weapon_id(active_item)==weapon ? cs_get_weapon_ammo(active_item) : -1;
+        if(after>=0 && clip>after){
             g_clip_decrements+=clip-after;
             g_burst++;
             new bool:rifle=weapon==CSW_AK47 || weapon==CSW_M4A1;
@@ -538,7 +555,7 @@ public actor_under_fire(victim,inflictor,attacker,Float:damage,damageType)
         || damage<=0.0 || !known_enemy(attacker,cs_get_user_team(g_reflex))) return;
     new trace=create_tr2(), Float:eye[3], Float:point[3];
     eye_position(g_reflex,eye);
-    new bool:seen=aim_point(attacker,eye,point,trace);
+    new bool:seen=visible_body(attacker,eye,point,trace);
     free_tr2(trace);
     if(!seen) return;
     new Float:now=get_gametime();
@@ -556,7 +573,8 @@ public actor_under_fire(victim,inflictor,attacker,Float:damage,damageType)
 
 public actor_hit(victim,attacker,Float:damage,Float:direction[3],trace,damageType)
 {
-    if(attacker==g_reflex && owned_reflex() && damage>0.0 && victim>=1 && victim<=get_maxplayers()){
+    if(attacker==g_reflex && owned_reflex() && damage>0.0 && known_enemy(victim,cs_get_user_team(g_reflex))){
+        if(g_probe) g_probe_hits++;
         new head=get_tr2(trace,TR_iHitgroup)==HIT_HEAD;
         copy(g_last,charsmax(g_last),head ? "head_hit" : "hit");
         if(g_probe) server_print("Lobby actor trace round=%d life=%d hitgroup=%d",g_round,g_player_life[g_reflex],get_tr2(trace,TR_iHitgroup));
@@ -601,7 +619,6 @@ public actor_bomb_pickup(){if(!g_plant_observed) copy(g_bomb,charsmax(g_bomb),"c
 public actor_new_round()
 {
     g_round++;
-    learning_round();
     g_frozen=true;g_plant_observed=false;g_bomb_ent=g_defuser=0;
     copy(g_bomb,charsmax(g_bomb),"unknown");
     reset_actor_life();

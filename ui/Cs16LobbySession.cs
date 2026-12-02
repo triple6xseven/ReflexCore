@@ -30,7 +30,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
     internal static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 
-    internal void Start(string root, bool lan)
+    internal void Start(string root)
     {
         if (Active) return;
         var script = Path.Combine(root, "tools", "ReflexCore-CS16Lobby.ps1");
@@ -47,8 +47,7 @@ internal sealed class Cs16LobbySession : IDisposable
         using var owner = Process.GetCurrentProcess();
         string arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
             " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
-            " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) +
-            (lan ? " -AllowLan" : "");
+            " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture);
         worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
         {
             WorkingDirectory = root,

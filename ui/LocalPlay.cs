@@ -43,15 +43,6 @@ public sealed partial class StudioWindow
         var rows = new WrapPanel();
         Space(play, rows, 10);
 
-        var lan = new Sw(false);
-        AutomationProperties.SetName(lan, "Allow private LAN clients");
-        var network = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 12, 6) };
-        var lanLabel = Detail("Allow private LAN clients");
-        lanLabel.VerticalAlignment = VerticalAlignment.Center;
-        lanLabel.Margin = new Thickness(0, 0, 8, 0);
-        network.Children.Add(lanLabel);
-        network.Children.Add(lan);
         void PlayAction(Action callback)
         {
             try { callback(); }
@@ -61,13 +52,12 @@ public sealed partial class StudioWindow
                 commandFeedback.Text = ex.Message;
             }
         }
-        var start = Add(rows, "Start local server", () => PlayAction(() =>
+        var start = Add(rows, "Start local teammate", () => PlayAction(() =>
         {
-            csLobby.Start(projectRoot, lan.On);
+            csLobby.Start(projectRoot);
             state.Text = "Start pending";
         }), true);
         var stopLobby = Add(rows, "Stop local server", () => PlayAction(() => { csLobby.Stop(); state.Text = "Stop pending"; }));
-        rows.Children.Add(network);
         var clients = new WrapPanel();
         Space(play, clients, 8);
         var join = Add(clients, "Open game client", () => PlayAction(() => csLobby.Request("join", "join")));
@@ -128,8 +118,8 @@ public sealed partial class StudioWindow
             start.IsEnabled = !csLobby.Active;
             stopLobby.IsEnabled = csLobby.Active && csLobby.State != "stopping";
             join.IsEnabled = copy.IsEnabled = csLobby.Ready;
-            lan.IsEnabled = !csLobby.Active;
-            commands.IsEnabled = profiles.IsEnabled = csLobby.Ready && csLobby.Actor("life").Length != 0;
+            commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
+                (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
             state.Text = csLobby.State switch
             {
                 "starting" => "Start pending",

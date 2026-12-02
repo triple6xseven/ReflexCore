@@ -43,6 +43,10 @@ function Read-InlineActor([string]$Addons){
             if($line -cmatch '^((?:schema|version|goal|aim|reason|team|round|life|bomb|last))=([a-z0-9._-]{1,48})$'){
                 $snapshot[$matches[1]]=$matches[2]
             }
+            elseif($line -cmatch '^(learning_mode)=(off|observe|learn)$' -or
+                   $line -cmatch '^(learning_policy|learning_experience)=([a-f0-9]{64})$'){
+                $snapshot[$matches[1]]=$matches[2]
+            }
         }
         if($snapshot.schema -ceq 'reflexcore.cs16.actor.v1'){return $snapshot}
     }catch [IO.IOException]{}catch [System.Management.Automation.ItemNotFoundException]{}
@@ -83,20 +87,10 @@ function Invoke-InlineLobby {
     try{
         if(!$first){$detail='A local lobby already owns the server.';return}
         Write-InlineLobbyState 'starting' 'Preparing the owned local lobby.' $null $null
-        if($AllowLan){
-            $script:lanAddress=Get-NetIPConfiguration | Where-Object {$_.NetAdapter.Status -eq 'Up'} |
-                Sort-Object @{Expression={[bool]$_.IPv4DefaultGateway};Descending=$true},InterfaceIndex |
-                ForEach-Object {$_.IPv4Address.IPAddress} |
-                Where-Object {$_ -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'} | Select-Object -First 1
-            if(!$lanAddress){throw 'No private IPv4 network found.'}
-            $script:port=27015..27019 | Where-Object {!(Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue)} | Select-Object -First 1
-            if(!$port){throw 'All LAN game ports are busy.'}
-        }
         $owned=Start-Lobby
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
         $detail="Lobby running. Connect to 127.0.0.1:$port and press H for teammate orders."
-        if($AllowLan){$detail="Lobby running on private LAN. Open Find Servers > LAN and refresh."}
         $orderFile=Join-Path $script:lobbyAddonRoot 'order.txt'
         $packetKey=''
         $written=[DateTime]::MinValue
