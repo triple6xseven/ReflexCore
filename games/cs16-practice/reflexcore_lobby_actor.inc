@@ -12,6 +12,7 @@ new Float:g_yaw, Float:g_pitch, Float:g_yaw_velocity, Float:g_pitch_velocity;
 new Float:g_move_yaw, Float:g_move_speed, Float:g_spawn_origin[3], Float:g_sensed_until;
 new g_contact, g_contact_userid, g_contact_life;
 new g_last_weapon, g_buy_attempts, g_burst, g_visible_samples, g_clip_decrements;
+new g_probe_contact_ticks, g_probe_ready_ticks, g_probe_fire_requests;
 new g_cell_transitions, bool:g_travel_reported, Float:g_next_buy;
 new bool:g_following, bool:g_anchor_valid, Float:g_anchor[3], Float:g_anchor_at;
 new g_goal[20]="follow",g_reason[36]="waiting_for_actor",g_last[32]="none";
@@ -66,6 +67,7 @@ reset_actor_life()
     g_yaw_velocity=g_pitch_velocity=g_move_speed=g_anchor_at=0.0;
     g_contact=g_contact_userid=g_contact_life=g_last_weapon=0;
     g_buy_attempts=g_burst=g_visible_samples=g_clip_decrements=g_cell_transitions=0;
+    g_probe_contact_ticks=g_probe_ready_ticks=g_probe_fire_requests=0;
     g_following=g_anchor_valid=g_travel_reported=g_look_fixed=false;
     g_site_choice=-1;
     g_detection_at=g_sensed_until=0.0;
@@ -449,6 +451,7 @@ public lobby_tick()
         && g_player_life[g_contact]==g_contact_life && now-g_detection_at<0.26){
         combat=aim_point(g_contact,eye,target,trace);
     }
+    if(combat && g_probe) g_probe_contact_ticks++;
     if(!combat && g_look_fixed) copy_point(target,g_look_point);
     if(combat || g_look_fixed){
         new Float:dx=target[0]-eye[0],Float:dy=target[1]-eye[1];
@@ -483,6 +486,7 @@ public lobby_tick()
         if(weapon!=CSW_USP && user_has_weapon(g_reflex,CSW_USP)) engclient_cmd(g_reflex,"weapon_usp");
         else if(weapon!=CSW_GLOCK18 && user_has_weapon(g_reflex,CSW_GLOCK18)) engclient_cmd(g_reflex,"weapon_glock18");
     }else if(combat && clip>0 && weapon!=CSW_KNIFE && now>=g_shot_at){
+        if(g_probe) g_probe_ready_ticks++;
         pev(g_reflex,pev_velocity,velocity);
         if(vector_length(velocity)<(g_precision ? 32.0 : 84.0)
             && floatabs(angle_delta(g_yaw,desired_yaw))<(g_precision ? 1.8 : 4.5)
@@ -506,9 +510,13 @@ public lobby_tick()
         }
     }
     new Float:delta=angle_delta(motor_heading,g_yaw);
+    // Both paths use the owned fake client. Release GoldSrc's spawn-angle
+    // correction before submitting the first view managed by this controller.
+    if(pev(g_reflex,pev_fixangle)==1) set_pev(g_reflex,pev_fixangle,0);
     engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,
         -floatsin(delta,degrees)*speed,0.0,buttons,0,clamp(floatround(dt*1000.0),1,50));
     if((buttons&IN_ATTACK) && weapon!=CSW_C4){
+        if(g_probe) g_probe_fire_requests++;
         new after,ammo;
         if(get_user_weapon(g_reflex,after,ammo)==weapon && after>=0 && clip>after){
             g_clip_decrements+=clip-after;

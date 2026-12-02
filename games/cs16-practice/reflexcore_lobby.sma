@@ -261,6 +261,7 @@ public lobby_spawn(id) {
 public lobby_round_end(){
     g_frozen=true;
     if(owned_reflex()) server_print("Lobby life: patrol_cells_entered=%d visible_enemy_ticks=%d attack_clip_decrements=%d",g_cell_transitions,g_visible_samples,g_clip_decrements);
+    if(g_probe && owned_reflex()) server_print("Lobby fire gates: contact_ticks=%d ready_ticks=%d attack_requests=%d",g_probe_contact_ticks,g_probe_ready_ticks,g_probe_fire_requests);
 }
 
 actor_order(const order[]){

@@ -10,6 +10,8 @@ Follow tests use the current reachable teammate anchor across corners and spawns
 
 The first live baseline was one isolated ProbeRound with the archived main source at 68d96a96f2b6409012070d4a50db0cc522b479c8, the existing HLDS and the same pinned YaPB distribution. The v1.0 plugin produced three verified damage events with no kills and lost the round. The first 1.1 development probe moved more than 160 units but ended with zero attributed damage and no kills. Two following headless iterations also ended without attributed damage. The third began tracking a currently visible damage source and recorded three contact samples with zero rounds executed. A separate windowed game probe confirmed H-menu orders, team reassignment and rifle purchase. These runs used varied opponent weapons and are not a paired improvement claim.
 
+A probe on the first draft revision recorded three rifle clip decrements in a round with zero attributed damage. A follow-up restored the engine's spawn-angle handoff and counted contact, ready and attack ticks separately. Its first measured round had no qualifying contact and no attributed damage. The next combat gate is a repeatable visible exposure through the existing offline fixture. The abbreviated ProbeRound bomb timer cannot qualify normal play.
+
 ## Implementation and evidence
 
 The current navigation graph is a bounded union of four BSP-validated corridors from T and CT spawns. Active paths are found from the live actor position to a current reachable goal. Hull and floor checks guard attachments and waypoint progress. Temporarily blocked edges are penalized, with conservative failure when no path can be attached. A model or experience score cannot legalize an edge.
