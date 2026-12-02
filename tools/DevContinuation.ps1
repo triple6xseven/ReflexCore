@@ -57,6 +57,14 @@ function Get-FileIdentity([string]$Path,[int]$Limit=8388608) {
         [ordered]@{state='present'; sha256=(Get-Digest (Read-Bounded $Path $Limit))}
     } catch { @{state='unreadable'} }
 }
+function Get-ExecutableIdentity([string]$Path) {
+    if($Path -notmatch '^[A-Za-z]:[\\/]'){return @{state='unavailable'}}
+    try {
+        $file=Get-Item -LiteralPath $Path
+        if($file.PSIsContainer -or $file.Length -gt 134217728){return @{state='unavailable'}}
+        [ordered]@{state='present'; sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+    } catch { @{state='unavailable'} }
+}
 function Get-InstallState {
     $pointer=Join-Path $privateRoot 'studio/current.json'
     if(!(Test-Path -LiteralPath $pointer -PathType Leaf)){return @{state='missing'}}
@@ -65,15 +73,25 @@ function Get-InstallState {
         $install=$utf8.GetString($bytes).TrimStart([char]0xfeff)|ConvertFrom-Json
         if ($install.Revision -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid installed revision' }
         $studio=Join-Path $privateRoot ('studio/'+$install.Revision+'/ui/bin/Release/net48/ReflexCore.StudioHost.exe')
-        if(!$studio -or !$install.RuntimeRoot){throw 'Incomplete installation pointer'}
-        $runtime=Join-Path $install.RuntimeRoot 'reflexcore.exe'
-        $hashes=[ordered]@{}
-        foreach($file in @($studio,$runtime)){
-            $info=Get-Item -LiteralPath $file
-            if($info.PSIsContainer -or $info.Length -gt 134217728){throw 'Unexpected installed executable'}
-            $hashes[$info.Name]=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        if(!$studio -or $install.RuntimeRoot -notmatch '^[A-Za-z]:[\\/]'){throw 'Incomplete installation pointer'}
+        $executables=[ordered]@{
+            studio=Get-ExecutableIdentity $studio
+            runtime=Get-ExecutableIdentity (Join-Path $install.RuntimeRoot 'target/release/reflexcore.exe')
+            root_runtime=Get-ExecutableIdentity (Join-Path $install.RuntimeRoot 'reflexcore.exe')
         }
-        [ordered]@{state='hashed'; revision=$install.Revision; pointer=(Get-Digest $bytes); executables=$hashes}
+        $module=@{state='unavailable'}
+        try {
+            $settings=Join-Path $install.RuntimeRoot 'data/settings/cs16-practice.json'
+            $game=$utf8.GetString((Read-Bounded $settings 32768)).TrimStart([char]0xfeff)|ConvertFrom-Json
+            if($game.server_exe -match '^[A-Za-z]:[\\/]' -and [IO.Path]::GetFileName($game.server_exe) -ieq 'hlds.exe'){
+                $plugin=Join-Path ([IO.Path]::GetDirectoryName($game.server_exe)) 'cstrike/addons/amxmodx/plugins/reflexcore_lobby.amxx'
+                $module=Get-FileIdentity $plugin
+            }
+        } catch { }
+        [ordered]@{
+            state='pointer_read'; revision=$install.Revision; pointer=(Get-Digest $bytes)
+            executables=$executables; server_module_on_disk=$module
+        }
     } catch {
         [ordered]@{state='unavailable'; pointer=(Get-FileIdentity $pointer 32768)}
     }

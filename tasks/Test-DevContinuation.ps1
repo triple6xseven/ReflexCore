@@ -40,6 +40,7 @@ try {
         required=@('missing-checkpoint-fixture-evidence')
         dependencies=@('docs/CODEX-INTEGRATION.md')
         campaign='intent-repair-v2'
+        ci=@{commit=(& git -C $fixture rev-parse HEAD);run=1;attempt=1}
     }
     function Update-Task {
         Push-Location $fixture
@@ -56,6 +57,7 @@ try {
     Assert ($snapshot.context.files.'test/receipt.json'.state -eq 'missing') 'Missing evidence became present'
     Assert (!$snapshot.context.main.verified_ref) 'Offline GitHub state became verified'
     Assert (!$snapshot.context.pull_requests[0].head) 'Offline PR became verified'
+    Assert ($snapshot.context.ci.declared.run -eq 1 -and !$snapshot.context.ci.conclusion) 'Pending CI was lost or considered verified'
     Assert ($snapshot.context.detail.campaign -eq 'intent-repair-v2') 'Campaign identity was lost'
     $saved=& $helper @arguments -Action Save -ExpectedFingerprint $snapshot.fingerprint -PromptFile $draft|ConvertFrom-Json
     Assert ($saved.status -eq 'verified') 'Fresh prompt save failed'
