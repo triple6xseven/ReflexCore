@@ -196,8 +196,10 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator')][string]$Ki
         throw "A game client is already open. Use Copy join command and paste it into that client's console."
     }
     $same=@($clients | Where-Object Path -eq $second)
-    if($same.Count -gt 1 -or ($same.Count -eq 1 -and ($same[0].MainWindowTitle.StartsWith('[#]') -or
-        $second -eq (Join-Path $private 'CS16ReplayClient\hl.exe')))){throw 'The second client is already open.'}
+    # The default replay executable can also be the primary client.
+    if($same.Count -gt 1 -or ($same.Count -eq 1 -and $same[0].MainWindowTitle.StartsWith('[#]'))){
+        throw 'The second client is already open.'
+    }
     Set-LobbyKeys $second
     $sandbox=($Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
     $clientPort=[int]$port+$(if($sandbox){2}else{1})
