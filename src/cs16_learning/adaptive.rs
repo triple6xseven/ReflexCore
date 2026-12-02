@@ -76,7 +76,9 @@ fn fixed_routes(lobby: &Path) -> Result<String> {
 }
 
 fn freeze(ledger: &Path, evidence: &Path) -> Result<Frozen> {
-    let run: Acquisition = store::json_file(&evidence.join("approach-collection.json"), 8192)?;
+    let report = store::read_text(&evidence.join("approach-collection.json"), 8192)?
+        .ok_or("missing acquisition receipt")?;
+    let run: Acquisition = serde_json::from_str(report.trim_start_matches('\u{feff}'))?;
     if !run.stage.starts_with(std::env::temp_dir())
         || run
             .stage
