@@ -3,6 +3,20 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "cs16-recovery-development",
+      "shard": "bridge-01",
+      "keys": [
+        "obstruction recovery",
+        "recovery development",
+        "paired route suffix",
+        "recovery learnability"
+      ],
+      "record_ids": [
+        "cs16-recovery-development-07"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "cs16-adaptive-v2-route-audit",
       "shard": "bridge-01",
       "keys": [

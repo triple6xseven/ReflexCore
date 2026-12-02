@@ -2,6 +2,24 @@
   "schema": 1,
   "records": [
     {
+      "id": "cs16-recovery-development-07",
+      "component": "bridge",
+      "topic": "cs16-recovery-development",
+      "kind": "experiment",
+      "statement": "The isolated recovery study completed all 16 development trials with zero distinct two-action opportunities.",
+      "rationale": "Three trials reached an observed obstruction or stall with a remaining suffix. None offered a distinguishable second legal route. The fit window was exhausted and both past and future held-out evidence stayed untouched.",
+      "reference": "docs/BENCHMARKS.md",
+      "commit": "d6ce4304b1fe3eb9ac1f09b3598d45abe18ec759",
+      "tested_commit": "62f98913859bc47b17abd45483f9745825475eca",
+      "dependencies": [
+        "docs/CS16-RECOVERY-DEVELOPMENT.md",
+        "src/cs16_learning/recovery.rs",
+        "games/cs16-practice/fixtures/recovery_options.inc"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "cs16-adaptive-v2-route-audit-06",
       "component": "bridge",
       "topic": "cs16-adaptive-v2-route-audit",
