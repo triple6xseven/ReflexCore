@@ -24,7 +24,16 @@ try{
     $private=Get-DevGit $a @('rev-parse','--absolute-git-dir')
     $policy=@{version=1;worktrees=@(@{root=$b;branch='milestone'})}
     [IO.File]::WriteAllText((Join-Path $private 'reflex-development-roots-v1.json'),($policy|ConvertTo-Json -Depth 4))
+    $configured=& (Join-Path $PSScriptRoot '../tools/Set-DevWorktree.ps1') -Launcher $a -Worktree $b -Branch milestone|ConvertFrom-Json
+    if(!$configured.backup -or !(Test-Path -LiteralPath $configured.backup)){throw 'Enrollment did not retain the previous policy'}
+    Reject { & (Join-Path $PSScriptRoot '../tools/Set-DevWorktree.ps1') -Launcher $a -Worktree $b -Branch wrong }
+    Reject { & (Join-Path $PSScriptRoot '../tools/Set-DevWorktree.ps1') -Launcher $a -Worktree $c -Branch milestone }
     $bound=Resolve-DevTarget $a @{cwd=$b;branch='milestone'}
+    $policyPath=Join-Path $private 'reflex-development-roots-v1.json'
+    $saved=Get-Content -LiteralPath $policyPath -Raw
+    [IO.File]::WriteAllText($policyPath,$saved.Replace($configured.worktree_key,('0'*64)))
+    Reject { Resolve-DevTarget $a @{cwd=$b;branch='milestone'} }
+    [IO.File]::WriteAllText($policyPath,$saved)
     $launcher=Resolve-DevTarget $a @{cwd=$a;branch='launcher'}
     if($bound.private -eq $launcher.private -or $bound.head -cne $launcher.head){throw 'Worktree identity did not separate the shared HEAD'}
     Set-Content -LiteralPath (Join-Path $b 'AGENTS.md') 'operator draft'
