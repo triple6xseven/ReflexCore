@@ -70,6 +70,13 @@ reflexcore cs16 learning cancel <owned-lobby-learning-dir>
 reflexcore cs16 learning compare <owned-lobby-learning-dir> <freeze.json> <trials.json>
 ~~~
 
+Completed v2 fits use the separate ledger state `v2_finished`. Older
+runtimes retain their reserved cost and continue to read v1 status. The
+read-only Learning view shows the retained candidate, actual weight hash
+and update count. A matching compact assessment adds the independent
+B-vs-A and C-vs-B verdicts and counted changed decisions. Missing
+assessment remains pending. These fields do not select a policy.
+
 Status is read-only. Availability means the launcher identity files can be read. Use lobby status to verify the server is running. Candidate counts and replay diagnostics describe recorded evidence. Samples count baseline-compatible records. Observed samples include compatible-map trials under other policy versions. They never report a model as active.
 
 The compare command checks 12 distinct configured starts across A (baseline), B (same baseline with new empirical costs), and C (the B snapshot plus the exact fitted scorer). All six arm orders are counterbalanced. Start, opponent, generator, training, artifact and behavior identities are bound to the freeze. Trials additionally refer to observed owned episode receipts. Their observed order and active time are checked against the declared arm order and campaign time. Incomplete evidence returns INCOMPLETE. The scorer outcome compares C only against B. Experience is reported independently as B against A. The 60-minute campaign and 36-test bounds apply to the supplied comparison. A live driver still needs to enforce those limits across fixture setup and teardown before producing that evidence.
