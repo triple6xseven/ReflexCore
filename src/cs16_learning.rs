@@ -7,6 +7,8 @@ mod evaluation_v2;
 mod observation;
 #[path = "cs16_learning/qualification.rs"]
 mod qualification;
+#[path = "cs16_learning/status_v2.rs"]
+mod status_v2;
 #[path = "cs16_learning/store.rs"]
 mod store;
 
@@ -435,13 +437,19 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             adaptive::export_for_evaluation(Path::new(ledger), Path::new(evidence), session)
         }
         ["cancel", root] => store::cancel(Path::new(root)),
+        ["recover-v1-status", ledger, evidence] => {
+            adaptive::recover_v1_status(Path::new(ledger), Path::new(evidence))
+        }
         ["compare-v2", ledger, evidence] => {
-            evaluation_v2::report(Path::new(ledger), Path::new(evidence))
+            evaluation_v2::report(Path::new(ledger), Path::new(evidence), false)
+        }
+        ["record-v2-evaluation", ledger, evidence] => {
+            evaluation_v2::report(Path::new(ledger), Path::new(evidence), true)
         }
         ["compare", root, frozen, episodes] => {
             qualification::report(Path::new(root), Path::new(frozen), Path::new(episodes))
         }
-        _ => Err("Usage: cs16 learning <status|inspect-v2|fit|cancel> <lobby-learning-dir> | mode <dir> <off|observe|learn> [session] | preflight-v2-fit <ledger-dir> <evidence-dir> | fit-v2 <ledger-dir> <evidence-dir> | export-v2-evaluation <ledger-dir> <evidence-dir> <new-session> | compare-v2 <ledger-dir> <evidence-dir> | compare <dir> <freeze> <episodes>".into()),
+        _ => Err("Usage: cs16 learning <status|inspect-v2|fit|cancel> <lobby-learning-dir> | mode <dir> <off|observe|learn> [session] | preflight-v2-fit <ledger-dir> <evidence-dir> | fit-v2 <ledger-dir> <evidence-dir> | export-v2-evaluation <ledger-dir> <evidence-dir> <new-session> | recover-v1-status <ledger-dir> <evidence-dir> | compare-v2 <ledger-dir> <evidence-dir> | record-v2-evaluation <ledger-dir> <evidence-dir> | compare <dir> <freeze> <episodes>".into()),
     }
 }
 

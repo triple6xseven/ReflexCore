@@ -6,7 +6,7 @@ The study identity is cs16-approach-v1. The input is one selected, navigable app
 
 For one 8-second approach, compare stall time over alternate reachable routes toward the same goal. Require at least 250 ms less mean stall time and at least 10 percent less total stall time with no increase in damage or regression in realized goal completion and useful engagement. The baseline must complete at least six of twelve starts and engage in at least four. These are prospective gates. Fixture tests use synthetic numbers to exercise decisions. Real qualification requires recording the baseline metrics before selecting a candidate and the twelve condition hashes before evaluation.
 
-Each approach observation includes time, fractional progress toward the action goal, stall duration, damage, reached and engagement flags. Utility is 0.50 Ãƒâ€” progress, plus 0.30 for reaching the goal, minus 0.45 Ãƒâ€” fraction of the full horizon stalled, minus 0.25 Ãƒâ€” damage fraction up to 100 HP. All fractions are normalized to [0,1] and utility to [-1,1]. Movement with zero progress earns no progress reward. A separate combat interruption discards the approach. Shot or round outcome are not evidence of this approach. Ordinary player movement has no demonstration role in this slice.
+Each approach observation includes time, fractional progress toward the action goal, stall duration, damage, reached and engagement flags. Utility is 0.50 * progress, plus 0.30 for reaching the goal, minus 0.45 * fraction of the full horizon stalled, minus 0.25 * damage fraction up to 100 HP. All fractions are normalized to [0,1] and utility to [-1,1]. Movement with zero progress earns no progress reward. A separate combat interruption discards the approach. Shot or round outcome are not evidence of this approach. Ordinary player movement has no demonstration role in this slice.
 
 The v1 schema has slots for travel cost, clearance risk, exposure, prior-failure cost and objective urgency. The current native producer measures route cost, looks up the prior-failure cost and uses a fixed urgency for this goal. Its zero clearance and exposure slots are placeholders. They do not measure absence of risk. A producer that measures those features or adds availability needs a new feature identity. The selection boundary validates navigation geometry and lifecycle independently of any ranking.
 
@@ -77,9 +77,9 @@ requires the exact retained fit and writes a bounded include for an
 isolated evaluation module. Its scorer is absent from ordinary builds.
 The disposable practice driver accepts `-EvaluationLedger` and
 `-LearningRunner` to capture the 36-A/B/C schedule using the untouched
-withheld file and the exact retained fit. This branch has not exercised
-that schedule with learned weights. The v2 evidence-based promotion
-check and production activation remain pending.
+withheld file and the exact retained fit. The measured result below records
+the only execution of that schedule. There is no qualified production
+activation.
 
 The practice runner records five setup admission samples with an additional
 512 MiB of available-memory and commit margin. During the run it preserves
@@ -95,12 +95,65 @@ identity, chosen graph inputs and effect records. It verifies score and
 tie-break readback and checks arrival geometry. It applies the existing
 improvement gate to B vs A and C vs B. Missing matching outcomes are
 incomplete. A pass has no side effect on the installed policy.
+`record-v2-evaluation` writes only a compact, matching display assessment.
+`recover-v1-status` reclassifies the one matching completed v2 fit row
+to `v2_finished` after verifying retained hashes and scope. It preserves
+the charged reservation, candidate and weights, and lets an older runtime
+ignore the inactive v2 row while continuing to read v1 status.
 
 One campaign and one fit admission are allowed for this pass. The local
 attempt ceiling, remaining cumulative allowance, stop signal, capture
 limits and host floors continue to apply. Setup and teardown count against
 the game budget. Once the planned cohort is read, an insufficient sample
 count leaves the holdout unopened and the current controller selected.
+
+## First live v2 fit and held-out result
+
+The fixed 24-start training campaign completed at
+`b8489aae2ad2fc2c7393f648c82e562283d1e8f1`. Its 25 retained observations
+included 19 eligible first decisions, nine arrivals, ten elapsed horizons
+and six interruptions across all retained attempts. Two engine-attributed
+plants were separate objective outcomes. None of the 19 eligible rows had
+corroborated engagement, received damage or a measured stall. All 19 offered
+a second graph option. Only three had different effective model inputs for
+the two routes. The two unused scorer inputs remained fixed.
+
+The separately admitted CPU fit at
+`a4c48c7a6765a378f61f87e28119cb5a89a0266f` completed 300 updates on the 19
+selected observations (41 trained parameters, 57 stored). Loss went from
+0.363212 to 0.043662. The reopened weights reproduced the saved predictions.
+The fit consumed 102 ms wall time, 31.25 ms process CPU and 8.76 MiB peak
+process working set. Its immutable candidate is
+`7b844cd94308af7548d9951728273b6eb4e7c6a1358c1630cf5a043256fee679`.
+
+The same source executed the single withheld panel. All 36 game trials
+terminated. The evaluator paired 4/12 A, 5/12 B and 7/12 C decisions with
+their exact outcome. Among the remaining trials, 11 first approaches ended
+by replan or goal change and nine otherwise ended approaches lacked a
+two-option trace. The engine recorded nine C score traces. The learned
+term changed both-option score arrays in all nine and did not reverse the
+game-side ranking in any. Seven C traces had independently matched
+outcomes and numerical agreement with the saved model. There were zero
+verified changed choices, arrivals, engagements, damage or stall in the
+paired evidence. The partial progress totals were 16,549 / 19,725 /
+29,915 basis points across unmatched groups of different sizes. These
+totals cannot establish an arm advantage.
+
+Both comparisons returned `INCOMPLETE`. The promotion gate and the
+historical v1 verdict remain intact, and the live controller stays
+deterministic. Keep the 12 evaluation starts and this campaign's charges
+immutable. Report coverage and effective feature separability before
+proposing another fit. The previously frozen panel cannot become a
+development or training set.
+
+The acquisition used 331.06 s including setup and teardown with a
+2,472 MiB available-RAM minimum, 7,099 MiB commit headroom and 115.14 MiB
+peak server private memory. The panel used 472.13 s with 2,424 MiB minimum
+available RAM, 6,909 MiB commit headroom, 115.08 MiB peak private memory and
+13.55 s sampled server process CPU. The acquisition used 10.81 s sampled
+server process CPU. A phase log separated the game from compilation and
+inference. These server-only CPU and memory figures do not represent total
+host load or isolate the exact cost of native scoring.
 
 ## Operating modes
 

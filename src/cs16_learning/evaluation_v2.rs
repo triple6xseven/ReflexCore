@@ -1,4 +1,5 @@
 //! Read-only qualification of a retained v2 panel against the engine witness.
+use super::status_v2::{Assessment, REPORT_SCHEMA};
 use super::{
     adaptive::{self, CandidateV2, PracticeReceipt},
     observation::{self, Attempt, Row},
@@ -182,7 +183,7 @@ fn scan(reader: impl std::io::BufRead, session: &str, identity: &str) -> Result<
     Ok(witness)
 }
 
-pub(super) fn report(ledger: &Path, evidence: &Path) -> Result<()> {
+pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()> {
     let run = PracticeReceipt::read(evidence, "approach-evaluation.json")?;
     let (identity, candidate) = adaptive::verified_candidate(ledger, evidence, &run.session)?;
     let train = PracticeReceipt::read(evidence, "approach-collection.json")?;
@@ -292,14 +293,33 @@ pub(super) fn report(ledger: &Path, evidence: &Path) -> Result<()> {
             "FAIL"
         }
     };
+    let assessment = Assessment {
+        schema: REPORT_SCHEMA.into(),
+        candidate: identity.clone(),
+        experience_vs_baseline: gate(&arms[0], &arms[1], changed_empirical).into(),
+        neural_vs_experience: gate(&arms[1], &arms[2], changed_neural).into(),
+        changed_empirical,
+        changed_neural,
+        observed: arms.each_ref().map(|m| m.observed),
+    };
+    if record {
+        let path = store::root(ledger)?;
+        store::atomic(
+            &path.join("latest-v2-assessment.json"),
+            &serde_json::to_vec(&assessment)?,
+        )?;
+    }
     println!(
         "{}",
         serde_json::json!({
-            "schema":"reflexcore.cs16.approach-qualification.v2","candidate":identity,"session":run.session,
+            "schema":REPORT_SCHEMA,"candidate":identity,"session":run.session,
             "arms":arms,"progress_bp_sum":progress,"expected_per_arm":STARTS,"reasons":reasons,
-            "experience_vs_baseline":gate(&arms[0],&arms[1],changed_empirical),
-            "neural_vs_experience":gate(&arms[1],&arms[2],changed_neural),
-            "changed_empirical":changed_empirical,"changed_neural":changed_neural,"activated":false
+            "experience_vs_baseline":assessment.experience_vs_baseline,
+            "neural_vs_experience":assessment.neural_vs_experience,
+            "changed_empirical":changed_empirical,"changed_neural":changed_neural,
+        "recorded_engine_decisions":witness.decisions.len(),
+        "recorded_neural_decisions":witness.decisions.values().filter(|d| d.arm==2).count(),
+        "activated":false
         })
     );
     Ok(())

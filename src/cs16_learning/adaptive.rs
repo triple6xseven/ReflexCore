@@ -332,7 +332,7 @@ pub(super) fn fit(ledger: &Path, evidence: &Path) -> Result<()> {
             return Err("v2 fit cancelled before publication".into());
         }
         db.execute(
-            "UPDATE fit SET state='finished',candidate_sha=?2,payload=?3 WHERE id=?1 AND state='running'",
+            "UPDATE fit SET state='v2_finished',candidate_sha=?2,payload=?3 WHERE id=?1 AND state='running'",
             params![id, identity, String::from_utf8(payload)?],
         )?;
         println!(
@@ -446,7 +446,7 @@ pub(super) fn verified_candidate(
     let campaign = hash(&(SCHEMA, &frozen.session, &frozen.fixture))?;
     let db = store::db(&ledger, false)?.ok_or("no cumulative learning ledger")?;
     let (identity, payload): (String, String) = db.query_row(
-        "SELECT candidate_sha,payload FROM fit WHERE state='finished' AND data_sha=?1",
+        "SELECT candidate_sha,payload FROM fit WHERE state IN ('finished','v2_finished') AND data_sha=?1",
         [&campaign],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
@@ -470,6 +470,44 @@ pub(super) fn verified_candidate(
         return Err("v2 candidate does not match the retained fit and frozen scope".into());
     }
     Ok((identity, decoded))
+}
+
+pub(super) fn recover_v1_status(ledger: &Path, evidence: &Path) -> Result<()> {
+    let ledger = store::root(ledger)?;
+    let frozen = freeze(&ledger, evidence)?;
+    let campaign = hash(&(SCHEMA, &frozen.session, &frozen.fixture))?;
+    let payload = store::read_text(&evidence.join("candidate-v2.json"), 32 << 10)?
+        .ok_or("missing retained v2 candidate")?;
+    let identity = format!("{:x}", Sha256::digest(payload.as_bytes()));
+    let record: CandidateV2 = serde_json::from_str(&payload)?;
+    if record.schema != SCHEMA
+        || record.dataset != hash(&frozen)?
+        || record.final_weights != hash(&record.scorer)?
+    {
+        return Err("candidate scope does not match the retained fit".into());
+    }
+    let _owner = store::fit_owner(&ledger)?;
+    let db = store::db(&ledger, true)?.ok_or("no cumulative fit ledger")?;
+    let updated = db.execute(
+        "UPDATE fit SET state='v2_finished' WHERE state='finished'
+            AND data_sha=?1 AND candidate_sha=?2 AND payload=?3",
+        params![campaign, identity, payload],
+    )?;
+    let retained: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM fit WHERE state='v2_finished'
+            AND data_sha=?1 AND candidate_sha=?2 AND payload=?3)",
+        params![campaign, identity, payload],
+        |r| r.get(0),
+    )?;
+    if !retained {
+        return Err("no matching completed v2 fit in the ledger".into());
+    }
+    println!(
+        "{}",
+        serde_json::json!({"state":"v1_status_compatible",
+        "row_reclassified":updated == 1,"candidate":identity,"active":false})
+    );
+    Ok(())
 }
 
 pub(super) fn export_for_evaluation(ledger: &Path, evidence: &Path, session: &str) -> Result<()> {
