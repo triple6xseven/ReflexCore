@@ -121,11 +121,18 @@ namespace ReflexCore.Vision
         private readonly int maxWidth;
         private readonly bool cpuScale;
         private readonly bool fixture;
+        private readonly bool desktopCompatibility;
+        private readonly string project;
+        private readonly int fps;
+        private VisionFrameSession windowCapture;
+        private bool startAttempted;
+        private long sequence;
         private Surface output, fullFrame;
 
-        internal GameCapture(IntPtr window, uint process, int width, bool cpu, bool benchmarkFixture)
+        internal GameCapture(IntPtr window, uint process, int width, bool cpu, bool benchmarkFixture, string projectRoot, int previewFps, bool compatibility)
         {
             hwnd = window; pid = process; maxWidth = width; cpuScale = cpu; fixture = benchmarkFixture;
+            project = projectRoot; fps = previewFps; desktopCompatibility = compatibility;
         }
 
         private bool ForegroundOwned()
@@ -136,6 +143,20 @@ namespace ReflexCore.Vision
         }
 
         internal string LastPause { get; private set; }
+        internal VisionFrameInfo FrameInfo { get; private set; }
+        internal string Backend
+        {
+            get { return desktopCompatibility ? (fixture ? "Fixture GDI" : "Desktop compatibility (foreground)") : "Windows Graphics Capture"; }
+        }
+        internal bool RetainStaticImage
+        {
+            get
+            {
+                return !desktopCompatibility && windowCapture != null &&
+                    (windowCapture.State == VisionCaptureState.Live || windowCapture.State == VisionCaptureState.NoNewFrame) &&
+                    FrameInfo != null && windowCapture.Generation == FrameInfo.Generation;
+            }
+        }
         internal bool FocusGame()
         {
             uint owner;
@@ -152,6 +173,40 @@ namespace ReflexCore.Vision
         }
 
         internal Surface Grab(Rectangle bounds)
+        {
+            return desktopCompatibility ? GrabDesktop(bounds) : GrabWindow();
+        }
+
+        private Surface GrabWindow()
+        {
+            if (!startAttempted)
+            {
+                startAttempted = true;
+                try
+                {
+                    var source = VisionFrameSession.Bind((int)pid, hwnd, "Selected capture window");
+                    windowCapture = new VisionFrameSession(project, source, fps, maxWidth);
+                }
+                catch (ArgumentException) { return Pause("Selected window closed or replaced"); }
+                catch (InvalidOperationException) { return Pause("Could not start window capture"); }
+                catch (Win32Exception) { return Pause("Selected window is unavailable or access was denied"); }
+                catch (System.IO.IOException) { return Pause("Window capture helper is unavailable"); }
+            }
+
+            if (windowCapture == null) return null;
+            bool available = windowCapture.WithLatest(sequence, (frame, pixels) =>
+            {
+                Resize(ref output, frame.Width, frame.Height);
+                Marshal.Copy(pixels, 0, output.Pixels, pixels.Length);
+                FrameInfo = frame;
+                sequence = frame.Sequence;
+            });
+            if (!available) return Pause(windowCapture.Status);
+            LastPause = null;
+            return output;
+        }
+
+        private Surface GrabDesktop(Rectangle bounds)
         {
             if (!ForegroundOwned()) return Pause("Focus the game to capture");
             if (bounds.Width < 160 || bounds.Height < 120 ||
@@ -194,6 +249,7 @@ namespace ReflexCore.Vision
 
         public void Dispose()
         {
+            if (windowCapture != null) windowCapture.Dispose();
             if (output != null) output.Dispose();
             if (fullFrame != null) fullFrame.Dispose();
         }

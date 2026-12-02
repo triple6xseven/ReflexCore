@@ -55,10 +55,16 @@ class Players:
 
 
 def main(root):
-    model = Players(root)
+    from reflexvision_scene import classic_console
+
     pipe = sys.stdin.buffer
-    print("READY", flush=True)
-    while header := pipe.read(8):
+    # Framework Process can emit the UTF-8 preamble while opening redirected stdin.
+    prefix = pipe.read(3)
+    if not prefix:
+        return
+    header = pipe.read(8) if prefix == b"\xef\xbb\xbf" else prefix + pipe.read(5)
+    model = None
+    while header:
         if len(header) != 8:
             return
         width, height = struct.unpack("<II", header)
@@ -67,8 +73,19 @@ def main(root):
         payload = pipe.read(width * height * 4)
         if len(payload) != width * height * 4:
             return
+        if model is None:
+            model = Players(root)
+            print("READY", flush=True)
         pixels = model.np.frombuffer(payload, dtype=model.np.uint8).reshape(height, width, 4)
-        print(json.dumps(model.detect(pixels[:, :, :3]), separators=(",", ":")), flush=True)
+        bgr = pixels[:, :, :3]
+        if classic_console(model.cv, bgr):
+            print("[]", flush=True)
+        else:
+            bgr = bgr.copy()
+            bgr[:height * 24 // 100, :width * 18 // 100] = 0
+            bgr[height * 92 // 100:] = 0
+            print(json.dumps(model.detect(bgr), separators=(",", ":")), flush=True)
+        header = pipe.read(8)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client)
+param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
+    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$AllowLan)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
@@ -20,9 +21,15 @@ function Set-LobbyKeys([string]$Exe){
     }
     [IO.File]::AppendAllText($cfg,[Environment]::NewLine+'exec reflexcore-lobby.cfg'+[Environment]::NewLine,[Text.Encoding]::ASCII)
 }
-if($InstallKeys){Set-LobbyKeys $Client;return}
+if($InstallKeys){
+    Set-LobbyKeys $Client
+    [void][IO.Directory]::CreateDirectory($private)
+    [IO.File]::WriteAllText((Join-Path $private 'cs16-lobby-client.txt'), (Resolve-Path -LiteralPath $Client).ProviderPath)
+    return
+}
 
 function Start-Lobby {
+    if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     $bind=if($lanAddress){"0.0.0.0"}else{"127.0.0.1"}
     $ErrorActionPreference='Stop'
     $env:SteamAppId="10";$env:SteamGameId="10"
@@ -53,23 +60,44 @@ function Start-Lobby {
     [void][IO.Directory]::CreateDirectory($lobby)
     $planner=Join-Path $root 'examples/plan_cs16_bsp_route.py'
     $map=Join-Path $game 'maps/de_dust2.bsp'
-    $key=(Get-FileHash $planner).Hash+(Get-FileHash $map).Hash
-    foreach($site in 0,1){
-    $cache=Join-Path $lobby ("route-"+$site+"-"+$key+".txt")
-    if(!(Test-Path -LiteralPath $cache)){
-        $json=& py.exe -3 $planner $map --auto --lobby-spawn --lobby-site $site 2>$null
-        if($LASTEXITCODE -ne 0){throw 'Dust II route planning failed.'}
-        $points=($json -join ' ' | ConvertFrom-Json).waypoints
-        if($points.Count -lt 2 -or $points.Count -gt 128){throw 'Invalid Dust II route.'}
-        $lines=foreach($point in $points){[string]::Format([cultureinfo]::InvariantCulture,'{0} {1} {2}',$point.x,$point.y,$point.z)}
-        [IO.File]::WriteAllLines($cache,[string[]]$lines)
-    }
-    Copy-Item -LiteralPath $cache -Destination (Join-Path $lobby ("route"+$site+".txt")) -Force
+    $mapSha=(Get-FileHash -LiteralPath $map).Hash
+    [IO.File]::WriteAllText((Join-Path $lobby 'learning-map.txt'),$mapSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
+    $key=(Get-FileHash -LiteralPath $planner).Hash+$mapSha
+    foreach($corridor in 0..3){
+        $site=$corridor % 2
+        $side=if($corridor -lt 2){'t'}else{'ct'}
+        $cache=Join-Path $lobby ("route-"+$corridor+"-"+$key+".txt")
+        if(!(Test-Path -LiteralPath $cache)){
+            $json=& py.exe -3 $planner $map --auto --lobby-spawn --lobby-team $side --lobby-site $site 2>$null
+            if($LASTEXITCODE -ne 0){throw 'Dust II corridor planning failed.'}
+            $points=($json -join ' ' | ConvertFrom-Json).waypoints
+            if($points.Count -lt 2 -or $points.Count -gt 128){throw 'Invalid Dust II corridor.'}
+            $lines=foreach($point in $points){[string]::Format([cultureinfo]::InvariantCulture,'{0} {1} {2}',$point.x,$point.y,$point.z)}
+            [IO.File]::WriteAllLines($cache,[string[]]$lines)
+        }
+        Copy-Item -LiteralPath $cache -Destination (Join-Path $lobby ("route"+$corridor+".txt")) -Force
     }
     $compiler=Join-Path $addons 'amxmodx/scripting/amxxpc.exe'
     $binary=Join-Path $addons 'amxmodx/plugins/reflexcore_lobby.amxx'
-    & $compiler (Join-Path $assets 'reflexcore_lobby.sma') ("-i"+(Split-Path $compiler)+"/include") ("-i"+$assets) ("-o"+$binary) | Out-Null
-    if($LASTEXITCODE -ne 0){throw 'The lobby menu did not compile.'}
+    if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
+    $staged=Join-Path (Split-Path $binary -Parent) ('reflex-lobby-'+[guid]::NewGuid().ToString('N')+'.amxx')
+    try{
+        & $compiler (Join-Path $assets 'reflexcore_lobby.sma') ("-i"+(Split-Path $compiler)+"/include") ("-i"+$assets) ("-o"+$staged) | Out-Null
+        if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $staged -PathType Leaf)){throw 'The lobby plugin did not compile.'}
+        $pluginSha=(Get-FileHash -LiteralPath $staged).Hash
+        if(Test-Path -LiteralPath $binary -PathType Leaf){
+            if((Get-FileHash -LiteralPath $binary).Hash -cne $pluginSha){
+                [IO.File]::Replace($staged,$binary,(Join-Path $lobby 'reflexcore_lobby.amxx.previous'))
+            }
+        }else{[IO.File]::Move($staged,$binary)}
+    }finally{if([IO.File]::Exists($staged)){[IO.File]::Delete($staged)}}
+    if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
+    # The single lobby owner has fenced this directory. Clear commands and
+    # status from the previous server before registering the new process.
+    $learningSession=if($ServiceRoot){Split-Path $ServiceRoot -Leaf}else{[guid]::NewGuid().ToString('N')}
+    [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$learningSession,[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$pluginSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
+    foreach($name in 'order.txt','status.txt'){[IO.File]::Delete((Join-Path $lobby $name))}
     [IO.File]::WriteAllLines((Join-Path $lobby 'meta.ini'),[string[]]@('win32 addons/amxmodx/dlls/amxmodx_mm.dll','win32 addons/yapb/bin/yapb.dll'))
     [IO.File]::WriteAllText((Join-Path $lobby 'core.ini'),"amxx_plugins addons/reflex-lobby/plugins.ini`r`n")
     [IO.File]::WriteAllText((Join-Path $lobby 'plugins.ini'),"reflexcore_lobby.amxx`r`n")
@@ -83,9 +111,11 @@ function Start-Lobby {
     $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll +localinfo mm_pluginsfile addons/reflex-lobby/meta.ini +localinfo amxx_cfg addons/reflex-lobby/core.ini +localinfo amxx_plugins addons/reflex-lobby/plugins.ini +ip $bind +sv_lan 1 -port $port +maxplayers 8 +servercfgfile $configName +map de_dust2"
     $script:logPath=Join-Path $lab 'qconsole.log'
     $script:offset=if(Test-Path $logPath){(Get-Item $logPath).Length}else{0}
+    if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     $proc=Start-Process -FilePath $server -ArgumentList $argsLine -WorkingDirectory $lab -WindowStyle Hidden -PassThru
     try{
         for($i=0;$i -lt 40;$i++){
+            if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
             if($proc.HasExited){throw 'Lobby server exited during startup.'}
             if((Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue) -and (Test-Path $logPath)){
                 $stream=[IO.File]::Open($logPath,'Open','Read','ReadWrite')
@@ -94,7 +124,13 @@ function Start-Lobby {
                     $reader=New-Object IO.StreamReader($stream)
                     $recent=$reader.ReadToEnd()
                 }finally{$stream.Dispose()}
-                if($recent -match 'YaPB\s+RUN' -and $recent -match 'ReflexCore Local Lobby[^\r\n]*running'){return $proc}
+                if($recent -match 'YaPB\s+RUN' -and $recent -match 'ReflexCore Local Lobby[^\r\n]*running'){
+                    if((Get-FileHash -LiteralPath $binary).Hash -cne $pluginSha){throw 'Lobby plugin changed during startup.'}
+                    $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;
+                        server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant()}
+                    $script:lobbyAddonRoot=$lobby
+                    return $proc
+                }
             }
             Start-Sleep -Milliseconds 200
         }
@@ -125,6 +161,12 @@ function Open-LobbyClient {
     }else{
         Start-Process $second -WorkingDirectory (Split-Path $second) -ArgumentList $gameArgs
     }
+}
+if($ServiceRoot){
+    if($Probe -or $ProbeClient -or $ProbeRound -or $UiSmoke){throw 'Choose either Studio service mode or a fixture mode.'}
+    . (Join-Path $PSScriptRoot 'ReflexCore-CS16LobbyService.ps1')
+    Invoke-InlineLobby
+    return
 }
 if($Probe -or $ProbeClient -or $ProbeRound){
     if($ProbeClient){$expectedSecond=Get-LobbyClientPath}

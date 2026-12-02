@@ -1,10 +1,20 @@
-# ReflexVision v0.1
+# ReflexVision
 
 ReflexVision provides a live preview for windowed Counter-Strike 1.6 and publishes small typed observations to the existing Rust CS16 command. The separately supervised Plant Drill controls a player in an isolated GoldSrc server.
 
-## Use Studio
+## Selected-window capture
 
-Open **Shared Control**. **Start ReflexVision** opens a preview with purple tracks next to the local game. Labels identify tracked color and HUD regions. HUD IDs label candidate regions without displaying the legacy fixed confidence as a probability. The v1 relay retains that confidence field for compatibility. Bring the game into the foreground to resume capture. Leave room beside or below the window for the preview. **Stop Capture** or the PowerShell stop action closes the preview. **Ctrl+Alt+F10** triggers [emergency stop](EMERGENCY-STOP.md). The start script checks that the selected game process owns a loopback-accessible CS 1.6 listen server with one human player.
+Open **CS 1.6 & Control / Vision** to pick the source by PID and window handle, set separate preview and detection caps, and optionally open a clean stream view. Keep the selected game window rendered and non-minimized. **Detection Off** releases the optional person detector while preview continues. Source loss requires a fresh selection.
+
+The default backend is Windows Graphics Capture. It requires Windows 10 version 1903 or later and Direct3D support. A locked release build produces the native companion at `target/release/reflex-vision-capture.exe`. The process creation time and HWND owner must match the selected source. The helper delivers a verified client rectangle, source generation, sequence and monotonic capture time. The consumer keeps two reusable pixel buffers. The optional person detector runs separately in a supervised job and drops results more than 350 ms from capture or from another source generation. Generic detections carry no team or verified player identity. A stock opaque console suppresses inference.
+
+The Windows two-window paint fixture passed foreground ownership, occlusion exclusion, resize generation, minimize/restore and source loss. On Windows build 26300, ten controlled updates at a 30 FPS cap yielded 18.75 updates/s with a frame-reader age of 16.47 ms p50 and 17.29 ms p95. This sample measures the reader for a synthetic paint workload. Game performance, Sandboxie identity and background game rendering require separate qualification. [Window capture interop](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) and [frame-pool documentation](https://learn.microsoft.com/windows/apps/develop/media-authoring-processing/screen-capture).
+
+Run `powershell.exe -STA -NoProfile -File tasks/Test-ReflexVisionWindow.ps1 -AllowVisibleFixture` to repeat the measurement on an unlocked desktop.
+
+## Legacy desktop compatibility and fixtures
+
+Run the detached launcher with `-Capture Direct` or `-Capture CpuScale` to opt into desktop compatibility. Keep the game foreground and unobstructed. Leave room beside or below the game for its preview. **Stop Capture** or the PowerShell stop action closes the preview. **Ctrl+Alt+F10** triggers [emergency stop](EMERGENCY-STOP.md). The compatibility path checks an owned lobby or single-human loopback listen server.
 
 **Start Offline Plant Drill** opens a second panel with the real position of the ReflexCore player, the route and the controller's progress. The fixture launches a dedicated loopback server with no human clients. The player moves through ordinary game ticks and holds Attack with C4 equipped inside an engine-confirmed plant zone. The Rust result requires the owned actor's plant event. The panel's Stop button cancels that run. The movement display is a route view, while ReflexVision displays video from a windowed client.
 
@@ -18,15 +28,15 @@ Build and enable the current practice plugin in the isolated lab. The match requ
 
 ## Capture and observations
 
-The direct path scales the desktop client rectangle into a reusable top-down DIB, ready for the CPU detector. The comparison path captures full resolution and downsamples on the CPU. The WinForms preview uses the same scaled memory, draws tracked boxes and adjusts its cadence when load rises or the frame is empty. The process needs no model, image encoding, temporary video or Python service.
+The explicit Direct compatibility path scales the visible desktop client rectangle into a reusable top-down DIB. The CpuScale comparison captures that rectangle at full resolution and downsamples on the CPU. Window capture uses neither desktop path. Preview with detection disabled needs no model, image encoding, temporary video or Python worker.
 
 The classical detector uses sparse red connected components in the scene and gold-pixel occupancy in the lower HUD ROIs. It emits candidate visual cues and HUD regions. The scores are heuristics. Red cues can be scenery. Gold HUD colors and layouts can change between themes and games. The detector does not identify opponents, read the numbers, classify plant sites or prove a plant. The tracker associates same-class boxes by overlap, confirms on two consecutive observations and retains an ID for brief occlusion up to 350 ms. Missing detections are omitted immediately.
 
 The relay replaces data/bridge/reflexvision.json with the latest live observation at up to eight writes per second. Pause, resume and stop publish on the first detected state change. An unchanged paused state no longer rewrites the file. Tracks are cleared across capture interruptions and changes in output dimensions. Each live frame has a schema, monotonic per-process sequence, capture timestamp, dimensions and a bounded list of track IDs, classes, scores and pixel boxes. Rust rejects non-live, oversized, invalid and expired snapshots. CS16 can read a fresh observation with `reflexcore cs16 vision`. No pixels, prompts, player names or window titles enter that protocol. Existing movement and verification use independent engine evidence.
 
-### Player rectangles
+### Visual person candidates
 
-Live capture currently shows color and HUD regions. Player inference is suspended while the client scene is unverified. The Rust relay already excludes player tracks.
+Live capture offers optional visual person candidates alongside the existing heuristic regions. These candidates are kept out of the Rust relay. General scene recognition remains unverified for the live worker.
 
 Place the official YOLOX-Tiny ONNX export at `%LOCALAPPDATA%/ReflexCore/vision/yolox_tiny.onnx`. Install the worker dependency with `py -3 -m pip install --target "%LOCALAPPDATA%/ReflexCore/vision/python" opencv-python-headless` from Command Prompt, or use the equivalent expanded path in PowerShell. The worker validates the release file SHA-256. The worker remains available for development. Its input masks the radar and lower HUD while preserving frame coordinates. [YOLOX official ONNX exports](https://github.com/Megvii-BaseDetection/YOLOX/tree/main/demo/ONNXRuntime)
 
@@ -74,7 +84,7 @@ py tools/evaluate-reflexvision.py <manifest.json> <local-model-directory> <obser
 node tools/score-reflexvision.mjs <observations.jsonl>
 ~~~
 
-Pass --raw to evaluate detections in all scenes. Default replay runs YOLOX only on annotated match frames and suppresses output for menu, console, loading, death, spectator, unknown and stale labels. Replay age measures loading, masking and inference to result creation. This excludes live capture and tracking. Live player tracks remain disabled pending a trustworthy source of client scene transitions.
+Pass --raw to evaluate detections in all scenes. Default replay runs YOLOX only on annotated match frames and suppresses output for menu, console, loading, death, spectator, unknown and stale labels. Replay age measures loading, masking and inference to result creation. This excludes live capture and tracking. This offline scene gate is separate from the live visual candidate display.
 
 ## Observe a saved client frame
 

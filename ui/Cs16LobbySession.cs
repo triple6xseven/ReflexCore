@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+
+namespace ReflexCore.Studio;
+
+internal sealed class Cs16LobbySession : IDisposable
+{
+    const string Schema = "reflexcore.cs16.lobby-status.v1";
+    Process worker;
+    string session;
+    bool stopRequested;
+    DateTime lastRead;
+    Dictionary<string, object> packet = new();
+
+    internal string State { get; private set; } = "idle";
+    internal string Detail { get; private set; } = "Start a private Dust II lobby.";
+    internal bool Active => worker != null;
+    internal bool Ready => Active && State == "running";
+    internal int Port => Ready ? (int)WidgetSettings.Number(packet, "port", 0) : 0;
+    internal string Actor(string key) =>
+        packet.TryGetValue("actor", out var actor) && actor is Dictionary<string, object> values
+            ? WidgetSettings.String(values, key) : "";
+    internal string Server(string key) =>
+        packet.TryGetValue("server", out var server) && server is Dictionary<string, object> values
+            ? WidgetSettings.String(values, key) : "";
+
+    internal static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+    internal static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
+
+    internal void Start(string root, bool lan)
+    {
+        if (Active) return;
+        var script = Path.Combine(root, "tools", "ReflexCore-CS16Lobby.ps1");
+        if (!File.Exists(script)) throw new IOException("The local lobby launcher is unavailable.");
+        var parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ReflexCore", "runtime", "cs16-lobby");
+        session = Path.Combine(parent, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(session);
+        stopRequested = false;
+        lastRead = DateTime.MinValue;
+        packet.Clear();
+        State = "starting";
+        Detail = "Starting the owned local lobby.";
+        using var owner = Process.GetCurrentProcess();
+        string arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
+            " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
+            " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) +
+            (lan ? " -AllowLan" : "");
+        worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
+        {
+            WorkingDirectory = root,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden
+        });
+        if (worker == null) throw new IOException("The local lobby worker could not start.");
+    }
+
+    internal void Request(string kind, string value)
+    {
+        if (!Ready) return;
+        if (kind != "join" && kind != "goal" && kind != "aim")
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
+    }
+
+    internal void Stop()
+    {
+        if (!Active || stopRequested) return;
+        WidgetSettings.Write(Path.Combine(session, "stop.signal"), "stop");
+        stopRequested = true;
+        State = "stopping";
+        Detail = "Stopping the owned local lobby.";
+    }
+
+    internal void Refresh()
+    {
+        if (!Active) return;
+        var status = Path.Combine(session, "status.json");
+        var stamp = File.GetLastWriteTimeUtc(status);
+        if (stamp != lastRead)
+        {
+            var next = WidgetSettings.Read(status);
+            if (WidgetSettings.String(next, "schema") == Schema &&
+                WidgetSettings.String(next, "session") == Path.GetFileName(session))
+            {
+                lastRead = stamp;
+                packet = next;
+                var state = WidgetSettings.String(next, "state");
+                if (!stopRequested || state == "stopped" || state == "failed")
+                {
+                    State = state == "running" || state == "starting" || state == "stopped" || state == "failed" ? state : "failed";
+                    Detail = WidgetSettings.String(next, "detail", "Lobby status unavailable.");
+                }
+            }
+        }
+        if (!worker.HasExited) return;
+        worker.Dispose();
+        worker = null;
+        if (State != "stopped" && State != "failed")
+        {
+            State = "failed";
+            Detail = "The local lobby worker ended without reporting a terminal result.";
+        }
+    }
+
+    public void Dispose()
+    {
+        try { Stop(); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        finally { worker?.Dispose(); worker = null; }
+    }
+}

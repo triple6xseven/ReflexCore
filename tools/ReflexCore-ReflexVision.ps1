@@ -6,7 +6,10 @@ param(
     [ValidateRange(1,65535)][int]$GamePort = 27015,
     [ValidateRange(256,640)][int]$Width = 480,
     [ValidateRange(10,400)][int]$Samples = 100,
-    [ValidateSet('Direct','CpuScale')][string]$Capture = 'Direct'
+    [ValidateSet('Window','Direct','CpuScale')][string]$Capture = 'Window',
+    [ValidateRange(1,60)][int]$PreviewFps = 15,
+    [ValidateRange(0,10)][int]$DetectionFps = 5,
+    [switch]$StreamView
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -34,6 +37,7 @@ if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
 $fixture = $Action -eq 'BenchmarkFixture'
 $window = 0L
 $lobbyLease = $null
+$selectedIdentity = $null
 $instance=$null
 try {
 if ($Action -eq 'Preview' -and !$GamePid) {
@@ -64,7 +68,12 @@ if ($Action -eq 'Preview' -and !$GamePid) {
     $watch.Interval=200; $watch.Add_Tick({if($stopPicker.WaitOne(0)){$picker.Close()}}); $watch.Start()
     try {
         if($picker.ShowDialog() -ne 'OK'){return}
-        if($list.SelectedIndex -eq $sources.Count){$fixture=$true}else{$GamePid=$sources[$list.SelectedIndex].Id}
+        if($list.SelectedIndex -eq $sources.Count){$fixture=$true}
+        else {
+            $chosen=$sources[$list.SelectedIndex]
+            $GamePid=$chosen.Id
+            $selectedIdentity=[pscustomobject]@{window=$chosen.MainWindowHandle;created=$chosen.StartTime.ToUniversalTime().ToFileTimeUtc()}
+        }
     } finally {$watch.Dispose(); $stopPicker.Dispose(); $picker.Dispose(); foreach($source in $sources){$source.Dispose()}}
 }
 if (!$fixture -and $Action -in 'Preview','BenchmarkGame') {
@@ -112,9 +121,16 @@ if (!$fixture -and $Action -in 'Preview','BenchmarkGame') {
     }
     if ($games.Count -ne 1) { throw 'Open a windowed local Counter-Strike 1.6 match, or select its process by -GamePid.' }
     $game = $games[0]
-    try { $GamePid = $game.Id; $window = $game.MainWindowHandle.ToInt64() }
+    try {
+        $GamePid = $game.Id
+        $window = $game.MainWindowHandle.ToInt64()
+        if ($selectedIdentity -and ($selectedIdentity.window.ToInt64() -ne $window -or
+            $selectedIdentity.created -ne $game.StartTime.ToUniversalTime().ToFileTimeUtc())) {
+            throw 'The selected window changed. Select the current source again.'
+        }
+    }
     finally { $game.Dispose() }
-    if (!$lobbyLease) {
+    if (!$lobbyLease -and ($Capture -ne 'Window' -or $Action -eq 'BenchmarkGame')) {
         $engine = Join-Path $root 'target/release/reflexcore.exe'
         if (!(Test-Path -LiteralPath $engine -PathType Leaf)) { throw 'Build ReflexCore with cargo build --release --locked first.' }
         $probe = & $engine cs16 probe --port $GamePort --pid $GamePid
@@ -126,7 +142,7 @@ if (!$fixture -and $Action -in 'Preview','BenchmarkGame') {
 
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,System.Web.Extensions
 if (!('ReflexCore.Vision.Preview' -as [type])) {
-    $paths = @('ReflexVision-Capture.cs','ReflexVision-Detector.cs','ReflexVision-Preview.cs') |
+    $paths = @('ReflexVision-WindowSession.cs','ReflexVision-PersonSession.cs','ReflexVision-Capture.cs','ReflexVision-Detector.cs','ReflexVision-Preview.cs') |
         ForEach-Object { Join-Path $PSScriptRoot $_ }
     $parameters = New-Object System.CodeDom.Compiler.CompilerParameters
     $parameters.CompilerOptions = '/unsafe /optimize+'
@@ -140,7 +156,7 @@ if ($Action -eq 'SelfTest') {
 }
 [Windows.Forms.Application]::EnableVisualStyles()
 $frames = if ($Action -eq 'Preview') { 0 } else { $Samples }
-$result = [ReflexCore.Vision.Preview]::Run($root,$GamePid,$window,$Width,($Capture -eq 'CpuScale'),$frames,$fixture,[string]$lobbyLease)
+$result = [ReflexCore.Vision.Preview]::Run($root,$GamePid,$window,$Width,($Capture -eq 'CpuScale'),$frames,$fixture,[string]$lobbyLease,($Capture -ne 'Window'),$PreviewFps,$DetectionFps,$StreamView.IsPresent)
 if ($frames) {
     $result
     if (!($result | ConvertFrom-Json).completed) { throw 'Benchmark ended before collecting the requested frames.' }
