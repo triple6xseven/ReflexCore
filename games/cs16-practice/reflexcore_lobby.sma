@@ -34,6 +34,7 @@ public plugin_init()
     set_task(0.5,"lobby_state",0,"",0,"b");
     set_task(0.3, "update_watchers", 0, "", 0, "b");
     register_cvar("rc_lobby_probe_client","0");
+    register_message(get_user_msgid("MOTD"),"lobby_probe_motd");
     register_srvcmd("rc_lobby_probe","probe_lobby");
     register_forward(FM_StartFrame,"lobby_tick");
     RegisterHam(Ham_Spawn,"player","lobby_spawn",1);
@@ -215,9 +216,13 @@ public client_putinserver(id) {
         server_print("Lobby local human connected");
         new address[32];
         get_user_ip(id,address,charsmax(address),0);
-        if(get_cvar_num("rc_lobby_probe_client") && equal(address,"127.0.0.1:27165")){
+        new probe_mode=get_cvar_num("rc_lobby_probe_client");
+        if(probe_mode!=0 && equal(address,"127.0.0.1:27165")){
             new data[1]; data[0]=get_user_userid(id);
             set_task(1.5,"probe_team",10000+id,data,1);
+        }else if(probe_mode==2 && equal(address,"127.0.0.1:27166")){
+            new data[1]; data[0]=get_user_userid(id);
+            set_task(1.5,"probe_spectate",12000+id,data,1);
         }
     }
 }
@@ -325,6 +330,22 @@ public probe_team(data[],task){
     if(!local_player(id) || get_user_userid(id)!=data[0]) return;
     engclient_cmd(id,"jointeam","2"); engclient_cmd(id,"joinclass","1");
     set_task(13.0,"probe_menu",11000+id,data,1);
+}
+
+public probe_spectate(data[],task){
+    new id=task-12000;
+    if(get_cvar_num("rc_lobby_probe_client")!=2 || !local_player(id) || get_user_userid(id)!=data[0]) return;
+    engclient_cmd(id,"jointeam","6");
+    g_watch[id]=cs_get_user_team(id)==CS_TEAM_SPECTATOR;
+    if(g_watch[id]) server_print("Lobby probe spectator joined from its reserved loopback port");
+}
+
+public lobby_probe_motd(message,destination,id){
+    if(get_cvar_num("rc_lobby_probe_client")!=2 || !local_player(id)) return PLUGIN_CONTINUE;
+    new address[32];
+    get_user_ip(id,address,charsmax(address),0);
+    if(equal(address,"127.0.0.1:27165") || equal(address,"127.0.0.1:27166")) return PLUGIN_HANDLED;
+    return PLUGIN_CONTINUE;
 }
 
 public probe_menu(data[],task){

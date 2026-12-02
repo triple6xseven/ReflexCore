@@ -12,6 +12,8 @@ The first live baseline was one isolated ProbeRound with the archived main sourc
 
 A probe on the first draft revision recorded three rifle clip decrements in a round with zero attributed damage. A follow-up restored the engine's spawn-angle handoff and counted contact, ready and attack ticks separately. Its first measured round had no qualifying contact and no attributed damage. The next combat gate is a repeatable visible exposure through the existing offline fixture. The abbreviated ProbeRound bomb timer cannot qualify normal play.
 
+The two-client fixture uses a private loopback server and reserved client ports 27165 and 27166 configured before connecting. Probe mode 2 assigns its identified test spectator without changing normal lobby behavior. Two real windowed clients connected, including Sandboxie, and the engine confirmed the spectator. The last 6.5-second run retained direct-client foreground focus and captured 93 non-duplicate sequence numbers from the Sandboxie window at 14.31 FPS on a 15 FPS cap. The window had 13 distinct sampled frame checksums. Capture-to-reader age was 43.69 ms p50 and 57.22 ms p95. The game still showed its team menu over the spectator feed. Clean spectator presentation, game load, and the ten-minute acceptance remain open. The isolated plugin SHA-256 was 1fdbf03a5e159a1abee0440cc6143a650de5f5a1da76cceda3332a6252214390.
+
 ## Implementation and evidence
 
 The current navigation graph is a bounded union of four BSP-validated corridors from T and CT spawns. Active paths are found from the live actor position to a current reachable goal. Hull and floor checks guard attachments and waypoint progress. Temporarily blocked edges are penalized, with conservative failure when no path can be attached. A model or experience score cannot legalize an edge.
@@ -19,6 +21,8 @@ The current navigation graph is a bounded union of four BSP-validated corridors 
 Target observations use engine hit traces, distance, finite view angles, expiry and player generation. Target evidence is separate from movement intents. Precision accepts only traces through a verified animated head hitgroup. No origin offset alone establishes a head target. Objective state uses the engine's plant, defuse, drop, pickup and terminal events. Planted location is learned from local observation, not route ordinal. Opponent position and damage logs are evaluator evidence.
 
 The archived Offline Practice window remains a diagnostic fixture entry point. The regular teammate path uses the inline Studio workspace. Shared Control is an explicit advanced action with separate input ownership. The previous screenshot showed its independent floating HUD above the shell. The separate Offline Practice image mentioned in the brief was unavailable in this task's attachment set.
+
+The WPF candidate compiled and passed the existing live Studio smoke. The Play page was rendered in a separate actual WPF window at 1230×790 and 96 DPI. That presentation check used an isolated project and did not update the installed Studio or qualify every layout, input or service transition.
 
 ## Reviewed mechanisms
 
