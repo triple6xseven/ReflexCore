@@ -67,7 +67,9 @@ profiles. **F9** starts or resumes the teammate and requests Learning from
 Studio. A different server does not have the owned teammate module and does
 not accept this command. If the client was already open when the keys were
 installed or updated, use **Copy join command** to reload the key config and
-connect to the exact owned lobby.
+connect to the exact owned lobby. The default CS16ReplayClient executable
+can serve both the ordinary launch and the Sandboxie spectator. An ordinary
+window from that executable leaves the spectator slot available.
 
 In a Windows loopback check with the normal launcher and an ordinary game
 client, the actor acknowledged Hold, then a physical-keyboard-equivalent F9
