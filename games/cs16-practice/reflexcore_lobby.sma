@@ -76,6 +76,8 @@ public show_lobby(id)
     new title[96];
     formatex(title,charsmax(title),"ReflexCore | Local team play^nAim profile: %s",g_precision ? "Precision" : "Normal");
     new menu = menu_create(title, "choose");
+    menu_additem(menu,g_precision ? "Aim profile: Normal" : "Aim profile: Normal (active)","12");
+    menu_additem(menu,g_precision ? "Aim profile: Precision (active)" : "Aim profile: Precision","13");
     menu_additem(menu,"Follow me","5");
     menu_additem(menu,"Play Objective","8");
     menu_additem(menu,"Hold / Cover","6");
@@ -85,8 +87,6 @@ public show_lobby(id)
     menu_additem(menu,"Bot settings (J)","10");
     menu_additem(menu,"Restart round","4");
     menu_additem(menu,"Regroup","11");
-    menu_additem(menu,g_precision ? "Aim profile: Normal" : "Aim profile: Normal (active)","12");
-    menu_additem(menu,g_precision ? "Aim profile: Precision (active)" : "Aim profile: Precision","13");
     menu_display(id, menu);
     return PLUGIN_HANDLED;
 }
@@ -300,7 +300,8 @@ actor_order(const order[]){
         g_manual_follow=bool:(equal(order,"follow") || equal(order,"regroup"));
         g_following=bool:equal(order,"regroup");
         g_site_choice=-1;
-        g_site_failed[0]=g_site_failed[1]=0;
+        g_site_failed[0]=g_site_failed[1]=g_site_route_failures=0;
+        g_site_in_progress=false;
         g_site_retry=0.0;
         nav_reset();
     }
@@ -394,24 +395,24 @@ public probe_menu(data[],task){
     player_menu_info(id,old,menu,page);
     if(menu<0) return;
     server_print("Lobby H command opened the team menu");
-    choose(id, menu, 2);
+    choose(id, menu, 4);
     if (!g_hold) return;
     show_lobby(id);
     player_menu_info(id,old,menu,page);
     if (menu < 0) return;
-    choose(id, menu, 0);
+    choose(id, menu, 2);
     if (g_hold || g_leader_userid != get_user_userid(id)) return;
     show_lobby(id);
     player_menu_info(id,old,menu,page);
     if (menu < 0) return;
-    choose(id, menu, 1);
+    choose(id, menu, 3);
     if (!g_roam) return;
     server_print("Lobby probe confirmed hold, follow and FreeRoam");
     show_lobby(id);
     player_menu_info(id,old,menu,page);
     if (menu < 0) return;
-    // Exercise the real menu callback for item 2 on the tagged probe client.
-    choose(id, menu, 5);
+    // Exercise the real menu callback for the opposing-team item.
+    choose(id, menu, 7);
 }
 
 
