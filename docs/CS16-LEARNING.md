@@ -81,6 +81,21 @@ withheld file and the exact retained fit. This branch has not exercised
 that schedule with learned weights. The v2 evidence-based promotion
 check and production activation remain pending.
 
+The practice runner records five setup admission samples with an additional
+512 MiB of available-memory and commit margin. During the run it preserves
+the 1,536 MiB available-memory and 2 GiB commit floors. A phase log records
+host memory separately from owned process working set, private bytes and CPU.
+It preserves process group totals without window titles or command lines.
+The partial report is replaced atomically. Use a single owned fixture with
+no Rust compilation, resident model runner or interactive client.
+
+The read-only `compare-v2 <ledger-dir> <evidence-dir>` path checks actual
+counterbalanced arm witnesses, exact session and exported candidate
+identity, chosen graph inputs and effect records. It verifies score and
+tie-break readback and checks arrival geometry. It applies the existing
+improvement gate to B vs A and C vs B. Missing matching outcomes are
+incomplete. A pass has no side effect on the installed policy.
+
 One campaign and one fit admission are allowed for this pass. The local
 attempt ceiling, remaining cumulative allowance, stop signal, capture
 limits and host floors continue to apply. Setup and teardown count against

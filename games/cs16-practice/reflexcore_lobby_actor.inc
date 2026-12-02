@@ -50,6 +50,13 @@ finish_approach(reason, const Float:origin[3], Float:now)
     new Float:distance=get_distance_f(origin,g_episode_goal);
     new progress=clamp(floatround((g_episode_distance-distance)/g_episode_distance*10000.0),0,10000);
     if(owned_reflex()) g_episode_last_hp=max(0,get_user_health(g_reflex));
+#if defined RC_V2_POLICY_FIXTURE
+    if(reason==lr_reached && g_lr_eval_arm>=0){
+        log_message("RC_V2_ARRIVAL %s %d %d %d %d %.5f %.5f %.5f %.5f %.5f %.5f",
+            g_lr_session,g_lr_round,g_lr_life,g_lr_actor,g_lr_seq,
+            origin[0],origin[1],origin[2],g_episode_goal[0],g_episode_goal[1],g_episode_goal[2]);
+    }
+#endif
     learning_end_v2(reason,elapsed,progress,min(elapsed,g_episode_stall),
         clamp(g_episode_hp-g_episode_last_hp,0,100),g_episode_out);
     // Keep repeated plans for the same location from turning a stall into a sample stream.

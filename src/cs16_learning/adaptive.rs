@@ -8,21 +8,44 @@ pub(super) const SCHEMA: &str = "reflexcore.cs16.approach-fit.v2";
 const MIN_STARTS: usize = 18;
 
 #[derive(Deserialize)]
-struct Acquisition {
-    schema: String,
-    state: String,
-    acquisition_only: bool,
-    planned: u32,
-    terminal: u32,
-    spent_s: f64,
-    stage: PathBuf,
-    session: String,
-    protocol_sha256: String,
-    starts_sha256: String,
-    withheld_starts_sha256: String,
-    fixture_module_sha256: String,
-    parent_controller_sha256: String,
-    opponent_sha256: String,
+pub(super) struct PracticeReceipt {
+    pub schema: String,
+    pub state: String,
+    pub acquisition_only: bool,
+    pub planned: u32,
+    pub terminal: u32,
+    pub spent_s: f64,
+    pub stage: PathBuf,
+    pub session: String,
+    pub protocol_sha256: String,
+    pub starts_sha256: String,
+    pub withheld_starts_sha256: String,
+    pub fixture_module_sha256: String,
+    pub parent_controller_sha256: String,
+    pub opponent_sha256: String,
+    pub candidate: Option<String>,
+}
+
+impl PracticeReceipt {
+    pub fn read(evidence: &Path, file: &str) -> Result<Self> {
+        let report = store::read_text(&evidence.join(file), 8192)?
+            .ok_or("missing owned practice receipt")?;
+        let receipt: Self = serde_json::from_str(report.trim_start_matches('\u{feff}'))?;
+        if receipt.stage.parent() != Some(std::env::temp_dir().as_path())
+            || receipt
+                .stage
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_none_or(|n| {
+                    !n.strip_prefix("rc-ap-")
+                        .is_some_and(|suffix| digest(suffix, 8))
+                })
+            || receipt.schema != "reflexcore.cs16.practice-collection.v1"
+        {
+            return Err("invalid owned practice identity".into());
+        }
+        Ok(receipt)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -43,22 +66,22 @@ struct Frozen {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CandidateV2 {
+pub(super) struct CandidateV2 {
     schema: String,
     dataset: String,
-    map: String,
-    routes: String,
-    controller: String,
+    pub map: String,
+    pub routes: String,
+    pub controller: String,
     initial_weights: String,
     final_weights: String,
     updates: u32,
     loss_before: f64,
     loss_after: f64,
-    experience: Vec<Experience>,
-    scorer: Scorer,
+    pub experience: Vec<Experience>,
+    pub scorer: Scorer,
 }
 
-fn sha_bytes(path: &Path, max: u64) -> Result<String> {
+pub(super) fn sha_bytes(path: &Path, max: u64) -> Result<String> {
     let file = store::safe_file(path, max)?.ok_or("missing campaign witness")?;
     let mut sha = Sha256::new();
     let copied = std::io::copy(&mut file.take(max + 1), &mut sha)?;
@@ -68,7 +91,7 @@ fn sha_bytes(path: &Path, max: u64) -> Result<String> {
     Ok(format!("{:x}", sha.finalize()))
 }
 
-fn fixed_routes(lobby: &Path) -> Result<String> {
+pub(super) fn fixed_routes(lobby: &Path) -> Result<String> {
     let hashes: Vec<_> = (0..4)
         .map(|index| sha_bytes(&lobby.join(format!("route{index}.txt")), 64 * 1024))
         .collect::<Result<_>>()?;
@@ -76,20 +99,8 @@ fn fixed_routes(lobby: &Path) -> Result<String> {
 }
 
 fn freeze(ledger: &Path, evidence: &Path) -> Result<Frozen> {
-    let report = store::read_text(&evidence.join("approach-collection.json"), 8192)?
-        .ok_or("missing acquisition receipt")?;
-    let run: Acquisition = serde_json::from_str(report.trim_start_matches('\u{feff}'))?;
-    if !run.stage.starts_with(std::env::temp_dir())
-        || run
-            .stage
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_none_or(|n| {
-                !n.strip_prefix("rc-ap-")
-                    .is_some_and(|suffix| digest(suffix, 8))
-            })
-        || run.schema != "reflexcore.cs16.practice-collection.v1"
-        || run.state != "collection_complete"
+    let run = PracticeReceipt::read(evidence, "approach-collection.json")?;
+    if run.state != "collection_complete"
         || !run.acquisition_only
         || run.planned != 24
         || run.terminal != 24
@@ -255,6 +266,20 @@ fn train(frozen: &Frozen, dataset: String, cancelled: impl Fn() -> bool) -> Resu
     })
 }
 
+pub(super) fn inspect_fit(ledger: &Path, evidence: &Path) -> Result<()> {
+    let ledger = store::root(ledger)?;
+    let frozen = freeze(&ledger, evidence)?;
+    let run = PracticeReceipt::read(evidence, "approach-collection.json")?;
+    println!(
+        "{}",
+        serde_json::json!({
+            "state":"eligible","samples":frozen.samples.len(),"required":MIN_STARTS,
+            "dataset":hash(&frozen)?,"controller":frozen.controller,"collection_wall_s":run.spent_s
+        })
+    );
+    Ok(())
+}
+
 pub(super) fn fit(ledger: &Path, evidence: &Path) -> Result<()> {
     let started = Instant::now();
     let deadline = started + Duration::from_secs(55);
@@ -289,8 +314,20 @@ pub(super) fn fit(ledger: &Path, evidence: &Path) -> Result<()> {
         let candidate = train(&frozen, dataset, cancelled)?;
         let identity = hash(&candidate)?;
         let headroom = crate::neural_runtime::local_resource_headroom()?;
+        let path = evidence.join("candidate-v2.json");
         let payload = serde_json::to_vec(&candidate)?;
-        store::atomic(&evidence.join("candidate-v2.json"), &payload)?;
+        store::atomic(&path, &payload)?;
+        let reopened: CandidateV2 = store::json_file(&path, 32 << 10)?;
+        if reopened.final_weights != hash(&reopened.scorer)?
+            || sha_bytes(&path, 32 << 10)? != identity
+            || frozen.samples.iter().any(|sample| {
+                let x = inputs(sample.row);
+                (candidate.scorer.forward(x).1 - reopened.scorer.forward(x).1).abs() > 1e-6
+            })
+        {
+            return Err("retained v2 candidate changed on independent readback".into());
+        }
+        let resources = fit_process_resources();
         if cancelled() {
             return Err("v2 fit cancelled before publication".into());
         }
@@ -305,7 +342,10 @@ pub(super) fn fit(ledger: &Path, evidence: &Path) -> Result<()> {
                 "samples":frozen.samples.len(),"updates":candidate.updates,"loss_before":candidate.loss_before,
                 "loss_after":candidate.loss_after,"initial_weights":candidate.initial_weights,"final_weights":candidate.final_weights,
                 "elapsed_ms":started.elapsed().as_millis(),"available_ram_bytes":headroom.available,
-                "commit_headroom_bytes":headroom.commit,"qualification":"NOT_RUN","scorer_active":false
+                "commit_headroom_bytes":headroom.commit,"fit_process_cpu_us":resources.0,
+                "fit_process_peak_working_bytes":resources.1,"stored_parameters":PARAMS,
+                "trainable_parameters":5*HIDDEN+1,"readback":"matched",
+                "qualification":"NOT_RUN","scorer_active":false
             })
         );
         Ok(())
@@ -317,6 +357,29 @@ pub(super) fn fit(ledger: &Path, evidence: &Path) -> Result<()> {
         )?;
     }
     outcome
+}
+
+fn fit_process_resources() -> (Option<u64>, Option<usize>) {
+    use windows::Win32::{
+        Foundation::FILETIME,
+        System::{
+            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+            Threading::{GetCurrentProcess, GetProcessTimes},
+        },
+    };
+    let process = unsafe { GetCurrentProcess() };
+    let [mut created, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+    let ticks =
+        |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    let cpu = unsafe { GetProcessTimes(process, &mut created, &mut exit, &mut kernel, &mut user) }
+        .ok()
+        .map(|_| (ticks(kernel) + ticks(user)) / 10);
+    let mut memory = PROCESS_MEMORY_COUNTERS::default();
+    let bytes = std::mem::size_of_val(&memory) as u32;
+    let peak = unsafe { GetProcessMemoryInfo(process, &mut memory, bytes) }
+        .ok()
+        .map(|_| memory.PeakWorkingSetSize);
+    (cpu, peak)
 }
 
 fn pawn_export(candidate: &CandidateV2, identity: &str, session: &str) -> Result<String> {
@@ -370,7 +433,11 @@ fn pawn_export(candidate: &CandidateV2, identity: &str, session: &str) -> Result
     Ok(code)
 }
 
-pub(super) fn export_for_evaluation(ledger: &Path, evidence: &Path, session: &str) -> Result<()> {
+pub(super) fn verified_candidate(
+    ledger: &Path,
+    evidence: &Path,
+    session: &str,
+) -> Result<(String, CandidateV2)> {
     let ledger = store::root(ledger)?;
     let frozen = freeze(&ledger, evidence)?;
     if !digest(session, 32) || session == frozen.session {
@@ -402,7 +469,12 @@ pub(super) fn export_for_evaluation(ledger: &Path, evidence: &Path, session: &st
     {
         return Err("v2 candidate does not match the retained fit and frozen scope".into());
     }
-    let code = pawn_export(&decoded, &identity, session)?;
+    Ok((identity, decoded))
+}
+
+pub(super) fn export_for_evaluation(ledger: &Path, evidence: &Path, session: &str) -> Result<()> {
+    let (identity, candidate) = verified_candidate(ledger, evidence, session)?;
+    let code = pawn_export(&candidate, &identity, session)?;
     store::atomic(&evidence.join("reflexcore_v2_export.inc"), code.as_bytes())?;
     println!(
         "{}",

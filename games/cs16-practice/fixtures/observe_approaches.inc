@@ -68,7 +68,8 @@ public approach_practice_tick()
         g_site_choice=practice_site[practice_trial];
 #if defined RC_V2_POLICY_FIXTURE
         g_lr_eval_arm=practice_arm[practice_trial];
-        log_message("RC_V2_ARM %d %d %s",practice_trial+1,g_lr_eval_arm,V2_CANDIDATE);
+        log_message("RC_V2_ARM %s %d %d %d %d %s",g_lr_session,practice_trial+1,g_lr_eval_arm,
+            g_round,g_player_life[g_reflex],V2_CANDIDATE);
 #else
         g_lr_explore=(practice_trial % 2)==1;
 #endif

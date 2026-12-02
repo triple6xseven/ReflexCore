@@ -6,15 +6,15 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-struct Attempt {
-    round: u32,
-    life: u32,
-    userid: u32,
-    sequence: u32,
+pub(super) struct Attempt {
+    pub round: u32,
+    pub life: u32,
+    pub userid: u32,
+    pub sequence: u32,
 }
 
 impl Attempt {
-    fn parse(fields: &[&str]) -> Option<Self> {
+    pub(super) fn parse(fields: &[&str]) -> Option<Self> {
         let [round, life, userid, sequence] = fields else {
             return None;
         };
@@ -35,12 +35,13 @@ impl Attempt {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Row {
-    attempt: Attempt,
+    pub attempt: Attempt,
     pub team: u8,
     pub goal: u8,
     pub selected: u16,
     pub alternative: i32,
     pub travel: u32,
+    pub alternate_travel: i32,
     reason: u32,
     elapsed: u32,
     progress: u16,
@@ -99,6 +100,7 @@ impl Row {
             selected: selected as u16,
             alternative,
             travel: travel as u32,
+            alternate_travel,
             reason: reason as u32,
             elapsed: elapsed as u32,
             progress: progress as u16,
@@ -137,6 +139,7 @@ struct Engine {
     hits: BTreeMap<Attempt, (u32, u32)>,
     trials: BTreeMap<Attempt, (u32, u32, u32)>,
     campaign_completed: bool,
+    completed_panel: bool,
 }
 
 fn observed_attack(payload: &str, userid: u32) -> bool {
@@ -204,7 +207,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                 engine.campaign_completed = true;
             }
             ["RC_PRACTICE_COMPLETE", "36"] if practice.completed == 36 => {
-                engine.trials.clear();
+                engine.completed_panel = true;
             }
             ["RC_APPROACH_START", id, round, life, actor, sequence] if *id == session => {
                 if let Some(attempt) = Attempt::parse(&[round, life, actor, sequence]) {
@@ -267,7 +270,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
     Ok(engine)
 }
 
-fn for_line(
+pub(super) fn for_line(
     mut reader: impl BufRead,
     bound: u64,
     mut visit: impl FnMut(&str) -> Result<()>,
@@ -363,11 +366,20 @@ pub(super) struct Cohort {
     pub behavior: String,
     pub session: String,
     pub campaign_completed: bool,
+    pub completed_panel: bool,
     summary: Summary,
     pub eligible: Vec<Sample>,
 }
 
 pub(super) fn cohort(path: &Path) -> Result<Cohort> {
+    read_cohort(path, false)
+}
+
+pub(super) fn panel(path: &Path) -> Result<Cohort> {
+    read_cohort(path, true)
+}
+
+fn read_cohort(path: &Path, evaluation: bool) -> Result<Cohort> {
     let path = store::root(path)?;
     let (map, session) = store::scope(&path)?.ok_or("no owned lobby identity")?;
     let behavior = store::baseline(&path)?.ok_or("no owned behavior identity")?;
@@ -400,20 +412,46 @@ pub(super) fn cohort(path: &Path) -> Result<Cohort> {
         routes: routes.into(),
         behavior,
         session,
-        campaign_completed: engine.campaign_completed,
+        campaign_completed: engine.campaign_completed && !engine.completed_panel,
+        completed_panel: engine.completed_panel && !engine.campaign_completed,
         summary,
-        eligible,
+        eligible: if engine.completed_panel && !evaluation {
+            Vec::new()
+        } else {
+            eligible
+        },
     })
 }
 
 pub(super) fn inspect(path: &Path) -> Result<()> {
     let data = cohort(path)?;
+    let alternatives: Vec<_> = data
+        .eligible
+        .iter()
+        .filter(|s| s.row.alternative > 0)
+        .collect();
+    let distinguishable = alternatives
+        .iter()
+        .filter(|s| s.row.travel.min(4096) != (s.row.alternate_travel as u32).min(4096))
+        .count();
+    let distinct_contexts = data
+        .eligible
+        .iter()
+        .map(|s| (s.row.team, s.row.goal, s.row.selected))
+        .collect::<BTreeSet<_>>()
+        .len();
     println!(
         "{}",
         serde_json::json!({
             "schema":"reflexcore.cs16.learning.observation.v2","map":data.map,"routes":data.routes,"behavior":data.behavior,
             "session":data.session,"summary":data.summary,"practice_complete":data.campaign_completed,
-            "eligible_practice_starts":data.eligible.len(),"qualification":"NOT_RUN"
+            "eligible_practice_starts":data.eligible.len(),"qualification":"NOT_RUN",
+            "eligible_with_alternative":alternatives.len(),"distinguishable_model_inputs":distinguishable,
+            "eligible_contexts":distinct_contexts,
+            "eligible_reached":data.eligible.iter().filter(|s| s.row.reason==3).count(),
+            "eligible_corroborated_engagement":data.eligible.iter().filter(|s| s.engaged).count(),
+            "eligible_stall_ms":data.eligible.iter().map(|s| u64::from(s.row.stall)).sum::<u64>(),
+            "eligible_damage_received":data.eligible.iter().map(|s| u64::from(s.row.damage_in)).sum::<u64>()
         })
     );
     Ok(())

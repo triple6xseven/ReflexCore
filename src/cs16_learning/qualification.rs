@@ -112,8 +112,8 @@ enum Terminal {
 }
 
 #[derive(Default, Debug, Serialize)]
-struct Metrics {
-    observed: usize,
+pub(super) struct Metrics {
+    pub observed: usize,
     reached: usize,
     engaged: usize,
     stall_ms: u32,
@@ -121,7 +121,7 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn add(&mut self, effect: Effect) {
+    pub(super) fn add(&mut self, effect: Effect) {
         self.observed += 1;
         self.reached += usize::from(effect.reached);
         self.engaged += usize::from(effect.engaged);
@@ -130,7 +130,7 @@ impl Metrics {
     }
 }
 
-fn improvement(baseline: &Metrics, proposed: &Metrics) -> bool {
+pub(super) fn improvement(baseline: &Metrics, proposed: &Metrics) -> bool {
     let reduction = ((STARTS as u32) * 250).max(baseline.stall_ms.div_ceil(10));
     baseline.reached >= STARTS / 2
         && baseline.engaged >= STARTS / 3
