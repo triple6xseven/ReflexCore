@@ -17,6 +17,9 @@ jobs:
       - name: Qualify worktree-scoped development recovery
         shell: powershell
         run: ./tasks/Test-DevContext.ps1 -Executable ./target/release/reflexcore.exe
+      - name: Check freshness-bound continuation prompts
+        shell: powershell
+        run: ./tasks/Test-DevContinuation.ps1 -Observer ./target/release/reflex-observer.exe
       - name: Check registry build provenance over MCP
         shell: powershell
         run: |

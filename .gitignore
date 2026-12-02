@@ -27,6 +27,7 @@
 !/tasks/Test-CS16AutoRoute.ps1
 !/tasks/Test-CS16ApproachObservations.ps1
 !/tasks/CS16PracticeResources.ps1
+!/tasks/Test-DevContinuation.ps1
 !/tasks/Test-NotepadSkill.ps1
 !/tasks/Test-SkillMemory.ps1
 !/tasks/agent-demo.ps1
