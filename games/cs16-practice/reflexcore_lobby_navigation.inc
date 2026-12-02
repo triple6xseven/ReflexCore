@@ -189,6 +189,22 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
         get_distance_f(goal,g_episode_goal)>35.0)) finish_approach(lr_replanned,from,now);
     if(zone_goal){
         if(alternate!=NAV_NONE && get_distance_f(g_nav_node[primary],g_nav_node[alternate])<=30.0) alternate=NAV_NONE;
+        // Only the disposable training harness arms a single exploratory choice.
+        // Both attachments have already passed the same live hull checks.
+        new bool:explore=g_lr_explore;
+        g_lr_explore=false;
+        new bool:use_alternate=explore && !g_lr_in_flight && alternate!=NAV_NONE && second-first<=128.0;
+#if defined RC_V2_POLICY_FIXTURE
+        if(!g_lr_in_flight && alternate!=NAV_NONE && g_lr_eval_arm>=0)
+            use_alternate=learning_v2_select(_:cs_get_user_team(g_reflex),zone_goal,primary+1,
+                alternate+1,floatround(first),floatround(second));
+#endif
+        if(use_alternate){
+            new swap=primary;
+            new Float:cost_swap=first;
+            primary=alternate;first=second;
+            alternate=swap;second=cost_swap;
+        }
         start_approach(from,goal,now,zone_goal,primary+1,alternate==NAV_NONE ? -1 : alternate+1,
             floatround(first),alternate==NAV_NONE ? -1 : floatround(second));
     }
