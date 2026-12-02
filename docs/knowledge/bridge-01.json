@@ -2,6 +2,22 @@
   "schema": 1,
   "records": [
     {
+      "id": "cs16-adaptive-v2-headroom-04",
+      "component": "bridge",
+      "topic": "cs16-adaptive-v2-headroom",
+      "kind": "experiment",
+      "statement": "The unchanged 24-start v2 acquisition finished with 19 eligible outcomes after separating Rust build work from the fixture.",
+      "rationale": "Available RAM remained at or above 2472 MiB. Sixteen of nineteen eligible decisions had equal effective inputs across the two routes. The historical stop has no per-process attribution.",
+      "reference": "docs/BENCHMARKS.md",
+      "commit": "25e0684ce2324ca9e641576ceb790a1c86417252",
+      "dependencies": [
+        "docs/BENCHMARKS.md",
+        "tasks/CS16PracticeResources.ps1"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "cs16-adaptive-v2-acquisition-03",
       "component": "bridge",
       "topic": "cs16-adaptive-v2-acquisition",
