@@ -7,10 +7,13 @@
 new g_ammo[33], g_bhop[33];
 new bool:g_watch[33];
 new Float:g_lastChange;
+new g_enable_userid, Float:g_enable_deadline;
 public plugin_init()
 {
     register_plugin("ReflexCore Local Lobby", LOBBY_VERSION, "ReflexCore");
     register_clcmd("rc_lobby", "show_lobby");
+    register_clcmd("rc_lobby_enable", "enable_lobby_teammate");
+    register_cvar("rc_lobby_studio","0");
     register_clcmd("rc_lobby_bhop", "toggle_bhop");
     register_forward(FM_PlayerPreThink, "held_jump");
     register_clcmd("rc_bot_menu","bot_menu");
@@ -41,6 +44,8 @@ public plugin_init()
     RegisterHam(Ham_Killed,"player","actor_death",1);
     RegisterHam(Ham_TraceAttack,"player","actor_hit",1);
     RegisterHam(Ham_TakeDamage,"player","actor_under_fire",1);
+    RegisterHam(Ham_TakeDamage,"player","episode_damage_pre");
+    RegisterHam(Ham_TakeDamage,"player","episode_damage_post",1);
     register_logevent("lobby_round_end",2,"1=Round_End");
     register_event("TeamInfo","team_changed","a");
     register_event("CurWeapon", "supply_ammo", "be", "1=1");
@@ -68,10 +73,63 @@ bool:local_player(id)
     return equal(ip, "127.0.0.1") || (host[0] && equal(ip, host));
 }
 
+public enable_lobby_teammate(id)
+{
+    if (!local_player(id)) return PLUGIN_HANDLED;
+    new ip[32];
+    get_user_ip(id,ip,charsmax(ip),1);
+    if (!equal(ip,"127.0.0.1") || !get_cvar_num("rc_lobby_studio") || !g_lr_map[0]) {
+        client_print(id,print_chat,"[ReflexCore] Start a private local teammate lobby in Studio to use F9.");
+        return PLUGIN_HANDLED;
+    }
+    new CsTeams:team=cs_get_user_team(id);
+    if (team!=CS_TEAM_T && team!=CS_TEAM_CT) {
+        client_print(id,print_chat,"[ReflexCore] Join T or CT before pressing F9.");
+        return PLUGIN_HANDLED;
+    }
+    new userid=get_user_userid(id);
+    if (owned_reflex()) {
+        if (cs_get_user_team(g_reflex)!=team || (g_leader_userid && g_leader_userid!=userid)) {
+            client_print(id,print_chat,"[ReflexCore] Put ReflexCore on your team with H before pressing F9.");
+            return PLUGIN_HANDLED;
+        }
+        g_leader_userid=userid;
+        if (g_hold) actor_order("autonomous");
+    } else if (!spawn_teammate(team,userid)) {
+        client_print(id,print_chat,"[ReflexCore] Could not start the teammate. Check free slots and retry.");
+        return PLUGIN_HANDLED;
+    }
+    if (learning_mode()==LEARN_ADAPT) {
+        client_print(id,print_chat,"[ReflexCore] Teammate enabled. Learning is active; recording eligible play.");
+        return PLUGIN_HANDLED;
+    }
+    if (g_enable_userid==userid && get_gametime()<g_enable_deadline) return PLUGIN_HANDLED;
+    new request[]="addons/reflex-lobby/learning-hotkey.request";
+    new staging[]="addons/reflex-lobby/learning-hotkey.pending";
+    new file=fopen(staging,"wt");
+    if (file) {
+        fprintf(file,"%s",g_lr_session);
+        fclose(file);
+        if (rename_file(staging,request,1)) {
+            g_enable_userid=userid;
+            g_enable_deadline=get_gametime()+5.0;
+            client_print(id,print_chat,"[ReflexCore] Teammate enabled. Requesting Learning from Studio.");
+            return PLUGIN_HANDLED;
+        }
+        delete_file(staging);
+    }
+    client_print(id,print_chat,"[ReflexCore] Could not request Learning. Check the Learning panel in Studio.");
+    return PLUGIN_HANDLED;
+}
+
 public show_lobby(id)
 {
     if (!local_player(id)) return PLUGIN_HANDLED;
-    new menu = menu_create("ReflexCore | Local team play", "choose");
+    new title[96];
+    formatex(title,charsmax(title),"ReflexCore | Local team play^nAim profile: %s",g_precision ? "Precision" : "Normal");
+    new menu = menu_create(title, "choose");
+    menu_additem(menu,g_precision ? "Aim profile: Normal" : "Aim profile: Normal (active)","12");
+    menu_additem(menu,g_precision ? "Aim profile: Precision (active)" : "Aim profile: Precision","13");
     menu_additem(menu,"Follow me","5");
     menu_additem(menu,"Play Objective","8");
     menu_additem(menu,"Hold / Cover","6");
@@ -81,7 +139,6 @@ public show_lobby(id)
     menu_additem(menu,"Bot settings (J)","10");
     menu_additem(menu,"Restart round","4");
     menu_additem(menu,"Regroup","11");
-    menu_additem(menu,g_precision ? "Aim: Precision (switch to Normal)" : "Aim: Normal (switch to Precision)","12");
     menu_display(id, menu);
     return PLUGIN_HANDLED;
 }
@@ -108,9 +165,7 @@ public choose(id, menu, item)
     }
     if (item == 8) {
         if (!owned_reflex() || !g_nav_count) {client_print(id,print_chat,"[ReflexCore] Waiting for the actor and map route.");return PLUGIN_HANDLED;}
-        g_roam=true;
-        g_hold=false;
-        nav_reset();g_site_choice=-1;g_tactical_at=0.0;
+        actor_order("objective");
         client_print(id,print_chat,"[ReflexCore] Playing the current objective.");
         return PLUGIN_HANDLED;
     }
@@ -119,13 +174,21 @@ public choose(id, menu, item)
         client_print(id, print_chat, "[ReflexCore] Join T or CT first.");
         return PLUGIN_HANDLED;
     }
+    if (item == 12 || item == 13) {
+        if (!owned_reflex() || g_leader_userid != get_user_userid(id)) {
+            client_print(id, print_chat, "[ReflexCore] The player who selected the teammate controls its aim profile.");
+            return PLUGIN_HANDLED;
+        }
+        actor_order(item == 13 ? "precision" : "normal");
+        client_print(id,print_chat,"[ReflexCore] Aim profile: %s",g_precision ? "Precision" : "Normal");
+        return show_lobby(id);
+    }
     if (get_gametime() < g_lastChange + 2.0) return PLUGIN_HANDLED;
-    if (item == 5 || item == 6 || item == 11 || item == 12) {
+    if (item == 5 || item == 6 || item == 11) {
         if (!owned_reflex() || cs_get_user_team(g_reflex) != team) {
             client_print(id, print_chat, "[ReflexCore] Put ReflexCore on your team first.");
             return PLUGIN_HANDLED;
         }
-        if(item==12){g_precision=!g_precision;g_tactical_at=0.0;return PLUGIN_HANDLED;}
         g_leader_userid=get_user_userid(id);
         actor_order(item==6 ? "hold" : (item==11 ? "regroup" : "follow"));
         client_print(id,print_chat,g_hold ? "[ReflexCore] Holding position." : "[ReflexCore] Regrouping to your reachable position.");
@@ -133,6 +196,7 @@ public choose(id, menu, item)
     }
     g_hold = false;
     g_roam = false;
+    g_manual_follow = false;
     nav_reset();
     g_lastChange = get_gametime();
     new ally = _:team, enemy = 3 - ally;
@@ -240,7 +304,13 @@ public add_teammate(data[], task){
     if(!local_player(id) || get_user_userid(id)!=data[0] || owned_reflex()) return;
     new CsTeams:team=cs_get_user_team(id);
     if(team!=CS_TEAM_CT && team!=CS_TEAM_T) return;
-    if(join_reflex(_:team,data[0])) server_cmd("yb add %d 0 %d 1 Lab-Opponent",get_cvar_num("yb_difficulty"),3-_:team);
+    spawn_teammate(team,data[0]);
+}
+
+bool:spawn_teammate(CsTeams:team,userid){
+    if (!join_reflex(_:team,userid)) return false;
+    server_cmd("yb add %d 0 %d 1 Lab-Opponent",get_cvar_num("yb_difficulty"),3-_:team);
+    return true;
 }
 public supply_ammo(id) {
     if (!g_ammo[id] || !local_player(id) || !is_user_alive(id)) return;
@@ -264,6 +334,7 @@ public lobby_spawn(id) {
     if(id==g_reflex && owned_reflex()) reset_actor_life();
 }
 public lobby_round_end(){
+    cancel_approach(lr_goal_changed);
     g_frozen=true;
     if(owned_reflex()) server_print("Lobby life: patrol_cells_entered=%d visible_enemy_ticks=%d attack_clip_decrements=%d",g_cell_transitions,g_visible_samples,g_clip_decrements);
     if(g_probe && owned_reflex()) server_print("Lobby fire gates: contact_ticks=%d lost_contact=%d ready_ticks=%d aim_refused=%d attack_requests=%d enemy_hit_traces=%d",
@@ -271,20 +342,29 @@ public lobby_round_end(){
 }
 
 actor_order(const order[]){
-    if(equal(order,"precision")) g_precision=true;
-    else if(equal(order,"normal")) g_precision=false;
-    else {
+    if(equal(order,"precision") || equal(order,"normal")){
+        new bool:precision=bool:equal(order,"precision");
+        if(g_precision==precision) return;
+        g_precision=precision;
+        g_yaw_velocity=g_pitch_velocity=0.0;
+        g_precision_lost_at=0.0;
+        g_burst=0;
+        g_shot_at=floatmax(g_shot_at,get_gametime()+0.04);
+        g_scan_until=0.0;
+    }else{
+        cancel_approach(lr_goal_changed);
         g_hold=bool:equal(order,"hold");
         g_roam=bool:equal(order,"objective");
+        g_manual_follow=bool:(equal(order,"follow") || equal(order,"regroup"));
         g_following=bool:equal(order,"regroup");
         g_site_choice=-1;
+        g_site_failed[0]=g_site_failed[1]=g_site_route_failures=0;
+        g_site_in_progress=false;
+        g_site_retry=0.0;
         nav_reset();
     }
-    learning_cancel();
-    g_contact=0;
-    g_burst=0;
     g_move_speed=0.0;
-    g_tactical_at=0.0;
+    g_tactical_at=g_perception_at=0.0;
 }
 
 public lobby_state(){
@@ -302,6 +382,14 @@ public lobby_state(){
             }
         }
     }
+    new mode=learning_mode();
+    if (g_enable_userid && (mode==LEARN_ADAPT || get_gametime()>=g_enable_deadline)) {
+        new player=find_player("k",g_enable_userid);
+        if (local_player(player)) client_print(player,print_chat,mode==LEARN_ADAPT ?
+            "[ReflexCore] Learning is active. Recording eligible play." :
+            "[ReflexCore] Learning was not acknowledged. Check the Learning panel in Studio.");
+        g_enable_userid=0;
+    }
     new status=fopen("addons/reflex-lobby/status.txt","wt");
     if(!status) return;
     new CsTeams:team=owned_reflex() ? cs_get_user_team(g_reflex) : CS_TEAM_UNASSIGNED;
@@ -311,9 +399,21 @@ public lobby_state(){
     fprintf(status,"schema=reflexcore.cs16.actor.v1^nversion=%s^ngoal=%s^naim=%s^nreason=%s^nteam=%s^nround=%d^nlife=%d^nbomb=%s^nlast=%s^nlearning_samples=%d^n",
         LOBBY_VERSION,g_goal,g_precision ? "precision" : "normal",g_reason,team==CS_TEAM_T ? "t" : (team==CS_TEAM_CT ? "ct" : "none"),
         g_round,g_reflex ? g_player_life[g_reflex] : 0,bomb,g_last,g_lr_seq);
-    new mode=learning_mode();
+    fprintf(status,"camera=%s^nmove_start_ms=%d^nshot_ms=%d^ndamage_reaction_ms=%d^n",
+        g_camera_intent,g_first_move>0.0 && g_round_ready>0.0 ? floatround((g_first_move-g_round_ready)*1000.0) : -1,
+        g_first_discharge>0.0 && g_contact_at>0.0 ? floatround((g_first_discharge-g_contact_at)*1000.0) : -1,
+        g_damage_at>0.0 && g_contact_at>=g_damage_at && g_contact_at-g_damage_at<=1.5 ?
+            floatround((g_contact_at-g_damage_at)*1000.0) : -1);
     fprintf(status,"learning_mode=%s^nlearning_policy=%s^nlearning_experience=%s^n",
         mode==LEARN_ADAPT ? "learn" : (mode==LEARN_OBSERVE ? "observe" : "off"),g_lr_behavior,g_lr_cost_id);
+    fprintf(status,"learning_admitted=%d^nlearning_finished=%d^nlearning_direct=%d^nlearning_reached=%d^nlearning_contact=%d^nlearning_horizon=%d^n",
+        g_lr_counts[lr_admitted],g_lr_counts[lr_finished],g_lr_counts[lr_direct],g_lr_counts[lr_reached],
+        g_lr_counts[lr_contact],g_lr_counts[lr_horizon]);
+    fprintf(status,"learning_replanned=%d^nlearning_goal_changed=%d^nlearning_life_ended=%d^nlearning_mode_disabled=%d^n",
+        g_lr_counts[lr_replanned],g_lr_counts[lr_goal_changed],g_lr_counts[lr_life_ended],g_lr_counts[lr_mode_disabled]);
+    fprintf(status,"learning_ineligible=%d^nlearning_no_route=%d^nlearning_no_alternative=%d^nlearning_cooldown=%d^nlearning_invalid=%d^nlearning_io_error=%d^nlearning_memory_rejected=%d^n",
+        g_lr_counts[lr_ineligible],g_lr_counts[lr_no_route],g_lr_counts[lr_no_alternative],g_lr_counts[lr_cooldown],
+        g_lr_counts[lr_invalid],g_lr_counts[lr_io_error],g_lr_memory_rejected);
     fclose(status);
 }
 
@@ -360,24 +460,24 @@ public probe_menu(data[],task){
     player_menu_info(id,old,menu,page);
     if(menu<0) return;
     server_print("Lobby H command opened the team menu");
-    choose(id, menu, 2);
+    choose(id, menu, 4);
     if (!g_hold) return;
     show_lobby(id);
     player_menu_info(id,old,menu,page);
     if (menu < 0) return;
-    choose(id, menu, 0);
+    choose(id, menu, 2);
     if (g_hold || g_leader_userid != get_user_userid(id)) return;
     show_lobby(id);
     player_menu_info(id,old,menu,page);
     if (menu < 0) return;
-    choose(id, menu, 1);
+    choose(id, menu, 3);
     if (!g_roam) return;
     server_print("Lobby probe confirmed hold, follow and FreeRoam");
     show_lobby(id);
     player_menu_info(id,old,menu,page);
     if (menu < 0) return;
-    // Exercise the real menu callback for item 2 on the tagged probe client.
-    choose(id, menu, 5);
+    // Exercise the real menu callback for the opposing-team item.
+    choose(id, menu, 7);
 }
 
 

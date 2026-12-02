@@ -1,21 +1,26 @@
 // Owned server-only short-horizon approach traces. There is no model dispatch here.
-#define LEARN_DIR "addons/reflex-lobby/learning"
-#define LEARN_LOG "addons/reflex-lobby/learning/approaches.tsv"
 #define LEARN_HORIZON 8000
-#define LEARN_FEATURES 5
-#define LEARN_CAP 24
-#define LEARN_LINE 512
 #define LEARN_OFF 0
 #define LEARN_OBSERVE 1
 #define LEARN_ADAPT 2
 
 new g_lr_map[65], g_lr_session[33], g_lr_behavior[65], g_lr_baseline[65], g_lr_cost_id[65];
-new g_lr_rows[LEARN_CAP][4], g_lr_used, g_lr_seq;
-new g_lr_round, g_lr_life, g_lr_actor, g_lr_team, g_lr_goal, g_lr_primary, g_lr_alternate, g_lr_choice;
+new g_lr_seq;
+new g_lr_round, g_lr_life, g_lr_actor, g_lr_team, g_lr_goal, g_lr_primary, g_lr_alternate;
 new bool:g_lr_in_flight;
-new g_lr_features[2][LEARN_FEATURES];
+new g_lr_travel, g_lr_alternate_travel;
 new g_lr_mode;
 new Float:g_lr_last_read;
+
+// Approach v2 is a separate observational stream. Its results are not v1 labels.
+#define LEARN_V2_LOG "addons/reflex-lobby/learning/approaches-v2.tsv"
+
+enum {
+    lr_admitted, lr_finished, lr_direct, lr_reached, lr_contact, lr_horizon,
+    lr_replanned, lr_goal_changed, lr_life_ended, lr_mode_disabled,
+    lr_ineligible, lr_no_route, lr_no_alternative, lr_cooldown, lr_invalid, lr_io_error, lr_count
+};
+new g_lr_counts[lr_count], g_lr_routes[65], g_lr_memory_rejected;
 
 stock bool:learning_hash(const value[], len) {
     if (strlen(value) != len) return false;
@@ -52,59 +57,6 @@ stock learning_set_behavior(const hash[]) {
     if (learning_hash(hash, 64)) copy(g_lr_behavior, charsmax(g_lr_behavior), hash);
 }
 
-stock bool:learning_load_costs(const path[], const expected[]) {
-    new file = fopen(path, "rt");
-    if (!file) return false;
-    new line[LEARN_LINE], schema[25], map[65], sha[65], base[65], policy[65];
-    fgets(file, line, charsmax(line));
-    if (parse(line, schema, charsmax(schema), map, charsmax(map), sha, charsmax(sha), base, charsmax(base), policy, charsmax(policy)) != 5 ||
-        !equal(schema, "rc_approach_cost_v1") || !equal(map, g_lr_map) || !equal(base, g_lr_baseline) || !learning_hash(sha, 64) || !learning_hash(policy, 64) ||
-        (expected[0] && !equal(expected, sha))) {
-        fclose(file);
-        return false;
-    }
-    new incoming[LEARN_CAP][4], used;
-    while (!feof(file)) {
-        line[0] = 0;
-        fgets(file, line, charsmax(line));
-        trim(line);
-        if (!line[0]) continue;
-        new team_s[8], goal_s[8], option_s[8], cost_s[8], count_s[8];
-        if (used == LEARN_CAP ||
-            parse(line, team_s, charsmax(team_s), goal_s, charsmax(goal_s), option_s, charsmax(option_s),
-                cost_s, charsmax(cost_s), count_s, charsmax(count_s)) != 5 ||
-            !is_str_num(team_s) || !is_str_num(goal_s) || !is_str_num(option_s) ||
-            !is_str_num(cost_s) || !is_str_num(count_s)) {
-            fclose(file);
-            return false;
-        }
-        new team = str_to_num(team_s), goal = str_to_num(goal_s), option = str_to_num(option_s);
-        new cost = str_to_num(cost_s), count = str_to_num(count_s);
-        if ((team != 1 && team != 2) || goal < 1 || goal > 8 || option < 1 || option > 65535 ||
-            cost < 0 || cost > 4500 || count < 1 || count > 24) {
-            fclose(file);
-            return false;
-        }
-        for (new i; i < used; i++) {
-            if (incoming[i][0] == team && incoming[i][1] == goal && incoming[i][2] == option) {
-                fclose(file);
-                return false;
-            }
-        }
-        incoming[used][0] = team;
-        incoming[used][1] = goal;
-        incoming[used][2] = option;
-        incoming[used++][3] = cost;
-    }
-    fclose(file);
-    if (!used) return false;
-    for (new i; i < used; i++) for (new j; j < 4; j++) g_lr_rows[i][j] = incoming[i][j];
-    g_lr_used = used;
-    copy(g_lr_cost_id, charsmax(g_lr_cost_id), sha);
-    learning_set_behavior(policy);
-    return true;
-}
-
 stock learning_setup() {
     if (!learning_read_line("addons/reflex-lobby/learning-map.txt", g_lr_map, charsmax(g_lr_map)) ||
         !learning_hash(g_lr_map, 64) ||
@@ -115,67 +67,62 @@ stock learning_setup() {
         g_lr_map[0] = 0;
         return;
     }
-    new remembered[65], path[192];
     learning_set_behavior(g_lr_baseline);
-    if (learning_read_line("addons/reflex-lobby/learning/experience-active.txt", remembered, charsmax(remembered)) &&
-        learning_hash(remembered, 64)) {
-        formatex(path, charsmax(path), "%s/experience-%s.txt", LEARN_DIR, remembered);
-        learning_load_costs(path, remembered);
-    }
+    if (!learning_read_line("addons/reflex-lobby/learning-routes.txt", g_lr_routes, charsmax(g_lr_routes)) ||
+        !learning_hash(g_lr_routes, 64)) g_lr_routes[0] = 0;
+    new ignored[65];
+    g_lr_memory_rejected = learning_read_line("addons/reflex-lobby/learning/experience-active.txt", ignored, charsmax(ignored)) ? 1 : 0;
 }
 
-stock learning_penalty(team, goal, option) {
-    for (new i; i < g_lr_used; i++) {
-        if (g_lr_rows[i][0] == team && g_lr_rows[i][1] == goal && g_lr_rows[i][2] == option)
-            return g_lr_rows[i][3];
-    }
-    return 0;
+stock learning_count(reason) {
+    if (g_lr_counts[reason] < 1000000) g_lr_counts[reason]++;
 }
 
-stock learning_cancel() { g_lr_in_flight = false; }
-
-stock bool:learning_begin(round, life, userid, team, goal, primary, alternate, choice,
-    const first[LEARN_FEATURES], const other[LEARN_FEATURES]) {
-    if (!g_lr_map[0] || !g_lr_behavior[0] || learning_mode() == LEARN_OFF || round < 1 || life < 1 ||
-        userid < 1 || userid > 65535 || (team != 1 && team != 2) || goal < 1 || goal > 8 ||
-        primary < 1 || primary > 65535 || alternate < 0 || alternate > 65535 || alternate == primary ||
-        (choice != primary && (!alternate || choice != alternate))) return false;
-    for (new i; i < LEARN_FEATURES; i++) {
-        if (first[i] < 0 || first[i] > 10000 || other[i] < 0 || other[i] > 10000 || (!alternate && other[i]))
-            return false;
+stock learning_begin_v2(round, life, userid, team, goal, primary, alternate, travel, alternate_travel) {
+    if (learning_mode() == LEARN_OFF) return false;
+    if (!g_lr_map[0] || !g_lr_behavior[0] || !g_lr_routes[0] || round < 1 || life < 1 ||
+        userid < 1 || userid > 65535 || (team != 1 && team != 2) ||
+        goal < 1 || goal > 2 || primary < 0 || primary > 256 || alternate < -1 ||
+        alternate > 256 || alternate == primary || travel < 0 || alternate_travel < -1 ||
+        ((alternate == -1) != (alternate_travel == -1)) || g_lr_in_flight || g_lr_seq >= 50000) {
+        learning_count(lr_invalid);
+        return false;
     }
-    if (g_lr_in_flight || g_lr_seq >= 50000) return false;
-    g_lr_round = round;
-    g_lr_life = life;
-    g_lr_actor = userid;
-    g_lr_team = team;
-    g_lr_goal = goal;
-    g_lr_primary = primary;
-    g_lr_alternate = alternate;
-    g_lr_choice = choice;
-    for (new i; i < LEARN_FEATURES; i++) {
-        g_lr_features[0][i] = first[i];
-        g_lr_features[1][i] = other[i];
-    }
-    g_lr_in_flight = true;
+    g_lr_round=round; g_lr_life=life; g_lr_actor=userid;
+    g_lr_team=team; g_lr_goal=goal; g_lr_primary=primary; g_lr_alternate=alternate;
+    g_lr_travel=travel; g_lr_alternate_travel=alternate_travel;
+    g_lr_in_flight=true;
     g_lr_seq++;
+    learning_count(lr_admitted);
+    if (!primary) learning_count(lr_direct);
+    if (alternate == -1) learning_count(lr_no_alternative);
+    if (get_cvar_num("mp_logdetail") & 3)
+        log_message("RC_APPROACH_START %s %d %d %d %d", g_lr_session, round, life, userid, g_lr_seq);
     return true;
 }
 
-stock learning_end(round, life, userid, elapsed, progress, stall, damage, bool:reached, bool:engaged) {
+stock learning_end_v2(reason, elapsed, progress, stall, damage_in, damage_out) {
     if (!g_lr_in_flight) return;
-    g_lr_in_flight = false;
-    g_lr_last_read = 0.0;
-    if (learning_mode() == LEARN_OFF || round != g_lr_round || life != g_lr_life || userid != g_lr_actor ||
-        elapsed < 1 || elapsed > LEARN_HORIZON || progress < 0 || progress > 10000 || stall < 0 ||
-        stall > elapsed || damage < 0 || damage > 200 || (reached && progress < 8000) ||
-        file_size(LEARN_LOG) > 8388096) return;
-    new log = fopen(LEARN_LOG, "at");
-    if (!log) return;
-    fprintf(log, "rc_approach_v1 %s %s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %s %d %d %d %d %d %d^n",
-        g_lr_map, g_lr_session, round, life, userid, g_lr_seq, g_lr_team, g_lr_goal, g_lr_choice,
-        g_lr_primary, g_lr_features[0][0], g_lr_features[0][1], g_lr_features[0][2], g_lr_features[0][3], g_lr_features[0][4],
-        g_lr_alternate, g_lr_features[1][0], g_lr_features[1][1], g_lr_features[1][2], g_lr_features[1][3], g_lr_features[1][4],
-        g_lr_behavior, elapsed, progress, stall, damage, _:reached, _:engaged);
+    g_lr_in_flight=false;
+    learning_count(reason);
+    if (reason == lr_mode_disabled) return;
+    if (elapsed < 1 || elapsed > LEARN_HORIZON || progress < 0 || progress > 10000 ||
+        stall < 0 || stall > elapsed || damage_in < 0 || damage_out < 0) {
+        learning_count(lr_invalid);
+        return;
+    }
+    if (file_size(LEARN_V2_LOG) > 8388096) { learning_count(lr_io_error); return; }
+    new log=fopen(LEARN_V2_LOG,"at");
+    if (!log) { learning_count(lr_io_error); return; }
+    new written=fprintf(log,"rc_approach_v2 %s %s %s %s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d^n",
+        g_lr_map,g_lr_routes,g_lr_behavior,g_lr_session,g_lr_round,g_lr_life,g_lr_actor,g_lr_seq,
+        g_lr_team,g_lr_goal,g_lr_primary,g_lr_alternate,g_lr_travel,g_lr_alternate_travel,
+        reason,elapsed,progress,stall,damage_in,damage_out);
+    // Keep outgoing health loss distinct from contact and from engine-log corroboration.
+    if(written > 0) {
+        log_message("RC_APPROACH_END %s %d %d %d %d reason=%d damage_out=%d",g_lr_session,
+            g_lr_round,g_lr_life,g_lr_actor,g_lr_seq,reason,damage_out);
+        learning_count(lr_finished);
+    } else learning_count(lr_io_error);
     fclose(log);
 }

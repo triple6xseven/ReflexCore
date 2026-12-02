@@ -26,7 +26,7 @@ A separate objective fixture started after round freeze and placed the candidate
 
 The Studio lifecycle fixture started and stopped the exact prebuilt server module twice through the actual Play page. Both startups bound port 27164 on loopback with distinct HLDS processes. The game acknowledged Observe. The two-client fixture separately used the normal game menu to clear the overlay on a real Sandboxie spectator. The selected-window result contained 93 frames in 6.5 seconds at a 15 FPS ceiling, with 14.29 actual FPS and reader age of 32.56 ms p50 and 45.30 ms p95. The other client held foreground for the full sample. Detection was off. The output showed ongoing first-person spectator play. Combined GPU load and a detector-on comparison were outside this sample.
 
-The prepared local build binds the existing server executable, Dust II BSP, AMXX binary and four precomputed route files to the deployment manifest. A mismatch fails startup. When started with the prepared manifest, the inline launcher needs no Python, compiler or download. The user-facing path is **CS 1.6 & Control → Start local teammate → Open game client**. Join a team and use **H** for commands.
+The prepared local build binds the existing server executable, Dust II BSP, AMXX binary and four precomputed route files to the deployment manifest. A mismatch fails startup. When started with the prepared manifest, the inline launcher needs no Python, compiler or download. The user-facing path is **CS 1.6 & Control Ã¢â€ â€™ Start local teammate Ã¢â€ â€™ Open game client**. Join a team and use **H** for commands.
 
 The current navigation graph is a bounded union of four BSP-validated corridors from T and CT spawns. Active paths are found from the live actor position to a current reachable goal. Hull and floor checks guard attachments and waypoint progress. Temporarily blocked edges are penalized, with conservative failure when no path can be attached. A model or experience score cannot legalize an edge.
 
@@ -34,7 +34,7 @@ Target observations use engine hit traces, distance, finite view angles, expiry 
 
 The archived Offline Practice window remains a diagnostic fixture entry point. The regular teammate path uses the inline Studio workspace. Shared Control is an explicit advanced action with separate input ownership. The previous screenshot showed its independent floating HUD above the shell. The separate Offline Practice image mentioned in the brief was unavailable in this task's attachment set.
 
-The WPF candidate compiled and passed the existing live Studio smoke. The Play page was rendered in a separate actual WPF window at 1230×790 and 96 DPI. That presentation check used an isolated project and did not update the installed Studio or qualify every layout, input or service transition.
+The WPF candidate compiled and passed the existing live Studio smoke. The Play page was rendered in a separate actual WPF window at 1230Ãƒâ€”790 and 96 DPI. That presentation check used an isolated project and did not update the installed Studio or qualify every layout, input or service transition.
 
 ## Reviewed mechanisms
 
@@ -42,3 +42,47 @@ The WPF candidate compiled and passed the existing live Studio smoke. The Play p
 - YaPB 4.4.957 remains the comparison opponent. The teammate independently integrates acceleration-limited angles, contact hysteresis and weapon release. YaPB source is not incorporated. [YaPB](https://github.com/yapb/yapb)
 - ReGameDLL_CS supplies a mechanics reference for objective lifecycle. The game DLL was not replaced. [Pinned mechanics source](https://github.com/rehlds/ReGameDLL_CS/tree/1f16a7f25c14225931f8df1abc51f68d18ded839)
 - The existing graph is retained. Corridor reattachment and local recovery use independent code. No Recast/Detour source was incorporated. [Recast/Detour](https://github.com/recastnavigation/recastnavigation/tree/9f4ce64458dfae86e1239c525ddc219c4e9e06f1)
+
+## First-play regression candidate
+
+On the owned Windows fixture, Studio started an owned loopback listener on port 27164 and launched a direct GoldSrc client and a separate Sandboxie client. The test used the existing tagged initial team assignment to enter the fixture match. The game acknowledged Learn before the fit threshold, then Precision, Normal and Off. Stop and restart yielded distinct owned server processes. An A2S_INFO query to the installed loopback address returned the actual lobby name. A loopback-only server does not receive LAN broadcast discovery requests. Studio provides direct launch plus a copyable command for an already open client and keeps the original private bind.
+
+The installed controller used a rolling idle yaw target created from its current yaw plus 10 degrees. A matched CT test at Dust II site A with no immediate contact reproduced 467.7 degrees of accumulated yaw travel in five seconds at the same position. The candidate selected cover and measured zero degrees over the same interval. The test used one run per arm. Sampled server private memory was 115.09 MiB and 113.41 MiB. Server CPU was 1.359 s and 1.266 s for the two complete fixture runs. The comparison does not characterize play in a live attack at the site.
+
+Normal engagement separates a 45 ms native sight pass from movement and tactical decisions. Contact uses a finite field of view and real hit traces. Own damage can request a bounded investigation without giving the actor a hidden position. Current contact, a fixed objective look, a bounded investigation, movement heading and idle stabilization have explicit precedence. The older teammate's bounded leader trail now supplies a hull-checked rejoin fallback. Idle leaders no longer block a regular round from selecting the current objective. The Precision and Normal choices in the H menu explicitly acknowledge the applied profile. Precision requires a verified visible head trace and can try a legal reposition if no head trace is available.
+
+A limited 160-unit moving-target diagnostic compared the archived controller, installed controller and candidate. The archived runs damaged the target in 53 and 69 ms in the initial setup, before the target displaced 8 units. One installed trial recorded damage at 517 ms. Two candidate trials recorded damage at 518 and 546 ms. The latter three recorded three attributed damage events each and about 28 units of target displacement. The anchored setup joins weapon readiness, target exposure and scheduler latency. These figures do not qualify a combat speed improvement. A remaining test harness arm was misnamed and did not execute. The product smoke recorded two retained v2 approaches but no damage, kills or plants. A separate balanced six-trial panel waited for the rifle to be equipped before exposure and omitted the extra equip command. The archived runs first damaged the target at 52 and 70 ms. The installed runs took 232 and 266 ms, and the candidate took 67 and 99 ms. Every trial produced real damage and a terminal target death. The small panel distinguishes already-equipped engagement from the initial equip path. It does not characterize sustained tracking because the fastest kills occurred before eight units of target displacement.
+
+The subsequent normal Dust II run used the installed five-minute round and 45-second C4 settings against pinned YaPB. The candidate exceeded 160 units of displacement, logged five attributed damage events and one kill. Terrorists won 44 seconds after Round_Start. No plant occurred. The owned run took 58.31 seconds including setup and teardown. The exact module SHA-256 was 6319ee18f9bf2524c0aba3a6dec213a25af894ce41db531cca1a8a6fc435f7cf. A single terminal round does not qualify every scenario.
+
+The final staged first-play check used module 85307a0d9c487eb3541bdcdc4ddd8f1164a4c3864d9b7ac26f82327a33f15ae. It confirmed three actual title-bar drags of the Sandboxie window, a resize request, minimize and restore at one desktop geometry. It did not reproduce a pointer trap. There is no demonstrated cause for the intermittent trap yet. A separate WGC consumer read 20 distinct frames of the detached window with Studio minimized and the primary game window in the foreground. OBS itself was not run. The server acknowledged both aim profiles from Studio. The physical H-menu Precision selection did not produce an acknowledgement within the fixture deadline. A teardown call raced with a closing test client and reported access denied. A subsequent process read confirmed that the owned test session had exited.
+
+The qualified ReflexVision split was published and installed separately. A desktop-started Studio subsequently loaded and stopped the unchanged production loopback server and its previous module. Full scenario combat, rear-contact recovery, native H-menu switching and the learning campaign still gate a gameplay module rollout.
+
+## Manual test controls
+
+In Studio, choose **Start local teammate**, launch or connect to its private
+loopback server, then join T or CT. **H** opens teammate orders and aim
+profiles. **F9** starts or resumes the teammate and requests Learning from
+Studio. A different server does not have the owned teammate module and does
+not accept this command. If the client was already open when the keys were
+installed or updated, use **Copy join command** to reload the key config and
+connect to the exact owned lobby.
+
+In a Windows loopback check with the normal launcher and an ordinary game
+client, the actor acknowledged Hold, then a physical-keyboard-equivalent F9
+event resumed the actor and changed the server mode from Off to Learn.
+Studio also applied Learn and Off before the fitting threshold. H and the
+first-page keys switched both aim profiles, Follow found a reachable anchor,
+and Regroup recovered the follow goal after a separate Hold order. This check
+did not fit or activate a learned policy.
+
+## Route completion and first-page aim profiles
+
+The previous controller mixed spherical waypoint arrival with a planar stop radius. A bot could stop within the horizontal radius while its current or next segment remained invalid. A single unsuccessful movement result could clear the graph cursor and choose a different site. In a matched engine fixture beginning at the Dust II B turn, the archived candidate stopped about four units from its graph target, discarded its route, switched sites and did not plant during the 17-second observation.
+
+The retained graph action now distinguishes motion, arrival, a retry delay and a failed search. It follows reachable graph segments until it can hand off to the requested point. Arrival checks include horizontal tolerance and floor-level separation. The motor can still make short corrections near a node. Native hull sweeps check the original clear segment first, then sample supported step or ramp positions. The route assets remain identical. Failed local links are excluded for four seconds. The site changes only after repeated failed searches or a completed visit. Immediate combat and observed bomb events can still interrupt the action.
+
+The repaired bot moved through that same turn, climbed the ramp and planted. Two more engine fixtures began at an ordinary Terrorist spawn, with no placement or successful effect injected. The first instance selected its own route and planted after about 26 seconds. The second started with the other site selected and planted after about 29 seconds. Both traversed more than 3,400 engine units before reaching the plant zone. Each event was independently confirmed by the GoldSrc log. The second team was present but passive in these route trials.
+
+The H menu now places Normal and Precision on keys 1 and 2, respectively. Its title and active item reflect the game actor's acknowledged mode. Studio shows the same acknowledged profile. The v2 collection remains available separately from any policy activation. No historical observations were relabeled or used to train the repaired controller.

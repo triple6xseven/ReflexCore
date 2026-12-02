@@ -41,7 +41,7 @@ pub(super) fn root(path: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn safe_file(path: &Path, max: u64) -> Result<Option<File>> {
+pub(super) fn safe_file(path: &Path, max: u64) -> Result<Option<File>> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_file() && m.file_attributes() & 0x400 == 0 && m.len() <= max => {
             Ok(Some(File::open(path)?))
@@ -51,7 +51,7 @@ fn safe_file(path: &Path, max: u64) -> Result<Option<File>> {
     }
 }
 
-fn read_text(path: &Path, max: u64) -> Result<Option<String>> {
+pub(super) fn read_text(path: &Path, max: u64) -> Result<Option<String>> {
     let Some(file) = safe_file(path, max)? else {
         return Ok(None);
     };
@@ -82,7 +82,7 @@ pub(super) fn scope(path: &Path) -> Result<Option<(String, String)>> {
     Ok(read("learning-map.txt", 64)?.zip(read("learning-session.txt", 32)?))
 }
 
-fn baseline(path: &Path) -> Result<Option<String>> {
+pub(super) fn baseline(path: &Path) -> Result<Option<String>> {
     let identity = path
         .parent()
         .ok_or("missing lobby directory")?
@@ -329,25 +329,13 @@ pub(super) fn status(path: &Path) -> Result<()> {
     } else {
         (0, 0)
     };
-    let active_experience = match (&scope, read_text(&path.join("experience-active.txt"), 80)?) {
-        (Some((map, _)), Some(value)) => {
-            let sha = value.trim_end_matches(['\r', '\n']);
-            if digest(sha, 64)
-                && load_artifact(&path, sha)?
-                    .is_some_and(|a| a.map_sha == *map && Some(&a.baseline_sha) == source.as_ref())
-            {
-                Some(sha.to_owned())
-            } else {
-                None
-            }
-        }
-        _ => None,
-    };
+    let legacy_marker_present = read_text(&path.join("experience-active.txt"), 80)?.is_some();
     println!(
         "{}",
         serde_json::json!({"schema":"reflexcore.cs16.learning.status.v1",
-        "ready":scope.is_some() && source.is_some(),"mode":mode.name(),"samples":samples,"observed_samples":observed_samples,"latest_candidate":latest,
-        "experience_entries":experience_entries,"active_experience":active_experience,
+        "ready":scope.is_some() && source.is_some(),
+        "session":scope.as_ref().map(|(_, session)| session),"mode":mode.name(),"samples":samples,"observed_samples":observed_samples,"latest_candidate":latest,
+        "experience_entries":experience_entries,"active_experience":null,"legacy_marker_present":legacy_marker_present,
         "active_checkpoint":null,"qualification":"NOT_RUN","busy":busy,
         "fit_budget":{"attempts_reserved":budget.0,"updates_reserved":budget.1,
                       "attempts_remaining":FITS.saturating_sub(budget.0),
@@ -357,7 +345,16 @@ pub(super) fn status(path: &Path) -> Result<()> {
 }
 
 pub(super) fn set_mode(path: &Path, mode: Mode) -> Result<()> {
+    set_mode_for_session(path, mode, None)
+}
+
+pub(super) fn set_mode_for_session(path: &Path, mode: Mode, expected: Option<&str>) -> Result<()> {
     let path = root(path)?;
+    if let Some(expected) = expected {
+        if !digest(expected, 32) || !scope(&path)?.is_some_and(|(_, session)| session == expected) {
+            return Err("learning command does not match the owned lobby session".into());
+        }
+    }
     if !path.exists() {
         fs::create_dir(&path)?;
     }
@@ -622,6 +619,9 @@ mod tests {
         fs::write(base.join("learning-session.txt"), &row.id.session).unwrap();
         fs::write(base.join("learning-behavior.txt"), &row.behavior).unwrap();
         set_mode(&root, Mode::Learn).unwrap();
+        assert!(set_mode_for_session(&root, Mode::Off, Some(&"f".repeat(32))).is_err());
+        assert_eq!(mode(&root).unwrap().0.name(), "learn");
+        set_mode_for_session(&root, Mode::Learn, Some(&row.id.session)).unwrap();
         let mut replay: String = stored.iter().map(trace).collect();
         replay.push_str("incomplete tail");
         fs::write(root.join(SOURCE), replay).unwrap();

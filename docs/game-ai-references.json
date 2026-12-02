@@ -20,7 +20,7 @@
       "local_paths": [
         "games/cs16-practice/reflexcore_lobby_actor.inc"
       ],
-      "validation": "Controlled GoldSrc contact and independent effects.",
+      "validation": "Bounded leader-trail fallback and independently sampled GoldSrc camera behavior. The five-second site A sample removed 467.7 degrees of idle yaw travel.",
       "review_trigger": "Review changes to the option/executor boundary before adding optional planning."
     },
     {
@@ -41,9 +41,11 @@
       "decision": "Retain charge-before-fit and explicit frozen outcomes. Avoid Modal/CUDA and bundled environments.",
       "local_paths": [
         "src/cs16_learning/store.rs",
-        "src/cs16_learning/qualification.rs"
+        "src/cs16_learning/qualification.rs",
+        "src/cs16_learning/observation.rs",
+        "tasks/Test-CS16ApproachObservations.ps1"
       ],
-      "validation": "Synthetic ledger, interruption and frozen matched evaluator tests. Live comparison pending.",
+      "validation": "Frozen acquisition starts, disjoint withheld starts and bounded real engine collection. No v2 learned scorer or live three-arm qualification.",
       "review_trigger": "Review when the first independently verified campaign can run or upstream receipt semantics change."
     },
     {
@@ -69,7 +71,7 @@
         "tools/ReflexVision-PersonSession.cs",
         "ui/LocalPlayVision.cs"
       ],
-      "validation": "Owned paint fixture and two-window GoldSrc capture. Clean spectator and detector comparison tracked separately.",
+      "validation": "Owned paint fixture and real GoldSrc capture. The detached stream delivered fresh results while Studio was minimized. Four preview ceilings and a separate positive person-box sample are documented.",
       "review_trigger": "Review on capture or explicit correction-pipeline changes."
     },
     {

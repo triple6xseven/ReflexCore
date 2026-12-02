@@ -78,14 +78,20 @@ public sealed partial class StudioWindow
     {
         var summary = Detail("Read local learning status to see the active mode and verified outcomes.");
         var progress = Detail("");
+        var modeResult = Detail("");
         var fitResult = Detail("");
+        var collection = Detail("");
+        Space(pane, Detail("In the private match, join T or CT and press F9 to enable the teammate and Learning."), 4);
         Space(pane, summary, 8);
         Space(pane, progress, 3);
+        Space(pane, collection, 3);
+        Space(pane, modeResult, 3);
         Space(pane, fitResult, 3);
         var row = new WrapPanel();
         Space(pane, row, 8);
         var actions = new List<Button>();
         var isBusy = false;
+        var reading = false;
         var backendReady = false;
         var currentMode = "off";
         var eligible = 0L;
@@ -104,10 +110,11 @@ public sealed partial class StudioWindow
         }
         void Enable()
         {
-            foreach (var button in actions) button.IsEnabled = backendReady && !isBusy;
-            fitButton.IsEnabled = backendReady && !isBusy && currentMode == "learn" && eligible >= 24;
+            foreach (var button in actions) button.IsEnabled = !isBusy && csLobby.Ready;
+            fitButton.IsEnabled = backendReady && !isBusy && csLobby.Ready && currentMode == "learn" && eligible >= 24 &&
+                csLobby.Actor("learning_admitted").Length == 0;
             cancelButton.IsEnabled = localFit && !cancelRequested;
-            refreshButton.IsEnabled = !isBusy;
+            refreshButton.IsEnabled = !isBusy && !reading;
         }
 
         bool TryLearningPaths(out string runner, out string learning)
@@ -126,17 +133,35 @@ public sealed partial class StudioWindow
 
         void ReadStatus()
         {
-            if (isBusy || !TryLearningPaths(out var runner, out var learning))
+            if (isBusy || reading) return;
+            modeResult.Text = csLobby.LearningRequest;
+            if (!TryLearningPaths(out var runner, out var learning))
             {
-                if (!isBusy) summary.Text = "Configure an owned lobby server to inspect local learning.";
+                backendReady = false;
+                summary.Text = "Learning tools or server are unavailable. Start the owned local teammate from Play or restore the complete installation.";
+                Enable();
                 return;
             }
-            isBusy = true;
+            var identity = csLobby.Identity;
+            string Count(string key) => csLobby.Actor("learning_" + key);
+            collection.Text = Count("admitted").Length == 0 ? "" :
+                $"This session (v2 evidence)  ·  {Count("admitted")} admitted  ·  {Count("finished")} retained  ·  " +
+                $"{Count("reached")} reached  ·  {Count("contact")} combat horizons\n" +
+                $"Interrupted: {Count("replanned")} replans, {Count("goal_changed")} goal changes, {Count("life_ended")} life ends. " +
+                $"Rejected: {Count("invalid")} invalid, {Count("io_error")} write failures. " +
+                $"{Count("no_route")} searches found no route.";
+            if (Count("memory_rejected") == "1") collection.Text += "  ·  Legacy policy marker refused.";
+            reading = true;
             Enable();
             RunLocalPlayCommand(runner, "cs16 learning status " + Cs16LobbySession.Quote(learning),
                 TimeSpan.FromSeconds(4), result =>
             {
-                isBusy = false;
+                reading = false;
+                if (identity != csLobby.Identity)
+                {
+                    ReadStatus();
+                    return;
+                }
                 var values = result.Object();
                 var schema = WidgetSettings.String(values, "schema");
                 if (!schema.StartsWith("reflexcore.cs16.learning", StringComparison.Ordinal))
@@ -147,17 +172,21 @@ public sealed partial class StudioWindow
                     Enable();
                     return;
                 }
-                backendReady = WidgetSettings.Bool(values, "ready", true);
+                backendReady = identity.Length == 32 && WidgetSettings.Bool(values, "ready") &&
+                    WidgetSettings.String(values, "session") == identity;
                 var reportedMode = WidgetSettings.String(values, "mode");
                 currentMode = reportedMode.Length == 0 ? "off" : reportedMode;
                 eligible = (long)WidgetSettings.Number(values, "samples", 0);
                 var validation = WidgetSettings.String(values, "qualification", "NOT_RUN");
                 var serverMode = csLobby.Actor("learning_mode");
                 var livePolicy = csLobby.Actor("learning_policy");
-                summary.Text = "Requested " + Display(currentMode) + "  ·  Server " +
-                    (serverMode.Length == 0 ? "unavailable" : Display(serverMode)) +
+                summary.Text = !csLobby.Ready ? "Start the owned local teammate to change learning mode." :
+                    !backendReady ? "Waiting for learning tools to confirm this lobby session." :
+                    "Requested " + Display(currentMode) + "  ·  Server " +
+                    (serverMode.Length == 0 ? "waiting for actor status" : Display(serverMode)) +
+                    (serverMode.Length != 0 && serverMode != currentMode ? " (awaiting acknowledgement)" : "") +
                     "  ·  Evaluation " + Display(validation);
-                progress.Text = eligible.ToString(CultureInfo.InvariantCulture) + " samples  ·  " +
+                progress.Text = eligible.ToString(CultureInfo.InvariantCulture) + " eligible v1 samples  ·  " +
                     ((long)WidgetSettings.Number(values, "experience_entries", 0)).ToString(CultureInfo.InvariantCulture) + " experience entries";
                 if (values.TryGetValue("fit_budget", out var budget) && budget is Dictionary<string, object> reservation)
                     progress.Text += "  ·  " + (long)WidgetSettings.Number(reservation, "attempts_remaining", 0) + " fit attempts available";
@@ -167,23 +196,26 @@ public sealed partial class StudioWindow
                 var candidate = WidgetSettings.String(values, "latest_candidate");
                 if (candidate.Length != 0) progress.Text += "  ·  Candidate " + candidate;
                 if (WidgetSettings.Bool(values, "busy")) progress.Text += "  ·  Training";
-                else if (currentMode == "learn" && eligible < 24) progress.Text += "  ·  Fit requires 24 eligible samples";
+                else if (currentMode == "learn" && eligible < 24)
+                    progress.Text += Count("admitted").Length > 0
+                        ? "  ·  Recording v2 evidence. The v2 fitter and evaluation are not qualified."
+                        : $"  ·  Collecting. {24 - eligible} more eligible samples needed for fitting.";
                 Enable();
             });
         }
 
         void SetMode(string mode)
         {
-            if (isBusy || !TryLearningPaths(out var runner, out var learning)) return;
-            isBusy = true;
-            Enable();
-            RunLocalPlayCommand(runner, "cs16 learning mode " + Cs16LobbySession.Quote(learning) + " " + mode,
-                TimeSpan.FromSeconds(4), result =>
+            if (isBusy || !csLobby.Ready) return;
+            try
             {
-                isBusy = false;
-                if (result.ExitCode == 0) ReadStatus();
-                else { summary.Text = "The runtime did not accept the requested learning mode."; Enable(); }
-            });
+                csLobby.Request("learning", mode);
+                modeResult.Text = "Requesting learning mode: " + Display(mode) + ".";
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                modeResult.Text = "Could not send the learning request to this lobby.";
+            }
         }
 
         void CancelFit()
@@ -203,7 +235,8 @@ public sealed partial class StudioWindow
 
         void Fit()
         {
-            if (isBusy || eligible < 24 || currentMode != "learn" ||
+            if (isBusy || !backendReady || !csLobby.Ready || eligible < 24 || currentMode != "learn" ||
+                csLobby.Actor("learning_admitted").Length > 0 ||
                 !TryLearningPaths(out var runner, out var learning)) return;
             isBusy = localFit = true;
             cancelRequested = false;
@@ -234,6 +267,12 @@ public sealed partial class StudioWindow
         Enable();
         refreshCs16Learning = ReadStatus;
         pane.Loaded += (_, _) => ReadStatus();
+        var statusRefresh = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        statusRefresh.Tick += (_, _) => ReadStatus();
+        pane.IsVisibleChanged += (_, _) => statusRefresh.IsEnabled = pane.IsVisible && WindowState != WindowState.Minimized;
+        StateChanged += (_, _) => statusRefresh.IsEnabled = pane.IsVisible && WindowState != WindowState.Minimized;
+        statusRefresh.IsEnabled = pane.IsVisible;
+        Closed += (_, _) => statusRefresh.Stop();
         var cancellation = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         cancellation.Tick += (_, _) =>
         {

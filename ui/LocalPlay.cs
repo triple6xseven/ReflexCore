@@ -60,7 +60,8 @@ public sealed partial class StudioWindow
         var stopLobby = Add(rows, "Stop local server", () => PlayAction(() => { csLobby.Stop(); state.Text = "Stop pending"; }));
         var clients = new WrapPanel();
         Space(play, clients, 8);
-        var join = Add(clients, "Open game client", () => PlayAction(() => csLobby.Request("join", "join")));
+        var join = Add(clients, "Launch and join local game", () => PlayAction(() => csLobby.Request("join", "primary")));
+        var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => csLobby.Request("join", "spectator")));
         var copy = Add(clients, "Copy join command", () => PlayAction(() =>
         {
             if (csLobby.Port < 1 || csLobby.Port > 65535) return;
@@ -84,12 +85,12 @@ public sealed partial class StudioWindow
             RunLocalPlayCommand(Cs16LobbySession.PowerShell, arguments, TimeSpan.FromSeconds(15), result =>
             {
                 configureClient.IsEnabled = true;
-                commandFeedback.Text = result.ExitCode == 0 ? "Keys installed. Use H for teammate orders." :
+                commandFeedback.Text = result.ExitCode == 0 ? "Keys installed. Use H for teammate orders and F9 to enable Learning in the private lobby." :
                     "Could not install keys. Choose hl.exe next to its cstrike folder.";
             });
         }));
 
-        var actor = Detail("The teammate appears once a player joins a team.");
+        var actor = Detail("Join a team. H opens teammate orders. F9 enables the teammate and Learning.");
         Space(play, actor, 10);
         var commands = new WrapPanel();
         Space(play, commands, 8);
@@ -100,8 +101,8 @@ public sealed partial class StudioWindow
         }
         var profiles = new WrapPanel();
         Space(play, profiles, 4);
-        Add(profiles, "Normal aim", () => PlayAction(() => csLobby.Request("aim", "normal")));
-        Add(profiles, "Precision aim", () => PlayAction(() => csLobby.Request("aim", "precision")));
+        Add(profiles, "Aim profile: Normal", () => PlayAction(() => csLobby.Request("aim", "normal")));
+        Add(profiles, "Aim profile: Precision", () => PlayAction(() => csLobby.Request("aim", "precision")));
 
         var lastRound = "";
         var lastRunning = false;
@@ -117,7 +118,7 @@ public sealed partial class StudioWindow
             }
             start.IsEnabled = !csLobby.Active;
             stopLobby.IsEnabled = csLobby.Active && csLobby.State != "stopping";
-            join.IsEnabled = copy.IsEnabled = csLobby.Ready;
+            join.IsEnabled = spectator.IsEnabled = copy.IsEnabled = csLobby.Ready;
             commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
                 (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
             state.Text = csLobby.State switch
@@ -133,9 +134,12 @@ public sealed partial class StudioWindow
             var goal = csLobby.Actor("goal");
             if (goal.Length > 0)
             {
+                var camera = csLobby.Actor("camera");
                 actor.Text = "Team " + Display(csLobby.Actor("team")) + "  ·  Round " + Display(csLobby.Actor("round")) +
                     "  ·  Bomb " + Display(csLobby.Actor("bomb")) + "\nGoal " + Display(goal) +
-                    "  ·  " + Display(csLobby.Actor("reason")) + "  ·  Aim " + Display(csLobby.Actor("aim")) +
+                    "  ·  " + Display(csLobby.Actor("reason")) + "  ·  Active aim profile: " +
+                    (csLobby.Actor("aim") == "precision" ? "Precision" : csLobby.Actor("aim") == "normal" ? "Normal" : "Unavailable") +
+                    (camera.Length == 0 ? "" : "  ·  Camera " + Display(camera)) +
                     "\nLast verified event  " + Display(csLobby.Actor("last"));
             }
             else actor.Text = csLobby.Ready ? "Join T or CT for live teammate status." :

@@ -3,6 +3,45 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "cs16-first-play-camera",
+      "shard": "bridge-01",
+      "keys": [
+        "site A camera",
+        "normal aim comparison",
+        "round-start inactivity"
+      ],
+      "record_ids": [
+        "cs16-first-play-camera-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "cs16-approach-acquisition",
+      "shard": "bridge-01",
+      "keys": [
+        "cs16-approach-v2",
+        "24 seeded starts",
+        "independent damage witness"
+      ],
+      "record_ids": [
+        "cs16-approach-acquisition-02"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "reflexvision-detached-capture",
+      "shard": "bridge-01",
+      "keys": [
+        "detached preview",
+        "minimized Studio",
+        "detector fps"
+      ],
+      "record_ids": [
+        "reflexvision-detached-capture-01"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "game-ai-engine-sources",
       "shard": "bridge-01",
       "keys": [

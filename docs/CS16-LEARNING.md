@@ -6,15 +6,43 @@ The study identity is cs16-approach-v1. The input is one selected, navigable app
 
 For one 8-second approach, compare stall time over alternate reachable routes toward the same goal. Require at least 250 ms less mean stall time and at least 10 percent less total stall time with no increase in damage or regression in realized goal completion and useful engagement. The baseline must complete at least six of twelve starts and engage in at least four. These are prospective gates. Fixture tests use synthetic numbers to exercise decisions. Real qualification requires recording the baseline metrics before selecting a candidate and the twelve condition hashes before evaluation.
 
-Each approach observation includes time, fractional progress toward the action goal, stall duration, damage, reached and engagement flags. Utility is 0.50 × progress, plus 0.30 for reaching the goal, minus 0.45 × fraction of the full horizon stalled, minus 0.25 × damage fraction up to 100 HP. All fractions are normalized to [0,1] and utility to [-1,1]. Movement with zero progress earns no progress reward. A separate combat interruption discards the approach. Shot or round outcome are not evidence of this approach. Ordinary player movement has no demonstration role in this slice.
+Each approach observation includes time, fractional progress toward the action goal, stall duration, damage, reached and engagement flags. Utility is 0.50 Ãƒâ€” progress, plus 0.30 for reaching the goal, minus 0.45 Ãƒâ€” fraction of the full horizon stalled, minus 0.25 Ãƒâ€” damage fraction up to 100 HP. All fractions are normalized to [0,1] and utility to [-1,1]. Movement with zero progress earns no progress reward. A separate combat interruption discards the approach. Shot or round outcome are not evidence of this approach. Ordinary player movement has no demonstration role in this slice.
 
 The v1 schema has slots for travel cost, clearance risk, exposure, prior-failure cost and objective urgency. The current native producer measures route cost, looks up the prior-failure cost and uses a fixed urgency for this goal. Its zero clearance and exposure slots are placeholders. They do not measure absence of risk. A producer that measures those features or adds availability needs a new feature identity. The selection boundary validates navigation geometry and lifecycle independently of any ranking.
 
 Experience uses selected evidence and confidence grows with observations. The scalar MLP uses five inputs, eight tanh hidden units and 57 bounded parameters. The one-thread deterministic fit uses 300 clipped SGD steps and the first 24 matching baseline records. Four admissions allow at most 1,200 updates within the 2,000-update ceiling. An interrupted reservation still consumes its allocation. The log writer stops below 8 MiB and the fit ledger has a 64 MiB bound. A successful fit on the same frozen dataset is deduplicated. The native fit checks Windows memory headroom and has a 55-second deadline. It uses no model service.
 
+## Separate v2 acquisition
+
+The v1 receipts, SQLite allocations and frozen comparison remain unchanged. The 1.2 lobby records a separate approaches-v2.tsv stream. Each row binds the Dust II BSP, combined hash of the four loaded route files, exact module and lobby session, plus round, life, actor and sequence. Its selected option is a hull-checked graph attachment or the direct path. An alternative is recorded only when available. Travel distance is measured in engine units. Clearance risk, visual exposure and urgency do not have v2 fields or fabricated zero values.
+
+The row records interruption reason, elapsed time, progress toward the selected site, sampled stall time, net health lost and the health loss applied to visible opponents during the approach. Combat avoids erasing an in-flight attempt. A route change closes the earlier attempt explicitly. Interruption rates and missing routes are reported separately from successful completion. The inspect-v2 command checks distinct in-scope rows against the actual engine log by session, round, life, userid and sequence. A useful damage witness requires positive post-damage health loss and an engine-attributed damaging attack between matching markers. Missing evidence remains unmatched. A HUD detection or damage trace alone cannot be counted as verified engagement.
+
+Run the bounded acquisition-only practice driver with a prepared, inactive loopback server and a new private evidence directory:
+
+~~~powershell
+.\tasks\Test-CS16ApproachObservations.ps1 -AllowOwnedFixture -Server <owned-hlds.exe> -EvidenceDirectory <new-private-directory>
+reflexcore cs16 learning inspect-v2 <owned-lobby-learning-dir>
+~~~
+
+The driver copies the server to a short disposable path, uses the pinned YaPB opponent and freezes 24 route positions and a disjoint 12-position panel before the first round. It sets initial positions and orders, then lets the engine move, fight and resolve objectives. It records actual engine events, resource minima and sampled server memory. The campaign uses no model fitting and does not run the withheld panel. Its budget includes setup and teardown. Evidence from its instrumented module is scoped to the exact build. It does not grant portable experience or gameplay activation.
+
+The first acquisition pilot completed all 24 seeded starts with 34 distinct retained attempts and 32 attempts with a legal alternative. The independent inspector matched one useful damage witness, across three engine damage events. It found 20 replans and eight goal changes, no completed site reach and no attributed plant in the pilot. Only six observations remained on their approach through the horizon. Those numbers do not satisfy the evidence needed for a fit or the prospective comparison. Run time was 321.59 s including setup and teardown. Sampled minimum available host RAM was 2,320 MiB, peak server private memory was 115.09 MiB and sampled server CPU time was 9.31 s. The held-out starts remained untouched. No fit reservation, update, learned ranking or Active policy was produced.
+
+The 1.2 lobby refuses legacy experience-active.txt markers. An actual approval path, a v2 training recipe and deterministic scorer agreement, three live comparison arms, atomic activation and rollback qualification remain open. No v2 record is silently ingested by the v1 fitter.
+
 ## Operating modes
 
-The scoped directory is the configured game server's cstrike/addons/reflex-lobby/learning. The launcher writes map, session and baseline identities in the parent directory. Off disables collection. Observe records bounded engine outcomes. Learn also enables the explicit Fit action. Fit saves an inactive candidate in the CS-only SQLite ledger and exports its empirical costs for comparison. The actor ignores the earlier experience-next marker, so fitting alone cannot change behavior. Studio separates the requested setting, the server's actual setting and the current behavior identity.
+For manual testing, start the private lobby with **Start local teammate** in
+Studio and join T or CT. **F9** enables or resumes the teammate and requests
+**Learn** in that same lobby. The **Learn while playing** button sends the same
+mode request. Both use the owned lobby worker and the Rust session-checked
+mode command. The in-game acknowledgement and the **Server** value in
+Studio come from the game module. A request can be refused, and enabling
+collection does not require the minimum sample count for fitting. **Learning
+Off** stops collection.
+
+The scoped directory is the configured game server's cstrike/addons/reflex-lobby/learning. The launcher writes map, session and baseline identities in the parent directory. Off disables collection. Observe records bounded engine outcomes. Learn also enables the explicit Fit action. Fit saves an inactive candidate in the CS-only SQLite ledger and exports its empirical costs for comparison. The actor ignores the earlier experience-next marker, so fitting alone cannot change behavior. Studio separates the requested setting, the server's acknowledgement and the current behavior identity. Mode availability is checked against the live session and does not require the fit threshold. During a v2 session Studio displays current collection counters. The v1 fit control is reserved for v1 evidence.
 
 The private outputs remain separate from the Neural Engine ledger and existing demos. The console commands are:
 
