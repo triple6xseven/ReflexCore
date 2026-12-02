@@ -202,7 +202,7 @@ public sealed partial class StudioWindow
                     var updates = (long)WidgetSettings.Number(trained, "updates", 0);
                     if (v2Candidate.Length == 64 && generation.Length == 64)
                         progress.Text += $"\nV2 candidate {v2Candidate.Substring(0, 12)}  ·  Weights {generation.Substring(0, 12)}  ·  {updates} updates";
-                    if (trained.TryGetValue("assessment", out var result) && result is Dictionary<string, object> panel)
+                    if (trained.TryGetValue("assessment", out var assessment) && assessment is Dictionary<string, object> panel)
                     {
                         var empirical = WidgetSettings.String(panel, "experience_vs_baseline");
                         var neural = WidgetSettings.String(panel, "neural_vs_experience");
