@@ -3,6 +3,9 @@
 #define LEARN_OFF 0
 #define LEARN_OBSERVE 1
 #define LEARN_ADAPT 2
+#if defined RC_V2_POLICY_FIXTURE
+new g_lr_eval_controller[65];
+#endif
 
 new g_lr_map[65], g_lr_session[33], g_lr_behavior[65], g_lr_baseline[65], g_lr_cost_id[65];
 new g_lr_seq;
@@ -69,6 +72,9 @@ stock learning_setup() {
         return;
     }
     learning_set_behavior(g_lr_baseline);
+#if defined RC_V2_POLICY_FIXTURE
+    learning_read_line("addons/reflex-lobby/learning-controller.txt",g_lr_eval_controller,charsmax(g_lr_eval_controller));
+#endif
     if (!learning_read_line("addons/reflex-lobby/learning-routes.txt", g_lr_routes, charsmax(g_lr_routes)) ||
         !learning_hash(g_lr_routes, 64)) g_lr_routes[0] = 0;
     new ignored[65];

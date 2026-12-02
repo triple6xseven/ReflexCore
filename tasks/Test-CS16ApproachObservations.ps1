@@ -81,7 +81,9 @@ try{
     if(@($starts+$withheld | Select-Object -Unique).Count -ne 36){throw 'Practice and withheld starts must be distinct.'}
     [IO.File]::WriteAllLines((Join-Path $lobby 'practice-starts.txt'),[string[]]$starts,[Text.Encoding]::ASCII)
     [IO.File]::WriteAllLines((Join-Path (Split-Path $report) 'withheld-starts.txt'),[string[]]$withheld,[Text.Encoding]::ASCII)
-    $data.protocol_sha256=(Get-FileHash -LiteralPath (Join-Path $root 'docs/CS16-LEARNING.md')).Hash
+    $protocol=Join-Path (Split-Path $report) 'protocol.md'
+    Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-LEARNING.md') -Destination $protocol
+    $data.protocol_sha256=(Get-FileHash -LiteralPath $protocol).Hash
     $data.opponent_sha256=(Get-FileHash -LiteralPath $yapb).Hash
     $data.starts_sha256=(Get-FileHash (Join-Path $lobby 'practice-starts.txt')).Hash
     $data.withheld_starts_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'withheld-starts.txt')).Hash

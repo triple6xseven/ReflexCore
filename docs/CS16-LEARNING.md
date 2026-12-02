@@ -69,6 +69,14 @@ in arrivals, engagement or damage, and a stall reduction of at least
 250 ms per start and 10 percent in total. Record the mean progress and
 separate verified plants; training loss does not qualify a policy.
 
+The experimental `fit-v2 <ledger-dir> <evidence-dir>` command checks the
+finished acquisition, exact module and opponent, protocol and disjoint
+starts before it can reserve a fit. The same SQLite lease and cumulative
+ceiling apply. `export-v2-evaluation <ledger-dir> <evidence-dir> <session>`
+requires the exact retained fit and writes a bounded include for an
+isolated evaluation module. Its scorer is absent from ordinary builds.
+The current comparison runner and production activation remain pending.
+
 One campaign and one fit admission are allowed for this pass. The local
 attempt ceiling, remaining cumulative allowance, stop signal, capture
 limits and host floors continue to apply. Setup and teardown count against

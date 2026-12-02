@@ -194,11 +194,13 @@ public sealed partial class StudioWindow
                 var activeExperience = WidgetSettings.String(values, "active_experience");
                 if (activeExperience.Length != 0) progress.Text += "  ·  Experience " + activeExperience;
                 var candidate = WidgetSettings.String(values, "latest_candidate");
-                if (candidate.Length != 0) progress.Text += "  ·  Candidate " + candidate;
+                if (candidate.Length != 0) progress.Text += "  ·  v1 candidate " + candidate;
+                var v2Candidate = WidgetSettings.String(values, "latest_v2_candidate");
+                if (v2Candidate.Length != 0) progress.Text += "  ·  v2 candidate " + v2Candidate + " (awaiting evaluation)";
                 if (WidgetSettings.Bool(values, "busy")) progress.Text += "  ·  Training";
                 else if (currentMode == "learn" && eligible < 24)
                     progress.Text += Count("admitted").Length > 0
-                        ? "  ·  Recording v2 evidence. The v2 fitter and evaluation are not qualified."
+                        ? "  ·  Recording v2 evidence. A verified practice cohort is required before fitting."
                         : $"  ·  Collecting. {24 - eligible} more eligible samples needed for fitting.";
                 Enable();
             });

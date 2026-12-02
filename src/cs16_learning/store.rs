@@ -101,7 +101,7 @@ fn mode(path: &Path) -> Result<(Mode, bool)> {
     }
 }
 
-fn atomic(path: &Path, payload: &[u8]) -> Result<()> {
+pub(super) fn atomic(path: &Path, payload: &[u8]) -> Result<()> {
     // All publications take place in the same ACL-protected directory.
     let tmp = path.with_extension(format!("{}.pending", crate::task_integrity::run_id()));
     let mut file = OpenOptions::new().create_new(true).write(true).open(&tmp)?;
@@ -221,7 +221,7 @@ fn log(path: &Path, map: &str) -> Result<Vec<Episode>> {
     Ok(rows)
 }
 
-fn db(path: &Path, writable: bool) -> Result<Option<Connection>> {
+pub(super) fn db(path: &Path, writable: bool) -> Result<Option<Connection>> {
     let file = path.join("approach-v1.sqlite");
     let found = safe_file(&file, MAX_DB)?;
     if found.is_none() && !writable {
@@ -294,6 +294,7 @@ pub(super) fn status(path: &Path) -> Result<()> {
     let source = baseline(&path)?;
     let mut busy = false;
     let mut latest: Option<String> = None;
+    let mut v2_candidate: Option<String> = None;
     let mut experience_entries = 0;
     let mut budget = (0_u32, 0_u32);
     if let Some(db) = db(&path, false)? {
@@ -308,8 +309,20 @@ pub(super) fn status(path: &Path) -> Result<()> {
             |r| r.get(0),
         )?;
         if let Some((map, _)) = &scope {
-            latest = db.query_row("SELECT candidate_sha FROM fit WHERE state='finished' AND map_sha=?1 ORDER BY id DESC LIMIT 1", [map],
-                |r| r.get(0)).optional()?;
+            latest = db.query_row("SELECT candidate_sha FROM fit
+                WHERE state='finished' AND map_sha=?1 AND json_extract(payload,'$.schema')=?2 ORDER BY id DESC LIMIT 1",
+                params![map,STUDY], |r| r.get(0)).optional()?;
+            if let Some(controller) = &source {
+                v2_candidate = db
+                    .query_row(
+                        "SELECT candidate_sha FROM fit WHERE state='finished'
+                    AND map_sha=?1 AND json_extract(payload,'$.schema')=?2
+                    AND json_extract(payload,'$.controller')=?3 ORDER BY id DESC LIMIT 1",
+                        params![map, super::adaptive::SCHEMA, controller],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+            }
         }
     }
     if let Some(candidate) = &latest {
@@ -335,7 +348,7 @@ pub(super) fn status(path: &Path) -> Result<()> {
         serde_json::json!({"schema":"reflexcore.cs16.learning.status.v1",
         "ready":scope.is_some() && source.is_some(),
         "session":scope.as_ref().map(|(_, session)| session),"mode":mode.name(),"samples":samples,"observed_samples":observed_samples,"latest_candidate":latest,
-        "experience_entries":experience_entries,"active_experience":null,"legacy_marker_present":legacy_marker_present,
+        "experience_entries":experience_entries,"latest_v2_candidate":v2_candidate,"active_experience":null,"legacy_marker_present":legacy_marker_present,
         "active_checkpoint":null,"qualification":"NOT_RUN","busy":busy,
         "fit_budget":{"attempts_reserved":budget.0,"updates_reserved":budget.1,
                       "attempts_remaining":FITS.saturating_sub(budget.0),
@@ -387,21 +400,7 @@ pub(super) fn cancel(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn fit(path: &Path) -> Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(55);
-    let path = root(path)?;
-    let (map, _) = scope(&path)?.ok_or("no owned lobby identity")?;
-    if mode(&path)?.0 != Mode::Learn {
-        return Err("choose Learn while playing before fitting".into());
-    }
-    let base = baseline(&path)?.ok_or("missing baseline behavior identity")?;
-    let mut rows = log(&path, &map)?;
-    rows.retain(|row| row.behavior == base);
-    if rows.len() < TRAIN_EPISODES {
-        return Err("24 eligible completed approaches required".into());
-    }
-    rows.truncate(TRAIN_EPISODES);
-    let data_sha = hash(&rows)?;
+pub(super) fn fit_owner(path: &Path) -> Result<File> {
     // The Windows handle is released on process exit. Only its new exclusive
     // owner can classify a previous unclosed reservation as interrupted.
     let lease = path.join("fit.owner");
@@ -409,14 +408,22 @@ pub(super) fn fit(path: &Path) -> Result<()> {
     {
         return Err("invalid fit owner file".into());
     }
-    let _owner = OpenOptions::new()
+    Ok(OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
         .share_mode(0)
-        .open(lease)?;
-    let mut db = db(&path, true)?.ok_or("could not open learning ledger")?;
+        .open(lease)?)
+}
+
+pub(super) fn reserve_fit(
+    db: &mut Connection,
+    map: &str,
+    data_sha: &str,
+    deadline: Instant,
+    v2: bool,
+) -> Result<i64> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute(
         "UPDATE fit SET state='interrupted' WHERE state='running'",
@@ -446,8 +453,8 @@ pub(super) fn fit(path: &Path) -> Result<()> {
     }
     let headroom = crate::neural_runtime::local_resource_headroom()?;
     if Instant::now() >= deadline
-        || headroom.available < 768 * 1024 * 1024
-        || headroom.commit < 1024 * 1024 * 1024
+        || headroom.available < (if v2 { 1536 } else { 768 }) * 1024 * 1024
+        || headroom.commit < (if v2 { 2 } else { 1 }) * 1024 * 1024 * 1024
     {
         return Err("insufficient Windows resource headroom for a fit".into());
     }
@@ -455,6 +462,27 @@ pub(super) fn fit(path: &Path) -> Result<()> {
         params![map,data_sha,FIT_UPDATES,now])?;
     let id = tx.last_insert_rowid();
     tx.commit()?;
+    Ok(id)
+}
+
+pub(super) fn fit(path: &Path) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(55);
+    let path = root(path)?;
+    let (map, _) = scope(&path)?.ok_or("no owned lobby identity")?;
+    if mode(&path)?.0 != Mode::Learn {
+        return Err("choose Learn while playing before fitting".into());
+    }
+    let base = baseline(&path)?.ok_or("missing baseline behavior identity")?;
+    let mut rows = log(&path, &map)?;
+    rows.retain(|row| row.behavior == base);
+    if rows.len() < TRAIN_EPISODES {
+        return Err("24 eligible completed approaches required".into());
+    }
+    rows.truncate(TRAIN_EPISODES);
+    let data_sha = hash(&rows)?;
+    let _owner = fit_owner(&path)?;
+    let mut db = db(&path, true)?.ok_or("could not open learning ledger")?;
+    let id = reserve_fit(&mut db, &map, &data_sha, deadline, false)?;
     let stop = path.join("fit.stop");
     let cancelled = || {
         Instant::now() >= deadline

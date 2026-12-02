@@ -63,7 +63,7 @@ impl Row {
 }
 
 impl Row {
-    fn parse(line: &str, scope: &[&str; 4]) -> Option<Self> {
+    pub(super) fn parse(line: &str, scope: &[&str; 4]) -> Option<Self> {
         let tokens: Vec<_> = line.split_ascii_whitespace().take(22).collect();
         if tokens.len() != 21 || tokens[0] != "rc_approach_v2" || tokens[1..5] != scope[..] {
             return None;
@@ -420,6 +420,40 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn practice_keeps_only_the_witnessed_first_selected_approach_per_start() {
+        let session = "1".repeat(32);
+        let scope = ["map", "routes", "behavior", session.as_str()];
+        let marker = |i| {
+            format!("L t: RC_APPROACH_START {session} 1 1 3 {i}\nL t: RC_APPROACH_END {session} 1 1 3 {i} reason=5 damage_out=0\n")
+        };
+        let trace = format!(
+            "L t: RC_PRACTICE_START 1 1 1\n{}{}L t: RC_PRACTICE_TERMINAL 1 placed=1\n",
+            marker(1),
+            marker(2)
+        );
+        let row = |i| {
+            format!("rc_approach_v2 map routes behavior {session} 1 1 3 {i} 1 1 3 5 400 450 5 7850 6000 300 0 0\n")
+        };
+        let rows = row(1) + &row(2);
+        let engine = scan_engine(Cursor::new(trace.as_bytes()), &session).unwrap();
+        let (_, eligible) = summarize(Cursor::new(rows.as_bytes()), &scope, &engine).unwrap();
+        assert_eq!(eligible.len(), 1);
+        assert_eq!(eligible[0].row.attempt.sequence, 1);
+        assert!(!engine.campaign_completed);
+
+        for bad in [
+            trace.replace("reason=5", "reason=6"),
+            trace.replace("damage_out=0", "damage_out=1"),
+            trace.replace("START 1 1 1", "START 1 1 2"),
+            trace.replace("TERMINAL 1 placed=1", ""),
+        ] {
+            let engine = scan_engine(Cursor::new(bad.as_bytes()), &session).unwrap();
+            let (_, eligible) = summarize(Cursor::new(rows.as_bytes()), &scope, &engine).unwrap();
+            assert!(eligible.is_empty());
+        }
+    }
 
     #[test]
     fn only_damage_between_matching_engine_markers_is_corroborated() {

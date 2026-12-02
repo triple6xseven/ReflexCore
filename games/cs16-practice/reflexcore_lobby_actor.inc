@@ -31,6 +31,9 @@ new g_bomb_ent, g_defuser, g_defuser_life;
 new Float:g_last_detection[3], Float:g_detection_at;
 
 #include "reflexcore_lobby_learning.inc"
+#if defined RC_V2_POLICY_FIXTURE
+#include "score_approach_v2.inc"
+#endif
 
 new Float:g_episode_start, Float:g_episode_distance, Float:g_episode_goal[3], Float:g_episode_last_at;
 new Float:g_episode_origin[3], Float:g_episode_stationary, Float:g_episode_retry;
