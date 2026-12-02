@@ -287,6 +287,46 @@ pub(super) fn load_artifact(path: &Path, sha: &str) -> Result<Option<Artifact>> 
     Ok(Some(artifact))
 }
 
+const FIT_WINDOW_S: i64 = 3600 - 120;
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum FitAvailability {
+    Available,
+    AttemptsExhausted,
+    UpdatesExhausted,
+    WindowExpired,
+    ClockUncertain,
+}
+
+fn fit_availability(
+    attempts: u32,
+    updates: u32,
+    earliest: Option<i64>,
+    now: i64,
+) -> FitAvailability {
+    use FitAvailability::*;
+    if attempts >= FITS {
+        AttemptsExhausted
+    } else if updates > MAX_UPDATES - FIT_UPDATES {
+        UpdatesExhausted
+    } else if earliest.is_some_and(|start| now < start) {
+        ClockUncertain
+    } else if earliest.is_some_and(|start| now.saturating_sub(start) > FIT_WINDOW_S) {
+        WindowExpired
+    } else {
+        Available
+    }
+}
+
+fn fit_totals(db: &Connection) -> Result<(u32, u32, Option<i64>, i64)> {
+    Ok(db.query_row(
+        "SELECT COUNT(*),COALESCE(SUM(reserved_updates),0),MIN(started),unixepoch() FROM fit",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?)
+}
+
 pub(super) fn status(path: &Path) -> Result<()> {
     let path = root(path)?;
     let (mode, _) = mode(&path)?;
@@ -296,26 +336,29 @@ pub(super) fn status(path: &Path) -> Result<()> {
     let mut latest: Option<String> = None;
     let mut v2_status = None;
     let mut experience_entries = 0;
-    let mut budget = (0_u32, 0_u32);
+    let mut budget = (0, 0, None, 0);
     if let Some(db) = db(&path, false)? {
-        budget = db.query_row(
-            "SELECT COUNT(*),COALESCE(SUM(reserved_updates),0) FROM fit",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+        budget = fit_totals(&db)?;
         busy = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM fit WHERE state='running')",
             [],
             |r| r.get(0),
         )?;
         if let Some((map, _)) = &scope {
-            latest = db.query_row("SELECT candidate_sha FROM fit
+            latest = db
+                .query_row(
+                    "SELECT candidate_sha FROM fit
                 WHERE state='finished' AND map_sha=?1 AND json_valid(payload)
                 AND json_extract(payload,'$.schema')=?2 ORDER BY id DESC LIMIT 1",
-                params![map,STUDY], |r| r.get(0)).optional()?;
+                    params![map, STUDY],
+                    |r| r.get(0),
+                )
+                .optional()?;
             if let Some(controller) = &source {
                 // Inactive v2 evidence must not make legacy Learning unavailable.
-                v2_status = super::status_v2::read(&db, &path, map, controller).ok().flatten();
+                v2_status = super::status_v2::read(&db, &path, map, controller)
+                    .ok()
+                    .flatten();
             }
         }
     }
@@ -344,7 +387,8 @@ pub(super) fn status(path: &Path) -> Result<()> {
         "session":scope.as_ref().map(|(_, session)| session),"mode":mode.name(),"samples":samples,"observed_samples":observed_samples,"latest_candidate":latest,
         "experience_entries":experience_entries,"v2_status":v2_status,"active_experience":null,"legacy_marker_present":legacy_marker_present,
         "active_checkpoint":null,"qualification":"NOT_RUN","busy":busy,
-        "fit_budget":{"attempts_reserved":budget.0,"updates_reserved":budget.1,
+        "fit_budget":{"availability":fit_availability(budget.0,budget.1,budget.2,budget.3),
+                      "attempts_reserved":budget.0,"updates_reserved":budget.1,
                       "attempts_remaining":FITS.saturating_sub(budget.0),
                       "updates_remaining":MAX_UPDATES.saturating_sub(budget.1)}})
     );
@@ -429,16 +473,8 @@ pub(super) fn fit(path: &Path) -> Result<()> {
         "UPDATE fit SET state='interrupted' WHERE state='running'",
         [],
     )?;
-    let (fits, updates, earliest): (u32, u32, Option<i64>) = tx.query_row(
-        "SELECT COUNT(*),COALESCE(SUM(reserved_updates),0),MIN(started) FROM fit",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    let now: i64 = tx.query_row("SELECT unixepoch()", [], |r| r.get(0))?;
-    if fits >= FITS
-        || updates > MAX_UPDATES - FIT_UPDATES
-        || earliest.is_some_and(|start| now < start || now - start > 3_600 - 120)
-    {
+    let (fits, updates, earliest, now) = fit_totals(&tx)?;
+    if fit_availability(fits, updates, earliest, now) != FitAvailability::Available {
         tx.commit()?;
         return Err("approach study fitting allowance exhausted".into());
     }
@@ -570,6 +606,17 @@ pub(super) fn observed_rows(path: &Path, map: &str) -> Result<Vec<Episode>> {
 mod tests {
     use super::super::tests::episodes;
     use super::*;
+
+    #[test]
+    fn fit_status_reports_expired_time_with_unused_slots() {
+        use FitAvailability::*;
+        assert!(fit_availability(0, 0, None, 0) == Available);
+        assert!(fit_availability(1, 300, Some(10_000), 10_000 + FIT_WINDOW_S) == Available);
+        assert!(fit_availability(1, 300, Some(10_000), 10_001 + FIT_WINDOW_S) == WindowExpired);
+        assert!(fit_availability(1, 300, Some(10_000), 9_999) == ClockUncertain);
+        assert!(fit_availability(FITS, 300, None, 0) == AttemptsExhausted);
+        assert!(fit_availability(1, MAX_UPDATES - FIT_UPDATES + 1, None, 0) == UpdatesExhausted);
+    }
 
     fn trace(row: &Episode) -> String {
         let c = row.other.unwrap_or(Candidate {

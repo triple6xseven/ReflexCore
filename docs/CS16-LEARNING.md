@@ -77,6 +77,12 @@ and update count. A matching compact assessment adds the independent
 B-vs-A and C-vs-B verdicts, paired-decision counts and changed decisions. Missing
 assessment remains pending. These fields do not select a policy.
 
+The Learning panel shows the persisted fit allowance and distinguishes
+an expired campaign time window from exhausted fit or update counts.
+The runtime uses the same ledger check at reservation time. Remaining
+slots can coexist with an expired window. This status leaves collection
+available. A manual fit still checks ownership, dataset and resources.
+
 Status is read-only. Availability means the launcher identity files can be read. Use lobby status to verify the server is running. Candidate counts and replay diagnostics describe recorded evidence. Samples count baseline-compatible records. Observed samples include compatible-map trials under other policy versions. They never report a model as active.
 
 The compare command checks 12 distinct configured starts across A (baseline), B (same baseline with new empirical costs), and C (the B snapshot plus the exact fitted scorer). All six arm orders are counterbalanced. Start, opponent, generator, training, artifact and behavior identities are bound to the freeze. Trials additionally refer to observed owned episode receipts. Their observed order and active time are checked against the declared arm order and campaign time. Incomplete evidence returns INCOMPLETE. The scorer outcome compares C only against B. Experience is reported independently as B against A. The 60-minute campaign and 36-test bounds apply to the supplied comparison. A live driver still needs to enforce those limits across fixture setup and teardown before producing that evidence.
