@@ -25,11 +25,16 @@ impl Assessment {
         self.schema == REPORT_SCHEMA
             && self.candidate == candidate
             && [
-                self.experience_vs_baseline.as_str(),
-                self.neural_vs_experience.as_str(),
+                (self.experience_vs_baseline.as_str(), self.changed_empirical),
+                (self.neural_vs_experience.as_str(), self.changed_neural),
             ]
             .into_iter()
-            .all(|value| matches!(value, "PASS" | "FAIL" | "INCOMPLETE"))
+            .all(|(value, changed)| match value {
+                "INCOMPLETE" => self.observed != [STARTS; 3],
+                "FAIL" => self.observed == [STARTS; 3],
+                "PASS" => self.observed == [STARTS; 3] && changed > 0,
+                _ => false,
+            })
             && self.observed.iter().all(|n| *n <= STARTS)
             && self.changed_empirical as usize <= self.observed[1]
             && self.changed_neural as usize <= self.observed[2]
@@ -129,13 +134,13 @@ mod tests {
             schema: REPORT_SCHEMA.into(),
             candidate: candidate.clone(),
             experience_vs_baseline: "INCOMPLETE".into(),
-            neural_vs_experience: "FAIL".into(),
+            neural_vs_experience: "INCOMPLETE".into(),
             changed_empirical: 1,
             changed_neural: 0,
             observed: [11, 12, 12],
         };
         let report = path.join("latest-v2-assessment.json");
-        store::atomic(&report, &serde_json::to_vec(&assessment).unwrap()).unwrap();
+        std::fs::write(&report, &serde_json::to_vec(&assessment).unwrap()).unwrap();
         assert_eq!(
             read(&db, &path, &map, &controller)
                 .unwrap()
@@ -146,8 +151,11 @@ mod tests {
             1
         );
         assert!(read(&db, &path, &map, &"5".repeat(64)).unwrap().is_none());
+        assessment.neural_vs_experience = "PASS".into();
+        assert!(!assessment.valid(&candidate));
+        assessment.neural_vs_experience = "INCOMPLETE".into();
         assessment.candidate = "5".repeat(64);
-        store::atomic(&report, &serde_json::to_vec(&assessment).unwrap()).unwrap();
+        std::fs::write(&report, &serde_json::to_vec(&assessment).unwrap()).unwrap();
         assert!(read(&db, &path, &map, &controller)
             .unwrap()
             .unwrap()
