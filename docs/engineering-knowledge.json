@@ -3,6 +3,20 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "cs16-adaptive-v2-route-audit",
+      "shard": "bridge-01",
+      "keys": [
+        "v2 route separability",
+        "seed corridor membership",
+        "first decision exclusion",
+        "route geometry readback"
+      ],
+      "record_ids": [
+        "cs16-adaptive-v2-route-audit-06"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "cs16-adaptive-v2-heldout",
       "shard": "bridge-01",
       "keys": [

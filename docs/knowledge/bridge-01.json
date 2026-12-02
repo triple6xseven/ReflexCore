@@ -2,6 +2,23 @@
   "schema": 1,
   "records": [
     {
+      "id": "cs16-adaptive-v2-route-audit-06",
+      "component": "bridge",
+      "topic": "cs16-adaptive-v2-route-audit",
+      "kind": "experiment",
+      "statement": "Offline replay confirmed that all 19 witnessed training pairs shared a seed corridor and 16 had identical distance inputs.",
+      "rationale": "The held-out readback retained 4/5/7 paired outcomes. Ten replans, one goal change and nine missing choice traces explain the rest. The revised fixture was compiled and remains unqualified for live use.",
+      "reference": "docs/CS16-LEARNING.md",
+      "commit": "f6d26c72ba2ac5751991aa3dba7dc20f7088ee0a",
+      "dependencies": [
+        "src/cs16_learning/observation/geometry.rs",
+        "src/cs16_learning/evaluation_v2.rs",
+        "docs/CS16-LEARNING.md"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "cs16-adaptive-v2-heldout-05",
       "component": "bridge",
       "topic": "cs16-adaptive-v2-heldout",
