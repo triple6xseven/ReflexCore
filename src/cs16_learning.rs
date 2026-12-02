@@ -7,6 +7,8 @@ mod evaluation_v2;
 mod observation;
 #[path = "cs16_learning/qualification.rs"]
 mod qualification;
+#[path = "cs16_learning/recovery.rs"]
+mod recovery;
 #[path = "cs16_learning/status_v2.rs"]
 mod status_v2;
 #[path = "cs16_learning/store.rs"]
@@ -424,6 +426,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["status", root] => store::status(Path::new(root)),
         ["inspect-v2", root] => observation::inspect(Path::new(root)),
+        ["inspect-recovery-development", root] => recovery::inspect(Path::new(root)),
         ["mode", root, mode] => store::set_mode(Path::new(root), Mode::parse(mode)?),
         ["mode", root, mode, session] => {
             store::set_mode_for_session(Path::new(root), Mode::parse(mode)?, Some(session))
@@ -449,7 +452,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         ["compare", root, frozen, episodes] => {
             qualification::report(Path::new(root), Path::new(frozen), Path::new(episodes))
         }
-        _ => Err("Usage: cs16 learning <status|inspect-v2|fit|cancel> <lobby-learning-dir> | mode <dir> <off|observe|learn> [session] | preflight-v2-fit <ledger-dir> <evidence-dir> | fit-v2 <ledger-dir> <evidence-dir> | export-v2-evaluation <ledger-dir> <evidence-dir> <new-session> | recover-v1-status <ledger-dir> <evidence-dir> | compare-v2 <ledger-dir> <evidence-dir> | record-v2-evaluation <ledger-dir> <evidence-dir> | compare <dir> <freeze> <episodes>".into()),
+        _ => Err("Usage: cs16 learning <status|inspect-v2|fit|cancel> <lobby-learning-dir> | mode <dir> <off|observe|learn> [session] | preflight-v2-fit <ledger-dir> <evidence-dir> | fit-v2 <ledger-dir> <evidence-dir> | export-v2-evaluation <ledger-dir> <evidence-dir> <new-session> | recover-v1-status <ledger-dir> <evidence-dir> | compare-v2 <ledger-dir> <evidence-dir> | record-v2-evaluation <ledger-dir> <evidence-dir> | inspect-recovery-development <private-evidence-dir> | compare <dir> <freeze> <episodes>".into()),
     }
 }
 

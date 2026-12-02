@@ -697,6 +697,9 @@ public lobby_tick()
     // correction before submitting the first view managed by this controller.
     if(g_round_ready>0.0 && speed>0.0 && g_first_move==0.0) g_first_move=now;
     if(pev(g_reflex,pev_fixangle)==1) set_pev(g_reflex,pev_fixangle,0);
+#if defined RC_RECOVERY_DEVELOPMENT
+    recovery_motor(origin,speed);
+#endif
     engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,
         -floatsin(delta,degrees)*speed,0.0,buttons,0,clamp(floatround(dt*1000.0),1,50));
     if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){

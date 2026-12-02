@@ -229,6 +229,10 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
     return true;
 }
 
+#if defined RC_RECOVERY_DEVELOPMENT
+#include "recovery_options.inc"
+#endif
+
 bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,&Float:speed,Float:radius=16.0)
 {
     speed=0.0;
@@ -286,7 +290,14 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
             g_nav_block_to=g_nav_path[g_nav_cursor-1];
             g_nav_block_until=now+4.0;
         }
+#if defined RC_RECOVERY_DEVELOPMENT
+        recovery_prepare(origin,now,trace);
+        new bool:planned=nav_plan(origin,goal,now,trace);
+        recovery_route(origin,goal,now,planned);
+        if(planned){
+#else
         if(nav_plan(origin,goal,now,trace)){
+#endif
             copy_point(point,g_nav_node[g_nav_path[g_nav_cursor-1]]);
             g_nav_result=nav_moving;
         }else g_nav_result=nav_unavailable;

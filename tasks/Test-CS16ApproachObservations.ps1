@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [switch]$AllowOwnedFixture,
     [ValidateRange(1024,65535)][int]$Port=27174,
+    [switch]$RecoveryDevelopment,
     [string]$EvaluationLedger,
     [string]$LearningRunner
 )
@@ -12,8 +13,9 @@ $ErrorActionPreference='Stop'
 if(!$AllowOwnedFixture){throw 'Use -AllowOwnedFixture with the prepared offline server.'}
 $clock=[Diagnostics.Stopwatch]::StartNew()
 $evaluating=[bool]$EvaluationLedger
-$planned=if($evaluating){36}else{24}
-$deadline=if($evaluating){720}else{420}
+if($RecoveryDevelopment -and $evaluating){throw 'Use either the recovery development study or the v2 panel.'}
+$planned=if($RecoveryDevelopment){16}elseif($evaluating){36}else{24}
+$deadline=if($RecoveryDevelopment){300}elseif($evaluating){720}else{420}
 if($evaluating -and (!$LearningRunner -or !(Test-Path -LiteralPath $LearningRunner -PathType Leaf))){
     throw 'Evaluation requires the verified v2 runtime executable.'
 }
@@ -36,9 +38,9 @@ if(!(Test-Path -LiteralPath (Join-Path $game 'rc-practice.cfg')) -or
     throw 'The Dust II fixture or pinned YaPB dependency differs.'
 }
 $stage=Join-Path (Resolve-Path $env:TEMP).Path ('rc-ap-'+[guid]::NewGuid().ToString('N').Substring(0,8))
-$reportName=if($evaluating){'approach-evaluation.json'}else{'approach-collection.json'}
+$reportName=if($RecoveryDevelopment){'recovery-development.json'}elseif($evaluating){'approach-evaluation.json'}else{'approach-collection.json'}
 $report=Join-Path ([IO.Directory]::CreateDirectory($EvidenceDirectory).FullName) $reportName
-$resources=Join-Path (Split-Path $report) $(if($evaluating){'evaluation-resources.jsonl'}else{'acquisition-resources.jsonl'})
+$resources=Join-Path (Split-Path $report) $(if($RecoveryDevelopment){'recovery-resources.jsonl'}elseif($evaluating){'evaluation-resources.jsonl'}else{'acquisition-resources.jsonl'})
 function Record-Resources([string]$Phase, [int[]]$OwnedIds = @()) {
     $sample=Get-PracticeResourceSample $Phase $clock $OwnedIds
     [IO.File]::AppendAllText($resources, (($sample | ConvertTo-Json -Compress -Depth 6)+[Environment]::NewLine))
@@ -51,12 +53,13 @@ for($i=0;$i -lt 5;$i++){
 }
 # Reserve this campaign before copying the server or launching any fixture.
 # A crash leaves the reservation in place for reconciliation.
-$reservation=Join-Path (Split-Path $report) $(if($evaluating){'evaluation.owner'}else{'acquisition.owner'})
+$reservation=Join-Path (Split-Path $report) $(if($RecoveryDevelopment){'recovery-development.owner'}elseif($evaluating){'evaluation.owner'}else{'acquisition.owner'})
 $charged=[IO.File]::Open($reservation,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
 $charged.Dispose()
 if(Test-Path -LiteralPath $report){throw 'Choose a new evidence directory.'}
 $data=[ordered]@{
-    schema='reflexcore.cs16.practice-collection.v1'; state='preparing'; acquisition_only=(!$evaluating); planned=$planned
+    schema=$(if($RecoveryDevelopment){'reflexcore.cs16.recovery-development.v1'}else{'reflexcore.cs16.practice-collection.v1'})
+    state='preparing'; acquisition_only=(!$evaluating -and !$RecoveryDevelopment); planned=$planned
     placed=0; terminal=0; retained=0; damage_events=0; plants=0; minimum_available_mib=$null
     minimum_commit_mib=$null; server_peak_working_mib=0
     server_peak_private_mib=0; server_cpu_s=$null; spent_s=0; fixture_module_sha256=$null
@@ -106,7 +109,23 @@ try{
     $data.session=$session
     $data.stage=$stage
     $protocol=Join-Path $EvidenceDirectory 'protocol.md'
-    if($evaluating){
+    if($RecoveryDevelopment){
+        $poolA=Get-Content -LiteralPath (Join-Path $oldLobby 'route0.txt')
+        $poolB=Get-Content -LiteralPath (Join-Path $oldLobby 'route1.txt')
+        if($poolA.Count -lt 22 -or $poolB.Count -lt 36){throw 'Missing qualified development route geometry.'}
+        $blocked=@($poolA[2..7]+$poolA[9..20]+$poolB[11..16]+$poolB[23..34])
+        $spawns=@($poolA[0,1,8,21]+$poolB[3,8,17,22])
+        if(@($spawns|Select-Object -Unique).Count -ne 8 -or @($spawns|Where-Object {$_ -in $blocked}).Count){
+            throw 'The recovery development starts must be distinct from both previous cohorts.'
+        }
+        $starts=@(for($i=0;$i -lt 8;$i++){
+            $site=[int]($i -ge 4)
+            $first=$i % 2
+            "$site $($spawns[$i]) $first"
+            "$site $($spawns[$i]) $(1-$first)"
+        })
+        Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-RECOVERY-DEVELOPMENT.md') -Destination $protocol
+    }elseif($evaluating){
         $receipt=& $LearningRunner cs16 learning export-v2-evaluation $EvaluationLedger $EvidenceDirectory $session
         if($LASTEXITCODE -ne 0){throw 'A retained and compatible v2 fit is required before evaluation.'}
         $binding=$receipt|ConvertFrom-Json
@@ -135,9 +154,11 @@ try{
     $data.protocol_sha256=(Get-FileHash -LiteralPath $protocol).Hash
     $data.opponent_sha256=(Get-FileHash -LiteralPath $yapb).Hash
     $data.starts_sha256=(Get-FileHash (Join-Path $lobby 'practice-starts.txt')).Hash
-    $data.withheld_starts_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'withheld-starts.txt')).Hash
+    if(!$RecoveryDevelopment){
+        $data.withheld_starts_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'withheld-starts.txt')).Hash
+    }
     $data.parent_controller_sha256=(Get-FileHash -LiteralPath (Join-Path $game 'addons/amxmodx/plugins/reflexcore_lobby.amxx')).Hash
-    $data.exploration=if($evaluating){'off'}else{'alternate odd zero-based starts, at most 128 extra engine units'}
+    $data.exploration=if($RecoveryDevelopment){'paired deterministic development only'}elseif($evaluating){'off'}else{'alternate odd zero-based starts, at most 128 extra engine units'}
     $stageSources=[IO.Directory]::CreateDirectory((Join-Path $stage 'src')).FullName
     foreach($part in 'actor','learning','navigation'){Copy-Item -LiteralPath (Join-Path $assets ("reflexcore_lobby_$part.inc")) -Destination $stageSources}
     $source=[IO.File]::ReadAllText((Join-Path $assets 'reflexcore_lobby.sma'))
@@ -146,10 +167,20 @@ try{
         $source='#define RC_V2_POLICY_FIXTURE'+[Environment]::NewLine+$source
         [IO.File]::WriteAllText((Join-Path $lobby 'learning-controller.txt'),$data.parent_controller_sha256.ToLowerInvariant(),[Text.Encoding]::ASCII)
     }
+    $command='rc_approach_practice'
+    $entry='approach_practice'
+    $observer='observe_approaches.inc'
+    if($RecoveryDevelopment){
+        Copy-Item -LiteralPath (Join-Path $assets 'fixtures/recovery_options.inc') -Destination $stageSources
+        $source='#define RC_RECOVERY_DEVELOPMENT'+[Environment]::NewLine+$source
+        $command='rc_recovery_practice'
+        $entry='recovery_practice'
+        $observer='observe_recovery.inc'
+    }
     $hook='register_srvcmd("rc_lobby_probe","probe_lobby");'
     if(!$source.Contains($hook)){throw 'Missing fixture registration point.'}
-    $source=$source.Replace($hook,$hook+'register_srvcmd("rc_approach_practice","approach_practice");')+
-        [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $assets 'fixtures/observe_approaches.inc'))
+    $source=$source.Replace($hook,$hook+('register_srvcmd("{0}","{1}");' -f $command,$entry))+
+        [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $assets ("fixtures/"+$observer)))
     $pawn=Join-Path $stageSources 'reflexcore_lobby.sma'
     [IO.File]::WriteAllText($pawn,$source,[Text.UTF8Encoding]::new($false))
     $compiler=Join-Path $newGame 'addons/amxmodx/scripting/amxxpc.exe'
@@ -175,10 +206,11 @@ try{
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$session,[Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$data.fixture_module_sha256,[Text.Encoding]::ASCII)
     $learning=[IO.Directory]::CreateDirectory((Join-Path $lobby 'learning')).FullName
-    [IO.File]::WriteAllText((Join-Path $learning 'mode.txt'),"observe",[Text.Encoding]::ASCII)
+    $learningMode=if($RecoveryDevelopment){'off'}else{'observe'}
+    [IO.File]::WriteAllText((Join-Path $learning 'mode.txt'),$learningMode,[Text.Encoding]::ASCII)
     [IO.File]::WriteAllLines((Join-Path $newGame 'rc-approach.cfg'),[string[]]@(
         'sv_lan 1','rc_practice_enabled 0','mp_autoteambalance 0','mp_limitteams 0','mp_freezetime 1',
-        'mp_logdetail 3','mp_startmoney 16000','yb_quota 0','log on','rc_approach_practice'))
+        'mp_logdetail 3','mp_startmoney 16000','yb_quota 0','log on',$command))
     Check-Headroom
     if($clock.Elapsed.TotalSeconds -ge $deadline){throw 'Setup exhausted the practice allocation.'}
     $env:SteamAppId='10';$env:SteamGameId='10'
@@ -215,16 +247,23 @@ try{
             throw 'Practice is outside the private loopback boundary.'
         }
         if($listeners.Count -eq 1){$listenerVerified=$true}
-        $data.placed=[regex]::Matches($text,'RC_PRACTICE_START \d+ \d+ \d+').Count
-        $data.terminal=[regex]::Matches($text,'RC_PRACTICE_TERMINAL \d+ placed=').Count
+        if($RecoveryDevelopment){
+            $data.placed=[regex]::Matches($text,("RC_RD_OPEN "+$session+" \d+ ")).Count
+            $data.terminal=[regex]::Matches($text,("RC_RD_END "+$session+" \d+ ")).Count
+            $complete=$text -match ("RC_RD_COMPLETE "+$session+" "+$planned+"\s")
+        }else{
+            $data.placed=[regex]::Matches($text,'RC_PRACTICE_START \d+ \d+ \d+').Count
+            $data.terminal=[regex]::Matches($text,'RC_PRACTICE_TERMINAL \d+ placed=').Count
+            $complete=$text -match ("RC_PRACTICE_COMPLETE "+$planned)
+        }
         $data.damage_events=[regex]::Matches($text,'"ReflexCore<[^"\r\n]+" attacked ').Count
         $data.plants=[regex]::Matches($text,'"ReflexCore<[^"\r\n]+" triggered "Planted_The_Bomb"').Count
         $rows=Join-Path $learning 'approaches-v2.tsv'
         if(Test-Path -LiteralPath $rows){$data.retained=@(Get-Content -LiteralPath $rows).Count}
         Save-Report
-    }while($text -notmatch ("RC_PRACTICE_COMPLETE "+$planned) -and $clock.Elapsed.TotalSeconds -lt $deadline)
-    $data.state=if($listenerVerified -and $data.terminal -eq $planned -and $text -match ("RC_PRACTICE_COMPLETE "+$planned)){
-        if($evaluating){'evaluation_captured'}else{'collection_complete'}
+    }while(!$complete -and $clock.Elapsed.TotalSeconds -lt $deadline)
+    $data.state=if($listenerVerified -and $data.terminal -eq $planned -and $complete){
+        if($RecoveryDevelopment){'recovery_development_captured'}elseif($evaluating){'evaluation_captured'}else{'collection_complete'}
     }else{'incomplete'}
 } catch {
     try{
