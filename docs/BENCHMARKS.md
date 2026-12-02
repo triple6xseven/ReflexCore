@@ -1040,3 +1040,24 @@ Two read-only host acceptance turns used the configured Codex account with one e
 A single supervised CPU sanity fit used six fixed training rows across all language/class cells. Exact choices regressed from 3/6 to 2/6 as target-token loss fell from 1.475870 to 0.399705 nats. The run completed 24 updates, 24 microbatches, 184 supervised tokens and 3,768 full-sequence tokens. The ledger charged 12 generations, 12 standalone forwards and 250 seconds. The owned tree used 370.453 CPU seconds, with a 1,322,520,576-byte peak commit and 1,914,408,960 bytes minimum available physical RAM. It exited with zero active descendants. These measurements do not measure held-out accuracy and covered no substantive 240-row epoch.
 
 The study closed at its negative sanity gate with zero final attempts. The source and measured receipts are reported in [the isolated study](https://github.com/triple6xseven/ReflexCore/blob/639b17db33e346fa952865e354333fcc5f9d0920/docs/NEURAL-REPAIR-3.md). The [model-free scorer](NEURAL-EVALUATION.md) qualifies the evidence contract independently of this outcome.
+
+## Owned CS 1.6 obstruction recovery development
+
+The separate cs16-recovery-development-v1 protocol ran once from
+`62f98913859bc47b17abd45483f9745825475eca`. The two deterministic arms
+shared eight disjoint development starts. All 16 were placed and reached an
+explicit terminal classification. Thirteen trials produced no failed retained
+segment with a remaining suffix. Three produced a recovery trigger, but the
+actor never had two legal first legs meeting the frozen distinction checks.
+There were zero scored selections, motor witnesses for a recovery choice, or
+paired recovery effects. This result gives no basis to fit. Two plants and two
+damage events were ordinary engine events, outside the recovery comparison.
+The earlier held-out panel and fitted weights remained sealed.
+
+The first startup check fell short at 2,023 MiB available RAM with 5,276 MiB
+commit headroom and created no reservation. The admitted run took 249.10 s
+including setup and cleanup. Minimum available RAM was 1,922 MiB and minimum
+commit headroom was 5,093 MiB. The server used 8.09 s process CPU, with sampled
+peaks of 124.50 MiB working set and 114.59 MiB private memory. Nothing qualified
+for model fitting and the existing cumulative time window was already expired.
+See [the frozen development protocol](CS16-RECOVERY-DEVELOPMENT.md).

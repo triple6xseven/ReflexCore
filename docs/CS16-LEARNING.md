@@ -207,6 +207,16 @@ absolute failure conditions before fitting. The first-leg geometry is a
 candidate input, with no established effect benefit. Further live trials
 and fitting require separate authorization within the existing ledger.
 
+## Obstruction recovery follow-up
+
+A [separate development protocol](CS16-RECOVERY-DEVELOPMENT.md) compares a
+native replan with retaining the remaining route. Its motor and independent
+position reader are separate and its outcomes cannot enter the v1 or v2 fit.
+The single [live development run](BENCHMARKS.md#owned-cs-16-obstruction-recovery-development)
+completed sixteen trials and produced no distinguishable two-action attempt.
+A future test needs a controlled, reversible blockage with two observed
+reachable prefixes. This result retains the deterministic policy.
+
 ## Operating modes
 
 For manual testing, start the private lobby with **Start local teammate** in
