@@ -59,6 +59,24 @@ The final staged first-play check used module 85307a0d9c487eb3541bdcdc4ddd8f1164
 
 The qualified ReflexVision split was published and installed separately. A desktop-started Studio subsequently loaded and stopped the unchanged production loopback server and its previous module. Full scenario combat, rear-contact recovery, native H-menu switching and the learning campaign still gate a gameplay module rollout.
 
+## Manual test controls
+
+In Studio, choose **Start local teammate**, launch or connect to its private
+loopback server, then join T or CT. **H** opens teammate orders and aim
+profiles. **F9** starts or resumes the teammate and requests Learning from
+Studio. A different server does not have the owned teammate module and does
+not accept this command. If the client was already open when the keys were
+installed or updated, use **Copy join command** to reload the key config and
+connect to the exact owned lobby.
+
+In a Windows loopback check with the normal launcher and an ordinary game
+client, the actor acknowledged Hold, then a physical-keyboard-equivalent F9
+event resumed the actor and changed the server mode from Off to Learn.
+Studio also applied Learn and Off before the fitting threshold. H and the
+first-page keys switched both aim profiles, Follow found a reachable anchor,
+and Regroup recovered the follow goal after a separate Hold order. This check
+did not fit or activate a learned policy.
+
 ## Route completion and first-page aim profiles
 
 The previous controller mixed spherical waypoint arrival with a planar stop radius. A bot could stop within the horizontal radius while its current or next segment remained invalid. A single unsuccessful movement result could clear the graph cursor and choose a different site. In a matched engine fixture beginning at the Dust II B turn, the archived candidate stopped about four units from its graph target, discarded its route, switched sites and did not plant during the 17-second observation.

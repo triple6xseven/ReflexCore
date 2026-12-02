@@ -17,6 +17,7 @@ internal sealed class Cs16LobbySession : IDisposable
 
     internal string State { get; private set; } = "idle";
     internal string Detail { get; private set; } = "Start a private Dust II lobby.";
+    internal string LearningRequest => WidgetSettings.String(packet, "learning_request");
     internal bool Active => worker != null;
     internal bool Ready => Active && State == "running";
     internal string Identity => Ready ? Path.GetFileName(session) : "";
@@ -62,7 +63,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal void Request(string kind, string value)
     {
         if (!Ready) return;
-        if (kind != "join" && kind != "goal" && kind != "aim")
+        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning")
             throw new ArgumentOutOfRangeException(nameof(kind));
         WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
     }

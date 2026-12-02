@@ -126,11 +126,12 @@ function Start-Lobby {
     $learningSession=if($ServiceRoot){Split-Path $ServiceRoot -Leaf}else{[guid]::NewGuid().ToString('N')}
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$learningSession,[Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$pluginSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
-    foreach($name in 'order.txt','status.txt'){[IO.File]::Delete((Join-Path $lobby $name))}
+    foreach($name in 'order.txt','status.txt','learning-hotkey.request','learning-hotkey.pending'){[IO.File]::Delete((Join-Path $lobby $name))}
     [IO.File]::WriteAllLines((Join-Path $lobby 'meta.ini'),[string[]]@('win32 addons/amxmodx/dlls/amxmodx_mm.dll','win32 addons/yapb/bin/yapb.dll'))
     [IO.File]::WriteAllText((Join-Path $lobby 'core.ini'),"amxx_plugins addons/reflex-lobby/plugins.ini`r`n")
     [IO.File]::WriteAllText((Join-Path $lobby 'plugins.ini'),"reflexcore_lobby.amxx`r`n")
     $commands=@('hostname "ReflexCore | Local team play"','sv_lan 1','rc_practice_enabled 0','mp_autoteambalance 0','mp_limitteams 0','mp_freezetime 1','mp_startmoney 16000','mp_logdetail 3','yb_quota 0','log on','meta list','amxx plugins')
+    if($ServiceRoot){$commands+='rc_lobby_studio 1'}
     if($lanAddress){$commands+="rc_lobby_host $lanAddress"}
     if($ProbeRound){$commands+='mp_roundtime 1';$commands+='mp_c4timer 15'}
     if($ProbeNormalRound){$commands+='mp_roundtime';$commands+='mp_c4timer'}

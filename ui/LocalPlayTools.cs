@@ -78,18 +78,20 @@ public sealed partial class StudioWindow
     {
         var summary = Detail("Read local learning status to see the active mode and verified outcomes.");
         var progress = Detail("");
+        var modeResult = Detail("");
         var fitResult = Detail("");
         var collection = Detail("");
+        Space(pane, Detail("In the private match, join T or CT and press F9 to enable the teammate and Learning."), 4);
         Space(pane, summary, 8);
         Space(pane, progress, 3);
         Space(pane, collection, 3);
+        Space(pane, modeResult, 3);
         Space(pane, fitResult, 3);
         var row = new WrapPanel();
         Space(pane, row, 8);
         var actions = new List<Button>();
         var isBusy = false;
         var reading = false;
-        var statusGeneration = 0;
         var backendReady = false;
         var currentMode = "off";
         var eligible = 0L;
@@ -108,7 +110,7 @@ public sealed partial class StudioWindow
         }
         void Enable()
         {
-            foreach (var button in actions) button.IsEnabled = backendReady && !isBusy && csLobby.Ready;
+            foreach (var button in actions) button.IsEnabled = !isBusy && csLobby.Ready;
             fitButton.IsEnabled = backendReady && !isBusy && csLobby.Ready && currentMode == "learn" && eligible >= 24 &&
                 csLobby.Actor("learning_admitted").Length == 0;
             cancelButton.IsEnabled = localFit && !cancelRequested;
@@ -132,10 +134,11 @@ public sealed partial class StudioWindow
         void ReadStatus()
         {
             if (isBusy || reading) return;
+            modeResult.Text = csLobby.LearningRequest;
             if (!TryLearningPaths(out var runner, out var learning))
             {
                 backendReady = false;
-                summary.Text = "Learning tools or server are unavailable. Start the owned local teammate from Play.";
+                summary.Text = "Learning tools or server are unavailable. Start the owned local teammate from Play or restore the complete installation.";
                 Enable();
                 return;
             }
@@ -148,14 +151,13 @@ public sealed partial class StudioWindow
                 $"Rejected: {Count("invalid")} invalid, {Count("io_error")} write failures. " +
                 $"{Count("no_route")} searches found no route.";
             if (Count("memory_rejected") == "1") collection.Text += "  ·  Legacy policy marker refused.";
-            var generation = statusGeneration;
             reading = true;
             Enable();
             RunLocalPlayCommand(runner, "cs16 learning status " + Cs16LobbySession.Quote(learning),
                 TimeSpan.FromSeconds(4), result =>
             {
                 reading = false;
-                if (generation != statusGeneration || identity != csLobby.Identity)
+                if (identity != csLobby.Identity)
                 {
                     ReadStatus();
                     return;
@@ -204,23 +206,16 @@ public sealed partial class StudioWindow
 
         void SetMode(string mode)
         {
-            var identity = csLobby.Identity;
-            if (isBusy || !backendReady || identity.Length != 32 || !TryLearningPaths(out var runner, out var learning)) return;
-            statusGeneration++;
-            isBusy = true;
-            fitResult.Text = "Requesting learning mode: " + Display(mode) + ".";
-            Enable();
-            RunLocalPlayCommand(runner, "cs16 learning mode " + Cs16LobbySession.Quote(learning) + " " + mode + " " + identity,
-                TimeSpan.FromSeconds(4), result =>
+            if (isBusy || !csLobby.Ready) return;
+            try
             {
-                isBusy = false;
-                var accepted = result.ExitCode == 0 && identity == csLobby.Identity &&
-                    WidgetSettings.String(result.Object(), "mode") == mode;
-                fitResult.Text = accepted ? "Mode requested. Check the server acknowledgement above." :
-                    "The runtime did not accept the requested learning mode for this lobby. Refresh or restart the lobby.";
-                Enable();
-                ReadStatus();
-            });
+                csLobby.Request("learning", mode);
+                modeResult.Text = "Requesting learning mode: " + Display(mode) + ".";
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                modeResult.Text = "Could not send the learning request to this lobby.";
+            }
         }
 
         void CancelFit()

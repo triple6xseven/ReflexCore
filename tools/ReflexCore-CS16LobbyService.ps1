@@ -18,13 +18,14 @@ function Test-InlineLobbyCancelled {
     }catch{return $true}
 }
 
-function Read-InlineLobbyRequest([string]$Name,[string[]]$Allowed){
-    $path=Join-Path $inlineSession ($Name+'.request')
+function Read-InlineLobbyRequest([string]$Name,[string[]]$Allowed,[string]$Directory=$inlineSession){
+    $path=Join-Path $Directory ($Name+'.request')
     if(![IO.File]::Exists($path)){return $null}
-    $taken=Join-Path $inlineSession ('.taken-'+[guid]::NewGuid().ToString('N'))
+    $taken=Join-Path $Directory ('.taken-'+[guid]::NewGuid().ToString('N'))
     try{
         [IO.File]::Move($path,$taken)
-        if((Get-Item -LiteralPath $taken).Length -le 32){
+        $item=Get-Item -LiteralPath $taken
+        if(!($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le 32){
             $value=[IO.File]::ReadAllText($taken).Trim()
             if($Allowed -ccontains $value){return $value}
         }
@@ -56,9 +57,44 @@ function Read-InlineActor([string]$Addons){
     return $null
 }
 
+function Set-InlineLearningMode([string]$Mode){
+    $learning=Join-Path $script:lobbyAddonRoot 'learning'
+    $runner=@(
+        (Join-Path $root 'target/release/reflexcore-cs16-learning.exe')
+        (Join-Path $root 'target/release/reflexcore.exe')
+        $settings.runner_exe
+    ) | Where-Object {$_ -is [string] -and [IO.File]::Exists($_)} | Select-Object -First 1
+    if(!$runner){return 'Learning runtime unavailable. Restore the complete Studio installation.'}
+    if(Test-InlineLobbyCancelled){return 'Learning request cancelled.'}
+    $start=[Diagnostics.ProcessStartInfo]::new()
+    $start.FileName=$runner
+    $identity=Split-Path $inlineSession -Leaf
+    $start.Arguments='cs16 learning mode "'+$learning+'" '+$Mode+' '+$identity
+    $start.WorkingDirectory=$root
+    $start.UseShellExecute=$false
+    $start.CreateNoWindow=$true
+    try{
+        $worker=[Diagnostics.Process]::Start($start)
+        if(!$worker){return 'Learning runtime did not start.'}
+        try{
+            for($i=0;$i -lt 20;$i++){
+                if($worker.WaitForExit(100)){
+                    if($worker.ExitCode -eq 0){return "Learning request accepted: $Mode. Check the actor acknowledgement."}
+                    return 'Learning runtime refused the mode for this session. Check the local lobby files or restart the lobby.'
+                }
+                if(Test-InlineLobbyCancelled){break}
+            }
+            if(!$worker.HasExited){$worker.Kill()}
+            return 'Learning runtime timed out or the lobby stopped. Check the actor status before retrying.'
+        }finally{$worker.Dispose()}
+    }catch{
+        return 'Learning runtime could not apply the mode. Check the local installation.'
+    }
+}
+
 function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
-        state=$State;detail=$Detail;port=[int]$port;actor=$Actor;server=$Witness}
+        state=$State;detail=$Detail;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest}
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
 }
 
@@ -73,6 +109,7 @@ function Invoke-InlineLobby {
             throw 'Invalid Studio lobby directory.'
         }
     }
+    $learningRequest=$null
     $inlineStarted=[DateTime]::UtcNow
     if(Test-InlineLobbyCancelled){
         Write-InlineLobbyState 'stopped' 'Lobby startup cancelled.' $null $null
@@ -101,6 +138,7 @@ function Invoke-InlineLobby {
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
         $detail="Private loopback lobby at 127.0.0.1:$port. Use Launch and join or Copy join command. It does not advertise on the LAN."
+        $identity=Split-Path $inlineSession -Leaf
         $orderFile=Join-Path $script:lobbyAddonRoot 'order.txt'
         $packetKey=''
         $written=[DateTime]::MinValue
@@ -115,7 +153,7 @@ function Invoke-InlineLobby {
                     try{
                         Open-LobbyClient -Kind $kind
                         $detail=if($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
-                            else{'Client launch requested. Join T or CT, then press H for teammate orders.'}
+                            else{'Client launch requested. Join T or CT. H opens teammate orders. F9 enables the teammate and Learning.'}
                     }
                     catch{$detail=$_.Exception.Message}
                 }
@@ -130,8 +168,12 @@ function Invoke-InlineLobby {
                     $detail="Requested teammate order: $value. The actor status reports the applied goal."
                 }
             }
+            $requested=Read-InlineLobbyRequest 'learning' @('off','observe','learn')
+            $hotkey=Read-InlineLobbyRequest 'learning-hotkey' @($identity) $script:lobbyAddonRoot
+            if($requested){$learningRequest=Set-InlineLearningMode $requested}
+            elseif($hotkey){$learningRequest=Set-InlineLearningMode 'learn'}
             $actor=Read-InlineActor $script:lobbyAddonRoot
-            $key=ConvertTo-Json -InputObject @($detail,$actor) -Compress -Depth 3
+            $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){
                 Write-InlineLobbyState 'running' $detail $actor $script:lobbyWitness
                 $packetKey=$key

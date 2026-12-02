@@ -33,6 +33,15 @@ The 1.2 lobby refuses legacy experience-active.txt markers. An actual approval p
 
 ## Operating modes
 
+For manual testing, start the private lobby with **Start local teammate** in
+Studio and join T or CT. **F9** enables or resumes the teammate and requests
+**Learn** in that same lobby. The **Learn while playing** button sends the same
+mode request. Both use the owned lobby worker and the Rust session-checked
+mode command. The in-game acknowledgement and the **Server** value in
+Studio come from the game module. A request can be refused, and enabling
+collection does not require the minimum sample count for fitting. **Learning
+Off** stops collection.
+
 The scoped directory is the configured game server's cstrike/addons/reflex-lobby/learning. The launcher writes map, session and baseline identities in the parent directory. Off disables collection. Observe records bounded engine outcomes. Learn also enables the explicit Fit action. Fit saves an inactive candidate in the CS-only SQLite ledger and exports its empirical costs for comparison. The actor ignores the earlier experience-next marker, so fitting alone cannot change behavior. Studio separates the requested setting, the server's acknowledgement and the current behavior identity. Mode availability is checked against the live session and does not require the fit threshold. During a v2 session Studio displays current collection counters. The v1 fit control is reserved for v1 evidence.
 
 The private outputs remain separate from the Neural Engine ledger and existing demos. The console commands are:
