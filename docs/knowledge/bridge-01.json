@@ -2,6 +2,23 @@
   "schema": 1,
   "records": [
     {
+      "id": "cs16-adaptive-v2-heldout-05",
+      "component": "bridge",
+      "topic": "cs16-adaptive-v2-heldout",
+      "kind": "experiment",
+      "statement": "The first real v2 fit updated weights and ran in the held-out game arm. Both comparisons remained incomplete.",
+      "rationale": "All 36 trials terminated. A/B/C paired evidence was 4/5/7 of 12. Nine C engine traces changed scores without changing the rank. Keep the candidate inactive and the held-out panel immutable.",
+      "reference": "docs/CS16-LEARNING.md",
+      "commit": "2b9109331a8094120a57e2b3f9d563d11fe6c0a6",
+      "tested_commit": "a4c48c7a6765a378f61f87e28119cb5a89a0266f",
+      "dependencies": [
+        "docs/CS16-LEARNING.md",
+        "src/cs16_learning/evaluation_v2.rs"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "cs16-first-play-camera-01",
       "component": "bridge",
       "topic": "cs16-first-play-camera",

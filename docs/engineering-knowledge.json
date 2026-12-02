@@ -3,6 +3,20 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "cs16-adaptive-v2-heldout",
+      "shard": "bridge-01",
+      "keys": [
+        "v2 held-out results",
+        "first live v2 fit",
+        "36 game trials",
+        "paired decision coverage"
+      ],
+      "record_ids": [
+        "cs16-adaptive-v2-heldout-05"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "cs16-first-play-camera",
       "shard": "bridge-01",
       "keys": [
