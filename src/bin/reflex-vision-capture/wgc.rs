@@ -1,0 +1,483 @@
+use std::io::{self, Write};
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::{Duration, Instant};
+use windows::core::{factory, Error, Interface, Result};
+use windows::Foundation::TypedEventHandler;
+use windows::Graphics::Capture::{
+    Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
+};
+use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Graphics::SizeInt32;
+use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, FILETIME, HWND, POINT, RECT};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
+};
+use windows::Win32::Graphics::Dxgi::{
+    IDXGIDevice, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::System::WinRT::Direct3D11::{
+    CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
+};
+use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
+use windows::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+};
+
+const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+const MAX_WINDOW_WIDTH: i32 = 4096;
+const MAX_WINDOW_HEIGHT: i32 = 2160;
+const FRAME: u32 = 0;
+const NO_NEW_FRAME: u32 = 1;
+const MINIMIZED: u32 = 2;
+const SOURCE_LOST: u32 = 3;
+const UNSUPPORTED: u32 = 4;
+const ACCESS_DENIED: u32 = 5;
+const GEOMETRY_UNAVAILABLE: u32 = 6;
+const DEVICE_RESET: u32 = 7;
+
+struct Source {
+    hwnd: HWND,
+    pid: u32,
+    created: u64,
+    fps: u32,
+    width: u32,
+}
+
+impl Source {
+    fn parse() -> Option<Self> {
+        let mut args = std::env::args().skip(1);
+        let hwnd = args.next()?.parse::<usize>().ok()?;
+        let pid = args.next()?.parse().ok()?;
+        let created = args.next()?.parse().ok()?;
+        let fps = args.next()?.parse().ok()?;
+        let width = args.next()?.parse().ok()?;
+        if args.next().is_some() || hwnd == 0 || pid == 0 || created == 0
+            || !(1..=60).contains(&fps) || !(160..=1280).contains(&width)
+        {
+            return None;
+        }
+        Some(Self { hwnd: HWND(hwnd as _), pid, created, fps, width })
+    }
+
+    fn owns_window(&self) -> bool {
+        let mut owner = 0;
+        unsafe { GetWindowThreadProcessId(self.hwnd, Some(&mut owner)) != 0 && owner == self.pid }
+    }
+
+    fn pin_process(&self) -> Result<OwnedHandle> {
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, self.pid)?;
+            let handle = OwnedHandle::from_raw_handle(process.0);
+            let mut created = FILETIME::default();
+            let mut exited = FILETIME::default();
+            let mut kernel = FILETIME::default();
+            let mut user = FILETIME::default();
+            GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user)?;
+            let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+            if ticks != self.created || !self.owns_window() {
+                return Err(Error::new(E_FAIL, "source identity changed"));
+            }
+            Ok(handle)
+        }
+    }
+
+    fn crop(&self, size: SizeInt32) -> Option<Crop> {
+        let mut client = RECT::default();
+        let mut origin = POINT::default();
+        let mut extended = RECT::default();
+        let mut raw = RECT::default();
+        unsafe {
+            GetClientRect(self.hwnd, &mut client).ok()?;
+            if !ClientToScreen(self.hwnd, &mut origin).as_bool() {
+                return None;
+            }
+            let _ = DwmGetWindowAttribute(
+                self.hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                (&mut extended as *mut RECT).cast(),
+                size_of::<RECT>() as u32,
+            );
+            let _ = GetWindowRect(self.hwnd, &mut raw);
+        }
+        let width = client.right - client.left;
+        let height = client.bottom - client.top;
+        if width < 160 || height < 120 {
+            return None;
+        }
+        for area in [extended, raw] {
+            if area.right - area.left != size.Width || area.bottom - area.top != size.Height {
+                continue;
+            }
+            let x = origin.x - area.left;
+            let y = origin.y - area.top;
+            if x >= 0 && y >= 0 && x + width <= size.Width && y + height <= size.Height {
+                return Some(Crop { x: x as u32, y: y as u32, width: width as u32, height: height as u32 });
+            }
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Crop {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+struct Runtime;
+
+impl Runtime {
+    fn start() -> Result<Self> {
+        unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
+        Ok(Self)
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        unsafe { RoUninitialize() };
+    }
+}
+
+struct Capture {
+    item: GraphicsCaptureItem,
+    session: GraphicsCaptureSession,
+    pool: Direct3D11CaptureFramePool,
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    graphics_device: IDirect3DDevice,
+    staging: Option<(u32, u32, ID3D11Texture2D)>,
+    size: SizeInt32,
+    closed: Arc<AtomicBool>,
+    closed_token: i64,
+    pixels: Vec<u8>,
+}
+
+impl Capture {
+    fn start(source: &Source) -> Result<Self> {
+        if !GraphicsCaptureSession::IsSupported()? {
+            return Err(Error::new(E_FAIL, "capture unavailable"));
+        }
+        unsafe {
+            let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+            let item: GraphicsCaptureItem = interop.CreateForWindow(source.hwnd)?;
+            let size = item.Size()?;
+            check_size(size)?;
+            let mut device = None;
+            let mut context = None;
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                Default::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )?;
+            let device = device.ok_or_else(|| Error::from_hresult(E_FAIL))?;
+            let context = context.ok_or_else(|| Error::from_hresult(E_FAIL))?;
+            let dxgi: IDXGIDevice = device.cast()?;
+            let graphics_device: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
+            let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&graphics_device, FORMAT, 2, size)?;
+            let session = pool.CreateCaptureSession(&item)?;
+            // Older WGC versions may not support changing cursor capture.
+            let _ = session.SetIsCursorCaptureEnabled(false);
+            let closed = Arc::new(AtomicBool::new(false));
+            let closed_signal = closed.clone();
+            let handler = TypedEventHandler::new(move |_, _| {
+                closed_signal.store(true, Ordering::Release);
+                Ok(())
+            });
+            let closed_token = item.Closed(&handler)?;
+            let capture = Self {
+                item, session, pool, device, context, graphics_device, staging: None,
+                size, closed, closed_token, pixels: Vec::new(),
+            };
+            capture.session.StartCapture()?;
+            Ok(capture)
+        }
+    }
+
+    fn resize(&mut self, size: SizeInt32) -> Result<()> {
+        check_size(size)?;
+        self.pool.Recreate(&self.graphics_device, FORMAT, 2, size)?;
+        self.size = size;
+        self.staging = None;
+        Ok(())
+    }
+
+    fn stage_client(&mut self, crop: Crop) -> Result<&ID3D11Texture2D> {
+        if self.staging.as_ref().is_none_or(|(w,h,_)| *w != crop.width || *h != crop.height) {
+            let mut staging = None;
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: crop.width, Height: crop.height, MipLevels: 1, ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_STAGING, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                ..Default::default()
+            };
+            unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut staging))? };
+            self.staging = Some((crop.width, crop.height, staging.ok_or_else(|| Error::from_hresult(E_FAIL))?));
+        }
+        Ok(&self.staging.as_ref().unwrap().2)
+    }
+
+    fn copy_client(&mut self, texture: &ID3D11Texture2D, crop: Crop, cap_width: u32) -> Result<(u32,u32)> {
+        let staging = self.stage_client(crop)?.clone();
+        let width = crop.width.min(cap_width);
+        let height = crop.height * width / crop.width;
+        self.pixels.resize((width * height * 4) as usize, 0);
+        let region = D3D11_BOX {
+            left: crop.x, top: crop.y, front: 0,
+            right: crop.x + crop.width, bottom: crop.y + crop.height, back: 1,
+        };
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        unsafe {
+            self.context.CopySubresourceRegion(&staging, 0, 0, 0, 0, texture, 0, Some(&region));
+            self.context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let source = mapped.pData.cast::<u8>();
+            if source.is_null() || mapped.RowPitch < 4 * crop.width {
+                self.context.Unmap(&staging, 0);
+                return Err(Error::from_hresult(E_FAIL));
+            }
+            let source = std::slice::from_raw_parts(source, (mapped.RowPitch * crop.height) as usize);
+            scale_pixels(source, mapped.RowPitch as usize, crop.width as usize, crop.height as usize,
+                         &mut self.pixels, width as usize, height as usize);
+            self.context.Unmap(&staging, 0);
+        }
+        Ok((width,height))
+    }
+
+    fn latest(&self) -> Option<windows::Graphics::Capture::Direct3D11CaptureFrame> {
+        let mut frame = self.pool.TryGetNextFrame().ok()?;
+        // Release the previous frame before asking for another capture buffer.
+        if let Ok(newer) = self.pool.TryGetNextFrame() {
+            let _ = frame.Close();
+            frame = newer;
+        }
+        Some(frame)
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let _ = self.session.Close();
+        let _ = self.item.RemoveClosed(self.closed_token);
+        let _ = self.pool.Close();
+    }
+}
+
+fn check_size(size: SizeInt32) -> Result<()> {
+    if size.Width <= 0 || size.Width > MAX_WINDOW_WIDTH || size.Height <= 0 || size.Height > MAX_WINDOW_HEIGHT {
+        return Err(Error::new(E_FAIL, "unsupported capture dimensions"));
+    }
+    Ok(())
+}
+
+fn scale_pixels(source: &[u8], stride: usize, sw: usize, sh: usize,
+                dest: &mut [u8], dw: usize, dh: usize) {
+    for (y, row) in dest.chunks_exact_mut(dw * 4).take(dh).enumerate() {
+        let row_start = (y * sh / dh) * stride;
+        if dw == sw {
+            row.copy_from_slice(&source[row_start..row_start + dw * 4]);
+        } else {
+            for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+                let offset = row_start + (x * sw / dw) * 4;
+                pixel.copy_from_slice(&source[offset..offset+4]);
+            }
+        }
+    }
+}
+
+fn packet(out: &mut impl Write, code: u32, width: u32, height: u32,
+          generation: u64, sequence: u64, captured: i64, data: &[u8]) -> io::Result<()> {
+    let mut header = [0; 40];
+    header[..4].copy_from_slice(b"RVF1");
+    header[4..8].copy_from_slice(&code.to_le_bytes());
+    header[8..12].copy_from_slice(&width.to_le_bytes());
+    header[12..16].copy_from_slice(&height.to_le_bytes());
+    header[16..24].copy_from_slice(&generation.to_le_bytes());
+    header[24..32].copy_from_slice(&sequence.to_le_bytes());
+    header[32..40].copy_from_slice(&captured.to_le_bytes());
+    out.write_all(&header)?;
+    out.write_all(data)?;
+    out.flush()
+}
+
+fn error_code(error: &Error) -> u32 {
+    if error.code() == E_ACCESSDENIED {
+        ACCESS_DENIED
+    } else if [DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET].contains(&error.code()) {
+        DEVICE_RESET
+    } else {
+        UNSUPPORTED
+    }
+}
+
+pub(super) fn run() -> io::Result<()> {
+    let out = &mut io::stdout().lock();
+    let mut generation = 1;
+    let Some(source) = Source::parse() else { return packet(out, SOURCE_LOST, 0, 0, generation, 0, 0, &[]) };
+    unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let Ok(_runtime) = Runtime::start() else { return packet(out, UNSUPPORTED, 0, 0, generation, 0, 0, &[]) };
+    let _identity = match source.pin_process() {
+        Ok(identity) => identity,
+        Err(error) => {
+            let code = if error.code() == E_ACCESSDENIED { ACCESS_DENIED } else { SOURCE_LOST };
+            return packet(out, code, 0, 0, generation, 0, 0, &[]);
+        }
+    };
+    let mut capture = match Capture::start(&source) {
+        Ok(capture) => capture,
+        Err(error) => return packet(out, error_code(&error), 0, 0, generation, 0, 0, &[]),
+    };
+    let interval = Duration::from_secs_f64(1.0 / f64::from(source.fps));
+    let mut sequence = 0;
+    let mut last_capture = 0;
+    let mut last_crop = None;
+    let mut last_frame_at = Instant::now();
+    let mut last_status = Instant::now() - Duration::from_secs(1);
+    let mut paused = false;
+    let mut reset_attempted = false;
+    let mut resume_time = 0;
+    let mut frequency = 0;
+    unsafe { let _ = QueryPerformanceFrequency(&mut frequency); }
+
+    loop {
+        let tick = Instant::now();
+        if !source.owns_window() || capture.closed.load(Ordering::Acquire) {
+            return packet(out, SOURCE_LOST, 0, 0, generation + 1, sequence, 0, &[]);
+        }
+        if unsafe { IsIconic(source.hwnd).as_bool() } {
+            if !paused || last_status.elapsed() >= Duration::from_millis(250) {
+                if !paused { generation += 1; }
+                packet(out, MINIMIZED, 0, 0, generation, sequence, 0, &[])?;
+                last_status = Instant::now();
+            }
+            paused = true;
+        } else {
+            if paused {
+                let mut counter = 0;
+                // WGC timestamps are QPC time converted to 100-ns units.
+                if frequency > 0 && unsafe { QueryPerformanceCounter(&mut counter).is_ok() } {
+                    resume_time = (i128::from(counter) * 10_000_000 / i128::from(frequency)) as i64;
+                }
+                generation += 1;
+                paused = false;
+                last_frame_at = tick;
+            }
+            if let Some(frame) = capture.latest() {
+                let measured: Result<(i64, SizeInt32)> = (|| {
+                    let captured = frame.SystemRelativeTime()?.Duration;
+                    let size = frame.ContentSize()?;
+                    Ok((captured, size))
+                })();
+                if let Ok((captured, size)) = measured {
+                    if size != capture.size {
+                        let _ = frame.Close();
+                        if capture.resize(size).is_err() {
+                            return packet(out, GEOMETRY_UNAVAILABLE, 0, 0, generation + 1, sequence, 0, &[]);
+                        }
+                        generation += 1;
+                        last_crop = None;
+                        packet(out, GEOMETRY_UNAVAILABLE, 0, 0, generation, sequence, 0, &[])?;
+                    } else if captured > last_capture && captured >= resume_time {
+                        if let Some(crop) = source.crop(size) {
+                            if last_crop != Some(crop) { generation += 1; last_crop = Some(crop); }
+                            let copy = (|| {
+                                let surface: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
+                                let texture: ID3D11Texture2D = unsafe { surface.GetInterface()? };
+                                capture.copy_client(&texture, crop, source.width)
+                            })();
+                            let _ = frame.Close();
+                            match copy {
+                                Ok((width,height)) => {
+                                    if !source.owns_window() || capture.closed.load(Ordering::Acquire) {
+                                        return packet(out, SOURCE_LOST, 0, 0, generation + 1, sequence, 0, &[]);
+                                    }
+                                    sequence += 1;
+                                    packet(out, FRAME, width, height, generation, sequence, captured, &capture.pixels)?;
+                                    last_capture = captured;
+                                    last_frame_at = tick;
+                                }
+                                Err(error) => {
+                                    let code = error_code(&error);
+                                    generation += 1;
+                                    packet(out, code, 0, 0, generation, sequence, 0, &[])?;
+                                    if code != DEVICE_RESET || reset_attempted { return Ok(()); }
+                                    reset_attempted = true;
+                                    drop(capture);
+                                    capture = match Capture::start(&source) {
+                                        Ok(capture) => capture,
+                                        Err(error) => return packet(out, error_code(&error), 0, 0, generation, sequence, 0, &[]),
+                                    };
+                                }
+                            }
+                        } else {
+                            let _ = frame.Close();
+                            if last_crop.take().is_some() { generation += 1; }
+                            if last_status.elapsed() >= Duration::from_millis(250) {
+                                packet(out, GEOMETRY_UNAVAILABLE, 0, 0, generation, sequence, 0, &[])?;
+                                last_status = tick;
+                            }
+                        }
+                    } else {
+                        let _ = frame.Close();
+                    }
+                } else {
+                    let _ = frame.Close();
+                }
+            }
+            if last_frame_at.elapsed() >= Duration::from_millis(500) && last_status.elapsed() >= Duration::from_millis(250) {
+                packet(out, NO_NEW_FRAME, 0, 0, generation, sequence, 0, &[])?;
+                last_status = tick;
+            }
+        }
+        std::thread::sleep(interval.saturating_sub(tick.elapsed()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn header_is_little_endian_and_bounded() {
+        let mut bytes = Vec::new();
+        packet(&mut bytes, FRAME, 1, 1, 2, 3, 5, &[1,2,3,4]).unwrap();
+        assert_eq!(&bytes[..4], b"RVF1");
+        assert_eq!(u64::from_le_bytes(bytes[16..24].try_into().unwrap()), 2);
+        assert_eq!(u64::from_le_bytes(bytes[24..32].try_into().unwrap()), 3);
+        assert_eq!(i64::from_le_bytes(bytes[32..40].try_into().unwrap()), 5);
+        assert_eq!(&bytes[40..], &[1,2,3,4]);
+    }
+
+    #[test]
+    fn scaling_uses_row_pitch_and_does_not_read_padding() {
+        let src: Vec<_> = (0..36).collect();
+        let mut dest = [0; 16];
+        scale_pixels(&src,12,2,3,&mut dest,2,2);
+        assert_eq!(&dest[..8], &src[..8]);
+        assert_eq!(&dest[8..], &src[12..20]);
+    }
+}
