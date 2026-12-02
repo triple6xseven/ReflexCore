@@ -12,6 +12,19 @@ Use an exact ID with the existing Intelligence Bridge lookup. Before relevant wo
 
 YaPB remains a separately installed comparison opponent. AMX Mod X and Windows capture are existing SDK integrations. The new implementation contains independently written application code. The FireFly, ReGameDLL_CS and GameDojo records preserve the terms and limits present in the relevant files. No third-party source, game asset, weight or telemetry implementation was incorporated in this pass.
 
+### Isolated practice resource admission
+
+The recorded Game Autoresearch Bench budget and result-boundary pattern is
+applied in `tasks/CS16PracticeResources.ps1` and
+`tasks/Test-CS16ApproachObservations.ps1`. The process keeps one reserved
+run and charges interrupted evidence. The pinned Karpathy Autoresearch
+program's keep/discard/crash distinction informed preservation of the
+historical stop. The pinned CleanRL rollout termination and seed concepts
+were reviewed and remain reference material. Aura, FireFly and Imitation
+retain the scoped uses and license boundaries below. No code, telemetry or
+inference service was imported. See the [measured
+run](BENCHMARKS.md#owned-cs-16-v2-acquisition-without-build-overlap).
+
 ### Adaptive approach experiment
 
 The pinned Aura executor pattern keeps a route decision separate from motor
