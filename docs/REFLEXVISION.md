@@ -4,25 +4,31 @@ ReflexVision provides a live preview for windowed Counter-Strike 1.6 and publish
 
 ## Selected-window capture
 
-From the project directory, run the launcher below to choose a source explicitly. The game must belong to the configured owned lobby or a verified local listen server. A synthetic sandbox source is also available for testing without a game.
+From the project directory, run the launcher below to choose a source explicitly. The selected-window backend previews the explicitly chosen GoldSrc window. It does not publish to the control relay. The foreground compatibility backend still requires an owned lobby or verified local listen server. A synthetic source is available without a game.
 
 ```powershell
 powershell.exe -STA -NoProfile -File tools/ReflexCore-ReflexVision.ps1 -Capture Window -PreviewFps 15 -DetectionFps 0
 ```
 
-Keep the selected game window rendered and non-minimized. Detection can run at a separate rate or stay off while preview continues. Add `-StreamView` to open a clean view. Source loss requires a fresh selection. The existing Studio launcher continues to use the foreground compatibility backend.
+Keep the selected game window rendered and non-minimized. Detection can run at a separate rate or stay off while preview continues. Add `-StreamView` to open a clean view. Source loss requires a fresh selection. The inline Studio preview uses selected-window capture. Select **Detach preview** to open an independent stream window that shares the same capture session and detector. Its context menu offers Clean stream view, Always on Top, person detection and Stop Capture. Closing Studio stops its stream. Minimizing Studio leaves a detached stream running.
 
-Windows Graphics Capture requires Windows 10 version 1903 or later and Direct3D support. A locked release build produces the native companion at `target/release/reflex-vision-capture.exe`. The process creation time and HWND owner must match the selected source. The helper delivers a verified client rectangle, source generation, sequence and monotonic capture time. The consumer keeps two reusable pixel buffers. The optional person detector runs separately in a supervised job and drops results more than 350 ms from capture or from another source generation. Generic detections carry no team or verified player identity. A stock opaque console suppresses inference.
+Windows Graphics Capture requires Windows 10 version 1903 or later and Direct3D support. A locked release build produces the native companion at `target/release/reflex-vision-capture.exe`. The process creation time and HWND owner must match the selected source. The helper delivers a verified client rectangle, source generation, sequence and monotonic capture time. The consumer keeps two reusable pixel buffers. The optional person detector runs separately in a supervised job and drops results more than 350 ms from capture or from another source generation. Generic detections carry no team or verified player identity. Purple person boxes are labeled **Visual person**. The status distinguishes detection off, initialization or failure, stale results and a recent result with no candidates. A stock opaque console suppresses detections.
 
 The Windows two-window paint fixture passed foreground ownership, occlusion exclusion, resize generation, minimize/restore and source loss. On Windows build 26300, ten controlled updates at a 30 FPS cap yielded 18.75 updates/s with a frame-reader age of 16.47 ms p50 and 17.29 ms p95. This sample measures the reader for a synthetic paint workload. Game performance, Sandboxie identity and background game rendering require separate qualification. [Window capture interop](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) and [frame-pool documentation](https://learn.microsoft.com/windows/apps/develop/media-authoring-processing/screen-capture).
 
-A repeat run on the same host yielded 25.30 controlled updates/s, 7.52 ms p50 and 24.62 ms p95. An isolated GoldSrc window delivered 150 nonblank 480×360 frames in five seconds at a 30 FPS cap while showing a connection screen. The frame contents stayed static. These samples do not establish active match capture with a separate game client in the foreground.
+A repeat run on the same host yielded 25.30 controlled updates/s, 7.52 ms p50 and 24.62 ms p95. An isolated GoldSrc window delivered 150 nonblank 480Ã—360 frames in five seconds at a 30 FPS cap while showing a connection screen. The frame contents stayed static. These samples do not establish active match capture with a separate game client in the foreground.
 
 A subsequent owned Dust II test captured a menu-free Sandboxie spectator while a separate direct client held foreground. The spectator was identified by its process and server role. The 15 FPS cap delivered 93 frames in 6.5 seconds, 14.29 FPS, with capture-to-reader ages of 32.56 ms p50 and 45.30 ms p95. Detection was off. These figures measure capture and reading in that short run. The separate WinForms fixture measures occlusion exclusion and source replacement. The match sample did not measure total game and detector load.
 
 The standalone moving WinForms preview completed 20 measured frames per backend with a 15 FPS cap and person detection disabled. Windows Graphics Capture delivered 14.75 FPS at 38.46 ms p50 and 74.30 ms p95 capture-to-paint age, with 26.50% of one CPU core and 101.22 MiB of peak private memory in the preview host. Foreground Direct delivered 12.83 FPS with 9.13 ms p50 and 9.52 ms p95 grab-to-paint time, 19.05% of one core and 99.93 MiB of peak private memory in the host. The timing origins differ, and these process samples exclude the native capture helper and GPU load.
 
 Run `powershell.exe -STA -NoProfile -File tasks/Test-ReflexVisionWindow.ps1 -AllowVisibleFixture` to repeat the measurement on an unlocked desktop.
+
+### Selected-window lifecycle regression check
+
+A disposable Studio and two real loopback GoldSrc clients were started on the Windows host. The detached WPF window remained visible and had no Win32 owner after the Studio window was confirmed minimized. The detector status still reported 3.0 fresh results per second at a 5 Hz setting. The separate 15 FPS run on an active Sandboxie game window returned 18 fresh detector results and person-candidate boxes in 56 of 70 measured frames.
+
+The two-client sample used 40 measured frames at each preview ceiling with detection requested at 5 Hz. Actual preview rates were 5.01, 14.69, 27.71 and 32.25 FPS for the 5, 15, 30 and 60 FPS ceilings. Fresh detector results including warmup were 23, 11, 5 and 1. Capture-to-reader age p95 was 211.55, 87.22, 49.00 and 35.55 ms. This latter scene returned no person candidates at any ceiling. It verifies worker results at each rate and does not establish detection recall. Preview CPU measurements exclude the worker, the native capture helper and the game. An actual OBS session and manual Sandboxie window dragging were outside this check.
 
 ## Legacy desktop compatibility and fixtures
 
@@ -48,7 +54,7 @@ The relay replaces data/bridge/reflexvision.json with the latest live observatio
 
 ### Visual person candidates
 
-Live capture offers optional visual person candidates alongside the existing heuristic regions. These candidates are kept out of the Rust relay. General scene recognition remains unverified for the live worker.
+Live capture offers optional visual person candidates alongside the existing heuristic regions. Select **Enable person detection** in Studio or **Detection** in the standalone preview. The configured detection rate is independent of the preview FPS cap. The detector only accepts fresh captured frames, so unique frame availability and inference cost limit the achieved rate. Candidate output is sampled between new frames and removed when stale. It is kept out of the Rust relay. General scene recognition remains unverified for the live worker.
 
 Place the official YOLOX-Tiny ONNX export at `%LOCALAPPDATA%/ReflexCore/vision/yolox_tiny.onnx`. Install the worker dependency with `py -3 -m pip install --target "%LOCALAPPDATA%/ReflexCore/vision/python" opencv-python-headless` from Command Prompt, or use the equivalent expanded path in PowerShell. The worker validates the release file SHA-256. The worker remains available for development. Its input masks the radar and lower HUD while preserving frame coordinates. [YOLOX official ONNX exports](https://github.com/Megvii-BaseDetection/YOLOX/tree/main/demo/ONNXRuntime)
 

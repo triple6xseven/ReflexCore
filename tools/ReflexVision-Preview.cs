@@ -42,11 +42,10 @@ namespace ReflexCore.Vision
                             pid = Process.GetCurrentProcess().Id;
                             window = fixtureWindow.Handle.ToInt64();
                         }
-                        string relay = fixture || !String.IsNullOrEmpty(lobbyLease) ? null : Path.Combine(project, "data", "bridge", "reflexvision.json");
-                        using (var form = new PreviewWindow(pid, new IntPtr(window), width, cpu, samples, stop, relay, fixtureWindow, project, desktopCompatibility, previewFps, detectionFps, streamView))
+                        string relay = fixture || !desktopCompatibility || !String.IsNullOrEmpty(lobbyLease) ? null : Path.Combine(project, "data", "bridge", "reflexvision.json");
+                        using (var form = new PreviewWindow(pid, new IntPtr(window), width, cpu, samples, stop, relay, fixtureWindow, project, desktopCompatibility, previewFps, detectionFps, streamView, !String.IsNullOrEmpty(lobbyLease)))
                         {
                             form.LobbyLease = lobbyLease;
-                            if (!String.IsNullOrEmpty(lobbyLease) && detectionFps > 0) form.StartLobbyDetector(project);
                             Application.Run(form);
                             return form.Report();
                         }
@@ -174,7 +173,7 @@ namespace ReflexCore.Vision
     {
         internal static readonly Color TrackColor = Color.FromArgb(203, 131, 255);
         internal Surface Frame;
-        internal readonly List<Track> Visible = new List<Track>();
+        internal new readonly List<Track> Visible = new List<Track>();
         internal Overlay() { DoubleBuffered = true; BackColor = Color.FromArgb(14, 20, 27); }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -211,8 +210,9 @@ namespace ReflexCore.Vision
         private long localSequence, lastSequence, minimumSequence, resultSequence;
         internal const int MaxResultAgeMs = VisionPersonDetector.MaxResultAgeMilliseconds;
         internal long LastResult { get; private set; }
+        internal string Status { get; private set; }
 
-        private PlayerDetector(VisionPersonDetector detector) { this.detector = detector; }
+        private PlayerDetector(VisionPersonDetector detector) { this.detector = detector; Status = detector.Status; }
 
         internal static PlayerDetector TryStart(string project, int hz)
         {
@@ -222,7 +222,7 @@ namespace ReflexCore.Vision
             catch (System.ComponentModel.Win32Exception) { return null; }
         }
 
-        internal bool Update(Surface frame, VisionFrameInfo info, long now, List<Detection> output)
+        internal bool Update(Surface frame, VisionFrameInfo info, long now, List<Detection> output, bool newFrame)
         {
             if (info == null)
             {
@@ -230,6 +230,7 @@ namespace ReflexCore.Vision
                 info = new VisionFrameInfo(frame.Width, frame.Height, ++localSequence, 1, timestamp);
             }
             var newest = detector.Latest(info.Generation);
+            Status = detector.ResultStatus(newest, info.Generation);
             if (newest != null && newest.Frame.Sequence > minimumSequence && newest.Frame.Sequence > resultSequence)
             {
                 resultSequence = newest.Frame.Sequence;
@@ -240,6 +241,7 @@ namespace ReflexCore.Vision
             }
             if (detector.Status == "Person detector unavailable" || detector.Status == "Person detector is stalled")
                 return false;
+            if (!newFrame) return true;
             lastSequence = info.Sequence;
             int bytes = checked(frame.Width * frame.Height * 4);
             if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];
@@ -273,7 +275,11 @@ namespace ReflexCore.Vision
         private readonly string relay, globalStop;
         private readonly DateTime startedUtc = DateTime.UtcNow;
         private readonly bool cpu, desktopCompatibility;
-        private readonly int previewFps, detectionFps;
+        private readonly int previewFps, detectionRate;
+        private readonly bool personSource;
+        private readonly string projectRoot;
+        private string personStatus;
+        private bool personEnabled;
         private readonly int samples;
         private readonly BenchmarkScene fixture;
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -282,13 +288,26 @@ namespace ReflexCore.Vision
         private readonly List<double> latency = new List<double>();
         private double startedAt, finishedAt, startedCpu, finishedCpu;
         private long peakWorkingSet, workingSet;
-        private int frames, framesWithTracks;
+        private int frames, framesWithTracks, freshPersonResults, framesWithPersonCandidates;
         private long sequence, lastPublish, lastPlayerResult, lastStatusUpdate, lastGeneration;
         private string publishedMode;
         private Size lastFrameSize;
         private bool finalized, hotkey;
         private Rectangle placed;
-        internal void StartLobbyDetector(string project) { players = PlayerDetector.TryStart(project, detectionFps); }
+        private void SetPersonDetection(bool enabled)
+        {
+            personEnabled = enabled && personSource;
+            if (players != null) players.Dispose();
+            players = null;
+            playerTracker.Clear();
+            playerTracks.Clear();
+            lastPlayerResult = 0;
+            overlay.Visible.RemoveAll(track => track.Object.Kind == "person_candidate");
+            if (enabled && personSource) players = PlayerDetector.TryStart(projectRoot, detectionRate);
+            personStatus = !enabled ? "Detection off" : players != null
+                ? players.Status : "Person detection unavailable";
+            overlay.Invalidate();
+        }
         internal string LobbyLease { get; set; }
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -304,15 +323,17 @@ namespace ReflexCore.Vision
         }
 
         internal PreviewWindow(int pid, IntPtr hwnd, int width, bool cpuScale, int count, EventWaitHandle signal, string relayPath, BenchmarkScene synthetic, string project,
-            bool compatibleDesktop = false, int requestedPreview = 15, int requestedDetection = 5, bool streamView = false)
+            bool compatibleDesktop = false, int requestedPreview = 15, int requestedDetection = 5, bool streamView = false,
+            bool ownedLobby = false)
         {
             desktopCompatibility = compatibleDesktop;
             previewFps = Math.Max(1, Math.Min(requestedPreview, 60));
-            detectionFps = Math.Max(0, Math.Min(Math.Min(requestedDetection, previewFps), 10));
+            projectRoot = project;
+            personSource = synthetic == null && (!desktopCompatibility || ownedLobby);
+            detectionRate = Math.Max(1, Math.Min(requestedDetection > 0 ? requestedDetection : 5, 10));
             capture = new GameCapture(hwnd, (uint)pid, width, cpuScale, synthetic != null, project, previewFps, desktopCompatibility);
-            timer.Interval = desktopCompatibility ? (1000 + previewFps - 1) / previewFps : Math.Max(15, 500 / previewFps);
-            // A loopback server and a foreground window do not prove the local client is in a match.
-            // Keep live player inference disabled until a client scene source can confirm it.
+            timer.Interval = desktopCompatibility ? (1000 + previewFps - 1) / previewFps :
+                Math.Max(15, Math.Min(40, 500 / previewFps));
             globalStop = synthetic == null ? Path.Combine(project, "data", "bridge", "global-stop.signal") : null;
             cpu = cpuScale; stop = signal; relay = relayPath; samples = count; fixture = synthetic;
             Text = streamView ? "ReflexVision Stream" : "ReflexVision - live preview";
@@ -326,6 +347,24 @@ namespace ReflexCore.Vision
             cancel.Click += (sender, args) => Close();
             footer.Controls.Add(status);
             footer.Controls.Add(cancel);
+            var menu = new ContextMenuStrip();
+            var detectionToggle = new ToolStripMenuItem("Person detection") { CheckOnClick = true,
+                Checked = personSource && requestedDetection > 0, Enabled = personSource };
+            detectionToggle.CheckedChanged += (sender, args) => SetPersonDetection(detectionToggle.Checked);
+            var topmost = new ToolStripMenuItem("Always on Top") { CheckOnClick = true, Checked = TopMost };
+            topmost.CheckedChanged += (sender, args) => TopMost = topmost.Checked;
+            var clean = new ToolStripMenuItem("Clean stream view") { CheckOnClick = true, Checked = streamView };
+            clean.CheckedChanged += (sender, args) => footer.Visible = !clean.Checked;
+            var menuStop = new ToolStripMenuItem("Stop Capture");
+            menuStop.Click += (sender, args) => Close();
+            menu.Items.AddRange(new[] { detectionToggle, topmost, clean, menuStop });
+            overlay.ContextMenuStrip = menu;
+            if (personSource)
+            {
+                var toggle = new Button { Dock = DockStyle.Right, Text = "Detection", Width = 85, ForeColor = Color.Black };
+                toggle.Click += (sender, args) => detectionToggle.Checked = !detectionToggle.Checked;
+                footer.Controls.Add(toggle);
+            }
             if (synthetic == null && desktopCompatibility) {
                 var focus = new Button { Text = "Focus game", Dock = DockStyle.Right, Width = 85, ForeColor = Color.Black };
                 focus.Click += (sender, args) => capture.FocusGame();
@@ -333,8 +372,8 @@ namespace ReflexCore.Vision
             }
             overlay.Dock = DockStyle.Fill;
             Controls.Add(overlay);
-            if (!streamView) Controls.Add(footer);
-            else footer.Dispose();
+            Controls.Add(footer);
+            footer.Visible = !streamView;
             if (desktopCompatibility) CaptureBounds();
             if (relay != null)
             {
@@ -343,6 +382,7 @@ namespace ReflexCore.Vision
             }
             Shown += (sender, args) =>
             {
+                SetPersonDetection(detectionToggle.Checked);
                 hotkey = RegisterHotKey(Handle, StopHotkey, 0x4003, 0x79);
                 if (desktopCompatibility && samples > 0 && !String.IsNullOrEmpty(LobbyLease)) capture.FocusGame();
                 timer.Start();
@@ -420,12 +460,8 @@ namespace ReflexCore.Vision
                 {
                     if (capture.RetainStaticImage)
                     {
-                        if (clock.ElapsedMilliseconds - lastPlayerResult > PlayerDetector.MaxResultAgeMs)
-                        {
-                            playerTracks.Clear();
-                            if (overlay.Visible.RemoveAll(track => track.Object.Kind == "person_candidate") != 0)
-                                overlay.Invalidate();
-                        }
+                        if (overlay.Frame != null && UpdatePerson(overlay.Frame, capture.FrameInfo, false))
+                            overlay.Invalidate();
                         if (status.Text != capture.LastPause && capture.LastPause != "Live") status.Text = capture.LastPause;
                         return;
                     }
@@ -453,22 +489,7 @@ namespace ReflexCore.Vision
                 }
                 detector.Detect(surface, detections);
                 tracker.Update(detections, clock.ElapsedMilliseconds, overlay.Visible);
-                if (players != null)
-                {
-                    playerBoxes.Clear();
-                    if (!players.Update(surface, capture.FrameInfo, clock.ElapsedMilliseconds, playerBoxes))
-                    {
-                        players.Dispose(); players = null;
-                        playerTracks.Clear();
-                    }
-                    else if (players.LastResult != lastPlayerResult)
-                    {
-                        lastPlayerResult = players.LastResult;
-                        playerTracker.Update(playerBoxes, lastPlayerResult, playerTracks);
-                    }
-                    else if (clock.ElapsedMilliseconds - lastPlayerResult > PlayerDetector.MaxResultAgeMs) playerTracks.Clear();
-                    overlay.Visible.AddRange(playerTracks);
-                }
+                UpdatePerson(surface, capture.FrameInfo, true);
                 overlay.Frame = surface;
                 overlay.Refresh();
                 double elapsed = capture.FrameInfo == null ?
@@ -481,6 +502,7 @@ namespace ReflexCore.Vision
                     {
                         latency.Add(elapsed);
                         if (overlay.Visible.Count > 0) framesWithTracks++;
+                        if (playerTracks.Count > 0) framesWithPersonCandidates++;
                         if (latency.Count >= samples) { finalized = true; Close(); return; }
                     }
                 }
@@ -492,12 +514,46 @@ namespace ReflexCore.Vision
                     double fpsMeasured = frames * 1000.0 / Math.Max(1, clock.ElapsedMilliseconds);
                     status.Text = capture.Backend + " | " + fpsMeasured.ToString("0.0") + "/" + previewFps + " FPS" +
                         " | Frame " + elapsed.ToString("0.0") + " ms" +
-                        (players != null ? " | Person candidates up to " + detectionFps + "/s" :
-                            detectionFps == 0 ? " | Detection Off" : " | Person detections unavailable");
+                        " | " + personStatus + (players == null ? "" : " (up to " + detectionRate + "/s)");
                 }
             }
             catch (InvalidOperationException) { Close(); }
             catch (System.ComponentModel.Win32Exception) { Close(); }
+        }
+
+        private bool UpdatePerson(Surface surface, VisionFrameInfo info, bool newFrame)
+        {
+            var changed = false;
+            if (players != null)
+            {
+                playerBoxes.Clear();
+                var running = players.Update(surface, info, clock.ElapsedMilliseconds, playerBoxes, newFrame);
+                personStatus = players.Status;
+                if (!running)
+                {
+                    players.Dispose();
+                    players = null;
+                    playerTracks.Clear();
+                    changed = true;
+                }
+                else if (players.LastResult != lastPlayerResult)
+                {
+                    lastPlayerResult = players.LastResult;
+                    if (lastPlayerResult > 0) freshPersonResults++;
+                    if (playerBoxes.Count == 0) { playerTracks.Clear(); playerTracker.Clear(); }
+                    else playerTracker.Update(playerBoxes, lastPlayerResult, playerTracks);
+                    changed = true;
+                }
+                else if (playerTracks.Count > 0 && clock.ElapsedMilliseconds - lastPlayerResult > PlayerDetector.MaxResultAgeMs)
+                {
+                    playerTracks.Clear();
+                    changed = true;
+                }
+            }
+            if (changed && !newFrame)
+                overlay.Visible.RemoveAll(track => track.Object.Kind == "person_candidate");
+            if (changed || newFrame) overlay.Visible.AddRange(playerTracks);
+            return changed;
         }
 
         private void ResetTracking()
@@ -570,8 +626,10 @@ namespace ReflexCore.Vision
                 schema = "reflexcore.vision.benchmark.v1",
                 source = fixture != null ? "visible_fixture" : "cs16",
                 capture = desktopCompatibility ? (cpu ? "gdi_copy_cpu_scale" : "gdi_scaled_blit") : "windows_graphics_capture",
-                requested_preview_fps = previewFps, requested_detection_hz = detectionFps,
+                requested_preview_fps = previewFps, requested_detection_hz = personEnabled ? detectionRate : 0,
                 completed = finalized, pause_reason = capture.LastPause, frames = latency.Count, frames_with_tracks = framesWithTracks,
+                person_status = personStatus, fresh_person_results_including_warmup = freshPersonResults,
+                frames_with_person_candidates = framesWithPersonCandidates,
                 fps = interval > 0 && latency.Count > 0 ? Math.Round(latency.Count * 1000 / interval, 2) : 0,
                 p50_ms = Percentile(latency, .5), p95_ms = Percentile(latency, .95),
                 process_cpu_core_pct = interval > 0 && latency.Count > 0 ? Math.Round((finishedCpu - startedCpu) * 100 / interval, 2) : 0,

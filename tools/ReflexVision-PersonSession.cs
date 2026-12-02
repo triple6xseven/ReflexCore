@@ -46,6 +46,7 @@ namespace ReflexCore.Vision
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private Task<VisionPeopleResult> pending;
         private VisionPeopleResult latest;
+        private long resultGeneration = -1;
         private byte[] workPixels;
         private long submitted = -1000;
         private bool disposed;
@@ -63,6 +64,17 @@ namespace ReflexCore.Vision
                     return "Person detector is stalled";
                 return ready ? "Visual person candidates" : "Starting local person detector";
             }
+        }
+
+        public string ResultStatus(VisionPeopleResult result, long generation)
+        {
+            string worker = Status;
+            if (worker != "Visual person candidates") return worker;
+            if (result != null)
+                return result.Boxes.Count == 0 ? "No visual person candidates in the latest frame" :
+                    result.Boxes.Count + " visual person candidate(s)";
+            return resultGeneration == generation && generation >= 0
+                ? "Person detections stale" : "Waiting for a fresh detection result";
         }
 
         public VisionPersonDetector(string project, int hz)
@@ -174,6 +186,7 @@ namespace ReflexCore.Vision
             if (pending.Status == TaskStatus.RanToCompletion)
             {
                 latest = pending.Result;
+                resultGeneration = latest.Frame.Generation;
                 pending = null;
             }
             else if (pending.IsFaulted)

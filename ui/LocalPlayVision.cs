@@ -36,7 +36,7 @@ public sealed partial class StudioWindow
         var scale = Choice(pane, "Maximum preview width", new[] { "320 pixels", "640 pixels" });
         scale.SelectedIndex = WidgetSettings.Number(saved, "preview_width", 640) == 320 ? 0 : 1;
         var detectRates = new[] { 0, 1, 5, 10 };
-        var detectMode = Choice(pane, "Person candidate rate", new[] { "Off", "Low · up to 1 Hz", "Balanced · up to 5 Hz", "Stream · up to 10 Hz" });
+        var detectMode = Choice(pane, "Detection: visual person candidates", new[] { "Off", "Low · up to 1 Hz", "Balanced · up to 5 Hz", "Stream · up to 10 Hz" });
         detectMode.SelectedIndex = Math.Max(0, Array.IndexOf(detectRates, (int)WidgetSettings.Number(saved, "detection_hz", 0)));
         var detection = Detail("Detection Off.");
         Space(pane, detection, 6);
@@ -70,6 +70,7 @@ public sealed partial class StudioWindow
         VisionPeopleResult people = null;
         VisionWindowSource captureSource = null;
         Window stream = null;
+        TextBlock streamDetection = null;
         Image streamImage = null;
         Canvas streamBoxes = null;
         WriteableBitmap frame = null;
@@ -95,6 +96,11 @@ public sealed partial class StudioWindow
             stopPreview.IsEnabled = capture != null;
             detach.IsEnabled = capture != null && stream == null;
         }
+        void ShowDetectionStatus(string message)
+        {
+            detection.Text = message;
+            if (streamDetection != null) streamDetection.Text = message;
+        }
         void DrawCandidates(Canvas target)
         {
             if (target == null) return;
@@ -108,10 +114,16 @@ public sealed partial class StudioWindow
             foreach (var item in people.Boxes)
             {
                 var outline = new Rectangle { Width = item.Width * ratio, Height = item.Height * ratio,
-                    StrokeThickness = 2, Stroke = Brushes.DeepSkyBlue };
+                    StrokeThickness = 2, Stroke = Brushes.Plum };
                 Canvas.SetLeft(outline, left + item.X * ratio);
                 Canvas.SetTop(outline, top + item.Y * ratio);
                 target.Children.Add(outline);
+                var label = new TextBlock { Text = $"Visual person  {item.Score:P0}", Foreground = Brushes.Plum,
+                    Background = Brushes.Black, Padding = new Thickness(3, 0, 3, 0), FontSize = 11 };
+                label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Canvas.SetLeft(label, Math.Max(left, Math.Min(left + item.X * ratio, target.ActualWidth - left - label.DesiredSize.Width)));
+                Canvas.SetTop(label, Math.Max(top, top + item.Y * ratio - label.DesiredSize.Height));
+                target.Children.Add(label);
             }
         }
         void ClearCandidates()
@@ -128,12 +140,16 @@ public sealed partial class StudioWindow
             lastDetected = 0;
             ClearCandidates();
             int hz = detectRates[detectMode.SelectedIndex];
-            detection.Text = hz == 0 ? "Detection Off." : "Start a preview to run person detection.";
+            ShowDetectionStatus(hz == 0 ? "Detection off." : "Start a preview to run person detection.");
             if (capture == null || hz == 0) return;
-            try { detector = new VisionPersonDetector(projectRoot, Math.Min(hz, capture.RequestedFps)); }
+            try
+            {
+                detector = new VisionPersonDetector(projectRoot, hz);
+                ShowDetectionStatus(detector.ResultStatus(null, -1));
+            }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                 ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
-            { detection.Text = "Person detection unavailable. " + ex.Message; }
+            { ShowDetectionStatus("Person detection unavailable. " + ex.Message); }
         }
         void Persist(string key, int value)
         {
@@ -188,7 +204,7 @@ public sealed partial class StudioWindow
                 capture = new VisionFrameSession(projectRoot, selected, fps, widths[scale.SelectedIndex]);
                 captureSource = selected;
                 ResetDetector();
-                timer.Interval = TimeSpan.FromMilliseconds(Math.Max(15, 1000.0 / fps / 2));
+                timer.Interval = TimeSpan.FromMilliseconds(Math.Max(15, Math.Min(40, 500.0 / fps)));
                 timer.Start();
                 state.Text = "Starting " + capture.Backend + " for " + selected.Label + ".";
             }
@@ -225,18 +241,44 @@ public sealed partial class StudioWindow
             var contents = new Grid();
             contents.Children.Add(streamImage);
             contents.Children.Add(streamBoxes);
+            var layout = new DockPanel();
+            var controls = new DockPanel { Background = Brushes.Black };
+            DockPanel.SetDock(controls, Dock.Bottom);
+            var stop = LivingButton("Stop Capture", () => StopPreview("Preview stopped."));
+            DockPanel.SetDock(stop, Dock.Right);
+            controls.Children.Add(stop);
+            streamDetection = Detail(detection.Text);
+            streamDetection.Margin = new Thickness(8, 4, 8, 4);
+            controls.Children.Add(streamDetection);
+            layout.Children.Add(controls);
+            layout.Children.Add(contents);
             stream = new Window
             {
-                Owner = this, Title = "ReflexVision Stream", Width = 720, Height = 460,
-                MinWidth = 320, MinHeight = 240, Background = Brushes.Black, Content = contents,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowActivated = false
+                Title = "ReflexVision Stream", Width = 720, Height = 460,
+                MinWidth = 320, MinHeight = 240, Background = Brushes.Black, Content = layout,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen, ShowActivated = false
             };
+            var menu = new ContextMenu();
+            var clean = new MenuItem { Header = "Clean stream view", IsCheckable = true };
+            clean.Click += (_, _) => controls.Visibility = clean.IsChecked ? Visibility.Collapsed : Visibility.Visible;
+            var topmost = new MenuItem { Header = "Always on Top", IsCheckable = true };
+            topmost.Click += (_, _) => stream.Topmost = topmost.IsChecked;
+            var toggle = new MenuItem { Header = "Toggle person detection" };
+            toggle.Click += (_, _) => detectMode.SelectedIndex = detectMode.SelectedIndex == 0 ? 2 : 0;
+            var stopCapture = new MenuItem { Header = "Stop Capture" };
+            stopCapture.Click += (_, _) => StopPreview("Preview stopped.");
+            menu.Items.Add(clean);
+            menu.Items.Add(topmost);
+            menu.Items.Add(toggle);
+            menu.Items.Add(stopCapture);
+            stream.ContextMenu = menu;
             stream.Closed += (_, _) =>
             {
                 stream = null;
                 streamImage = null;
                 streamBoxes = null;
-                if (!localPlay.IsVisible && capture != null) StopPreview("Preview stopped.");
+                streamDetection = null;
+                if ((!localPlay.IsVisible || WindowState == WindowState.Minimized) && capture != null) StopPreview("Preview stopped.");
                 UpdateButtons();
             };
             stream.Show();
@@ -315,7 +357,7 @@ public sealed partial class StudioWindow
             {
                 var rate = detected * 1000.0 / (now - lastUpdate);
                 var resultAge = current == null ? "" : $"  ·  Result age {current.Frame.AgeMilliseconds:F0} ms";
-                detection.Text = $"{detector.Status}  ·  {rate:F1}/{detector.RequestedHz} Hz fresh results" + resultAge;
+                ShowDetectionStatus($"{detector.ResultStatus(current, generation)}  ·  {rate:F1}/{detector.RequestedHz} Hz fresh results" + resultAge);
             }
             lastUpdate = now;
             delivered = detected = 0;
@@ -324,7 +366,10 @@ public sealed partial class StudioWindow
         Add("Refresh sources", RefreshSources);
         start = Add("Start preview", StartPreview, true);
         stopPreview = Add("Stop preview", () => StopPreview("Preview stopped."));
-        detach = Add("Open stream view", ShowStream);
+        detach = Add("Detach preview", ShowStream);
+        var toggleDetection = Add("Enable person detection", () =>
+            detectMode.SelectedIndex = detectMode.SelectedIndex == 0 ? 2 : 0);
+        toggleDetection.Content = detectMode.SelectedIndex == 0 ? "Enable person detection" : "Disable person detection";
         source.SelectionChanged += (_, _) =>
         {
             if (capture != null && source.SelectedItem is VisionWindowSource selected && captureSource != null &&
@@ -347,6 +392,7 @@ public sealed partial class StudioWindow
         detectMode.SelectionChanged += (_, _) =>
         {
             if (detectMode.SelectedIndex < 0) return;
+            toggleDetection.Content = detectMode.SelectedIndex == 0 ? "Enable person detection" : "Disable person detection";
             Persist("detection_hz", detectRates[detectMode.SelectedIndex]);
             ResetDetector();
         };
