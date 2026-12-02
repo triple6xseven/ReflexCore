@@ -2,6 +2,55 @@
   "schema": 1,
   "records": [
     {
+      "id": "cs16-first-play-camera-01",
+      "component": "bridge",
+      "topic": "cs16-first-play-camera",
+      "kind": "regression",
+      "statement": "The matched site A fixture confirmed an unbounded installed idle sweep and a stable candidate hold.",
+      "rationale": "Yaw traveled 467.7 degrees versus zero in five seconds. The candidate also won one actual normal Dust II run, with five damage events and one kill. Broader play and H-menu acceptance remain open.",
+      "reference": "docs/CS16-PLAYABLE-TEAMMATE.md",
+      "commit": "047e55f62622993c20cf9a6779019f2c28eae98a",
+      "dependencies": [
+        "docs/CS16-PLAYABLE-TEAMMATE.md"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
+      "id": "cs16-approach-acquisition-02",
+      "component": "bridge",
+      "topic": "cs16-approach-acquisition",
+      "kind": "experiment",
+      "statement": "The v2 pilot retained 34 attempts across 24 seeded GoldSrc starts and corroborated one useful engagement.",
+      "rationale": "The separate engine log binds the damage to the exact attempt. Twenty-eight interruptions and zero reaches blocked fitting. The disjoint 12 starts were untouched and the frozen v1 results remain unchanged.",
+      "reference": "docs/CS16-LEARNING.md",
+      "commit": "047e55f62622993c20cf9a6779019f2c28eae98a",
+      "dependencies": [
+        "docs/CS16-LEARNING.md",
+        "src/cs16_learning/observation.rs",
+        "tasks/Test-CS16ApproachObservations.ps1"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
+      "id": "reflexvision-detached-capture-01",
+      "component": "bridge",
+      "topic": "reflexvision-detached-capture",
+      "kind": "compatibility",
+      "statement": "Detached ReflexVision has its own top-level window and shares capture and detection with the inline preview.",
+      "rationale": "The Windows owned match confirmed fresh detector results while Studio was minimized. Four preview caps delivered genuine results. The person class grants no team or verified game identity.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "379f5ea02e2a285d889834facd276eb3012fce4a",
+      "dependencies": [
+        "docs/REFLEXVISION.md",
+        "tools/ReflexVision-Preview.cs",
+        "tools/ReflexVision-PersonSession.cs"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "game-ai-engine-sources-01",
       "component": "bridge",
       "topic": "game-ai-engine-sources",
