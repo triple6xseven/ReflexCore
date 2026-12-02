@@ -74,7 +74,7 @@ Completed v2 fits use the separate ledger state `v2_finished`. Older
 runtimes retain their reserved cost and continue to read v1 status. The
 read-only Learning view shows the retained candidate, actual weight hash
 and update count. A matching compact assessment adds the independent
-B-vs-A and C-vs-B verdicts and counted changed decisions. Missing
+B-vs-A and C-vs-B verdicts, paired-decision counts and changed decisions. Missing
 assessment remains pending. These fields do not select a policy.
 
 Status is read-only. Availability means the launcher identity files can be read. Use lobby status to verify the server is running. Candidate counts and replay diagnostics describe recorded evidence. Samples count baseline-compatible records. Observed samples include compatible-map trials under other policy versions. They never report a model as active.
