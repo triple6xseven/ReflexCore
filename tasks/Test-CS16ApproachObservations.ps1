@@ -57,17 +57,17 @@ function Save-Report {
     Write-PracticeReceipt $report $data
 }
 function Check-Headroom {
-    $memory=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
-    if($null -eq $data.minimum_available_mib -or $memory.AvailableMBytes -lt $data.minimum_available_mib){
-        $data.minimum_available_mib=$memory.AvailableMBytes
+    $memory=Get-PracticeHeadroom
+    if($null -eq $data.minimum_available_mib -or $memory.available_mib -lt $data.minimum_available_mib){
+        $data.minimum_available_mib=$memory.available_mib
     }
-    $commit=[math]::Floor(($memory.CommitLimit-$memory.CommittedBytes)/1MB)
+    $commit=$memory.commit_free_mib
     if($null -eq $data.minimum_commit_mib -or $commit -lt $data.minimum_commit_mib){
         $data.minimum_commit_mib=$commit
     }
-    if($memory.AvailableMBytes -lt 1536 -or $commit -lt 2048){
+    if($memory.available_mib -lt 1536 -or $commit -lt 2048){
         $null=Record-Resources 'hard-floor'
-        throw "Resource floor reached: available RAM $($memory.AvailableMBytes)/1536 MiB, commit headroom $commit/2048 MiB."
+        throw "Resource floor reached: available RAM $($memory.available_mib)/1536 MiB, commit headroom $commit/2048 MiB."
     }
 }
 $process=$null

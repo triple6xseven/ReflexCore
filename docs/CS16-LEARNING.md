@@ -92,3 +92,28 @@ The compare command checks 12 distinct configured starts across A (baseline), B 
 The shipped learner and comparison code has a synthetic contract regression. It verifies deterministic weight changes, exact reload and scoring, selected-only cost changes, lifecycle scope, counterbalanced paired evaluation and missing evidence handling. Neither the live counterbalanced driver, autonomous fit scheduling, player demonstrations, nor scalar activation qualifies through these checks. A comparison report itself grants no promotion authority. Any real live evidence and missing checks must be reported separately.
 
 The original live producer drops a route when combat interrupts it and emits completed approach rows with engagement unset. Those rows cannot satisfy the frozen v1 comparison requirement of four independently useful engagements. Leave the v1 criterion and receipts intact. A future live witness must define and independently observe a valid engagement inside the frozen horizon, or use a separately frozen study if the behavior or outcome contract changes. The absence of a match-qualified policy is visible in the Studio.
+
+
+## Reflex Adapt deterministic recovery candidate
+
+The navigation adapter monitors distance to the currently commanded waypoint.
+Moving sideways or backtracking no longer refreshes the progress timer.
+A gap in navigation updates suspends the progress check. This keeps holds,
+combat and round transitions from counting as stalled motor execution.
+After an unavailable or stalled waypoint, the adapter may keep the existing
+route suffix if a hull-checked move to its immediate successor is possible.
+Otherwise it uses the original bounded replan. The backwards graph search
+checks each directed edge in the forward execution direction.
+A near-zero planar command cannot masquerade as an active drive.
+
+The running learning approach is classified as replanned when the suffix
+changes. This repair does not infer a verification outcome or activate a
+learned policy. Historical v1 and v2 evidence retains its original identity.
+The recovery candidate requires isolated live qualification before deployment.
+
+The existing inspect-v2 output also counts equal and different recorded
+total travel distances for retained pairs of positive graph options. It
+does not impute distances for absent options or count duplicate attempts.
+These are input-quality diagnostics. Equal distances expose one source of
+feature aliasing, and different distances alone cannot establish
+distinct first actions, observed alternative outcomes or fit readiness.
