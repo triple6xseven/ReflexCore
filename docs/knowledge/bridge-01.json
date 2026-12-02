@@ -2,6 +2,22 @@
   "schema": 1,
   "records": [
     {
+      "id": "cs16-adaptive-v2-acquisition-03",
+      "component": "bridge",
+      "topic": "cs16-adaptive-v2-acquisition",
+      "kind": "experiment",
+      "statement": "The repaired-controller v2 acquisition stopped at the host memory floor with three eligible first-decision witnesses.",
+      "rationale": "Six retained approaches, zero arrivals and zero corroborated engagements. The distinct 12 held-out starts are unused. No fit reservation, scored match, or promotion took place.",
+      "reference": "docs/BENCHMARKS.md",
+      "commit": "c2c5ddad8c8bcf17e07bd84f3cc27f04dbe439c7",
+      "dependencies": [
+        "docs/BENCHMARKS.md",
+        "src/cs16_learning/observation.rs"
+      ],
+      "created": "2026-12-02",
+      "validated": "2026-12-02"
+    },
+    {
       "id": "cs16-first-play-camera-01",
       "component": "bridge",
       "topic": "cs16-first-play-camera",

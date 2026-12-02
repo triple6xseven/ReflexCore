@@ -16,6 +16,19 @@
     },
     {
       "component": "bridge",
+      "topic": "cs16-adaptive-v2-acquisition",
+      "shard": "bridge-01",
+      "keys": [
+        "cs16-adaptive-v2-pass-01",
+        "repaired-controller approach v2",
+        "distinct eligible approach"
+      ],
+      "record_ids": [
+        "cs16-adaptive-v2-acquisition-03"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "cs16-approach-acquisition",
       "shard": "bridge-01",
       "keys": [

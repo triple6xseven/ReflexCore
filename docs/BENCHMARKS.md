@@ -1,5 +1,25 @@
 # Windows acceptance measurements
 
+## Owned CS 1.6 v2 acquisition on repaired routes
+
+The prospective fresh acquisition used installed controller baseline
+`b819f349b083b0f41366b7fc41f73e8560535100`, owned Dust II, and the pinned
+YaPB opponent. The isolated fixture was compiled from
+`d055039c5059586b9f4826cc83d0c753309b7896`.
+The engine reached six of 24 scheduled starts and terminated five. Six
+approaches were read back, three with eligible first-decision witnesses.
+Three horizons ended and three attempts were interrupted (two goal
+changes and one replan). There were two engine-attributed actor damage
+events across the run, zero independently corroborated useful approach
+engagements, zero approach arrivals, and zero plants.
+
+The run stopped after 117.35 s including setup and teardown. Sampled host
+available RAM reached 1,347 MiB, 189 MiB below the 1,536 MiB floor. The
+server used 3.656 s of sampled CPU time and reached 114.82 MiB of sampled
+private memory. The campaign stopped before training eligibility. It used
+zero fit admissions, zero fitted updates and zero evaluation starts. All
+12 withheld starts remain unused. This is a partial acquisition result.
+
 ## Owned CS 1.6 first-play follow-up
 
 The Windows candidate's detached ReflexVision window continued reporting fresh detections while Studio was minimized. Four measured capture ceilings, positive person-box evidence and limits are in [ReflexVision](REFLEXVISION.md). The paired site A camera diagnostic and six-trial ready-rifle comparison are in [Local teammate](CS16-PLAYABLE-TEAMMATE.md). The separate 24-start acquisition pilot retained 34 attempts with one independently useful contact and 28 interruptions. Its evidence and resource spending are in [Approach learning](CS16-LEARNING.md). The scorer and the held-out comparison were outside the acquisition run.
