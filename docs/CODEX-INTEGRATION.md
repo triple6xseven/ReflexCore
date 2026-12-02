@@ -245,3 +245,14 @@ will never validate mismatched document and manifest bytes.
 Existing MCP registration, hook trust, task SQLite database and protocol
 v3 remain in use. The skill uses the current model and does not add a
 model turn, resident worker or command alias.
+
+### Explicit enrollment in Bridge 0.4.1
+
+Use tools/Set-DevWorktree.ps1 with Launcher, Worktree and the exact
+checked-out Branch to add or refresh an approved linked checkout. The
+command rejects other repositories, redirected paths, nested roots, and
+branch mismatches. It preserves unrelated entries and backs up the old
+policy before atomically updating it. Newly enrolled entries include the
+Git worktree identity. The bounded policy accepts at most 16 linked
+worktrees and remains limited to 8 KiB. Existing version 1 entries keep
+their existing repository and branch checks.

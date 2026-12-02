@@ -31,7 +31,7 @@ function Resolve-DevTarget([string]$Launcher,$Request) {
     if([IO.File]::Exists($file)){
         if((Get-Item -LiteralPath $file).Length -gt 8192){throw 'Development root configuration exceeds its budget'}
         $policy=Get-Content -Raw -LiteralPath $file|ConvertFrom-Json
-        if($policy.version -ne 1 -or @($policy.worktrees).Count -gt 12){throw 'Invalid development root configuration'}
+        if($policy.version -ne 1 -or @($policy.worktrees).Count -gt 16){throw 'Invalid development root configuration'}
         $approved+=@($policy.worktrees)
     }
     # Lexically restrict the requested directory before touching candidate paths.
@@ -47,6 +47,10 @@ function Resolve-DevTarget([string]$Launcher,$Request) {
     $common=Get-DevDirectory $metadata[2]
     $launchCommon=Get-DevGit $Launcher @('rev-parse','--path-format=absolute','--git-common-dir')
     if($common -ne (Get-DevDirectory $launchCommon)){throw 'Configured directory belongs to a different repository'}
+    $private=Get-DevDirectory $metadata[1]
+    if($entry[0].worktree_key -and $entry[0].worktree_key -cne (Get-DevHash $private)){
+        throw 'Configured directory belongs to a different enrolled worktree'
+    }
     $branch=Get-DevGit $root @('rev-parse','--abbrev-ref','HEAD')
     $wanted=if($Request.ContainsKey('branch')){[string]$Request['branch']}else{$branch}
     if($wanted -notmatch '^[A-Za-z0-9][A-Za-z0-9._/-]{0,120}$' -or $wanted.Contains('..')){throw 'Invalid intended branch'}
@@ -55,7 +59,7 @@ function Resolve-DevTarget([string]$Launcher,$Request) {
     if($historical){
         if($branch -cne 'HEAD' -or $Request['historical_head'] -cne $metadata[3]){throw 'Historical HEAD does not match the detached worktree'}
     }elseif($branch -ceq 'HEAD' -or $branch -cne $wanted){throw 'Current branch differs from the intended development branch'}
-    [pscustomobject]@{root=$root;cwd=$cwd;private=(Get-DevDirectory $metadata[1]);common=$common;head=$metadata[3];branch=$wanted;historical=$historical}
+    [pscustomobject]@{root=$root;cwd=$cwd;private=$private;common=$common;head=$metadata[3];branch=$wanted;historical=$historical}
 }
 
 function Invoke-DevRemoteGit([string]$Root,[string]$Arguments,[int]$TimeoutMs) {
@@ -164,7 +168,7 @@ function Get-DevPreflight($Target,[string]$Launcher,[string]$Runtime) {
     if($plugin -eq 'matching_cache'){
         $cache=Split-Path (Split-Path $installed -Parent) -Parent
         $source=Join-Path $Launcher 'plugins/reflexcore'
-        foreach($skill in 'reflex-continue','reflex-resume','reflex-validate','release-check','offline-lab-evidence'){
+        foreach($skill in (Get-ChildItem -LiteralPath (Join-Path $source 'skills') -Directory | Sort-Object Name | ForEach-Object Name)){
             $relative="skills/$skill/SKILL.md"
             $cached=Join-Path $cache $relative
             if(![IO.File]::Exists($cached) -or (Get-FileHash -LiteralPath $cached).Hash -cne (Get-FileHash -LiteralPath (Join-Path $source $relative)).Hash){$plugin='stale_or_unavailable';break}
