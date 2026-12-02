@@ -155,6 +155,58 @@ server process CPU. A phase log separated the game from compilation and
 inference. These server-only CPU and memory figures do not represent total
 host load or isolate the exact cost of native scoring.
 
+## Offline audit of route separability
+
+Run `inspect-v2 <retained-acquisition-learning-dir>` on copies of the
+owned fixture with the matching four seed files. A completed training
+campaign includes a diagnostic `route_geometry` object. The object counts
+already witnessed two-option choices and reconstructs the seed vertex IDs
+without simulating engine hull checks. Heading uses the provisioned XY
+position. An option at that XY has an undefined heading. Shared seed
+membership describes the inputs to the graph builder. Dynamic links and
+traversed trajectories require independent engine evidence.
+
+In the 19 eligible training decisions, all 19 pairs shared a seed corridor.
+Sixteen had equal rounded costs and equal effective distances before and
+after normalization. The first horizontal leg differed by at least 64 units
+in 13 pairs. The attachment heights differed by at least 32 units in three.
+Only one pair had a defined heading delta of at least 30 degrees.
+Ten pairs had an undefined heading because an attachment coincided with
+the provisioned XY position. These descriptive cutoffs were applied after
+the historical run. They neither select training samples nor establish
+that one route yields a better outcome.
+
+`compare-v2` also reports exclusive coverage reasons per scheduled arm.
+Offline readback reproduced 4/5/7 paired outcomes. Ten first approaches
+ended by replan and one by goal change. Nine otherwise ended first
+approaches had no two-option trace. There was no score or identity mismatch
+in the paired rows. Nine raw C records changed numeric costs and zero
+changed their ordering. The old verdict remains `INCOMPLETE` in both
+comparisons. The data and qualification criteria remain frozen.
+
+The fixture previously emitted a scored choice against the next sequence
+before the approach was admitted. Admission can refuse that sequence
+during cooldown or other preconditions. The experimental build now records
+the actual admitted attempt and uses the existing baseline route when a
+scored choice has no admitted attempt. Arrival verification now requires
+exactly six finite coordinates. The malformed-record and first-interruption
+cases have synthetic tests. Both Pawn build variants compile. The changed
+fixture has no fresh live gameplay qualification.
+
+A useful prospective study should distinguish attachment from route
+selection using a separate development set. Record legal two-option
+availability at the first decision and measure the actual first-leg
+movement, stalls and completion with an independent witness. An undefined
+heading remains missing. Before any new campaign, require demonstrably
+different legal route prefixes in an independently scoped prospective
+fixture and an observable short-horizon effect. Freeze development,
+training and the new counterbalanced evaluation identities separately.
+Require a complete pairing contract across all 12 held-out starts per arm
+before any comparison can pass. Define the objective, sample count and
+absolute failure conditions before fitting. The first-leg geometry is a
+candidate input, with no established effect benefit. Further live trials
+and fitting require separate authorization within the existing ledger.
+
 ## Operating modes
 
 For manual testing, start the private lobby with **Start local teammate** in

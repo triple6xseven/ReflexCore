@@ -5,6 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
+#[path = "observation/geometry.rs"]
+mod geometry;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(super) struct Attempt {
     pub round: u32,
@@ -138,6 +141,7 @@ struct Practice {
 struct Engine {
     hits: BTreeMap<Attempt, (u32, u32)>,
     trials: BTreeMap<Attempt, (u32, u32, u32)>,
+    first_interruptions: BTreeMap<u32, u32>,
     campaign_completed: bool,
     completed_panel: bool,
 }
@@ -196,7 +200,11 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                     if let (Some(first), Some((reason, total))) =
                         (practice.first.take(), practice.first_ended)
                     {
-                        engine.trials.insert(first, (index, reason, total));
+                        if matches!(reason, 3..=5) {
+                            engine.trials.insert(first, (index, reason, total));
+                        } else {
+                            engine.first_interruptions.insert(index, reason);
+                        }
                     }
                 } else if *placed == "placed=1" {
                     return Err("missing practice start".into());
@@ -247,7 +255,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                             if hit {
                                 engine.hits.insert(attempt, (reason, total));
                             }
-                            if practice.first == Some(attempt) && matches!(reason, 3..=5) {
+                            if practice.first == Some(attempt) && matches!(reason, 3..=8) {
                                 practice.first_ended = Some((reason, total));
                             }
                         }
@@ -369,6 +377,7 @@ pub(super) struct Cohort {
     pub completed_panel: bool,
     summary: Summary,
     pub eligible: Vec<Sample>,
+    pub first_interruptions: BTreeMap<u32, u32>,
 }
 
 pub(super) fn cohort(path: &Path) -> Result<Cohort> {
@@ -415,6 +424,7 @@ fn read_cohort(path: &Path, evaluation: bool) -> Result<Cohort> {
         campaign_completed: engine.campaign_completed && !engine.completed_panel,
         completed_panel: engine.completed_panel && !engine.campaign_completed,
         summary,
+        first_interruptions: engine.first_interruptions,
         eligible: if engine.completed_panel && !evaluation {
             Vec::new()
         } else {
@@ -440,9 +450,15 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
         .map(|s| (s.row.team, s.row.goal, s.row.selected))
         .collect::<BTreeSet<_>>()
         .len();
+    let route_geometry = if data.campaign_completed {
+        Some(geometry::audit(path, &data.routes, &data.eligible)?)
+    } else {
+        None
+    };
     println!(
         "{}",
         serde_json::json!({
+            "route_geometry":route_geometry,
             "schema":"reflexcore.cs16.learning.observation.v2","map":data.map,"routes":data.routes,"behavior":data.behavior,
             "session":data.session,"summary":data.summary,"practice_complete":data.campaign_completed,
             "eligible_practice_starts":data.eligible.len(),"qualification":"NOT_RUN",
@@ -494,6 +510,10 @@ mod tests {
             let (_, eligible) = summarize(Cursor::new(rows.as_bytes()), &scope, &engine).unwrap();
             assert!(eligible.is_empty());
         }
+        let interrupted = trace.replacen("reason=5", "reason=6", 1);
+        let engine = scan_engine(Cursor::new(interrupted.as_bytes()), &session).unwrap();
+        assert_eq!(engine.first_interruptions.get(&1), Some(&6));
+        assert!(engine.trials.is_empty());
     }
 
     #[test]

@@ -95,7 +95,11 @@ pub(super) fn fixed_routes(lobby: &Path) -> Result<String> {
     let hashes: Vec<_> = (0..4)
         .map(|index| sha_bytes(&lobby.join(format!("route{index}.txt")), 64 * 1024))
         .collect::<Result<_>>()?;
-    Ok(format!("{:x}", Sha256::digest(hashes.join(":"))))
+    Ok(combined_route_digest(&hashes))
+}
+
+pub(super) fn combined_route_digest(hashes: &[String]) -> String {
+    format!("{:x}", Sha256::digest(hashes.join(":")))
 }
 
 fn freeze(ledger: &Path, evidence: &Path) -> Result<Frozen> {

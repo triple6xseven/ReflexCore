@@ -195,9 +195,10 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
         g_lr_explore=false;
         new bool:use_alternate=explore && !g_lr_in_flight && alternate!=NAV_NONE && second-first<=128.0;
 #if defined RC_V2_POLICY_FIXTURE
+        new decision[V2Decision], previous_sequence=g_lr_seq;
         if(!g_lr_in_flight && alternate!=NAV_NONE && g_lr_eval_arm>=0)
             use_alternate=learning_v2_select(_:cs_get_user_team(g_reflex),zone_goal,primary+1,
-                alternate+1,floatround(first),floatround(second));
+                alternate+1,floatround(first),floatround(second),decision);
 #endif
         if(use_alternate){
             new swap=primary;
@@ -207,6 +208,13 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
         }
         start_approach(from,goal,now,zone_goal,primary+1,alternate==NAV_NONE ? -1 : alternate+1,
             floatround(first),alternate==NAV_NONE ? -1 : floatround(second));
+#if defined RC_V2_POLICY_FIXTURE
+        if(decision[v2_bound]){
+            // Bind the effect witness to an admitted attempt before using the scored route.
+            if(g_lr_in_flight && g_lr_seq==previous_sequence+1) learning_v2_record(decision);
+            else primary=decision[v2_primary]-1;
+        }
+#endif
     }
     new destination=primary;
     while(destination!=NAV_NONE && g_nav_count_path<NAV_LIMIT){

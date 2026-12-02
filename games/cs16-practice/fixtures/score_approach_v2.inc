@@ -3,6 +3,11 @@
 #include "reflexcore_v2_export.inc"
 new g_lr_eval_arm = -1;
 
+enum V2Decision {
+    bool:v2_bound, v2_primary, v2_alternate, v2_travel, v2_alternate_travel, v2_selected,
+    Float:v2_b1, Float:v2_b2, Float:v2_c1, Float:v2_c2
+};
+
 Float:learning_v2_neural(travel,team,site)
 {
     new Float:distance=float(clamp(travel,0,4096))/4096.0;
@@ -26,7 +31,7 @@ learning_v2_penalty(team,site,option)
     return 0;
 }
 
-bool:learning_v2_select(team,site,primary,alternate,travel,alternate_travel)
+bool:learning_v2_select(team,site,primary,alternate,travel,alternate_travel,decision[V2Decision])
 {
     if(g_lr_eval_arm<0 || g_lr_eval_arm>2 || !equal(g_lr_map,V2_MAP) ||
        !equal(g_lr_routes,V2_ROUTES) || !equal(g_lr_eval_controller,V2_CONTROLLER) ||
@@ -41,9 +46,22 @@ bool:learning_v2_select(team,site,primary,alternate,travel,alternate_travel)
         c=c2<c1 ? alternate : primary;
     }
     new selected=g_lr_eval_arm==2 ? c : (g_lr_eval_arm==1 ? b : primary);
-    log_message("RC_V2_DECISION %s %d %d %d %d %d %d %d %d %d %.5f %.5f %.5f %.5f %s",
-        g_lr_session,g_round,g_player_life[g_reflex],g_lr_seq+1,g_lr_eval_arm,primary,alternate,
-        travel,alternate_travel,selected,b1,b2,c1,c2,V2_CANDIDATE);
+    decision[v2_bound]=true;
+    decision[v2_primary]=primary;
+    decision[v2_alternate]=alternate;
+    decision[v2_travel]=travel;
+    decision[v2_alternate_travel]=alternate_travel;
+    decision[v2_selected]=selected;
+    decision[v2_b1]=b1; decision[v2_b2]=b2;
+    decision[v2_c1]=c1; decision[v2_c2]=c2;
     return selected==alternate;
+}
+
+learning_v2_record(const decision[V2Decision])
+{
+    log_message("RC_V2_DECISION %s %d %d %d %d %d %d %d %d %d %.5f %.5f %.5f %.5f %s",
+        g_lr_session,g_lr_round,g_lr_life,g_lr_seq,g_lr_eval_arm,
+        decision[v2_primary],decision[v2_alternate],decision[v2_travel],decision[v2_alternate_travel],
+        decision[v2_selected],decision[v2_b1],decision[v2_b2],decision[v2_c1],decision[v2_c2],V2_CANDIDATE);
 }
 #endif

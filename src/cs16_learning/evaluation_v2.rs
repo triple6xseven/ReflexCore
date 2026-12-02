@@ -114,9 +114,17 @@ struct Witness {
 }
 
 fn arrival(fields: &[&str]) -> bool {
-    let v: Vec<f64> = fields.iter().filter_map(|s| s.parse().ok()).collect();
-    v.len() == 6
-        && v.iter().all(|x| x.is_finite() && x.abs() <= 16_384.0)
+    if fields.len() != 6 {
+        return false;
+    }
+    let Ok(v) = fields
+        .iter()
+        .map(|s| s.parse::<f64>())
+        .collect::<std::result::Result<Vec<_>, _>>()
+    else {
+        return false;
+    };
+    v.iter().all(|x| x.is_finite() && x.abs() <= 16_384.0)
         && (0..3).map(|i| (v[i] - v[i + 3]).powi(2)).sum::<f64>() <= 35.01_f64.powi(2)
 }
 
@@ -181,6 +189,47 @@ fn scan(reader: impl std::io::BufRead, session: &str, identity: &str) -> Result<
         Ok(())
     })?;
     Ok(witness)
+}
+
+#[derive(Clone, Copy, Default)]
+enum TrialCoverage {
+    #[default]
+    MissingFirstEvidence,
+    Interrupted(u32),
+    MissingDecisionTrace,
+    InconsistentIdentityOrArrival,
+    ScoreOrChoiceMismatch,
+    Paired,
+}
+
+#[derive(Default, serde::Serialize)]
+struct ArmCoverage {
+    missing_first_evidence: u32,
+    interrupted_by_replan: u32,
+    interrupted_by_goal_change: u32,
+    interrupted_by_life_end: u32,
+    missing_decision_trace: u32,
+    inconsistent_identity_or_arrival: u32,
+    score_or_choice_mismatch: u32,
+    paired: u32,
+}
+
+impl ArmCoverage {
+    fn record(&mut self, disposition: TrialCoverage) {
+        *match disposition {
+            TrialCoverage::MissingFirstEvidence => &mut self.missing_first_evidence,
+            TrialCoverage::Interrupted(6) => &mut self.interrupted_by_replan,
+            TrialCoverage::Interrupted(7) => &mut self.interrupted_by_goal_change,
+            TrialCoverage::Interrupted(8) => &mut self.interrupted_by_life_end,
+            TrialCoverage::Interrupted(_) => &mut self.missing_first_evidence,
+            TrialCoverage::MissingDecisionTrace => &mut self.missing_decision_trace,
+            TrialCoverage::InconsistentIdentityOrArrival => {
+                &mut self.inconsistent_identity_or_arrival
+            }
+            TrialCoverage::ScoreOrChoiceMismatch => &mut self.score_or_choice_mismatch,
+            TrialCoverage::Paired => &mut self.paired,
+        } += 1;
+    }
 }
 
 pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()> {
@@ -257,28 +306,47 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
     let mut changed_neural = 0;
     let mut reasons = Vec::new();
     let mut progress = [0_u32; 3];
+    let mut dispositions = [TrialCoverage::default(); TRIALS];
+    for (trial, reason) in cohort.first_interruptions {
+        dispositions[(trial - 1) as usize] = TrialCoverage::Interrupted(reason);
+    }
     for sample in cohort.eligible {
         let attempt = sample.row.attempt;
         let effect = sample.row.effect(sample.engaged);
         let Some(&(arm, round, life)) = witness.arms.get(&sample.start) else {
             continue;
         };
+        let slot = (sample.start - 1) as usize;
         let key = (attempt.round, attempt.life, attempt.sequence);
         if (round, life) != (attempt.round, attempt.life)
             || effect.reached != witness.arrivals.contains(&attempt)
-            || expected[(sample.start - 1) as usize].as_bytes()[0] + 1 - b'0' != sample.row.goal
+            || expected[slot].as_bytes()[0] + 1 - b'0' != sample.row.goal
         {
+            dispositions[slot] = TrialCoverage::InconsistentIdentityOrArrival;
             continue;
         }
-        let Some(decision) = witness.decisions.get(&key).filter(|d| d.arm == arm) else {
+        let Some(decision) = witness.decisions.get(&key) else {
+            dispositions[slot] = TrialCoverage::MissingDecisionTrace;
             continue;
         };
+        if decision.arm != arm {
+            dispositions[slot] = TrialCoverage::InconsistentIdentityOrArrival;
+            continue;
+        }
         if let Some((empirical, neural)) = decision.validate(sample.row, &candidate) {
+            dispositions[slot] = TrialCoverage::Paired;
             arms[arm].add(effect);
             progress[arm] += u32::from(effect.progress_bp);
             changed_empirical += u32::from(empirical);
             changed_neural += u32::from(neural);
+        } else {
+            dispositions[slot] = TrialCoverage::ScoreOrChoiceMismatch;
         }
+    }
+    let mut coverage: [ArmCoverage; 3] = Default::default();
+    for (slot, disposition) in dispositions.into_iter().enumerate() {
+        let arm = ORDERS[(slot / 3) % ORDERS.len()][slot % 3];
+        coverage[arm].record(disposition);
     }
     let complete = witness.arms.len() == TRIALS && arms.iter().all(|m| m.observed == STARTS);
     if !complete {
@@ -313,12 +381,17 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
         "{}",
         serde_json::json!({
             "schema":REPORT_SCHEMA,"candidate":identity,"session":run.session,
-            "arms":arms,"progress_bp_sum":progress,"expected_per_arm":STARTS,"reasons":reasons,
+            "arms":arms,"coverage_by_scheduled_arm":coverage,
+            "progress_bp_sum":progress,"expected_per_arm":STARTS,"reasons":reasons,
             "experience_vs_baseline":assessment.experience_vs_baseline,
             "neural_vs_experience":assessment.neural_vs_experience,
             "changed_empirical":changed_empirical,"changed_neural":changed_neural,
         "recorded_engine_decisions":witness.decisions.len(),
         "recorded_neural_decisions":witness.decisions.values().filter(|d| d.arm==2).count(),
+        "raw_neural_score_changes":witness.decisions.values()
+            .filter(|d| d.arm==2 && d.costs[..2] != d.costs[2..]).count(),
+        "raw_neural_ranking_changes":witness.decisions.values()
+            .filter(|d| d.arm==2 && (d.costs[1] < d.costs[0]) != (d.costs[3] < d.costs[2])).count(),
         "activated":false
         })
     );
@@ -329,6 +402,14 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn arrival_rejects_skipped_coordinates_and_non_finite_values() {
+        assert!(arrival(&["1", "2", "3", "1", "2", "4"]));
+        assert!(!arrival(&["1", "2", "junk", "3", "1", "2", "4"]));
+        assert!(!arrival(&["NaN", "2", "3", "1", "2", "4"]));
+        assert!(!arrival(&["1", "2", "3", "1", "2", "40"]));
+    }
 
     #[test]
     fn held_out_order_and_bound_scope_are_enforced() {
