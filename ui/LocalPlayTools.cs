@@ -209,9 +209,12 @@ public sealed partial class StudioWindow
                         var empiricallyChanged = (long)WidgetSettings.Number(panel, "changed_empirical", 0);
                         var neurallyChanged = (long)WidgetSettings.Number(panel, "changed_neural", 0);
                         progress.Text += $"\nEvaluation  ·  Experience vs baseline {empirical} ({empiricallyChanged} changed)  ·  Neural vs experience {neural} ({neurallyChanged} changed)";
+                        if (panel.TryGetValue("observed", out var observed) && observed is System.Collections.IList arms &&
+                            arms.Count == 3 && arms[0] is int a && arms[1] is int b && arms[2] is int c)
+                            progress.Text += $"\nVerified decision and outcome pairs (A/B/C)  ·  {a}/{b}/{c} of 12 per arm";
                     }
                     else progress.Text += "\nEvaluation pending";
-                    progress.Text += "  ·  Active policy: Deterministic";
+                    progress.Text += "\nV2 candidate inactive";
                 }
                 if (WidgetSettings.Bool(values, "busy")) progress.Text += "  ·  Training";
                 else if (currentMode == "learn" && eligible < 24)
