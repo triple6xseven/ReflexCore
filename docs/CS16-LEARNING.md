@@ -131,13 +131,42 @@ Do not promote it to training evidence.
 The static review found a fixture issue worth testing independently:
 the navigator deliberately traces with IGNORE_MONSTERS, while the probe
 used a stationary SOLID_BBOX. ReHLDS's MOVE_NOMONSTERS filter omits that
-class of entity. Treat its applicability to this exact closed binary as
-a hypothesis until paired runtime traces prove it. Freeze a trace-visible
-brush or pushable fixture and distinguish physical obstruction, pose
-eligibility, and actor interruption before another trial.
+class of entity. The original run did not contain the traces necessary to
+attribute all four unobserved outcomes to this filter.
+
+The [protocol 2](CS16-RECOVERY-OBSTRUCTION.md) fixture was frozen at
+`604d4d33810f3eea2c0654836b25d07513f26014`. In one staged Windows HLDS
+process, the full production `nav_walk` allowed the original leg both
+without an obstacle and with the stationary box. The pushstep box
+blocked the leg (hull fraction 0.386458, hit entity 99) and the direct
+goal (fraction 0.222956, same entity). Both alternatives passed
+`nav_walk`. Removing the box restored the original leg. The retained
+receipt binds the staged HLDS executable, engine and game libraries,
+map, fixture module and frozen protocol.
+
+| Trial | Arm | Dispatched node | Sampled progress (units) | Independent outcome |
+| --- | --- | --- | ---: | --- |
+| 1 | A | 2 | 32.32 | Interrupted, recovery target changed |
+| 2 | B | 1 | 127.94 | Verified arrival, 967 ms |
+| 3 | B | 1 | 33.37 | Interrupted, recovery target changed |
+| 4 | A | 2 | 33.66 | Interrupted, recovery target changed |
+
+The diagnostic passed and the comparison remained unqualified. The
+three interrupted trials stopped gaining ground at the same obstacle
+face (x = −774.031) before the target changed. The successful trial
+also crossed that position and cleared the obstacle. The traces
+establish that the alternatives were locally legal at selection. A
+follow-up should measure the velocity and actual steering before
+attributing the later contact to momentum or route shape.
+
+The run used 60.95 s including setup and teardown. Sampled minima were
+2271 MiB available RAM and 6588 MiB commit headroom. Sampled HLDS peak
+private memory was 123.66 MiB and its CPU time was 1.875 s. No empirical
+updates, model fitting, policy activation or product smoke followed.
 
 Studio's Learning page can explicitly inspect an owned recovery probe
 receipt through the existing local runtime. It shows classified outcomes
-and the probe gate. This read-only display never updates experience.
+alongside the separate obstruction and comparison gates. This read-only
+display never updates experience.
 The terminal classification is shared with the existing Windows
 saved-text verifier. The adapters independently witness poses and bytes.

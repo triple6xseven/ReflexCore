@@ -20,10 +20,24 @@ struct Receipt {
     session: String,
     protocol_sha256: String,
     fixture_module_sha256: String,
+    #[serde(default)]
+    obstruction_protocol: u8,
+    #[serde(default)]
+    engine_sha256: String,
+    #[serde(default)]
+    engine_library_sha256: String,
+    #[serde(default)]
+    engine_game_sha256: String,
+    #[serde(default)]
+    map_sha256: String,
 }
 
 #[derive(Serialize)]
 struct Trial {
+    #[serde(skip)]
+    actor: Option<Actor>,
+    #[serde(skip)]
+    block_origin: Option<Point>,
     arm: u8,
     selected_node: Option<u8>,
     progress_units: f64,
@@ -157,6 +171,8 @@ fn read(reader: impl BufRead, session: &str) -> Result<Vec<Trial>> {
                     _ => return Err("unknown obstruction terminal status".into()),
                 };
                 trials.push(Trial {
+                    actor: current.actor,
+                    block_origin: current.block,
                     arm,
                     selected_node: motor.map(|(_, node)| node),
                     progress_units: current.progress,
@@ -185,10 +201,10 @@ fn check(path: &Path, max: u64, hash: &str) -> Result<()> {
 }
 pub(super) fn inspect(path: &Path) -> Result<()> {
     let r: Receipt = store::json_file(&path.join("recovery-obstruction.json"), 8192)?;
-    if r.state != "obstruction_captured"
+    let refused = r.obstruction_protocol == 2 && r.state == "obstruction_diagnostic_refused";
+    if !(refused || r.state == "obstruction_captured" && r.terminal == 4)
         || !r.listener_verified
         || r.planned != 4
-        || r.terminal != 4
         || !digest(&r.session, 32)
         || store::safe_file(&path.join("acquisition.owner"), 128)?.is_none()
     {
@@ -213,21 +229,333 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
     )?;
     let file = store::safe_file(&server.join("qconsole.log"), 4 << 20)?
         .ok_or("missing obstruction log")?;
-    let trials = read(BufReader::new(file.take((4 << 20) + 1)), &session)?;
-    let passed = trials
-        .iter()
-        .all(|t| t.selected_node == Some(2 - t.arm) && t.outcome == Outcome::Verified);
+    let mut log = Vec::new();
+    file.take((4 << 20) + 1).read_to_end(&mut log)?;
+    if log.len() > (4 << 20) {
+        return Err("obstruction log exceeds its byte limit".into());
+    }
+    let mut trials = if refused {
+        Vec::new()
+    } else {
+        read(BufReader::new(log.as_slice()), &session)?
+    };
+    let diagnostic = match r.obstruction_protocol {
+        0 => None, // Keep historical captures inspectable.
+        2 => {
+            if !r.map_sha256.eq_ignore_ascii_case(&map) {
+                return Err("diagnostic map identity differs from owned scope".into());
+            }
+            check(&server.join("hlds.exe"), 32 << 20, &r.engine_sha256)?;
+            check(&server.join("swds.dll"), 32 << 20, &r.engine_library_sha256)?;
+            check(&game.join("dlls/mp.dll"), 32 << 20, &r.engine_game_sha256)?;
+            Some(read_diagnostic(log.as_slice(), &session, &trials, refused)?)
+        }
+        _ => return Err("unsupported obstruction protocol".into()),
+    };
+    if let Some(d) = &diagnostic {
+        for (i, t) in trials.iter_mut().enumerate() {
+            if !d.trials_witnessed[i] && matches!(t.outcome, Outcome::Verified | Outcome::Disproved)
+            {
+                t.outcome = Outcome::Unobserved;
+            }
+        }
+    }
+    let passed = !refused
+        && diagnostic
+            .as_ref()
+            .is_some_and(|d| d.admitted && d.trials_witnessed.iter().all(|w| *w))
+        && trials
+            .iter()
+            .all(|t| t.selected_node == Some(2 - t.arm) && t.outcome == Outcome::Verified);
     println!(
         "{}",
-        serde_json::json!({"schema":"reflexcore.cs16.obstruction-readback.v1","qualified_probe":passed,"trials":trials})
+        serde_json::json!({"schema":"reflexcore.cs16.obstruction-readback.v1","qualified_probe":passed,"diagnostic":diagnostic,"trials":trials})
     );
     Ok(())
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct Collision {
+    entity: u32,
+    solid: u32,
+    movement: u32,
+    fraction: f64,
+    hit: i32,
+    start_solid: bool,
+    walk: bool,
+}
+impl Collision {
+    fn open(self) -> bool {
+        self.walk
+    }
+    fn blocked(self) -> bool {
+        !self.walk
+            && !self.start_solid
+            && self.solid == 2
+            && self.movement == 13
+            && self.entity > 0
+            && self.hit == self.entity as i32
+            && self.fraction < 0.985
+    }
+}
+#[derive(Default, Serialize)]
+struct Diagnostic {
+    admitted: bool,
+    refusal: Option<String>,
+    absent: Option<Collision>,
+    legacy_box: Option<Collision>,
+    present: Option<Collision>,
+    direct: Option<Collision>,
+    left: Option<Collision>,
+    right: Option<Collision>,
+    removed: Option<Collision>,
+    trials_witnessed: [bool; 4],
+    terminal_reasons: [Option<String>; 4],
+}
+#[derive(Default)]
+struct LegWitness {
+    actor: Option<Actor>,
+    initial: Option<Point>,
+    progress: Option<Point>,
+    collision: [Option<Collision>; 4],
+}
+fn bool_marker(value: &str) -> Result<bool> {
+    match value {
+        "0" => Ok(false),
+        "1" => Ok(true),
+        _ => Err("invalid obstruction marker".into()),
+    }
+}
+fn pair_open(a: Option<Collision>, b: Option<Collision>, reference: u32) -> bool {
+    a.zip(b).is_some_and(|(a, b)| {
+        a.entity == reference && b.entity == reference && a.open() && b.open()
+    })
+}
+fn read_diagnostic(
+    log: &[u8],
+    session: &str,
+    trials: &[Trial],
+    refused: bool,
+) -> Result<Diagnostic> {
+    let mut diag = Diagnostic::default();
+    let mut static_step = 0;
+    let mut completed = 0;
+    let mut blocked = false;
+    const STATIC_LABELS: [&str; 7] = [
+        "absent",
+        "legacy_box",
+        "present",
+        "direct",
+        "left",
+        "right",
+        "removed",
+    ];
+    let mut guids: [LegWitness; 4] = std::array::from_fn(|_| LegWitness::default());
+    observation::for_line(BufReader::new(log), 4096, |line| {
+        let Some((_, body)) = line.strip_prefix("L ").and_then(|l| l.split_once(": ")) else {
+            return Ok(());
+        };
+        if body.starts_with("RC_RO_BLOCK ") {
+            blocked = true;
+        }
+        if body.starts_with("RC_RO_END ") {
+            if !refused
+                && diag
+                    .terminal_reasons
+                    .get(completed)
+                    .is_none_or(Option::is_none)
+            {
+                return Err("terminal effect has no preceding diagnostic reason".into());
+            }
+            completed += 1;
+            blocked = false;
+        }
+        if !body.starts_with("RC_ROD_") {
+            return Ok(());
+        }
+        let fields: Vec<_> = body.split_ascii_whitespace().take(16).collect();
+        let [tag, bound, rest @ ..] = fields.as_slice() else {
+            return Err("invalid diagnostic evidence".into());
+        };
+        if *bound != session || diag.refusal.is_some() {
+            return Err("foreign or late diagnostic evidence".into());
+        }
+        match (*tag, rest) {
+            ("RC_ROD_REFUSED", [reason]) if !diag.admitted => {
+                diag.refusal = Some((*reason).into());
+                return Ok(());
+            }
+            ("RC_ROD_ADMITTED", []) if !diag.admitted => {
+                if static_step != STATIC_LABELS.len() {
+                    return Err("diagnostic phases missing".into());
+                }
+                let (absent, present, removed, direct) = diag
+                    .absent
+                    .zip(diag.present)
+                    .zip(diag.removed)
+                    .zip(diag.direct)
+                    .map(|(((a, p), r), d)| (a, p, r, d))
+                    .ok_or("missing reversible obstruction trace")?;
+                if !absent.open()
+                    || absent.entity != 0
+                    || !removed.open()
+                    || removed.entity != 0
+                    || !present.blocked()
+                    || !direct.blocked()
+                    || present.entity != direct.entity
+                    || !pair_open(diag.left, diag.right, present.entity)
+                {
+                    return Err(
+                        "diagnostic admission did not establish reversible obstruction".into(),
+                    );
+                }
+                diag.admitted = true;
+                return Ok(());
+            }
+            _ => {}
+        }
+        let [trial, round, life, owner, body @ ..] = rest else {
+            return Err("invalid diagnostic scope".into());
+        };
+        let n = trial
+            .parse::<usize>()?
+            .checked_sub(1)
+            .filter(|n| *n < 4)
+            .ok_or("invalid diagnostic trial")?;
+        if n != completed || diag.terminal_reasons[n].is_some() {
+            return Err("late or out-of-order diagnostic trial evidence".into());
+        }
+        let key = [round.parse::<u32>()?, life.parse()?, owner.parse()?];
+        let leg = &mut guids[n];
+        if leg.actor.is_some_and(|old| old != key) {
+            return Err("mixed actor generations in diagnostic evidence".into());
+        }
+        leg.actor = Some(key);
+        match (*tag, body) {
+            ("RC_ROD_TRACE", [label, entity, solid, movement, fraction, hit, initial, allowed]) => {
+                let collision = Collision {
+                    entity: entity.parse()?,
+                    solid: solid.parse()?,
+                    movement: movement.parse()?,
+                    fraction: fraction.parse()?,
+                    hit: hit.parse()?,
+                    start_solid: bool_marker(initial)?,
+                    walk: bool_marker(allowed)?,
+                };
+                if !(0.0..=1.0).contains(&collision.fraction) {
+                    return Err("invalid hull trace fraction".into());
+                }
+                if !diag.admitted {
+                    if STATIC_LABELS.get(static_step) != Some(label) {
+                        return Err("out-of-order diagnostic phase".into());
+                    }
+                    static_step += 1;
+                }
+                let dest = match *label {
+                    "absent" if !diag.admitted && n == 0 => &mut diag.absent,
+                    "legacy_box" if !diag.admitted && n == 0 => &mut diag.legacy_box,
+                    "present" if !diag.admitted && n == 0 => &mut diag.present,
+                    "removed" if !diag.admitted && n == 0 => &mut diag.removed,
+                    "direct" if !diag.admitted && n == 0 => &mut diag.direct,
+                    "left" if !diag.admitted && n == 0 => &mut diag.left,
+                    "right" if !diag.admitted && n == 0 => &mut diag.right,
+                    "trial_original" if diag.admitted && leg.progress.is_some() && !blocked => {
+                        &mut leg.collision[0]
+                    }
+                    "trial_direct" if diag.admitted && leg.progress.is_some() && !blocked => {
+                        &mut leg.collision[1]
+                    }
+                    "trial_left" if diag.admitted && leg.progress.is_some() && !blocked => {
+                        &mut leg.collision[2]
+                    }
+                    "trial_right" if diag.admitted && leg.progress.is_some() && !blocked => {
+                        &mut leg.collision[3]
+                    }
+                    _ => return Err("out-of-scope hull trace".into()),
+                };
+                if dest.replace(collision).is_some() {
+                    return Err("duplicate hull trace".into());
+                }
+            }
+            ("RC_ROD_INITIAL", pos) if diag.admitted && leg.initial.is_none() => {
+                leg.initial = Some(point(pos)?)
+            }
+            ("RC_ROD_PROGRESS", pos)
+                if diag.admitted && leg.initial.is_some() && leg.progress.is_none() =>
+            {
+                leg.progress = Some(point(pos)?)
+            }
+            ("RC_ROD_TERMINAL", [reason])
+                if reason.len() <= 48
+                    && reason.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') =>
+            {
+                diag.terminal_reasons[n] = Some((*reason).into());
+            }
+            ("RC_ROD_PLACED", pos) => {
+                point(pos)?;
+            }
+            ("RC_ROD_GATE" | "RC_ROD_SUFFIX", bits) => {
+                for bit in bits {
+                    bool_marker(bit)?;
+                }
+            }
+            _ => return Err("unknown, malformed or repeated diagnostic witness".into()),
+        }
+        Ok(())
+    })?;
+    if refused != diag.refusal.is_some() || refused == diag.admitted {
+        return Err("diagnostic disposition differs from capture".into());
+    }
+    for (i, (t, w)) in trials.iter().zip(&guids).enumerate() {
+        diag.trials_witnessed[i] = t.actor == w.actor
+            && t.block_origin == w.progress
+            && w.initial
+                .zip(w.progress)
+                .is_some_and(|(a, p)| (p[0] - a[0]) >= 11.5)
+            && w.collision[0].zip(w.collision[1]).is_some_and(|(a, b)| {
+                a.blocked()
+                    && b.blocked()
+                    && a.entity == b.entity
+                    && pair_open(w.collision[2], w.collision[3], a.entity)
+            })
+            && match t.outcome {
+                Outcome::Verified => diag.terminal_reasons[i].as_deref() == Some("arrival"),
+                _ => diag.terminal_reasons[i].is_some(),
+            };
+    }
+    Ok(diag)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Cursor;
+    #[test]
+    fn diagnostic_requires_ordered_reversal_and_the_exact_hull_hit() {
+        let header = "L t: RC_ROD_TRACE s 1 1 1 1";
+        let log = format!(
+            "{header} absent 0 0 0 1 -1 0 1\n\
+            {header} legacy_box 2 2 0 1 -1 0 1\n\
+            {header} present 4 2 13 0.4 4 0 0\n\
+            {header} direct 4 2 13 0.2 4 0 0\n\
+            {header} left 4 2 13 1 -1 0 1\n\
+            {header} right 4 2 13 1 -1 0 1\n\
+            {header} removed 0 0 0 1 -1 0 1\nL t: RC_ROD_ADMITTED s\n"
+        );
+        assert!(
+            read_diagnostic(log.as_bytes(), "s", &[], false)
+                .unwrap()
+                .admitted
+        );
+        for bad in [
+            log.replace("0.4 4 0 0", "0.4 5 0 0"),
+            log.replace("removed 0 0 0 1 -1 0 1", "removed 4 2 13 0.3 4 0 0"),
+            log.replace("absent 0", "removed 0"),
+            format!("{log}L t: RC_RO_END s 1 1 1 1 0\nL t: RC_ROD_TERMINAL s 1 1 1 1 arrival\n"),
+        ] {
+            assert!(read_diagnostic(bad.as_bytes(), "s", &[], false).is_err());
+        }
+    }
     #[test]
     fn ownership_and_dispatch_are_required_before_pose_is_verified() {
         let mut lines = String::new();

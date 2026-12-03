@@ -319,8 +319,20 @@ public sealed partial class StudioWindow
                 inspectRecovery.IsEnabled = true;
                 var values = result.Object();
                 if (WidgetSettings.String(values, "schema") != "reflexcore.cs16.obstruction-readback.v1" ||
-                    !values.TryGetValue("trials", out var items) || items is not System.Collections.IList trials ||
-                    trials.Count != 4)
+                    !values.TryGetValue("trials", out var items) || items is not System.Collections.IList trials)
+                {
+                    recovery.Text = "Recovery evidence could not be verified.";
+                    return;
+                }
+                var diagnostic = values.TryGetValue("diagnostic", out var detail)
+                    ? detail as Dictionary<string, object> : null;
+                var refusal = diagnostic == null ? "" : WidgetSettings.String(diagnostic, "refusal");
+                if (trials.Count == 0 && refusal.Length > 0)
+                {
+                    recovery.Text = $"Obstruction diagnostic refused · {refusal.Replace('_', ' ')} · No comparative trials";
+                    return;
+                }
+                if (trials.Count != 4)
                 {
                     recovery.Text = "Recovery evidence could not be verified.";
                     return;
@@ -346,7 +358,9 @@ public sealed partial class StudioWindow
                     return;
                 }
                 var gate = WidgetSettings.Bool(values, "qualified_probe") ? "passed" : "not qualified";
-                recovery.Text = $"Recovery probe {gate} · {verified}/4 verified · {disproved} disproved · " +
+                var prefix = diagnostic != null && WidgetSettings.Bool(diagnostic, "admitted")
+                    ? "Obstruction diagnostic passed · " : "";
+                recovery.Text = $"{prefix}Recovery probe {gate} · {verified}/4 verified · {disproved} disproved · " +
                     $"{interrupted} interrupted · {unobserved} unobserved";
             });
         }
