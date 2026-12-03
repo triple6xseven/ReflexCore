@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
@@ -10,6 +11,11 @@ namespace ReflexCore.Control
     public sealed class ExtensionRename
     {
         const int EntryLimit = 4096;
+        const uint ReadAttributes = 0x80, DeleteAccess = 0x10000;
+        const uint ShareRead = 1, ShareDelete = 4;
+        const uint OpenExisting = 3, OpenReparsePoint = 0x00200000, BackupSemantics = 0x02000000;
+        const int FileRenameInfo = 3, FileIdInfo = 18, ErrorFileNotFound = 2;
+        const string JournalSchema = "reflexcore.rename.journal.v2";
         const string Extension = @"\.?[a-z0-9][a-z0-9_-]{0,31}";
         const RegexOptions MatchOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         static readonly Regex Request = new Regex(
@@ -21,32 +27,128 @@ namespace ReflexCore.Control
         static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security,
             uint disposition, uint flags, IntPtr template);
 
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool GetFileInformationByHandle(SafeFileHandle file, out HandleInformation information);
+
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int informationClass, out FileIdentity identity, int size);
+
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern bool GetVolumeInformationByHandleW(SafeFileHandle file, IntPtr volumeName, uint volumeNameLength,
+            out uint serial, out uint maxComponentLength, out uint flags, StringBuilder fileSystem, uint fileSystemLength);
+
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle file, int informationClass, IntPtr information, int size);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct HandleInformation
+        {
+            public FileAttributes Attributes;
+            public uint CreatedLow, CreatedHigh, AccessLow, AccessHigh, WrittenLow, WrittenHigh;
+            public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+            public ulong Length { get { return Combine(SizeHigh, SizeLow); } }
+            public ulong LastWrite { get { return Combine(WrittenHigh, WrittenLow); } }
+            public ulong Created { get { return Combine(CreatedHigh, CreatedLow); } }
+            static ulong Combine(uint high, uint low) { return ((ulong)high << 32) | low; }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct FileIdentity
+        {
+            public ulong Volume, Low, High;
+            public bool Matches(FileIdentity other) { return Volume == other.Volume && Low == other.Low && High == other.High; }
+        }
+
+        // Header of the variable-length FILE_RENAME_INFO record.
+        [StructLayout(LayoutKind.Sequential)]
+        struct RenameInformation
+        {
+            public uint Flags;
+            public IntPtr RootDirectory;
+            public uint FileNameLength;
+            public ushort FirstCharacter;
+        }
+
+        static readonly int RenameLengthOffset = Marshal.OffsetOf(typeof(RenameInformation), "FileNameLength").ToInt32();
+        static readonly int RenameNameOffset = Marshal.OffsetOf(typeof(RenameInformation), "FirstCharacter").ToInt32();
+        static readonly int RenameHeaderSize = Marshal.SizeOf(typeof(RenameInformation));
+
+        static string NativePath(string path) { return @"\\?\" + path; }
+
+        static IOException FileError(string message, int code)
+        {
+            return new IOException(message, new System.ComponentModel.Win32Exception(code));
+        }
+
+        static SafeFileHandle OpenLeaf(string path, uint access, uint share)
+        {
+            var handle = CreateFile(NativePath(path),access,share,IntPtr.Zero,OpenExisting,OpenReparsePoint,IntPtr.Zero);
+            if (!handle.IsInvalid) return handle;
+            int code = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw FileError("Could not open the rename file.", code);
+        }
+
+        static HandleInformation ReadInformation(SafeFileHandle handle)
+        {
+            HandleInformation information;
+            if (!GetFileInformationByHandle(handle, out information))
+                throw FileError("Could not read the file information.", Marshal.GetLastWin32Error());
+            return information;
+        }
+
+        static FileIdentity ReadIdentity(SafeFileHandle handle)
+        {
+            FileIdentity identity;
+            if (!GetFileInformationByHandleEx(handle, FileIdInfo, out identity, Marshal.SizeOf(typeof(FileIdentity))) ||
+                (identity.Low == 0 && identity.High == 0))
+                throw new IOException("Stable file identity is unavailable.");
+            return identity;
+        }
+
+        static HandleInformation ReadRegularFile(SafeFileHandle handle)
+        {
+            var file = ReadInformation(handle);
+            if ((file.Attributes & (FileAttributes.Directory|FileAttributes.ReparsePoint)) != 0)
+                throw new IOException("A source or destination is no longer a regular file.");
+            return file;
+        }
+
         public sealed class Entry
         {
             public string Before { get; private set; }
             public string After { get; private set; }
-            internal readonly long Length;
-            internal readonly DateTime LastWrite;
-            internal readonly DateTime Created;
-            internal Entry(FileInfo file, string destination)
+            internal readonly FileIdentity Identity;
+            internal readonly ulong Length, LastWrite, Created;
+            internal Entry(string name, string destination, SafeFileHandle handle)
             {
-                Before = file.Name;
+                Before = name;
                 After = destination;
+                var file = ReadRegularFile(handle);
+                Identity = ReadIdentity(handle);
                 Length = file.Length;
-                LastWrite = file.LastWriteTimeUtc;
-                Created = file.CreationTimeUtc;
+                LastWrite = file.LastWrite;
+                Created = file.Created;
+            }
+
+            internal bool Matches(Entry other)
+            {
+                return Before == other.Before && After == other.After && Identity.Matches(other.Identity) &&
+                    Length == other.Length && LastWrite == other.LastWrite && Created == other.Created;
             }
         }
 
         readonly string folder, source, destination;
+        readonly FileIdentity folderIdentity;
         readonly List<Entry> entries;
         public IList<Entry> Entries { get { return entries.AsReadOnly(); } }
 
-        ExtensionRename(string folder, string source, string destination, List<Entry> entries)
+        ExtensionRename(string folder, string source, string destination, FileIdentity folderIdentity, List<Entry> entries)
         {
             this.folder = folder;
             this.source = source;
             this.destination = destination;
+            this.folderIdentity = folderIdentity;
             this.entries = entries;
         }
 
@@ -73,6 +175,7 @@ namespace ReflexCore.Control
         sealed class FolderPins : IDisposable
         {
             readonly List<SafeFileHandle> handles = new List<SafeFileHandle>();
+            public FileIdentity Identity { get; private set; }
 
             public FolderPins(string folder)
             {
@@ -84,12 +187,21 @@ namespace ReflexCore.Control
                 try {
                     foreach (var part in chain) {
                         // Open the directory itself and keep it pinned while resolving its children.
-                        var handle = CreateFile(part.FullName,0x80,1,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
+                        var handle = CreateFile(NativePath(part.FullName),ReadAttributes,ShareRead,IntPtr.Zero,OpenExisting,
+                            OpenReparsePoint|BackupSemantics,IntPtr.Zero);
                         handles.Add(handle);
-                        if (handle.IsInvalid || (File.GetAttributes(part.FullName) &
+                        if (handle.IsInvalid || (ReadInformation(handle).Attributes &
                             (FileAttributes.Directory|FileAttributes.ReparsePoint)) != FileAttributes.Directory)
                             throw new IOException("Cannot pin this folder. Linked folders are unsupported.");
                     }
+                    var leaf = handles[handles.Count-1];
+                    var fileSystem = new StringBuilder(32);
+                    uint serial, componentLength, flags;
+                    if (!GetVolumeInformationByHandleW(leaf,IntPtr.Zero,0,out serial,out componentLength,out flags,
+                            fileSystem,(uint)fileSystem.Capacity) ||
+                        (fileSystem.ToString() != "NTFS" && fileSystem.ToString() != "ReFS"))
+                        throw new IOException("Extension rename requires a local NTFS or ReFS folder.");
+                    Identity = ReadIdentity(leaf);
                 } catch {
                     Dispose();
                     throw;
@@ -107,8 +219,8 @@ namespace ReflexCore.Control
             folder = Path.GetFullPath(folder);
             source = Normalize(source,true);
             destination = Normalize(destination,false);
-            using (new FolderPins(folder))
-                return new ExtensionRename(folder,source,destination,Scan(folder,source,destination));
+            using (var pins = new FolderPins(folder))
+                return new ExtensionRename(folder,source,destination,pins.Identity,Scan(folder,source,destination));
         }
 
         static List<Entry> Scan(string folder, string source, string destination)
@@ -116,23 +228,25 @@ namespace ReflexCore.Control
             var occupied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var entries = new List<Entry>();
+            int entryCount = 0;
 
             foreach (var path in Directory.EnumerateFileSystemEntries(folder)) {
-                occupied.Add(Path.GetFileName(path));
-                if (occupied.Count > EntryLimit)
+                if (++entryCount > EntryLimit)
                     throw new IOException("Choose a folder with at most 4,096 entries.");
+                var name = Path.GetFileName(path);
+                occupied.Add(name);
                 var attributes = File.GetAttributes(path);
                 if ((attributes & (FileAttributes.Directory|FileAttributes.ReparsePoint)) != 0) continue;
-                var file = new FileInfo(path);
-                int dot = file.Name.LastIndexOf('.');
-                string extension = dot > 0 ? file.Name.Substring(dot) : "";
+                int dot = name.LastIndexOf('.');
+                string extension = dot > 0 ? name.Substring(dot) : "";
                 if (source.Length > 0 && !String.Equals(source,extension,StringComparison.OrdinalIgnoreCase)) continue;
                 if (String.Equals(destination,extension,StringComparison.OrdinalIgnoreCase)) continue;
 
-                string name = (dot > 0 ? file.Name.Substring(0,dot) : file.Name) + destination;
-                if (!targets.Add(name))
+                string target = (dot > 0 ? name.Substring(0,dot) : name) + destination;
+                if (!targets.Add(target))
                     throw new IOException("Multiple files would have the same name. Try filtering by the old extension.");
-                entries.Add(new Entry(file,name));
+                using (var handle = OpenLeaf(path,ReadAttributes,ShareRead))
+                    entries.Add(new Entry(name,target,handle));
             }
 
             foreach (var entry in entries)
@@ -145,8 +259,8 @@ namespace ReflexCore.Control
         public string Fingerprint()
         {
             var serialized = new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=8*1024*1024}
-                .Serialize(new {folder,source,destination,entries=entries.ConvertAll(entry=>new {
-                    entry.Before,entry.After,entry.Length,write=entry.LastWrite.Ticks,created=entry.Created.Ticks})});
+                .Serialize(new {version=2,folder,folderIdentity,source,destination,entries=entries.ConvertAll(entry=>new {
+                    entry.Before,entry.After,entry.Identity,entry.Length,entry.LastWrite,entry.Created})});
             using(var sha = System.Security.Cryptography.SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(serialized)));
         }
@@ -173,7 +287,10 @@ namespace ReflexCore.Control
                         if(line==null)return count;
                         try {
                             var record=parser.Deserialize<Dictionary<string,object>>(line);
-                            if(record==null || !record.ContainsKey("action") || !record.ContainsKey("renamed"))return count;
+                            object schema;
+                            if(record==null || !record.TryGetValue("schema",out schema) || !Object.Equals(schema,JournalSchema))
+                                return records==0 ? (int?)null : count;
+                            if(!record.ContainsKey("action") || !record.ContainsKey("renamed"))return count;
                             if((record["action"] as string)=="renamed" && record["renamed"] is int && (int)record["renamed"]==count+1)count++;
                         } catch(ArgumentException) { return count; } // The last line may be incomplete after a crash.
                           catch(InvalidOperationException) { return count; }
@@ -198,7 +315,7 @@ namespace ReflexCore.Control
             public void Record(string action, string folder, Entry entry, int count)
             {
                 var record = new {
-                    schema="reflexcore.rename.journal.v1",
+                    schema=JournalSchema,
                     utc=DateTime.UtcNow.ToString("o",System.Globalization.CultureInfo.InvariantCulture),
                     action,folder,
                     before=entry==null?null:entry.Before,
@@ -220,7 +337,14 @@ namespace ReflexCore.Control
 
         public bool ApplyQueued(string historyDirectory,string taskId,Func<bool> cancelled,out int renamed,out string error)
         {
+            bool moved;
+            return ApplyQueued(historyDirectory,taskId,cancelled,out renamed,out moved,out error);
+        }
+
+        public bool ApplyQueued(string historyDirectory,string taskId,Func<bool> cancelled,out int renamed,out bool moved,out string error)
+        {
             renamed = 0;
+            moved = false;
             error = "";
             if(cancelled())return false;
             if(taskId!=null && !Regex.IsMatch(taskId,@"\A[0-9]{17}-[0-9a-f]{32}\z"))
@@ -245,23 +369,32 @@ namespace ReflexCore.Control
             using (journal) {
                 try {
                     journal.Record("started",folder,null,renamed);
-                    using (new FolderPins(folder)) {
+                    using (var pins = new FolderPins(folder)) {
+                        if (!folderIdentity.Matches(pins.Identity))
+                            throw new IOException("The approved folder changed. Preview again.");
                         VerifyPreview();
                         foreach (var entry in entries) {
                             if(cancelled()) { error=StopAndRecord(journal,renamed);return false; }
                             var path = Path.Combine(folder,entry.Before);
-                            if ((File.GetAttributes(path) & (FileAttributes.ReparsePoint|FileAttributes.Directory)) != 0)
-                                throw new IOException("A source file changed.");
+                            using (var handle = OpenLeaf(path,ReadAttributes|DeleteAccess,ShareRead)) {
+                                if (!entry.Matches(new Entry(entry.Before,entry.After,handle)))
+                                    throw new IOException("A source file changed.");
 
-                            // A flushed intent preserves the original name even if the process stops during the move.
-                            journal.Record("intent",null,entry,renamed);
-                            if(cancelled()) { error=StopAndRecord(journal,renamed);return false; }
-                            string target=Path.Combine(folder,entry.After);
-                            File.Move(path,target);
-                            ++renamed;
-                            journal.Record("renamed",null,entry,renamed);
-                            if(File.Exists(path) || (File.GetAttributes(target)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)
-                                throw new IOException("Rename readback did not match.");
+                                // Keep the approved file pinned from the intent to the independent readback.
+                                journal.Record("intent",null,entry,renamed);
+                                if(cancelled()) { error=StopAndRecord(journal,renamed);return false; }
+                                string target=Path.Combine(folder,entry.After);
+                                MoveLeaf(handle,target);
+                                moved=true;
+                                using (var readback=OpenLeaf(target,ReadAttributes,ShareRead|ShareDelete)) {
+                                    ReadRegularFile(readback);
+                                    // The filesystem may restore timestamps associated with a reused name.
+                                    if (!entry.Identity.Matches(ReadIdentity(readback)) || !NameAbsent(path))
+                                        throw new IOException("Rename readback did not match.");
+                                }
+                                ++renamed;
+                                journal.Record("renamed",null,entry,renamed);
+                            }
                         }
                     }
                     journal.Record("completed",null,null,renamed);
@@ -273,6 +406,29 @@ namespace ReflexCore.Control
                     error = StopAndRecord(journal,renamed);
                     return false;
                 }
+            }
+        }
+
+        static void MoveLeaf(SafeFileHandle handle, string target)
+        {
+            char[] name = NativePath(target).ToCharArray();
+            int size = Math.Max(RenameHeaderSize,checked(RenameNameOffset+(name.Length+1)*sizeof(char)));
+            var buffer = Marshal.AllocHGlobal(size);
+            try {
+                // Zero flags (no replacement), the root handle and the UTF-16 terminator.
+                Marshal.Copy(new byte[size],0,buffer,size);
+                Marshal.WriteInt32(buffer,RenameLengthOffset,name.Length*sizeof(char));
+                Marshal.Copy(name,0,IntPtr.Add(buffer,RenameNameOffset),name.Length);
+                if (!SetFileInformationByHandle(handle,FileRenameInfo,buffer,size))
+                    throw FileError("Could not move the approved file.", Marshal.GetLastWin32Error());
+            } finally { Marshal.FreeHGlobal(buffer); }
+        }
+
+        static bool NameAbsent(string path)
+        {
+            using (var handle = CreateFile(NativePath(path),ReadAttributes,ShareRead|ShareDelete,IntPtr.Zero,
+                OpenExisting,OpenReparsePoint|BackupSemantics,IntPtr.Zero)) {
+                return handle.IsInvalid && Marshal.GetLastWin32Error()==ErrorFileNotFound;
             }
         }
 
@@ -291,11 +447,7 @@ namespace ReflexCore.Control
             var current = Scan(folder,source,destination);
             if (current.Count != entries.Count) throw new IOException("Folder contents changed. Preview again.");
             for (int i = 0; i < entries.Count; ++i) {
-                var expected = entries[i];
-                var actual = current[i];
-                if (expected.Before != actual.Before || expected.After != actual.After ||
-                    expected.Length != actual.Length || expected.LastWrite != actual.LastWrite ||
-                    expected.Created != actual.Created)
+                if (!entries[i].Matches(current[i]))
                     throw new IOException("Folder contents changed. Preview again.");
             }
         }

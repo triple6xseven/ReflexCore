@@ -1,3 +1,8 @@
+## Unreleased - File effect verification
+
+- Bind extension rename approval, the Windows move, and post-move verification to the same file identity.
+- Preserve accepted queue cancellation and independently verified folder effects as separate outcomes.
+
 ## 0.7.1-alpha.2-windows.3 - Windows Preview 3
 
 - Refresh the managed Setup and Portable x64 payloads from qualified source `10af12f54b92e3c16b8d03e474ff8bc2c2933f36`.

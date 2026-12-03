@@ -4,6 +4,8 @@ The audit found eight high-severity items and nine medium-severity items in the 
 
 [Defect register](FINDINGS.json) · [File-by-file source inventory](SOURCE-INVENTORY.tsv) · [Intelligence Bridge benchmarks](../INTELLIGENCE-BRIDGE-BENCHMARKS.md)
 
+The follow-up repair closes RC-AUD-001 and RC-AUD-002. Windows fixtures exercised same-metadata replacement, an occupied destination arriving after intent, and Stop accepted after the real handoff and rename workers exited. The same fixtures independently checked the report and the file on disk. The findings below describe the frozen audit baseline.
+
 ## Frozen baseline and coverage
 
 - Source: `80d2ab77297877d77334451a4af8baccea9b7eff`, with [Windows runtime CI attempt 1](https://github.com/triple6xseven/ReflexCore/actions/runs/47009894259) successful. Published [Windows Preview 3](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.3) uses `10af12f54b92e3c16b8d03e474ff8bc2c2933f36`. [Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) uses `a3093ce8fbced5f1921ca9c4e33feb51a4fa2a5c`.
