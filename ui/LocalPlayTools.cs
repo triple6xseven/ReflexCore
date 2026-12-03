@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 
 namespace ReflexCore.Studio;
@@ -81,14 +82,17 @@ public sealed partial class StudioWindow
         var modeResult = Detail("");
         var fitResult = Detail("");
         var collection = Detail("");
-        Space(pane, Detail("In the private match, join T or CT and press F9 to enable the teammate and Learning."), 4);
+        var liveMode = Detail("Start the local teammate to enable Learning.");
+        AutomationProperties.SetLiveSetting(liveMode, AutomationLiveSetting.Polite);
+        Space(pane, liveMode, 8);
+        Space(pane, Detail("Join T or CT to collect gameplay samples. You can also enable Learning with F9 in the private match."), 4);
+        var row = new WrapPanel();
+        Space(pane, row, 8);
+        Space(pane, modeResult, 3);
         Space(pane, summary, 8);
         Space(pane, progress, 3);
         Space(pane, collection, 3);
-        Space(pane, modeResult, 3);
         Space(pane, fitResult, 3);
-        var row = new WrapPanel();
-        Space(pane, row, 8);
         var actions = new List<Button>();
         var isBusy = false;
         var reading = false;
@@ -99,12 +103,13 @@ public sealed partial class StudioWindow
         var localFit = false;
         var cancelRequested = false;
         var fitStarted = DateTime.MinValue;
+        var modeFeedbackUntil = DateTime.MinValue;
         Button fitButton = null;
         Button cancelButton = null;
         Button refreshButton = null;
-        Button Add(string caption, Action handler)
+        Button Add(string caption, Action handler, bool primary = false)
         {
-            var button = LivingButton(caption, handler);
+            var button = LivingButton(caption, handler, primary);
             button.Margin = new Thickness(0, 0, 8, 6);
             row.Children.Add(button);
             return button;
@@ -134,8 +139,17 @@ public sealed partial class StudioWindow
 
         void ReadStatus()
         {
+            var serverMode = csLobby.Actor("learning_mode");
+            liveMode.Text = !csLobby.Ready ? "Start the local teammate to enable Learning." : serverMode switch
+            {
+                "learn" => "Learning on. The game has enabled gameplay sample collection.",
+                "observe" => "Observe only. The game has enabled observations.",
+                "off" => "Learning off. Click Enable Learning to start collecting.",
+                _ => "Waiting for the local game to report its learning mode."
+            };
+            if (csLobby.LearningRequest.Length > 0 || DateTime.UtcNow >= modeFeedbackUntil)
+                modeResult.Text = csLobby.Ready ? csLobby.LearningRequest : "";
             if (isBusy || reading) return;
-            modeResult.Text = csLobby.LearningRequest;
             if (!TryLearningPaths(out var runner, out var learning))
             {
                 backendReady = false;
@@ -179,14 +193,10 @@ public sealed partial class StudioWindow
                 currentMode = reportedMode.Length == 0 ? "off" : reportedMode;
                 eligible = (long)WidgetSettings.Number(values, "samples", 0);
                 var validation = WidgetSettings.String(values, "qualification", "NOT_RUN");
-                var serverMode = csLobby.Actor("learning_mode");
                 var livePolicy = csLobby.Actor("learning_policy");
                 summary.Text = !csLobby.Ready ? "Start the owned local teammate to change learning mode." :
                     !backendReady ? "Waiting for learning tools to confirm this lobby session." :
-                    "Requested " + Display(currentMode) + "  ·  Server " +
-                    (serverMode.Length == 0 ? "waiting for actor status" : Display(serverMode)) +
-                    (serverMode.Length != 0 && serverMode != currentMode ? " (awaiting acknowledgement)" : "") +
-                    "  ·  V1 evaluation " + Display(validation);
+                    "V1 evaluation " + Display(validation);
                 progress.Text = eligible.ToString(CultureInfo.InvariantCulture) + " eligible v1 samples  ·  " +
                     ((long)WidgetSettings.Number(values, "experience_entries", 0)).ToString(CultureInfo.InvariantCulture) + " experience entries";
                 fitAllowed = false;
@@ -246,10 +256,12 @@ public sealed partial class StudioWindow
             {
                 csLobby.Request("learning", mode);
                 modeResult.Text = "Requesting learning mode: " + Display(mode) + ".";
+                modeFeedbackUntil = DateTime.UtcNow.AddSeconds(4);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 modeResult.Text = "Could not send the learning request to this lobby.";
+                modeFeedbackUntil = DateTime.UtcNow.AddSeconds(4);
             }
         }
 
@@ -293,9 +305,9 @@ public sealed partial class StudioWindow
             });
         }
 
-        actions.Add(Add("Learning Off", () => SetMode("off")));
-        actions.Add(Add("Observe", () => SetMode("observe")));
-        actions.Add(Add("Learn while playing", () => SetMode("learn")));
+        actions.Add(Add("Enable Learning", () => SetMode("learn"), true));
+        actions.Add(Add("Observe only", () => SetMode("observe")));
+        actions.Add(Add("Turn Learning off", () => SetMode("off")));
         fitButton = Add("Fit v1 practice candidate", Fit);
         cancelButton = Add("Cancel fit", CancelFit);
         refreshButton = Add("Refresh status", ReadStatus);

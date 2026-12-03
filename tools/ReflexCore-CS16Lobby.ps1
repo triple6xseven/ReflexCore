@@ -193,7 +193,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator')][string]$Ki
     $second=Get-LobbyClientPath
     $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
     if($Kind -eq 'primary' -and $clients.Count){
-        throw "A game client is already open. Use Copy join command and paste it into that client's console."
+        throw "A game client is already open. Use Copy server address and add it to Favorites, or use Copy join command in the game console."
     }
     $same=@($clients | Where-Object Path -eq $second)
     # The default replay executable can also be the primary client.

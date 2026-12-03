@@ -57,7 +57,8 @@ function Read-InlineActor([string]$Addons){
     return $null
 }
 
-function Set-InlineLearningMode([string]$Mode){
+function Set-InlineLearningMode([string]$Mode,[ref]$AwaitedMode){
+    $AwaitedMode.Value=$null
     $learning=Join-Path $script:lobbyAddonRoot 'learning'
     $runner=@(
         (Join-Path $root 'target/release/reflexcore-cs16-learning.exe')
@@ -79,7 +80,10 @@ function Set-InlineLearningMode([string]$Mode){
         try{
             for($i=0;$i -lt 20;$i++){
                 if($worker.WaitForExit(100)){
-                    if($worker.ExitCode -eq 0){return "Learning request accepted: $Mode. Check the actor acknowledgement."}
+                    if($worker.ExitCode -eq 0){
+                        $AwaitedMode.Value=$Mode
+                        return 'Waiting for the local game to confirm the learning mode.'
+                    }
                     return 'Learning runtime refused the mode for this session. Check the local lobby files or restart the lobby.'
                 }
                 if(Test-InlineLobbyCancelled){break}
@@ -110,6 +114,8 @@ function Invoke-InlineLobby {
         }
     }
     $learningRequest=$null
+    $awaitedMode=$null
+    $acknowledgementDeadline=[DateTime]::MinValue
     $inlineStarted=[DateTime]::UtcNow
     if(Test-InlineLobbyCancelled){
         Write-InlineLobbyState 'stopped' 'Lobby startup cancelled.' $null $null
@@ -137,7 +143,7 @@ function Invoke-InlineLobby {
         $owned=Start-Lobby
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
-        $detail="Private loopback lobby at 127.0.0.1:$port. Use Launch and join or Copy join command. It does not advertise on the LAN."
+        $detail="Private lobby at 127.0.0.1:$port. Use Launch and join, or add this address to Favorites in an open game. This lobby is loopback-only."
         $identity=Split-Path $inlineSession -Leaf
         $orderFile=Join-Path $script:lobbyAddonRoot 'order.txt'
         $packetKey=''
@@ -170,9 +176,19 @@ function Invoke-InlineLobby {
             }
             $requested=Read-InlineLobbyRequest 'learning' @('off','observe','learn')
             $hotkey=Read-InlineLobbyRequest 'learning-hotkey' @($identity) $script:lobbyAddonRoot
-            if($requested){$learningRequest=Set-InlineLearningMode $requested}
-            elseif($hotkey){$learningRequest=Set-InlineLearningMode 'learn'}
+            if($requested -or $hotkey){
+                if(!$requested){$requested='learn'}
+                $learningRequest=Set-InlineLearningMode $requested ([ref]$awaitedMode)
+                $acknowledgementDeadline=[DateTime]::UtcNow.AddSeconds(4)
+            }
             $actor=Read-InlineActor $script:lobbyAddonRoot
+            if($awaitedMode -and $actor.learning_mode -ceq $awaitedMode){
+                $learningRequest=$null
+                $awaitedMode=$null
+            }elseif($awaitedMode -and $now -ge $acknowledgementDeadline){
+                $learningRequest='The local game did not confirm the requested mode. Check the live mode below or retry.'
+                $awaitedMode=$null
+            }
             $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){
                 Write-InlineLobbyState 'running' $detail $actor $script:lobbyWitness

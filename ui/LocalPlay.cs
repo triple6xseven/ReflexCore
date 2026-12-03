@@ -62,6 +62,12 @@ public sealed partial class StudioWindow
         Space(play, clients, 8);
         var join = Add(clients, "Launch and join local game", () => PlayAction(() => csLobby.Request("join", "primary")));
         var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => csLobby.Request("join", "spectator")));
+        var copyAddress = Add(clients, "Copy server address", () => PlayAction(() =>
+        {
+            if (csLobby.Port < 1 || csLobby.Port > 65535) return;
+            Clipboard.SetText("127.0.0.1:" + csLobby.Port);
+            commandFeedback.Text = "In your open game, go to Find Servers → Favorites → Add a Server. Paste the copied address.";
+        }));
         var copy = Add(clients, "Copy join command", () => PlayAction(() =>
         {
             if (csLobby.Port < 1 || csLobby.Port > 65535) return;
@@ -118,7 +124,7 @@ public sealed partial class StudioWindow
             }
             start.IsEnabled = !csLobby.Active;
             stopLobby.IsEnabled = csLobby.Active && csLobby.State != "stopping";
-            join.IsEnabled = spectator.IsEnabled = copy.IsEnabled = csLobby.Ready;
+            join.IsEnabled = spectator.IsEnabled = copyAddress.IsEnabled = copy.IsEnabled = csLobby.Ready;
             commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
                 (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
             state.Text = csLobby.State switch

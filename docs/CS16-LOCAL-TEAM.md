@@ -1,6 +1,10 @@
 # Local team play on Dust II
 
-In Studio, open **CS 1.6 & Control â†’ Play with a teammate â†’ Start local server**. In the game, open **Find Servers â†’ LAN â†’ Refresh** and join **ReflexCore | Local team play**. LAN mode uses a free UDP port in 27015â€“27019 and allows other players on the local network to join. Clear **Show in LAN browser** before startup to use loopback port 27164. **Open second game window** joins directly with sound enabled. Two simultaneous clients use an existing Sandboxie Plus DefaultBox.
+In Studio, open **CS 1.6 & Control → Play → Start local teammate**. Use **Launch and join local game** to start a client and connect. If the game is already open, use **Copy server address**, then **Find Servers → Favorites → Add a Server** in the game. The address defaults to `127.0.0.1:27164`. **Copy join command** is available for the game console. Studio's private lobby listens on loopback and will not appear under **LAN**. **Launch Sandboxie spectator** starts a second client through an existing Sandboxie Plus DefaultBox.
+
+After joining T or CT, click **Enable Learning** in Studio or press **F9** in the private match. The Learning panel shows the mode reported by the game. Enabling Learning starts sample collection. The training controls show their separate eligibility and resource requirements.
+
+The teammate's leader and local Studio spectators can switch between **Normal** and **Precision** in the **H** menu while the teammate is active.
 
 Join T or CT. The first host player to choose a team gets a ReflexCore teammate and one YaPB opponent. Press **H → 1** to follow, **H → 2** for FreeRoam, or **H → 4** to spectate ReflexCore from that client. **J** opens the local YaPB difficulty and bot menu. Difficulty changes replace the YaPB opponent. Show ReflexVision uses the local YOLOX worker to draw tentative person detections in the preview only. It can see human players and bots visible to the camera. Team and player identity are not inferred. The first-person camera cannot see its own player model. Stop the server from the lobby or close its window.
 

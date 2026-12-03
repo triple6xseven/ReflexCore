@@ -159,7 +159,7 @@ namespace ReflexCore.Vision
             if (width < 160 || width > MaxWidth) throw new ArgumentOutOfRangeException("width");
             RequestedFps = fps;
             string tool = Path.GetFullPath(Path.Combine(project, "target", "release", "reflex-vision-capture.exe"));
-            if (!File.Exists(tool)) throw new FileNotFoundException("Build the ReflexVision window-capture helper before starting capture.");
+            if (!File.Exists(tool)) throw new FileNotFoundException("The ReflexVision capture helper is missing. Restore the complete ReflexCore installation.");
             var launch = new ProcessStartInfo {
                 FileName = tool, WorkingDirectory = Path.GetDirectoryName(tool),
                 Arguments = String.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4}",
