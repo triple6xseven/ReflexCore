@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -14,6 +15,88 @@ using System.Windows.Forms;
 
 namespace ReflexCore.Diagnostics
 {
+    // Buttons crossing the WindowsFormsHost boundary follow Studio's palette.
+    // Paint only invalidated controls and retain the standard Button input and accessibility behavior.
+    internal sealed class HostedAction : Button
+    {
+        readonly bool prominent, destructive;
+        bool hover, pressed, selected;
+        Color surface, highlight;
+
+        internal HostedAction(string caption, bool primary=false, bool danger=false)
+        {
+            Text=caption;prominent=primary;destructive=danger;
+            FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;UseVisualStyleBackColor=false;
+            MinimumSize=new Size(0,34);
+            Padding=new Padding(8,0,8,0);
+            Margin=new Padding(0,0,8,7);
+            surface=Color.FromArgb(21,46,49);highlight=Color.FromArgb(106,234,189);
+            Tag=new Action<Color,Color,Color>((card,ink,accent)=>{
+                surface=card;ForeColor=ink;highlight=accent;Invalidate();
+            });
+            SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
+        }
+
+        internal void SelectAction(bool value)
+        {
+            if(selected==value)return;
+            selected=value;AccessibleDescription=value?"Current section":null;Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hover=true;Invalidate();}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=false;Invalidate();}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=e.Button==MouseButtons.Left;Invalidate();}
+        protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);pressed=false;Invalidate();}
+        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(!Capture){pressed=false;Invalidate();}}
+
+        static Color Mix(Color a,Color b,float t)
+        {
+            return Color.FromArgb((int)(a.R+(b.R-a.R)*t),(int)(a.G+(b.G-a.G)*t),(int)(a.B+(b.B-a.B)*t));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if(Width<4 || Height<4)return;
+            var g=e.Graphics;
+            var container=Parent;
+            while(container!=null && container.BackColor.A==0)container=container.Parent;
+            var parent=container==null?surface:container.BackColor;
+            g.Clear(SystemInformation.HighContrast?SystemColors.Window:parent);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            Color signal=destructive?Mix(highlight,Color.IndianRed,.80f):highlight;
+            Color top=Mix(surface,signal,hover?.32f:.17f),bottom=Mix(surface,signal,.07f);
+            Color outline=Mix(surface,signal,hover||selected?.90f:.48f);
+            Color ink=Enabled?ForeColor:Mix(ForeColor,surface,.45f);
+            if(prominent||selected){
+                top=Mix(surface,signal,hover?.44f:.32f);
+                bottom=Mix(surface,signal,.18f);
+                outline=selected?Mix(signal,ForeColor,.28f):signal;
+            }
+            if(pressed){var shade=top;top=bottom;bottom=shade;}
+            if(!Enabled){top=bottom=surface;outline=Mix(surface,signal,.20f);}
+            if(SystemInformation.HighContrast){
+                top=bottom=selected?SystemColors.Highlight:SystemColors.Window;
+                outline=SystemColors.WindowText;
+                ink=!Enabled?SystemColors.GrayText:selected?SystemColors.HighlightText:SystemColors.WindowText;
+            }
+            var rect=new Rectangle(1,1,Width-3,Height-3);
+            int d=Math.Min(DeviceDpi*14/96,Math.Min(rect.Width,rect.Height));
+            using(var shape=new GraphicsPath()){
+                shape.AddArc(rect.X,rect.Y,d,d,180,90);
+                shape.AddArc(rect.Right-d,rect.Y,d,d,270,90);
+                shape.AddArc(rect.Right-d,rect.Bottom-d,d,d,0,90);
+                shape.AddArc(rect.X,rect.Bottom-d,d,d,90,90);
+                shape.CloseFigure();
+                using(var fill=new LinearGradientBrush(rect,top,bottom,LinearGradientMode.Vertical))g.FillPath(fill,shape);
+                using(var edge=new Pen(outline,selected?2f:1f))g.DrawPath(edge,shape);
+            }
+            var textBounds=Rectangle.Inflate(rect,-Padding.Left,0);
+            TextRenderer.DrawText(g,Text,Font,textBounds,ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|
+                TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|(ShowKeyboardCues?0:TextFormatFlags.HidePrefix));
+            if(Focused && ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(rect,-4,-4),ink,bottom);
+        }
+    }
+
     internal static class Read
     {
         public static Dictionary<string,object> Json(string file)
@@ -98,13 +181,13 @@ namespace ReflexCore.Diagnostics
 
         }
 
-        private static void SelectSection(Panel[] screens,List<Button> buttons,int selected)
+        private static void SelectSection(Panel[] screens,List<HostedAction> buttons,int selected)
         {
             screens[selected].BringToFront();
             screens[selected].Show();
             for(int i=0;i<screens.Length;i++){
                 if(i!=selected) screens[i].Hide();
-                buttons[i].FlatAppearance.BorderColor=i==selected?buttons[i].ForeColor:buttons[i].BackColor;
+                buttons[i].SelectAction(i==selected);
             }
         }
 
@@ -115,36 +198,38 @@ namespace ReflexCore.Diagnostics
             Text="REFLEXCORE | Measurement & Intelligence Lab v0.6.1";
             Width=1180;Height=810;MinimumSize=new Size(820,590);BackColor=bg;ForeColor=fg;
             Font=new Font("Segoe UI",9F);StartPosition=FormStartPosition.CenterScreen;
-            var outer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=bg};
+            var outer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=bg,Padding=new Padding(12,9,12,8)};
             outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            outer.RowStyles.Add(new RowStyle(SizeType.Absolute,108));
+            outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             Controls.Add(outer);
-            var header=new Panel{Dock=DockStyle.Fill,BackColor=panel};outer.Controls.Add(header,0,0);
-            // Responsive 2-column header, safe under high-DPI and embedded tab widths.
-            var headerGrid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(10,7,10,8)};
-            headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,53));
-            headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,47));
-            headerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
-            headerGrid.RowStyles.Add(new RowStyle(SizeType.Percent,100));header.Controls.Add(headerGrid);
-            Label title=MakeLabel("REFLEXCORE  /  PERFORMANCE LAB",new Font("Consolas",15,FontStyle.Bold),accent);
-            title.Dock=DockStyle.Fill;title.TextAlign=ContentAlignment.MiddleLeft;title.AutoEllipsis=true;headerGrid.Controls.Add(title,0,0);
-            stage=MakeLabel("STATUS  waiting for measurements",new Font("Consolas",9),fg);
-            stage.Dock=DockStyle.Fill;stage.TextAlign=ContentAlignment.TopLeft;stage.AutoEllipsis=true;headerGrid.Controls.Add(stage,0,1);
-            var tools=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.LeftToRight,WrapContents=true,AutoScroll=true,Margin=new Padding(0)};
-            headerGrid.Controls.Add(tools,1,0);headerGrid.SetRowSpan(tools,2);
-            var launch=new Button{Text="RUN VERIFIED BENCHMARK",FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(31,76,47),ForeColor=fg,Width=220,Height=33};
+            var headerGrid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,AutoSize=true,
+                AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=panel,Padding=new Padding(12,8,12,3),Margin=new Padding(0,0,0,9)};
+            headerGrid.Tag=new Action<Color,Color,Color>((card,ink,outline)=>headerGrid.BackColor=card);
+            headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            for(int row=0;row<3;row++)headerGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            outer.Controls.Add(headerGrid,0,0);
+            Label title=MakeLabel("Performance lab",new Font(Font.FontFamily,12,FontStyle.Bold),accent);
+            title.AutoSize=true;title.Padding=new Padding(0);title.Margin=new Padding(0,0,0,3);headerGrid.Controls.Add(title,0,0);
+            stage=MakeLabel("Waiting for measurements",Font,fg);
+            stage.Dock=DockStyle.Fill;stage.AutoSize=true;stage.Padding=new Padding(0);stage.Margin=new Padding(0,0,0,8);
+            headerGrid.Controls.Add(stage,0,1);
+            var tools=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                FlowDirection=FlowDirection.LeftToRight,WrapContents=false,Margin=new Padding(0),BackColor=Color.Transparent};
+            headerGrid.Controls.Add(tools,0,2);
+            var launch=new HostedAction("Run verified benchmark",true){AutoSize=true};
             launch.Click+=OnBenchmark;tools.Controls.Add(launch);
             n=new ThemedNumericUpDown{Minimum=1,Maximum=50,Value=5,BackColor=panel,ForeColor=fg,Width=62,Margin=new Padding(3,8,3,3),
                 AccessibleName="Benchmark runs"};tools.Controls.Add(n);
-            var open=new Button{Text="OPEN REPORTS",FlatStyle=FlatStyle.Flat,BackColor=panel,ForeColor=fg,Width=135,Height=33};
+            var open=new HostedAction("Open reports"){AutoSize=true};
             open.Click+=delegate{Directory.CreateDirectory(dir);Process.Start("explorer.exe","\""+dir+"\"");};tools.Controls.Add(open);
             var sectionLayout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(0)};
-            sectionLayout.RowStyles.Add(new RowStyle(SizeType.Absolute,44));
+            sectionLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             sectionLayout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             outer.Controls.Add(sectionLayout,0,2);
-            var sectionBar=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,AutoScroll=true};
+            var sectionBar=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,AutoSize=true,
+                AutoSizeMode=AutoSizeMode.GrowAndShrink,Margin=new Padding(0,0,0,6)};
             sectionLayout.Controls.Add(sectionBar,0,0);
             var content=new BufferedSectionHost{Dock=DockStyle.Fill,Margin=new Padding(0)};
             sectionLayout.Controls.Add(content,0,1);
@@ -188,19 +273,19 @@ namespace ReflexCore.Diagnostics
             var modelLayout=Rows(50);modelPage.Controls.Add(modelLayout);
             qwen.Dock=DockStyle.Fill;qwen.TextAlign=ContentAlignment.TopLeft;modelLayout.Controls.Add(qwen,0,1);
             var toolbar=new Panel{Dock=DockStyle.Fill};modelLayout.Controls.Add(toolbar,0,0);
-            var inspect=new Button{Text="REFRESH QWEN REVIEW",FlatStyle=FlatStyle.Flat,BackColor=panel,ForeColor=fg};inspect.SetBounds(20,8,240,32);toolbar.Controls.Add(inspect);
+            var inspect=new HostedAction("Refresh Qwen review"){AutoSize=true,Location=new Point(8,5)};
+            toolbar.Controls.Add(inspect);
             inspect.Click+=delegate{LaunchKnownScript("Review-ReflexPerformance.ps1","");};
             help=new Label{Text="Local-only. No prompts, screenshots, window titles or user text are read. CPU excludes short-lived child UIA processes.",
                 AutoSize=true,Margin=new Padding(12,3,12,8),ForeColor=fg};
-            outer.SizeChanged+=delegate{help.MaximumSize=new Size(Math.Max(1,outer.ClientSize.Width-6),0);};
+            outer.SizeChanged+=delegate{help.MaximumSize=new Size(Math.Max(1,outer.ClientSize.Width-outer.Padding.Horizontal-help.Margin.Horizontal),0);};
             outer.Controls.Add(help,0,1);
             var screens=new[]{overview,details,resourcePage,modelPage};
             var sectionNames=new[]{"Benchmark / history","Evidence / decisions","Live resources","Qwen / bottlenecks"};
-            var sectionButtons=new List<Button>();
+            var sectionButtons=new List<HostedAction>();
             for(int index=0;index<screens.Length;index++){
                 int selected=index;
-                var button=new Button{Text=sectionNames[index],AutoSize=true,Height=32,
-                    Padding=new Padding(9,0,9,0),FlatStyle=FlatStyle.Flat,BackColor=panel,ForeColor=fg};
+                var button=new HostedAction(sectionNames[index]){AutoSize=true};
                 button.Click+=delegate{SelectSection(screens,sectionButtons,selected);};
                 sectionButtons.Add(button);
                 sectionBar.Controls.Add(button);
