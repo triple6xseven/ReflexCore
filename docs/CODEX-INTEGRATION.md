@@ -1,5 +1,7 @@
 # Codex Intelligence Bridge v0.3 development checkpoint
 
+[Intelligence Bridge benchmarks](INTELLIGENCE-BRIDGE-BENCHMARKS.md) separates historical functional and transport measurements from the prospective controlled productivity study.
+
 ## Use on Windows
 
 From the selected worktree root, run the following commands with a session identifier unique to the task. Use `bridge` or `mcp` as the component.

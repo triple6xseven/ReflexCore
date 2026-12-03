@@ -32,6 +32,8 @@ See [Windows setup](docs/WINDOWS-DOWNLOADS.md) for portable use, system requirem
 
 Intelligence Bridge is an optional Codex development companion maintained within ReflexCore. Its scoped checkpoints and engineering evidence support interruption and context-compaction recovery. Type `tip-top` in an enrolled development worktree to continue one authorized pass and prepare a verified next prompt. See the [Tip-Top developer guide](docs/TIP-TOP.md) or get the separate [Intelligence Bridge developer package][developer]. Plugin and MCP setup are separate from the Windows app.
 
+[Intelligence Bridge benchmarks](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md) · Functional qualification available. Controlled productivity measurements in progress.
+
 [Changelog](CHANGELOG.md) · [Contributing](AGENTS.md) · [Issues](https://github.com/triple6xseven/ReflexCore/issues) · [Security](SECURITY.md)
 
 ReflexCore source is [MIT-licensed](LICENSE). Bundled resources have [separate attribution](docs/COMPANION-ASSET-LICENSE.md).

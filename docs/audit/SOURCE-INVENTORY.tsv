@@ -1,0 +1,535 @@
+status	area	path
+not-reviewed	Repository	.agents/plugins/marketplace.json
+not-reviewed	Checks and fixtures	.github/FUNDING.yml
+reviewed	Checks and fixtures	.github/workflows/windows-runtime.yml
+not-reviewed	Repository	.gitignore
+partially-reviewed	Repository	AGENTS.md
+not-reviewed	Repository	CHANGELOG.md
+not-reviewed	Repository	Cargo.lock
+not-reviewed	Repository	Cargo.toml
+not-reviewed	Repository	LICENSE
+partially-reviewed	Repository	README.md
+not-reviewed	Repository	SECURITY.md
+excluded-media	Repository	assets/reflexcore.ico
+not-reviewed	Companion	companion3d/.gitignore
+not-reviewed	Companion	companion3d/atelier_toon.gdshader
+not-reviewed	Companion	companion3d/avatar_rig.gd
+not-reviewed	Companion	companion3d/check_motion.gd
+partially-reviewed	Companion	companion3d/check_overlay.gd
+not-reviewed	Companion	companion3d/check_rig.gd
+not-reviewed	Companion	companion3d/check_wardrobe.gd
+partially-reviewed	Companion	companion3d/companion.gd
+not-reviewed	Companion	companion3d/desktop_motion.gd
+not-reviewed	Companion	companion3d/magic_cloud.gd
+not-reviewed	Companion	companion3d/main.tscn
+not-reviewed	Companion	companion3d/project.godot
+not-reviewed	Companion	companion3d/render_outfit.gd
+not-reviewed	Companion	companion3d/wardrobe.gd
+not-reviewed	Companion	companion3d/zxc_legwear.gdshader
+not-reviewed	Documentation	docs/ACTIVITY-PROTOCOL.md
+not-reviewed	Documentation	docs/ATTRIBUTION.md
+partially-reviewed	Documentation	docs/BENCHMARKS.md
+not-reviewed	Documentation	docs/BRANCH-AUDIT.md
+partially-reviewed	Documentation	docs/CODEX-INTEGRATION.md
+not-reviewed	Documentation	docs/CODE_OF_CONDUCT.md
+partially-reviewed	Documentation	docs/COGNITIVE-ROUTER.md
+partially-reviewed	Documentation	docs/COGNITIVE-RUNTIME.md
+partially-reviewed	Documentation	docs/COMPANION-ASSET-LICENSE.md
+not-reviewed	Documentation	docs/COMPETITOR-RESEARCH.md
+not-reviewed	Documentation	docs/CS16-BENCHMARK.md
+partially-reviewed	Documentation	docs/CS16-LEARNING.md
+partially-reviewed	Documentation	docs/CS16-LOCAL-TEAM.md
+partially-reviewed	Documentation	docs/CS16-PLAYABLE-TEAMMATE.md
+not-reviewed	Documentation	docs/DEVBRIDGE.md
+not-reviewed	Documentation	docs/EMERGENCY-STOP.md
+not-reviewed	Documentation	docs/FOCUSED-CASES.md
+partially-reviewed	Documentation	docs/GAME-AI-REFERENCES.md
+not-reviewed	Documentation	docs/HANDOFF-FOLDER.md
+partially-reviewed	Documentation	docs/INTEGRATION.md
+not-reviewed	Documentation	docs/LOCAL-SKILL-LEARNING.md
+not-reviewed	Documentation	docs/MCP.md
+not-reviewed	Documentation	docs/MEASUREMENT-LAB.md
+not-reviewed	Documentation	docs/MODEL-CONSOLE-062.md
+not-reviewed	Documentation	docs/NEURAL-EVALUATION.md
+partially-reviewed	Documentation	docs/NEURAL-MANAGED-EXECUTION.md
+partially-reviewed	Documentation	docs/QUEUE.md
+not-reviewed	Documentation	docs/REFLEXCOMPANION.md
+partially-reviewed	Documentation	docs/REFLEXVISION.md
+partially-reviewed	Documentation	docs/REPOSITORY-SECURITY.md
+partially-reviewed	Documentation	docs/ROADMAP.md
+not-reviewed	Documentation	docs/SCREENSHOTS.md
+not-reviewed	Documentation	docs/SKILL-SDK.md
+not-reviewed	Documentation	docs/STUDIO-COMMAND-CENTER.md
+not-reviewed	Documentation	docs/STUDIO-LIVING.md
+not-reviewed	Documentation	docs/STUDIO-TYPOGRAPHY.md
+not-reviewed	Documentation	docs/STUDIO.md
+partially-reviewed	Documentation	docs/TIP-TOP.md
+not-reviewed	Documentation	docs/UNIVERSAL-SKILL-RUNTIME.md
+not-reviewed	Documentation	docs/VISION-LOOP-070.md
+partially-reviewed	Documentation	docs/WINDOWS-DOWNLOADS.md
+partially-reviewed	Documentation	docs/WORLD-STATE-QUALIFICATION.md
+not-reviewed	Documentation	docs/WORLD-STATE.md
+not-reviewed	Documentation	docs/architecture/REFLEXCORE-1.0.md
+not-reviewed	Documentation	docs/dev-context-dependencies.json
+not-reviewed	Documentation	docs/engineering-knowledge.json
+not-reviewed	Documentation	docs/game-ai-references.json
+not-reviewed	Documentation	docs/knowledge/bridge-01.json
+not-reviewed	Documentation	docs/knowledge/mcp-01.json
+not-reviewed	Documentation	docs/knowledge/universal-01.json
+excluded-media	Documentation	docs/screenshots/companion-window-seat.png
+excluded-media	Documentation	docs/screenshots/studio-agent-and-companion.png
+excluded-media	Documentation	docs/screenshots/studio-agent-preview.png
+excluded-media	Documentation	docs/screenshots/studio-agent-task-queue.png
+excluded-media	Documentation	docs/screenshots/studio-command-center-agent.png
+excluded-media	Documentation	docs/screenshots/studio-command-center-skill-flow.png
+excluded-media	Documentation	docs/screenshots/studio-command-center.png
+excluded-media	Documentation	docs/screenshots/studio-companion-preview.png
+excluded-media	Documentation	docs/screenshots/studio-current-appearance.png
+excluded-media	Documentation	docs/screenshots/studio-current-diagnostics.png
+excluded-media	Documentation	docs/screenshots/studio-current-overview.png
+excluded-media	Documentation	docs/screenshots/studio-diagnostics-and-zxc.png
+excluded-media	Documentation	docs/screenshots/studio-diagnostics-live-status.png
+excluded-media	Documentation	docs/screenshots/studio-living-overview.png
+excluded-media	Documentation	docs/screenshots/studio-living-skill-flow.png
+excluded-media	Documentation	docs/screenshots/studio-ribbon-01-overview.png
+excluded-media	Documentation	docs/screenshots/studio-ribbon-02-skill-flow.png
+excluded-media	Documentation	docs/screenshots/studio-ribbon-03-agent.png
+excluded-media	Documentation	docs/screenshots/studio-ribbon-04-queue-history.png
+excluded-media	Documentation	docs/screenshots/studio-ribbon-05-models.png
+excluded-media	Documentation	docs/screenshots/studio-ribbon-06-cs16-control.png
+excluded-media	Documentation	docs/screenshots/studio-ribbon-07-citadel-lab.png
+excluded-media	Documentation	docs/screenshots/studio-ribbon-08-diagnostics.png
+excluded-media	Documentation	docs/screenshots/studio-ribbon-09-companion-widgets.png
+excluded-media	Documentation	docs/screenshots/studio-zxc-and-cloud.png
+not-reviewed	Documentation	docs/skill-sdk.schema.json
+not-reviewed	Checks and fixtures	examples/build_companion_atelier.py
+not-reviewed	Checks and fixtures	examples/build_companion_avatar.py
+not-reviewed	Checks and fixtures	examples/build_companion_lunar.py
+not-reviewed	Checks and fixtures	examples/build_companion_midnight.py
+not-reviewed	Checks and fixtures	examples/build_companion_nocturne.py
+not-reviewed	Checks and fixtures	examples/build_companion_refined.py
+not-reviewed	Checks and fixtures	examples/build_companion_velvet.py
+not-reviewed	Checks and fixtures	examples/build_companion_velvet_bloom.py
+not-reviewed	Checks and fixtures	examples/build_companion_wardrobe.py
+not-reviewed	Checks and fixtures	examples/build_companion_zxc.py
+partially-reviewed	Checks and fixtures	examples/build_cs16_lab_map.py
+not-reviewed	Checks and fixtures	examples/devbridge_sample.json
+not-reviewed	Checks and fixtures	examples/discover-document-preview.json
+not-reviewed	Checks and fixtures	examples/goal_agent_demo.json
+not-reviewed	Checks and fixtures	examples/guarded_finish.json
+not-reviewed	Checks and fixtures	examples/guarded_goal.json
+not-reviewed	Checks and fixtures	examples/guarded_prepare.json
+not-reviewed	Checks and fixtures	examples/handoff-checklist.json
+not-reviewed	Checks and fixtures	examples/handoff-language-evaluation.json
+partially-reviewed	Checks and fixtures	examples/plan_cs16_bsp_route.py
+not-reviewed	Checks and fixtures	examples/reflex_dev_probe.rs
+not-reviewed	Checks and fixtures	examples/sculpt_zxc_body.py
+not-reviewed	Checks and fixtures	examples/skill-sdk.json
+not-reviewed	Checks and fixtures	examples/smoke_flow.json
+reviewed	Checks and fixtures	examples/test_cs16_bsp_recovery.py
+partially-reviewed	Web lab	games/citadel-zero/game.js
+not-reviewed	Web lab	games/citadel-zero/index.html
+reviewed	Web lab	games/citadel-zero/simulation.test.js
+not-reviewed	Web lab	games/citadel-zero/strategy.js
+not-reviewed	Web lab	games/citadel-zero/strategy.test.js
+not-reviewed	Web lab	games/citadel-zero/style.css
+partially-reviewed	Gameplay	games/cs16-practice/fixtures/observe_approaches.inc
+partially-reviewed	Gameplay	games/cs16-practice/reflexcore-lobby.cfg
+partially-reviewed	Gameplay	games/cs16-practice/reflexcore_lobby.sma
+reviewed	Gameplay	games/cs16-practice/reflexcore_lobby_actor.inc
+reviewed	Gameplay	games/cs16-practice/reflexcore_lobby_learning.inc
+reviewed	Gameplay	games/cs16-practice/reflexcore_lobby_navigation.inc
+partially-reviewed	Gameplay	games/cs16-practice/reflexcore_practice.sma
+partially-reviewed	Installer	packaging/Build-WindowsRelease.ps1
+partially-reviewed	Installer	packaging/ReflexCore-InstallTransaction.cs
+not-reviewed	Installer	packaging/ReflexCore-InstallWizard.cs
+partially-reviewed	Installer	packaging/ReflexCore-Setup.cs
+partially-reviewed	Installer	packaging/ReflexCore-ShellRegistration.cs
+not-reviewed	Bridge plugin	plugins/reflexcore/.codex-plugin/plugin.json
+not-reviewed	Bridge plugin	plugins/reflexcore/skills/offline-lab-evidence/SKILL.md
+partially-reviewed	Bridge plugin	plugins/reflexcore/skills/reflex-continue-prompt/SKILL.md
+not-reviewed	Bridge plugin	plugins/reflexcore/skills/reflex-continue/SKILL.md
+not-reviewed	Bridge plugin	plugins/reflexcore/skills/reflex-resume/SKILL.md
+partially-reviewed	Bridge plugin	plugins/reflexcore/skills/reflex-validate/SKILL.md
+not-reviewed	Bridge plugin	plugins/reflexcore/skills/release-check/SKILL.md
+partially-reviewed	Bridge plugin	plugins/reflexcore/skills/tip-top/SKILL.md
+not-reviewed	Web lab	sandbox/citadel-zero/agent-headless.js
+not-reviewed	Web lab	sandbox/citadel-zero/agent-policy.js
+not-reviewed	Web lab	sandbox/citadel-zero/agent-policy.test.js
+partially-reviewed	Web lab	sandbox/citadel-zero/agent-rust.js
+not-reviewed	Web lab	sandbox/citadel-zero/agent-rust.test.js
+partially-reviewed	Web lab	sandbox/citadel-zero/agent-ui.js
+not-reviewed	Web lab	sandbox/citadel-zero/deployment.test.js
+partially-reviewed	Web lab	sandbox/citadel-zero/game.js
+not-reviewed	Web lab	sandbox/citadel-zero/index.html
+not-reviewed	Web lab	sandbox/citadel-zero/ocean-arena.css
+not-reviewed	Web lab	sandbox/citadel-zero/ocean-arena.html
+not-reviewed	Web lab	sandbox/citadel-zero/ocean-arena.js
+not-reviewed	Web lab	sandbox/citadel-zero/simulation.test.js
+not-reviewed	Web lab	sandbox/citadel-zero/strategy.js
+not-reviewed	Web lab	sandbox/citadel-zero/strategy.test.js
+not-reviewed	Web lab	sandbox/citadel-zero/style.css
+not-reviewed	Web lab	sandbox/citadel-zero/visibility.test.js
+not-reviewed	Web lab	sandbox/citadel-zero/warfare.test.js
+partially-reviewed	Rust runtime	src/agent.rs
+partially-reviewed	Rust runtime	src/agent_memory.rs
+not-reviewed	Rust runtime	src/bin/reflex-observer.rs
+not-reviewed	Rust runtime	src/bin/reflex-vision-capture.rs
+not-reviewed	Rust runtime	src/bin/reflex-vision-capture/wgc.rs
+not-reviewed	Rust runtime	src/citadel_bridge.rs
+not-reviewed	Rust runtime	src/cs16.rs
+not-reviewed	Rust runtime	src/cs16_benchmark.rs
+not-reviewed	Rust runtime	src/cs16_combat_fixture.rs
+not-reviewed	Rust runtime	src/cs16_demo.rs
+not-reviewed	Rust runtime	src/cs16_learning.rs
+partially-reviewed	Rust runtime	src/cs16_learning/observation.rs
+not-reviewed	Rust runtime	src/cs16_learning/qualification.rs
+not-reviewed	Rust runtime	src/cs16_learning/status_v2.rs
+partially-reviewed	Rust runtime	src/cs16_learning/store.rs
+not-reviewed	Rust runtime	src/cs16_learning/tests.rs
+not-reviewed	Rust runtime	src/cs16_practice.rs
+not-reviewed	Rust runtime	src/cs16_probe.rs
+not-reviewed	Rust runtime	src/cs16_route.rs
+partially-reviewed	Rust runtime	src/dev_context.rs
+partially-reviewed	Rust runtime	src/dev_task.rs
+not-reviewed	Rust runtime	src/engineering_memory.rs
+partially-reviewed	Rust runtime	src/flow.rs
+partially-reviewed	Rust runtime	src/handoff.rs
+not-reviewed	Rust runtime	src/handoff/tests.rs
+not-reviewed	Rust runtime	src/hook_arrival.rs
+partially-reviewed	Rust runtime	src/learning.rs
+not-reviewed	Rust runtime	src/legacy_demo.rs
+partially-reviewed	Rust runtime	src/local_files.rs
+partially-reviewed	Rust runtime	src/main.rs
+not-reviewed	Rust runtime	src/neural_runtime.rs
+not-reviewed	Rust runtime	src/neural_runtime/b7999-windows-cpu.sha256
+partially-reviewed	Rust runtime	src/neural_runtime/campaign.rs
+not-reviewed	Rust runtime	src/neural_runtime/campaign/recovery_tests.rs
+partially-reviewed	Rust runtime	src/neural_runtime/evaluation.rs
+partially-reviewed	Rust runtime	src/neural_runtime/evaluation/tests.rs
+not-reviewed	Rust runtime	src/neural_runtime/intent-repair-v2.json
+partially-reviewed	Rust runtime	src/neural_runtime/llama.rs
+partially-reviewed	Rust runtime	src/neural_runtime/ollama.rs
+partially-reviewed	Rust runtime	src/neural_runtime/owned.rs
+not-reviewed	Rust runtime	src/observer.rs
+not-reviewed	Rust runtime	src/privacy.rs
+not-reviewed	Rust runtime	src/repository_knowledge.rs
+partially-reviewed	Rust runtime	src/skill_registry.rs
+partially-reviewed	Rust runtime	src/skill_registry/admission.rs
+partially-reviewed	Rust runtime	src/skill_registry/admission/tests.rs
+partially-reviewed	Rust runtime	src/skill_registry/composition.rs
+partially-reviewed	Rust runtime	src/skill_registry/discovery.rs
+partially-reviewed	Rust runtime	src/skill_registry/experience.rs
+partially-reviewed	Rust runtime	src/skill_registry/experience/tests.rs
+partially-reviewed	Rust runtime	src/skill_registry/saved_text.rs
+partially-reviewed	Rust runtime	src/skill_registry/sdk.rs
+partially-reviewed	Rust runtime	src/skill_registry/sdk/effect.rs
+not-reviewed	Rust runtime	src/skill_registry/sdk/tests.rs
+partially-reviewed	Rust runtime	src/task_integrity.rs
+partially-reviewed	Rust runtime	src/uia_actions.rs
+not-reviewed	Rust runtime	src/uia_actions/metrics.rs
+partially-reviewed	Rust runtime	src/uia_actions/session.rs
+not-reviewed	Rust runtime	src/uia_explorer.rs
+partially-reviewed	Rust runtime	src/unified.rs
+not-reviewed	Rust runtime	src/vision.rs
+not-reviewed	Rust runtime	src/window_diff.rs
+partially-reviewed	Rust runtime	src/world.rs
+not-reviewed	Rust runtime	src/world/tests.rs
+partially-reviewed	Rust runtime	src/world/tracking.rs
+partially-reviewed	Rust runtime	src/world/tracking/reconcile.rs
+partially-reviewed	Rust runtime	src/world/tracking/reconcile/planning.rs
+partially-reviewed	Rust runtime	src/world/tracking/reconcile/planning/focused.rs
+not-reviewed	Rust runtime	src/world/tracking/reconcile/planning/focused_transport.ps1
+partially-reviewed	Rust runtime	src/world/tracking/reconcile/planning/router.rs
+partially-reviewed	Rust runtime	src/world/tracking/reconcile/planning/tests.rs
+partially-reviewed	Rust runtime	src/world/tracking/reconcile/tests.rs
+not-reviewed	Rust runtime	src/world/tracking/tests.rs
+not-reviewed	Checks and fixtures	tasks/CS16PracticeResources.ps1
+not-reviewed	Checks and fixtures	tasks/Compare-LocalModels.ps1
+not-reviewed	Checks and fixtures	tasks/Measure-Diagnostics.ps1
+not-reviewed	Checks and fixtures	tasks/Measure-Queue.ps1
+not-reviewed	Checks and fixtures	tasks/Measure-StudioShell.ps1
+not-reviewed	Checks and fixtures	tasks/Measure-TaskStop.ps1
+partially-reviewed	Checks and fixtures	tasks/Test-CS16ApproachObservations.ps1
+partially-reviewed	Checks and fixtures	tasks/Test-CS16AutoRoute.ps1
+partially-reviewed	Checks and fixtures	tasks/Test-CS16CombatFixture.ps1
+partially-reviewed	Checks and fixtures	tasks/Test-CS16LobbyService.ps1
+not-reviewed	Checks and fixtures	tasks/Test-Citadel.ps1
+not-reviewed	Checks and fixtures	tasks/Test-CognitiveRouter.py
+not-reviewed	Checks and fixtures	tasks/Test-DevBuildIsolation.ps1
+not-reviewed	Checks and fixtures	tasks/Test-DevContext.ps1
+not-reviewed	Checks and fixtures	tasks/Test-DevContinuation.ps1
+not-reviewed	Checks and fixtures	tasks/Test-DevGuard.ps1
+not-reviewed	Checks and fixtures	tasks/Test-DevRegistry.ps1
+not-reviewed	Checks and fixtures	tasks/Test-DevResume.ps1
+not-reviewed	Checks and fixtures	tasks/Test-EngineeringMemory.ps1
+not-reviewed	Checks and fixtures	tasks/Test-ExtensionRename.ps1
+not-reviewed	Checks and fixtures	tasks/Test-FocusedReasoning.py
+partially-reviewed	Checks and fixtures	tasks/Test-Handoff.ps1
+not-reviewed	Checks and fixtures	tasks/Test-HandoffDraft.ps1
+not-reviewed	Checks and fixtures	tasks/Test-HookIngress.ps1
+not-reviewed	Checks and fixtures	tasks/Test-ManagedEvents.ps1
+not-reviewed	Checks and fixtures	tasks/Test-NotepadSkill.ps1
+partially-reviewed	Checks and fixtures	tasks/Test-Queue.ps1
+partially-reviewed	Checks and fixtures	tasks/Test-ReflexVisionWindow.ps1
+not-reviewed	Checks and fixtures	tasks/Test-RepositoryConsistency.ps1
+not-reviewed	Checks and fixtures	tasks/Test-RepositoryKnowledge.ps1
+not-reviewed	Checks and fixtures	tasks/Test-SkillAdmission.py
+not-reviewed	Checks and fixtures	tasks/Test-SkillDiscovery.ps1
+not-reviewed	Checks and fixtures	tasks/Test-SkillMemory.ps1
+not-reviewed	Checks and fixtures	tasks/Test-SkillQualification.ps1
+not-reviewed	Checks and fixtures	tasks/Test-SkillSdk.py
+not-reviewed	Checks and fixtures	tasks/Test-TextComposition.ps1
+not-reviewed	Checks and fixtures	tasks/Test-TipTopDiscovery.ps1
+not-reviewed	Checks and fixtures	tasks/Test-WorldObservation.py
+not-reviewed	Checks and fixtures	tasks/Test-WorldPlanning.py
+not-reviewed	Checks and fixtures	tasks/Test-WorldReconciliation.py
+not-reviewed	Checks and fixtures	tasks/Test-WorldStateQualification.py
+not-reviewed	Checks and fixtures	tasks/Test-WorldStateQueue.ps1
+not-reviewed	Checks and fixtures	tasks/Test-WorldTracking.py
+not-reviewed	Checks and fixtures	tasks/agent-background.ps1
+not-reviewed	Checks and fixtures	tasks/agent-demo.ps1
+not-reviewed	Checks and fixtures	tasks/compare_goal_planner.py
+not-reviewed	Checks and fixtures	tasks/compose-text.ps1
+not-reviewed	Checks and fixtures	tasks/dev-apply.ps1
+not-reviewed	Checks and fixtures	tasks/hotkey-test.ps1
+not-reviewed	Checks and fixtures	tasks/notepad-save.ps1
+not-reviewed	Checks and fixtures	tasks/notepad-visual.ps1
+reviewed	Checks and fixtures	tasks/rename-extensions.ps1
+not-reviewed	Checks and fixtures	tasks/smoke.ps1
+not-reviewed	Checks and fixtures	tasks/verify-handoff.ps1
+partially-reviewed	Checks and fixtures	tests/managed_campaign.rs
+not-reviewed	Checks and fixtures	tests/managed_console.py
+not-reviewed	Checks and fixtures	tests/neural_evaluation.rs
+not-reviewed	Windows tools	tools/Benchmark-ReflexLatency.ps1
+not-reviewed	Windows tools	tools/Benchmark-ReflexQwen.ps1
+not-reviewed	Windows tools	tools/Compare-IntegrationBranches.ps1
+not-reviewed	Windows tools	tools/Compare-NativeSession.ps1
+not-reviewed	Windows tools	tools/Compare-ReflexBench.ps1
+partially-reviewed	Windows tools	tools/DevContinuation.ps1
+not-reviewed	Windows tools	tools/Ensure-ReflexCore-Tray.ps1
+not-reviewed	Windows tools	tools/Export-ReflexDiagnostics.ps1
+not-reviewed	Windows tools	tools/Import-StudioFontCollection.py
+not-reviewed	Windows tools	tools/Install-ReflexCoreShortcut.ps1
+partially-reviewed	Windows tools	tools/Invoke-DevObserver.ps1
+not-reviewed	Windows tools	tools/Measure-DevBuild.ps1
+not-reviewed	Windows tools	tools/Measure-NativeSession.ps1
+not-reviewed	Windows tools	tools/Measure-SkillTransfer.ps1
+not-reviewed	Windows tools	tools/Read-DevUsage.ps1
+not-reviewed	Windows tools	tools/Record-DevHook.ps1
+not-reviewed	Windows tools	tools/ReflexCore-CS16Coach.ps1
+partially-reviewed	Windows tools	tools/ReflexCore-CS16Lobby.ps1
+partially-reviewed	Windows tools	tools/ReflexCore-CS16LobbyService.ps1
+not-reviewed	Windows tools	tools/ReflexCore-CS16Practice.cs
+not-reviewed	Windows tools	tools/ReflexCore-CS16Practice.ps1
+not-reviewed	Windows tools	tools/ReflexCore-Companion.cs
+partially-reviewed	Windows tools	tools/ReflexCore-CompanionHost.cs
+not-reviewed	Windows tools	tools/ReflexCore-Control.ps1
+not-reviewed	Windows tools	tools/ReflexCore-ControlCenter.cs
+not-reviewed	Windows tools	tools/ReflexCore-ControlCenter.ps1
+partially-reviewed	Windows tools	tools/ReflexCore-DevGuard.ps1
+not-reviewed	Windows tools	tools/ReflexCore-Diagnostics.cs
+partially-reviewed	Windows tools	tools/ReflexCore-ExtensionRename.cs
+not-reviewed	Windows tools	tools/ReflexCore-Fixture.ps1
+not-reviewed	Windows tools	tools/ReflexCore-FolderWorkflow.cs
+not-reviewed	Windows tools	tools/ReflexCore-HandoffDraft.cs
+not-reviewed	Windows tools	tools/ReflexCore-Launcher.cs
+partially-reviewed	Windows tools	tools/ReflexCore-LocalVision-CS16.ps1
+not-reviewed	Windows tools	tools/ReflexCore-ManagedEvents.ps1
+not-reviewed	Windows tools	tools/ReflexCore-Mcp.cs
+partially-reviewed	Windows tools	tools/ReflexCore-Mcp.ps1
+not-reviewed	Windows tools	tools/ReflexCore-McpLab.cs
+not-reviewed	Windows tools	tools/ReflexCore-MenuStyle.cs
+not-reviewed	Windows tools	tools/ReflexCore-ModelPanel.cs
+not-reviewed	Windows tools	tools/ReflexCore-Models.ps1
+not-reviewed	Windows tools	tools/ReflexCore-NeuralReservation.ps1
+not-reviewed	Windows tools	tools/ReflexCore-NotepadReceipt.ps1
+partially-reviewed	Windows tools	tools/ReflexCore-Queue.cs
+reviewed	Windows tools	tools/ReflexCore-QueuedWorker.ps1
+not-reviewed	Windows tools	tools/ReflexCore-ReflexVision.ps1
+not-reviewed	Windows tools	tools/ReflexCore-ResourceCounters.cs
+partially-reviewed	Windows tools	tools/ReflexCore-SharedControl.cs
+not-reviewed	Windows tools	tools/ReflexCore-SharedControl.ps1
+not-reviewed	Windows tools	tools/ReflexCore-SkillMemory.ps1
+not-reviewed	Windows tools	tools/ReflexCore-StudioHost.cs
+not-reviewed	Windows tools	tools/ReflexCore-StudioHost.manifest
+not-reviewed	Windows tools	tools/ReflexCore-ThemePalettes.cs
+partially-reviewed	Windows tools	tools/ReflexCore-Tray.cs
+not-reviewed	Windows tools	tools/ReflexCore-Tray.ps1
+not-reviewed	Windows tools	tools/ReflexCore-UnifiedShell.cs
+not-reviewed	Windows tools	tools/ReflexCore-VisionHost.cs
+not-reviewed	Windows tools	tools/ReflexCore-VisionLoop.ps1
+not-reviewed	Windows tools	tools/ReflexCore.StudioHost.csproj
+not-reviewed	Windows tools	tools/ReflexDev-Lib.ps1
+not-reviewed	Windows tools	tools/ReflexDev-Worker.ps1
+not-reviewed	Windows tools	tools/ReflexDev.ps1
+not-reviewed	Windows tools	tools/ReflexGame-RustBridge.cs
+not-reviewed	Windows tools	tools/ReflexGame-Server.cs
+not-reviewed	Windows tools	tools/ReflexGame-Server.ps1
+not-reviewed	Windows tools	tools/ReflexVision-Capture.cs
+not-reviewed	Windows tools	tools/ReflexVision-Detector.cs
+partially-reviewed	Windows tools	tools/ReflexVision-PersonSession.cs
+not-reviewed	Windows tools	tools/ReflexVision-Preview.cs
+partially-reviewed	Windows tools	tools/ReflexVision-WindowSession.cs
+not-reviewed	Windows tools	tools/Register-ReflexCompanion.ps1
+not-reviewed	Windows tools	tools/Resolve-DevCi.ps1
+not-reviewed	Windows tools	tools/Review-ReflexPerformance.ps1
+not-reviewed	Windows tools	tools/Run-ReflexBenchmark.ps1
+not-reviewed	Windows tools	tools/Set-DevHooks.ps1
+partially-reviewed	Windows tools	tools/Set-DevWorktree.ps1
+not-reviewed	Windows tools	tools/SkillBenchmarkJob.cs
+not-reviewed	Windows tools	tools/Start-ReflexCore-TrayHidden.vbs
+not-reviewed	Windows tools	tools/Start-ReflexCore.ps1
+not-reviewed	Windows tools	tools/Start-ReflexDiagnostics.ps1
+not-reviewed	Windows tools	tools/Submit-ReflexJob.ps1
+not-reviewed	Windows tools	tools/Test-NativeSession.ps1
+not-reviewed	Windows tools	tools/evaluate-reflexvision.py
+not-reviewed	Windows tools	tools/reflexvision_players.py
+not-reviewed	Windows tools	tools/reflexvision_scene.py
+not-reviewed	Windows tools	tools/score-reflexvision.mjs
+not-reviewed	Studio	ui/AppearanceStudio.cs
+excluded-media	Studio	ui/Art/alien-alloy.png
+excluded-media	Studio	ui/Art/alien-studio.png
+excluded-media	Studio	ui/Art/dark-forged.png
+excluded-media	Studio	ui/Art/gothic-studio.png
+excluded-media	Studio	ui/Art/zxc-2003-studio.png
+excluded-media	Studio	ui/Art/zxc-overdrive-rain.png
+not-reviewed	Studio	ui/CommandCenterLayout.cs
+not-reviewed	Studio	ui/CompanionCharacterEditor.cs
+not-reviewed	Studio	ui/CompanionStudio.cs
+not-reviewed	Studio	ui/Controls.cs
+partially-reviewed	Studio	ui/Cs16LobbySession.cs
+not-reviewed	Studio	ui/DesktopBackdrop.cs
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/bodonimoda.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/bricolagegrotesque.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/cascadiacode.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/chakrapetch.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/cinzel.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/comfortaa.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/commissioner.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/cormorantgaramond.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/dmsans.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/exo2.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/firacode.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/firamono.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/fraunces.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/geist.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/geistmono.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/geologica.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/golostext.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/ibmplexmono.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/ibmplexsans.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/inconsolata.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/instrumentsans.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/instrumentserif.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/inter.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/iosevka.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/jetbrainsmono.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/jost.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/literata.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/manrope.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/marcellus.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/martianmono.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/michroma.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/nunito.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/onest.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/orbitron.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/outfit.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/oxanium.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/playfairdisplay.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/plusjakartasans.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/quicksand.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/rajdhani.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/rubik.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/saira.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/sourcecodepro.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/sourcesans3.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/spacegrotesk.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/spacemono.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/spectral.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/syne.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/tomorrow.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/unbounded.txt
+excluded-third-party-notice	Studio	ui/Fonts/Licenses/urbanist.txt
+excluded-media	Studio	ui/Fonts/bodonimoda.ttf
+excluded-media	Studio	ui/Fonts/bricolagegrotesque.ttf
+excluded-media	Studio	ui/Fonts/cascadiacode.ttf
+not-reviewed	Studio	ui/Fonts/catalog.json
+excluded-media	Studio	ui/Fonts/chakrapetch.ttf
+excluded-media	Studio	ui/Fonts/cinzel.ttf
+excluded-media	Studio	ui/Fonts/comfortaa.ttf
+excluded-media	Studio	ui/Fonts/commissioner.ttf
+excluded-media	Studio	ui/Fonts/cormorantgaramond.ttf
+excluded-media	Studio	ui/Fonts/dmsans.ttf
+excluded-media	Studio	ui/Fonts/exo2.ttf
+excluded-media	Studio	ui/Fonts/firacode.ttf
+excluded-media	Studio	ui/Fonts/firamono.ttf
+excluded-media	Studio	ui/Fonts/fraunces.ttf
+excluded-media	Studio	ui/Fonts/geist.ttf
+excluded-media	Studio	ui/Fonts/geistmono.ttf
+excluded-media	Studio	ui/Fonts/geologica.ttf
+excluded-media	Studio	ui/Fonts/golostext.ttf
+excluded-media	Studio	ui/Fonts/ibmplexmono.ttf
+excluded-media	Studio	ui/Fonts/ibmplexsans.ttf
+excluded-media	Studio	ui/Fonts/inconsolata.ttf
+excluded-media	Studio	ui/Fonts/instrumentsans.ttf
+excluded-media	Studio	ui/Fonts/instrumentserif.ttf
+excluded-media	Studio	ui/Fonts/inter.ttf
+excluded-media	Studio	ui/Fonts/iosevka.ttf
+excluded-media	Studio	ui/Fonts/jetbrainsmono.ttf
+excluded-media	Studio	ui/Fonts/jost.ttf
+excluded-media	Studio	ui/Fonts/literata.ttf
+excluded-media	Studio	ui/Fonts/manrope.ttf
+excluded-media	Studio	ui/Fonts/marcellus.ttf
+excluded-media	Studio	ui/Fonts/martianmono.ttf
+excluded-media	Studio	ui/Fonts/michroma.ttf
+excluded-media	Studio	ui/Fonts/nunito.ttf
+excluded-media	Studio	ui/Fonts/onest.ttf
+excluded-media	Studio	ui/Fonts/orbitron.ttf
+excluded-media	Studio	ui/Fonts/outfit.ttf
+excluded-media	Studio	ui/Fonts/oxanium.ttf
+excluded-media	Studio	ui/Fonts/playfairdisplay.ttf
+excluded-media	Studio	ui/Fonts/plusjakartasans.ttf
+excluded-media	Studio	ui/Fonts/quicksand.ttf
+excluded-media	Studio	ui/Fonts/rajdhani.ttf
+excluded-media	Studio	ui/Fonts/rubik.ttf
+excluded-media	Studio	ui/Fonts/saira.ttf
+excluded-media	Studio	ui/Fonts/sourcecodepro.ttf
+excluded-media	Studio	ui/Fonts/sourcesans3.ttf
+excluded-media	Studio	ui/Fonts/spacegrotesk.ttf
+excluded-media	Studio	ui/Fonts/spacemono.ttf
+excluded-media	Studio	ui/Fonts/spectral.ttf
+excluded-media	Studio	ui/Fonts/syne.ttf
+excluded-media	Studio	ui/Fonts/tomorrow.ttf
+excluded-media	Studio	ui/Fonts/unbounded.ttf
+excluded-media	Studio	ui/Fonts/urbanist.ttf
+not-reviewed	Studio	ui/GlassMaterial.cs
+not-reviewed	Studio	ui/HackerRain.cs
+not-reviewed	Studio	ui/LivingDesign.xaml
+not-reviewed	Studio	ui/LivingMotion.cs
+not-reviewed	Studio	ui/LivingOverview.cs
+not-reviewed	Studio	ui/LivingQueue.cs
+not-reviewed	Studio	ui/LivingShell.cs
+not-reviewed	Studio	ui/LivingSkills.cs
+partially-reviewed	Studio	ui/LocalPlay.cs
+partially-reviewed	Studio	ui/LocalPlayTools.cs
+partially-reviewed	Studio	ui/LocalPlayVision.cs
+not-reviewed	Studio	ui/McpSettings.cs
+not-reviewed	Studio	ui/Motion.cs
+not-reviewed	Studio	ui/NavigationHistory.cs
+not-reviewed	Studio	ui/NavigationStyle.cs
+not-reviewed	Studio	ui/OrbitalRibbon.cs
+not-reviewed	Studio	ui/ReflexCore.Studio.csproj
+not-reviewed	Studio	ui/StudioHandoffForm.cs
+not-reviewed	Studio	ui/StudioMaterials.cs
+not-reviewed	Studio	ui/StudioMotion.cs
+not-reviewed	Studio	ui/StudioSwitch.cs
+not-reviewed	Studio	ui/StudioTaskbar.cs
+not-reviewed	Studio	ui/StudioText.cs
+not-reviewed	Studio	ui/StudioWindow.cs
+not-reviewed	Studio	ui/ThemeGallery.cs
+not-reviewed	Studio	ui/ThemeStyles.cs
+not-reviewed	Studio	ui/Themes.cs
+not-reviewed	Studio	ui/TypographyStudio.cs
+partially-reviewed	Studio	ui/WidgetSettings.cs
+not-reviewed	Studio	ui/WindowChrome.cs
