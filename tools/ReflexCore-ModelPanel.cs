@@ -58,16 +58,27 @@ namespace ReflexCore.Control
             root=project;tool=Path.Combine(root,"tools","ReflexCore-Models.ps1");settings=Path.Combine(root,"data","settings","ollama-local.json");
             BackColor=bg;ForeColor=fg;Dock=DockStyle.Fill;Font=new Font("Segoe UI",10);
             TableLayoutPanel outer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,BackColor=bg,Padding=new Padding(14,8,14,8)};
-            outer.RowStyles.Add(new RowStyle(SizeType.Absolute,63));outer.RowStyles.Add(new RowStyle(SizeType.Absolute,94));
+            outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            outer.RowStyles.Add(new RowStyle(SizeType.Absolute,36));outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.RowStyles.Add(new RowStyle(SizeType.Absolute,68));
             Controls.Add(outer);
-            outer.RowStyles[0].Height=30;
-            outer.Controls.Add(new Label{Text="Local models · Ollama",Dock=DockStyle.Fill,ForeColor=fg},0,0);
-            var commands=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,WrapContents=true,BackColor=panel,Padding=new Padding(8,7,8,5)};
-            outer.Controls.Add(commands,0,1);
-            commands.Controls.Add(new Label{Text="Model",ForeColor=fg,Width=65,Height=30,TextAlign=ContentAlignment.MiddleLeft});
+            outer.Controls.Add(new Label{Text="Local models · Ollama",Dock=DockStyle.Fill,ForeColor=fg,
+                Font=new Font(Font.FontFamily,12,FontStyle.Bold)},0,0);
+            var modelCard=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                ColumnCount=1,RowCount=2,BackColor=panel,Padding=new Padding(12,9,12,3),Margin=new Padding(0,0,0,12)};
+            modelCard.Tag=new Action<Color,Color,Color>((card,ink,outline)=>modelCard.BackColor=card);
+            modelCard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            modelCard.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            modelCard.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            outer.Controls.Add(modelCard,0,1);
+            var fields=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                WrapContents=false,Margin=new Padding(0,0,0,5),BackColor=Color.Transparent};
+            var commands=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                WrapContents=false,Margin=new Padding(0),BackColor=Color.Transparent};
+            modelCard.Controls.Add(fields,0,0);modelCard.Controls.Add(commands,0,1);
+            fields.Controls.Add(new Label{Text="Model",ForeColor=fg,Width=54,Height=30,TextAlign=ContentAlignment.MiddleLeft,BackColor=Color.Transparent});
             models=new ThemedModelPicker{DropDownStyle=ComboBoxStyle.DropDownList,DrawMode=DrawMode.OwnerDrawFixed,
-                FlatStyle=FlatStyle.Flat,Width=240,Height=31,BackColor=panel,ForeColor=fg};
+                FlatStyle=FlatStyle.Flat,Width=224,Height=31,BackColor=panel,ForeColor=fg,AccessibleName="Model"};
             models.DrawItem+=(sender,args)=>{
                 bool selected=(args.State&DrawItemState.Selected)!=0 && (args.State&DrawItemState.ComboBoxEdit)==0;
                 Color background=selected?models.ForeColor:models.BackColor;
@@ -76,16 +87,16 @@ namespace ReflexCore.Control
                     models.Font,args.Bounds,selected?models.BackColor:models.ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
                 args.DrawFocusRectangle();
             };
-            commands.Controls.Add(models);
-            commands.Controls.Add(new Label{Text="Minutes",ForeColor=fg,Width=61,Height=30,TextAlign=ContentAlignment.MiddleRight});
-            minutes=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=1,Maximum=240,Value=15,Width=62,BackColor=panel,ForeColor=fg};commands.Controls.Add(minutes);
-            loadButton=MakeModelButton("▶  LOAD MODEL",147,()=>Call("Load",true));commands.Controls.Add(loadButton);
-            stopButton=MakeModelButton("■  UNLOAD MODEL",161,()=>Call("Stop",true));commands.Controls.Add(stopButton);
-            refreshButton=MakeModelButton("↻  REFRESH",145,()=>Call("List",false));commands.Controls.Add(refreshButton);
-            benchmarkButton=MakeModelButton("TEST QWEN ×3",150,()=>Call("Benchmark",false));commands.Controls.Add(benchmarkButton);
-            allButton=MakeModelButton("■  STOP ALL",155,()=>{
+            fields.Controls.Add(models);
+            fields.Controls.Add(new Label{Text="Minutes",ForeColor=fg,Width=61,Height=30,TextAlign=ContentAlignment.MiddleRight,BackColor=Color.Transparent});
+            minutes=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=1,Maximum=240,Value=15,Width=62,BackColor=panel,ForeColor=fg,AccessibleName="Load duration in minutes"};fields.Controls.Add(minutes);
+            loadButton=MakeModelButton("Load model",()=>Call("Load",true),true);commands.Controls.Add(loadButton);
+            stopButton=MakeModelButton("Unload model",()=>Call("Stop",true));commands.Controls.Add(stopButton);
+            refreshButton=MakeModelButton("Refresh",()=>Call("List",false));commands.Controls.Add(refreshButton);
+            benchmarkButton=MakeModelButton("Test Qwen ×3",()=>Call("Benchmark",false));commands.Controls.Add(benchmarkButton);
+            allButton=MakeModelButton("Stop all",()=>{
                 if(MessageBox.Show("Stop ReflexCore tasks and unload all local Ollama models?\nThis also unloads models in use by other Ollama clients.","ReflexCore — Confirm Stop All",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes)EmergencyStop();
-            });allButton.BackColor=Color.FromArgb(105,43,47);commands.Controls.Add(allButton);
+            },false,true);commands.Controls.Add(allButton);
             var settingsPane=new Panel{Dock=DockStyle.Fill,BackColor=bg};outer.Controls.Add(settingsPane,0,2);
             var selector=new FlowLayoutPanel{Dock=DockStyle.Top,Height=44,WrapContents=false};
             var sections=new Panel{Dock=DockStyle.Fill};
@@ -93,8 +104,12 @@ namespace ReflexCore.Control
             var basic=new Panel{Dock=DockStyle.Fill,BackColor=bg};
             var advanced=new Panel{Dock=DockStyle.Fill,BackColor=bg,Visible=false};
             sections.Controls.Add(advanced);sections.Controls.Add(basic);
-            selector.Controls.Add(MakeModelButton("BASIC",107,()=>{advanced.Hide();basic.Show();basic.BringToFront();}));
-            selector.Controls.Add(MakeModelButton("ADVANCED",127,()=>{basic.Hide();advanced.Show();advanced.BringToFront();}));
+            var basicButton=MakeModelButton("Basic",()=>{advanced.Hide();basic.Show();basic.BringToFront();});
+            var advancedButton=MakeModelButton("Advanced",()=>{basic.Hide();advanced.Show();advanced.BringToFront();});
+            basicButton.SelectAction(true);
+            basicButton.Click+=delegate{basicButton.SelectAction(true);advancedButton.SelectAction(false);};
+            advancedButton.Click+=delegate{basicButton.SelectAction(false);advancedButton.SelectAction(true);};
+            selector.Controls.Add(basicButton);selector.Controls.Add(advancedButton);
             var basicFlow=SettingsFlow(basic);var advancedFlow=SettingsFlow(advanced);
             temp=Field(basicFlow,"Temperature",0m,2m,0.05m,2,"Use 0 for repeatable decisions. Higher values increase variety.");
             context=Field(basicFlow,"Context (num_ctx)",512m,8192m,256m,0,"Context size defaults to 2048. At 4096 or more, expect higher RAM and VRAM use.");
@@ -106,36 +121,48 @@ namespace ReflexCore.Control
             threads=Field(advancedFlow,"CPU threads (0 = auto)",0m,32m,1m,0,"CPU threads for inference. Use 0 for automatic selection.");
             gpu=Field(advancedFlow,"GPU layers (-1 = auto)",-1m,99m,1m,0,"Layers assigned to the GPU. High values may exhaust 4 GB of VRAM.");
             seed=Field(advancedFlow,"Seed (-1 = auto)",-1m,2147483647m,1m,0,"A fixed seed improves repeatability. Use -1 for the default.");
-            advancedFlow.Controls.Add(new Label{Text="These settings apply to local Qwen in Shared Control. OpenAI API and Citadel use their own settings.",ForeColor=muted,AutoSize=false,Width=760,Height=52,Margin=new Padding(8,12,8,8)});
-            var footer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2};footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,240));
+            advancedFlow.Controls.Add(new Label{Text="These settings apply to local Qwen in Shared Control. OpenAI API and Citadel use their own settings.",
+                ForeColor=muted,AutoSize=true,Dock=DockStyle.Top,Margin=new Padding(8,12,8,8)});
+            var footer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2};footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             footer.RowStyles.Add(new RowStyle(SizeType.Absolute,30));footer.RowStyles.Add(new RowStyle(SizeType.Absolute,29));outer.Controls.Add(footer,0,3);
             stage=new Label{Text="Checking Ollama status…",Dock=DockStyle.Fill,ForeColor=muted,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};footer.Controls.Add(stage,0,0);
             leaseStatus=new Label{Text="Checking loaded models through Ollama /api/ps",Dock=DockStyle.Fill,ForeColor=green,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};footer.Controls.Add(leaseStatus,0,1);
-            saveButton=MakeModelButton("SAVE SETTINGS",230,Save);saveButton.Dock=DockStyle.Fill;footer.Controls.Add(saveButton,1,0);footer.SetRowSpan(saveButton,2);
+            saveButton=MakeModelButton("Save settings",Save);saveButton.Anchor=AnchorStyles.Right;footer.Controls.Add(saveButton,1,0);footer.SetRowSpan(saveButton,2);
             LoadSettings();
             leasePollTimer=new System.Windows.Forms.Timer{Interval=4000};
             leasePollTimer.Tick+=delegate{PollLease();};leasePollTimer.Start();
             Disposed+=delegate{leasePollTimer.Stop();leasePollTimer.Dispose();};
             HandleCreated+=delegate{if(!initialSelection){initialSelection=true;Call("List",false);}PollLease();};
         }
-        static FlowLayoutPanel SettingsFlow(Panel tab)
+        static TableLayoutPanel SettingsFlow(Panel tab)
         {
-            var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,WrapContents=false,FlowDirection=FlowDirection.TopDown,Padding=new Padding(12,9,12,12),BackColor=Color.FromArgb(11,19,18)};
-            tab.Controls.Add(flow);
-            flow.Resize+=delegate{foreach(System.Windows.Forms.Control c in flow.Controls)if(c is Panel)c.Width=Math.Max(450,flow.ClientSize.Width-44);};
-            return flow;
+            tab.AutoScroll=true;
+            var stack=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                ColumnCount=1,RowCount=0,Padding=new Padding(12,9,12,12),BackColor=Color.Transparent};
+            stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            tab.Controls.Add(stack);
+            return stack;
         }
-        NumericUpDown Field(FlowLayoutPanel parent,string title,decimal min,decimal max,decimal step,int decimals,string explanation)
+        NumericUpDown Field(TableLayoutPanel parent,string title,decimal min,decimal max,decimal step,int decimals,string explanation)
         {
-            var line=new Panel{Height=75,Width=775,BackColor=panel,Margin=new Padding(3,3,3,7)};
-            line.Controls.Add(new Label{Text=title,Location=new Point(12,7),Width=310,Height=26,ForeColor=fg,Font=new Font("Segoe UI",10,FontStyle.Bold)});
-            var n=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=min,Maximum=max,Increment=step,DecimalPlaces=decimals,Width=144,Location=new Point(330,8),BackColor=Color.FromArgb(25,44,40),ForeColor=fg};line.Controls.Add(n);
-            line.Controls.Add(new Label{Text=explanation,Location=new Point(12,40),Width=745,Height=28,ForeColor=muted,AutoEllipsis=true});parent.Controls.Add(line);
-            line.Resize+=delegate{line.Controls[2].Width=Math.Max(290,line.ClientSize.Width-25);};return n;
+            var line=new Panel{Height=75,Dock=DockStyle.Top,BackColor=panel,Margin=new Padding(3,3,3,7)};
+            line.Tag=new Action<Color,Color,Color>((card,ink,outline)=>line.BackColor=card);
+            var label=new Label{Text=title,Location=new Point(12,8),Width=310,Height=26,ForeColor=fg,
+                AutoEllipsis=true,BackColor=Color.Transparent,Font=new Font("Segoe UI",10,FontStyle.Bold)};
+            line.Controls.Add(label);
+            var n=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=min,Maximum=max,Increment=step,DecimalPlaces=decimals,Width=124,Location=new Point(330,8),BackColor=Color.FromArgb(25,44,40),ForeColor=fg,AccessibleName=title};line.Controls.Add(n);
+            var hint=new Label{Text=explanation,Location=new Point(12,40),Width=745,Height=28,ForeColor=muted,
+                AutoEllipsis=true,BackColor=Color.Transparent};line.Controls.Add(hint);parent.Controls.Add(line);
+            line.Resize+=delegate{
+                n.Left=Math.Max(12,line.ClientSize.Width-n.Width-12);
+                label.Width=Math.Max(1,n.Left-22);
+                hint.Width=Math.Max(1,line.ClientSize.Width-24);
+            };
+            return n;
         }
-        Button MakeModelButton(string name,int width,Action click)
+        ReflexCore.Diagnostics.HostedAction MakeModelButton(string name,Action click,bool primary=false,bool danger=false)
         {
-            var b=new Button{Text=name,Width=width,Height=34,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(29,74,52),ForeColor=green,Margin=new Padding(4,0,4,4),Font=new Font("Segoe UI",9,FontStyle.Bold)};
+            var b=new ReflexCore.Diagnostics.HostedAction(name,primary,danger){AutoSize=true};
             b.Click+=delegate{try{click();}catch(Exception){stage.Text="Model action failed. Check the local Ollama service.";}};return b;
         }
         static decimal Get(Dictionary<string,object> raw,string key,decimal fallback,decimal min,decimal max)

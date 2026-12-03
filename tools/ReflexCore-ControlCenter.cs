@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using System.Text;
 using System.Security.Cryptography;
@@ -34,7 +35,7 @@ namespace ReflexCore.Control
             }finally{Directory.Delete(fixture,true);}
             if(skillSdk)Console.WriteLine("[ReflexCore] Studio displayed both SDK package decisions and qualification evidence.");
             else if(fixtureAdmission)Console.WriteLine("[ReflexCore] Studio loaded the persisted fixture admission and both trial outcomes.");
-            else Console.WriteLine("[ReflexCore] Studio passed: queue submission, approval and cancellation, six live pages, 47 themes, native task workspaces and compact navigation.");
+            else Console.WriteLine("[ReflexCore] Studio passed: queue flows, theme and navigation, native workspaces, compact hosted page layout and section switching.");
         }
         [STAThread]
         public static void Run(string root,string initialTab)
@@ -158,13 +159,57 @@ namespace ReflexCore.Control
                 try{
                     if(skillSdk)studio.VerifySkillSdkCatalog();
                     else if(fixtureAdmission)studio.VerifyAdmittedFixtureCatalog();
-                    else{studio.SelectHostedAgentForTest();VerifyQueueControls();VerifyInlineHandoff();studio.VerifyView();studio.VerifyNativeWorkspaces();}
+                    else{studio.SelectHostedAgentForTest();VerifyQueueControls();VerifyInlineHandoff();studio.VerifyView();studio.VerifyNativeWorkspaces();VerifyHostedPages();}
                 }
                 catch(Exception ex){failure=ex;}
                 finally{studio.Close();}
             };
             try{studio.ShowDialog();}finally{studio=null;pages.Dispose();}
             if(failure!=null)throw new InvalidOperationException("Studio acceptance failed",failure);
+        }
+        void VerifyHostedPages()
+        {
+            studio.Width=Math.Max(studio.MinWidth,900);
+            studio.Height=Math.Max(studio.MinHeight,680);
+            VerifyHostedPage(1,new[]{"Load model","Unload model","Save settings"},"Basic","Advanced");
+            VerifyHostedPage(4,new[]{"Open arena in Chrome","Open game source","Start server","Stop server"});
+            VerifyHostedPage(5,new[]{"Save API key","Delete key","Save model","Test API connection"});
+            VerifyHostedPage(2,new[]{"Run verified benchmark","Open reports","Live resources","Qwen / bottlenecks"},
+                "Benchmark / history","Evidence / decisions");
+        }
+        void VerifyHostedPage(int index,string[] captions,string firstSection=null,string secondSection=null)
+        {
+            studio.SelectPage(index);
+            studio.UpdateLayout();
+            Application.DoEvents();
+            var page=pages.SelectedTab;
+            if(pages.SelectedIndex!=index || page==null || !page.Visible)
+                throw new InvalidOperationException("Hosted Studio page did not open: "+index);
+            var buttons=FindHostedActions(page).Where(button=>button.Visible).ToArray();
+            foreach(var caption in captions.Concat(firstSection==null?new string[0]:new[]{firstSection,secondSection})){
+                var button=buttons.Single(item=>item.Text==caption);
+                var bounds=page.RectangleToClient(button.RectangleToScreen(button.ClientRectangle));
+                if(!page.ClientRectangle.Contains(bounds) || button.Height<30)
+                    throw new InvalidOperationException("Hosted Studio action is clipped: "+caption+" ("+bounds+")");
+                if(buttons.Any(other=>other!=button && bounds.IntersectsWith(
+                    page.RectangleToClient(other.RectangleToScreen(other.ClientRectangle)))))
+                    throw new InvalidOperationException("Hosted Studio actions overlap: "+caption);
+            }
+            if(firstSection==null)return;
+            var first=buttons.Single(button=>button.Text==firstSection);
+            var second=buttons.Single(button=>button.Text==secondSection);
+            second.PerformClick();
+            if(second.AccessibleDescription!="Current section" || first.AccessibleDescription!=null)
+                throw new InvalidOperationException("Hosted Studio section selection did not update: "+secondSection);
+            first.PerformClick();
+        }
+        static IEnumerable<ReflexCore.Diagnostics.HostedAction> FindHostedActions(System.Windows.Forms.Control root)
+        {
+            foreach(System.Windows.Forms.Control child in root.Controls){
+                var action=child as ReflexCore.Diagnostics.HostedAction;
+                if(action!=null)yield return action;
+                foreach(var descendant in FindHostedActions(child))yield return descendant;
+            }
         }
         int apiTestBusy=0;
         readonly TextBox keyInput, modelInput;
@@ -471,53 +516,37 @@ namespace ReflexCore.Control
             jobs.VisibleChanged+=delegate{taskTimer.Enabled=jobs.Visible;};
             Disposed+=delegate{taskTimer.Dispose();};
 
-            game.Controls.Add(Header("REFLEX CITADEL // AKVARIUM 3D ARENA",18,22));
-            serverText=Info("SERVER: checking",18,63,725);game.Controls.Add(serverText);
-            AddButton(game,"▶ OPEN AI ARENA IN CHROME",18,125,420,53,()=>OpenGame(),true);
-            AddButton(game,"START SERVER",462,125,305,53,()=>StartServer(),false);
-            AddButton(game,"STOP SERVER",18,199,420,47,()=>StopServer(),false);
-            AddButton(game,"OPEN GAME SOURCE",462,199,305,47,()=>Process.Start("explorer.exe",Path.Combine(root,"sandbox","citadel-zero")),false);
-            game.Controls.Add(Info("Akvarium 3D offers three missions. Run the agent in Chrome or as a headless Node.js process.",18,285,755));
-            game.Controls.Add(Info("Choose an agent mode and the 3D or 2D camera in the game, then start the agent. API calls require a separate action.",18,360,755));
+            var arena=HostedSection(game,"Arena");
+            HostedLabel(arena,"Open Akvarium 3D in Chrome to choose a mission, agent mode and camera.");
+            var arenaActions=HostedActions(arena);
+            AddHostedAction(arenaActions,"Open arena in Chrome",OpenGame,true);
+            AddHostedAction(arenaActions,"Open game source",()=>Process.Start("explorer.exe",Path.Combine(root,"sandbox","citadel-zero")));
+            var server=HostedSection(game,"Local server");
+            serverText=HostedLabel(server,"Citadel server: checking");
+            var serverActions=HostedActions(server);
+            AddHostedAction(serverActions,"Start server",StartServer,true);
+            AddHostedAction(serverActions,"Stop server",StopServer,false,true);
 
-            // DPI-aware API tab. Controls flow vertically and scroll; no absolute Y positions.
-            var apiFlow=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,FlowDirection=FlowDirection.TopDown,
-                WrapContents=false,BackColor=bg,Padding=new Padding(18,18,18,20)};
-            ai.Controls.Add(apiFlow);
-            apiFlow.Controls.Add(ApiLabel("OPENAI RESPONSES API",34,true));
-            modelText=ApiLabel("API KEY: checking...",36,false);apiFlow.Controls.Add(modelText);
-            apiFlow.Controls.Add(ApiLabel("API key (hidden input, protected by Windows DPAPI)",29,false));
-            keyInput=new TextBox{Height=29,Width=710,PasswordChar='●',BackColor=Color.FromArgb(24,40,42),
-                ForeColor=text,BorderStyle=BorderStyle.FixedSingle,Margin=new Padding(0,0,0,15)};
-            apiFlow.Controls.Add(keyInput);
-            var keyButtons=new FlowLayoutPanel{Height=55,Width=740,FlowDirection=FlowDirection.LeftToRight,WrapContents=false,Margin=new Padding(0,0,0,16)};
-            apiFlow.Controls.Add(keyButtons);
-            AddButton(keyButtons,"SAVE API KEY",0,0,350,44,SaveKey,true);
-            AddButton(keyButtons,"DELETE KEY",362,0,335,44,DeleteKey,false);
-            apiFlow.Controls.Add(ApiLabel("Model ID (for example, gpt-4.1-mini)",29,false));
-            var modelRow=new FlowLayoutPanel{Height=55,Width=740,FlowDirection=FlowDirection.LeftToRight,WrapContents=false,Margin=new Padding(0,0,0,15)};
-            apiFlow.Controls.Add(modelRow);
-            modelInput=new TextBox{Width=465,Height=31,Text=LoadModel(),BackColor=Color.FromArgb(24,40,42),
-                ForeColor=text,BorderStyle=BorderStyle.FixedSingle,Margin=new Padding(0,7,10,0)};
-            modelRow.Controls.Add(modelInput);
-            AddButton(modelRow,"SAVE MODEL",0,0,225,43,SaveModel,false);
-            apiFlow.Controls.Add(ApiLabel("The test makes one OpenAI API request and may incur a separate charge.",43,false));
-            var testRow=new FlowLayoutPanel{Height=52,Width=740,Margin=new Padding(0,0,0,4)};
-            apiFlow.Controls.Add(testRow);
-            AddButton(testRow,"TEST API CONNECTION",0,0,350,44,TestApiConnection,true);
-            apiTestText=ApiLabel("API connection untested.",57,false);
-            apiFlow.Controls.Add(apiTestText);
-            apiFlow.Controls.Add(ApiLabel("The key is stored locally in data/secrets/*.dpapi. The server sends it directly to OpenAI over HTTPS.",70,false));
-            apiFlow.Controls.Add(ApiLabel("For autonomous arena matches in Chrome, choose Visible, then OpenAI. The arena shows when it switches to the local fallback.",64,false));
-            // Keep scroll area flexible on compact / high-DPI Windows screens.
-            apiFlow.Resize+=(sender,args)=>{
-                int w=Math.Max(300,apiFlow.ClientSize.Width-48);
-                foreach(System.Windows.Forms.Control child in apiFlow.Controls){
-                    if(child==keyButtons||child==modelRow||child==testRow)child.Width=Math.Min(740,w);
-                    else child.Width=Math.Min(710,w);
-                }
-                keyInput.Width=Math.Min(710,w);
-            };
+            var credentials=HostedSection(ai,"Credentials");
+            modelText=HostedLabel(credentials,"API key: checking…");
+            HostedLabel(credentials,"API key");
+            keyInput=new TextBox{PasswordChar='●',BorderStyle=BorderStyle.FixedSingle,Dock=DockStyle.Fill,
+                AccessibleName="API key",Margin=new Padding(0,0,0,10)};
+            credentials.Controls.Add(keyInput);
+            var keyButtons=HostedActions(credentials);
+            AddHostedAction(keyButtons,"Save API key",SaveKey,true);
+            AddHostedAction(keyButtons,"Delete key",DeleteKey,false,true);
+            HostedLabel(credentials,"Windows DPAPI protects the locally stored key. Requests go to OpenAI over HTTPS.");
+            var model=HostedSection(ai,"Model");
+            HostedLabel(model,"Model ID (for example, gpt-4.1-mini)");
+            modelInput=new TextBox{Text=LoadModel(),BorderStyle=BorderStyle.FixedSingle,Dock=DockStyle.Fill,
+                AccessibleName="Model ID",Margin=new Padding(0,0,0,10)};
+            model.Controls.Add(modelInput);
+            AddHostedAction(HostedActions(model),"Save model",SaveModel);
+            var connection=HostedSection(ai,"Connection");
+            HostedLabel(connection,"The test makes one OpenAI API request and may incur a charge.");
+            AddHostedAction(HostedActions(connection),"Test API connection",TestApiConnection,true);
+            apiTestText=HostedLabel(connection,"Connection untested.");
             timer=new System.Windows.Forms.Timer();timer.Interval=950;
             timer.Tick+=(sender,args)=>{
                 string lifecycle=Path.Combine(root,"data","bridge","ui-lifecycle.txt");
@@ -545,12 +574,42 @@ namespace ReflexCore.Control
                 }
             };timer.Start();Disposed+=delegate{timer.Dispose();};UpdateStatus();
         }
-        Label ApiLabel(string value,int height,bool heading)
+        TableLayoutPanel HostedSection(TabPage page,string title)
         {
-            return new Label{Text=value,Height=height,Width=710,AutoSize=false,
-                ForeColor=heading?accent:muted,
-                Font=new Font(heading?"Consolas":"Segoe UI",heading?16:10,heading?FontStyle.Bold:FontStyle.Regular),
-                Margin=new Padding(0,0,0,9)};
+            if(page.Controls.Count==0){
+                page.Padding=new Padding(16,12,16,12);
+                var sections=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,RowCount=0};
+                sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                page.Controls.Add(sections);
+            }
+            var stack=(TableLayoutPanel)page.Controls[0];
+            var card=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,RowCount=0,
+                Padding=new Padding(14,11,14,9),Margin=new Padding(0,0,0,10),BackColor=surface};
+            card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            card.Tag=new Action<Color,Color,Color>((fill,ink,outline)=>{card.BackColor=fill;card.ForeColor=ink;});
+            stack.Controls.Add(card);
+            var heading=HostedLabel(card,title);
+            heading.Font=new Font(Font.FontFamily,12,FontStyle.Bold);
+            return card;
+        }
+        Label HostedLabel(TableLayoutPanel section,string value)
+        {
+            var label=new Label{Text=value,AutoSize=true,Dock=DockStyle.Fill,Margin=new Padding(0,0,0,8),BackColor=Color.Transparent};
+            section.Controls.Add(label);
+            return label;
+        }
+        static FlowLayoutPanel HostedActions(TableLayoutPanel section)
+        {
+            var row=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                WrapContents=false,Margin=new Padding(0),BackColor=Color.Transparent};
+            section.Controls.Add(row);
+            return row;
+        }
+        void AddHostedAction(FlowLayoutPanel row,string caption,Action action,bool primary=false,bool danger=false)
+        {
+            var button=new ReflexCore.Diagnostics.HostedAction(caption,primary,danger){AutoSize=true};
+            button.Click+=delegate{try{action();}catch(Exception error){MessageBox.Show(error.Message,"ReflexCore",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};
+            row.Controls.Add(button);
         }
         void TestApiConnection()
         {
@@ -715,8 +774,8 @@ namespace ReflexCore.Control
                 if(File.Exists(path)){string s=File.ReadAllText(path);var m=Regex.Match(s,"\\\"state\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");if(m.Success)state=m.Groups[1].Value;var p=Regex.Match(s,"\\\"pending\\\"\\s*:\\s*(\\d+)");if(p.Success)jobs=p.Groups[1].Value;}
                 bridgeText.Text="BRIDGE: "+state.ToUpperInvariant()+"       PENDING: "+jobs+"       STOP: Ctrl+Alt+P";
                 serverStatus=File.Exists(Path.Combine(root,"data","bridge","citadel-server.json"))?File.ReadAllText(Path.Combine(root,"data","bridge","citadel-server.json")):"";
-                serverText.Text="CITADEL SERVER: "+(serverStatus.Contains("\"running\"")?"RUNNING  127.0.0.1:39771":"STOPPED");
-                modelText.Text="API KEY: "+(File.Exists(Path.Combine(root,"data","secrets","openai_key.dpapi"))?"CONFIGURED / DPAPI":"NOT CONFIGURED / LOCAL MODE");
+                serverText.Text=serverStatus.Contains("\"running\"")?"Running on 127.0.0.1:39771":"Server stopped";
+                modelText.Text=File.Exists(Path.Combine(root,"data","secrets","openai_key.dpapi"))?"API key configured":"API key not configured";
             }catch{}
         }
         string PowerShellExe(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe");}
