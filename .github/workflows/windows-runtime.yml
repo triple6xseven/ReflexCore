@@ -101,7 +101,9 @@ jobs:
           ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
       - name: Check queue recovery and editor receipt decisions
         shell: powershell
-        run: ./tasks/Test-Queue.ps1
+        run: |
+          ./tasks/Test-SupervisorIdentity.ps1
+          ./tasks/Test-Queue.ps1
       - name: Check extension rename identity and independent readback
         shell: powershell
         run: ./tasks/Test-ExtensionRename.ps1

@@ -364,7 +364,7 @@ namespace ReflexCore.Bridge
         private readonly string pending;
         private readonly string running;
         private readonly string statusPath;
-        private readonly string controlPath;
+        private readonly SupervisorEndpoint supervisor;
         private readonly NotifyIcon icon;
         private readonly SilentToast toast;
         private readonly ActivityHud hud;
@@ -394,6 +394,7 @@ namespace ReflexCore.Bridge
         private bool hotkeyRegistered, emergencyHotkeyRegistered;
         private bool exiting, exitAfterWorker;
         private DateTime shutdownUntil, lastEmergencyStopUtc;
+        private SupervisorEndpoint.Target closingStudio;
         private bool shutdownRestart;
         internal bool RestartRequested {get;private set;}
         private string currentState;
@@ -416,7 +417,6 @@ namespace ReflexCore.Bridge
             pending = Path.Combine(bridge, "pending");
             running = Path.Combine(bridge, "running");
             statusPath = Path.Combine(bridge, "status.json");
-            controlPath = Path.Combine(bridge, "control.txt");
             Directory.CreateDirectory(pending);
             Directory.CreateDirectory(running);
             queue=new QueueStore(root);queue.Recover();
@@ -577,6 +577,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                 try { if(!CheckShutdown()){Pump(); if(!exiting)PollActivity();} }
                 catch (Exception) { SetState("error", -1, "Bridge error; check local files"); }
             };
+            supervisor = new SupervisorEndpoint(root, SupervisorRole.Tray);
             if(!isolated)tick.Start();
             if (!isolated && !hotkeyRegistered) toast.Display("Ctrl+Alt+P unavailable; use tray Stop");
         }
@@ -959,18 +960,11 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                 StopAllJobs();
             }
             queue.CancelPending();
-            if (File.Exists(controlPath))
+            if (supervisor.Consume(SupervisorCommand.Stop)) StopJob();
+            if (supervisor.Consume(SupervisorCommand.Exit))
             {
-                string claimed=controlPath+"."+Guid.NewGuid().ToString("N")+".claimed";
-                try { File.Move(controlPath,claimed); }
-                catch(IOException) { return; }
-                string action;
-                try { action=File.ReadAllText(claimed).Trim().ToLowerInvariant(); }
-                finally { File.Delete(claimed); }
-                if (action == "stop") StopJob();
-                if (action == "stop-all") StopAllJobs();
-                if (action == "exit") { RequestShutdown(false); return; }
-                if (action == "restart") { RequestShutdown(true); return; }
+                RequestShutdown(false);
+                return;
             }
             if (active != null)
             {
@@ -1009,41 +1003,39 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             StartPending(false);
         }
 
-        private static bool StudioRunning()
-        {
-            try
-            {
-                using(var mutex=Mutex.OpenExisting(@"Local\ReflexCoreControlCenter"))return true;
-            }
-            catch(WaitHandleCannotBeOpenedException){return false;}
-        }
         private void RequestShutdown(bool restartApplication)
         {
             if(exiting || shutdownUntil!=default(DateTime))return;
             shutdownRestart=restartApplication;
-            if(!StudioRunning())
+            closingStudio=SupervisorEndpoint.Resolve(root,SupervisorRole.Studio);
+            if(closingStudio==null)
             {
                 RestartRequested=shutdownRestart;
                 ExitTray();
                 return;
             }
-            File.WriteAllText(Path.Combine(bridge,"ui-lifecycle.txt"),"exit");
+            if(!closingStudio.Request(SupervisorCommand.Exit))
+            {
+                closingStudio=null;
+                toast.Display("Studio ownership changed. Try again.");
+                return;
+            }
             shutdownUntil=DateTime.UtcNow.AddSeconds(6);
         }
         private bool CheckShutdown()
         {
             if(shutdownUntil==default(DateTime))return false;
-            if(!StudioRunning())
+            if(!closingStudio.IsLive())
             {
                 RestartRequested=shutdownRestart;
                 shutdownUntil=default(DateTime);
+                closingStudio=null;
                 ExitTray();
             }
             else if(DateTime.UtcNow>=shutdownUntil)
             {
-                string request=Path.Combine(bridge,"ui-lifecycle.txt");
-                if(File.Exists(request))File.Delete(request);
                 shutdownUntil=default(DateTime);
+                closingStudio=null;
                 toast.Display("Studio did not close. Try again after closing its dialog.");
             }
             return true;
@@ -1078,6 +1070,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             if (disposing)
             {
                 if (tick != null) tick.Dispose();
+                if (supervisor != null) supervisor.Dispose();
             }
             base.Dispose(disposing);
         }

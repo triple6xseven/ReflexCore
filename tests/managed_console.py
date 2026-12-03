@@ -184,6 +184,12 @@ def run(binary):
         assert not lease.exists() and server.requests[-1]["keep_alive"] == 0
         assert not json.loads(invoke("-Action", "List").stdout)["cancellation_pending"]
 
+        result = invoke("-Action", "StopAll")
+        assert result.returncode == 0 and json.loads(result.stdout)["tasks_stop_requested"], result.stderr
+        assert any(request.get("keep_alive") == 0 for request in server.requests[-2:]), server.requests
+        assert (root / "data/bridge/global-stop.signal").is_file()
+        assert not (root / "data/bridge/control.txt").exists()
+
         server.fail_load = True
         arm("load")
         with start_load() as load:

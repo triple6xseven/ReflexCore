@@ -475,14 +475,5 @@ public sealed partial class StudioWindow
             companionStatus.Text += " · " + gpu;
     }
 
-    static bool TrayIsRunning()
-    {
-        try
-        {
-            using var tray = System.Threading.Mutex.OpenExisting(@"Local\ReflexCoreAgentTray");
-            return true;
-        }
-        catch (System.Threading.WaitHandleCannotBeOpenedException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
-    }
+    bool TrayIsRunning() => actions?.SupervisorReady?.Invoke() ?? false;
 }

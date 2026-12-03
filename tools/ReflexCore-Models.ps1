@@ -335,7 +335,6 @@ if($Action -in @('Stop','StopAll')){
   if($all){
    $bridge=Join-Path $root 'data\bridge'
    if(!(Test-Path $bridge)){[void](New-Item -ItemType Directory -Path $bridge -Force)}
-   [IO.File]::WriteAllText((Join-Path $bridge 'control.txt'),'stop-all',$utf8)
    [IO.File]::WriteAllText($globalStopPath,[DateTime]::UtcNow.ToString('o'),$utf8)
    try{[void](Api 'POST' '/api/agent/stop' @{} 2)}catch{}
   }

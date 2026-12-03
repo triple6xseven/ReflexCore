@@ -242,7 +242,6 @@ namespace ReflexCore.Control
                 ++operation;
                 try{
                     string path=Path.Combine(root,"data","bridge");Directory.CreateDirectory(path);
-                    File.WriteAllText(Path.Combine(path,"control.txt"),"stop-all");
                     File.WriteAllText(Path.Combine(path,"global-stop.signal"),DateTime.UtcNow.ToString("o"));
                 }catch{}
             }

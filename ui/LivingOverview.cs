@@ -365,15 +365,20 @@ public sealed partial class StudioWindow
         var currentTask = latest.FirstOrDefault(row => row.State == "running" || row.State == "stopping");
         var pending = latest.Count(row => row.State == "pending");
         var approvals = latest.Count(row => row.Status == "Awaiting approval");
+        bool supervisorReady=actions?.SupervisorReady?.Invoke() ?? false;
         string state = currentTask?.Status ?? (approvals > 0 ? "Awaiting approval" : pending > 0 ? "Queued" : "Idle");
-        if (readStage() == "HUMAN OVERRIDE") state = "Paused by human input";
+        if (!supervisorReady) state = "Task supervisor unavailable";
+        else if (readStage() == "HUMAN OVERRIDE") state = "Paused by human input";
         overviewState.Text = state;
-        liveActivity.Text = currentTask == null ? "Choose a workflow or preview a supported request." :
+        liveActivity.Text = !supervisorReady ? "Open this installation's tray to run local tasks." :
+            currentTask == null ? "Choose a workflow or preview a supported request." :
             currentTask.Task + (String.IsNullOrEmpty(currentTask.Progress) ? "" : "\n" + currentTask.Progress);
         queueCounts.Text = pending + " pending · " + approvals + " awaiting approval";
         if (activeTaskCount != null)
         {
-            activeTaskCount.Text = $"{latest.Count(row => row.State == "running" || row.State == "stopping")} running or stopping";
+            activeTaskCount.Text = supervisorReady
+                ? $"{latest.Count(row => row.State == "running" || row.State == "stopping")} running or stopping"
+                : "Task supervisor unavailable for this installation";
             pendingTaskCount.Text = $"{pending} pending · {approvals} to approve";
             retainedReceiptCount.Text = $"{latest.Count(row => row.Status == "Verified")} verified in recent queue";
             observedTask.Text=currentTask?.Task ?? "No task is running.";
