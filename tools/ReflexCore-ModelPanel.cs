@@ -13,33 +13,68 @@ using System.Windows.Forms;
 
 namespace ReflexCore.Control
 {
-    internal sealed class ThemedModelPicker : ComboBox
+    internal sealed class ThemedModelPicker : ReflexCore.Diagnostics.HostedAction
     {
-        protected override void WndProc(ref Message message)
+        readonly ContextMenuStrip menu=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=true};
+        internal string SelectedItem {get;private set;}
+        internal int ItemCount {get;private set;}
+        protected override bool HasMenu {get{return true;}}
+        internal ThemedModelPicker():base("No Ollama models")
         {
-            base.WndProc(ref message);
-            if (message.Msg != 0x000F || !Enabled || ClientSize.Width < 24) return;
-            using (var graphics = Graphics.FromHwnd(Handle))
-            using (var background = new SolidBrush(BackColor))
-            using (var foreground = new SolidBrush(ForeColor))
-            {
-                int width = SystemInformation.VerticalScrollBarWidth;
-                int x = ClientSize.Width - width - 1;
-                int middle = ClientSize.Height / 2;
-                graphics.FillRectangle(background, x, 1, width, ClientSize.Height - 2);
-                var rimColor=Focused?ForeColor:ControlPaint.Dark(ForeColor);
-                using(var rim=new Pen(rimColor))
-                    graphics.DrawRectangle(rim,0,0,ClientSize.Width-1,ClientSize.Height-1);
-                x += width / 2;
-                graphics.FillPolygon(foreground, new[] { new Point(x-4,middle-2), new Point(x+4,middle-2), new Point(x,middle+2) });
+            AccessibleName="Ollama model";Width=224;Height=34;Enabled=false;
+            Disposed+=delegate{menu.Dispose();};
+        }
+        internal void ReplaceModels(List<string> models,string preferred)
+        {
+            if(menu.Visible)menu.Close();
+            while(menu.Items.Count>0){
+                var previous=menu.Items[0];menu.Items.RemoveAt(0);previous.Dispose();
             }
+            ItemCount=models.Count;
+            SelectModel(models.Contains(preferred)?preferred:models.Count>0?models[0]:null);
+            foreach(var model in models){
+                var item=new ToolStripMenuItem(model){Checked=model==SelectedItem,AutoSize=true};
+                item.Click+=delegate{SelectModel(model);};
+                menu.Items.Add(item);
+            }
+            Enabled=ItemCount>0;
+        }
+        void SelectModel(string model)
+        {
+            SelectedItem=model;Text=model??"No Ollama models";
+            AccessibleDescription=model;
+            foreach(ToolStripMenuItem item in menu.Items)item.Checked=item.Text==model;
+        }
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if(ItemCount==0)return;
+            if(SystemInformation.HighContrast)menu.RenderMode=ToolStripRenderMode.System;
+            else menu.Renderer=new ReflexCore.Presentation.DarkMenuRenderer(Surface,BackColor,Highlight,ForeColor);
+            menu.Font=Font;
+            menu.MinimumSize=new Size(Width,0);
+            menu.Show(this,new Point(0,Height+2));
+        }
+        internal void VerifyMenu()
+        {
+            var previous=menu.Items.Cast<ToolStripMenuItem>().Select(item=>item.Text).ToList();
+            var selection=SelectedItem;
+            try{
+                ReplaceModels(new List<string>{"fixture:small","fixture:large"},"fixture:small");
+                PerformClick();
+                if(!menu.Visible || !((ToolStripMenuItem)menu.Items[0]).Checked)
+                    throw new InvalidOperationException("The themed model picker did not open with its current selection.");
+                menu.Items[1].PerformClick();
+                if(SelectedItem!="fixture:large" || Text!=SelectedItem)
+                    throw new InvalidOperationException("The themed model picker did not apply the selected model.");
+            }finally{ReplaceModels(previous,selection);}
         }
     }
 
     public sealed class ModelPanel : UserControl
     {
         readonly string root, tool, settings;
-        readonly ComboBox models;
+        readonly ThemedModelPicker models;
         readonly NumericUpDown minutes;
         readonly Label stage,leaseStatus;
         readonly System.Windows.Forms.Timer leasePollTimer;
@@ -76,20 +111,12 @@ namespace ReflexCore.Control
             var commands=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
                 WrapContents=false,Margin=new Padding(0),BackColor=Color.Transparent};
             modelCard.Controls.Add(fields,0,0);modelCard.Controls.Add(commands,0,1);
-            fields.Controls.Add(new Label{Text="Model",ForeColor=fg,Width=54,Height=30,TextAlign=ContentAlignment.MiddleLeft,BackColor=Color.Transparent});
-            models=new ThemedModelPicker{DropDownStyle=ComboBoxStyle.DropDownList,DrawMode=DrawMode.OwnerDrawFixed,
-                FlatStyle=FlatStyle.Flat,Width=224,Height=31,BackColor=panel,ForeColor=fg,AccessibleName="Model"};
-            models.DrawItem+=(sender,args)=>{
-                bool selected=(args.State&DrawItemState.Selected)!=0 && (args.State&DrawItemState.ComboBoxEdit)==0;
-                Color background=selected?models.ForeColor:models.BackColor;
-                using(var brush=new SolidBrush(background))args.Graphics.FillRectangle(brush,args.Bounds);
-                if(args.Index>=0)TextRenderer.DrawText(args.Graphics,models.GetItemText(models.Items[args.Index]),
-                    models.Font,args.Bounds,selected?models.BackColor:models.ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
-                args.DrawFocusRectangle();
-            };
+            fields.Controls.Add(new Label{Text="Ollama model",ForeColor=fg,AutoSize=true,Margin=new Padding(3,8,7,0),BackColor=Color.Transparent});
+            models=new ThemedModelPicker();
             fields.Controls.Add(models);
             fields.Controls.Add(new Label{Text="Minutes",ForeColor=fg,Width=61,Height=30,TextAlign=ContentAlignment.MiddleRight,BackColor=Color.Transparent});
-            minutes=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=1,Maximum=240,Value=15,Width=62,BackColor=panel,ForeColor=fg,AccessibleName="Load duration in minutes"};fields.Controls.Add(minutes);
+            minutes=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=1,Maximum=240,Value=15,Width=74,BackColor=panel,ForeColor=fg,AccessibleName="Load duration in minutes"};
+            fields.Controls.Add(ReflexCore.Diagnostics.HostedChrome.Field(minutes));
             loadButton=MakeModelButton("Load model",()=>Call("Load",true),true);commands.Controls.Add(loadButton);
             stopButton=MakeModelButton("Unload model",()=>Call("Stop",true));commands.Controls.Add(stopButton);
             refreshButton=MakeModelButton("Refresh",()=>Call("List",false));commands.Controls.Add(refreshButton);
@@ -110,7 +137,7 @@ namespace ReflexCore.Control
             basicButton.Click+=delegate{basicButton.SelectAction(true);advancedButton.SelectAction(false);};
             advancedButton.Click+=delegate{basicButton.SelectAction(false);advancedButton.SelectAction(true);};
             selector.Controls.Add(basicButton);selector.Controls.Add(advancedButton);
-            var basicFlow=SettingsFlow(basic);var advancedFlow=SettingsFlow(advanced);
+            var basicFlow=SettingsFlow();var advancedFlow=SettingsFlow();
             temp=Field(basicFlow,"Temperature",0m,2m,0.05m,2,"Use 0 for repeatable decisions. Higher values increase variety.");
             context=Field(basicFlow,"Context (num_ctx)",512m,8192m,256m,0,"Context size defaults to 2048. At 4096 or more, expect higher RAM and VRAM use.");
             predict=Field(basicFlow,"Output tokens (num_predict)",1m,512m,1m,0,"Maximum response length. A shorter limit may speed up inference or cut off JSON.");
@@ -123,6 +150,8 @@ namespace ReflexCore.Control
             seed=Field(advancedFlow,"Seed (-1 = auto)",-1m,2147483647m,1m,0,"A fixed seed improves repeatability. Use -1 for the default.");
             advancedFlow.Controls.Add(new Label{Text="These settings apply to local Qwen in Shared Control. OpenAI API and Citadel use their own settings.",
                 ForeColor=muted,AutoSize=true,Dock=DockStyle.Top,Margin=new Padding(8,12,8,8)});
+            basic.Controls.Add(new ReflexCore.Diagnostics.HostedScrollPanel(basicFlow));
+            advanced.Controls.Add(new ReflexCore.Diagnostics.HostedScrollPanel(advancedFlow));
             var footer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2};footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             footer.RowStyles.Add(new RowStyle(SizeType.Absolute,30));footer.RowStyles.Add(new RowStyle(SizeType.Absolute,29));outer.Controls.Add(footer,0,3);
             stage=new Label{Text="Checking Ollama status…",Dock=DockStyle.Fill,ForeColor=muted,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};footer.Controls.Add(stage,0,0);
@@ -134,13 +163,11 @@ namespace ReflexCore.Control
             Disposed+=delegate{leasePollTimer.Stop();leasePollTimer.Dispose();};
             HandleCreated+=delegate{if(!initialSelection){initialSelection=true;Call("List",false);}PollLease();};
         }
-        static TableLayoutPanel SettingsFlow(Panel tab)
+        static TableLayoutPanel SettingsFlow()
         {
-            tab.AutoScroll=true;
             var stack=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
                 ColumnCount=1,RowCount=0,Padding=new Padding(12,9,12,12),BackColor=Color.Transparent};
             stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            tab.Controls.Add(stack);
             return stack;
         }
         NumericUpDown Field(TableLayoutPanel parent,string title,decimal min,decimal max,decimal step,int decimals,string explanation)
@@ -150,12 +177,14 @@ namespace ReflexCore.Control
             var label=new Label{Text=title,Location=new Point(12,8),Width=310,Height=26,ForeColor=fg,
                 AutoEllipsis=true,BackColor=Color.Transparent,Font=new Font("Segoe UI",10,FontStyle.Bold)};
             line.Controls.Add(label);
-            var n=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=min,Maximum=max,Increment=step,DecimalPlaces=decimals,Width=124,Location=new Point(330,8),BackColor=Color.FromArgb(25,44,40),ForeColor=fg,AccessibleName=title};line.Controls.Add(n);
+            var n=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=min,Maximum=max,Increment=step,DecimalPlaces=decimals,
+                Width=124,BackColor=panel,ForeColor=fg,AccessibleName=title};
+            var field=ReflexCore.Diagnostics.HostedChrome.Field(n);field.Top=5;line.Controls.Add(field);
             var hint=new Label{Text=explanation,Location=new Point(12,40),Width=745,Height=28,ForeColor=muted,
                 AutoEllipsis=true,BackColor=Color.Transparent};line.Controls.Add(hint);parent.Controls.Add(line);
             line.Resize+=delegate{
-                n.Left=Math.Max(12,line.ClientSize.Width-n.Width-12);
-                label.Width=Math.Max(1,n.Left-22);
+                field.Left=Math.Max(12,line.ClientSize.Width-field.Width-12);
+                label.Width=Math.Max(1,field.Left-22);
                 hint.Width=Math.Max(1,line.ClientSize.Width-24);
             };
             return n;
@@ -202,7 +231,7 @@ namespace ReflexCore.Control
         }
         string SelectedModel()
         {
-            string s=models.SelectedItem as string;
+            string s=models.SelectedItem;
             return s!=null&&s.Length<=128&&Regex.IsMatch(s,@"^[a-zA-Z0-9_.:/-]+$")?s:"";
         }
         void Busy(bool value){busy=value;loadButton.Enabled=stopButton.Enabled=refreshButton.Enabled=benchmarkButton.Enabled=!value;allButton.Enabled=true;}
@@ -269,16 +298,15 @@ namespace ReflexCore.Control
                                 var obj=json.Deserialize<Dictionary<string,object>>(response);
                                 if(Convert.ToString(obj["schema"])!="reflexcore.models.status.v1")throw new Exception();
                                 var installed=obj["installed"] as System.Collections.IEnumerable;
-                                models.Items.Clear();
-                                if(installed!=null)foreach(object v in installed){string name=v as string;if(name!=null&&Regex.IsMatch(name,@"^[a-zA-Z0-9_.:/-]{1,128}$"))models.Items.Add(name);}
-                                if(models.Items.Contains(savedModel))models.SelectedItem=savedModel;
-                                else if(models.Items.Count>0)models.SelectedIndex=0;
+                                var names=new List<string>();
+                                if(installed!=null)foreach(object v in installed){string name=v as string;if(name!=null&&Regex.IsMatch(name,@"^[a-zA-Z0-9_.:/-]{1,128}$"))names.Add(name);}
+                                models.ReplaceModels(names,savedModel);
                                 var loaded=obj["loaded"] as System.Collections.IEnumerable;int count=0;
                                 if(loaded!=null)foreach(object v in loaded)count++;
                                 object cleanup;
                                 obj.TryGetValue("cleanup",out cleanup);
                                 string stop=Convert.ToString(cleanup);
-                                stage.Text="Ollama · Installed "+models.Items.Count+" · Loaded "+count+
+                                stage.Text="Ollama · Installed "+models.ItemCount+" · Loaded "+count+
                                     (stop=="pending"?" · Stop requested":stop=="unknown"?" · Cleanup unconfirmed":"");
                             }catch{stage.Text="Invalid response from local Ollama.";}
                         }else{
