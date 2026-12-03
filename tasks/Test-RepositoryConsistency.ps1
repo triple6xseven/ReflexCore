@@ -17,7 +17,7 @@ try {
     }
     $manifest=Get-Content -Raw plugins/reflexcore/.codex-plugin/plugin.json|ConvertFrom-Json
     if($manifest.version -cnotmatch '^\d+\.\d+\.\d+$' -or $manifest.skills -cne './skills/'){throw 'Invalid local plugin manifest'}
-    foreach($skill in 'reflex-resume','reflex-continue','reflex-validate','reflex-continue-prompt','release-check','offline-lab-evidence'){
+    foreach($skill in 'reflex-resume','reflex-continue','reflex-validate','reflex-continue-prompt','release-check','offline-lab-evidence','tip-top'){
         $file="plugins/reflexcore/skills/$skill/SKILL.md"
         if($files -cnotcontains $file -or (Get-Content -Raw -LiteralPath $file) -cnotmatch "(?m)^name: $skill\r?$"){throw "Invalid skill file: $skill"}
     }
