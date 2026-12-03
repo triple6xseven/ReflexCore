@@ -2,9 +2,19 @@
 
 Run the existing owned Test-CS16ApproachObservations.ps1 runner with
 -RecoveryObstruction -AllowOwnedFixture. This stages four A/B/B/A trials
-on one frozen Dust II pose and a three-node graph. The 180-second ceiling
-includes startup and the trials. The runner records cleanup as charged
-time. Learning stays off.
+on one frozen Dust II pose and a three-node graph. Protocol 2 uses 175
+seconds for acquisition and reserves the final five seconds of the 180
+second ceiling for teardown. Learning stays off.
+
+Before movement, the owned fixture verifies absent, present and removed
+with the complete production nav_walk predicate. It records a direct
+hull trace independently of the fallback, including fraction, hit entity
+and obstacle properties. The old stationary box is measured once as a
+negative control. The staged pushable uses MOVETYPE_PUSHSTEP. The same
+entity must block the direct original leg and goal and allow both
+alternatives. A refusal stops the run before dispatch of the panel.
+Each trial rechecks these conditions from its independently observed
+pre-obstruction pose and reports a terminal reason.
 
 A uses the normal replan. B enables suffix repair. The initial pose and
 retained route are fixture inputs. The actor must travel 12 to 38 units

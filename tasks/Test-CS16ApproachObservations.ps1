@@ -12,7 +12,7 @@ $ErrorActionPreference='Stop'
 if(!$AllowOwnedFixture){throw 'Use -AllowOwnedFixture with the prepared offline server.'}
 $clock=[Diagnostics.Stopwatch]::StartNew()
 $planned=if($RecoveryObstruction){4}else{24}
-$deadline=if($RecoveryObstruction){180}else{420}
+$deadline=if($RecoveryObstruction){175}else{420}
 if($CompileOnly -and !$RecoveryObstruction){throw 'CompileOnly requires RecoveryObstruction'}
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
@@ -82,7 +82,7 @@ try{
     $copyArgs='"'+$original+'" "'+$serverStage+'" /E /XJ /R:0 /W:0 /NFL /NDL /NJH /NJS /NP /XF qconsole.log /XD logs learning'
     $copy=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32/robocopy.exe') -ArgumentList $copyArgs -WindowStyle Hidden -PassThru
     try {
-        $copyDeadline=$clock.Elapsed.TotalSeconds+90
+        $copyDeadline=[Math]::Min($deadline,$clock.Elapsed.TotalSeconds+90)
         while(!$copy.WaitForExit(2000)){
             Assert-PracticeAdmission (Record-Resources 'setup-copy' @($copy.Id))
             Check-Headroom
@@ -123,6 +123,11 @@ try{
         Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-RECOVERY-OBSTRUCTION.md') -Destination (Join-Path (Split-Path $report) 'protocol.md')
         $data.protocol_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'protocol.md')).Hash
         $data.controller_head=(& git -C $root rev-parse HEAD)
+        $data.obstruction_protocol=2
+        $data.engine_sha256=(Get-FileHash (Join-Path $serverStage "hlds.exe")).Hash
+        $data.engine_library_sha256=(Get-FileHash (Join-Path $serverStage "swds.dll")).Hash
+        $data.engine_game_sha256=(Get-FileHash (Join-Path $newGame "dlls/mp.dll")).Hash
+        $data.map_sha256=(Get-FileHash $map).Hash
         foreach($pair in @(
             @{part='actor'; old='        tactical_goal(team,origin,eye,now);'; new='        if(!recovery_probe_route(origin,now)) tactical_goal(team,origin,eye,now);'},
             @{part='actor'; old='    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,'; new=('    recovery_probe_motor(origin,speed,motor_heading);'+[Environment]::NewLine+'    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,')},
@@ -145,7 +150,8 @@ try{
     $build=Start-Process -FilePath $compiler -ArgumentList $args -WorkingDirectory $compilerRoot -WindowStyle Hidden -PassThru
     try{
         $null=Record-Resources 'setup-pawn-compile' @($build.Id)
-        if(!$build.WaitForExit(20000) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $module)){
+        $buildBudget=[int][Math]::Max(0,[Math]::Min(20000,($deadline-$clock.Elapsed.TotalSeconds)*1000))
+        if(!$build.WaitForExit($buildBudget) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $module)){
             throw 'The campaign fixture did not compile.'
         }
     }finally{
@@ -205,6 +211,12 @@ try{
             $data.placed=[regex]::Matches($text,"RC_RO_OPEN $session [1-4] ").Count
             $data.terminal=[regex]::Matches($text,"RC_RO_END $session [1-4] ").Count
             $complete=$text -match "RC_RO_COMPLETE $session 4"
+            $data.diagnostic_passed=$text -match "RC_ROD_ADMITTED $session"
+            $refused=[regex]::Match($text,"RC_ROD_REFUSED $session ([a-z_]+)")
+            if($refused.Success){
+                $data.diagnostic_refusal=$refused.Groups[1].Value
+                break
+            }
             Save-Report
             continue
         }
@@ -218,7 +230,9 @@ try{
         Save-Report
     }while(!$complete -and $clock.Elapsed.TotalSeconds -lt $deadline)
     $data.listener_verified=$listenerVerified
-    $data.state=if($listenerVerified -and $data.terminal -eq $planned -and $complete){if($RecoveryObstruction){'obstruction_captured'}else{'collection_complete'}}else{'incomplete'}
+    $data.state=if($listenerVerified -and $RecoveryObstruction -and $data.diagnostic_refusal){'obstruction_diagnostic_refused'}
+        elseif($listenerVerified -and $data.terminal -eq $planned -and $complete){if($RecoveryObstruction){'obstruction_captured'}else{'collection_complete'}}
+        else{'incomplete'}
 } catch {
     try{
         $ids=if($process -and !$process.HasExited){@($process.Id)}else{@()}

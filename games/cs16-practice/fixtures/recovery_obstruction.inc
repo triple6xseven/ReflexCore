@@ -5,11 +5,11 @@ new const Float:ro_nodes[3][3]={{-682.0,-800.0,164.1},{-722.0,-690.0,164.1},{-72
 new const Float:ro_goal[3]={-572.0,-845.0,164.1},Float:ro_wall[3]={-752.0,-800.0,164.1};
 new ro_trial,ro_phase,ro_entity,ro_round,ro_life,ro_userid,ro_choice;
 new Float:ro_opened,Float:ro_blocked;
-new bool:ro_motor,bool:ro_started;
+new bool:ro_motor,bool:ro_started,bool:ro_initial_motor,bool:ro_diagnostic;
 
 recovery_probe_round()
 {
-    g_hold=true;ro_phase=0;ro_choice=-1;ro_motor=false;
+    g_hold=true;ro_phase=0;ro_choice=-1;ro_motor=ro_initial_motor=false;
     ro_round=ro_life=ro_userid=0;
     ro_opened=get_gametime();
     server_cmd("sv_restart 1");
@@ -18,7 +18,11 @@ recovery_probe_round()
 public recovery_obstruction()
 {
     if(ro_started || !lobby_is_local() || get_playersnum()!=0 ||
-        !learning_hash(g_lr_session,32) || !join_reflex(_:CS_TEAM_T,0)) return PLUGIN_HANDLED;
+        !learning_hash(g_lr_session,32)) return PLUGIN_HANDLED;
+    if(!join_reflex(_:CS_TEAM_T,0)){
+        log_message("RC_ROD_REFUSED %s spawn_failed",g_lr_session);
+        return PLUGIN_HANDLED;
+    }
     ro_started=true;
     server_cmd("yb add 2 0 2 1 Practice-CT");
     set_cvar_num("yb_stop_bots",1);
@@ -50,7 +54,13 @@ bool:recovery_probe_route(const Float:origin[3],Float:now)
 
 recovery_probe_motor(const Float:origin[3],Float:speed,Float:heading)
 {
-    if(ro_phase!=2 || ro_motor || speed<=0.0 || !recovery_probe_identity() || !g_nav_cursor) return;
+    if(speed<=0.0 || !recovery_probe_identity() || !g_nav_cursor) return;
+    if(ro_phase==1 && !ro_initial_motor && g_nav_path[g_nav_cursor-1]==0){
+        ro_initial_motor=true;
+        log_message("RC_ROD_INITIAL %s %d %d %d %d %.3f %.3f %.3f",
+            g_lr_session,ro_trial+1,ro_round,ro_life,ro_userid,origin[0],origin[1],origin[2]);
+    }
+    if(ro_phase!=2 || ro_motor) return;
     new node=g_nav_path[g_nav_cursor-1];
     if(node<1 || node>2) return;
     new Float:expected=floatatan2(ro_nodes[node][1]-origin[1],ro_nodes[node][0]-origin[0],degrees);
@@ -60,11 +70,70 @@ recovery_probe_motor(const Float:origin[3],Float:speed,Float:heading)
         g_lr_session,ro_trial+1,ro_round,ro_life,ro_userid,node,origin[0],origin[1],origin[2]);
 }
 
-recovery_probe_end(outcome)
+recovery_probe_remove()
 {
     if(pev_valid(ro_entity)) engfunc(EngFunc_RemoveEntity,ro_entity);
     ro_entity=0;
+}
+
+bool:recovery_probe_wall(movement)
+{
+    ro_entity=engfunc(EngFunc_CreateNamedEntity,engfunc(EngFunc_AllocString,"info_target"));
+    if(!pev_valid(ro_entity)) return false;
+    new const Float:mins[3]={-6.0,-12.0,-36.0},Float:maxs[3]={6.0,12.0,48.0};
+    set_pev(ro_entity,pev_solid,SOLID_BBOX);
+    set_pev(ro_entity,pev_movetype,movement);
+    engfunc(EngFunc_SetSize,ro_entity,mins,maxs);
+    engfunc(EngFunc_SetOrigin,ro_entity,ro_wall);
+    return pev(ro_entity,pev_solid)==SOLID_BBOX && pev(ro_entity,pev_movetype)==movement;
+}
+
+bool:recovery_probe_trace(const stage[],const Float:from[3],const Float:to[3],trace,bool:blocked)
+{
+    // Capture the direct hull witness before nav_walk reuses the trace handle.
+    engfunc(EngFunc_TraceHull,from,to,IGNORE_MONSTERS,HULL_HUMAN,g_reflex,trace);
+    new Float:fraction;
+    get_tr2(trace,TR_flFraction,fraction);
+    new hit=get_tr2(trace,TR_pHit),start_solid=get_tr2(trace,TR_StartSolid);
+    new bool:walk=nav_walk(from,to,trace);
+    log_message("RC_ROD_TRACE %s %d %d %d %d %s %d %d %d %.6f %d %d %d",
+        g_lr_session,ro_trial+1,ro_round,ro_life,ro_userid,stage,ro_entity,
+        ro_entity ? pev(ro_entity,pev_solid) : 0,ro_entity ? pev(ro_entity,pev_movetype) : 0,
+        fraction,hit,start_solid,_:walk);
+    if(blocked) return !walk && ro_entity>0 && hit==ro_entity && fraction<0.985;
+    return walk;
+}
+
+bool:recovery_probe_validate(const Float:at[3],trace)
+{
+    if(!recovery_probe_trace("absent",at,ro_nodes[0],trace,false)) return false;
+    // A negative control measures the previous fixture's collision mode.
+    if(!recovery_probe_wall(MOVETYPE_NONE)) return false;
+    recovery_probe_trace("legacy_box",at,ro_nodes[0],trace,false);
+    recovery_probe_remove();
+    if(!recovery_probe_wall(MOVETYPE_PUSHSTEP)) return false;
+    new bool:blocked=recovery_probe_trace("present",at,ro_nodes[0],trace,true);
+    new bool:direct=recovery_probe_trace("direct",at,ro_goal,trace,true);
+    new bool:left=recovery_probe_trace("left",at,ro_nodes[1],trace,false);
+    new bool:right=recovery_probe_trace("right",at,ro_nodes[2],trace,false);
+    recovery_probe_remove();
+    new bool:restored=recovery_probe_trace("removed",at,ro_nodes[0],trace,false);
+    log_message("RC_ROD_GATE %s %d %d %d %d %d %d %d %d %d",
+        g_lr_session,ro_trial+1,ro_round,ro_life,ro_userid,_:blocked,_:direct,_:left,_:right,_:restored);
+    return blocked && direct && left && right && restored;
+}
+
+recovery_probe_end(outcome,const reason[])
+{
+    recovery_probe_remove();
+    log_message("RC_ROD_TERMINAL %s %d %d %d %d %s",g_lr_session,ro_trial+1,
+        ro_round,ro_life,ro_userid,reason);
     log_message("RC_RO_END %s %d %d %d %d %d",g_lr_session,ro_trial+1,ro_round,ro_life,ro_userid,outcome);
+    if(!ro_diagnostic){
+        log_message("RC_ROD_REFUSED %s %s",g_lr_session,reason);
+        ro_phase=0;g_move_speed=0.0;remove_task(13521);
+        return;
+    }
     if(++ro_trial>=sizeof ro_arms){
         ro_phase=0;g_move_speed=0.0;
         log_message("RC_RO_COMPLETE %s %d",g_lr_session,ro_trial);
@@ -82,41 +151,66 @@ public recovery_probe_observe()
             engfunc(EngFunc_SetOrigin,g_reflex,ro_start);
             engfunc(EngFunc_DropToFloor,g_reflex);
             pev(g_reflex,pev_origin,at);
-            new trace=create_tr2(),bool:valid=nav_at(at,ro_start,2.0);
+            log_message("RC_ROD_PLACED %s %d %d %d %d %.3f %.3f %.3f",
+                g_lr_session,ro_trial+1,ro_round,ro_life,ro_userid,at[0],at[1],at[2]);
+            if(!nav_at(at,ro_start,2.0)){recovery_probe_end(0,"initial_placement");return;}
+            new trace=create_tr2();
             g_nav_count=3;
             for(new i=0;i<3;i++){
                 copy_point(g_nav_node[i],ro_nodes[i]);
                 for(new j=0;j<3;j++) g_nav_links[i][j]=false;
-                valid=valid && nav_walk(at,ro_nodes[i],trace);
             }
-            valid=valid && nav_walk(ro_nodes[0],ro_nodes[1],trace) &&
-                nav_walk(ro_nodes[1],ro_goal,trace) && nav_walk(ro_nodes[2],ro_goal,trace);
+            new bool:suffix=nav_walk(ro_nodes[0],ro_nodes[1],trace);
+            new bool:leftGoal=nav_walk(ro_nodes[1],ro_goal,trace);
+            new bool:rightGoal=nav_walk(ro_nodes[2],ro_goal,trace);
+            log_message("RC_ROD_SUFFIX %s %d %d %d %d %d %d %d",g_lr_session,ro_trial+1,
+                ro_round,ro_life,ro_userid,_:suffix,_:leftGoal,_:rightGoal);
+            if(!ro_diagnostic){
+                ro_diagnostic=recovery_probe_validate(at,trace);
+                if(!ro_diagnostic || !suffix || !leftGoal || !rightGoal){
+                    free_tr2(trace);
+                    log_message("RC_ROD_REFUSED %s diagnostic_gate",g_lr_session);
+                    recovery_probe_remove();
+                    remove_task(13521);
+                    return;
+                }
+                log_message("RC_ROD_ADMITTED %s",g_lr_session);
+            }
             free_tr2(trace);
-            if(!valid){recovery_probe_end(0);return;}
+            if(!suffix || !leftGoal || !rightGoal){recovery_probe_end(0,"retained_suffix_unwalkable");return;}
             nav_reset();g_nav_active=true;copy_point(g_nav_dest,ro_goal);
             g_nav_path[1]=0;g_nav_path[0]=1;g_nav_cursor=g_nav_count_path=2;
             ro_phase=1;ro_opened=now;
-        }else if(now-ro_opened>7.0) recovery_probe_end(0);
+        }else if(now-ro_opened>7.0){
+            if(!ro_diagnostic){log_message("RC_ROD_REFUSED %s actor_not_ready",g_lr_session);remove_task(13521);}
+            else recovery_probe_end(0,"actor_not_ready");
+        }
         return;
     }
-    if(!recovery_probe_identity() || g_contact){recovery_probe_end(2);return;}
+    if(!recovery_probe_identity()){recovery_probe_end(2,"actor_identity_changed");return;}
+    if(g_contact){recovery_probe_end(2,"contact_interrupt");return;}
     pev(g_reflex,pev_origin,at);
     if(ro_phase==1){
-        if(now-ro_opened>1.8){recovery_probe_end(0);return;}
+        if(!g_nav_cursor || g_nav_path[g_nav_cursor-1]!=0){recovery_probe_end(0,"original_path_changed");return;}
         new Float:advance=at[0]-ro_start[0];
+        if(now-ro_opened>1.8){
+            recovery_probe_end(0,ro_initial_motor ? "initial_progress_timeout" : "initial_dispatch_missing");return;
+        }
         if(advance<12.0) return;
-        if(advance>38.0 || floatabs(at[1]-ro_start[1])>6.0 || !g_nav_cursor ||
-            g_nav_path[g_nav_cursor-1]!=0){recovery_probe_end(0);return;}
-        ro_entity=engfunc(EngFunc_CreateNamedEntity,engfunc(EngFunc_AllocString,"info_target"));
-        if(!pev_valid(ro_entity)){recovery_probe_end(0);return;}
-        new const Float:mins[3]={-6.0,-12.0,-36.0},Float:maxs[3]={6.0,12.0,40.0};
-        set_pev(ro_entity,pev_solid,SOLID_BBOX);set_pev(ro_entity,pev_movetype,MOVETYPE_NONE);
-        engfunc(EngFunc_SetSize,ro_entity,mins,maxs);engfunc(EngFunc_SetOrigin,ro_entity,ro_wall);
+        log_message("RC_ROD_PROGRESS %s %d %d %d %d %.3f %.3f %.3f",
+            g_lr_session,ro_trial+1,ro_round,ro_life,ro_userid,at[0],at[1],at[2]);
+        if(advance>38.0 || floatabs(at[1]-ro_start[1])>6.0){recovery_probe_end(0,"outside_obstruction_envelope");return;}
+        if(!ro_initial_motor){recovery_probe_end(0,"initial_dispatch_missing");return;}
+        if(!recovery_probe_wall(MOVETYPE_PUSHSTEP)){recovery_probe_end(0,"obstacle_entity_or_state");return;}
         new trace=create_tr2();
-        new bool:valid=!nav_walk(at,ro_nodes[0],trace) && !nav_walk(at,ro_goal,trace)
-            && nav_walk(at,ro_nodes[1],trace) && nav_walk(at,ro_nodes[2],trace);
+        new bool:original=recovery_probe_trace("trial_original",at,ro_nodes[0],trace,true);
+        new bool:direct=recovery_probe_trace("trial_direct",at,ro_goal,trace,true);
+        new bool:left=recovery_probe_trace("trial_left",at,ro_nodes[1],trace,false);
+        new bool:right=recovery_probe_trace("trial_right",at,ro_nodes[2],trace,false);
         free_tr2(trace);
-        if(!valid){recovery_probe_end(0);return;}
+        if(!original){recovery_probe_end(0,"original_not_blocked_by_obstacle");return;}
+        if(!direct){recovery_probe_end(0,"direct_not_blocked_by_obstacle");return;}
+        if(!left || !right){recovery_probe_end(0,left ? "right_unwalkable" : "left_unwalkable");return;}
         log_message("RC_RO_BLOCK %s %d %d %d %d %.3f %.3f %.3f",
             g_lr_session,ro_trial+1,ro_round,ro_life,ro_userid,at[0],at[1],at[2]);
         ro_phase=2;ro_blocked=now;
@@ -126,8 +220,8 @@ public recovery_probe_observe()
     if(ro_motor){
         log_message("RC_RO_POSE %s %d %d %d %d %d %.3f %.3f %.3f",
             g_lr_session,ro_trial+1,ro_round,ro_life,ro_userid,ms,at[0],at[1],at[2]);
-        if(nav_at(at,ro_nodes[ro_choice],26.0)){recovery_probe_end(1);return;}
-        if(!g_nav_cursor || g_nav_path[g_nav_cursor-1]!=ro_choice){recovery_probe_end(2);return;}
+        if(nav_at(at,ro_nodes[ro_choice],26.0)){recovery_probe_end(ms<=2200 ? 1 : 3,ms<=2200 ? "arrival" : "late_arrival");return;}
+        if(!g_nav_cursor || g_nav_path[g_nav_cursor-1]!=ro_choice){recovery_probe_end(2,"recovery_target_changed");return;}
     }
-    if(ms>=2200) recovery_probe_end(ro_motor ? 3 : 0);
+    if(ms>=2200) recovery_probe_end(ro_motor ? 3 : 0,ro_motor ? "recovery_progress_timeout" : "recovery_dispatch_missing");
 }
