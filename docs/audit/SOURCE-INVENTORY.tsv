@@ -1,14 +1,14 @@
 status	area	path
 not-reviewed	Repository	.agents/plugins/marketplace.json
 not-reviewed	Checks and fixtures	.github/FUNDING.yml
-reviewed	Checks and fixtures	.github/workflows/windows-runtime.yml
+not-reviewed	Checks and fixtures	.github/workflows/windows-runtime.yml
 not-reviewed	Repository	.gitignore
 partially-reviewed	Repository	AGENTS.md
 not-reviewed	Repository	CHANGELOG.md
 not-reviewed	Repository	Cargo.lock
 not-reviewed	Repository	Cargo.toml
 not-reviewed	Repository	LICENSE
-partially-reviewed	Repository	README.md
+not-reviewed	Repository	README.md
 not-reviewed	Repository	SECURITY.md
 excluded-media	Repository	assets/reflexcore.ico
 not-reviewed	Companion	companion3d/.gitignore
@@ -30,7 +30,7 @@ not-reviewed	Documentation	docs/ACTIVITY-PROTOCOL.md
 not-reviewed	Documentation	docs/ATTRIBUTION.md
 partially-reviewed	Documentation	docs/BENCHMARKS.md
 not-reviewed	Documentation	docs/BRANCH-AUDIT.md
-partially-reviewed	Documentation	docs/CODEX-INTEGRATION.md
+not-reviewed	Documentation	docs/CODEX-INTEGRATION.md
 not-reviewed	Documentation	docs/CODE_OF_CONDUCT.md
 partially-reviewed	Documentation	docs/COGNITIVE-ROUTER.md
 partially-reviewed	Documentation	docs/COGNITIVE-RUNTIME.md
@@ -38,21 +38,22 @@ partially-reviewed	Documentation	docs/COMPANION-ASSET-LICENSE.md
 not-reviewed	Documentation	docs/COMPETITOR-RESEARCH.md
 not-reviewed	Documentation	docs/CS16-BENCHMARK.md
 partially-reviewed	Documentation	docs/CS16-LEARNING.md
-partially-reviewed	Documentation	docs/CS16-LOCAL-TEAM.md
+not-reviewed	Documentation	docs/CS16-LOCAL-TEAM.md
 partially-reviewed	Documentation	docs/CS16-PLAYABLE-TEAMMATE.md
 not-reviewed	Documentation	docs/DEVBRIDGE.md
 not-reviewed	Documentation	docs/EMERGENCY-STOP.md
 not-reviewed	Documentation	docs/FOCUSED-CASES.md
 partially-reviewed	Documentation	docs/GAME-AI-REFERENCES.md
-not-reviewed	Documentation	docs/HANDOFF-FOLDER.md
+partially-reviewed	Documentation	docs/HANDOFF-FOLDER.md
 partially-reviewed	Documentation	docs/INTEGRATION.md
+partially-reviewed	Documentation	docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md
 not-reviewed	Documentation	docs/LOCAL-SKILL-LEARNING.md
 not-reviewed	Documentation	docs/MCP.md
 not-reviewed	Documentation	docs/MEASUREMENT-LAB.md
 not-reviewed	Documentation	docs/MODEL-CONSOLE-062.md
 not-reviewed	Documentation	docs/NEURAL-EVALUATION.md
-partially-reviewed	Documentation	docs/NEURAL-MANAGED-EXECUTION.md
-partially-reviewed	Documentation	docs/QUEUE.md
+not-reviewed	Documentation	docs/NEURAL-MANAGED-EXECUTION.md
+not-reviewed	Documentation	docs/QUEUE.md
 not-reviewed	Documentation	docs/REFLEXCOMPANION.md
 partially-reviewed	Documentation	docs/REFLEXVISION.md
 partially-reviewed	Documentation	docs/REPOSITORY-SECURITY.md
@@ -63,13 +64,17 @@ not-reviewed	Documentation	docs/STUDIO-COMMAND-CENTER.md
 not-reviewed	Documentation	docs/STUDIO-LIVING.md
 not-reviewed	Documentation	docs/STUDIO-TYPOGRAPHY.md
 not-reviewed	Documentation	docs/STUDIO.md
-partially-reviewed	Documentation	docs/TIP-TOP.md
+not-reviewed	Documentation	docs/TIP-TOP.md
 not-reviewed	Documentation	docs/UNIVERSAL-SKILL-RUNTIME.md
 not-reviewed	Documentation	docs/VISION-LOOP-070.md
 partially-reviewed	Documentation	docs/WINDOWS-DOWNLOADS.md
 partially-reviewed	Documentation	docs/WORLD-STATE-QUALIFICATION.md
 not-reviewed	Documentation	docs/WORLD-STATE.md
 not-reviewed	Documentation	docs/architecture/REFLEXCORE-1.0.md
+not-reviewed	Documentation	docs/audit/ARCHITECTURE-FOLLOWUP.md
+partially-reviewed	Documentation	docs/audit/FINDINGS.json
+not-reviewed	Documentation	docs/audit/SOURCE-INVENTORY.tsv
+not-reviewed	Documentation	docs/audit/TECHNICAL-AUDIT.md
 not-reviewed	Documentation	docs/dev-context-dependencies.json
 not-reviewed	Documentation	docs/engineering-knowledge.json
 not-reviewed	Documentation	docs/game-ai-references.json
@@ -194,16 +199,16 @@ partially-reviewed	Rust runtime	src/dev_context.rs
 partially-reviewed	Rust runtime	src/dev_task.rs
 not-reviewed	Rust runtime	src/engineering_memory.rs
 partially-reviewed	Rust runtime	src/flow.rs
-partially-reviewed	Rust runtime	src/handoff.rs
-not-reviewed	Rust runtime	src/handoff/tests.rs
+reviewed	Rust runtime	src/handoff.rs
+reviewed	Rust runtime	src/handoff/tests.rs
 not-reviewed	Rust runtime	src/hook_arrival.rs
 partially-reviewed	Rust runtime	src/learning.rs
 not-reviewed	Rust runtime	src/legacy_demo.rs
-partially-reviewed	Rust runtime	src/local_files.rs
+reviewed	Rust runtime	src/local_files.rs
 partially-reviewed	Rust runtime	src/main.rs
 not-reviewed	Rust runtime	src/neural_runtime.rs
 not-reviewed	Rust runtime	src/neural_runtime/b7999-windows-cpu.sha256
-partially-reviewed	Rust runtime	src/neural_runtime/campaign.rs
+not-reviewed	Rust runtime	src/neural_runtime/campaign.rs
 not-reviewed	Rust runtime	src/neural_runtime/campaign/recovery_tests.rs
 partially-reviewed	Rust runtime	src/neural_runtime/evaluation.rs
 partially-reviewed	Rust runtime	src/neural_runtime/evaluation/tests.rs
@@ -254,6 +259,7 @@ partially-reviewed	Checks and fixtures	tasks/Test-CS16ApproachObservations.ps1
 partially-reviewed	Checks and fixtures	tasks/Test-CS16AutoRoute.ps1
 partially-reviewed	Checks and fixtures	tasks/Test-CS16CombatFixture.ps1
 partially-reviewed	Checks and fixtures	tasks/Test-CS16LobbyService.ps1
+not-reviewed	Checks and fixtures	tasks/Test-CS16ProbeOwnership.ps1
 not-reviewed	Checks and fixtures	tasks/Test-Citadel.ps1
 not-reviewed	Checks and fixtures	tasks/Test-CognitiveRouter.py
 not-reviewed	Checks and fixtures	tasks/Test-DevBuildIsolation.ps1
@@ -268,9 +274,9 @@ not-reviewed	Checks and fixtures	tasks/Test-FocusedReasoning.py
 partially-reviewed	Checks and fixtures	tasks/Test-Handoff.ps1
 not-reviewed	Checks and fixtures	tasks/Test-HandoffDraft.ps1
 not-reviewed	Checks and fixtures	tasks/Test-HookIngress.ps1
-not-reviewed	Checks and fixtures	tasks/Test-ManagedEvents.ps1
+partially-reviewed	Checks and fixtures	tasks/Test-ManagedEvents.ps1
 not-reviewed	Checks and fixtures	tasks/Test-NotepadSkill.ps1
-partially-reviewed	Checks and fixtures	tasks/Test-Queue.ps1
+not-reviewed	Checks and fixtures	tasks/Test-Queue.ps1
 partially-reviewed	Checks and fixtures	tasks/Test-ReflexVisionWindow.ps1
 not-reviewed	Checks and fixtures	tasks/Test-RepositoryConsistency.ps1
 not-reviewed	Checks and fixtures	tasks/Test-RepositoryKnowledge.ps1
@@ -295,12 +301,13 @@ not-reviewed	Checks and fixtures	tasks/dev-apply.ps1
 not-reviewed	Checks and fixtures	tasks/hotkey-test.ps1
 not-reviewed	Checks and fixtures	tasks/notepad-save.ps1
 not-reviewed	Checks and fixtures	tasks/notepad-visual.ps1
-reviewed	Checks and fixtures	tasks/rename-extensions.ps1
+not-reviewed	Checks and fixtures	tasks/rename-extensions.ps1
 not-reviewed	Checks and fixtures	tasks/smoke.ps1
 not-reviewed	Checks and fixtures	tasks/verify-handoff.ps1
 partially-reviewed	Checks and fixtures	tests/managed_campaign.rs
 not-reviewed	Checks and fixtures	tests/managed_console.py
 not-reviewed	Checks and fixtures	tests/neural_evaluation.rs
+not-reviewed	Checks and fixtures	tests/shared_provider.py
 not-reviewed	Windows tools	tools/Benchmark-ReflexLatency.ps1
 not-reviewed	Windows tools	tools/Benchmark-ReflexQwen.ps1
 not-reviewed	Windows tools	tools/Compare-IntegrationBranches.ps1
@@ -315,13 +322,14 @@ partially-reviewed	Windows tools	tools/Invoke-DevObserver.ps1
 not-reviewed	Windows tools	tools/Measure-DevBuild.ps1
 not-reviewed	Windows tools	tools/Measure-NativeSession.ps1
 not-reviewed	Windows tools	tools/Measure-SkillTransfer.ps1
-not-reviewed	Windows tools	tools/Read-DevUsage.ps1
+partially-reviewed	Windows tools	tools/Read-DevUsage.ps1
 not-reviewed	Windows tools	tools/Record-DevHook.ps1
 not-reviewed	Windows tools	tools/ReflexCore-CS16Coach.ps1
-partially-reviewed	Windows tools	tools/ReflexCore-CS16Lobby.ps1
+not-reviewed	Windows tools	tools/ReflexCore-CS16Lobby.ps1
 partially-reviewed	Windows tools	tools/ReflexCore-CS16LobbyService.ps1
 not-reviewed	Windows tools	tools/ReflexCore-CS16Practice.cs
 not-reviewed	Windows tools	tools/ReflexCore-CS16Practice.ps1
+not-reviewed	Windows tooling	tools/ReflexCore-CS16ProbeProcess.ps1
 not-reviewed	Windows tools	tools/ReflexCore-Companion.cs
 partially-reviewed	Windows tools	tools/ReflexCore-CompanionHost.cs
 not-reviewed	Windows tools	tools/ReflexCore-Control.ps1
@@ -329,13 +337,13 @@ not-reviewed	Windows tools	tools/ReflexCore-ControlCenter.cs
 not-reviewed	Windows tools	tools/ReflexCore-ControlCenter.ps1
 partially-reviewed	Windows tools	tools/ReflexCore-DevGuard.ps1
 not-reviewed	Windows tools	tools/ReflexCore-Diagnostics.cs
-partially-reviewed	Windows tools	tools/ReflexCore-ExtensionRename.cs
+not-reviewed	Windows tools	tools/ReflexCore-ExtensionRename.cs
 not-reviewed	Windows tools	tools/ReflexCore-Fixture.ps1
 not-reviewed	Windows tools	tools/ReflexCore-FolderWorkflow.cs
 not-reviewed	Windows tools	tools/ReflexCore-HandoffDraft.cs
 not-reviewed	Windows tools	tools/ReflexCore-Launcher.cs
-partially-reviewed	Windows tools	tools/ReflexCore-LocalVision-CS16.ps1
-not-reviewed	Windows tools	tools/ReflexCore-ManagedEvents.ps1
+not-reviewed	Windows tools	tools/ReflexCore-LocalVision-CS16.ps1
+partially-reviewed	Windows tools	tools/ReflexCore-ManagedEvents.ps1
 not-reviewed	Windows tools	tools/ReflexCore-Mcp.cs
 partially-reviewed	Windows tools	tools/ReflexCore-Mcp.ps1
 not-reviewed	Windows tools	tools/ReflexCore-McpLab.cs
@@ -344,17 +352,18 @@ not-reviewed	Windows tools	tools/ReflexCore-ModelPanel.cs
 not-reviewed	Windows tools	tools/ReflexCore-Models.ps1
 not-reviewed	Windows tools	tools/ReflexCore-NeuralReservation.ps1
 not-reviewed	Windows tools	tools/ReflexCore-NotepadReceipt.ps1
-partially-reviewed	Windows tools	tools/ReflexCore-Queue.cs
+not-reviewed	Windows tools	tools/ReflexCore-Queue.cs
 reviewed	Windows tools	tools/ReflexCore-QueuedWorker.ps1
 not-reviewed	Windows tools	tools/ReflexCore-ReflexVision.ps1
 not-reviewed	Windows tools	tools/ReflexCore-ResourceCounters.cs
-partially-reviewed	Windows tools	tools/ReflexCore-SharedControl.cs
+not-reviewed	Windows tools	tools/ReflexCore-SharedControl.cs
 not-reviewed	Windows tools	tools/ReflexCore-SharedControl.ps1
+not-reviewed	Windows tooling	tools/ReflexCore-SharedProvider.cs
 not-reviewed	Windows tools	tools/ReflexCore-SkillMemory.ps1
 not-reviewed	Windows tools	tools/ReflexCore-StudioHost.cs
 not-reviewed	Windows tools	tools/ReflexCore-StudioHost.manifest
 not-reviewed	Windows tools	tools/ReflexCore-ThemePalettes.cs
-partially-reviewed	Windows tools	tools/ReflexCore-Tray.cs
+not-reviewed	Windows tools	tools/ReflexCore-Tray.cs
 not-reviewed	Windows tools	tools/ReflexCore-Tray.ps1
 not-reviewed	Windows tools	tools/ReflexCore-UnifiedShell.cs
 not-reviewed	Windows tools	tools/ReflexCore-VisionHost.cs

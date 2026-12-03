@@ -5,7 +5,10 @@ Push-Location $root
 try {
     $files=@(& git ls-files)
     if($LASTEXITCODE){throw 'Tracked file inventory unavailable'}
-    foreach($file in $files | Where-Object {$_ -like '*.md'}){
+    $featurePath='docs/FEATURES.md'
+    $docs=@($files | Where-Object {$_ -like '*.md'})
+    if($docs -cnotcontains $featurePath){$docs+=$featurePath}
+    foreach($file in $docs){
         $body=[IO.File]::ReadAllText((Join-Path $root $file))
         foreach($match in [regex]::Matches($body,'\[[^\]\r\n]*\]\(([^\s)]+)\)')){
             $uri=$match.Groups[1].Value
@@ -14,6 +17,17 @@ try {
             $parent=[IO.Path]::GetDirectoryName((Join-Path $root $file))
             if(!(Test-Path -LiteralPath (Join-Path $parent $path))){throw "Broken local link in ${file}: $path"}
         }
+    }
+    $featureBody=[IO.File]::ReadAllText((Join-Path $root $featurePath))
+    $entries=[regex]::Matches($featureBody,'(?m)^\|[ \t]*`([^`\r\n]+)`[^\r\n]*')
+    if(!$entries.Count){throw 'Capability catalogue has no entries'}
+    $featureIds=@{}
+    foreach($entry in $entries){
+        $id=$entry.Groups[1].Value
+        if($id -cnotmatch '^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$'){throw "Invalid capability ID: $id"}
+        if($featureIds.ContainsKey($id)){throw "Duplicate capability ID: $id"}
+        if($entry.Value -notmatch '\]\(\.\./[^)]+\)'){throw "Missing source link for capability: $id"}
+        $featureIds[$id]=$true
     }
     $manifest=Get-Content -Raw plugins/reflexcore/.codex-plugin/plugin.json|ConvertFrom-Json
     if($manifest.version -cnotmatch '^\d+\.\d+\.\d+$' -or $manifest.skills -cne './skills/'){throw 'Invalid local plugin manifest'}
@@ -47,5 +61,5 @@ try {
             if($seen.Values -cnotcontains ($route.component+'/'+$route.topic)){throw "Route has no record in $path"}
         }
     }
-    'PASS: local documentation targets, plugin skills, private data exclusions and knowledge routes.'
+    "PASS: local documentation targets, $($featureIds.Count) capability IDs, plugin skills, private data exclusions and knowledge routes."
 }finally{Pop-Location}

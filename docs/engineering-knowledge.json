@@ -3,6 +3,20 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "handoff-publication",
+      "shard": "bridge-01",
+      "keys": ["RC-AUD-018", "src/handoff.rs", "witnessed file publication"],
+      "record_ids": ["handoff-publication-identity-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "bridge-usage-attribution",
+      "shard": "bridge-01",
+      "keys": ["RC-AUD-034", "tools/Read-DevUsage.ps1", "account allowance telemetry"],
+      "record_ids": ["bridge-usage-attribution-audit-01"]
+    },
+    {
+      "component": "bridge",
       "topic": "cs16-first-play-camera",
       "shard": "bridge-01",
       "keys": [

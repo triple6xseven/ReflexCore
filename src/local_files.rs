@@ -14,7 +14,9 @@ use windows::{
     Win32::{
         Foundation::HANDLE,
         Storage::FileSystem::{
-            GetDriveTypeW, GetFinalPathNameByHandleW, MoveFileW, FILE_NAME_NORMALIZED,
+            FileDispositionInfo, FileIdInfo, FileRenameInfo, GetDriveTypeW,
+            GetFileInformationByHandleEx, GetFinalPathNameByHandleW, SetFileInformationByHandle,
+            FILE_DISPOSITION_INFO, FILE_ID_INFO, FILE_NAME_NORMALIZED, FILE_RENAME_INFO,
         },
     },
 };
@@ -176,11 +178,87 @@ pub(super) fn target(path: &Path) -> io::Result<(Directory, PathBuf)> {
     let path = parent.path.join(name);
     Ok((parent, path))
 }
-pub(super) fn publish(from: &Path, to: &Path) -> io::Result<()> {
-    let src = wide(from.as_os_str());
-    let dest = wide(to.as_os_str());
-    unsafe { MoveFileW(PCWSTR(src.as_ptr()), PCWSTR(dest.as_ptr())) }
-        .map_err(|_| io::Error::last_os_error())
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FileIdentity(u64, [u8; 16]);
+
+pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
+    let mut info = FILE_ID_INFO::default();
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileIdInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    }
+    .map_err(io::Error::from)?;
+    if info.FileId.Identifier == [0; 16] || !file.metadata()?.is_file() {
+        return Err(invalid());
+    }
+    Ok(FileIdentity(info.VolumeSerialNumber, info.FileId.Identifier))
+}
+
+/// Holds exclusive write and rename authority over a newly created artifact.
+/// Independent readers must share read, write and delete with this handle.
+pub(crate) struct StagedFile {
+    pub file: File,
+    pub path: PathBuf,
+    published: bool,
+}
+
+impl StagedFile {
+    pub(crate) fn create(path: PathBuf) -> io::Result<Self> {
+        let file = OpenOptions::new()
+            .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based rename.
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .share_mode(1)
+            .open(&path)?;
+        Ok(Self { file, path, published: false })
+    }
+
+    pub(crate) fn publish(&mut self, output: &Path) -> io::Result<()> {
+        let name: Vec<_> = output.as_os_str().encode_wide().collect();
+        let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
+        let mut words = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
+        let record = words.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+        // Aligned zeroed storage leaves ReplaceIfExists false. The flexible
+        // UTF-16 name stays inside the allocation until the system call returns.
+        unsafe {
+            (*record).FileNameLength = (name.len() * 2) as u32;
+            std::ptr::copy_nonoverlapping(
+                name.as_ptr(),
+                std::ptr::addr_of_mut!((*record).FileName).cast::<u16>(),
+                name.len(),
+            );
+            SetFileInformationByHandle(
+                HANDLE(self.file.as_raw_handle()),
+                FileRenameInfo,
+                record.cast(),
+                size as u32,
+            )
+        }
+        .map_err(io::Error::from)?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if !self.published {
+            let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+            unsafe {
+                let _ = SetFileInformationByHandle(
+                    HANDLE(self.file.as_raw_handle()),
+                    FileDispositionInfo,
+                    std::ptr::from_ref(&info).cast(),
+                    std::mem::size_of_val(&info) as u32,
+                );
+            }
+        }
+    }
 }
 
 /// Pin each parent before opening the leaf. The handle denies writes and

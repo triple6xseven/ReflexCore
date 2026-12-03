@@ -1,6 +1,6 @@
 # Architecture and logic follow-up
 
-Source baseline: `26164b105e67cdb84f730685e95a4d6ec75c6221`. The first audit counted 17 findings inside its reviewed scope. This pass followed concrete cross-component calls from input through approval, execution, evidence, and recovery. It adds 16 source-backed findings to the [defect register](FINDINGS.json). One queue projection result was also checked in a Windows fixture. The original [file inventory](SOURCE-INVENTORY.tsv) describes the earlier revision and coverage.
+Source baseline: `26164b105e67cdb84f730685e95a4d6ec75c6221`. The first audit counted 17 findings inside its reviewed scope. This pass followed concrete cross-component calls from input through approval, execution, evidence, and recovery. It adds 16 source-backed findings to the [defect register](FINDINGS.json). One queue projection result was also checked in a Windows fixture. The [coverage history](TECHNICAL-AUDIT.md) identifies the source revision of each inventory.
 
 ## What actually breaks across boundaries
 
