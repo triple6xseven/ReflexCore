@@ -1,5 +1,7 @@
 ## Unreleased - File effect verification
 
+- Require a matching live task supervisor for Studio approval and ordinary Stop. Bind activation and lifecycle commands to their runtime and process generation.
+
 - Bind extension rename approval, the Windows move, and post-move verification to the same file identity.
 - Preserve accepted queue cancellation and independently verified folder effects as separate outcomes.
 - Bind Handoff report publication and independent readback to the same Windows file identity. Preserve published reports with unknown effects when verification cannot finish.

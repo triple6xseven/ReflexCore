@@ -2,6 +2,19 @@
   "schema": 1,
   "records": [
     {
+      "id": "studio-supervisor-identity-01",
+      "component": "bridge",
+      "topic": "studio-supervisor-identity",
+      "kind": "contract",
+      "statement": "A Studio or tray command addresses one local supervisor role, runtime directory identity, process start and random generation. Session mutexes only exclude duplicate owners.",
+      "rationale": "The two-root Windows fixture rejected copied records and stale targets, while cross-process Stop reached the verified owner. Explicit project-local Emergency Stop remains separate.",
+      "reference": "docs/QUEUE.md",
+      "commit": "0c3ea7baa59dfd5f17fc682717c5f5f2ce7fed35",
+      "dependencies": ["tools/ReflexCore-Supervisor.cs", "tools/ReflexCore-Tray.cs", "tools/ReflexCore-ControlCenter.cs", "tasks/Test-SupervisorIdentity.ps1"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
       "id": "handoff-publication-identity-01",
       "component": "bridge",
       "topic": "handoff-publication",

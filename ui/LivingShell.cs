@@ -26,6 +26,7 @@ public sealed class StudioQueueRow
 
 public sealed class StudioActions
 {
+    public Func<bool> SupervisorReady { get; set; }
     public Func<StudioQueueRow[]> Snapshot { get; set; }
     public Func<string, StudioQueueRow> Inspect { get; set; }
     public Action<string> GameTool { get; set; }

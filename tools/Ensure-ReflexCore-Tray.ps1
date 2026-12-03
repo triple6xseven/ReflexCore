@@ -8,7 +8,13 @@ if ($SelfTest) {Write-Host '[ReflexCore] Tray launcher found; no tray spawned du
 $owned=$null
 try {
     $owned=[Threading.Mutex]::OpenExisting('Local\ReflexCoreAgentTray')
-    return # Already present; do not start a second tray process.
+    if(-not ('ReflexCore.Bridge.SupervisorEndpoint' -as [type])){
+        Add-Type -Path (Join-Path $root 'tools/ReflexCore-Supervisor.cs')
+    }
+    if(![ReflexCore.Bridge.SupervisorEndpoint]::Resolve($root,'Tray')){
+        Write-Warning 'The running tray has no verified endpoint for this installation.'
+    }
+    return # Preserve session-wide exclusion even if this runtime is offline.
 } catch [System.Threading.WaitHandleCannotBeOpenedException] {
     # Start below.
 } catch [System.UnauthorizedAccessException] {

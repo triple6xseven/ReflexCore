@@ -93,7 +93,7 @@ try{
     foreach($f in 'tasks/compose-text.ps1','tools/ReflexCore-Fixture.ps1','tools/ReflexCore-VisionHost.cs','tools/ReflexCore-VisionLoop.ps1','tools/ReflexCore-NotepadReceipt.ps1','tools/ReflexCore-SkillMemory.ps1','tools/ReflexCore-QueuedWorker.ps1','tools/ReflexCore-ExtensionRename.cs','tasks/rename-extensions.ps1','tasks/verify-handoff.ps1','target/release/reflexcore.exe'){
         Copy-Item -LiteralPath (Join-Path $root $f) -Destination (Join-Path $fixture $f)
     }
-    $sources=@('Queue','Tray','ResourceCounters','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
+    $sources=@('Queue','Supervisor','Tray','ResourceCounters','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
     $assembly=Join-Path $fixture 'QueueFixture.dll'
     $references=@('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Management.dll','System.Web.Extensions.dll')
     if($CrashDuringTerminalMove){

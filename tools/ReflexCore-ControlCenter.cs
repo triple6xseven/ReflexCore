@@ -3,15 +3,18 @@ using System.IO;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Windows.Forms;
 using System.Text;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using System.Net;
 using System.Threading;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+using ReflexCore.Bridge;
 
 namespace ReflexCore.Control
 {
@@ -45,15 +48,18 @@ namespace ReflexCore.Control
             {
                 if(!first)
                 {
-
-                    // Request a tab switch in the existing Control Center.
-                    string request=Path.Combine(root,"data","bridge","ui-request.txt");
-                    Directory.CreateDirectory(Path.GetDirectoryName(request));
-                    File.WriteAllText(request,initialTab=="Models"?"Models":initialTab=="Diagnostics"?"Diagnostics":initialTab=="Overview"?"Overview":"Agent");
+                    var target=SupervisorEndpoint.Resolve(root,SupervisorRole.Studio);
+                    var page=initialTab=="Models"?SupervisorCommand.Models:
+                        initialTab=="Diagnostics"?SupervisorCommand.Diagnostics:
+                        initialTab=="Overview"?SupervisorCommand.Overview:SupervisorCommand.Agent;
+                    if(target==null || !target.Request(page))
+                        MessageBox.Show("The open Studio does not own this installation.", "ReflexCore Studio");
                     return;
                 }
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))controller.ShowStudio(false);
+                using(var endpoint=new SupervisorEndpoint(root,SupervisorRole.Studio))
+                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))
+                    controller.ShowStudio(false,endpoint:endpoint);
             }
         }
     }
@@ -136,6 +142,9 @@ namespace ReflexCore.Control
         ReflexCore.Studio.StudioWindow studio;
         readonly string studioInitialTab;
         readonly ReflexCore.Studio.StudioActions studioActions;
+        SupervisorEndpoint studioEndpoint;
+        bool supervisorReady;
+        readonly bool fixtureQueue;
         sealed class StudioOwner : IWin32Window
         {
             public IntPtr Handle { get; private set; }
@@ -148,12 +157,13 @@ namespace ReflexCore.Control
                 return owner==IntPtr.Zero ? (IWin32Window)this : new StudioOwner(owner);
             }
         }
-        internal void ShowStudio(bool test,bool fixtureAdmission=false,bool skillSdk=false)
+        internal void ShowStudio(bool test,bool fixtureAdmission=false,bool skillSdk=false,SupervisorEndpoint endpoint=null)
         {
+            studioEndpoint=endpoint;
             pages.Parent=null;
             studio=new ReflexCore.Studio.StudioWindow(pages,ReflexThemeCatalog.Load().Name,
                 delegate(string name){ReflexThemeCatalog.Save(ReflexThemeCatalog.Find(name));},
-                delegate{WriteControl("stop");},ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
+                StopOwnedTask,ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
             Exception failure=null;
             if(test)studio.ContentRendered+=delegate{
                 try{
@@ -223,6 +233,7 @@ namespace ReflexCore.Control
         public Dashboard(string project,string initialTab):this(project,initialTab,null){}
         public Dashboard(string project,string initialTab,ReflexCore.Bridge.QueueStore testQueue)
         {
+            fixtureQueue=testQueue!=null;
             studioInitialTab=initialTab;
             queue=testQueue ?? new ReflexCore.Bridge.QueueStore(project);
             root=project;Text="REFLEXCORE // CONTROL CENTER";Width=1210;Height=825;MinimumSize=new Size(900,680);StartPosition=FormStartPosition.CenterScreen;
@@ -321,6 +332,7 @@ namespace ReflexCore.Control
             };
             studioActions=new ReflexCore.Studio.StudioActions{
                 Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
+                SupervisorReady=()=>supervisorReady,
                 GameTool=OpenGameTool, Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff,
                 Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
                 Workflow=action=>{
@@ -559,28 +571,15 @@ namespace ReflexCore.Control
             WrapHostedSections(ai);
             timer=new System.Windows.Forms.Timer();timer.Interval=950;
             timer.Tick+=(sender,args)=>{
-                string lifecycle=Path.Combine(root,"data","bridge","ui-lifecycle.txt");
-                if(studio!=null && testQueue==null && File.Exists(lifecycle))
-                {
-                    try{
-                        bool close=DateTime.UtcNow-File.GetLastWriteTimeUtc(lifecycle)<TimeSpan.FromSeconds(6) &&
-                            File.ReadAllText(lifecycle).Trim()=="exit";
-                        File.Delete(lifecycle);
-                        if(close){studio.Close();return;}
-                    }catch(IOException){} catch(UnauthorizedAccessException){}
+                if(studioEndpoint!=null && studio!=null && studioEndpoint.Consume(SupervisorCommand.Exit)){
+                    studio.Close();return;
                 }
                 UpdateStatus();
-                // Strict enum request, no command execution. Brings existing UI forward on repeated launch.
-                string request=Path.Combine(root,"data","bridge","ui-request.txt");
-                if(File.Exists(request)){
-                    try{
-                        string target=File.ReadAllText(request).Trim();File.Delete(request);
-                        if(target=="Models")tabs.SelectedTab=modelsTab;
-                        else if(target=="Diagnostics")tabs.SelectedTab=diagnosticsTab;
-                        else if(target=="Agent")tabs.SelectedTab=agent;
-                        if(tabs.SelectedTab==diagnosticsTab && !diagnosticView.Visible)diagnosticView.Show();
-                        if(studio!=null && (target=="Overview" || target=="Agent" || target=="Models" || target=="Diagnostics"))studio.RestorePage(target=="Overview"?8:tabs.SelectedIndex);
-                    }catch{}
+                if(studioEndpoint!=null && studio!=null){
+                    if(studioEndpoint.Consume(SupervisorCommand.Models))studio.RestorePage(tabs.TabPages.IndexOf(modelsTab));
+                    if(studioEndpoint.Consume(SupervisorCommand.Diagnostics))studio.RestorePage(tabs.TabPages.IndexOf(diagnosticsTab));
+                    if(studioEndpoint.Consume(SupervisorCommand.Agent))studio.RestorePage(tabs.TabPages.IndexOf(agent));
+                    if(studioEndpoint.Consume(SupervisorCommand.Overview))studio.RestorePage(8);
                 }
             };timer.Start();Disposed+=delegate{timer.Dispose();};UpdateStatus();
         }
@@ -754,11 +753,13 @@ namespace ReflexCore.Control
         string StudioQueueCommand(string id,string command)
         {
             if(command=="approve"){
+                if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
                 try {
                     var reviewed=queue.ReviewComposition(id);
                     if(reviewed!=null){
                         if(MessageBox.Show(DialogOwner,CompositionReview(reviewed),"Approve composition",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)
                             return "Approval cancelled.";
+                        if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
                         return queue.ApproveComposition(id,reviewed)?"Approved this composition.":"Request changed. Review it again.";
                     }
                 }catch(IOException){return "Request unavailable or already approved.";}
@@ -785,11 +786,13 @@ namespace ReflexCore.Control
 
         void UpdateStatus()
         {
+            supervisorReady=HasSupervisor();
             try
             {
                 var path=Path.Combine(root,"data","bridge","status.json");string state="offline",jobs="?";
                 if(File.Exists(path)){string s=File.ReadAllText(path);var m=Regex.Match(s,"\\\"state\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");if(m.Success)state=m.Groups[1].Value;var p=Regex.Match(s,"\\\"pending\\\"\\s*:\\s*(\\d+)");if(p.Success)jobs=p.Groups[1].Value;}
-                bridgeText.Text="BRIDGE: "+state.ToUpperInvariant()+"       PENDING: "+jobs+"       STOP: Ctrl+Alt+P";
+                bridgeText.Text=supervisorReady?"BRIDGE: "+state.ToUpperInvariant()+"       PENDING: "+jobs:
+                    "TASK SUPERVISOR UNAVAILABLE FOR THIS INSTALLATION";
                 serverStatus=File.Exists(Path.Combine(root,"data","bridge","citadel-server.json"))?File.ReadAllText(Path.Combine(root,"data","bridge","citadel-server.json")):"";
                 serverText.Text=serverStatus.Contains("\"running\"")?"Running on 127.0.0.1:39771":"Server stopped";
                 modelText.Text=File.Exists(Path.Combine(root,"data","secrets","openai_key.dpapi"))?"API key configured":"API key not configured";
@@ -1113,14 +1116,16 @@ namespace ReflexCore.Control
             if(chrome.Length>0)Process.Start(chrome,"http://127.0.0.1:39771/");
             else Process.Start("http://127.0.0.1:39771/");
         }
-        void WriteControl(string code)
+        bool HasSupervisor()
         {
-            if(code=="stop"){
-                string runtimeDir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ReflexCore","runtime");
-                Directory.CreateDirectory(runtimeDir);
-                File.WriteAllText(Path.Combine(runtimeDir,"vision-stop.signal"),DateTime.UtcNow.ToString("o"));
-            }
-            var dir=Path.Combine(root,"data","bridge");Directory.CreateDirectory(dir);File.WriteAllText(Path.Combine(dir,"control.txt"),code);
+            return fixtureQueue || SupervisorEndpoint.Resolve(root,SupervisorRole.Tray)!=null;
+        }
+        void StopOwnedTask()
+        {
+            if(fixtureQueue)return;
+            var owner=SupervisorEndpoint.Resolve(root,SupervisorRole.Tray);
+            if(owner==null || !owner.Request(SupervisorCommand.Stop))
+                MessageBox.Show(DialogOwner,"This installation's task supervisor is unavailable.", "ReflexCore Studio");
         }
         void PreviewFolderRequest(string request)
         {

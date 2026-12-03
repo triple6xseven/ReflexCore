@@ -40,7 +40,7 @@ function Wait-Verified($id){
     } 'Queued fixture did not complete'
 }
 try {
-    Add-Type -Path @((Join-Path $root 'tools/ReflexCore-Queue.cs'),(Join-Path $root 'tools/ReflexCore-Tray.cs'),(Join-Path $root 'tools/ReflexCore-ResourceCounters.cs'),(Join-Path $root 'tools/ReflexCore-Companion.cs'),(Join-Path $root 'tools/ReflexCore-CompanionHost.cs'),(Join-Path $root 'tools/ReflexCore-MenuStyle.cs')) -ReferencedAssemblies System.Windows.Forms.dll,System.Drawing.dll,System.Core.dll,System.Management.dll,System.Web.Extensions.dll
+    Add-Type -Path @((Join-Path $root 'tools/ReflexCore-Queue.cs'),(Join-Path $root 'tools/ReflexCore-Supervisor.cs'),(Join-Path $root 'tools/ReflexCore-Tray.cs'),(Join-Path $root 'tools/ReflexCore-ResourceCounters.cs'),(Join-Path $root 'tools/ReflexCore-Companion.cs'),(Join-Path $root 'tools/ReflexCore-CompanionHost.cs'),(Join-Path $root 'tools/ReflexCore-MenuStyle.cs')) -ReferencedAssemblies System.Windows.Forms.dll,System.Drawing.dll,System.Core.dll,System.Management.dll,System.Web.Extensions.dll
     Copy-Item -LiteralPath (Join-Path $root 'tools/ReflexCore-QueuedWorker.ps1') -Destination (Join-Path $fixture 'tools')
     Put-Task 'short' '[IO.File]::AppendAllText((Join-Path (Split-Path $PSScriptRoot -Parent) "trace"),"s")'
     Put-Task 'bad' 'exit 7'
@@ -67,6 +67,20 @@ exit 9
     $constructor=$type.GetConstructor([type[]]@([string],[bool]))
     $tray=$constructor.Invoke([object[]]@([string]$fixture,$true))
     $pump=$type.GetMethod('Pump',[Reflection.BindingFlags]'Instance,NonPublic')
+    $peerStudio=[ReflexCore.Bridge.SupervisorEndpoint]::new($fixture,'Studio')
+    try {
+        $binding=[Reflection.BindingFlags]'Instance,NonPublic'
+        $request=$type.GetMethod('RequestShutdown',$binding)
+        $poll=$type.GetMethod('CheckShutdown',$binding)
+        [void]$request.Invoke($tray,@($false))
+        Assert-Queue ($peerStudio.Consume('Exit')) 'Tray Exit was not scoped to the matching Studio'
+        $type.GetField('shutdownUntil',$binding).SetValue($tray,[DateTime]::UtcNow.AddSeconds(-1))
+        [void]$poll.Invoke($tray,@())
+        [void]$request.Invoke($tray,@($false))
+        $type.GetField('shutdownUntil',$binding).SetValue($tray,[DateTime]::UtcNow.AddSeconds(-1))
+        [void]$poll.Invoke($tray,@())
+        Assert-Queue (!$peerStudio.Consume('Exit')) 'Tray close timeout left a late Studio Exit pending'
+    } finally {$peerStudio.Dispose()}
     Tick-Queue
     Assert-Queue (Is-State $old 'pending') 'Old RUN started without fresh approval'
     Assert-Queue (Is-State $orphan 'interrupted') 'Lost claim was replayed or forgotten'
@@ -88,7 +102,8 @@ exit 9
     Assert-Queue ($store.Request($drop,'cancel')) 'Pending cancellation rejected'
     Wait-Queue {Is-State $drop 'cancelled'} 'Pending job was not cancelled during another job'
     Assert-Queue (Is-State $waiting 'pending') 'Concurrent job started'
-    Assert-Queue ($store.Request($active,'cancel')) 'Active cancellation rejected'
+    $owner=[ReflexCore.Bridge.SupervisorEndpoint]::Resolve($fixture,'Tray')
+    Assert-Queue ($owner -and $owner.Request('Stop')) 'Owned generation rejected the active Stop'
     Wait-Queue {Is-State $active 'cancelled'} 'Active job did not acknowledge stop'
     Assert-Queue ($competing.WaitForExit(12000) -and $competing.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $fixture 'other-entered'))) 'Waiting process did not acquire released desktop'
     $competing.Dispose()
@@ -98,6 +113,9 @@ exit 9
     Wait-Queue {Is-State $failed 'failed'} 'Nonzero exit was treated as success'
     Assert-Queue ([IO.File]::ReadAllText((Join-Path $fixture 'trace')) -ceq 'ss') 'Unexpected task replay'
     Assert-Queue (!$store.Request($waiting,'cancel')) 'Terminal job accepted cancellation'
+    $modelStop=$store.Submit('short',$false)
+    [IO.File]::WriteAllText((Join-Path $bridge 'global-stop.signal'),[DateTime]::UtcNow.ToString('o'))
+    Wait-Queue {Is-State $modelStop 'cancelled'} 'Project-local Stop All signal skipped a queued job'
     $future=$store.Submit('short',$false)
     $emergency=$type.GetMethod('EmergencyStopAgents',[Reflection.BindingFlags]'Instance,NonPublic')
     [void]$emergency.Invoke($tray,@())

@@ -45,6 +45,8 @@ internal static class StudioHost
     {
         try
         {
+            // Exclusion only. The Studio verifies the task endpoint for its
+            // own runtime root before reporting readiness or signaling it.
             using (Mutex.OpenExisting(@"Local\ReflexCoreAgentTray")) { }
         }
         catch (UnauthorizedAccessException) { }
