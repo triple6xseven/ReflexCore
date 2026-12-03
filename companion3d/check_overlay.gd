@@ -65,13 +65,29 @@ func _verify() -> void:
 			"An extreme tilt clipped the rendered model: "+str(pixels))
 		_expect(root.mouse_passthrough_polygon.is_empty(),"Tilt must not clip the native Windows overlay.")
 
+	# Pose joints can project onto transparent pixels. Select a pixel from the actual render.
+	var rendered := root.get_texture().get_image()
+	var center := Vector2i(rendered.get_used_rect().get_center())
+	var hit := Vector2i(-1,-1)
+	var distance := INF
+	for y in range(rendered.get_height()):
+		for x in range(rendered.get_width()):
+			var pixel := Vector2i(x,y)
+			var squared := Vector2(pixel-center).length_squared()
+			if squared<distance and rendered.get_pixelv(pixel).a>=0.20:
+				hit=pixel
+				distance=squared
+	_expect(hit.x>=0,"No clickable rendered pixels.")
+	var rendered_point := (Vector2(hit)+Vector2(0.5,0.5))*Vector2(root.size)/Vector2(rendered.get_size())
+	avatar.hit_image=rendered
+	avatar.hit_image_at=avatar.now
 	for previous in ["fall","climb","cloud"]:
 		avatar.motion.falling=previous=="fall"
 		avatar.motion.climb_progress=0.5 if previous=="climb" else 0.0
 		avatar.motion.cloud_seated=previous=="cloud"
 		var down := InputEventMouseButton.new()
 		down.button_index=MOUSE_BUTTON_LEFT
-		down.position=avatar.projected_bones["chest"]
+		down.position=rendered_point
 		down.pressed=true
 		avatar._input(down)
 		var first_token:int=avatar.gesture_token
@@ -89,7 +105,7 @@ func _verify() -> void:
 		_expect(not avatar.motion.held and not avatar.pressed,"Mouse-up did not clear the current drag.")
 	var right := InputEventMouseButton.new()
 	right.button_index=MOUSE_BUTTON_RIGHT
-	right.position=avatar.projected_bones["chest"]
+	right.position=rendered_point
 	right.pressed=true
 	avatar.preview_until=avatar.now+5.0
 	avatar._input(right)
@@ -98,14 +114,39 @@ func _verify() -> void:
 	var work: Rect2=Rect2(avatar._screen_rect(root.position+Vector2i(right.position)))
 	var bounds:=Rect2(Vector2(root.position)+avatar.menu.position,avatar.menu.size)
 	_expect(work.encloses(bounds),"Overlay menu crossed the monitor work area.")
-	var far_corner := Vector2.ZERO
+	var far_corner := Vector2(-100,-100)
 	avatar._track_input(far_corner,far_corner,INF)
 	_expect(avatar.passthrough,"An open menu must pass through the background immediately.")
-	avatar.now+=0.25
+	avatar.now+=0.35
+	avatar._track_input(far_corner,far_corner,INF)
+	_expect(avatar.menu.visible,"The first mouse movement closed the menu before it could be reached.")
+	avatar.now+=0.75
 	avatar._track_input(far_corner,far_corner,INF)
 	_expect(not avatar.menu.visible and avatar.passthrough,"Leaving the menu did not return control.")
+	avatar.hit_image_at=avatar.now
 	avatar._input(right)
 	_expect(avatar.menu.visible,"The menu did not reopen after dismissing it.")
+	avatar._hide_menu()
+	avatar.options.clickthrough=true
+	avatar.right_click_ready=true
+	avatar._track_input(right.position,Vector2(root.position)+right.position,0.0)
+	_expect(avatar.passthrough,"Left click-through must stay enabled over the avatar.")
+	_expect(not avatar._pointer_on_character(Vector2.ZERO),"Transparent corner intercepted clicks.")
+	var middle := InputEventMouseButton.new()
+	middle.button_index=MOUSE_BUTTON_MIDDLE
+	middle.position=right.position
+	middle.pressed=true
+	avatar._input(middle)
+	avatar._maybe_grab(avatar.press_origin+Vector2(28,0))
+	avatar.now+=13.0
+	avatar._check_drag_release()
+	avatar._input(right)
+	_expect(avatar.pressed and avatar.motion.held,"Routed middle drag lost ownership while held.")
+	middle.pressed=false
+	avatar._input(middle)
+	_expect(not avatar.pressed and not avatar.motion.held,"Middle release did not end the drag.")
+	avatar.hit_image_at=avatar.now
+	avatar._input(right)
 	avatar.menu_buttons[20].pressed.emit()
 	_expect(avatar.stopping and not avatar.menu.visible,"The menu close action did not stop the overlay.")
 	if not failed:

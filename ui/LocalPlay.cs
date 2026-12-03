@@ -62,6 +62,12 @@ public sealed partial class StudioWindow
         Space(play, clients, 8);
         var join = Add(clients, "Launch and join local game", () => PlayAction(() => csLobby.Request("join", "primary")));
         var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => csLobby.Request("join", "spectator")));
+        var copyAddress = Add(clients, "Copy server address", () => PlayAction(() =>
+        {
+            if (csLobby.Port < 1 || csLobby.Port > 65535) return;
+            Clipboard.SetText("127.0.0.1:" + csLobby.Port);
+            commandFeedback.Text = "In your open game, go to Find Servers → Favorites → Add a Server. Paste the copied address.";
+        }));
         var copy = Add(clients, "Copy join command", () => PlayAction(() =>
         {
             if (csLobby.Port < 1 || csLobby.Port > 65535) return;
@@ -85,12 +91,12 @@ public sealed partial class StudioWindow
             RunLocalPlayCommand(Cs16LobbySession.PowerShell, arguments, TimeSpan.FromSeconds(15), result =>
             {
                 configureClient.IsEnabled = true;
-                commandFeedback.Text = result.ExitCode == 0 ? "Keys installed. Use H for teammate orders and F9 to enable Learning in the private lobby." :
+                commandFeedback.Text = result.ExitCode == 0 ? "Keys installed. Use H for teammate orders and F9 to toggle your autopilot in the private lobby." :
                     "Could not install keys. Choose hl.exe next to its cstrike folder.";
             });
         }));
 
-        var actor = Detail("Join a team. H opens teammate orders. F9 enables the teammate and Learning.");
+        var actor = Detail("Join a team. H opens teammate orders. F9 toggles your autopilot.");
         Space(play, actor, 10);
         var commands = new WrapPanel();
         Space(play, commands, 8);
@@ -118,7 +124,7 @@ public sealed partial class StudioWindow
             }
             start.IsEnabled = !csLobby.Active;
             stopLobby.IsEnabled = csLobby.Active && csLobby.State != "stopping";
-            join.IsEnabled = spectator.IsEnabled = copy.IsEnabled = csLobby.Ready;
+            join.IsEnabled = spectator.IsEnabled = copyAddress.IsEnabled = copy.IsEnabled = csLobby.Ready;
             commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
                 (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
             state.Text = csLobby.State switch

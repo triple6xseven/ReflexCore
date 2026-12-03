@@ -3,6 +3,7 @@
 #include <fun>
 #include <hamsandwich>
 #include "reflexcore_lobby_actor.inc"
+#include "reflexcore_lobby_pilot.inc"
 
 new g_ammo[33], g_bhop[33];
 new bool:g_watch[33];
@@ -13,6 +14,8 @@ public plugin_init()
     register_plugin("ReflexCore Local Lobby", LOBBY_VERSION, "ReflexCore");
     register_clcmd("rc_lobby", "show_lobby");
     register_clcmd("rc_lobby_enable", "enable_lobby_teammate");
+    register_clcmd("rc_pilot", "toggle_pilot");
+    register_forward(FM_CmdStart,"pilot_command");
     register_cvar("rc_lobby_studio","0");
     register_clcmd("rc_lobby_bhop", "toggle_bhop");
     register_forward(FM_PlayerPreThink, "held_jump");
@@ -169,19 +172,23 @@ public choose(id, menu, item)
         client_print(id,print_chat,"[ReflexCore] Playing the current objective.");
         return PLUGIN_HANDLED;
     }
-    new CsTeams:team = cs_get_user_team(id);
-    if (team != CS_TEAM_T && team != CS_TEAM_CT) {
-        client_print(id, print_chat, "[ReflexCore] Join T or CT first.");
-        return PLUGIN_HANDLED;
-    }
     if (item == 12 || item == 13) {
-        if (!owned_reflex() || g_leader_userid != get_user_userid(id)) {
-            client_print(id, print_chat, "[ReflexCore] The player who selected the teammate controls its aim profile.");
+        new ip[32];
+        get_user_ip(id,ip,charsmax(ip),1);
+        new bool:studio_spectator = cs_get_user_team(id)==CS_TEAM_SPECTATOR &&
+            get_cvar_num("rc_lobby_studio") && equal(ip,"127.0.0.1");
+        if (!owned_reflex() || (g_leader_userid != get_user_userid(id) && !studio_spectator)) {
+            client_print(id, print_chat, "[ReflexCore] Aim changes require an active teammate and its leader or a local Studio spectator.");
             return PLUGIN_HANDLED;
         }
         actor_order(item == 13 ? "precision" : "normal");
         client_print(id,print_chat,"[ReflexCore] Aim profile: %s",g_precision ? "Precision" : "Normal");
         return show_lobby(id);
+    }
+    new CsTeams:team = cs_get_user_team(id);
+    if (team != CS_TEAM_T && team != CS_TEAM_CT) {
+        client_print(id, print_chat, "[ReflexCore] Join T or CT first.");
+        return PLUGIN_HANDLED;
     }
     if (get_gametime() < g_lastChange + 2.0) return PLUGIN_HANDLED;
     if (item == 5 || item == 6 || item == 11) {
@@ -289,6 +296,9 @@ public client_putinserver(id) {
             set_task(1.5,"probe_spectate",12000+id,data,1);
         }
     }
+}
+public client_disconnected(id) {
+    if(id==g_pilot_id) release_pilot(id);
 }
 public team_changed(){
     new id=read_data(1);

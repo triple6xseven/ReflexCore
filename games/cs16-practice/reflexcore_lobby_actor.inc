@@ -208,19 +208,19 @@ eye_position(id,Float:out[3])
     out[2]+=offset[2];
 }
 
-bool:visible_hit(id,const Float:eye[3],const Float:point[3],trace,bool:head)
+bool:visible_hit(id,const Float:eye[3],const Float:point[3],trace,bool:head,actor=0)
 {
-    engfunc(EngFunc_TraceLine,eye,point,DONT_IGNORE_MONSTERS,g_reflex,trace);
+    engfunc(EngFunc_TraceLine,eye,point,DONT_IGNORE_MONSTERS,actor ? actor : g_reflex,trace);
     return get_tr2(trace,TR_pHit)==id && (!head || get_tr2(trace,TR_iHitgroup)==HIT_HEAD);
 }
 
-bool:visible_body(id,const Float:eye[3],Float:point[3],trace)
+bool:visible_body(id,const Float:eye[3],Float:point[3],trace,actor=0)
 {
     pev(id,pev_origin,point);
     point[2]+=12.0;
-    if(visible_hit(id,eye,point,trace,false)) return true;
+    if(visible_hit(id,eye,point,trace,false,actor)) return true;
     eye_position(id,point);
-    return visible_hit(id,eye,point,trace,false);
+    return visible_hit(id,eye,point,trace,false,actor);
 }
 
 bool:visible_head(id,const Float:eye[3],Float:point[3],trace)
@@ -246,9 +246,9 @@ bool:visible_head(id,const Float:eye[3],Float:point[3],trace)
     return false;
 }
 
-bool:known_enemy(id,CsTeams:team)
+bool:known_enemy(id,CsTeams:team,actor=0)
 {
-    if(id<1 || id>get_maxplayers() || id==g_reflex || !is_user_alive(id)) return false;
+    if(id<1 || id>get_maxplayers() || id==(actor ? actor : g_reflex) || !is_user_alive(id)) return false;
     new CsTeams:other=cs_get_user_team(id);
     return (other==CS_TEAM_T || other==CS_TEAM_CT) && other!=team;
 }

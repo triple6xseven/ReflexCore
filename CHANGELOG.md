@@ -8,6 +8,10 @@
 
 ## Unreleased - Local CS 1.6 teammate
 
+- Show the game-confirmed Learning mode beside its controls and provide a copyable address for joining the private lobby from Favorites.
+- Allow the teammate's leader and same-host Studio spectators to select the active aim profile from the H menu.
+- Restore F9 as the private lobby's human autopilot toggle while keeping teammate and Learning state separate.
+- Include the ReflexVision window-capture helper in Windows Setup and Portable payloads.
 - Add inline controls for the owned loopback lobby and selected-window ReflexVision.
 - Separate target visibility, shot eligibility, weapon readback and independent damage evidence.
 - Keep local training outputs inactive and report reservations and owned server policy separately.
