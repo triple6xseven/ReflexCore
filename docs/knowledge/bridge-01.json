@@ -2,6 +2,42 @@
   "schema": 1,
   "records": [
     {
+      "id": "cs16-obstruction-face-03",
+      "component": "bridge",
+      "topic": "cs16-obstruction-recovery",
+      "kind": "experiment",
+      "statement": "Both ordinary replan trials lost clearance with residual velocity toward the obstacle before the recovery target changed.",
+      "rationale": "Both bounded-brake plus suffix-retention trials revalidated and arrived. The frozen four-arrival gate failed and the design cannot separate the effects of route choice and braking.",
+      "reference": "docs/CS16-LEARNING.md",
+      "commit": "8b1d0ff4c35bcd8aab5b38a90215fa80ac52f9de",
+      "tested_commit": "ec877f487ba232fd6174a41a1ddd16e62be80f24",
+      "dependencies": [
+        "docs/CS16-RECOVERY-OBSTRUCTION.md",
+        "src/cs16_learning/obstruction.rs",
+        "tasks/Test-CS16ApproachObservations.ps1"
+      ],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
+      "id": "cs16-obstruction-recovery-02",
+      "component": "bridge",
+      "topic": "cs16-obstruction-recovery",
+      "kind": "experiment",
+      "statement": "The staged HLDS confirmed reversible navigation obstruction with the pushstep fixture. The stationary box left the original leg open.",
+      "rationale": "Four actual dispatches selected distinct legs across the arms. One arrival and three interrupted trials left the comparison unqualified. The interrupted trajectories stopped at the obstacle face before the recovery target changed.",
+      "reference": "docs/CS16-LEARNING.md",
+      "commit": "7fe7a4d24f4091efb17630d5054f8ad7caab15f6",
+      "tested_commit": "604d4d33810f3eea2c0654836b25d07513f26014",
+      "dependencies": [
+        "docs/CS16-RECOVERY-OBSTRUCTION.md",
+        "src/cs16_learning/obstruction.rs",
+        "tasks/Test-CS16ApproachObservations.ps1"
+      ],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
       "id": "cs16-adaptive-v2-headroom-04",
       "component": "bridge",
       "topic": "cs16-adaptive-v2-headroom",

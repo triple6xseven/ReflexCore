@@ -3,6 +3,20 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "cs16-obstruction-recovery",
+      "shard": "bridge-01",
+      "keys": [
+        "trace-visible obstruction",
+        "pushstep reversal",
+        "obstruction face recovery"
+      ],
+      "record_ids": [
+        "cs16-obstruction-face-03",
+        "cs16-obstruction-recovery-02"
+      ]
+    },
+    {
+      "component": "bridge",
       "topic": "cs16-first-play-camera",
       "shard": "bridge-01",
       "keys": [

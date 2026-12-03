@@ -8,7 +8,8 @@ new bool:g_nav_links[NAV_LIMIT][NAV_LIMIT];
 new g_nav_path[NAV_LIMIT], g_nav_count_path, g_nav_cursor, g_nav_last_node = NAV_NONE;
 new g_nav_block_from = NAV_NONE, g_nav_block_to = NAV_NONE;
 new Float:g_nav_block_until, Float:g_nav_retry, Float:g_nav_progress;
-new Float:g_nav_dest[3], Float:g_nav_position[3];
+new Float:g_nav_dest[3], Float:g_nav_target[3], Float:g_nav_best, Float:g_nav_last_tick;
+new bool:g_nav_watch;
 new bool:g_nav_active, bool:g_nav_direct;
 new g_nav_result;
 enum { nav_unavailable, nav_moving, nav_arrived, nav_retrying };
@@ -135,7 +136,8 @@ nav_reset()
     g_nav_count_path=g_nav_cursor=0;
     g_nav_last_node=g_nav_block_from=g_nav_block_to=NAV_NONE;
     g_nav_retry=g_nav_progress=g_nav_block_until=0.0;
-    g_nav_active=g_nav_direct=false;
+    g_nav_active=g_nav_direct=g_nav_watch=false;
+    g_nav_last_tick=0.0;
     g_nav_result=nav_unavailable;
 }
 
@@ -145,7 +147,7 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
     g_nav_count_path=g_nav_cursor=0;
     g_nav_last_node=NAV_NONE;
     g_nav_progress=now;
-    copy_point(g_nav_position,from);
+    g_nav_watch=false;
     g_nav_retry=now+0.65;
     copy_point(g_nav_dest,goal);
     // Search backwards from the known goal to price alternative attachments
@@ -163,7 +165,7 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
         if(best==NAV_NONE) break;
         visited[best]=true;
         for(new n=0;n<g_nav_count;n++){
-            if(visited[n] || !g_nav_links[best][n]) continue;
+            if(visited[n] || !g_nav_links[n][best]) continue;
             if(now<g_nav_block_until && n==g_nav_block_from && best==g_nav_block_to) continue;
             new Float:link=bestCost+get_distance_f(g_nav_node[best],g_nav_node[n]);
             if(link<cost[n]){cost[n]=link;parents[n]=best;}
@@ -174,7 +176,7 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
     new zone_goal=equal(g_goal,"objective") && equal(g_reason,"approach_site") && g_site_choice>=0 ? 1+g_site_choice : 0;
     for(new n=0;n<g_nav_count;n++){
         if(cost[n]>=999999.0 || (now<g_nav_block_until && g_nav_block_from==NAV_NONE && n==g_nav_block_to) ||
-            !nav_walk(from,g_nav_node[n],trace)) continue;
+            nav_plane_distance(from,g_nav_node[n])<2.0 || !nav_walk(from,g_nav_node[n],trace)) continue;
         new Float:score=cost[n]+get_distance_f(from,g_nav_node[n]);
         if(score<first){
             second=first;alternate=primary;
@@ -209,7 +211,7 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
 {
     speed=0.0;
     if(nav_at(origin,goal,radius)){
-        g_nav_active=g_nav_direct=false;
+        g_nav_active=g_nav_direct=g_nav_watch=false;
         g_nav_cursor=0;
         g_nav_result=nav_arrived;
         return true;
@@ -219,13 +221,19 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
     if(changed){
         nav_reset();
         copy_point(g_nav_dest,goal);
-        copy_point(g_nav_position,origin);
         g_nav_active=true;
         g_nav_progress=now;
     }
-    if(get_distance_f(origin,g_nav_position)>=7.0){
-        copy_point(g_nav_position,origin);
-        g_nav_progress=now;
+    // Time spent with a suspended navigation intent is not a failed leg.
+    if(now-g_nav_last_tick>0.35) g_nav_watch=false;
+    g_nav_last_tick=now;
+    if(!g_nav_watch) g_nav_progress=now;
+    else {
+        new Float:remaining=get_distance_f(origin,g_nav_target);
+        if(remaining+7.0<=g_nav_best){
+            g_nav_best=remaining;
+            g_nav_progress=now;
+        }
     }
     new trace=create_tr2(), Float:point[3];
     g_nav_result=nav_retrying;
@@ -238,11 +246,12 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
         }else if(!nav_walk(origin,goal,trace)) break;
         g_nav_cursor--;
         g_nav_last_node=node;
+        g_nav_watch=false;
         g_nav_progress=now;
     }
 
     if(g_nav_direct || !g_nav_cursor){
-        if(now-g_nav_progress<=1.35 && nav_walk(origin,goal,trace)){
+        if(now-g_nav_progress<=1.35 && nav_plane_distance(origin,goal)>=2.0 && nav_walk(origin,goal,trace)){
             if(!g_nav_direct && !g_probe && equal(g_goal,"objective") && equal(g_reason,"approach_site") &&
                 g_site_choice>=0 && !g_lr_in_flight && now>=g_episode_retry && get_distance_f(origin,goal)>=80.0)
                 start_approach(origin,goal,now,1+g_site_choice,0,-1,floatround(get_distance_f(origin,goal)),-1);
@@ -252,6 +261,7 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
         }else g_nav_direct=false;
     }
     if(g_nav_result!=nav_moving && g_nav_cursor && now-g_nav_progress<=1.35 &&
+        nav_plane_distance(origin,g_nav_node[g_nav_path[g_nav_cursor-1]])>=2.0 &&
         nav_walk(origin,g_nav_node[g_nav_path[g_nav_cursor-1]],trace)){
         copy_point(point,g_nav_node[g_nav_path[g_nav_cursor-1]]);
         g_nav_result=nav_moving;
@@ -262,7 +272,19 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
             g_nav_block_to=g_nav_path[g_nav_cursor-1];
             g_nav_block_until=now+4.0;
         }
-        if(nav_plan(origin,goal,now,trace)){
+        // Keep the remaining route if its next leg is reachable from here.
+        // This consumes one existing waypoint and never adds a new graph edge.
+        new successor=g_nav_cursor>1 ? g_nav_path[g_nav_cursor-2] : NAV_NONE;
+        if(successor!=NAV_NONE && !nav_at(origin,g_nav_node[successor],26.0)
+            && nav_plane_distance(origin,g_nav_node[successor])>=2.0
+            && nav_walk(origin,g_nav_node[successor],trace)){
+            if(g_lr_in_flight) finish_approach(lr_replanned,origin,now);
+            g_nav_cursor--;
+            g_nav_retry=now+0.65;
+            g_nav_watch=false;
+            copy_point(point,g_nav_node[successor]);
+            g_nav_result=nav_moving;
+        }else if(nav_plan(origin,goal,now,trace)){
             copy_point(point,g_nav_node[g_nav_path[g_nav_cursor-1]]);
             g_nav_result=nav_moving;
         }else g_nav_result=nav_unavailable;
@@ -272,6 +294,12 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
 
     new Float:xy=nav_plane_distance(origin,point);
     if(xy<2.0) return false;
+    if(!g_nav_watch || get_distance_f(point,g_nav_target)>8.0){
+        copy_point(g_nav_target,point);
+        g_nav_best=get_distance_f(origin,point);
+        g_nav_progress=now;
+        g_nav_watch=true;
+    }
     yaw=floatatan2(point[1]-origin[1],point[0]-origin[0],degrees);
     speed=floatclamp(xy*6.0,65.0,225.0);
     return true;

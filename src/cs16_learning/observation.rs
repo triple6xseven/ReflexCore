@@ -50,7 +50,7 @@ pub(super) struct Row {
 }
 
 impl Row {
-    pub(super) fn parse(line: &str, scope: &[&str; 4]) -> Option<Self> {
+    pub(super) fn parse(line: &str, scope: &[&str; 4]) -> Option<(Self, Option<u32>)> {
         let tokens: Vec<_> = line.split_ascii_whitespace().take(22).collect();
         if tokens.len() != 21 || tokens[0] != "rc_approach_v2" || tokens[1..5] != scope[..] {
             return None;
@@ -79,7 +79,7 @@ impl Row {
         {
             return None;
         }
-        Some(Self {
+        let row = Self {
             attempt,
             team: team as u8,
             goal: goal as u8,
@@ -92,7 +92,8 @@ impl Row {
             stall: stall as u32,
             damage_in: damage_in as u16,
             damage_out: damage_out as u32,
-        })
+        };
+        Some((row, u32::try_from(alternate_travel).ok()))
     }
 }
 
@@ -104,6 +105,8 @@ struct Summary {
     unmatched_damage: u32,
     interruption: u32,
     legal_alternative: u32,
+    equal_recorded_travel: u32,
+    different_recorded_travel: u32,
     reached: u32,
     completed_horizon: u32,
     replanned: u32,
@@ -251,7 +254,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
     Ok(engine)
 }
 
-fn for_line(
+pub(super) fn for_line(
     mut reader: impl BufRead,
     bound: u64,
     mut visit: impl FnMut(&str) -> Result<()>,
@@ -285,9 +288,9 @@ fn summarize(
         if line.split_ascii_whitespace().nth(4) != Some(scope[3]) {
             return Ok(());
         }
-        if let Some(row) = Row::parse(line, scope) {
+        if let Some((row, alternate_travel)) = Row::parse(line, scope) {
             let attempt = row.attempt;
-            if rows.insert(attempt, row).is_some() {
+            if rows.insert(attempt, (row, alternate_travel)).is_some() {
                 duplicate.insert(attempt);
                 summary.duplicate_or_invalid += 1;
             }
@@ -297,12 +300,17 @@ fn summarize(
         Ok(())
     })?;
     let mut eligible = Vec::new();
-    for (attempt, row) in rows {
+    for (attempt, (row, alternate_travel)) in rows {
         if duplicate.contains(&attempt) {
             continue;
         }
         summary.retained += 1;
         summary.legal_alternative += u32::from(row.alternative > 0);
+        if let Some(distance) = alternate_travel.filter(|_| row.selected > 0 && row.alternative > 0) {
+            // Different total distances do not establish distinct immediate actions.
+            summary.equal_recorded_travel += u32::from(distance == row.travel);
+            summary.different_recorded_travel += u32::from(distance != row.travel);
+        }
         summary.interruption += u32::from(row.reason >= 6);
         summary.reached += u32::from(row.reason == 3);
         summary.completed_horizon += u32::from(matches!(row.reason, 4 | 5));
@@ -455,6 +463,16 @@ mod tests {
         let (summary, _) = summarize(Cursor::new(row.as_bytes()), &scope, &engine).unwrap();
         assert_eq!(summary.corroborated_damage, 1);
         assert_eq!(summary.legal_alternative, 1);
+        assert_eq!(summary.equal_recorded_travel, 0);
+        assert_eq!(summary.different_recorded_travel, 1);
+        let same = row.replace("400 450", "400 400");
+        let (equal, _) = summarize(Cursor::new(same), &scope, &engine).unwrap();
+        assert_eq!(equal.equal_recorded_travel, 1);
+        assert_eq!(equal.different_recorded_travel, 0);
+        let missing = row.replace("3 5 400 450", "3 -1 400 -1");
+        let (unknown, _) = summarize(Cursor::new(missing), &scope, &engine).unwrap();
+        assert_eq!(unknown.equal_recorded_travel, 0);
+        assert_eq!(unknown.different_recorded_travel, 0);
         for bad in [
             trace.replace("<3><BOT>", "<5><BOT>"),
             trace.replace("1 1 3 1 reason=", "1 1 3 2 reason="),

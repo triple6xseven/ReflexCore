@@ -4,12 +4,16 @@ param(
     [Parameter(Mandatory)][string]$Server,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [switch]$AllowOwnedFixture,
+    [switch]$RecoveryObstruction,
+    [switch]$CompileOnly,
     [ValidateRange(1024,65535)][int]$Port=27174
 )
 $ErrorActionPreference='Stop'
 if(!$AllowOwnedFixture){throw 'Use -AllowOwnedFixture with the prepared offline server.'}
 $clock=[Diagnostics.Stopwatch]::StartNew()
-$deadline=420
+$planned=if($RecoveryObstruction){4}else{24}
+$deadline=if($RecoveryObstruction){175}else{420}
+if($CompileOnly -and !$RecoveryObstruction){throw 'CompileOnly requires RecoveryObstruction'}
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
 . (Join-Path $PSScriptRoot 'CS16PracticeResources.ps1')
@@ -28,7 +32,7 @@ if(!(Test-Path -LiteralPath (Join-Path $game 'rc-practice.cfg')) -or
     throw 'The Dust II fixture or pinned YaPB dependency differs.'
 }
 $stage=Join-Path (Resolve-Path $env:TEMP).Path ('rc-ap-'+[guid]::NewGuid().ToString('N').Substring(0,8))
-$report=Join-Path ([IO.Directory]::CreateDirectory($EvidenceDirectory).FullName) 'approach-collection.json'
+$report=Join-Path ([IO.Directory]::CreateDirectory($EvidenceDirectory).FullName) $(if($RecoveryObstruction){'recovery-obstruction.json'}else{'approach-collection.json'})
 $resources=Join-Path (Split-Path $report) 'acquisition-resources.jsonl'
 function Record-Resources([string]$Phase, [int[]]$OwnedIds = @()) {
     $sample=Get-PracticeResourceSample $Phase $clock $OwnedIds
@@ -47,7 +51,7 @@ $charged=[IO.File]::Open($reservation,[IO.FileMode]::CreateNew,[IO.FileAccess]::
 $charged.Dispose()
 if(Test-Path -LiteralPath $report){throw 'Choose a new evidence directory.'}
 $data=[ordered]@{
-    schema='reflexcore.cs16.practice-collection.v1'; state='preparing'; acquisition_only=$true; planned=24
+    schema='reflexcore.cs16.practice-collection.v1'; state='preparing'; acquisition_only=!$RecoveryObstruction; planned=$planned
     placed=0; terminal=0; retained=0; damage_events=0; plants=0; minimum_available_mib=$null
     minimum_commit_mib=$null; server_peak_working_mib=0
     server_peak_private_mib=0; server_cpu_s=$null; spent_s=0; fixture_module_sha256=$null
@@ -57,17 +61,17 @@ function Save-Report {
     Write-PracticeReceipt $report $data
 }
 function Check-Headroom {
-    $memory=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
-    if($null -eq $data.minimum_available_mib -or $memory.AvailableMBytes -lt $data.minimum_available_mib){
-        $data.minimum_available_mib=$memory.AvailableMBytes
+    $memory=Get-PracticeHeadroom
+    if($null -eq $data.minimum_available_mib -or $memory.available_mib -lt $data.minimum_available_mib){
+        $data.minimum_available_mib=$memory.available_mib
     }
-    $commit=[math]::Floor(($memory.CommitLimit-$memory.CommittedBytes)/1MB)
+    $commit=$memory.commit_free_mib
     if($null -eq $data.minimum_commit_mib -or $commit -lt $data.minimum_commit_mib){
         $data.minimum_commit_mib=$commit
     }
-    if($memory.AvailableMBytes -lt 1536 -or $commit -lt 2048){
+    if($memory.available_mib -lt 1536 -or $commit -lt 2048){
         $null=Record-Resources 'hard-floor'
-        throw "Resource floor reached: available RAM $($memory.AvailableMBytes)/1536 MiB, commit headroom $commit/2048 MiB."
+        throw "Resource floor reached: available RAM $($memory.available_mib)/1536 MiB, commit headroom $commit/2048 MiB."
     }
 }
 $process=$null
@@ -78,7 +82,7 @@ try{
     $copyArgs='"'+$original+'" "'+$serverStage+'" /E /XJ /R:0 /W:0 /NFL /NDL /NJH /NJS /NP /XF qconsole.log /XD logs learning'
     $copy=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32/robocopy.exe') -ArgumentList $copyArgs -WindowStyle Hidden -PassThru
     try {
-        $copyDeadline=$clock.Elapsed.TotalSeconds+90
+        $copyDeadline=[Math]::Min($deadline,$clock.Elapsed.TotalSeconds+90)
         while(!$copy.WaitForExit(2000)){
             Assert-PracticeAdmission (Record-Resources 'setup-copy' @($copy.Id))
             Check-Headroom
@@ -113,8 +117,32 @@ try{
     $source=[IO.File]::ReadAllText((Join-Path $assets 'reflexcore_lobby.sma'))
     $hook='register_srvcmd("rc_lobby_probe","probe_lobby");'
     if(!$source.Contains($hook)){throw 'Missing fixture registration point.'}
-    $source=$source.Replace($hook,$hook+'register_srvcmd("rc_approach_practice","approach_practice");')+
-        [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $assets 'fixtures/observe_approaches.inc'))
+    $registration=if($RecoveryObstruction){'register_srvcmd("rc_approach_practice","recovery_obstruction");'}else{'register_srvcmd("rc_approach_practice","approach_practice");'}
+    $fixture=if($RecoveryObstruction){'recovery_obstruction.inc'}else{'observe_approaches.inc'}
+    if($RecoveryObstruction){
+        Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-RECOVERY-OBSTRUCTION.md') -Destination (Join-Path (Split-Path $report) 'protocol.md')
+        $data.protocol_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'protocol.md')).Hash
+        $data.controller_head=(& git -C $root rev-parse HEAD)
+        $data.obstruction_protocol=3
+        $data.engine_sha256=(Get-FileHash (Join-Path $serverStage "hlds.exe")).Hash
+        $data.engine_library_sha256=(Get-FileHash (Join-Path $serverStage "swds.dll")).Hash
+        $data.engine_game_sha256=(Get-FileHash (Join-Path $newGame "dlls/mp.dll")).Hash
+        $data.map_sha256=(Get-FileHash $map).Hash
+        foreach($pair in @(
+            @{part='actor'; old='        tactical_goal(team,origin,eye,now);'; new='        if(!recovery_probe_route(origin,now)) tactical_goal(team,origin,eye,now);'},
+            @{part='actor'; old='    new Float:delta=angle_delta(motor_heading,g_yaw);'; new=('    recovery_probe_adjust(origin,now,speed,motor_heading);'+[Environment]::NewLine+'    new Float:delta=angle_delta(motor_heading,g_yaw);')},
+            @{part='actor'; old='    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,'; new=('    recovery_probe_motor(origin,speed,motor_heading);'+[Environment]::NewLine+'    recovery_probe_before(origin,floatcos(delta,degrees)*speed,-floatsin(delta,degrees)*speed,now);'+[Environment]::NewLine+'    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,')},
+            @{part='actor'; old='    if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){'; new=('    recovery_probe_after();'+[Environment]::NewLine+'    if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){')},
+            @{part='navigation'; old='        if(successor!=NAV_NONE'; new='        if(recovery_probe_allow_repair() && successor!=NAV_NONE'}
+        )){
+            $target=Join-Path $stageSources ('reflexcore_lobby_'+$pair.part+'.inc')
+            $body=[IO.File]::ReadAllText($target)
+            if(([regex]::Matches($body,[regex]::Escape($pair.old))).Count -ne 1){throw 'Changed obstruction fixture hook'}
+            [IO.File]::WriteAllText($target,$body.Replace($pair.old,$pair.new))
+        }
+    }
+    $source=$source.Replace($hook,$hook+$registration)+
+        [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $assets ('fixtures/'+$fixture)))
     $pawn=Join-Path $stageSources 'reflexcore_lobby.sma'
     [IO.File]::WriteAllText($pawn,$source,[Text.UTF8Encoding]::new($false))
     $compiler=Join-Path $newGame 'addons/amxmodx/scripting/amxxpc.exe'
@@ -124,7 +152,8 @@ try{
     $build=Start-Process -FilePath $compiler -ArgumentList $args -WorkingDirectory $compilerRoot -WindowStyle Hidden -PassThru
     try{
         $null=Record-Resources 'setup-pawn-compile' @($build.Id)
-        if(!$build.WaitForExit(20000) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $module)){
+        $buildBudget=[int][Math]::Max(0,[Math]::Min(20000,($deadline-$clock.Elapsed.TotalSeconds)*1000))
+        if(!$build.WaitForExit($buildBudget) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $module)){
             throw 'The campaign fixture did not compile.'
         }
     }finally{
@@ -132,6 +161,7 @@ try{
         $build.Dispose()
     }
     $data.fixture_module_sha256=(Get-FileHash -LiteralPath $module).Hash.ToLowerInvariant()
+    if($CompileOnly){$data.state='compiled_only';Save-Report;Get-Content -LiteralPath $report;return}
     $sha=[Security.Cryptography.SHA256]::Create()
     try{$routes=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes(($routeHashes -join ':'))))).Replace('-','').ToLowerInvariant()}
     finally{$sha.Dispose()}
@@ -140,7 +170,7 @@ try{
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$session,[Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$data.fixture_module_sha256,[Text.Encoding]::ASCII)
     $learning=[IO.Directory]::CreateDirectory((Join-Path $lobby 'learning')).FullName
-    [IO.File]::WriteAllText((Join-Path $learning 'mode.txt'),"observe",[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $learning 'mode.txt'),$(if($RecoveryObstruction){'off'}else{'observe'}),[Text.Encoding]::ASCII)
     [IO.File]::WriteAllLines((Join-Path $newGame 'rc-approach.cfg'),[string[]]@(
         'sv_lan 1','rc_practice_enabled 0','mp_autoteambalance 0','mp_limitteams 0','mp_freezetime 1',
         'mp_logdetail 3','mp_startmoney 16000','yb_quota 0','log on','rc_approach_practice'))
@@ -179,6 +209,20 @@ try{
             throw 'Practice is outside the private loopback boundary.'
         }
         if($listeners.Count -eq 1){$listenerVerified=$true}
+        if($RecoveryObstruction){
+            $data.placed=[regex]::Matches($text,"RC_RO_OPEN $session [1-4] ").Count
+            $data.terminal=[regex]::Matches($text,"RC_RO_END $session [1-4] ").Count
+            $complete=$text -match "RC_RO_COMPLETE $session 4"
+            $data.diagnostic_passed=$text -match "RC_ROD_ADMITTED $session"
+            $refused=[regex]::Match($text,"RC_ROD_REFUSED $session ([a-z_]+)")
+            if($refused.Success){
+                $data.diagnostic_refusal=$refused.Groups[1].Value
+                break
+            }
+            Save-Report
+            continue
+        }
+        $complete=$text -match 'RC_PRACTICE_COMPLETE 24'
         $data.placed=[regex]::Matches($text,'RC_PRACTICE_START \d+ \d+ \d+').Count
         $data.terminal=[regex]::Matches($text,'RC_PRACTICE_TERMINAL \d+ placed=').Count
         $data.damage_events=[regex]::Matches($text,'"ReflexCore<[^"\r\n]+" attacked ').Count
@@ -186,8 +230,11 @@ try{
         $rows=Join-Path $learning 'approaches-v2.tsv'
         if(Test-Path -LiteralPath $rows){$data.retained=@(Get-Content -LiteralPath $rows).Count}
         Save-Report
-    }while($text -notmatch 'RC_PRACTICE_COMPLETE 24' -and $clock.Elapsed.TotalSeconds -lt $deadline)
-    $data.state=if($listenerVerified -and $data.terminal -eq 24 -and $text -match 'RC_PRACTICE_COMPLETE 24'){'collection_complete'}else{'incomplete'}
+    }while(!$complete -and $clock.Elapsed.TotalSeconds -lt $deadline)
+    $data.listener_verified=$listenerVerified
+    $data.state=if($listenerVerified -and $RecoveryObstruction -and $data.diagnostic_refusal){'obstruction_diagnostic_refused'}
+        elseif($listenerVerified -and $data.terminal -eq $planned -and $complete){if($RecoveryObstruction){'obstruction_captured'}else{'collection_complete'}}
+        else{'incomplete'}
 } catch {
     try{
         $ids=if($process -and !$process.HasExited){@($process.Id)}else{@()}

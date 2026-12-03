@@ -1,6 +1,8 @@
 //! Bounded approach experience and scoring for an owned local lobby.
 #[path = "cs16_learning/observation.rs"]
 mod observation;
+#[path = "cs16_learning/obstruction.rs"]
+mod obstruction;
 #[path = "cs16_learning/qualification.rs"]
 mod qualification;
 #[path = "cs16_learning/status_v2.rs"]
@@ -420,6 +422,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["status", root] => store::status(Path::new(root)),
         ["inspect-v2", root] => observation::inspect(Path::new(root)),
+        ["inspect-obstruction", root] => obstruction::inspect(Path::new(root)),
         ["mode", root, mode] => store::set_mode(Path::new(root), Mode::parse(mode)?),
         ["mode", root, mode, session] => {
             store::set_mode_for_session(Path::new(root), Mode::parse(mode)?, Some(session))
@@ -429,7 +432,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         ["compare", root, frozen, episodes] => {
             qualification::report(Path::new(root), Path::new(frozen), Path::new(episodes))
         }
-        _ => Err("Usage: cs16 learning <status|inspect-v2|fit|cancel> <lobby-learning-dir> | mode <dir> <off|observe|learn> [session] | compare <dir> <freeze> <episodes>".into()),
+        _ => Err("Usage: cs16 learning <status|inspect-v2|inspect-obstruction|fit|cancel> <lobby-learning-dir> | mode <dir> <off|observe|learn> [session] | compare <dir> <freeze> <episodes>".into()),
     }
 }
 

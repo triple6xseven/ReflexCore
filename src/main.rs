@@ -14,6 +14,7 @@ mod privacy;
 mod flow;
 #[cfg(windows)]
 mod task_integrity;
+mod recovery_outcome;
 #[cfg(windows)]
 mod agent;
 #[cfg(windows)]

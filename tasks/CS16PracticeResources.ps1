@@ -9,11 +9,55 @@ function Write-PracticeReceipt([string]$Path, $Value) {
     } finally { [IO.File]::Delete($temporary) }
 }
 
-function Get-PracticeResourceSample([string]$Phase, [Diagnostics.Stopwatch]$Clock, [int[]]$OwnedIds = @()) {
-    $memory = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory -OperationTimeoutSec 3
-    if (!$memory -or $memory.CommitLimit -le $memory.CommittedBytes -or $memory.AvailableMBytes -lt 0) {
-        throw 'Host memory counters are unavailable.'
+# Use the same Windows counters as neural_runtime::local_resource_headroom.
+# Compile the interop once while initializing the fixture, before starting HLDS.
+if(-not ('ReflexCore.PracticeHeadroom' -as [type])){
+    Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace ReflexCore {
+    public static class PracticeHeadroom {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PerformanceInformation {
+            public uint Size;
+            public UIntPtr CommitTotal, CommitLimit, CommitPeak, PhysicalTotal, PhysicalAvailable;
+            public UIntPtr SystemCache, KernelTotal, KernelPaged, KernelNonpaged, PageSize;
+            public uint HandleCount, ProcessCount, ThreadCount;
+        }
+
+        [DllImport("psapi.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetPerformanceInfo(out PerformanceInformation data, uint size);
+
+        public static long[] ReadMiB() {
+            PerformanceInformation data;
+            if (!GetPerformanceInfo(out data, (uint)Marshal.SizeOf(typeof(PerformanceInformation)))) {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+            ulong committed = data.CommitTotal.ToUInt64();
+            ulong limit = data.CommitLimit.ToUInt64();
+            ulong pageBytes = data.PageSize.ToUInt64();
+            if (pageBytes == 0 || data.PhysicalTotal.ToUInt64() == 0) {
+                throw new InvalidOperationException("Invalid Windows memory counters.");
+            }
+            return new long[] {
+                checked((long)(data.PhysicalAvailable.ToUInt64() * pageBytes / 1048576)),
+                checked((long)((limit >= committed ? limit - committed : 0) * pageBytes / 1048576))
+            };
+        }
     }
+}
+"@
+}
+function Get-PracticeHeadroom {
+    $available, $commit = [ReflexCore.PracticeHeadroom]::ReadMiB()
+    [pscustomobject]@{available_mib=$available; commit_free_mib=$commit}
+}
+
+function Get-PracticeResourceSample([string]$Phase, [Diagnostics.Stopwatch]$Clock, [int[]]$OwnedIds = @()) {
+    $memory = Get-PracticeHeadroom
     $groups = @(Get-Process -ErrorAction SilentlyContinue | Group-Object ProcessName | ForEach-Object {
         [pscustomobject]@{
             process = $_.Name
@@ -36,8 +80,8 @@ function Get-PracticeResourceSample([string]$Phase, [Diagnostics.Stopwatch]$Cloc
     [pscustomobject]@{
         phase = $Phase
         elapsed_s = [math]::Round($Clock.Elapsed.TotalSeconds, 3)
-        available_mib = [int]$memory.AvailableMBytes
-        commit_free_mib = [math]::Floor(($memory.CommitLimit - $memory.CommittedBytes) / 1MB)
+        available_mib = $memory.available_mib
+        commit_free_mib = $memory.commit_free_mib
         top_private = @($groups | Sort-Object private_mib -Descending | Select-Object -First 8)
         relevant = @($groups | Where-Object process -Match '^(cargo|rustc|link|cl|amxxpc|ollama.*|llama.*|hlds|hl|cstrike|reflex.*|codex|ChatGPT|robocopy)$' | Sort-Object process)
         owned = $owned

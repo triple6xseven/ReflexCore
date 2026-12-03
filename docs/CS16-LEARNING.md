@@ -92,3 +92,110 @@ The compare command checks 12 distinct configured starts across A (baseline), B 
 The shipped learner and comparison code has a synthetic contract regression. It verifies deterministic weight changes, exact reload and scoring, selected-only cost changes, lifecycle scope, counterbalanced paired evaluation and missing evidence handling. Neither the live counterbalanced driver, autonomous fit scheduling, player demonstrations, nor scalar activation qualifies through these checks. A comparison report itself grants no promotion authority. Any real live evidence and missing checks must be reported separately.
 
 The original live producer drops a route when combat interrupts it and emits completed approach rows with engagement unset. Those rows cannot satisfy the frozen v1 comparison requirement of four independently useful engagements. Leave the v1 criterion and receipts intact. A future live witness must define and independently observe a valid engagement inside the frozen horizon, or use a separately frozen study if the behavior or outcome contract changes. The absence of a match-qualified policy is visible in the Studio.
+
+
+## Reflex Adapt deterministic recovery candidate
+
+The navigation adapter monitors distance to the currently commanded waypoint.
+Moving sideways or backtracking no longer refreshes the progress timer.
+A gap in navigation updates suspends the progress check. This keeps holds,
+combat and round transitions from counting as stalled motor execution.
+After an unavailable or stalled waypoint, the adapter may keep the existing
+route suffix if a hull-checked move to its immediate successor is possible.
+Otherwise it uses the original bounded replan. The backwards graph search
+checks each directed edge in the forward execution direction.
+A near-zero planar command cannot masquerade as an active drive.
+
+The running learning approach is classified as replanned when the suffix
+changes. This repair does not infer a verification outcome or activate a
+learned policy. Historical v1 and v2 evidence retains its original identity.
+The recovery candidate requires isolated live qualification before deployment.
+
+The existing inspect-v2 output also counts equal and different recorded
+total travel distances for retained pairs of positive graph options. It
+does not impute distances for absent options or count duplicate attempts.
+These are input-quality diagnostics. Equal distances expose one source of
+feature aliasing, and different distances alone cannot establish
+distinct first actions, observed alternative outcomes or fit readiness.
+
+### Reversible obstruction development result
+
+The frozen single-pose probe recorded four terminal starts in 57.78 s.
+The read-only inspect-obstruction verifier classified all four as
+unobserved: no obstruction or recovery motor witness was retained. The
+isolated server stayed on loopback. Available RAM reached a sampled
+minimum of 2620 MiB and commit headroom reached 6990 MiB. Peak sampled
+HLDS private memory was 114.55 MiB. The result is a failed qualification.
+Do not promote it to training evidence.
+
+The static review found a fixture issue worth testing independently:
+the navigator deliberately traces with IGNORE_MONSTERS, while the probe
+used a stationary SOLID_BBOX. ReHLDS's MOVE_NOMONSTERS filter omits that
+class of entity. The original run did not contain the traces necessary to
+attribute all four unobserved outcomes to this filter.
+
+The [protocol 2](CS16-RECOVERY-OBSTRUCTION.md) fixture was frozen at
+`604d4d33810f3eea2c0654836b25d07513f26014`. In one staged Windows HLDS
+process, the full production `nav_walk` allowed the original leg both
+without an obstacle and with the stationary box. The pushstep box
+blocked the leg (hull fraction 0.386458, hit entity 99) and the direct
+goal (fraction 0.222956, same entity). Both alternatives passed
+`nav_walk`. Removing the box restored the original leg. The retained
+receipt binds the staged HLDS executable, engine and game libraries,
+map, fixture module and frozen protocol.
+
+| Trial | Arm | Dispatched node | Sampled progress (units) | Independent outcome |
+| --- | --- | --- | ---: | --- |
+| 1 | A | 2 | 32.32 | Interrupted, recovery target changed |
+| 2 | B | 1 | 127.94 | Verified arrival, 967 ms |
+| 3 | B | 1 | 33.37 | Interrupted, recovery target changed |
+| 4 | A | 2 | 33.66 | Interrupted, recovery target changed |
+
+The diagnostic passed and the comparison remained unqualified. The
+three interrupted trials stopped gaining ground at the same obstacle
+face (x = −774.031) before the target changed. The successful trial
+also crossed that position and cleared the obstacle. The traces
+establish that the alternatives were locally legal at selection. A
+follow-up should measure the velocity and actual steering before
+attributing the later contact to momentum or route shape.
+
+The run used 60.95 s including setup and teardown. Sampled minima were
+2271 MiB available RAM and 6588 MiB commit headroom. Sampled HLDS peak
+private memory was 123.66 MiB and its CPU time was 1.875 s. No empirical
+updates, model fitting, policy activation or product smoke followed.
+
+Studio's Learning page can explicitly inspect an owned recovery probe
+receipt through the existing local runtime. It shows classified outcomes
+alongside the separate obstruction and comparison gates. This read-only
+display never updates experience.
+The terminal classification is shared with the existing Windows
+saved-text verifier. The adapters independently witness poses and bytes.
+
+### Obstruction-face motor comparison
+
+The staged protocol 3 fixture at `ec877f487ba232fd6174a41a1ddd16e62be80f24`
+passed reversible obstruction admission and captured all four A/B/B/A
+trials. The unchanged product binary and installed policy were outside
+the fixture.
+
+| Trial | Arm | Dispatched node | Paired motor samples | Progress (units) | Independent outcome |
+| --- | --- | --- | ---: | ---: | --- |
+| 1 | A | 2 | 10 | 33.03 | Interrupted, recovery target changed |
+| 2 | B | 1 | 11 | 131.61 | Verified arrival, 866 ms |
+| 3 | B | 1 | 10 | 111.92 | Verified arrival, 783 ms |
+| 4 | A | 2 | 10 | 33.34 | Interrupted, recovery target changed |
+
+Both A routes were clear at the first motor sample on node 2. At the
+next sample, the actor still had 177.6 and 176.3 units/s of velocity
+toward the wall and the full path predicate was false. Subsequent
+samples clipped x at −774.031 before either A target was dropped. This
+orders the observed clearance loss before the target change. In B, the
+bounded brake revalidated the left leg at 134 and 150 ms with planar
+speeds of 29.87 and 31.77 units/s. B combines the brake with suffix
+retention and a different first leg. The comparison cannot isolate the
+effect of braking from the route choice.
+
+The frozen four-arrival gate failed. The run cost 66.56 s, with minima
+of 2117 MiB available RAM and 6349 MiB commit headroom. Sampled HLDS peak
+private memory was 115.49 MiB. No fit, policy activation, experience
+write, product smoke, or deployment followed.
