@@ -687,7 +687,7 @@
       "severity": "High",
       "component": "Handoff publication",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows fixture-qualified; product installations are versioned separately",
       "confidence": "high",
       "source": [
         {
@@ -708,7 +708,7 @@
       ],
       "observed_behavior": "The verified staging file is closed before a path-based publication. Cleanup also operates by name.",
       "expected_behavior": "Keep the approved handle through publication, readback and owned cleanup. Distinguish an observed publication from verification.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "evidence": "Repair 66fff2ad650d30f04692784c828dab0d1540308e passed cargo test --locked, the locked release build, Test-Handoff.ps1 and Test-Queue.ps1 on Windows. The fixtures checked handle pinning, independent identity and byte readback, occupied destinations, abandoned stages, and unknown outcomes after publication.",
       "user_consequence": "Concurrent file replacement can publish or remove a different object before readback detects the mismatch.",
       "reproduction": "Use a disposable file and a synchronized pre-publication boundary. Check the original, output and terminal effect independently.",
       "smallest_repair": "Keep the approved handle through publication, readback and owned cleanup. Distinguish an observed publication from verification.",
@@ -716,7 +716,7 @@
       "dependencies": [
         "Handoff publication"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1295,6 +1295,29 @@
       "dependencies": ["Legacy game capture", "Foreground input guard"],
       "repair_status": "open",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-034",
+      "severity": "Medium",
+      "component": "Bridge usage measurement",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed by source and installed client schema; live attribution unavailable",
+      "confidence": "high",
+      "source": [
+        {"file": "tools/Read-DevUsage.ps1", "start": 93, "end": 105},
+        {"file": "tools/Read-DevUsage.ps1", "start": 143, "end": 166},
+        {"file": "tools/ReflexCore-Mcp.ps1", "start": 23, "end": 25}
+      ],
+      "observed_behavior": "Managed session setup reads account limits before running the requested work. At completion, the script can label that earlier snapshot with a new observation time when the optional limit notification never arrives.",
+      "expected_behavior": "Usage-only requests respect one default-off authority. Managed task completion is independent of optional measurements. Observation timestamps reflect actual reads.",
+      "evidence": "Bounded source trace and generated protocol schema from Codex CLI 0.173.0-alpha.4.1. See the Intelligence Bridge benchmarks and attribution notes.",
+      "user_consequence": "A usage endpoint failure can impede a managed operation. The dashboard can present stale allowance as newly measured.",
+      "reproduction": "Exercise a synthetic managed connection with no limit notification or a failed optional read. Compare received snapshots, timestamps and terminal receipts.",
+      "smallest_repair": "Separate optional measurement from essential receipts. Refresh only through the opt-in boundary and persist exact sample time and scope.",
+      "required_regression_test": "Count process starts, requests and writes with default OFF, ON, and disable during a delayed response. Verify managed receipts survive unavailable usage.",
+      "dependencies": ["Managed App Server lifecycle", "Shared usage enablement"],
+      "repair_status": "open",
+      "audited_revision": "ff0af3ee346ed9a3147719f046581f6dfb1bf3f0"
     }
   ]
 }

@@ -11,6 +11,37 @@
 
 Preserve functional qualification, recovery reliability, development productivity, result quality, and context/token efficiency as separate result categories. Recheck workflow compatibility when the client, plugin, task schema or worktree bindings change. See the [Tip-Top usage and qualification guide](TIP-TOP.md) and [runtime benchmark history](BENCHMARKS.md).
 
+## App Server protocol and attribution audit
+
+The Windows Codex CLI `0.173.0-alpha.4.1` generated local JSON schemas with `codex app-server generate-json-schema`. The table records the schema and source review against ReflexCore `ff0af3ee346ed9a3147719f046581f6dfb1bf3f0`. No signed-in account requests or model turns were performed for this review. `tasks/Test-ManagedEvents.ps1` passed its synthetic event correlation, exhaustion classification and counter tests. This establishes schema availability and synthetic behavior. Live authorization, event delivery, coverage and overhead remain unmeasured for this client version.
+
+| Input | Measurement boundary |
+|---|---|
+| `thread/tokenUsage/updated` | Each event names a thread and turn. `last` describes the latest reported model response usage and `total` is cumulative for the thread. Capture authoritative turn totals only with a trusted baseline and terminal reading for an owned thread and a known counter lifetime. On missing or regressing counters, mark the turn total unknown. |
+| `account/rateLimits/read` and `account/rateLimits/updated` | Account snapshots report usage percentages and window metadata. A notification can carry one bucket. The full read is the source for a snapshot of the returned buckets. Compare percentage points only when account continuity, bucket, window slot, duration and reset timestamp are established. Concurrent activity can contribute to the change. |
+| `account/usage/read` | With no thread ID this returns account-wide activity, including optional summary and daily totals. The installed schema also accepts a thread ID for estimated usage by model and reasoning-effort group when billing data is available. The response provides no exact turn usage or turn billing. |
+| Turn, item and model lifecycle | The schema includes turn start and completion, item start and completion, and model rerouting. Match thread and turn identities before projecting allowlisted enums, timings and counts. Keep requested model and observed routing separate. |
+| Bridge structural events | The native observer and continuation receipts can establish recovery, verification and checkpoint boundaries. Those records alone provide no token measurement. |
+
+Cached input is included in input tokens. Reasoning output is included in output tokens. Keep reported totals intact and count a cumulative snapshot once. Upstream App Server can replay the last persisted token snapshot to an attaching client. Treat that replay as historical. An independently started stdio server has no qualified visibility into unrelated Desktop sessions. The schema also supports per-connection suppression through `initialize.params.capabilities.optOutNotificationMethods`. Suppression at connection start still requires local checks before processing and writing measurements. [App Server documentation](https://learn.chatgpt.com/docs/app-server), [thread usage projection](https://github.com/openai/codex/blob/dfb47a5a3652e2ecfdd818178c4d9ddeec7caefa/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L2076-L2127), [account usage contract](https://github.com/openai/codex/blob/dfb47a5a3652e2ecfdd818178c4d9ddeec7caefa/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L446-L466), [replay implementation](https://github.com/openai/codex/blob/dfb47a5a3652e2ecfdd818178c4d9ddeec7caefa/codex-rs/app-server/src/request_processors/token_usage_replay.rs#L24-L54)
+
+The audited implementation reads account limits before dispatching `Resume` or `Develop`. A timeout or unsupported optional read can therefore prevent either operation. The post-turn read is conditional on a rate-limit notification. If none arrives, the record assigns a completion-time timestamp to the earlier snapshot. The current reader also stores matching token snapshots in the managed receipt, and MCP explicit refresh has no persistent usage tracking gate. Cached MCP reads take the local read path. [Usage read and refresh](https://github.com/triple6xseven/ReflexCore/blob/ff0af3ee346ed9a3147719f046581f6dfb1bf3f0/tools/Read-DevUsage.ps1#L93-L162), [managed event handler](https://github.com/triple6xseven/ReflexCore/blob/ff0af3ee346ed9a3147719f046581f6dfb1bf3f0/tools/ReflexCore-ManagedEvents.ps1#L15-L26), [MCP usage dispatch](https://github.com/triple6xseven/ReflexCore/blob/ff0af3ee346ed9a3147719f046581f6dfb1bf3f0/tools/ReflexCore-Mcp.ps1#L21-L26)
+
+## Prospective tracking acceptance
+
+1. Establish a single persisted opt-in shared by Studio, CLI and MCP. Missing, invalid and unreadable settings resolve to OFF. With tracking OFF, count zero optional process launches, wire requests, subscriptions, scheduled collection and new measurement records. Confirm cached history remains readable and Tip-Top recovery, cancellation and essential completion receipts still work.
+2. With tracking ON, use a synthetic server to return typed snapshots before and after a matched owned turn. Persist their actual receive times. Exercise a turn with no quota notifications and one with a failed post-turn read. The first still attempts a bounded read. The second keeps the terminal receipt and leaves the post-turn snapshot unknown.
+3. Disable tracking during a pending read, also with a collector in a second worktree. Verify cancellation of the optional read, rejection of late responses before persistence, and normal completion of essential work. Re-enable and verify an observation from the previous collection epoch still cannot commit. Check restart persistence and duplicate-collector rejection.
+4. Replay duplicate, delayed, foreign and regressing events. Check source-scoped records, unknown values, reset behavior and sanitized exports. Measure optional process launches, network requests, CPU time, memory and disk activity in both enabled and disabled runs. Use no model generation for instrumentation qualification.
+
+The tracking gate and the tests above are pending.
+
+### Observational reporting
+
+Collect only while tracking is enabled. Include the cost of retrieval, verification and checkpoint preparation in a pass's wall time. Report phase-level token use only when the measurement spans support that attribution. Preserve failed and interrupted work in the coverage count.
+
+> Observational measurements describe real development sessions but are not controlled comparisons. Task complexity, model configuration, caching, concurrent usage, and quota accounting may differ. These results do not independently establish a causal productivity or token-efficiency advantage.
+
 ## Prospective controlled comparison
 
 1. Freeze a common source revision and a small panel of disposable engineering tasks. Include a straightforward fix, an interrupted operation that must be reconciled, and a cross-session continuation. Seal the external-effect verifier, failure definitions, resource limits and scoring rubric before assigning runs.

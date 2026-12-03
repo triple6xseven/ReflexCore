@@ -1,5 +1,22 @@
 # Engineering roadmap
 
+## Architecture stabilization and capability evidence
+
+Start with Handoff publication (RC-AUD-018). Next qualify the two-root Studio/tray
+ownership boundary (019), exact task lookup beyond the bounded projection (021),
+Handoff approval and composition publication (020, 022), evidence attribution
+and terminal recovery (023, 024), then observation-to-action identity (033).
+Keep the remaining [audit findings](audit/FINDINGS.json) and their independent
+acceptance boundaries. Game, training and paid inference campaigns remain gated
+by their own budgets. Audit scope and reviewed source are recorded in the
+[coverage register](audit/SOURCE-INVENTORY.tsv).
+
+Maintain the [capability catalogue](FEATURES.md) from verified entry points and
+keep public Wiki content derived from reviewed canonical docs. For experimental
+Bridge observability, qualify measurement attribution and a shared default-off
+gate before exposing tracking or history controls in Studio. Keep observational
+measurements separate from [controlled comparisons](INTELLIGENCE-BRIDGE-BENCHMARKS.md).
+
 | Release | Milestone |
 | --- | --- |
 | 0.8.1 | Performance Instrumentation |
