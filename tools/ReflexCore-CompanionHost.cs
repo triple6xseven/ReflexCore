@@ -469,12 +469,12 @@ namespace ReflexCore.Bridge
         {
             try {
                 var file=new FileInfo(InBridge("mouse-hit.txt"));
-                if(!file.Exists || file.Length>96 || (DateTime.UtcNow-file.LastWriteTimeUtc).TotalMilliseconds>400)return false;
+                if(!file.Exists || file.Length>96 || (DateTime.UtcNow-file.LastWriteTimeUtc).TotalMilliseconds>250)return false;
                 var values=File.ReadAllText(file.FullName).Split(',');
                 int pid,px,py;
                 return values.Length==3 && Int32.TryParse(values[0],out pid) && Running && pid==child.Id
                     && Int32.TryParse(values[1],out px) && Int32.TryParse(values[2],out py)
-                    && Math.Abs((long)x-px)<=16 && Math.Abs((long)y-py)<=16;
+                    && Math.Abs((long)x-px)<=2 && Math.Abs((long)y-py)<=2;
             }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
         }
 
