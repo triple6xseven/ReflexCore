@@ -2,6 +2,32 @@
   "schema": 1,
   "records": [
     {
+      "id": "mcp-exact-task-identity-01",
+      "component": "bridge",
+      "topic": "mcp-exact-task-identity",
+      "kind": "contract",
+      "statement": "MCP reads exact queue IDs independently of the Studio projection. Scoped cancellation uses the per-ID decision lock for classification and marker publication.",
+      "rationale": "A Windows stdio fixture located the 101st inert task, refused overlap and contention, and verified the retained receipt. An editor receipt does not convey cancellation authority.",
+      "reference": "docs/MCP.md",
+      "commit": "9cfb7d1d397b72b334970a95cd557b2511880443",
+      "dependencies": ["tools/ReflexCore-Mcp.cs", "tools/ReflexCore-Queue.cs", "tasks/Test-Handoff.ps1"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
+      "id": "bridge-usage-limit-recovery-01",
+      "component": "bridge",
+      "topic": "usage-limit-recovery-observation",
+      "kind": "experiment",
+      "statement": "One operator-reported usage-limit interruption was followed by explicit Tip-Top recovery of the pending PR 72 operation through the native observer.",
+      "rationale": "The resumed pass reused existing exact-head checks and verified the merge and continuation. Tokens, quota, elapsed interruption and session continuity are unknown. This is observational evidence.",
+      "reference": "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md",
+      "commit": "dcf0bb062852f9738c2b216fac97ce388d7e1d5c",
+      "dependencies": ["docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
       "id": "studio-supervisor-identity-01",
       "component": "bridge",
       "topic": "studio-supervisor-identity",
