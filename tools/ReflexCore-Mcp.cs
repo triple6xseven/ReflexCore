@@ -260,22 +260,23 @@ namespace ReflexCore.Bridge
                 case "cancel_task":
                     var id=StringArg(args,"task_id");
                     if(!QueueStore.ValidId(id))throw new ArgumentException("Invalid task ID.");
-                    var row=queue.Snapshot().FirstOrDefault(item=>item.Id==id && (item.Task=="handoff" || item.Task=="composition" ||
-                        (name=="get_task_result" && item.Receipt!=null && item.Receipt.skill!=null &&
-                         ((item.Receipt.skill.adapter=="winforms" && (item.Task=="uia" || item.Task=="uia-background")) ||
-                          (item.Receipt.skill.adapter=="notepad" && (item.Task=="notepad" || item.Task=="visual"))))));
-                    if(row==null)throw new ArgumentException("Task unavailable for this operation.");
-                    if(name=="cancel_task")return new {task_id=id,cancellation_requested=queue.Request(id,"cancel")};
+                    if(name=="cancel_task"){
+                        var requested=queue.RequestMcpCancellation(id);
+                        if(!requested.HasValue)throw new ArgumentException("Task unavailable for this operation.");
+                        return new {task_id=id,cancellation_requested=requested.Value};
+                    }
+                    var row=queue.ExactTask(id);
+                    if(row==null || !(row.Task=="handoff" || row.Task=="composition" ||
+                        (row.Receipt!=null && row.Receipt.skill!=null &&
+                         ((row.Receipt.skill.adapter=="winforms" && (row.Task=="uia" || row.Task=="uia-background")) ||
+                          (row.Receipt.skill.adapter=="notepad" && (row.Task=="notepad" || row.Task=="visual"))))))
+                        throw new ArgumentException("Task unavailable for this operation.");
                     if(row.Task=="composition")return new {task_id=id,state=row.State=="pending"?"pending_approval":row.State,next_action=row.State=="pending"?"approve_in_studio":row.Receipt==null?"wait_for_status":"review_result",receipt=row.Receipt};
                     if(row.Task!="handoff")return new {task_id=id,state=row.State,next_action="review_result",
                         receipt=row.Receipt,workflow=new {id=row.Receipt.skill.skill_id,version=row.Receipt.skill.skill_version}};
                     string state=row.State;
-                    if(state=="pending")
-                    {
-                        var manifest=Path.Combine(root,"data","bridge","pending",id+".job");
-                        if(File.Exists(manifest) && File.ReadLines(manifest).FirstOrDefault()=="REVIEW")
-                            state=queue.Requested(manifest,"approve")?"queued":"pending_approval";
-                    }
+                    if(state=="pending" && row.SubmissionMode=="REVIEW")
+                        state=row.ApprovalRecorded?"queued":"pending_approval";
                     var next=state=="pending_approval"?"approve_in_studio":
                         new[]{"queued","pending","running","stopping"}.Contains(state)?"wait_for_status":"review_result";
                     string verdict=row.Receipt!=null && row.Receipt.handoff!=null?

@@ -18,6 +18,8 @@ Cancellation of a pending job moves it to terminal history. A guarded Notepad jo
 
 The terminal manifest retains its original two header lines and can contain a third line with a bounded JSON receipt. The receipt uses schema `reflexcore.task.receipt.v1`, a task ID and run ID, a stage, outcome, verification state and reason code. A legacy two-line receipt remains readable. Recovery marks abandoned claims interrupted without replaying them. The history retains up to 100 terminal manifests. Studio caches terminal labels and receipts, and shows a running claim with a cancellation marker as **Stopping**. No model or separate scheduler service runs to poll this queue.
 
+The [MCP exact-ID path](MCP.md#use) reads at most six candidate names in the configured runtime, with a 2 KiB bound per manifest. It uses the per-task decision lock for classification and any cancellation request. The Studio projection remains capped at 100 results per state. If a concurrent claim briefly appears under more than one candidate name, the exact read returns unavailable instead of choosing one. The terminal history and receipt schema are unchanged.
+
 ## Windows acceptance
 
 For the built-in WinForms saved-text and Notepad jobs, the tray assigns a new

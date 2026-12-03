@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -294,17 +295,22 @@ namespace ReflexCore.Bridge
                 if((info.Attributes&FileAttributes.ReparsePoint)!=0 || info.Length>2048)return "local";
                 string[] lines=File.ReadAllLines(path);
                 if(lines.Length==2 && (lines[0]=="RUN" || lines[0]=="REVIEW"))mode=lines[0];
-                if(lines.Length==2 || lines.Length==3)switch(lines[1]){
-                    case "compose-text.ps1":return "composition";
-                    case "verify-handoff.ps1":return "handoff";
-                    case "rename-extensions.ps1":return "rename";
-                    case "agent-demo.ps1":return "uia";
-                    case "agent-background.ps1":return "uia-background";
-                    case "notepad-save.ps1":return "notepad";
-                    case "notepad-visual.ps1":return "visual";
-                }
+                if(lines.Length==2 || lines.Length==3)return KindOfScript(lines[1]);
             }catch(IOException){}
             return "local";
+        }
+        static string KindOfScript(string script)
+        {
+            switch(script){
+                case "compose-text.ps1":return "composition";
+                case "verify-handoff.ps1":return "handoff";
+                case "rename-extensions.ps1":return "rename";
+                case "agent-demo.ps1":return "uia";
+                case "agent-background.ps1":return "uia-background";
+                case "notepad-save.ps1":return "notepad";
+                case "notepad-visual.ps1":return "visual";
+                default:return "local";
+            }
         }
         public static string IdOf(string path){return Path.GetFileNameWithoutExtension(path);}
         public string Marker(string id,string command)
@@ -316,6 +322,75 @@ namespace ReflexCore.Bridge
         {
             string marker=Marker(id,command);
             return UnderDecisionLock(id,()=>RequestLocked(id,command,marker));
+        }
+
+        internal QueueEntry ExactTask(string id)
+        {
+            return ValidId(id)?UnderDecisionLock(id,()=>ExactTaskLocked(id)):null;
+        }
+
+        internal bool? RequestMcpCancellation(string id)
+        {
+            if(!ValidId(id))return null;
+            return UnderDecisionLock<bool?>(id,()=>{
+                var row=ExactTaskLocked(id);
+                if(row==null || (row.Task!="handoff" && row.Task!="composition"))return null;
+                if(Terminal(row.State))return false;
+                return RequestLocked(id,"cancel",Marker(id,"cancel"));
+            });
+        }
+
+        QueueEntry ExactTaskLocked(string id)
+        {
+            QueueEntry found=null;
+            try{
+                // Follow the direction of a claim. A concurrent move may be
+                // visible under both names; withhold a result until it settles.
+                foreach(string state in new[]{"pending","running","completed","cancelled","failed","interrupted"}){
+                    bool terminal=Terminal(state);
+                    string dir=terminal?history:Path.Combine(bridge,state);
+                    var path=Path.Combine(dir,id+(terminal?"."+state:".job"));
+                    string[] lines=ReadExactManifest(path,dir);
+                    if(lines==null)continue;
+                    if(found!=null || (lines.Length!=2 && !(terminal && lines.Length==3)) ||
+                        (lines[0]!="RUN" && lines[0]!="REVIEW"))return null;
+                    var receipt=lines.Length==3?ParseReceipt(lines[2],id):null;
+                    if(lines.Length==3 && receipt==null)return null;
+                    found=new QueueEntry{
+                        Id=id,Task=KindOfScript(lines[1]),SubmissionMode=lines[0],
+                        State=state=="running" && Requested(path,"cancel")?"stopping":state,
+                        ApprovalRecorded=state=="pending" && Requested(path,"approve"),Receipt=receipt,
+                        Verification=receipt==null?"not_confirmed":receipt.verification,Reason=receipt==null?"":receipt.reason
+                    };
+                }
+            }catch(IOException){return null;}
+             catch(UnauthorizedAccessException){return null;}
+             catch(DecoderFallbackException){return null;}
+            return found;
+        }
+
+        string[] ReadExactManifest(string path,string dir)
+        {
+            try{
+                foreach(var candidate in new[]{Path.GetDirectoryName(bridge),bridge,dir,path}){
+                    if((File.GetAttributes(candidate)&FileAttributes.ReparsePoint)!=0)
+                        throw new IOException("Linked queue manifest path.");
+                }
+                using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete))
+                using(var reader=new BinaryReader(file)){
+                    var bytes=reader.ReadBytes(2049);
+                    if(bytes.Length>2048)throw new IOException("Queue manifest exceeds the read limit.");
+                    int offset=bytes.Length>=3 && bytes[0]==0xef && bytes[1]==0xbb && bytes[2]==0xbf?3:0;
+                    var text=new UTF8Encoding(false,true).GetString(bytes,offset,bytes.Length-offset);
+                    var lines=new List<string>();
+                    using(var input=new StringReader(text)){
+                        string line;
+                        while((line=input.ReadLine())!=null)lines.Add(line);
+                    }
+                    return lines.ToArray();
+                }
+            }catch(FileNotFoundException){return null;}
+             catch(DirectoryNotFoundException){return null;}
         }
         // Studio and Tray can run in different processes. Order a stop acknowledgement
         // against publication of the terminal job, including when the worker just exited.
