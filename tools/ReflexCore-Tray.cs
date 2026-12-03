@@ -1034,6 +1034,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             }
             else if(DateTime.UtcNow>=shutdownUntil)
             {
+                closingStudio.WithdrawExit();
                 shutdownUntil=default(DateTime);
                 closingStudio=null;
                 toast.Display("Studio did not close. Try again after closing its dialog.");

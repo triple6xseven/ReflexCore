@@ -159,6 +159,7 @@ namespace ReflexCore.Bridge
 
         public sealed class Target
         {
+            enum SignalUse { Probe, Set, Reset }
             readonly string root, key;
             readonly SupervisorRole role;
             readonly int processId;
@@ -171,12 +172,12 @@ namespace ReflexCore.Bridge
                 this.processStart = processStart; this.generation = generation;
             }
 
-            bool Use(SupervisorCommand command, bool send)
+            bool Use(SupervisorCommand command, SignalUse operation)
             {
                 if (Array.IndexOf(Commands(role), command) < 0) return false;
                 try
                 {
-                    if (send && RootKey(root) != key) return false;
+                    if (operation != SignalUse.Probe && RootKey(root) != key) return false;
                     using (var owner = Process.GetProcessById(processId))
                     using (var caller = Process.GetCurrentProcess())
                     {
@@ -184,7 +185,11 @@ namespace ReflexCore.Bridge
                             owner.StartTime.ToUniversalTime().Ticks != processStart) return false;
                         using (var signal = EventWaitHandle.OpenExisting(Signal(key, role, generation, command),
                             EventWaitHandleRights.Modify))
-                            return send ? signal.Set() : true;
+                        {
+                            if (operation == SignalUse.Set) return signal.Set();
+                            if (operation == SignalUse.Reset) return signal.Reset();
+                            return true;
+                        }
                     }
                 }
                 catch (ArgumentException) { return false; }
@@ -195,8 +200,9 @@ namespace ReflexCore.Bridge
                 catch (IOException) { return false; }
             }
 
-            public bool IsLive() { return Use(SupervisorCommand.Exit, false); }
-            public bool Request(SupervisorCommand command) { return Use(command, true); }
+            public bool IsLive() { return Use(SupervisorCommand.Exit, SignalUse.Probe); }
+            public bool Request(SupervisorCommand command) { return Use(command, SignalUse.Set); }
+            public bool WithdrawExit() { return Use(SupervisorCommand.Exit, SignalUse.Reset); }
         }
 
         public static Target Resolve(string rootPath, SupervisorRole role)

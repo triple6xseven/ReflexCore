@@ -67,6 +67,20 @@ exit 9
     $constructor=$type.GetConstructor([type[]]@([string],[bool]))
     $tray=$constructor.Invoke([object[]]@([string]$fixture,$true))
     $pump=$type.GetMethod('Pump',[Reflection.BindingFlags]'Instance,NonPublic')
+    $peerStudio=[ReflexCore.Bridge.SupervisorEndpoint]::new($fixture,'Studio')
+    try {
+        $binding=[Reflection.BindingFlags]'Instance,NonPublic'
+        $request=$type.GetMethod('RequestShutdown',$binding)
+        $poll=$type.GetMethod('CheckShutdown',$binding)
+        [void]$request.Invoke($tray,@($false))
+        Assert-Queue ($peerStudio.Consume('Exit')) 'Tray Exit was not scoped to the matching Studio'
+        $type.GetField('shutdownUntil',$binding).SetValue($tray,[DateTime]::UtcNow.AddSeconds(-1))
+        [void]$poll.Invoke($tray,@())
+        [void]$request.Invoke($tray,@($false))
+        $type.GetField('shutdownUntil',$binding).SetValue($tray,[DateTime]::UtcNow.AddSeconds(-1))
+        [void]$poll.Invoke($tray,@())
+        Assert-Queue (!$peerStudio.Consume('Exit')) 'Tray close timeout left a late Studio Exit pending'
+    } finally {$peerStudio.Dispose()}
     Tick-Queue
     Assert-Queue (Is-State $old 'pending') 'Old RUN started without fresh approval'
     Assert-Queue (Is-State $orphan 'interrupted') 'Lost claim was replayed or forgotten'

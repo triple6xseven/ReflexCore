@@ -69,6 +69,7 @@ try{
     $sameStudio=[ReflexCore.Bridge.SupervisorEndpoint]::Resolve($a,'Studio')
     Require ($sameStudio.Request('Diagnostics') -and $studio.Consume('Diagnostics')) 'Matching Studio activation was unavailable'
     Require (!([ReflexCore.Bridge.SupervisorEndpoint]::Resolve($b,'Studio'))) 'A foreign runtime could focus Studio'
+    Require ($sameStudio.Request('Exit') -and $sameStudio.WithdrawExit() -and !$studio.Consume('Exit')) 'A withdrawn close request remained pending'
     Require ($sameStudio.Request('Exit') -and $studio.Consume('Exit')) 'Owned Studio could not acknowledge the close request'
     Require (!$oldTray.Consume('Exit')) 'Studio close affected tray lifecycle'
 
