@@ -1,5 +1,7 @@
 ## Unreleased - File effect verification
 
+- Resolve MCP task IDs independently of the Studio projection and enforce cancellation scope under the queue decision lock.
+
 - Require a matching live task supervisor for Studio approval and ordinary Stop. Bind activation and lifecycle commands to their runtime and process generation.
 
 - Bind extension rename approval, the Windows move, and post-move verification to the same file identity.

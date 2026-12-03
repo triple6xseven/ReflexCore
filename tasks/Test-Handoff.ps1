@@ -386,6 +386,71 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             Require ((Invoke-Mcp 'tools/list' @{}).tools.Count -eq 11) 'Wrong MCP tools'
             Require ((Invoke-Tool 'list_skills' @{}).isError) 'MCP did not honor the off switch'
             [IO.File]::WriteAllText((Join-Path $settings 'mcp.enabled'),'on')
+            # The live MCP connection must address an exact ID beyond Studio's
+            # first 100 rows. These fixtures never call the tray pump.
+            $pendingDir=Join-Path $bridge 'pending'
+            $runningDir=Join-Path $bridge 'running'
+            $historyDir=Join-Path $bridge 'queue-history'
+            [void][IO.Directory]::CreateDirectory($pendingDir)
+            [void][IO.Directory]::CreateDirectory($runningDir)
+            $inert=@(1..101|ForEach-Object {'20260101000000000-'+('{0:x32}' -f $_)})
+            foreach($id in $inert){
+                [IO.File]::WriteAllText((Join-Path $pendingDir "$id.job"),"REVIEW`nverify-handoff.ps1")
+            }
+            $exact=$inert[100]
+            $pendingPath=Join-Path $pendingDir "$exact.job"
+            $runningPath=Join-Path $runningDir "$exact.job"
+            $terminalPath=Join-Path $historyDir "$exact.cancelled"
+            $marker=$store.Marker($exact,'cancel')
+            Require (@($store.Snapshot()|Where-Object State -eq 'pending').Count -eq 100 -and
+                !($store.Snapshot()|Where-Object Id -ceq $exact)) 'Studio projection no longer exercises the 100-row boundary'
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'pending_approval') 'MCP lost exact task beyond projection'
+            $lock=[Threading.Mutex]::new($false,"Local\ReflexCoreQueueDecision-$exact")
+            try{
+                Require ($lock.WaitOne(1000)) 'Fixture decision lock unavailable'
+                try{
+                    Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).isError) 'MCP read through a contended decision'
+                    Require ((Invoke-Tool 'cancel_task' @{task_id=$exact}).isError -and
+                        !(Test-Path -LiteralPath $marker)) 'MCP wrote a contended cancellation'
+                }finally{$lock.ReleaseMutex()}
+            }finally{$lock.Dispose()}
+            Require ($store.Request($exact,'approve')) 'Fixture could not record approval'
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'queued') 'Approval status was lost'
+            [IO.File]::Copy($pendingPath,$runningPath)
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).isError -and
+                (Invoke-Tool 'cancel_task' @{task_id=$exact}).isError -and
+                !(Test-Path -LiteralPath $marker)) 'Ambiguous task names exposed authority'
+            [IO.File]::Delete($runningPath)
+            [IO.File]::Move($pendingPath,$runningPath)
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'running') 'Moved task lost its exact identity'
+            Require ((Invoke-Tool 'cancel_task' @{task_id=$exact}).structuredContent.cancellation_requested -and
+                (Test-Path -LiteralPath $marker)) 'Exact cancellation marker was not published'
+            Require (@(Get-ChildItem (Split-Path $marker -Parent) -Filter '*.cancel').Count -eq 1) 'Cancellation affected another task'
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'stopping') 'Stop was not observed on the running task'
+            $store.Finish($runningPath,'cancelled')
+            $terminal=(Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent
+            Require ($terminal.state -ceq 'cancelled' -and $terminal.receipt.task_id -ceq $exact -and
+                (Test-Path -LiteralPath $terminalPath) -and !(Test-Path -LiteralPath $marker)) 'Exact terminal receipt did not match persisted effect'
+            Require (!(Invoke-Tool 'cancel_task' @{task_id=$exact}).structuredContent.cancellation_requested) 'Terminal task accepted another cancellation'
+            $bad=$inert[99]
+            $badPath=Join-Path $pendingDir "$bad.job"
+            foreach($content in "UNKNOWN`nverify-handoff.ps1",("RUN`nverify-handoff.ps1`n"+('a'*2049)),"REVIEW`nnotepad-save.ps1"){
+                [IO.File]::WriteAllText($badPath,$content)
+                Require ((Invoke-Tool 'get_task_result' @{task_id=$bad}).isError -and
+                    (Invoke-Tool 'cancel_task' @{task_id=$bad}).isError -and
+                    !(Test-Path -LiteralPath $store.Marker($bad,'cancel'))) 'Malformed or disallowed task was accepted'
+            }
+            $foreign='20260101000000000-'+('f'*32)
+            $foreignDir=Join-Path $fixture 'foreign/data/bridge/pending'
+            [void][IO.Directory]::CreateDirectory($foreignDir)
+            [IO.File]::WriteAllText((Join-Path $foreignDir "$foreign.job"),"REVIEW`nverify-handoff.ps1")
+            foreach($id in $foreign, '../other'){
+                Require ((Invoke-Tool 'get_task_result' @{task_id=$id}).isError -and
+                    (Invoke-Tool 'cancel_task' @{task_id=$id}).isError) 'Foreign or invalid exact task ID was accepted'
+            }
+            foreach($id in $inert){[IO.File]::Delete((Join-Path $pendingDir "$id.job"))}
+            [IO.File]::Delete($terminalPath)
+            Write-Host 'MCP exact queue lookup passed 101 inert entries, contention, scope, transition and terminal readback.'
             $catalog=(Invoke-Tool 'list_skills' @{}).content[0].text|ConvertFrom-Json
             $chain=@($catalog.compositions|Where-Object id -eq 'editor.derive_chain')
             Require ($chain.Count -eq 1 -and $chain[0].steps.Count -eq 6 -and $chain[0].submission -ceq 'studio_approval') 'Incorrect composition discovery contract'

@@ -11,6 +11,12 @@
 
 Preserve functional qualification, recovery reliability, development productivity, result quality, and context/token efficiency as separate result categories. Recheck workflow compatibility when the client, plugin, task schema or worktree bindings change. See the [Tip-Top usage and qualification guide](TIP-TOP.md) and [runtime benchmark history](BENCHMARKS.md).
 
+## Observed recovery after a reported usage limit
+
+On 2026-12-03, the operator reported a usage-limit interruption during the RC-AUD-019 integration. After the operator sent plain-text `tip-top`, explicit recovery through the native observer fallback returned the pending PR operation from checkpoint `architecture-stabilization-v1` v11. The resumed work verified and reused the completed Windows checks on head `eea9408fbd8e91c4a44e35b9e07e5cdec37d2716`, merged PR #72, and verified the Windows run on merged commit `5ef7b84d181e6e75500cec9b6d041dc888a49c68`. Continuation `Check` and `Discover` verified the continuation saved from checkpoint v13. The checkpoint cleared the pending operation and identified RC-AUD-021 as the next repair. [PR #72](https://github.com/triple6xseven/ReflexCore/pull/72), [PR head CI](https://github.com/triple6xseven/ReflexCore/actions/runs/47184060941), [push head CI](https://github.com/triple6xseven/ReflexCore/actions/runs/47184054042), [merged main CI](https://github.com/triple6xseven/ReflexCore/actions/runs/47186275309)
+
+This manually recorded case covers one operator-initiated recovery without a comparison arm. The interruption cause is operator-reported. The checkpoint readback and GitHub results establish recovery and delivery order. Account attribution, quota bucket, token counts, interruption duration and Codex process continuity are unknown. Live usage tracking and comparative performance remain unqualified.
+
 ## App Server protocol and attribution audit
 
 The Windows Codex CLI `0.173.0-alpha.4.1` generated local JSON schemas with `codex app-server generate-json-schema`. The table records the schema and source review against ReflexCore `ff0af3ee346ed9a3147719f046581f6dfb1bf3f0`. No signed-in account requests or model turns were performed for this review. `tasks/Test-ManagedEvents.ps1` passed its synthetic event correlation, exhaustion classification and counter tests. This establishes schema availability and synthetic behavior. Live authorization, event delivery, coverage and overhead remain unmeasured for this client version.
@@ -39,6 +45,8 @@ The tracking gate and the tests above are pending.
 ### Observational reporting
 
 Collect only while tracking is enabled. Include the cost of retrieval, verification and checkpoint preparation in a pass's wall time. Report phase-level token use only when the measurement spans support that attribution. Preserve failed and interrupted work in the coverage count.
+
+For an interrupted pass, record the reported interruption, recovered checkpoint, reconciliation of the pending operation and verified continuation as distinct structural transitions. Bind them to opaque pass and operation IDs, and distinguish operator-reported causes from independently observed outcomes. Keep unknown metrics unknown even when the operation has a verified terminal result.
 
 > Observational measurements describe real development sessions but are not controlled comparisons. Task complexity, model configuration, caching, concurrent usage, and quota accounting may differ. These results do not independently establish a causal productivity or token-efficiency advantage.
 

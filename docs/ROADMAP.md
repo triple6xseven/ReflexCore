@@ -2,10 +2,11 @@
 
 ## Architecture stabilization and capability evidence
 
-Start with Handoff publication (RC-AUD-018). Next qualify the two-root Studio/tray
-ownership boundary (019), exact task lookup beyond the bounded projection (021),
-Handoff approval and composition publication (020, 022), evidence attribution
-and terminal recovery (023, 024), then observation-to-action identity (033).
+Handoff publication (RC-AUD-018), two-root Studio/tray ownership (019), and exact
+MCP lookup beyond the Studio projection (021) have now passed their Windows
+fixtures. Next bind Handoff approval to reviewed inputs (020), then address
+composition approval publication (022), evidence attribution and terminal
+recovery (023, 024), and observation-to-action identity (033).
 Keep the remaining [audit findings](audit/FINDINGS.json) and their independent
 acceptance boundaries. Game, training and paid inference campaigns remain gated
 by their own budgets. Audit scope and reviewed source are recorded in the
@@ -16,6 +17,9 @@ keep public Wiki content derived from reviewed canonical docs. For experimental
 Bridge observability, qualify measurement attribution and a shared default-off
 gate before exposing tracking or history controls in Studio. Keep observational
 measurements separate from [controlled comparisons](INTELLIGENCE-BRIDGE-BENCHMARKS.md).
+The [usage-limit recovery case](INTELLIGENCE-BRIDGE-BENCHMARKS.md#observed-recovery-after-a-reported-usage-limit) is observational.
+Diagnose intermittent Focused transport fixture timeouts (RC-AUD-035) separately
+with phase evidence and unchanged production budgets.
 
 | Release | Milestone |
 | --- | --- |

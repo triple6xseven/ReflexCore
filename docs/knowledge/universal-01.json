@@ -2,6 +2,19 @@
   "schema": 1,
   "records": [
     {
+      "id": "focused-transport-timeout-01",
+      "component": "universal",
+      "topic": "focused-transport-reliability",
+      "kind": "experiment",
+      "statement": "Windows push run 47182069194 attempt 1 hit timeouts in three legacy Focused loopback fixtures. The same SHA passed the Rust step on retry.",
+      "rationale": "The fixtures share a parent deadline for PowerShell startup and mock I/O. Logs do not isolate the delayed phase. Add bounded fixture instrumentation before drawing conclusions about product transport.",
+      "reference": "docs/COGNITIVE-ROUTER.md",
+      "commit": "dcf0bb062852f9738c2b216fac97ce388d7e1d5c",
+      "dependencies": ["src/world/tracking/reconcile/planning/focused.rs", "src/world/tracking/reconcile/planning/focused_transport.ps1"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
       "id": "verified-copy-contract-01",
       "component": "universal",
       "topic": "verified-artifact",

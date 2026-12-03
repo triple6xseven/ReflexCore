@@ -111,4 +111,4 @@ jobs:
         run: ./tasks/Test-ExtensionRename.ps1
       - name: Check folder workflows and post-exit cancellation
         shell: powershell
-        run: ./tasks/Test-Handoff.ps1
+        run: ./tasks/Test-Handoff.ps1 -Mcp

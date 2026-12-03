@@ -3,6 +3,27 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "mcp-exact-task-identity",
+      "shard": "bridge-01",
+      "keys": ["RC-AUD-021", "get_task_result", "exact queue cancellation"],
+      "record_ids": ["mcp-exact-task-identity-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "usage-limit-recovery-observation",
+      "shard": "bridge-01",
+      "keys": ["PR 72 recovery", "reported usage limit", "explicit native observer"],
+      "record_ids": ["bridge-usage-limit-recovery-01"]
+    },
+    {
+      "component": "universal",
+      "topic": "focused-transport-reliability",
+      "shard": "universal-01",
+      "keys": ["RC-AUD-035", "47182069194", "Focused Windows timeout"],
+      "record_ids": ["focused-transport-timeout-01"]
+    },
+    {
+      "component": "bridge",
       "topic": "studio-supervisor-identity",
       "shard": "bridge-01",
       "keys": ["RC-AUD-019", "tools/ReflexCore-Supervisor.cs", "Studio tray ownership"],

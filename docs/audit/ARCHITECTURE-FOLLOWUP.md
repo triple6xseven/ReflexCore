@@ -15,6 +15,10 @@ Source baseline: `26164b105e67cdb84f730685e95a4d6ec75c6221`. The first audit cou
 
 For RC-AUD-021, the disposable Windows fixture created 101 inert pending manifests. The projection returned 100 rows and omitted the newest ID, even though a direct store cancellation accepted that exact ID. No worker ran. The connection to MCP is a source trace; the fixture did not run through MCP itself.
 
+The subsequent RC-AUD-021 repair exercises this boundary through the actual MCP stdio launcher. Its inert panel keeps the Studio projection cap while reading the 101st task, verifying exact cancellation and consuming its retained terminal receipt. Contention, malformed records and ambiguous entries yield unavailable without a cancellation marker. The [queue and MCP contracts](../MCP.md#use) record the limits.
+
+RC-AUD-020 is the next approval boundary. Explicit and preset MCP submissions converge on one Handoff request, and the reviewed Studio flow and direct local authorizations have distinct entry paths. The current review UI, queue worker sidecar and folder result link do not share one witnessed payload. Bind the operator's reviewed folder, checklist digest, report destination and task ID to the claimed worker input. A generic queue command cannot stand in for the required review. Preserve deliberate local CLI and Studio authorization paths and qualify them independently. Composition's marker publication (022) and report detail correlation (023) keep their own acceptance tests. See [MCP submission](../../tools/ReflexCore-Mcp.cs), [Studio approval](../../tools/ReflexCore-ControlCenter.cs), [queue and worker claims](../../tools/ReflexCore-Queue.cs) and [native Handoff verification](../../src/handoff.rs).
+
 ## Small corrections with high impact
 
 1. Use one witnessed file identity through handoff publication and independent readback. Define the distinction between an approved request, a claimed execution, a published effect and a verified receipt. Qualify interrupted and unverified effects without replay. Reuse the composition and rename patterns.
