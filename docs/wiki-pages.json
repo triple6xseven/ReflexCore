@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "groups": [
+    {
+      "title": "Start here",
+      "pages": [
+        {
+          "slug": "Home",
+          "title": "ReflexCore Wiki",
+          "summary": "ReflexCore is a local-first Windows app for supervised desktop tasks. This wiki helps you find the right guide, compare feature availability and inspect the evidence behind qualification claims.",
+          "sources": [
+            "README.md",
+            "docs/INTEGRATION.md"
+          ]
+        },
+        {
+          "slug": "Getting-Started",
+          "title": "Getting Started",
+          "summary": "Download the Windows preview, launch Studio and use an ordinary supervised desktop workflow. Game dependencies, local models and the developer plugin are optional.",
+          "sources": [
+            "docs/WINDOWS-DOWNLOADS.md#download-and-open",
+            "README.md#your-first-task"
+          ]
+        },
+        {
+          "slug": "Implemented-Features",
+          "title": "Implemented Features",
+          "summary": "Browse the source-backed capability catalogue. Use the owning guides to check access, dependencies and applicable tests.",
+          "sources": [
+            "docs/FEATURES.md"
+          ]
+        },
+        {
+          "slug": "Capability-Status",
+          "title": "Capability Status and Availability",
+          "summary": "Published Windows packages, the Bridge plugin, development source and the actual local installation have distinct identities. Match a claim to the artifact and evidence that support it.",
+          "sources": [
+            "docs/FEATURES.md#availability-and-evidence",
+            "docs/WINDOWS-DOWNLOADS.md#release-qualification",
+            "docs/BRANCH-AUDIT.md"
+          ]
+        },
+        {
+          "slug": "Studio-and-Customization",
+          "title": "Studio and Customization",
+          "summary": "Studio hosts supervised requests, queue approvals, diagnostics and the read-only skill catalogue. Appearance includes themes and type controls. The desktop Companion has separate settings.",
+          "sources": [
+            "docs/STUDIO.md",
+            "docs/STUDIO-TYPOGRAPHY.md",
+            "docs/SCREENSHOTS.md"
+          ]
+        },
+        {
+          "slug": "Troubleshooting",
+          "title": "Troubleshooting",
+          "summary": "Check launch requirements and exact installed versions before changing configuration. Diagnose a supervised operation through its terminal outcome and the corresponding owner guide.",
+          "sources": [
+            "docs/WINDOWS-DOWNLOADS.md#troubleshooting-and-removal",
+            "docs/QUEUE.md",
+            "docs/REPOSITORY-SECURITY.md"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Runtime architecture",
+      "pages": [
+        {
+          "slug": "Architecture",
+          "title": "Architecture",
+          "summary": "Studio and MCP submit to the runtime through scoped approval paths. Native execution owns identity, effects and terminal evidence. The developer Bridge maintains provenance and checkpoints through a separate path.",
+          "sources": [
+            "docs/INTEGRATION.md#component-map",
+            "docs/architecture/REFLEXCORE-1.0.md"
+          ]
+        },
+        {
+          "slug": "Native-Runtime",
+          "title": "Native Runtime",
+          "summary": "The Windows runtime connects Goal, Flow and UI Automation. Owned fixtures, foreground checks and independent readback qualify the supported paths.",
+          "sources": [
+            "docs/COGNITIVE-RUNTIME.md",
+            "docs/QUEUE.md",
+            "docs/HANDOFF-FOLDER.md"
+          ]
+        },
+        {
+          "slug": "World-State-Engine",
+          "title": "World State Engine",
+          "summary": "World State observes and tracks the owned Windows fixture, reconciles typed evidence, and reports applicable plans. Reports carry no authority to dispatch an effect.",
+          "sources": [
+            "docs/WORLD-STATE.md",
+            "docs/WORLD-STATE-QUALIFICATION.md"
+          ]
+        },
+        {
+          "slug": "Cognitive-Router",
+          "title": "Cognitive Router",
+          "summary": "Deterministic routing and bounded Focused cases have separate qualification. Deep Reasoning and adaptive resource work follow their own roadmap checkpoints.",
+          "sources": [
+            "docs/COGNITIVE-ROUTER.md",
+            "docs/FOCUSED-CASES.md"
+          ]
+        },
+        {
+          "slug": "Universal-Skill-System",
+          "title": "Universal Skill System",
+          "summary": "The registry declares executable contracts and verification requirements. The SDK covers declarative packages for an owned fixture. Admission and reuse require separate operator authority.",
+          "sources": [
+            "docs/UNIVERSAL-SKILL-RUNTIME.md",
+            "docs/SKILL-SDK.md"
+          ]
+        },
+        {
+          "slug": "Continual-Learning",
+          "title": "Continual Learning",
+          "summary": "Compatible observations remain scoped to their runtime and binding. Sample collection, candidate fitness, verified comparisons and activation are separate milestones.",
+          "sources": [
+            "docs/LOCAL-SKILL-LEARNING.md",
+            "docs/CS16-LEARNING.md"
+          ]
+        },
+        {
+          "slug": "Neural-Engine",
+          "title": "Neural Engine",
+          "summary": "Managed local execution keeps reservations and interruption evidence. The evaluator binds receipts to a frozen study. Additional provider and model research follows independent acceptance.",
+          "sources": [
+            "docs/NEURAL-MANAGED-EXECUTION.md",
+            "docs/NEURAL-EVALUATION.md"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Developer workflows",
+      "pages": [
+        {
+          "slug": "Intelligence-Bridge",
+          "title": "Intelligence Bridge",
+          "summary": "The optional experimental Bridge exposes scoped development evidence and recovery. The loaded client, plugin and native observer must be checked independently.",
+          "sources": [
+            "docs/CODEX-INTEGRATION.md",
+            "docs/MCP.md",
+            "docs/DEVBRIDGE.md"
+          ]
+        },
+        {
+          "slug": "Tip-Top",
+          "title": "Tip-Top",
+          "summary": "Use Tip-Top in an enrolled worktree to reconcile an authorized pass and prepare a verified continuation. Exact receipts and unfinished operations remain part of the checkpoint.",
+          "sources": [
+            "docs/TIP-TOP.md",
+            "plugins/reflexcore/skills/tip-top/SKILL.md"
+          ]
+        },
+        {
+          "slug": "Benchmarks",
+          "title": "Benchmarks",
+          "summary": "Windows, game and Bridge evidence retain their original test boundaries. Observational measurements and controlled comparisons address different questions.",
+          "sources": [
+            "docs/BENCHMARKS.md",
+            "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md"
+          ]
+        },
+        {
+          "slug": "Engineering-Quality",
+          "title": "Engineering Quality",
+          "summary": "Qualified fixes link source revisions, independent test effects and unresolved limits. The audit register distinguishes read coverage, reproduction and verified repair.",
+          "sources": [
+            "docs/audit/TECHNICAL-AUDIT.md",
+            "docs/audit/ARCHITECTURE-FOLLOWUP.md",
+            "docs/audit/FINDINGS.json"
+          ]
+        },
+        {
+          "slug": "Security-and-Privacy",
+          "title": "Security and Privacy",
+          "summary": "Approval, foreground identity and owned process boundaries constrain effects. Public documentation omits private task prompts, operator settings and raw local telemetry.",
+          "sources": [
+            "SECURITY.md",
+            "docs/REPOSITORY-SECURITY.md",
+            "docs/EMERGENCY-STOP.md"
+          ]
+        },
+        {
+          "slug": "Roadmap",
+          "title": "Roadmap",
+          "summary": "The roadmap records current priorities, qualification gates and deferred research. Consult source and release provenance before relying on a proposed feature.",
+          "sources": [
+            "docs/ROADMAP.md",
+            "CHANGELOG.md"
+          ]
+        },
+        {
+          "slug": "Contributing",
+          "title": "Contributing",
+          "summary": "Use a scoped worktree and exact-head qualification. Update the owning documentation in the same change and preserve historical evidence.",
+          "sources": [
+            "AGENTS.md",
+            "docs/FEATURES.md#documentation-ownership"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Optional experiences",
+      "pages": [
+        {
+          "slug": "ReflexVision",
+          "title": "ReflexVision",
+          "summary": "Preview a selected window or show a detached stream. Optional person detections and replay scores have separate model requirements and evidence limits.",
+          "sources": [
+            "docs/REFLEXVISION.md"
+          ]
+        },
+        {
+          "slug": "Game-Intelligence",
+          "title": "Game Intelligence",
+          "summary": "The CS 1.6 teammate and practice tooling target an owned loopback lab. Route decisions, candidate learning and independently verified game events retain different meanings.",
+          "sources": [
+            "docs/CS16-LOCAL-TEAM.md",
+            "docs/CS16-PLAYABLE-TEAMMATE.md",
+            "docs/CS16-BENCHMARK.md"
+          ]
+        },
+        {
+          "slug": "ReflexCompanion",
+          "title": "ReflexCompanion",
+          "summary": "The desktop Companion and Classic widget offer separate overlay modes and controls. The model and renderer requirements are recorded in the source guide.",
+          "sources": [
+            "docs/REFLEXCOMPANION.md",
+            "docs/COMPANION-ASSET-LICENSE.md"
+          ]
+        }
+      ]
+    }
+  ]
+}
