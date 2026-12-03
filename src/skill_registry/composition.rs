@@ -1,4 +1,5 @@
 use super::saved_text::{self, Adapter, Binding, Evidence};
+use crate::local_files::StagedFile as Staging;
 use crate::{local_files, task_integrity, Result};
 use std::{
     fs::OpenOptions,
@@ -165,57 +166,6 @@ pub(crate) fn catalog() -> Vec<serde_json::Value> {
                 "input":s.input.map(|p|format!("{p:?}")),"output":format!("{:?}",s.output)})).collect::<Vec<_>>()})
     ).collect()
 }
-struct Staging {
-    file: std::fs::File,
-    path: PathBuf,
-    published: bool,
-}
-impl Staging {
-    fn publish(&mut self, output: &Path) -> Result<()> {
-        use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
-        use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*};
-        let name: Vec<_> = output.as_os_str().encode_wide().collect();
-        let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
-        let mut words = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
-        let record = words.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-        // Aligned zeroed storage leaves ReplaceIfExists false; the flexible
-        // UTF-16 name stays inside the allocation until the system call returns.
-        unsafe {
-            (*record).FileNameLength = (name.len() * 2) as u32;
-            std::ptr::copy_nonoverlapping(
-                name.as_ptr(),
-                std::ptr::addr_of_mut!((*record).FileName).cast::<u16>(),
-                name.len(),
-            );
-            SetFileInformationByHandle(
-                HANDLE(self.file.as_raw_handle()),
-                FileRenameInfo,
-                record.cast(),
-                size as u32,
-            )
-            .map_err(|_| "Exclusive publication failed")?;
-        }
-        self.published = true;
-        Ok(())
-    }
-}
-impl Drop for Staging {
-    fn drop(&mut self) {
-        if !self.published {
-            use std::os::windows::io::AsRawHandle;
-            use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*};
-            let info = FILE_DISPOSITION_INFO { DeleteFile: true };
-            unsafe {
-                let _ = SetFileInformationByHandle(
-                    HANDLE(self.file.as_raw_handle()),
-                    FileDispositionInfo,
-                    std::ptr::from_ref(&info).cast(),
-                    std::mem::size_of_val(&info) as u32,
-                );
-            }
-        }
-    }
-}
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Boundary {
     Launch,
@@ -349,7 +299,7 @@ impl Plan {
     ) -> Result<String> {
         self.verify_output(index, &writer.path, identity, expected)?;
         self.boundary(Boundary::Publish, index)?;
-        writer.publish(destination)?;
+        writer.publish(destination).map_err(|_| "Exclusive publication failed")?;
         self.published.set(self.published.get() + 1);
         self.boundary(Boundary::Published, index)?;
         let snapshot = self.verify_output(index, destination, identity, expected)?;
@@ -393,19 +343,8 @@ impl Plan {
             .output
             .with_file_name(format!(".reflex-{}.tmp", task_integrity::run_id()));
         self.boundary(Boundary::StageCreate, index)?;
-        let file = OpenOptions::new()
-            .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based rename.
-            .write(true)
-            .read(true)
-            .create_new(true)
-            .share_mode(1)
-            .open(&path)
+        let mut writer = Staging::create(path)
             .map_err(|_| "Exclusive derived creation failed")?;
-        let mut writer = Staging {
-            file,
-            path,
-            published: false,
-        };
         let identity = saved_text::file_identity(&writer.file)?;
         self.check(index)?;
         for chunk in expected.as_bytes().chunks(1024) {

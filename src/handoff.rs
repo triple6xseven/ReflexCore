@@ -9,9 +9,8 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     error::Error,
-    fs::{self, File, OpenOptions},
+    fs::File,
     io::{self, Read, Write},
-    os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -258,26 +257,15 @@ fn inspect(root: &Directory, boundary: &Path, e: &Entry, m: &mut Metrics) -> Res
         observed_sha256: observed,
     })
 }
-struct Stage(Option<PathBuf>);
-impl Drop for Stage {
-    fn drop(&mut self) {
-        if let Some(path) = self.0.take() {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
-fn readback(path: &Path, expected: &Report) -> Result<File> {
-    let file = scope::open(path, true, 1).map_err(|_| Fault::VerificationFailed)?;
-    let bytes = bounded(
-        file.try_clone().map_err(|_| Fault::Infrastructure)?,
-        MAX_REPORT,
-    )
-    .map_err(|_| Fault::VerificationFailed)?;
-    let report: Report = serde_json::from_slice(&bytes).map_err(|_| Fault::VerificationFailed)?;
-    if &report != expected {
+fn readback(path: &Path, identity: &scope::FileIdentity, expected: &[u8]) -> Result<()> {
+    let file = scope::open(path, true, 7).map_err(|_| Fault::VerificationFailed)?;
+    let observed = scope::file_identity(&file).map_err(|_| Fault::VerificationFailed)?;
+    if &observed != identity
+        || bounded(file, MAX_REPORT).map_err(|_| Fault::VerificationFailed)? != expected
+    {
         return Err(Fault::VerificationFailed);
     }
-    Ok(file)
+    Ok(())
 }
 fn execute(
     req: Request,
@@ -331,38 +319,33 @@ fn execute(
     cancel()?;
     let start = Instant::now();
     let tmp = out.with_file_name(format!(".reflex-handoff-{id}.tmp"));
-    let mut stage;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .share_mode(0)
-        .open(&tmp)
-        .map_err(|_| Fault::Infrastructure)?;
-    stage = Stage(Some(tmp.clone()));
     let encoded = serde_json::to_vec_pretty(&report).map_err(|_| Fault::Infrastructure)?;
     if encoded.len() as u64 > MAX_REPORT {
         return Err(Fault::PreconditionFailed);
     }
-    file.write_all(&encoded)
-        .and_then(|_| file.sync_all())
+    let mut stage = scope::StagedFile::create(tmp).map_err(|_| Fault::Infrastructure)?;
+    let identity = scope::file_identity(&stage.file).map_err(|_| Fault::PreconditionFailed)?;
+    stage.file.write_all(&encoded)
+        .and_then(|_| stage.file.sync_all())
         .map_err(|_| Fault::Infrastructure)?;
-    drop(file);
     m.write_us = elapsed(start);
     fixture_checkpoint("staged");
     let start = Instant::now();
-    drop(readback(&tmp, &report)?);
+    readback(&stage.path, &identity, &encoded)?;
     m.readback_us = elapsed(start);
+    fixture_checkpoint("verified_stage");
     cancel()?;
     let start = Instant::now();
-    scope::publish(&tmp, &out).map_err(|_| Fault::PreconditionFailed)?;
-    stage.0.take();
+    stage.publish(&out).map_err(|_| Fault::PreconditionFailed)?;
     m.write_us += elapsed(start);
+    fixture_checkpoint("published");
     let start = Instant::now();
-    let _published = readback(&out, &report)?;
+    let verified = published_readback(&out, &identity, &encoded);
     m.readback_us += elapsed(start);
     if stopped() {
         return Err(Fault::CancelledUnknown);
     }
+    verified.map_err(|_| Fault::EffectUnknown)?;
     let mut counts = [0; 5];
     for finding in &report.results {
         counts[match finding.status {
@@ -383,10 +366,18 @@ fn execute(
         Ok(())
     }
 }
+fn published_readback(path: &Path, identity: &scope::FileIdentity, expected: &[u8]) -> Result<()> {
+    #[cfg(test)]
+    if std::env::var("HANDOFF_TEST_FAIL_READBACK").as_deref() == Ok("1") {
+        return Err(Fault::VerificationFailed);
+    }
+    readback(path, identity, expected)
+}
 #[cfg(not(test))]
 fn fixture_checkpoint(_: &str) {}
 #[cfg(test)]
 fn fixture_checkpoint(stage: &str) {
+    use std::fs;
     if std::env::var("HANDOFF_TEST_STAGE").as_deref() != Ok(stage) {
         return;
     }
