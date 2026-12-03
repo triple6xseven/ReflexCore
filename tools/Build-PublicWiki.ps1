@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Revision,
     [string]$OutputDirectory,
     [string]$WikiCheckout,
-    [string]$DraftFeatures
+    [string]$DraftFeatures,
+    [switch]$AdoptInitialHome
 )
 
 $ErrorActionPreference='Stop'
@@ -21,6 +22,7 @@ try {
     if($DraftFeatures -and ($Action -eq 'Sync' -or $WikiCheckout)){
         throw 'A local draft may be used for preview only.'
     }
+    if($AdoptInitialHome -and !$WikiCheckout){throw 'Initial Home adoption requires a Wiki checkout.'}
     if(($Action -eq 'Preview') -ne [bool]$OutputDirectory -or
        ($Action -eq 'Preview' -and $WikiCheckout) -or ($Action -eq 'Sync' -and !$WikiCheckout)){
         throw 'Preview needs OutputDirectory. Sync needs WikiCheckout.'
@@ -175,7 +177,10 @@ try {
                 }
                 $old=[IO.File]::ReadAllText($file.FullName,$utf8) -replace '\r\n',"`n"
                 if($old -ceq $pages[$name]){$state='unchanged'}
-                elseif(Test-Managed $old){$state='update';$previous[$name]=$old}
+                elseif((Test-Managed $old) -or ($AdoptInitialHome -and $name -ceq 'Home.md' -and
+                    $old.TrimEnd([char]10) -ceq 'Welcome to the ReflexCore wiki!')){
+                    $state='update';$previous[$name]=$old
+                }
                 else{throw "Existing Wiki content requires manual reconciliation: $name"}
             }
         }
