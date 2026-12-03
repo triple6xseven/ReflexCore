@@ -170,3 +170,32 @@ alongside the separate obstruction and comparison gates. This read-only
 display never updates experience.
 The terminal classification is shared with the existing Windows
 saved-text verifier. The adapters independently witness poses and bytes.
+
+### Obstruction-face motor comparison
+
+The staged protocol 3 fixture at `ec877f487ba232fd6174a41a1ddd16e62be80f24`
+passed reversible obstruction admission and captured all four A/B/B/A
+trials. The unchanged product binary and installed policy were outside
+the fixture.
+
+| Trial | Arm | Dispatched node | Paired motor samples | Progress (units) | Independent outcome |
+| --- | --- | --- | ---: | ---: | --- |
+| 1 | A | 2 | 10 | 33.03 | Interrupted, recovery target changed |
+| 2 | B | 1 | 11 | 131.61 | Verified arrival, 866 ms |
+| 3 | B | 1 | 10 | 111.92 | Verified arrival, 783 ms |
+| 4 | A | 2 | 10 | 33.34 | Interrupted, recovery target changed |
+
+Both A routes were clear at the first motor sample on node 2. At the
+next sample, the actor still had 177.6 and 176.3 units/s of velocity
+toward the wall and the full path predicate was false. Subsequent
+samples clipped x at −774.031 before either A target was dropped. This
+orders the observed clearance loss before the target change. In B, the
+bounded brake revalidated the left leg at 134 and 150 ms with planar
+speeds of 29.87 and 31.77 units/s. B combines the brake with suffix
+retention and a different first leg. The comparison cannot isolate the
+effect of braking from the route choice.
+
+The frozen four-arrival gate failed. The run cost 66.56 s, with minima
+of 2117 MiB available RAM and 6349 MiB commit headroom. Sampled HLDS peak
+private memory was 115.49 MiB. No fit, policy activation, experience
+write, product smoke, or deployment followed.
