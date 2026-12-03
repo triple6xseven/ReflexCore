@@ -24,6 +24,8 @@ See [Windows setup](docs/WINDOWS-DOWNLOADS.md) for portable use, system requirem
 
 ## Explore features
 
+[Browse the capability catalogue](docs/FEATURES.md) for entry points, requirements, and differences between the downloadable preview and development source.
+
 - **Available now** — Use [Studio](docs/STUDIO.md) for the Agent demo, file checks, extension changes, approved workflows, Queue & History, and Skill Flow. Configure the bundled character and widget in [Companion & Widgets](docs/REFLEXCOMPANION.md).
 - **Requires additional setup** — Connect [Ollama](docs/MODEL-CONSOLE-062.md) for local-model features. The [local CS 1.6 teammate](docs/CS16-LOCAL-TEAM.md) requires your own compatible game and server. Sandboxie is optional for supported parallel-client setups. No game executable or model is bundled.
 - **Experimental** — [ReflexVision](docs/REFLEXVISION.md) previews observations from a selected window. Detector setup is separate. [Local learning](docs/LOCAL-SKILL-LEARNING.md) exposes scoped experiment and validation evidence. New adaptive policies remain under development.

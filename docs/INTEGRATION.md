@@ -4,11 +4,11 @@ The development baseline is qualified main. The integration branch records the e
 
 ## Current status
 
-[Windows Preview 2](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.2) was built from 14121041cfcb00734d149a76b61ee044aa5a83df.
+[Windows Preview 3](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.3) was built from `10af12f54b92e3c16b8d03e474ff8bc2c2933f36`.
 
 For the public package and a separate candidate qualification record, see [Getting Started on Windows](WINDOWS-DOWNLOADS.md#release-qualification). The release page, development branch, installed runtime stamp and installed Codex plugin each identify a distinct artifact.
 
-The maintained development scope is 0.8 stabilization through qualified main. The Rust package and downloadable Windows preview use the 0.7.1-alpha.2 version family. The development plugin manifest is 0.3.7. A local installation has its own build provenance and plugin identity. Check those through the bridge before relying on a capability.
+The maintained development scope is architecture stabilization through qualified main. The Rust package and downloadable Windows preview use the 0.7.1-alpha.2 version family. The separate [Bridge 0.4.2 release](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) remains experimental. A local installation has its own build provenance and plugin identity. Use the [capability catalogue](FEATURES.md) to trace entry points and check local identities before relying on a capability.
 
 Available workflows include Studio and CLI handoff checks, supervised extension renaming, verified text composition on a matched runtime, and MCP development recovery. Background WinForms uses owned fixtures. Notepad requires the correct foreground owner and explicit consent. Companion, Shared Control and ReflexVision have separate operator controls. GoldSrc and learning experiments are opt-in; historical results apply to their named fixtures.
 
@@ -30,7 +30,7 @@ Rust serializes IDs, versions, typed inputs, effects, capability sets, restricti
 - Composition v1 binds editor.create_document, artifact.verify_saved_text, artifact.derive_text and artifact.verify_derived. Four or six steps consume only verified predecessor artifacts. Explicit create/read/derive/publish authority is required. See `src/skill_registry/composition.rs`, `tasks/Test-TextComposition.ps1` and the terminal crash cases in `tasks/Test-Handoff.ps1`.
 - `motion.probe@1`, `motion.fixed@1`, `motion.calibrated@1` and `cs16.advance@1` are experimental motion operations. Probe observes response, fixed and calibrated pulses verify settled position, the GoldSrc pulse requires the owned practice adapter and fresh displacement. Registry tests cover capability refusal. Their outcomes apply only to the named fixture.
 
-The five Codex skills are instructions shipped together with the plugin. Version follows the plugin manifest. Each requires the operator's configured local MCP.
+The Codex skills are instructions shipped together with the plugin. Version follows the plugin manifest. Bridge recovery uses the enrolled MCP connection or the verified native observer fallback.
 
 | Skill | When to invoke and example | Evidence and restriction |
 | --- | --- | --- |
@@ -39,6 +39,7 @@ The five Codex skills are instructions shipped together with the plugin. Version
 | reflex-validate | Check the release used by the current change | get_validation_evidence with cwd and branch. Verify binary and fixture evidence independently. |
 | release-check | Check a configured release folder | list_projects, submit_saved_handoff or submit_handoff_check, get_task_result. Studio approval precedes execution. |
 | offline-lab-evidence | Explain a published offline run | list_lab_runs, list_combat_runs, get_combat_run, compare_combat_runs. Reads compatible observations only. |
+| tip-top / reflex-continue-prompt | Resume a verified task or prepare a continuation | [Tip-Top](TIP-TOP.md) has explicit continuation, status and prompt-only modes. A rehearsal or saved plan cannot authorize a repeated effect. |
 
 ## Qualification and release
 
@@ -46,7 +47,7 @@ On Windows run `cargo test --locked`, `cargo build --release --locked`, and `dot
 
 ## Continuation
 
-Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. The corrected read-only discovery checkpoint is in main and passed the integrated Windows workflow. Promotion of any discovered binding still requires independent fixture validation and approval. The SDK boundary is local declarative packages over the owned fixture. The World State Engine and any executable third-party extension surface are future work.
+Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. Promotion of a discovered binding still requires independent fixture validation and approval. The SDK boundary is local declarative packages over the owned fixture. [World State](WORLD-STATE.md) exposes observation, tracking, reconciliation and diagnostic planning. The proposed plan alone carries no execution authority.
 
 ## Historical 0.8 consolidation evidence
 

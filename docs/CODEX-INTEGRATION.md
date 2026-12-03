@@ -65,6 +65,8 @@ For local inspection, query the diagnostic table of reflex-hook-arrivals.sqlite 
 
 ## Managed App Server and pending CI
 
+See the [protocol and attribution audit](INTELLIGENCE-BRIDGE-BENCHMARKS.md#app-server-protocol-and-attribution-audit) for the installed CLI schema evidence, limitations of the current quota read path, and prospective tracking qualification.
+
 Run tools/Read-DevUsage.ps1 -Action Qualify to start an explicit managed stdio connection, read official account windows, create and read one ephemeral thread, and correlate thread/started. This uses no model turns. Observed rate-limit update notifications are counted during the short request sequence. The latest successful window snapshot is saved under the worktree-specific Git directory. Reset times are official timestamps. Exhaustion forecasts remain unavailable. The probe stops with its connection and cannot observe unrelated Desktop activity. Resume requires an explicit thread ID in the same worktree, asks for no turns, and issues no model prompt.
 
 Before ending work that triggered CI, use the installed observer with pending-ci, session ID, component, commit SHA, and GitHub run ID. Use unknown until a run ID is available. Recovery returns the last recorded CI operation for this session and component with an unknown outcome. Inspect the exact run when resuming. This avoids waiting in the current Codex turn. Observer installations must be refreshed from this revision before using the new checkpoint schema.

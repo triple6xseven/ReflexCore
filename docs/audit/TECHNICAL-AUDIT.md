@@ -2,11 +2,15 @@
 
 The audit found eight high-severity items and nine medium-severity items in the reviewed paths. No critical defect was confirmed in that scope. The first repairs should protect approved file identity, cancellation, local perception data and owned-process cleanup. The gameplay and package findings also explain concrete operator reports. This pass records evidence and leaves production behavior unchanged.
 
-[Defect register](FINDINGS.json) · [File-by-file source inventory](SOURCE-INVENTORY.tsv) · [Intelligence Bridge benchmarks](../INTELLIGENCE-BRIDGE-BENCHMARKS.md)
+[Defect register](FINDINGS.json) · [Current file-by-file coverage register](SOURCE-INVENTORY.tsv) · [Intelligence Bridge benchmarks](../INTELLIGENCE-BRIDGE-BENCHMARKS.md)
 
 The [architecture and logic follow-up](ARCHITECTURE-FOLLOWUP.md) traces the next qualified main across component boundaries and records additional findings separately.
 
 The follow-up repair closes RC-AUD-001 and RC-AUD-002. Windows fixtures exercised same-metadata replacement, an occupied destination arriving after intent, and Stop accepted after the real handoff and rename workers exited. The same fixtures independently checked the report and the file on disk. The findings below describe the frozen audit baseline.
+
+## Stabilization pass coverage
+
+The refreshed inventory accounts for all 543 tracked paths at `ff0af3ee346ed9a3147719f046581f6dfb1bf3f0`: 83 media/font assets, 51 third-party notices, 9 reviewed first-party files, 96 partially reviewed, and 304 inventoried without content review. Unchanged paths carry forward their historical classifications. Changed paths without new review are marked as inventoried only. The pass traced Handoff through publication and the shared composition primitive and inspected optional usage collection against the installed Codex CLI protocol. RC-AUD-034 records the [Bridge allowance attribution issue](../INTELLIGENCE-BRIDGE-BENCHMARKS.md). No full product, game, or comparative productivity qualification follows from this coverage.
 
 ## Frozen baseline and coverage
 

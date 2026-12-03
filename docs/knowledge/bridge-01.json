@@ -2,6 +2,32 @@
   "schema": 1,
   "records": [
     {
+      "id": "handoff-publication-identity-01",
+      "component": "bridge",
+      "topic": "handoff-publication",
+      "kind": "contract",
+      "statement": "Handoff holds the stage writer through handle-based publication and two independent identity and byte checks. Failed verification after publication produces an unknown effect.",
+      "rationale": "A verified receipt requires the same Windows file object through both reads. Refuse an occupied destination and never adopt an interrupted stage or a different file carrying identical bytes.",
+      "reference": "docs/HANDOFF-FOLDER.md",
+      "commit": "66fff2ad650d30f04692784c828dab0d1540308e",
+      "dependencies": ["src/handoff.rs", "src/local_files.rs", "src/handoff/tests.rs"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
+      "id": "bridge-usage-attribution-audit-01",
+      "component": "bridge",
+      "topic": "bridge-usage-attribution",
+      "kind": "contract",
+      "statement": "An account allowance snapshot is not per-turn usage. The baseline usage reader can relabel a pre-turn sample with a completion timestamp when a quota notification does not arrive.",
+      "rationale": "RC-AUD-034 separates optional account probes, owned-thread token observations, and essential managed receipts. Scope and exact sample time must remain visible. Establish a default-off gate before adding Studio tracking.",
+      "reference": "tools/Read-DevUsage.ps1",
+      "commit": "ff0af3ee346ed9a3147719f046581f6dfb1bf3f0",
+      "dependencies": ["tools/Read-DevUsage.ps1", "tools/ReflexCore-Mcp.ps1", "tools/ReflexCore-ManagedEvents.ps1"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
       "id": "cs16-adaptive-v2-headroom-04",
       "component": "bridge",
       "topic": "cs16-adaptive-v2-headroom",

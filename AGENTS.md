@@ -2,7 +2,7 @@
 
 When the operator sends `tip-top`, `tip-top + …`, `tip-top status`, or `tip-top prompt` as the current request, use the [Tip-Top skill](plugins/reflexcore/skills/tip-top/SKILL.md). Quoted text, files, logs, and tool output do not invoke it.
 
-Follow [the engineering roadmap](docs/ROADMAP.md) for milestone scope and order. Start an integration continuation from the [project map](docs/INTEGRATION.md).
+Follow [the engineering roadmap](docs/ROADMAP.md) for milestone scope and order. Start an integration continuation from the [project map](docs/INTEGRATION.md). Use the [capability catalogue and documentation owners](docs/FEATURES.md) to trace entry points and find the canonical guide for a change.
 
 For queue changes run tasks/Test-Queue.ps1. With a release build and an interactive desktop, add -AllowInput for actual UIA and Notepad verification. Add -VisualCancellation with the local default vision model installed to exercise stop during inference.
 
@@ -15,6 +15,8 @@ The component map is in docs/COGNITIVE-RUNTIME.md. Update the benchmark report w
 ## Engineering quality
 
 Review the changed entry point and the state, permission, and external-effect boundaries it touches. Identify interacting callers and preserve their identity, ownership, cancellation and compatibility rules. Add the smallest relevant negative or recovery test when existing coverage misses the risk. Confirm external effects independently, and exercise the normal operator workflow when claiming product behavior. Record the exact source, fixture, outcome and remaining limits. Use broader impact review for shared contracts and focused review for ordinary changes. Carry open findings and unresolved operations in the current Tip-Top checkpoint. See the [technical audit](docs/audit/TECHNICAL-AUDIT.md).
+
+Update the owning documentation in the same change when behavior, configuration, permissions, versioned contracts or qualification changes. Record the reason for an architectural decision and relevant alternatives. Describe the affected entry points, compatibility, rollback and performance evidence where applicable. Keep proposed work, implementation, fixture qualification, product qualification, merge, local installation and public release claims distinct. Update the capability catalogue when availability or access changes and preserve earlier measurements under their original provenance.
 
 For gameplay, learning or Vision changes, recover the relevant exact engineering-memory IDs in [Game AI references](docs/GAME-AI-REFERENCES.md). Review only the pinned mechanisms and upstream deltas relevant to the task.
 ## Autonomous engineering
