@@ -42,6 +42,13 @@ namespace ReflexCore.Bridge
         public int mismatched { get; set; }
         public int unreadable { get; set; }
         public int changed { get; set; }
+        internal bool IsComplete()
+        {
+            var counts=new[]{present,missing,mismatched,unreadable,changed};
+            if(counts.Any(value=>value<0 || value>1024))return false;
+            int total=counts.Sum();
+            return total>0 && total<=1024 && ready==(present==total);
+        }
     }
     public sealed class FolderResultLink
     {
@@ -360,7 +367,10 @@ namespace ReflexCore.Bridge
                     !new[]{"verified","unverified","failed","cancelled","interrupted","partial"}.Contains(value.outcome) ||
                     !new[]{"verified","failed","unknown","not_confirmed"}.Contains(value.verification) ||
                     !new[]{"verified_goal","disk_readback","rename_completed","rename_partial","verification_failed","precondition_failed","focus_lost","infrastructure_error","operator_cancelled",
-                        "cancelled_effect_unknown","effect_unknown","no_effect_evidence","process_exited","process_failed","cleanup_unconfirmed","interrupted"}.Contains(value.reason))return null;
+                        "cancelled_effect_unknown","cancelled_effect_verified","effect_unknown","no_effect_evidence","process_exited","process_failed","cleanup_unconfirmed","interrupted"}.Contains(value.reason))return null;
+                if(value.reason=="cancelled_effect_verified" &&
+                    (value.outcome!="cancelled" || value.verification!="verified" ||
+                     (value.stage!="handoff" && value.stage!="rename")))return null;
                 return value.skill==null || value.skill.Matches(value)?value:null;
             } catch(ArgumentException) { return null; }
               catch(InvalidOperationException) { return null; }
@@ -381,18 +391,22 @@ namespace ReflexCore.Bridge
                 var file=new FileInfo(path);
                 if(!file.Exists || file.Length>1024 || (file.Attributes&FileAttributes.ReparsePoint)!=0)return null;
                 var value=ParseReceipt(File.ReadAllText(path),IdOf(claim));
-                if(value==null)return null;
+                if(value==null || value.reason=="cancelled_effect_verified" ||
+                    (value.verification=="verified" && value.outcome!="verified"))return null;
                 if(attempt!=null && !attempt.Accepts(value))return null;
                 if(kind=="composition")return attempt!=null && attempt.Composition!=null?value:null;
                 if(kind=="handoff" && value.stage=="handoff" && value.run_id==IdOf(claim) &&
                    value.metrics!=null && value.metrics.model_calls==0 &&
-                   (value.outcome!="verified" || (value.verification=="verified" && value.reason=="disk_readback")))return value;
+                   (value.outcome!="verified" || (value.verification=="verified" && value.reason=="disk_readback" &&
+                    value.handoff!=null && value.handoff.IsComplete())))return value;
                 if(kind=="rename" && value.stage=="rename" && value.run_id==IdOf(claim) &&
                    value.renamed.HasValue && value.renamed.Value>=0 && value.renamed.Value<=4096 &&
+                    (value.outcome!="verified" || (value.verification=="verified" && value.reason=="rename_completed" && value.renamed.Value>0)) &&
                    (value.outcome=="verified" || value.outcome=="partial" || value.outcome=="cancelled" || value.outcome=="failed"))return value;
                 if((kind=="uia" || kind=="uia-background") && value.stage=="goal")return value;
                 if((kind=="notepad" || kind=="visual") && value.stage=="notepad" && value.reason=="disk_readback")return value;
             } catch(IOException) { }
+              catch(UnauthorizedAccessException) { }
             return null;
         }
         internal string FinishWorker(string path,EditorAttempt attempt,int code,bool stopping,bool forced,out bool verified)
@@ -401,18 +415,26 @@ namespace ReflexCore.Bridge
             bool confirmed=false;
             string state=UnderDecisionLock(id,()=>{
                 TaskReceipt receipt=ReadWorkerReceipt(path,attempt);
-                bool cancelled=stopping || ((attempt!=null || code!=0) && Requested(path,"cancel"));
-                confirmed=code==0 && receipt!=null && receipt.outcome=="verified" && receipt.verification=="verified" &&
-                    (attempt==null || !cancelled);
-                string terminal=confirmed?"completed":cancelled?"cancelled":code==0?"completed":"failed";
-                if(!confirmed && cancelled && (receipt==null || receipt.outcome!="cancelled")){
-                    receipt=new TaskReceipt {
-                        schema="reflexcore.task.receipt.v1",task_id=id,run_id=attempt==null?id:attempt.RunId,stage="queue",outcome="cancelled",
-                        published_outputs=receipt==null?null:receipt.published_outputs,
-                        verification=code==2&&!forced?"not_confirmed":"unknown",
-                        reason=forced?"cleanup_unconfirmed":code==2?"operator_cancelled":"cancelled_effect_unknown"
-                    };
-                } else if(!confirmed && !cancelled && receipt!=null){
+                bool cancelled=stopping || Requested(path,"cancel");
+                bool effectVerified=!forced && code==0 && receipt!=null &&
+                    receipt.outcome=="verified" && receipt.verification=="verified";
+                confirmed=effectVerified && !cancelled;
+                string terminal=cancelled?"cancelled":code==0?"completed":"failed";
+                if(cancelled){
+                    // Retain independently checked folder effects without treating a cancelled task as successful.
+                    if(effectVerified && (receipt.stage=="handoff" || receipt.stage=="rename")){
+                        receipt.outcome="cancelled";
+                        receipt.reason="cancelled_effect_verified";
+                    } else if(forced || receipt==null || receipt.outcome!="cancelled"){
+                        receipt=new TaskReceipt {
+                            schema="reflexcore.task.receipt.v1",task_id=id,run_id=attempt==null?id:attempt.RunId,stage="queue",outcome="cancelled",
+                            published_outputs=receipt==null?null:receipt.published_outputs,
+                            renamed=receipt==null?null:receipt.renamed,
+                            verification=code==2&&!forced?"not_confirmed":"unknown",
+                            reason=forced?"cleanup_unconfirmed":code==2?"operator_cancelled":"cancelled_effect_unknown"
+                        };
+                    }
+                } else if(!confirmed && receipt!=null){
                     if(receipt.outcome=="unverified" || receipt.outcome=="partial")terminal="completed";
                     else if(receipt.outcome=="verified" || receipt.outcome=="cancelled")receipt=null;
                 }
@@ -421,7 +443,7 @@ namespace ReflexCore.Bridge
                         stage="queue",outcome=code==0?"unverified":"failed",verification="unknown",
                         reason=code==0?"no_effect_evidence":"process_failed"};
                 }
-                if(attempt!=null && receipt!=null && receipt.outcome=="failed")terminal="failed";
+                if(!cancelled && receipt!=null && receipt.outcome=="failed")terminal="failed";
                 Finish(path,terminal,receipt);
                 return terminal;
             });

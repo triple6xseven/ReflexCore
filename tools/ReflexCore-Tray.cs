@@ -897,9 +897,12 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                 toast.Display("No supervised job running");
                 return;
             }
-            if(active.HasExited && activeEditor==null)return;
             if(cancelled)return;
-            queue.Request(QueueStore.IdOf(activeJob),"cancel");
+            if(!queue.Request(QueueStore.IdOf(activeJob),"cancel"))
+            {
+                toast.Display("Cancellation was not recorded");
+                return;
+            }
             cancelled = true;
             // Notepad can share a Windows process with private tabs. Its worker stops cooperatively.
             stopDeadline = DateTime.UtcNow.AddMilliseconds(cooperativeOnly ? 30000 : 900);

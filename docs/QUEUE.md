@@ -32,6 +32,8 @@ Run tasks/Test-Queue.ps1 for recovery, fresh approval, cross-process exclusion, 
 
 The existing tray queue supervises both handoff checks and approved extension renames. Extension renames cooperate with scoped cancellation between moves. Handoff summary counts and rename counts are available in terminal receipts. Report locations and workflow inputs remain in private sidecars. Select a completed handoff check in Studio to open its correlated report or preview the next step after a verified Ready result. See [Verify a Handoff Folder](HANDOFF-FOLDER.md).
 
+Accepting Stop and publishing the terminal state use the same per-task decision lock. Stop accepted while a handoff or rename is still awaiting publication produces a cancelled task, even if its worker has exited successfully. If the matching receipt independently verified the effect, the cancelled receipt retains the verified counts and records `cancelled_effect_verified`. Cancellation does not roll back an already published report or rename. Unconfirmed effects remain unknown, and a cancelled handoff cannot authorize a follow-on rename.
+
 Composition discovery currently advertises direct CLI execution. The queue still rejects attempts to invoke compose-text through a job manifest pending exact-plan Studio approval.
 
 ## Phase C approved composition checkpoint

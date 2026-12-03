@@ -32,7 +32,8 @@
         "Queue",
         "Windows file handles"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Windows Test-ExtensionRename.ps1 retained the approved earlier effect and refused a replacement with matching metadata and a concurrent destination. Test-Handoff.ps1 independently checked the queued rename and its receipt.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -70,7 +71,8 @@
         "Queue worker",
         "Execution and effect receipts"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Windows Test-Queue.ps1 covered accepted Stop at the worker-exit boundary. Test-Handoff.ps1 repeated it with the real handoff and rename workers, reloaded terminal cancellation, and independently checked both effects on disk.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {

@@ -97,3 +97,9 @@ jobs:
       - name: Check queue recovery and editor receipt decisions
         shell: powershell
         run: ./tasks/Test-Queue.ps1
+      - name: Check extension rename identity and independent readback
+        shell: powershell
+        run: ./tasks/Test-ExtensionRename.ps1
+      - name: Check folder workflows and post-exit cancellation
+        shell: powershell
+        run: ./tasks/Test-Handoff.ps1

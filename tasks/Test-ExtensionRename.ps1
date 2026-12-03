@@ -80,7 +80,63 @@ try {
     Require ([IO.File]::Exists((Join-Path $cancelFolder 'zzz.txt')) -and ![IO.File]::Exists((Join-Path $cancelFolder 'zzz.log'))) 'Second move executed after cancellation'
     $journal=@([IO.File]::ReadLines((Join-Path $history "$id.jsonl"))|ForEach-Object{$_|ConvertFrom-Json})
     Require ($journal[-1].action -ceq 'stopped' -and $journal[-1].renamed -eq 1) 'Cancellation count missing in journal'
-    'Extension rename passed English and Russian parsing, preview, collisions, Unicode, filtering, fail-closed journaling and partial failure with no data loss.'
+
+    $changing=Join-Path $fixture 'changing'
+    $originals=Join-Path $changing 'originals'
+    [void][IO.Directory]::CreateDirectory($originals)
+    $firstSource=Join-Path $changing 'aaa.txt'
+    $firstOutput=Join-Path $changing 'aaa.bak'
+    $secondSource=Join-Path $changing 'zzz.txt'
+    $secondOutput=Join-Path $changing 'zzz.bak'
+    $savedSecond=Join-Path $originals 'zzz.txt'
+    [IO.File]::WriteAllText($firstSource,'first')
+    [IO.File]::WriteAllText($secondSource,'second')
+    $stable=[ReflexCore.Control.ExtensionRename]::Preview($changing,'.txt','.bak')
+    $creation=[IO.File]::GetCreationTimeUtc($secondSource)
+    $write=[IO.File]::GetLastWriteTimeUtc($secondSource)
+    # A deterministic fixture boundary after the first actual move and before the next file is opened.
+    $concurrentChange=[Func[bool]]{
+        if([IO.File]::Exists($firstOutput) -and ![IO.File]::Exists($savedSecond)){
+            [IO.File]::Move($secondSource,$savedSecond)
+            [IO.File]::WriteAllText($secondSource,'newone')
+            [IO.File]::SetCreationTimeUtc($secondSource,$creation)
+            [IO.File]::SetLastWriteTimeUtc($secondSource,$write)
+        }
+        return $false
+    }
+    $changedId='20260101120000001-1234567890abcdef1234567890abcdef'
+    [bool]$moved=$false
+    Require (!$stable.ApplyQueued($history,$changedId,$concurrentChange,[ref]$count,[ref]$moved,[ref]$errorText) -and $count -eq 1 -and $moved) 'Replacement lost the partial effect'
+    Require ([IO.File]::ReadAllText($firstOutput) -ceq 'first') 'First approved file was not preserved'
+    Require ([IO.File]::ReadAllText($savedSecond) -ceq 'second') 'Original second file was not preserved'
+    Require ([IO.File]::ReadAllText($secondSource) -ceq 'newone' -and ![IO.File]::Exists($secondOutput)) 'Replacement file was moved'
+    $journal=@([IO.File]::ReadLines((Join-Path $history "$changedId.jsonl"))|ForEach-Object{$_|ConvertFrom-Json})
+    Require (@($journal | Where-Object action -ceq 'renamed').Count -eq 1 -and $journal[-1].renamed -eq 1) 'Mismatch created false journal evidence'
+
+    $recheck=[ReflexCore.Control.ExtensionRename]::Preview($changing,'.txt','.bak')
+    [IO.File]::Move($secondSource,(Join-Path $originals 'replacement.txt'))
+    [IO.File]::WriteAllText($secondSource,'newtwo')
+    [IO.File]::SetCreationTimeUtc($secondSource,$creation)
+    [IO.File]::SetLastWriteTimeUtc($secondSource,$write)
+    $replacement=[ReflexCore.Control.ExtensionRename]::Preview($changing,'.txt','.bak')
+    Require ($recheck.Fingerprint() -cne $replacement.Fingerprint()) 'Approval did not bind the same-metadata replacement'
+    Require (!$recheck.Apply($history,[ref]$count,[ref]$errorText) -and $count -eq 0) 'Replacement was accepted before mutation'
+
+    $collisionId='20260101120000002-1234567890abcdef1234567890abcdef'
+    $collisionLog=Join-Path $history "$collisionId.jsonl"
+    $lateDestination=[Func[bool]]{
+        if([IO.File]::Exists($collisionLog)){
+            $stream=[IO.File]::Open($collisionLog,'Open','Read','ReadWrite')
+            $reader=[IO.StreamReader]::new($stream)
+            try{
+                if($reader.ReadToEnd().Contains('"intent"')){[IO.File]::WriteAllText($secondOutput,'arrived late')}
+            }finally{$reader.Dispose()}
+        }
+        return $false
+    }
+    Require (!$replacement.ApplyQueued($history,$collisionId,$lateDestination,[ref]$count,[ref]$moved,[ref]$errorText) -and $count -eq 0 -and !$moved) 'Late destination did not stop the move'
+    Require ([IO.File]::ReadAllText($secondSource) -ceq 'newtwo' -and [IO.File]::ReadAllText($secondOutput) -ceq 'arrived late') 'Late collision changed either file'
+    'Extension rename passed parsing, Unicode, collisions, file identity, independent readback, journaling and partial cancellation.'
 } finally {
     $resolved = [IO.Path]::GetFullPath($fixture)
     if ([IO.Path]::GetDirectoryName($resolved).TrimEnd('\') -ceq $temp.TrimEnd('\') -and

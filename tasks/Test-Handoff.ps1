@@ -41,6 +41,25 @@ function Terminal-Job([string]$id,[switch]$Attempt) {
     Require ($r.task_id -ceq $id -and ($Attempt -or $r.run_id -ceq $id)) 'Foreign or missing receipt'
     return $r
 }
+function Stop-AfterWorkerExit([string]$id) {
+    $activeField=$type.GetField('active',[Reflection.BindingFlags]'Instance,NonPublic')
+    $jobField=$type.GetField('activeJob',[Reflection.BindingFlags]'Instance,NonPublic')
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        [void]$pump.Invoke($tray,@())
+        $process=$activeField.GetValue($tray)
+        if($process){break}
+        Start-Sleep -Milliseconds 20
+    }while($timer.Elapsed.TotalSeconds -lt 10)
+    Require ($process -and [IO.Path]::GetFileNameWithoutExtension($jobField.GetValue($tray)) -ceq $id) 'Wrong or missing worker'
+    Require ($process.WaitForExit(15000) -and $process.ExitCode -eq 0) 'The real worker did not succeed before Stop'
+    Require ($store.Request($id,'cancel')) 'Stop was not accepted before terminal publication'
+    $receipt=Terminal-Job $id
+    $row=[ReflexCore.Bridge.QueueStore]::new($fixture).Snapshot()|Where-Object Id -ceq $id
+    Require ($row.State -ceq 'cancelled' -and $receipt.outcome -ceq 'cancelled' -and
+        $receipt.verification -ceq 'verified' -and $receipt.reason -ceq 'cancelled_effect_verified') 'Stop or verified effect was lost'
+    return $receipt
+}
 function Run-Job([string]$report,[string]$expectedOutcome) {
     Check-Offline
     $id=$store.SubmitHandoff($folder,$list,$report)
@@ -604,6 +623,24 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
     $r=Terminal-Job $pending
     Require ($r.outcome -ceq 'cancelled') 'Pending rename was not cancelled'
     Write-Output 'Folder workflow passed both languages, result binding, readiness gating, queued rename and pending cancellation.'
+    $lateReport=Join-Path $fixture 'late-stop.json'
+    $entries=@(@{path='README.md';sha256=(Get-FileHash -LiteralPath (Join-Path $folder 'README.md')).Hash.ToLowerInvariant()})
+    Checklist $entries
+    $lateHandoff=$store.SubmitHandoff($folder,$list,$lateReport)
+    $r=Stop-AfterWorkerExit $lateHandoff
+    Evaluate $lateReport $r $entries @('present') 'Ready'
+    $lateSource=Join-Path $folder 'late-stop.txt'
+    $lateTarget=Join-Path $folder 'late-stop.log'
+    [IO.File]::WriteAllText($lateSource,'independent readback')
+    $latePlan=[ReflexCore.Control.ExtensionRename]::Preview($folder,'.txt','.log')
+    $lateRename=$store.SubmitRename($folder,'.txt','.log',$latePlan.Fingerprint(),$null)
+    $journal=Join-Path ([ReflexCore.Control.ExtensionRename]::JournalDirectory) "$lateRename.jsonl"
+    try {
+        $r=Stop-AfterWorkerExit $lateRename
+        Require ($r.renamed -eq 1 -and ![IO.File]::Exists($lateSource) -and
+            [IO.File]::ReadAllText($lateTarget) -ceq 'independent readback') 'Cancelled rename receipt differs from disk'
+    } finally { [IO.File]::Delete($journal) }
+    Write-Output 'Real handoff and rename workers retained independent disk evidence after accepted post-exit Stop.'
     Close-Tray
     Write-Output 'Queue acceptance passed: ready, Unicode, missing, mismatch, unreadable, collision and scope rejection.'
     if($Benchmark){

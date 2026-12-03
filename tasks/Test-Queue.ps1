@@ -175,6 +175,104 @@ if($case -eq 'failed-exit'){exit 7}
         }
     }
     Write-Output 'Editor gate accepted the matching attempt and rejected foreign, incompatible, incomplete and cancelled results.'
+
+    # Exercise process exit before terminal publication without a GUI or timing race.
+    # The disposable workers publish real fixture effects and the parent checks them separately.
+    $folderWorker=@'
+$project=Split-Path $PSScriptRoot -Parent
+$id=[IO.Path]::GetFileNameWithoutExtension($env:REFLEXCORE_QUEUE_MANIFEST)
+$stage=if($PSCommandPath.EndsWith('verify-handoff.ps1')){'handoff'}else{'rename'}
+$case=[IO.File]::ReadAllText((Join-Path $project 'folder-case'))
+$receipt=@{schema='reflexcore.task.receipt.v1';task_id=$id;run_id=$id;stage=$stage
+    outcome='verified';verification='verified';reason='disk_readback'}
+if($case -eq 'failed-result'){
+    $receipt.outcome='failed'
+    $receipt.verification='not_confirmed'
+    $receipt.reason='verification_failed'
+    $receipt.metrics=@{model_calls=0}
+} elseif($stage -eq 'handoff'){
+    $reportPath=Join-Path $project "$id.report.json"
+    $report=@{run_id=$id;verdict='Ready'}
+    [IO.File]::WriteAllText($reportPath,($report|ConvertTo-Json -Compress))
+    $readback=[IO.File]::ReadAllText($reportPath)|ConvertFrom-Json
+    if($readback.run_id -cne $id -or $readback.verdict -cne 'Ready'){exit 1}
+    if($case -ne 'missing-summary'){
+        $receipt.handoff=@{ready=$true;present=1;missing=0;mismatched=0;unreadable=0;changed=0}
+    }
+    $receipt.metrics=@{model_calls=0}
+} elseif($case -eq 'inconsistent'){
+    $receipt.reason='rename_completed'
+    $receipt.renamed=0
+} else {
+    $source=Join-Path $project "$id.before"
+    $destination=Join-Path $project "$id.after"
+    [IO.File]::WriteAllText($source,$id)
+    [IO.File]::Move($source,$destination)
+    if([IO.File]::Exists($source) -or [IO.File]::ReadAllText($destination) -cne $id){exit 1}
+    $receipt.renamed=1
+    $receipt.reason='rename_completed'
+    if($case -eq 'partial'){
+        $receipt.outcome='partial'
+        $receipt.verification='unknown'
+        $receipt.reason='rename_partial'
+    }
+}
+[IO.File]::WriteAllText((Join-Path $project "data/bridge/running/$id.receipt.json"),($receipt|ConvertTo-Json -Compress))
+if($case -eq 'partial'){exit 1}
+'@
+    Put-Task 'verify-handoff' $folderWorker
+    Put-Task 'rename-extensions' $folderWorker
+    $activeField=$type.GetField('active',[Reflection.BindingFlags]'Instance,NonPublic')
+    $stop=$type.GetMethod('StopJob',[Reflection.BindingFlags]'Instance,NonPublic')
+    foreach($case in 'handoff','rename','partial','inconsistent','missing-summary','failed-result'){
+        [IO.File]::WriteAllText((Join-Path $fixture 'folder-case'),$case)
+        $task=if($case -in 'handoff','missing-summary','failed-result'){'verify-handoff'}else{'rename-extensions'}
+        $id=$store.Submit($task,$true)
+        Wait-Queue {Test-Path -LiteralPath (Join-Path $bridge "running/$id.job")} 'Folder worker did not start'
+        $process=$activeField.GetValue($tray)
+        $code=if($case -eq 'partial'){1}else{0}
+        Assert-Queue ($process.WaitForExit(10000) -and $process.ExitCode -eq $code) "Unexpected fixture worker exit: $case"
+        if($case -in 'handoff','missing-summary'){
+            Assert-Queue ($store.Request($id,'cancel')) 'Handoff Stop refused before terminal publication'
+        } elseif($case -in 'rename','partial'){
+            [void]$stop.Invoke($tray,@())
+            Assert-Queue (Is-State $id 'stopping') 'Tray Stop ignored an exited rename awaiting publication'
+        }
+        $state=switch($case){
+            'inconsistent' {'completed'}
+            'failed-result' {'failed'}
+            default {'cancelled'}
+        }
+        Wait-Queue {Is-State $id $state} "Unexpected folder terminal state: $case"
+        $row=[ReflexCore.Bridge.QueueStore]::new($fixture).Snapshot()|Where-Object Id -ceq $id
+        Assert-Queue (!$store.Request($id,'cancel')) 'Terminal folder job accepted Stop'
+        if($case -eq 'inconsistent'){
+            Assert-Queue ($row.Verification -ceq 'not_confirmed' -and $null -eq $row.Receipt.renamed) 'Impossible zero-move rename was verified'
+            continue
+        }
+        if($case -eq 'failed-result'){
+            Assert-Queue ($row.Receipt.outcome -ceq 'failed') 'Zero process exit overruled the matching worker failure'
+            continue
+        }
+        Assert-Queue ($row.Receipt.outcome -ceq 'cancelled') 'Accepted Stop was not preserved in the receipt'
+        if($case -eq 'missing-summary'){
+            Assert-Queue ($row.Verification -ceq 'unknown' -and $null -eq $row.Receipt.handoff) 'Incomplete handoff was treated as verified'
+            continue
+        }
+        if($case -eq 'partial'){
+            Assert-Queue ($row.Verification -ceq 'unknown' -and $row.Reason -ceq 'cancelled_effect_unknown') 'Partial effect was promoted after cancellation'
+        }else{
+            Assert-Queue ($row.Verification -ceq 'verified' -and $row.Reason -ceq 'cancelled_effect_verified') 'Matching effect evidence was discarded by Stop'
+        }
+        if($case -eq 'handoff'){
+            $report=[IO.File]::ReadAllText((Join-Path $fixture "$id.report.json"))|ConvertFrom-Json
+            Assert-Queue ($report.run_id -ceq $id -and $report.verdict -ceq 'Ready' -and $row.Receipt.handoff.present -eq 1) 'Cancelled handoff effect did not match disk'
+        }else{
+            Assert-Queue (!(Test-Path -LiteralPath (Join-Path $fixture "$id.before")) -and
+                [IO.File]::ReadAllText((Join-Path $fixture "$id.after")) -ceq $id -and $row.Receipt.renamed -eq 1) 'Cancelled rename effect did not match disk'
+        }
+    }
+    Write-Output 'Folder queue preserved accepted post-exit Stop, verified readback and partial evidence without reporting completed success.'
     if($UiaFixture){
         $binaryDir=[IO.Directory]::CreateDirectory((Join-Path $fixture 'target/release'))
         Copy-Item -LiteralPath (Join-Path $root 'target/release/reflexcore.exe') -Destination $binaryDir.FullName

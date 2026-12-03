@@ -8,6 +8,7 @@ $claim=Join-Path $bridge ('running/'+$manifest)
 $cancelPath=Join-Path $bridge ('queue-requests/'+$id+'.cancel')
 $cancel=[Func[bool]]{ return (![IO.File]::Exists($claim) -or [IO.File]::Exists($cancelPath)) }
 $count=0
+$moved=$false
 $errorText=''
 $outcome='failed'
 $verification='not_confirmed'
@@ -41,15 +42,16 @@ try {
         }
     }
     $reason='infrastructure_error'
-    if($plan.ApplyQueued([ReflexCore.Control.ExtensionRename]::JournalDirectory,$id,$cancel,[ref]$count,[ref]$errorText)){
+    if($plan.ApplyQueued([ReflexCore.Control.ExtensionRename]::JournalDirectory,$id,$cancel,[ref]$count,[ref]$moved,[ref]$errorText)){
         $outcome='verified';$verification='verified';$reason='rename_completed'
     }
 } catch {
     # Keep paths and exception details out of shared receipts.
 }
 if($outcome -cne 'verified'){
+    if($moved){$verification='unknown'}
     if($cancel.Invoke()){$outcome='cancelled';$reason='operator_cancelled'}
-    elseif($count -gt 0){$outcome='partial';$reason='rename_partial'}
+    elseif($moved){$outcome='partial';$reason='rename_partial'}
 }
 $receipt=@{schema='reflexcore.task.receipt.v1';task_id=$id;run_id=$id;stage='rename';outcome=$outcome;
            verification=$verification;reason=$reason;renamed=$count}

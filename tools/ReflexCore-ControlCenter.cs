@@ -445,11 +445,12 @@ namespace ReflexCore.Control
                             string task=row.Task=="composition"?"Compose text":row.Task=="uia-background"?"UI Automation (background)":row.Task=="uia"?"UI Automation":row.Task=="notepad"?"Notepad":row.Task=="visual"?"Notepad + model":row.Task=="handoff"?"Verify a handoff folder":row.Task=="rename"?"Change file extensions":"Local task";
                             string state=row.State=="pending"?(row.Task=="composition"?"Pending approval":"Pending"):row.State=="running"?"Running":
                                 row.State=="stopping"?"Stopping":row.State=="completed"?(row.Verification=="verified"?"Verified":"Finished without verification"):
-                                row.State=="cancelled"?(row.Verification=="unknown"?"Cancelled · effect unknown":"Cancelled"):
+                                row.State=="cancelled"?(row.Verification=="unknown"?"Cancelled · effect unknown":
+                                    row.Reason=="cancelled_effect_verified"?"Cancelled · effect verified":"Cancelled"):
                                 row.State=="interrupted"?"Interrupted":row.Reason=="focus_lost"?"Failed · focus lost":"Failed";
                             if(row.Task=="rename" && row.Receipt!=null && row.Receipt.renamed.HasValue){
                                 var receipt=row.Receipt;
-                                if(receipt.outcome=="partial" || (receipt.outcome=="cancelled" && receipt.renamed.Value>0))state="Partial";
+                                if(receipt.outcome=="partial")state="Partial";
                                 else if(receipt.outcome=="verified")state="Completed";
                                 state+=" · "+receipt.renamed.Value+" renamed";
                             }
@@ -625,7 +626,9 @@ namespace ReflexCore.Control
         static ReflexCore.Studio.StudioQueueRow MapStudioRow(ReflexCore.Bridge.QueueEntry row)
         {
             var receipt=row.Receipt;
-            bool pending=row.State=="pending", verified=row.Verification=="verified" && receipt!=null && receipt.outcome=="verified";
+            bool pending=row.State=="pending",
+                verified=row.State=="completed" && row.Verification=="verified" && receipt!=null && receipt.outcome=="verified";
+            bool cancelledEffectVerified=row.State=="cancelled" && row.Reason=="cancelled_effect_verified";
             bool approved=pending && row.ApprovalRecorded;
             string task=row.Task=="composition"?"Compose text":row.Task=="uia-background"?"UI Automation (background)":
                 row.Task=="uia"?"UI Automation":row.Task=="notepad"?"Notepad":row.Task=="visual"?"Notepad + model":
@@ -637,11 +640,12 @@ namespace ReflexCore.Control
                 row.State=="cancelled"?"Cancelled":row.State=="interrupted"?"Interrupted":"Failed";
             if(receipt!=null && receipt.outcome=="partial")status="Partial";
             if(row.Verification=="unknown")status+=" · effect unknown";
+            if(cancelledEffectVerified)status+=" · effect verified";
             DateTime submitted;
             string time=DateTime.TryParseExact(row.Id.Substring(0,17),"yyyyMMddHHmmssfff",
                 System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal |
                 System.Globalization.DateTimeStyles.AdjustToUniversal,out submitted)?submitted.ToLocalTime().ToString("dd MMM HH:mm"):"";
-            string evidence=verified?"Independent verification recorded.":pending?"Awaiting execution. No result yet.":
+            string evidence=verified || cancelledEffectVerified?"Independent verification recorded.":pending?"Awaiting execution. No result yet.":
                 row.State=="running" || row.State=="stopping"?"No terminal result yet.":"No independent result available.";
             if(receipt!=null && receipt.handoff!=null){
                 var result=receipt.handoff;
