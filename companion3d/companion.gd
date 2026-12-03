@@ -39,6 +39,8 @@ var menu_scroll: ScrollContainer
 var menu_rows: VBoxContainer
 var menu_buttons: Dictionary = {}
 var outside_menu_since := -1.0
+var menu_opened_at := -1.0
+var published_menu_rect := Rect2i()
 var rig: RefCounted
 var model_file := ""
 var model_error := ""
@@ -311,14 +313,28 @@ func _show_menu(anchor: Vector2) -> void:
 	menu_scroll.scroll_vertical=0
 	menu_scroll.scroll_horizontal=0
 	outside_menu_since=-1
+	menu_opened_at=now
 	menu.show()
+	_publish_mouse_menu()
 	_set_cursor_passthrough(false)
 	_publish()
 
 func _hide_menu() -> void:
 	menu.hide()
 	outside_menu_since=-1
+	published_menu_rect=Rect2i()
+	DirAccess.remove_absolute(bridge.path_join("mouse-menu.txt"))
 	_publish()
+
+func _publish_mouse_menu() -> void:
+	var rect := Rect2i(get_window().position+Vector2i(menu.position.floor()),Vector2i(menu.size.ceil()))
+	if rect==published_menu_rect:
+		return
+	var file := FileAccess.open(bridge.path_join("mouse-menu.txt"),FileAccess.WRITE)
+	if file!=null:
+		file.store_string("%d,%d,%d,%d,%d" % [OS.get_process_id(),rect.position.x,rect.position.y,rect.size.x,rect.size.y])
+		file.close()
+		published_menu_rect=rect
 
 func _read_json(path: String, limit: int) -> Dictionary:
 	var file := FileAccess.open(path,FileAccess.READ)
@@ -986,7 +1002,7 @@ func _track_input(local: Vector2, desktop_pointer: Vector2, pointer_distance: fl
 	# Native passthrough polygons also clip rendering. Sample the composed alpha instead.
 	var left_through := bool(options.clickthrough)
 	var can_click := not menu.visible and not pressed and _pointer_on_character(local)
-	if left_through and right_click_ready and can_click:
+	if can_click:
 		if routed_hit_position!=desktop_pointer or now-routed_hit_at>0.15:
 			var hit := FileAccess.open(bridge.path_join("mouse-hit.txt"),FileAccess.WRITE)
 			if hit!=null:
@@ -999,12 +1015,13 @@ func _track_input(local: Vector2, desktop_pointer: Vector2, pointer_distance: fl
 		routed_hit_at=-1.0
 		routed_hit_position=Vector2.INF
 	if menu.visible:
+		_publish_mouse_menu()
 		var over_menu := menu.get_rect().has_point(local)
-		if over_menu:
+		if menu.get_rect().grow(32.0).has_point(local):
 			outside_menu_since=-1
 		elif outside_menu_since<0:
 			outside_menu_since=now
-		if outside_menu_since>=0 and now-outside_menu_since>0.20:
+		if outside_menu_since>=0 and now-menu_opened_at>=1.0 and now-outside_menu_since>=0.65:
 			_hide_menu()
 		_set_cursor_passthrough(not over_menu)
 		return
