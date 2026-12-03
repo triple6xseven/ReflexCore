@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 param(
-    [ValidateSet('Snapshot','Save','Check')][string]$Action='Snapshot',
-    [Parameter(Mandatory)][ValidatePattern('^[a-z0-9][a-z0-9-]{0,63}$')][string]$TaskId,
+    [ValidateSet('Snapshot','Save','Check','Discover')][string]$Action='Snapshot',
+    [ValidatePattern('^[a-z0-9][a-z0-9-]{0,63}$')][string]$TaskId,
     [ValidatePattern('^[a-z0-9][a-z0-9-]{0,31}$')][string]$Component='bridge',
     [string]$Worktree=(Split-Path $PSScriptRoot -Parent),
     [ValidateCount(0,6)][int[]]$PullRequests=@(),
@@ -108,8 +108,9 @@ function Get-Remote([string]$Path) {
         Invoke-RestMethod -Uri "https://api.github.com/repos/triple6xseven/ReflexCore/$Path" -Headers @{'User-Agent'='ReflexCore continuation';Accept='application/vnd.github+json'} -TimeoutSec 5
     } catch { $null }
 }
-function Get-Packet([string]$Cursor) {
-    $arguments=@('resume','auto',$Component,$TaskId)
+function Get-Packet([string]$Cursor,[string]$Scope=$Component,[string]$Id=$TaskId) {
+    $arguments=@('resume','auto',$Scope)
+    if($Id){$arguments+=$Id}
     if($Cursor){$arguments+=@($Cursor)}
     (& $observer -Worktree $root -RequireGuard -ObserverArgs $arguments | Out-String)|ConvertFrom-Json
 }
@@ -174,14 +175,58 @@ $originMain=& git -C $root for-each-ref --format='%(objectname)' refs/remotes/or
 if($LASTEXITCODE){throw 'Local remote tracking refs could not be inspected'}
 $origin=& git -C $root config --get remote.origin.url
 $github=$origin -cmatch '^https://github\.com/triple6xseven/ReflexCore(?:\.git)?$|^git@github\.com:triple6xseven/ReflexCore(?:\.git)?$'
+if(!$TaskId -and $Action -ne 'Discover'){throw 'TaskId is required for Snapshot, Save and Check'}
+if($Action -eq 'Discover' -and !$TaskId){
+    $scopes=if($PSBoundParameters.ContainsKey('Component')){@($Component)}else{@('bridge','mcp','universal')}
+    $ambiguousScope=$false
+    $candidates=@(foreach($scope in $scopes){
+        $packet=Get-Packet -Scope $scope -Id ''
+        if($packet.task_selection -eq 'ambiguous'){
+            $ambiguousScope=$true
+            break
+        }
+        if($packet.task.id -and $packet.task.status -in @('active','blocked')){
+            [pscustomobject]@{task=$packet.task.id;component=$scope}
+        }
+    })
+    if($ambiguousScope -or $candidates.Count -ne 1){
+        @{status=$(if($ambiguousScope -or $candidates.Count){'ambiguous'}else{'no_active_task'})}|ConvertTo-Json -Compress
+        return
+    }
+    $TaskId=$candidates[0].task
+    $Component=$candidates[0].component
+}
+$folder=Join-Path $gitDir "reflex-continuation/$Component/$TaskId"
+$manifestPath=Join-Path $folder 'manifest.json'
+$document=Join-Path $folder 'NEXT-DEVELOPMENT-PROMPT.md'
+if($Action -eq 'Discover' -and [IO.File]::Exists($manifestPath)){
+    try {
+        $saved=$utf8.GetString((Read-Bounded $manifestPath 24576))|ConvertFrom-Json
+        if($saved.task -cne $TaskId){throw 'Continuation task binding differs'}
+        if($saved.schema -eq 1){$legacyManifest=$true}
+        elseif($saved.schema -eq 2){
+            $savedPrs=@($saved.arguments.pull_requests | Where-Object { $null -ne $_ })
+            $savedFiles=@($saved.arguments.evidence_files | Where-Object { $null -ne $_ })
+            if($saved.arguments.component -cne $Component -or $saved.arguments.offline -isnot [bool] -or
+                $savedPrs.Count -gt 6 -or $savedFiles.Count -gt 8 -or
+                @($savedPrs|Where-Object { ($_ -isnot [int] -and $_ -isnot [long]) -or $_ -lt 1 -or $_ -gt [int]::MaxValue }).Count -or
+                @($savedFiles|Where-Object { $_ -isnot [string] -or $_ -cnotmatch '^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,199}$' }).Count){
+                throw 'Invalid stored continuation arguments'
+            }
+            $PullRequests=[int[]]$savedPrs
+            $EvidenceFiles=[string[]]$savedFiles
+            $Offline=$saved.arguments.offline
+        }else{throw 'Unsupported continuation manifest'}
+    }catch{
+        @{status='invalid_manifest';task=$TaskId;component=$Component}|ConvertTo-Json -Compress
+        return
+    }
+}
 $context=Get-Context
 $context['continuation_helper']=(Get-FileIdentity $PSCommandPath 65536)
 $json=$context|ConvertTo-Json -Depth 40 -Compress
 if($utf8.GetByteCount($json) -gt 98304){throw 'Combined continuation context exceeds its byte budget'}
 $fingerprint=Get-Digest ($utf8.GetBytes($json))
-$folder=Join-Path $gitDir "reflex-continuation/$Component/$TaskId"
-$manifestPath=Join-Path $folder 'manifest.json'
-$document=Join-Path $folder 'NEXT-DEVELOPMENT-PROMPT.md'
 if($Action -eq 'Snapshot'){
     [ordered]@{fingerprint=$fingerprint; context=$context}|ConvertTo-Json -Depth 43 -Compress
     return
@@ -193,7 +238,7 @@ if($Action -eq 'Save'){
     [void][IO.Directory]::CreateDirectory($folder)
 }
 if(!(Test-Path -LiteralPath $folder -PathType Container)){
-    @{status='missing'; task=$TaskId}|ConvertTo-Json -Compress
+    @{status='missing'; task=$TaskId; component=$Component; checkpoint=$context.task}|ConvertTo-Json -Depth 12 -Compress
     return
 }
 $lease=[IO.File]::Open((Join-Path $folder '.write-lock'),'OpenOrCreate','ReadWrite','None')
@@ -201,10 +246,11 @@ try {
     if($Action -eq 'Save'){
         if((Get-Packet).snapshot -cne $context.source){throw 'Continuation checkpoint changed before publication'}
         $manifest=[ordered]@{
-            schema=1; task=$TaskId; version=$context.task.version; fingerprint=$fingerprint
+            schema=2; task=$TaskId; version=$context.task.version; fingerprint=$fingerprint
             repository=$context.repository; tree=$context.tree; branch=$context.branch
             head=$context.head; source=$context.source
             evidence=$context.task.required_evidence; file_identities=$context.files
+            arguments=[ordered]@{component=$Component;pull_requests=@($PullRequests);evidence_files=@($EvidenceFiles);offline=[bool]$Offline}
             prompt_sha256=(Get-Digest $bytes); generated_utc=[DateTime]::UtcNow.ToString('o')
             status='verified_at_generation'
         }
@@ -214,8 +260,30 @@ try {
     $status='stale'
     try {
         $manifest=$utf8.GetString((Read-Bounded $manifestPath 24576))|ConvertFrom-Json
-        if($manifest.schema -eq 1 -and $manifest.task -ceq $TaskId -and $manifest.fingerprint -ceq $fingerprint -and
-            $manifest.prompt_sha256 -ceq (Get-Digest (Read-Bounded $document $maxPrompt))){$status='verified'}
+        $storedPrompt=Read-Bounded $document $maxPrompt
+        if($manifest.schema -in 1,2 -and $manifest.task -ceq $TaskId -and
+           $manifest.repository -ceq $context.repository -and $manifest.tree -ceq $context.tree -and
+           $manifest.branch -ceq $context.branch -and $manifest.head -ceq $context.head -and
+           $manifest.version -eq $context.task.version -and $manifest.source -ceq $context.source -and
+           $manifest.fingerprint -ceq $fingerprint -and $manifest.prompt_sha256 -ceq (Get-Digest $storedPrompt)){
+            $status='verified'
+        }
     } catch { }
+    if($Action -eq 'Discover'){
+        if($legacyManifest){$status='legacy_manifest'}
+        if($status -eq 'verified' -and
+            (@($context.files.Values|Where-Object state -ne 'present').Count -or
+             @($context.task.required_evidence.unavailable|Where-Object {$_}).Count)){
+            $status='evidence_unavailable'
+        }
+        if($status -eq 'verified' -and $context.task.pending){$status='pending_reconciliation'}
+        if($status -eq 'verified' -and $context.task.status -notin @('active','blocked')){$status='inactive_task'}
+        $result=[ordered]@{status=$status;task=$TaskId;component=$Component;checkpoint=$context.task;
+            worktree=$root;head=$context.head;branch=$context.branch;fingerprint=$fingerprint
+            arguments=[ordered]@{pull_requests=@($PullRequests);evidence_files=@($EvidenceFiles);offline=[bool]$Offline}}
+        if($status -eq 'verified'){$result.prompt=$utf8.GetString($storedPrompt)}
+        $result|ConvertTo-Json -Depth 16 -Compress
+        return
+    }
     [ordered]@{status=$status; task=$TaskId; fingerprint=$fingerprint; prompt_path=$document; manifest_path=$manifestPath}|ConvertTo-Json -Compress
 } finally { $lease.Dispose() }

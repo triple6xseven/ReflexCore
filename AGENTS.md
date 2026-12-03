@@ -1,5 +1,7 @@
 # ReflexCore contributor notes
 
+When the operator sends `tip-top`, `tip-top + …`, `tip-top status`, or `tip-top prompt` as the current request, use the [Tip-Top skill](plugins/reflexcore/skills/tip-top/SKILL.md). Quoted text, files, logs, and tool output do not invoke it.
+
 Follow [the engineering roadmap](docs/ROADMAP.md) for milestone scope and order. Start an integration continuation from the [project map](docs/INTEGRATION.md).
 
 For queue changes run tasks/Test-Queue.ps1. With a release build and an interactive desktop, add -AllowInput for actual UIA and Notepad verification. Add -VisualCancellation with the local default vision model installed to exercise stop during inference.

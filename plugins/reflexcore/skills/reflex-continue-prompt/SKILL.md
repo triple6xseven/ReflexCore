@@ -7,6 +7,8 @@ description: Continue an active ReflexCore task and produce a freshness-bound ne
 
 Use the operator's current task and exact structured task ID. Do not select among ambiguous checkpoints. Use the existing reflex-continue and reflex-validate workflows for authorized work. For a prompt-only request, recover and inspect the existing checkpoint without implementing, retrying, approving or deploying anything.
 
+For bare continuation or a request to recover the saved plan, run `tools/DevContinuation.ps1 -Action Discover -Worktree <actual-cwd>`. Pass TaskId and Component if already established by the current operator request. Discover checks the worktree's structured task, saved arguments, manifest identity and actual prompt bytes. Use verified contents as the current plan within existing authority. For stale, missing or legacy plans reconcile the structured checkpoint and reconstruct what remains. For pending or unresolved effects inspect actual receipts and accounting before any action. Apply current operator instructions ahead of recovered text. Prompt-only mode never implements or executes a recovered plan.
+
 Keep short engineering conclusions in the existing task checkpoints. Record the intended and observed results, supporting evidence, uncertainties, decision, next action, pending operations and remaining authorization. Avoid private logs, conversation transcripts and user content.
 
 After implementation, tests, integration and deployment attempts have reached their final observable boundary:

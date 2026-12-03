@@ -32,6 +32,7 @@ jobs:
             ./tasks/Test-DevGuard.ps1
             ./tasks/Test-EngineeringMemory.ps1
             ./tasks/Test-RepositoryKnowledge.ps1
+            ./tasks/Test-DevContinuation.ps1 -Observer ./target/release/reflex-observer.exe
           } catch {
             Write-Host ("::error::{0} (line {1})" -f $_.Exception.Message,$_.InvocationInfo.ScriptLineNumber)
             throw

@@ -1,0 +1,26 @@
+# Intelligence Bridge and Tip-Top
+
+Tip-Top is the recommended entry point for ReflexCore development in Codex. It recovers one active or blocked structured task in the current enrolled worktree, reads its verified continuation, and prepares the next continuation after the authorized pass.
+
+## Install and start
+
+1. Use a Windows ReflexCore development checkout with Git, Windows PowerShell 5.1, and the scoped native observer. Build or refresh the observer with `tools/Invoke-DevObserver.ps1 -Action Install` from the reviewed checkout. Use [the enrollment instructions](CODEX-INTEGRATION.md#active-worktree-preflight) for linked worktrees and the existing MCP integration.
+2. Register the checkout's repository-local marketplace in a [Codex client with plugin support](https://developers.openai.com/plugins/build/plugins). The manifest is `.agents/plugins/marketplace.json`. Find and install **ReflexCore** from that marketplace. A fresh Codex session loads the installed plugin and the project's instructions.
+3. Open an enrolled worktree and describe the initial engineering task. Use its structured checkpoint and save a verified continuation. In a fresh session in the same worktree, type `tip-top`.
+
+| Operator message | Behavior |
+| --- | --- |
+| `tip-top` | Continue one authorized engineering pass. |
+| `tip-top +` followed by instructions | Continue with the new instructions applied to the current plan. |
+| `tip-top status` | Inspect progress, receipts, and blockers without executing work. |
+| `tip-top prompt` | Retrieve or prepare the next prompt without executing it. |
+
+Use the client's explicit skill picker when available. `reflex-continue-prompt` remains the canonical workflow. The alias uses the same Snapshot, Save, and Check implementation. Its Discover action opens one exact manifest in the current Git worktree metadata, restores its validation arguments, and returns verified bytes only after checking the current checkpoint, Git identities, evidence and prompt digest. Ambiguous tasks need an exact selection. An older manifest needs one fresh handoff before it can be recovered automatically. Reconcile pending receipts before dispatch.
+
+## Platform and privacy
+
+The skills are instructions. The Windows observer, PowerShell tools, repository enrollment, Git identities and existing ReflexCore MCP connection provide the engineering integration. The desktop application is optional for checkpoint-only use. Application release checks and Studio verification still require the appropriate application components. The ReflexCore MCP guard enrolls linked worktrees of its own repository. An unrelated repository is outside that integration, even if the native checkpoint tool can use its own isolated Git metadata. This is a ReflexCore developer package.
+
+Checkpoints and continuation files live in private Git metadata. Keep prompt and receipt data out of commits, downloads and logs. A saved prompt does not authorize an experiment, retry, merge or deployment. Current operator authority, resource limits and unsatisfied permission gates still apply.
+
+To update, switch the reviewed launcher to the documented release, refresh the observer when needed, and update the ReflexCore plugin from the same marketplace. Start a fresh session. To remove the plugin, uninstall it in the client. Remove the single ReflexCore MCP entry only if retiring the integration. Preserve private Git metadata and installation backups when you want to resume or roll back later.
