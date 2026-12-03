@@ -114,10 +114,13 @@ func _verify() -> void:
 	var work: Rect2=Rect2(avatar._screen_rect(root.position+Vector2i(right.position)))
 	var bounds:=Rect2(Vector2(root.position)+avatar.menu.position,avatar.menu.size)
 	_expect(work.encloses(bounds),"Overlay menu crossed the monitor work area.")
-	var far_corner := Vector2(-1,-1)
+	var far_corner := Vector2(-100,-100)
 	avatar._track_input(far_corner,far_corner,INF)
 	_expect(avatar.passthrough,"An open menu must pass through the background immediately.")
-	avatar.now+=0.25
+	avatar.now+=0.35
+	avatar._track_input(far_corner,far_corner,INF)
+	_expect(avatar.menu.visible,"The first mouse movement closed the menu before it could be reached.")
+	avatar.now+=0.75
 	avatar._track_input(far_corner,far_corner,INF)
 	_expect(not avatar.menu.visible and avatar.passthrough,"Leaving the menu did not return control.")
 	avatar.hit_image_at=avatar.now
