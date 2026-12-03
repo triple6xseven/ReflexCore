@@ -3,6 +3,13 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "studio-supervisor-identity",
+      "shard": "bridge-01",
+      "keys": ["RC-AUD-019", "tools/ReflexCore-Supervisor.cs", "Studio tray ownership"],
+      "record_ids": ["studio-supervisor-identity-01"]
+    },
+    {
+      "component": "bridge",
       "topic": "handoff-publication",
       "shard": "bridge-01",
       "keys": ["RC-AUD-018", "src/handoff.rs", "witnessed file publication"],

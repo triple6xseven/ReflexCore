@@ -724,7 +724,7 @@
       "severity": "High",
       "component": "Studio/tray runtime identity",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows fixture-qualified; product installations are versioned separately",
       "confidence": "high",
       "source": [
         {
@@ -750,7 +750,7 @@
       ],
       "observed_behavior": "Studio accepts the global tray mutex as readiness, although the tray polls only its own root.",
       "expected_behavior": "Use a root and owner-generation handshake before declaring the supervisor ready.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "evidence": "Repair e69314023517c96732ac2026df9594ed20552ab7 passed Test-SupervisorIdentity.ps1, Test-Queue.ps1, Studio UI smoke and the isolated Model Console Stop All test. A copied marker, dead process, wrong process lifetime, same-path root replacement and retired generation refused commands. Cross-process Stop reached only the expected endpoint.",
       "user_consequence": "A newer or portable Studio can show pending work or Stop that the running worker never sees.",
       "reproduction": "Run two disposable roots with one worker and check queue reachability and stop ownership.",
       "smallest_repair": "Use a root and owner-generation handshake before declaring the supervisor ready.",
@@ -758,7 +758,7 @@
       "dependencies": [
         "Studio/tray runtime identity"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
