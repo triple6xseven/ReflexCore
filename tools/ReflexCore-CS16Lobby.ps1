@@ -189,7 +189,8 @@ function Get-LobbyClientPath {
     if((Split-Path -Leaf $second) -ine 'hl.exe'){throw 'Choose an installed Counter-Strike hl.exe.'}
     return (Resolve-Path -LiteralPath $second).ProviderPath
 }
-function Open-LobbyClient([ValidateSet('auto','primary','spectator')][string]$Kind='auto') {
+function Open-LobbyClient([ValidateSet('auto','primary','spectator')][string]$Kind='auto',[switch]$OwnedProbe) {
+    if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
     $second=Get-LobbyClientPath
     $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
     if($Kind -eq 'primary' -and $clients.Count){
@@ -208,6 +209,8 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator')][string]$Ki
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
         if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
         Start-Process $launcher -WorkingDirectory (Split-Path $second) -ArgumentList ('/box:DefaultBox "'+$second+'" '+$gameArgs)
+    }elseif($OwnedProbe){
+        Start-OwnedLobbyProbeProcess $second $gameArgs -Visible
     }else{
         Start-Process $second -WorkingDirectory (Split-Path $second) -ArgumentList $gameArgs
     }
@@ -219,15 +222,22 @@ if($ServiceRoot){
     return
 }
 if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){
-    if($ProbeClient){$expectedSecond=Get-LobbyClientPath}
+    $testGame=$null
+    if($ProbeClient){
+        if(Get-Process hl,cstrike -ErrorAction SilentlyContinue){
+            throw 'Close existing game clients before running the direct client probe.'
+        }
+        . (Join-Path $PSScriptRoot 'ReflexCore-CS16ProbeProcess.ps1')
+        [void](Get-LobbyClientPath)
+    }
     $proc=Start-Lobby
-    $before=Get-Date
     try{
         if($ProbeClient){
-            Open-LobbyClient
+            $testGame=Open-LobbyClient -Kind primary -OwnedProbe
             $deadline=[DateTime]::UtcNow.AddSeconds(55)
             do{
                 Start-Sleep -Milliseconds 500
+                if($testGame.HasExited){throw 'The owned game client exited during the probe.'}
                 $stream=[IO.File]::Open($logPath,'Open','Read','ReadWrite')
                 try{
                     $stream.Position=$offset
@@ -237,10 +247,9 @@ if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){
                 if($play -match 'Lobby menu verified Reflex side 1'){break}
             }while([DateTime]::UtcNow -lt $deadline)
             if ($ProbeVision) {
-                $testGame=@(Get-Process hl -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $expectedSecond -and $_.StartTime -ge $before})
-                if ($testGame.Count -ne 1) { throw 'Could not identify the owned test client for preview.' }
-                [void](New-Object -ComObject WScript.Shell).AppActivate($testGame[0].Id)
-                & (Join-Path $PSScriptRoot 'ReflexCore-ReflexVision.ps1') -Action BenchmarkGame -GamePid $testGame[0].Id -Samples 10
+                if($testGame.HasExited){throw 'The owned game client exited before the preview.'}
+                [void](New-Object -ComObject WScript.Shell).AppActivate($testGame.Id)
+                & (Join-Path $PSScriptRoot 'ReflexCore-ReflexVision.ps1') -Action BenchmarkGame -GamePid $testGame.Id -Samples 10
             }
         }
         elseif($ProbeRound -or $ProbeNormalRound){
@@ -254,13 +263,16 @@ if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){
             }while([DateTime]::UtcNow -lt $deadline)
         }else{Start-Sleep -Seconds 38}
     }finally{
-        if($ProbeClient){
-            Get-Process hl -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $expectedSecond -and $_.StartTime -ge $before} | ForEach-Object {
-                [void]$_.CloseMainWindow()
-                if(!$_.WaitForExit(1500)){$_.Kill();$_.WaitForExit()}
-            }
+        try {
+            if($testGame){Stop-OwnedLobbyProbeProcess $testGame}
+        } finally {
+            try {
+                if(!$proc.HasExited){
+                    $proc.Kill()
+                    if(!$proc.WaitForExit(3000)){throw 'The owned lobby server did not exit.'}
+                }
+            } finally { $proc.Dispose() }
         }
-        if(!$proc.HasExited){$proc.Kill();$proc.WaitForExit()}
     }
     $stream=[IO.File]::OpenRead($logPath)
     try{$stream.Position=$offset;$reader=New-Object IO.StreamReader($stream);$fresh=$reader.ReadToEnd()}finally{$stream.Dispose()}

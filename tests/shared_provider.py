@@ -1,0 +1,174 @@
+"""Windows fixture for the shared C# transport. No model or screen capture."""
+import base64
+import contextlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = ROOT / "target/release/reflexcore.exe"
+MODEL = "fixture:local"
+
+
+class FixtureHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            # The refusal cases intentionally close an active response.
+            pass
+
+    def log_message(self, *_):
+        pass
+
+    def reply(self, body, status=200):
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.server.requests.append(self.path)
+        if self.path != "/api/tags":
+            self.reply(b"unexpected", 404)
+            return
+        entry = {"name": MODEL, "digest": "a" * 64, "details": {"format": "gguf"}}
+        if self.server.case == "remote":
+            entry["remote_model"] = "remote"
+        self.reply(json.dumps({"models": [entry]}).encode())
+
+    def do_POST(self):
+        self.server.requests.append(self.path)
+        self.rfile.read(int(self.headers["Content-Length"]))
+        try:
+            if self.server.case == "redirect":
+                self.send_response(307)
+                self.send_header("Location", "/unexpected")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            elif self.server.case == "oversize":
+                self.send_response(200)
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                data = b"x" * (32 * 1024)
+                for _ in range(5):
+                    self.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+                self.wfile.write(b"0\r\n\r\n")
+            elif self.server.case == "stalled":
+                self.send_response(200)
+                self.send_header("Content-Length", "128")
+                self.end_headers()
+                self.wfile.flush()
+                self.server.post_seen.set()
+                self.server.shutdown_body.wait(15)
+            else:
+                model = "fixture:wrong" if self.server.case == "wrong-model" else MODEL
+                self.reply(json.dumps({"done": True, "model": model, "response": "ok"}).encode())
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+@contextlib.contextmanager
+def endpoint(case):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
+    server.case, server.requests = case, []
+    server.post_seen, server.shutdown_body = threading.Event(), threading.Event()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown_body.set()
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
+
+
+def fixture_client(server, env, timeout_ms=10000, cancel_ms=0, endpoint_host="127.0.0.1"):
+    script = r"""
+$ErrorActionPreference='Stop'
+Add-Type -Path './tools/ReflexCore-SharedProvider.cs' -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Web.Extensions.dll
+$stop=[Threading.CancellationTokenSource]::new()
+if($env:FIXTURE_CANCEL_MS -ne '0'){$stop.CancelAfter([int]$env:FIXTURE_CANCEL_MS)}
+try{
+ $result=[ReflexCore.SharedControl.SharedProvider]::Generate((Get-Location).Path,
+    'fixture:local','{"model":"fixture:local","images":["YQ=="],"stream":false}',[Uri]$env:FIXTURE_ENDPOINT,
+    [TimeSpan]::FromMilliseconds([int]$env:FIXTURE_TIMEOUT_MS),$stop.Token)
+ if($result.response -cne 'ok'){throw 'Unexpected fixture result'}
+ 'complete'
+}catch{ 'refused:'+ $_.Exception.GetBaseException().Message }
+finally{ $stop.Dispose() }
+"""
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    settings = dict(
+        env, FIXTURE_ENDPOINT=f"http://{endpoint_host}:{server.server_port}/api/generate",
+        FIXTURE_TIMEOUT_MS=str(timeout_ms), FIXTURE_CANCEL_MS=str(cancel_ms),
+    )
+    run = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+        cwd=ROOT, env=settings, capture_output=True, text=True, timeout=20, check=True,
+    )
+    return run.stdout.strip()
+
+
+def ledger(env):
+    status = subprocess.check_output([RUNTIME, "neural-campaign", "status"], env=env, text=True, timeout=8)
+    return json.loads(status)["active"]
+
+
+def check_case(case):
+    with tempfile.TemporaryDirectory(prefix="ReflexSharedProvider-") as directory, endpoint(case) as server:
+        env = dict(os.environ, LOCALAPPDATA=directory)
+        if case == "contention":
+            with subprocess.Popen(
+                [RUNTIME, "neural-campaign", "shared-pipe", "console", MODEL], env=env,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            ) as reservation:
+                try:
+                    assert reservation.stdout.readline().strip() == b"reserved", case
+                    result = fixture_client(server, env)
+                    assert result.startswith("refused:"), result
+                    assert not server.requests, server.requests
+                finally:
+                    reservation.communicate(b"1", timeout=8)
+                assert reservation.returncode == 0
+            assert ledger(env) is None
+            return
+        timeout_ms = 2500 if case == "stalled" else 10000
+        cancel_ms = 2500 if case == "cancel" else 0
+        if case == "cancel":
+            server.case = "stalled"
+        host = "localhost" if case == "non-numeric" else "127.0.0.1"
+        result = fixture_client(server, env, timeout_ms, cancel_ms, host)
+        if case == "complete":
+            assert result == "complete" and ledger(env) is None, (case, result)
+            assert server.requests == ["/api/tags", "/api/generate"], server.requests
+            return
+        assert result.startswith("refused:"), (case, result)
+        if case == "non-numeric":
+            assert not server.requests
+        elif case == "remote":
+            assert server.requests == ["/api/tags"]
+        else:
+            assert server.requests == ["/api/tags", "/api/generate"], (case, server.requests, result)
+        if case in {"remote", "non-numeric"}:
+            assert ledger(env) is None, case
+        else:
+            assert ledger(env)[1] == "unknown", (case, ledger(env))
+        if case in {"stalled", "cancel"}:
+            assert server.post_seen.is_set() and "request stopped" in result, (case, result)
+        if case == "oversize":
+            assert "response size rejected" in result, result
+
+
+if __name__ == "__main__":
+    for fixture in ("complete", "redirect", "oversize", "stalled", "cancel", "wrong-model", "remote", "non-numeric", "contention"):
+        check_case(fixture)
+        print(f"PASS: {fixture}")

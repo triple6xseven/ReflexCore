@@ -212,69 +212,26 @@ function Show-Gpu {
         & nvidia-smi --query-gpu=name,memory.used,memory.total,driver_version --format=csv,noheader
     }
 }
+$runtimeRoot=Split-Path $PSScriptRoot -Parent
+$generateEndpoint=[uri]"$localEndpoint/api/generate"
+Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-SharedProvider.cs') -ReferencedAssemblies @('System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll')
 function Get-OllamaModels {
-    try { return (Invoke-RestMethod -Uri "$localEndpoint/api/ps" -TimeoutSec 4 -ErrorAction Stop).models }
+    try { return [ReflexCore.SharedControl.SharedProvider]::Inspect($generateEndpoint,$true).models }
     catch { return @() }
 }
 function Invoke-LocalInference {
     param([Parameter(Mandatory=$true)][hashtable]$Request, [int]$Limit = 150)
-    Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
-    $handler = New-Object System.Net.Http.HttpClientHandler
-    $handler.UseProxy = $false
-    $http = [System.Net.Http.HttpClient]::new($handler)
-    $http.Timeout = [TimeSpan]::FromSeconds($Limit)
     $json = $Request | ConvertTo-Json -Depth 9 -Compress
-    $body = [System.Net.Http.StringContent]::new($json, [Text.Encoding]::UTF8, 'application/json')
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $nextReport = 8
-    try {
-        $task = $http.PostAsync("$localEndpoint/api/generate", $body)
-        while (-not $task.IsCompleted) {
-            Start-Sleep -Milliseconds 500
-            if ($watch.Elapsed.TotalSeconds -ge $nextReport) {
-                $models = @(Get-OllamaModels)
-                $loaded = @($models | Where-Object { $_.name -eq $Model })
-                $location = if ($loaded.Count -gt 0) {
-                    $m = $loaded[0]
-                    $vram = [Math]::Round(([double]$m.size_vram / 1MB), 0)
-                    "loaded, VRAM approx ${vram} MiB"
-                } else { 'loading, queued or not yet reported' }
-                Write-Host ("[ReflexCore] Waiting for Ollama: {0:n0}s / {1}s; {2}" -f $watch.Elapsed.TotalSeconds,$Limit,$location) -ForegroundColor DarkCyan
-                $nextReport += 8
-            }
-        }
-        # Raises any network errors, including the built-in HttpClient timeout.
-        $reply = $task.GetAwaiter().GetResult()
-        if (-not $reply.IsSuccessStatusCode) {
-            $err = $reply.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-            throw ("Ollama HTTP {0}: {1}" -f [int]$reply.StatusCode, $err.Substring(0,[Math]::Min($err.Length,400)))
-        }
-        $responseText = $reply.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-        if ([string]::IsNullOrWhiteSpace($responseText)) { throw 'Ollama returned an empty HTTP body' }
-        $response = $responseText | ConvertFrom-Json -ErrorAction Stop
-        Write-Host ("[ReflexCore] Ollama responded in {0:n1}s." -f $watch.Elapsed.TotalSeconds) -ForegroundColor Green
-        if ($null -ne $response.load_duration) {
-            Write-Host ("[ReflexCore] Model load: {0:n1}s; prompt evaluation: {1}; output tokens: {2}" -f ($response.load_duration/1e9),$response.prompt_eval_count,$response.eval_count)
-        }
-        if ($null -ne $response.prompt_eval_duration -and $null -ne $response.prompt_eval_count -and $response.prompt_eval_duration -gt 0) {
-            $speed = [math]::Round(([double]$response.prompt_eval_count * 1e9) / [double]$response.prompt_eval_duration, 1)
-            Write-Host ("[ReflexCore] Prompt evaluation speed: {0} tokens/s" -f $speed) -ForegroundColor DarkCyan
-        }
-        return $response
-    } catch {
-        throw ("Local Ollama request failed after {0:n1}s (limit {1}s): {2}. Check 'ollama ps' and the Ollama server.log." -f $watch.Elapsed.TotalSeconds,$Limit,$_.Exception.Message)
-    } finally {
-        $watch.Stop()
-        if ($null -ne $reply) { $reply.Dispose() }
-        if ($null -ne $body) { $body.Dispose() }
-        if ($null -ne $http) { $http.Dispose() }
-        if ($null -ne $handler) { $handler.Dispose() }
-    }
+    $response = [ReflexCore.SharedControl.SharedProvider]::Generate(
+        $runtimeRoot,$Model,$json,$generateEndpoint,[TimeSpan]::FromSeconds($Limit),[Threading.CancellationToken]::None)
+    Write-Host ("[ReflexCore] Ollama responded in {0:n1}s." -f $watch.Elapsed.TotalSeconds) -ForegroundColor Green
+    return $response
 }
 if ($Action -eq 'Status') {
     Write-Host '[ReflexCore] Checking local Ollama...' -ForegroundColor Cyan
     try {
-        $tags = Invoke-RestMethod -Uri "$localEndpoint/api/tags" -TimeoutSec 5 -ErrorAction Stop
+        $tags = [ReflexCore.SharedControl.SharedProvider]::Inspect($generateEndpoint,$false)
         $names = @($tags.models | ForEach-Object { $_.name })
         Write-Host ('Local models: '+($names -join ', '))
         if ($names -contains $Model) { Write-Host "[ReflexCore] $Model installed" -ForegroundColor Green }
@@ -288,7 +245,7 @@ if ($Action -eq 'Status') {
     Show-Gpu
     exit 0
 }
-$tagResult = Invoke-RestMethod -Uri "$localEndpoint/api/tags" -TimeoutSec 5 -ErrorAction Stop
+$tagResult = [ReflexCore.SharedControl.SharedProvider]::Inspect($generateEndpoint,$false)
 if (@($tagResult.models | ForEach-Object {$_.name}) -notcontains $Model) { throw "Model $Model is missing; run ollama pull $Model" }
 if ($Action -eq 'Warmup') {
     Write-Host '[ReflexCore] Preloading Qwen locally for 10 minutes. Uses VRAM until unloaded or timed out.'
@@ -358,7 +315,7 @@ $image=$null
 $answer=Invoke-LocalInference -Request $req -Limit $TimeoutSec
 if ([string]::IsNullOrWhiteSpace([string]$answer.response)) { throw 'Model generated no text (read Ollama logs for errors)' }
 try { $data = $answer.response | ConvertFrom-Json -ErrorAction Stop }
-catch { throw ('Model response not valid JSON: '+([string]$answer.response).Substring(0,[Math]::Min(300,([string]$answer.response).Length))) }
+catch { throw 'Model response was not valid JSON' }
 if ($Action -eq 'Navigate') {
     if(@('yes','no','unknown') -cnotcontains [string]$data.at_bombsite) { throw 'Navigation observation lacks valid at_bombsite state' }
     $rawAction=[string]$data.action

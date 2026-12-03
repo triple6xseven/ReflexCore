@@ -278,14 +278,7 @@ namespace ReflexCore.SharedControl
     // Persistent local Ollama client. The sole output is validated enums.
     internal static class LocalNav
     {
-        static readonly HttpClient client=CreateClient();
-        static HttpClient CreateClient()
-        {
-            var handler=new HttpClientHandler{UseProxy=false};
-            var http=new HttpClient(handler);
-            http.Timeout=TimeSpan.FromSeconds(125);
-            return http;
-        }
+        static readonly Uri GenerateEndpoint = new Uri("http://127.0.0.1:11434/api/generate");
         internal static string Prompt=@"Observe this SINGLE Counter-Strike 1.6 screenshot from an offline practice map.
 Choose one safe short action. Do not assume invisible world coordinates.
 FORWARD if there is a clear path. TURN_LEFT / TURN_RIGHT to explore a blocked path.
@@ -350,35 +343,27 @@ Return only action and at_bombsite as strict JSON.";
                 format=schema,stream=false,keep_alive=tuned.keep_alive_minutes.ToString()+"m",options=options
             };
             image=null; // Do not retain images after encoding.
-            string body=new JavaScriptSerializer().Serialize(payload);
+            string body=new JavaScriptSerializer {MaxJsonLength=3*1024*1024}.Serialize(payload);
             var watch=Stopwatch.StartNew();
-            using(var content=new StringContent(body,Encoding.UTF8,"application/json"))
-            using(HttpResponseMessage response=client.PostAsync("http://127.0.0.1:11434/api/generate",content,stop).GetAwaiter().GetResult())
-            {
-                stop.ThrowIfCancellationRequested();
-                if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Local Ollama returned HTTP "+(int)response.StatusCode);
-                string result=response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                watch.Stop();
-                if(String.IsNullOrEmpty(result)||result.Length>100000)
-                    throw new InvalidOperationException("Local Ollama response size rejected");
-                var parseWatch=Stopwatch.StartNew();
-                var outer=new JavaScriptSerializer().DeserializeObject(result) as Dictionary<string,object>;
-                if(outer==null||!outer.ContainsKey("response")||!(outer["response"] is string))
-                    throw new InvalidOperationException("Local Ollama result missing response");
-                var plan=Parse((string)outer["response"],id);
-                stop.ThrowIfCancellationRequested();
-                parseWatch.Stop();
-                return new NavInferenceResult{plan=plan,capture_ms=captureMs,
-                    infer_ms=watch.ElapsedMilliseconds,parse_ms=parseWatch.ElapsedMilliseconds,
-                    image_reused=reusedJpeg!=null,
-                    load_ms=Metric(outer,"load_duration",1000000),
-                    prompt_ms=Metric(outer,"prompt_eval_duration",1000000),
-                    eval_ms=Metric(outer,"eval_duration",1000000),
-                    prompt_tokens=Metric(outer,"prompt_eval_count"),
-                    output_tokens=Metric(outer,"eval_count"),
-                    model_id=tuned.model,ctx=tuned.num_ctx,predict=tuned.num_predict,
-                    temperature=tuned.temperature,top_p=tuned.top_p};
-            }
+            var outer=SharedProvider.Generate(root,tuned.model,body,GenerateEndpoint,TimeSpan.FromSeconds(125),stop);
+            watch.Stop();
+            stop.ThrowIfCancellationRequested();
+            var parseWatch=Stopwatch.StartNew();
+            if(!outer.ContainsKey("response")||!(outer["response"] is string))
+                throw new InvalidOperationException("Local Ollama result missing response");
+            var plan=Parse((string)outer["response"],id);
+            stop.ThrowIfCancellationRequested();
+            parseWatch.Stop();
+            return new NavInferenceResult{plan=plan,capture_ms=captureMs,
+                infer_ms=watch.ElapsedMilliseconds,parse_ms=parseWatch.ElapsedMilliseconds,
+                image_reused=reusedJpeg!=null,
+                load_ms=Metric(outer,"load_duration",1000000),
+                prompt_ms=Metric(outer,"prompt_eval_duration",1000000),
+                eval_ms=Metric(outer,"eval_duration",1000000),
+                prompt_tokens=Metric(outer,"prompt_eval_count"),
+                output_tokens=Metric(outer,"eval_count"),
+                model_id=tuned.model,ctx=tuned.num_ctx,predict=tuned.num_predict,
+                temperature=tuned.temperature,top_p=tuned.top_p};
         }
     }
     public sealed class Frame

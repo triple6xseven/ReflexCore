@@ -4,6 +4,8 @@ The audit found eight high-severity items and nine medium-severity items in the 
 
 [Defect register](FINDINGS.json) · [File-by-file source inventory](SOURCE-INVENTORY.tsv) · [Intelligence Bridge benchmarks](../INTELLIGENCE-BRIDGE-BENCHMARKS.md)
 
+The [architecture and logic follow-up](ARCHITECTURE-FOLLOWUP.md) traces the next qualified main across component boundaries and records additional findings separately.
+
 The follow-up repair closes RC-AUD-001 and RC-AUD-002. Windows fixtures exercised same-metadata replacement, an occupied destination arriving after intent, and Stop accepted after the real handoff and rename workers exited. The same fixtures independently checked the report and the file on disk. The findings below describe the frozen audit baseline.
 
 ## Frozen baseline and coverage
