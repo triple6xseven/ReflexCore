@@ -750,7 +750,7 @@
       ],
       "observed_behavior": "Studio accepts the global tray mutex as readiness, although the tray polls only its own root.",
       "expected_behavior": "Use a root and owner-generation handshake before declaring the supervisor ready.",
-      "evidence": "Repair e69314023517c96732ac2026df9594ed20552ab7 passed Test-SupervisorIdentity.ps1, Test-Queue.ps1, Studio UI smoke and the isolated Model Console Stop All test. A copied marker, dead process, wrong process lifetime, same-path root replacement and retired generation refused commands. Cross-process Stop reached only the expected endpoint.",
+      "evidence": "Repair 0c3ea7baa59dfd5f17fc682717c5f5f2ce7fed35 passed Test-SupervisorIdentity.ps1, Test-Queue.ps1, Studio UI smoke and the isolated Model Console Stop All test. A copied marker, dead process, wrong process lifetime, same-path root replacement and retired generation refused commands. Cross-process Stop reached only the expected endpoint.",
       "user_consequence": "A newer or portable Studio can show pending work or Stop that the running worker never sees.",
       "reproduction": "Run two disposable roots with one worker and check queue reachability and stop ownership.",
       "smallest_repair": "Use a root and owner-generation handshake before declaring the supervisor ready.",
