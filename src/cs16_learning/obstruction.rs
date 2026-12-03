@@ -201,7 +201,8 @@ fn check(path: &Path, max: u64, hash: &str) -> Result<()> {
 }
 pub(super) fn inspect(path: &Path) -> Result<()> {
     let r: Receipt = store::json_file(&path.join("recovery-obstruction.json"), 8192)?;
-    let refused = r.obstruction_protocol == 2 && r.state == "obstruction_diagnostic_refused";
+    let refused =
+        matches!(r.obstruction_protocol, 2 | 3) && r.state == "obstruction_diagnostic_refused";
     if !(refused || r.state == "obstruction_captured" && r.terminal == 4)
         || !r.listener_verified
         || r.planned != 4
@@ -241,7 +242,7 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
     };
     let diagnostic = match r.obstruction_protocol {
         0 => None, // Keep historical captures inspectable.
-        2 => {
+        2 | 3 => {
             if !r.map_sha256.eq_ignore_ascii_case(&map) {
                 return Err("diagnostic map identity differs from owned scope".into());
             }
@@ -260,7 +261,17 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
             }
         }
     }
+    let face = if r.obstruction_protocol == 3 && !refused {
+        Some(read_face(log.as_slice(), &session, &trials)?)
+    } else {
+        None
+    };
+    let face_verified = r.obstruction_protocol != 3
+        || face.as_ref().is_some_and(|rows| {
+            rows.iter().all(|trial| trial.pairs > 0) && rows[1].ready && rows[2].ready
+        });
     let passed = !refused
+        && face_verified
         && diagnostic
             .as_ref()
             .is_some_and(|d| d.admitted && d.trials_witnessed.iter().all(|w| *w))
@@ -269,9 +280,93 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
             .all(|t| t.selected_node == Some(2 - t.arm) && t.outcome == Outcome::Verified);
     println!(
         "{}",
-        serde_json::json!({"schema":"reflexcore.cs16.obstruction-readback.v1","qualified_probe":passed,"diagnostic":diagnostic,"trials":trials})
+        serde_json::json!({"schema":"reflexcore.cs16.obstruction-readback.v1","qualified_probe":passed,"diagnostic":diagnostic,"trials":trials,"face":face})
     );
     Ok(())
+}
+
+#[derive(Default, Serialize)]
+struct FaceTrial {
+    pairs: u8,
+    blocked_samples: u8,
+    braking_samples: u8,
+    ready: bool,
+    #[serde(skip)]
+    started_brake: bool,
+    #[serde(skip)]
+    readiness_seen: bool,
+    #[serde(skip)]
+    before: bool,
+}
+
+fn read_face(log: &[u8], session: &str, trials: &[Trial]) -> Result<[FaceTrial; 4]> {
+    let mut result: [FaceTrial; 4] = std::array::from_fn(|_| FaceTrial::default());
+    let mut finished = 0;
+    observation::for_line(BufReader::new(log), 4096, |line| {
+        let Some((_, body)) = line.strip_prefix("L ").and_then(|l| l.split_once(": ")) else {
+            return Ok(());
+        };
+        if body.starts_with("RC_ROD_TERMINAL ") {
+            finished += 1;
+            return Ok(());
+        }
+        if !body.starts_with("RC_RF_") {
+            return Ok(());
+        }
+        let words: Vec<_> = body.split_ascii_whitespace().take(19).collect();
+        let [kind, bound, trial, round, life, owner, fields @ ..] = words.as_slice() else {
+            return Err("invalid face observation".into());
+        };
+        let t = trials.get(finished).ok_or("late face observation")?;
+        if *bound != session
+            || trial.parse::<usize>()? != finished + 1
+            || t.actor != Some([round.parse()?, life.parse()?, owner.parse()?])
+        {
+            return Err("foreign face observation".into());
+        }
+        let row = &mut result[finished];
+        match (*kind, fields) {
+            ("RC_RF_BRAKE", []) if t.arm == 1 && !row.started_brake => row.started_brake = true,
+            ("RC_RF_READY", [seconds, speed, clear])
+                if row.started_brake && !row.readiness_seen =>
+            {
+                row.readiness_seen = true;
+                let ready = bool_marker(clear)?;
+                row.ready = ready
+                    && (0.0..=0.25).contains(&seconds.parse::<f64>()?)
+                    && (0.0..=35.0).contains(&speed.parse::<f64>()?);
+            }
+            ("RC_RF_PRE", [n, node, brake, x, y, vx, vy, forward, side, legal])
+                if n.parse::<u8>()? == row.pairs + 1 && row.pairs < 24 && !row.before =>
+            {
+                node.parse::<i32>()?;
+                point(&[*x, *y, *vx])?;
+                point(&[*vy, *forward, *side])?;
+                row.braking_samples += u8::from(bool_marker(brake)?);
+                row.blocked_samples += u8::from(!bool_marker(legal)?);
+                row.before = true;
+            }
+            ("RC_RF_POST", [n, x, y, vx, vy])
+                if n.parse::<u8>()? == row.pairs + 1 && row.before =>
+            {
+                point(&[*x, *y, *vx])?;
+                point(&[*vy, "0", "0"])?;
+                row.pairs += 1;
+                row.before = false;
+            }
+            ("RC_RF_CHANGE", [old, new, reason]) => {
+                old.parse::<i32>()?;
+                new.parse::<i32>()?;
+                reason.parse::<i32>()?;
+            }
+            _ => return Err("malformed or duplicate face observation".into()),
+        }
+        Ok(())
+    })?;
+    if result.iter().any(|row| row.before) {
+        return Err("incomplete before/after face observation".into());
+    }
+    Ok(result)
 }
 
 #[derive(Clone, Copy, Serialize)]

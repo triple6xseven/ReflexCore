@@ -123,14 +123,16 @@ try{
         Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-RECOVERY-OBSTRUCTION.md') -Destination (Join-Path (Split-Path $report) 'protocol.md')
         $data.protocol_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'protocol.md')).Hash
         $data.controller_head=(& git -C $root rev-parse HEAD)
-        $data.obstruction_protocol=2
+        $data.obstruction_protocol=3
         $data.engine_sha256=(Get-FileHash (Join-Path $serverStage "hlds.exe")).Hash
         $data.engine_library_sha256=(Get-FileHash (Join-Path $serverStage "swds.dll")).Hash
         $data.engine_game_sha256=(Get-FileHash (Join-Path $newGame "dlls/mp.dll")).Hash
         $data.map_sha256=(Get-FileHash $map).Hash
         foreach($pair in @(
             @{part='actor'; old='        tactical_goal(team,origin,eye,now);'; new='        if(!recovery_probe_route(origin,now)) tactical_goal(team,origin,eye,now);'},
-            @{part='actor'; old='    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,'; new=('    recovery_probe_motor(origin,speed,motor_heading);'+[Environment]::NewLine+'    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,')},
+            @{part='actor'; old='    new Float:delta=angle_delta(motor_heading,g_yaw);'; new=('    recovery_probe_adjust(origin,now,speed,motor_heading);'+[Environment]::NewLine+'    new Float:delta=angle_delta(motor_heading,g_yaw);')},
+            @{part='actor'; old='    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,'; new=('    recovery_probe_motor(origin,speed,motor_heading);'+[Environment]::NewLine+'    recovery_probe_before(origin,floatcos(delta,degrees)*speed,-floatsin(delta,degrees)*speed,now);'+[Environment]::NewLine+'    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,')},
+            @{part='actor'; old='    if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){'; new=('    recovery_probe_after();'+[Environment]::NewLine+'    if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){')},
             @{part='navigation'; old='        if(successor!=NAV_NONE'; new='        if(recovery_probe_allow_repair() && successor!=NAV_NONE'}
         )){
             $target=Join-Path $stageSources ('reflexcore_lobby_'+$pair.part+'.inc')
