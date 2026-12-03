@@ -1,74 +1,43 @@
-# ReflexCore — Local Intelligence Engine
+# ReflexCore
 
-ReflexCore is an open-source, local-first automation app for **Windows x64**. Run supported desktop tasks from Studio, approve or cancel work in the queue, and inspect the result. The Rust core runs locally. Built-in deterministic tasks work without an AI model.
+ReflexCore is a local-first Windows app for supervised desktop tasks. Use Studio to run a built-in demo, check files, or prepare a file change and review the result. The basic workflows run on your computer without a model.
 
-**[Download Windows Setup][setup]** · **[Download Portable ZIP][portable]** · [Release notes][release] · [SHA-256 checksums][hashes]
+**[DOWNLOAD FOR WINDOWS — Setup][setup]**
+[Portable ZIP][portable] · [Release notes][release] · [SHA-256 checksums][hashes]
 
-## Try the Windows preview
+**Windows Preview 3** · **Windows 11 x64** · **Early alpha** · `0.7.1-alpha.2-windows.3`
 
-1. Run **Windows Setup** to choose a folder, shortcuts, and startup options. For a portable copy, extract the entire ZIP to a writable folder.
-2. Open **ReflexCore** from Start, or run `ReflexCore\ReflexCore.exe` inside the extracted folder.
-3. Open **Agent** and select **Run Agent Demo**. Select its pending row, then choose **Approve Selected**.
-4. Watch the task queue for the result. Use **Cancel Selected** for pending work or **Stop task** for active work.
+Choose **Setup** for the installation wizard and shortcuts. The Portable ZIP is a secondary option. GitHub's **Code → Download ZIP** and **Source code** links contain source files. The Windows downloads above include the runtime. The basic demo requires no Git, Rust, Cargo, Python, Codex, Ollama or game installation.
 
-Windows Preview 2 is an early alpha with a managed installation wizard. See [Getting Started](docs/WINDOWS-DOWNLOADS.md) for prerequisites, unsigned downloads, and troubleshooting.
+## Your first task
 
-## What you can do
+1. Download and run **ReflexCore-Setup-win-x64.exe**, then open **ReflexCore Studio**.
+2. On **Overview**, select **Run Agent Demo** under **Quick tasks**.
+3. Open **Queue & History** and select the demo to inspect its result. For a task awaiting approval, select the row and choose **Approve selected**.
+4. Use **Cancel selected** for pending work or **Stop task** for active work.
 
-### Published Windows preview
+See [Windows setup](docs/WINDOWS-DOWNLOADS.md) for portable use, system requirements, unsigned downloads, updates, and troubleshooting.
 
-- **Native Agent and Studio.** Run the built-in UI Automation demo, supervise its queue, or try the Notepad file-creation task when Windows grants it foreground focus.
-- **Companion and widgets.** Show an optional animated desktop character or a classic status widget. The package includes the companion renderer and bundled characters.
-- **Optional local models.** Configure Ollama for the model-assisted demos and visual observation. The basic demo works without it.
+![ReflexCore Studio overview](docs/screenshots/studio-current-overview.png)
 
-- **File workflows.** Check required files and optional SHA-256 values, or preview and approve extension changes. Review the verified report from Studio.
-- **Universal Skill Runtime.** Compose approved editor and file operations with independent readback. The WinForms fixture can run in the background. The Notepad adapter requires foreground ownership.
-- **Local MCP.** Check a configured project folder and inspect verified outcomes. Worktree-specific recovery and the Codex plugin are available separately from development source.
+[More Studio screenshots](docs/SCREENSHOTS.md)
 
-### Experiments
+## Explore features
 
-- **Shared Control.** Opt in to a supervised foreground session with human-input priority and a stop control.
+- **Available now** — Use [Studio](docs/STUDIO.md) for the Agent demo, file checks, extension changes, approved workflows, Queue & History, and Skill Flow. Configure the bundled character and widget in [Companion & Widgets](docs/REFLEXCOMPANION.md).
+- **Requires additional setup** — Connect [Ollama](docs/MODEL-CONSOLE-062.md) for local-model features. The [local CS 1.6 teammate](docs/CS16-LOCAL-TEAM.md) requires your own compatible game and server. Sandboxie is optional for supported parallel-client setups. No game executable or model is bundled.
+- **Experimental** — [ReflexVision](docs/REFLEXVISION.md) previews observations from a selected window. Detector setup is separate. [Local learning](docs/LOCAL-SKILL-LEARNING.md) exposes scoped experiment and validation evidence. New adaptive policies remain under development.
 
-- **ReflexVision** can preview visual cues during supported local game sessions. It is an observation tool.
-- **Offline Gaming Lab** runs scoped CS 1.6 drills and teammate sessions on an owned local server. Specialized policies and detector benchmarks apply to their test fixtures.
-- **Local learning** evaluates bounded route and motion experiments. Automatic skill acquisition and generalized desktop automation remain roadmap items.
+## For developers — Intelligence Bridge & Tip-Top
 
-## Studio preview
+Intelligence Bridge is an optional Codex development companion maintained within ReflexCore. Its scoped checkpoints and engineering evidence support interruption and context-compaction recovery. Type `tip-top` in an enrolled development worktree to continue one authorized pass and prepare a verified next prompt. See the [Tip-Top developer guide](docs/TIP-TOP.md) or get the separate [Intelligence Bridge developer package][developer]. Plugin and MCP setup are separate from the Windows app.
 
-![ReflexCore Studio — Overview](docs/screenshots/studio-current-overview.png)
+[Changelog](CHANGELOG.md) · [Contributing](AGENTS.md) · [Issues](https://github.com/triple6xseven/ReflexCore/issues) · [Security](SECURITY.md)
 
-![ReflexCore Studio — Skill Flow, with the Companion overlay](docs/screenshots/studio-ribbon-02-skill-flow.png)
+ReflexCore source is [MIT-licensed](LICENSE). Bundled resources have [separate attribution](docs/COMPANION-ASSET-LICENSE.md).
 
-![ReflexCore Studio — Appearance and theme gallery](docs/screenshots/studio-current-appearance.png)
-
-![ReflexCore Studio — Agent, with the Companion overlay](docs/screenshots/studio-ribbon-03-agent.png)
-
-![ReflexCore Studio — Queue & History, with the Companion overlay](docs/screenshots/studio-ribbon-04-queue-history.png)
-
-![ReflexCore Studio — Models, with the Companion overlay](docs/screenshots/studio-ribbon-05-models.png)
-
-![ReflexCore Studio — CS 1.6 & Control, with the Companion overlay](docs/screenshots/studio-ribbon-06-cs16-control.png)
-
-![ReflexCore Studio — Diagnostics and performance history](docs/screenshots/studio-current-diagnostics.png)
-
-![ReflexCore Studio — Citadel Lab, with the Companion overlay](docs/screenshots/studio-ribbon-07-citadel-lab.png)
-
-![ReflexCore Studio — Companion & Widgets, with the Companion overlay](docs/screenshots/studio-ribbon-09-companion-widgets.png)
-
-[Screenshot archive](docs/SCREENSHOTS.md)
-
-*Studio captures from multiple development revisions. The published Windows preview can differ.*
-
-## Explore the project
-
-- **Use ReflexCore** — [Getting Started](docs/WINDOWS-DOWNLOADS.md), [Studio](docs/STUDIO.md), [Companion](docs/REFLEXCOMPANION.md), [MCP](docs/MCP.md)
-- **Explore experiments** — [ReflexVision](docs/REFLEXVISION.md), [Local Teammate](docs/CS16-LOCAL-TEAM.md), [Local Learning](docs/LOCAL-SKILL-LEARNING.md)
-- **Build or contribute** — [engineering entry point](docs/INTEGRATION.md), [roadmap](docs/ROADMAP.md), [contributor notes](AGENTS.md), [changelog](CHANGELOG.md)
-- **Get help** — [Issues](https://github.com/triple6xseven/ReflexCore/issues), [security reporting](SECURITY.md), [GitHub Sponsors](https://github.com/sponsors/triple6xseven)
-
-ReflexCore source is [MIT-licensed](LICENSE). Bundled assets have [separate attribution](docs/COMPANION-ASSET-LICENSE.md).
-
-[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/ReflexCore-Setup-win-x64.exe
-[portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/ReflexCore-Portable-win-x64.zip
-[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.2
-[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/SHA256SUMS.txt
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.3/ReflexCore-Setup-win-x64.exe
+[portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.3/ReflexCore-Portable-win-x64.zip
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.3
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.3/SHA256SUMS.txt
+[developer]: https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip

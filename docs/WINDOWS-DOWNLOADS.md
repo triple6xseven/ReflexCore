@@ -1,12 +1,12 @@
 # Getting started on Windows
 
-The [Windows x64 preview](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.2) runs on Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. Use a writable folder and an interactive desktop. Windows 11 includes a compatible Framework. The basic Agent demo needs no GPU model, developer tools, Ollama, or game installation.
+The [Windows x64 preview](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.3) runs on Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. Use a writable folder and an interactive desktop. Windows 11 includes a compatible Framework. The basic Agent demo needs no GPU model, developer tools, Ollama, or game installation.
 
 ## Download and open
 
-1. Choose **Setup** or **Portable ZIP** on the release page. Verify the file against the [published SHA-256 checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/SHA256SUMS.txt).
+1. Download [Windows Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.3/ReflexCore-Setup-win-x64.exe) or [Portable ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.3/ReflexCore-Portable-win-x64.zip). Verify the file against the [published SHA-256 checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.3/SHA256SUMS.txt). Choose the named binary asset for normal use. GitHub's generated source archives contain build inputs.
 2. **Setup** opens the installation wizard. The default is %LOCALAPPDATA%\Programs\ReflexCore. Edit the path or choose **Browse**. Desktop and Start menu shortcuts are selected by default. **Start with Windows** is off. The completion page offers to open Studio. For **Portable**, extract the whole ZIP and open ReflexCore\ReflexCore.exe. If Framework 4.8 is missing, use the signed Prerequisites\net48.exe included with the ZIP.
-3. Open **Agent → Run Agent Demo**. Select the pending row and choose **Approve Selected**. Read the terminal status in **Task queue**. For a file result from the published build, choose **Notepad · Create File**, approve it, and let the owned editor stay in the foreground. The task verifies the saved file by reopening it.
+3. Open **Overview → Quick tasks → Run Agent Demo**. Read the result in **Queue & History**. The built-in demo can run directly. For a task awaiting approval, select the row and choose **Approve selected**. To try a file result, use **Notepad · Create File** and keep the owned editor in the foreground. The task verifies the saved file by reopening it.
 4. Use **Cancel Selected** for a pending task. Use **Stop task** or **Ctrl+Alt+P** to request a stop. Check the queue afterward for the recorded outcome.
 
 Check a download from PowerShell in the folder containing it:
@@ -31,6 +31,10 @@ If Studio fails on first launch, check that you extracted the full ZIP and can w
 To remove a managed installation, exit Studio and the tray and open **Settings → Apps → Installed apps → ReflexCore → Uninstall**. Keeping personal data is selected by default. Setup removes its own program files, shortcuts, and startup entry. For a portable copy, exit Studio and the tray, then remove the extracted folder after saving any data you want to keep.
 
 ## Release qualification
+
+Windows Preview 3 was built from [10af12f](https://github.com/triple6xseven/ReflexCore/tree/10af12f54b92e3c16b8d03e474ff8bc2c2933f36) after its [Windows CI](https://github.com/triple6xseven/ReflexCore/actions/runs/46996354450) passed. The packages carry matching source and version stamps. Both extracted payloads opened Studio. The portable copy completed the native Agent demo with an independently verified goal receipt. A disposable managed upgrade from Preview 2 preserved the fixture data and opened Preview 3 Studio. The payload retains the deterministic teammate and the existing learning gate. Subsequent documentation changes do not change the stamped source revision.
+
+### Windows Preview 2
 
 Windows Preview 2 was built from [1412104](https://github.com/triple6xseven/ReflexCore/tree/14121041cfcb00734d149a76b61ee044aa5a83df). Both packages carry matching SOURCE-REVISION.txt and VERSION.txt files. [Windows CI](https://github.com/triple6xseven/ReflexCore/actions/runs/46181476169) passed at that revision.
 
@@ -60,6 +64,6 @@ To reproduce the failing check from the extracted candidate's `ReflexCore` direc
 
 Current packaging requires a clean tracked tree and records the source commit in `ReflexCore/SOURCE-REVISION.txt` inside the ZIP and setup payload.
 
-From the [release source revision](https://github.com/triple6xseven/ReflexCore/tree/14121041cfcb00734d149a76b61ee044aa5a83df), run `packaging/Build-WindowsRelease.ps1` with Windows PowerShell 5.1 and the project's normal Rust and .NET build prerequisites. Supply the official Godot 4.7.2 executable, the approved distribution copies of the Original and ZXC VRM pairs, a signed .NET 4.8 offline installer and an empty output directory. See [avatar attribution](COMPANION-ASSET-LICENSE.md).
+From the [release source revision](https://github.com/triple6xseven/ReflexCore/tree/10af12f54b92e3c16b8d03e474ff8bc2c2933f36), run `packaging/Build-WindowsRelease.ps1` with Windows PowerShell 5.1 and the project's normal Rust and .NET build prerequisites. Pass `-Version 0.7.1-alpha.2-windows.3`. Supply the official Godot 4.7.2 executable, the approved distribution copies of the Original and ZXC VRM pairs, a signed .NET 4.8 offline installer and an empty output directory. See [avatar attribution](COMPANION-ASSET-LICENSE.md).
 
 [Godot licensing](https://docs.godotengine.org/en/4.7/about/complying_with_licenses.html) · [Microsoft Framework installation guidance](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-10)

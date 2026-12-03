@@ -1,3 +1,11 @@
+## 0.7.1-alpha.2-windows.3 - Windows Preview 3
+
+- Refresh the managed Setup and Portable x64 payloads from qualified source `10af12f54b92e3c16b8d03e474ff8bc2c2933f36`.
+- Include the updated Studio layout, theme and font controls, task queue and supervised file workflows.
+- Include the local teammate, selected-window ReflexVision and current scoped experiment status. Game executables and optional models remain separate. The deterministic policy stays active.
+- Include the current editor and file runtime, skill and state inspection, and Model Console lifecycle fixes. Developer plugin installation remains separate.
+- Preserve the managed upgrade and data-retention layout. Publish Setup, Portable ZIP and SHA-256 checksums as a new prerelease.
+
 ## Unreleased - Local CS 1.6 teammate
 
 - Add inline controls for the owned loopback lobby and selected-window ReflexVision.
