@@ -192,7 +192,7 @@ fn terminal_ack(mut input: impl std::io::Read) -> bool {
 /// acknowledgement leaves the endpoint unavailable for subsequent heavy work.
 pub(crate) fn shared_pipe(client: &str, model: &str) -> Result<()> {
     use std::io::Write;
-    if !matches!(client, "vision" | "console") {
+    if !matches!(client, "vision" | "console" | "shared-control") {
         return Err("unsupported client".into());
     }
     let request = SharedRequest::begin(client, model)?;

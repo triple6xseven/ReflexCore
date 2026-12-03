@@ -7,7 +7,7 @@ try {
         catch { Write-Warning 'Tray not started; main UI will still open.' }
     }
     $src=Join-Path $root 'tools\ReflexCore-SharedControl.cs'
-    Add-Type -Path @($src,(Join-Path $PSScriptRoot "ReflexCore-ThemePalettes.cs")) -ReferencedAssemblies @('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Web.Extensions.dll','System.Net.Http.dll') -ErrorAction Stop
+    Add-Type -Path @($src,(Join-Path $PSScriptRoot "ReflexCore-ThemePalettes.cs"),(Join-Path $PSScriptRoot 'ReflexCore-SharedProvider.cs')) -ReferencedAssemblies @('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Web.Extensions.dll','System.Net.Http.dll') -ErrorAction Stop
     if($SelfTest){[ReflexCore.SharedControl.Lab]::SelfTest($root);exit 0}
     [ReflexCore.SharedControl.Lab]::Run($root)
 } catch {

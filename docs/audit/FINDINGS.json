@@ -590,7 +590,8 @@
         "CS16 fixture launcher",
         "Sandboxie"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Windows PowerShell used two same-image disposable processes and independently confirmed the later one remained alive after owned cleanup. The probe now requires a direct launch; the normal Sandboxie path was outside the fixture.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -634,7 +635,8 @@
         "Managed inference",
         "Provider HTTP client"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Both Shared Control paths use the shared bounded loopback transport. Nine synthetic Windows cases checked endpoint admission, redirects, provider identity, response size, cancellation, retained unknown work, and conflicting reservations. No game capture or model execution was used.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -679,6 +681,620 @@
       ],
       "repair_status": "open",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-018",
+      "severity": "High",
+      "component": "Handoff publication",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/handoff.rs",
+          "start": 261,
+          "end": 280
+        },
+        {
+          "file": "src/handoff.rs",
+          "start": 333,
+          "end": 365
+        },
+        {
+          "file": "src/local_files.rs",
+          "start": 179,
+          "end": 184
+        }
+      ],
+      "observed_behavior": "The verified staging file is closed before a path-based publication. Cleanup also operates by name.",
+      "expected_behavior": "Keep the approved handle through publication, readback and owned cleanup. Distinguish an observed publication from verification.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Concurrent file replacement can publish or remove a different object before readback detects the mismatch.",
+      "reproduction": "Use a disposable file and a synchronized pre-publication boundary. Check the original, output and terminal effect independently.",
+      "smallest_repair": "Keep the approved handle through publication, readback and owned cleanup. Distinguish an observed publication from verification.",
+      "required_regression_test": "Use a disposable file and a synchronized pre-publication boundary. Check the original, output and terminal effect independently.",
+      "dependencies": [
+        "Handoff publication"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-019",
+      "severity": "High",
+      "component": "Studio/tray runtime identity",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-StudioHost.cs",
+          "start": 33,
+          "end": 64
+        },
+        {
+          "file": "tools/Ensure-ReflexCore-Tray.ps1",
+          "start": 9,
+          "end": 21
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 72,
+          "end": 84
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 411,
+          "end": 423
+        }
+      ],
+      "observed_behavior": "Studio accepts the global tray mutex as readiness, although the tray polls only its own root.",
+      "expected_behavior": "Use a root and owner-generation handshake before declaring the supervisor ready.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "A newer or portable Studio can show pending work or Stop that the running worker never sees.",
+      "reproduction": "Run two disposable roots with one worker and check queue reachability and stop ownership.",
+      "smallest_repair": "Use a root and owner-generation handshake before declaring the supervisor ready.",
+      "required_regression_test": "Run two disposable roots with one worker and check queue reachability and stop ownership.",
+      "dependencies": [
+        "Studio/tray runtime identity"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-020",
+      "severity": "High",
+      "component": "Handoff approval contract",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Mcp.cs",
+          "start": 337,
+          "end": 349
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 514,
+          "end": 514
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 801,
+          "end": 828
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 194,
+          "end": 225
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 329,
+          "end": 341
+        },
+        {
+          "file": "tools/ReflexCore-ControlCenter.cs",
+          "start": 678,
+          "end": 692
+        },
+        {
+          "file": "tools/ReflexCore-ControlCenter.cs",
+          "start": 1146,
+          "end": 1153
+        }
+      ],
+      "observed_behavior": "MCP signals approval in Studio. The tray also has a generic Run next action, while handoff approval lacks the per-proposal digest used by composition.",
+      "expected_behavior": "Define the manual run and reviewed handoff contracts, and bind review to the actual selected payload.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Operator consent has different scope depending on entry point.",
+      "reproduction": "Use inert requests to test implicit generic execution, changed proposals and parity across entry points.",
+      "smallest_repair": "Define the manual run and reviewed handoff contracts, and bind review to the actual selected payload.",
+      "required_regression_test": "Use inert requests to test implicit generic execution, changed proposals and parity across entry points.",
+      "dependencies": [
+        "Handoff approval contract"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-021",
+      "severity": "Medium",
+      "component": "MCP task lookup",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows queue projection reproduced; MCP connection confirmed from source",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Mcp.cs",
+          "start": 259,
+          "end": 269
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 256,
+          "end": 282
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 534,
+          "end": 575
+        }
+      ],
+      "observed_behavior": "Exact-ID lookup and cancellation filter the 100-row UI snapshot.",
+      "expected_behavior": "Use a bounded exact-ID lookup with expected task kind and existing lock.",
+      "evidence": "An isolated Windows store held 101 pending manifests; Snapshot returned 100 and omitted the last ID. The direct store cancellation accepted the omitted ID. No worker ran.",
+      "user_consequence": "Newer pending IDs can become invisible and uncancellable through their submitting client.",
+      "reproduction": "Submit 101 inert reviewed rows and address only the last ID.",
+      "smallest_repair": "Use a bounded exact-ID lookup with expected task kind and existing lock.",
+      "required_regression_test": "Submit 101 inert reviewed rows and address only the last ID.",
+      "dependencies": [
+        "MCP task lookup"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-022",
+      "severity": "Medium",
+      "component": "Composition approval publication",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 206,
+          "end": 225
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 808,
+          "end": 828
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 850,
+          "end": 888
+        }
+      ],
+      "observed_behavior": "The final marker is visible while still being written exclusively. The tray checks existence and may claim before it can read the approval.",
+      "expected_behavior": "Publish the completed marker atomically and recheck approval at claim.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "A genuine approval can race into an apparent task failure without an external effect.",
+      "reproduction": "Use an owned blocked marker publication and assert the worker waits or refuses without effect.",
+      "smallest_repair": "Publish the completed marker atomically and recheck approval at claim.",
+      "required_regression_test": "Use an owned blocked marker publication and assert the worker waits or refuses without effect.",
+      "dependencies": [
+        "Composition approval publication"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-023",
+      "severity": "Medium",
+      "component": "Handoff evidence projection",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-FolderWorkflow.cs",
+          "start": 61,
+          "end": 90
+        },
+        {
+          "file": "tools/ReflexCore-ControlCenter.cs",
+          "start": 666,
+          "end": 669
+        },
+        {
+          "file": "tools/ReflexCore-ControlCenter.cs",
+          "start": 693,
+          "end": 703
+        }
+      ],
+      "observed_behavior": "The displayed report is correlated by ID, verdict and aggregate categories.",
+      "expected_behavior": "Bind the report bytes or a canonical result digest to terminal readback.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Changed per-file details with the same counts can still display as tied to the verified result. The subsequent rename has a separate readiness check.",
+      "reproduction": "Modify one result while preserving buckets on a disposable report and check refusal to display it as verified.",
+      "smallest_repair": "Bind the report bytes or a canonical result digest to terminal readback.",
+      "required_regression_test": "Modify one result while preserving buckets on a disposable report and check refusal to display it as verified.",
+      "dependencies": [
+        "Handoff evidence projection"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-024",
+      "severity": "Medium",
+      "component": "Queue terminal recovery",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 457,
+          "end": 507
+        },
+        {
+          "file": "tasks/Test-Handoff.ps1",
+          "start": 190,
+          "end": 205
+        }
+      ],
+      "observed_behavior": "Recovery replaces a running manifest's recorded receipt with interrupted/unknown if publication to history had not occurred.",
+      "expected_behavior": "Preserve interruption and track independently recoverable effect evidence separately.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Useful effect evidence can be lost when a supervisor dies between decisions.",
+      "reproduction": "Test interruptions before and after the durable terminal boundary with controlled readback and no replay.",
+      "smallest_repair": "Preserve interruption and track independently recoverable effect evidence separately.",
+      "required_regression_test": "Test interruptions before and after the durable terminal boundary with controlled readback and no replay.",
+      "dependencies": [
+        "Queue terminal recovery"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-025",
+      "severity": "Medium",
+      "component": "Queue history retention",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 494,
+          "end": 496
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 534,
+          "end": 555
+        }
+      ],
+      "observed_behavior": "Retention sorts by submission identity rather than terminal publication.",
+      "expected_behavior": "Order retention by terminal publication, preserving compatibility with historical history.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "An old review completed after 100 newer tasks can lose its own terminal result immediately.",
+      "reproduction": "Delay an inert reviewed task until more recent ones finish and verify its receipt survives.",
+      "smallest_repair": "Order retention by terminal publication, preserving compatibility with historical history.",
+      "required_regression_test": "Delay an inert reviewed task until more recent ones finish and verify its receipt survives.",
+      "dependencies": [
+        "Queue history retention"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-026",
+      "severity": "Medium",
+      "component": "Focused and deterministic execution locks",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world/tracking/reconcile/planning/focused.rs",
+          "start": 595,
+          "end": 620
+        },
+        {
+          "file": "src/world/tracking/reconcile/planning/focused.rs",
+          "start": 671,
+          "end": 683
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 171,
+          "end": 187
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 245,
+          "end": 249
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 428,
+          "end": 436
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 515,
+          "end": 527
+        }
+      ],
+      "observed_behavior": "A diagnostic Focused call holds the global Flow lock during model latency.",
+      "expected_behavior": "Measure contention and narrow the lock only where fixture identity and freshness remain valid.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Even unrelated deterministic owned work can be refused for the duration of a model query.",
+      "reproduction": "Hold an isolated provider response at a barrier and test a separate deterministic fixture.",
+      "smallest_repair": "Measure contention and narrow the lock only where fixture identity and freshness remain valid.",
+      "required_regression_test": "Hold an isolated provider response at a barrier and test a separate deterministic fixture.",
+      "dependencies": [
+        "Focused and deterministic execution locks"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-027",
+      "severity": "Medium",
+      "component": "Model Console ownership across runtime roots",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Models.ps1",
+          "start": 244,
+          "end": 249
+        },
+        {
+          "file": "tools/ReflexCore-Models.ps1",
+          "start": 328,
+          "end": 347
+        },
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 118,
+          "end": 139
+        },
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 217,
+          "end": 246
+        }
+      ],
+      "observed_behavior": "Per-root controller identity and global reservation scope differ. A Stop from another root does not see the original Load owner.",
+      "expected_behavior": "Unify provider mutation ownership scope without requiring Stop to take the heavy inference slot.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "A different installation can interfere with load and residue handling on the same cooperating provider.",
+      "reproduction": "Use two synthetic roots sharing one fixture endpoint. Verify Stop, Load and terminal evidence are bound to the same owner.",
+      "smallest_repair": "Unify provider mutation ownership scope without requiring Stop to take the heavy inference slot.",
+      "required_regression_test": "Use two synthetic roots sharing one fixture endpoint. Verify Stop, Load and terminal evidence are bound to the same owner.",
+      "dependencies": [
+        "Model Console ownership across runtime roots"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-028",
+      "severity": "Medium",
+      "component": "Flow experience provenance",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/agent.rs",
+          "start": 305,
+          "end": 342
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 781,
+          "end": 789
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 815,
+          "end": 815
+        }
+      ],
+      "observed_behavior": "Fingerprint collection, execution and post-check independently reopen the flow manifest.",
+      "expected_behavior": "Parse one bounded witnessed snapshot and carry its digest into execution and experience.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "An observed execution outcome can be recorded under the wrong compatible flow identity.",
+      "reproduction": "Use two harmless manifests and a synchronized change. Independently check the executed artifact and recorded digest.",
+      "smallest_repair": "Parse one bounded witnessed snapshot and carry its digest into execution and experience.",
+      "required_regression_test": "Use two harmless manifests and a synchronized change. Independently check the executed artifact and recorded digest.",
+      "dependencies": [
+        "Flow experience provenance"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-029",
+      "severity": "Medium",
+      "component": "UI Automation traversal budget",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/uia_actions.rs",
+          "start": 545,
+          "end": 579
+        }
+      ],
+      "observed_behavior": "The node cap counts popped items, while the enumerator can queue every immediate child first.",
+      "expected_behavior": "Count visited and scheduled/enumerated nodes and return incomplete when the bound is reached.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "A wide window can perform more COM calls and retain more nodes than its requested budget implies.",
+      "reproduction": "Use a wide owned UI fixture and a small limit. Incomplete evidence must not establish a unique target.",
+      "smallest_repair": "Count visited and scheduled/enumerated nodes and return incomplete when the bound is reached.",
+      "required_regression_test": "Use a wide owned UI fixture and a small limit. Incomplete evidence must not establish a unique target.",
+      "dependencies": [
+        "UI Automation traversal budget"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-030",
+      "severity": "Medium",
+      "component": "Neural training to evaluation integration",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 337,
+          "end": 365
+        },
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 391,
+          "end": 407
+        },
+        {
+          "file": "src/neural_runtime/evaluation.rs",
+          "start": 633,
+          "end": 647
+        },
+        {
+          "file": "src/neural_runtime/evaluation.rs",
+          "start": 802,
+          "end": 826
+        },
+        {
+          "file": "docs/NEURAL-EVALUATION.md",
+          "start": 11,
+          "end": 11
+        },
+        {
+          "file": "docs/NEURAL-EVALUATION.md",
+          "start": 19,
+          "end": 21
+        }
+      ],
+      "observed_behavior": "Main evaluates receipts but the production ledger finish path supplies no evaluation receipt. The test manufactures the separate producer witness.",
+      "expected_behavior": "Keep the experimental boundary explicit. Qualify an actual trusted producer only in a separately authorized study.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Passing evaluator tests do not establish an integrated learning/evaluation product route.",
+      "reproduction": "A complete synthetic study uses the authorized producer and verifies exact receipt linkage without injecting test-only ledger rows.",
+      "smallest_repair": "Keep the experimental boundary explicit. Qualify an actual trusted producer only in a separately authorized study.",
+      "required_regression_test": "A complete synthetic study uses the authorized producer and verifies exact receipt linkage without injecting test-only ledger rows.",
+      "dependencies": [
+        "Neural training to evaluation integration"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-031",
+      "severity": "Medium",
+      "component": "Flow and Goal input budgets",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/agent.rs",
+          "start": 179,
+          "end": 184
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 102,
+          "end": 140
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 781,
+          "end": 823
+        }
+      ],
+      "observed_behavior": "Guarded Flow reads are bounded. The general CLI uses an unbounded load; Goal checks length before a separate read.",
+      "expected_behavior": "Use bounded single-handle reads and document an aggregate policy for valid runs.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Ordinary command sizing and retry limits differ from guarded execution, including a possible check/read drift.",
+      "reproduction": "Exercise oversized owned manifests and normal backward-compatible bounded inputs without dispatch on refusal.",
+      "smallest_repair": "Use bounded single-handle reads and document an aggregate policy for valid runs.",
+      "required_regression_test": "Exercise oversized owned manifests and normal backward-compatible bounded inputs without dispatch on refusal.",
+      "dependencies": [
+        "Flow and Goal input budgets"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-032",
+      "severity": "Medium",
+      "component": "Model Console benchmark provider",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-ModelPanel.cs",
+          "start": 197,
+          "end": 226
+        },
+        {
+          "file": "tools/Benchmark-ReflexQwen.ps1",
+          "start": 46,
+          "end": 75
+        }
+      ],
+      "observed_behavior": "The Model Console benchmark starts a separate legacy provider transport outside shared admission.",
+      "expected_behavior": "Reuse bounded local provider admission and document the genuine benchmark workload.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Benchmark work can compete with managed provider operations. This path does not send game screenshots.",
+      "reproduction": "Run exclusively against a synthetic endpoint and prove a competing slot refuses before submission.",
+      "smallest_repair": "Reuse bounded local provider admission and document the genuine benchmark workload.",
+      "required_regression_test": "Run exclusively against a synthetic endpoint and prove a competing slot refuses before submission.",
+      "dependencies": [
+        "Model Console benchmark provider"
+      ],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-033",
+      "severity": "High",
+      "component": "Legacy Shared Control action identity",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed by source; no input or game session exercised",
+      "confidence": "high",
+      "source": [
+        {"file": "tools/ReflexCore-SharedControl.cs", "start": 795, "end": 812},
+        {"file": "tools/ReflexCore-SharedControl.cs", "start": 968, "end": 1005},
+        {"file": "tools/ReflexCore-SharedControl.cs", "start": 1205, "end": 1238},
+        {"file": "tools/ReflexCore-SharedControl.cs", "start": 1660, "end": 1694}
+      ],
+      "observed_behavior": "The input gate identifies the foreground game by executable basename. The dispatch path does not carry the capture's window generation and owned server/session identity.",
+      "expected_behavior": "Dispatch requires the same eligible local window and session as the applicable observation and authorization.",
+      "evidence": "Navigation, plant and playback check the shared foreground predicate independently. None of those calls passes the observation identity to that predicate.",
+      "user_consequence": "Switching between two game clients can apply a stale decision to the wrong one.",
+      "reproduction": "Use two harmless owned windows and a synchronized foreground switch before a synthetic input sink.",
+      "smallest_repair": "Hold one owned client/session witness through capture, intent and dispatch, and fail closed on changed identity.",
+      "required_regression_test": "Assert zero input dispatch after a window or session replacement and allow the unchanged fixture.",
+      "dependencies": ["Legacy game capture", "Foreground input guard"],
+      "repair_status": "open",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     }
   ]
 }
