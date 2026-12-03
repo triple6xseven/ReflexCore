@@ -1,6 +1,6 @@
 # Architecture and logic follow-up
 
-Source baseline: `26164b105e67cdb84f730685e95a4d6ec75c6221`. The first audit counted 17 findings inside its reviewed scope. This pass followed concrete cross-component calls from input through approval, execution, evidence, and recovery. It adds 16 source-backed findings to the [defect register](FINDINGS.json). Proposed boundary tests remain pending unless the register records a completed repair. The original [file inventory](SOURCE-INVENTORY.tsv) describes the earlier revision and coverage.
+Source baseline: `26164b105e67cdb84f730685e95a4d6ec75c6221`. The first audit counted 17 findings inside its reviewed scope. This pass followed concrete cross-component calls from input through approval, execution, evidence, and recovery. It adds 16 source-backed findings to the [defect register](FINDINGS.json). One queue projection result was also checked in a Windows fixture. The original [file inventory](SOURCE-INVENTORY.tsv) describes the earlier revision and coverage.
 
 ## What actually breaks across boundaries
 
@@ -13,6 +13,8 @@ Source baseline: `26164b105e67cdb84f730685e95a4d6ec75c6221`. The first audit cou
 | Result attribution and resource limits | Goal separately fingerprints, executes, and reopens a Flow. Only a pinned snapshot carried through execution can tie those observations together. UIA bounds popped nodes but can enumerate a wide sibling group before enforcing that budget. Guarded and ordinary manifest loaders have different bounds. | RC-AUD-028, 029, 031 |
 | Neural evaluation | The current verifier consumes ledger-bound results. The only inspected producer of those exact receipt rows in main is the test fixture. Current evaluation tests establish validation, with trusted dataset generation and fitted-candidate execution still separate milestones. | RC-AUD-030 |
 
+For RC-AUD-021, the disposable Windows fixture created 101 inert pending manifests. The projection returned 100 rows and omitted the newest ID, even though a direct store cancellation accepted that exact ID. No worker ran. The connection to MCP is a source trace; the fixture did not run through MCP itself.
+
 ## Small corrections with high impact
 
 1. Use one witnessed file identity through handoff publication and independent readback. Define the distinction between an approved request, a claimed execution, a published effect and a verified receipt. Qualify interrupted and unverified effects without replay. Reuse the composition and rename patterns.
@@ -21,4 +23,4 @@ Source baseline: `26164b105e67cdb84f730685e95a4d6ec75c6221`. The first audit cou
 4. Align model mutation locks with the scope of the existing provider. Compare contested and uncontested paths on a bounded synthetic endpoint. Preserve unresolved-provider reservations until there is independent terminal evidence.
 5. Bind experience to the exact executed manifest and enforce the real traversal budget before queueing work. Extend tests from parser acceptance to independent receipt, expiry and recovery checks.
 
-This pass inspected the current code paths in `src/handoff.rs`, `src/local_files.rs`, `src/agent.rs`, `src/flow.rs`, `src/uia_actions.rs`, `src/skill_registry`, `src/world/tracking/reconcile/planning`, `src/neural_runtime`, the Studio/tray/queue and MCP launcher code, and the legacy provider/lab paths listed in the register. Dynamic reproduction of the new architecture findings, a full stored-data migration audit, and file-by-file review of all remaining source remain open. No game, model or external-input scenario was run for these findings.
+This pass inspected the current code paths in `src/handoff.rs`, `src/local_files.rs`, `src/agent.rs`, `src/flow.rs`, `src/uia_actions.rs`, `src/skill_registry`, `src/world/tracking/reconcile/planning`, `src/neural_runtime`, the Studio/tray/queue and MCP launcher code, and the legacy provider/lab paths listed in the register. Dynamic reproduction of the other new findings, a full stored-data migration audit, and file-by-file review of remaining source remain open. No game, model or external-input scenario was run for these findings.

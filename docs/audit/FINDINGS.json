@@ -823,7 +823,7 @@
       "severity": "Medium",
       "component": "MCP task lookup",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows queue projection reproduced; MCP connection confirmed from source",
       "confidence": "high",
       "source": [
         {
@@ -844,7 +844,7 @@
       ],
       "observed_behavior": "Exact-ID lookup and cancellation filter the 100-row UI snapshot.",
       "expected_behavior": "Use a bounded exact-ID lookup with expected task kind and existing lock.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "evidence": "An isolated Windows store held 101 pending manifests; Snapshot returned 100 and omitted the last ID. The direct store cancellation accepted the omitted ID. No worker ran.",
       "user_consequence": "Newer pending IDs can become invisible and uncancellable through their submitting client.",
       "reproduction": "Submit 101 inert reviewed rows and address only the last ID.",
       "smallest_repair": "Use a bounded exact-ID lookup with expected task kind and existing lock.",
