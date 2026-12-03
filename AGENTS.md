@@ -12,6 +12,10 @@ Use locally owned synthetic fixtures. Verify effects by reading the output indep
 
 The component map is in docs/COGNITIVE-RUNTIME.md. Update the benchmark report when changing policy, timing or validation. Keep third-party license notices and inspect model licenses separately.
 
+## Engineering quality
+
+Review the changed entry point and the state, permission, and external-effect boundaries it touches. Identify interacting callers and preserve their identity, ownership, cancellation and compatibility rules. Add the smallest relevant negative or recovery test when existing coverage misses the risk. Confirm external effects independently, and exercise the normal operator workflow when claiming product behavior. Record the exact source, fixture, outcome and remaining limits. Use broader impact review for shared contracts and focused review for ordinary changes. Carry open findings and unresolved operations in the current Tip-Top checkpoint. See the [technical audit](docs/audit/TECHNICAL-AUDIT.md).
+
 For gameplay, learning or Vision changes, recover the relevant exact engineering-memory IDs in [Game AI references](docs/GAME-AI-REFERENCES.md). Review only the pinned mechanisms and upstream deltas relevant to the task.
 ## Autonomous engineering
 

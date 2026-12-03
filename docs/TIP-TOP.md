@@ -2,6 +2,8 @@
 
 Tip-Top is the recommended entry point for ReflexCore development in Codex. It recovers one active or blocked structured task in the current enrolled worktree, reads its verified continuation, and prepares the next continuation after the authorized pass.
 
+[Benchmark status and protocol](INTELLIGENCE-BRIDGE-BENCHMARKS.md) documents the functional evidence and the planned controlled productivity comparison.
+
 ## Install and start
 
 1. Use a Windows ReflexCore development checkout with Git, Windows PowerShell 5.1, and the scoped native observer. Build or refresh the observer with `tools/Invoke-DevObserver.ps1 -Action Install` from the reviewed checkout. Use [the enrollment instructions](CODEX-INTEGRATION.md#active-worktree-preflight) for linked worktrees and the existing MCP integration.
