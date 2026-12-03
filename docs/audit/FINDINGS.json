@@ -823,7 +823,7 @@
       "severity": "Medium",
       "component": "MCP task lookup",
       "classification": "Confirmed defect",
-      "verification_status": "Windows queue projection reproduced; MCP connection confirmed from source",
+      "verification_status": "Windows fixture-qualified through MCP stdio; product installations are versioned separately",
       "confidence": "high",
       "source": [
         {
@@ -844,7 +844,7 @@
       ],
       "observed_behavior": "Exact-ID lookup and cancellation filter the 100-row UI snapshot.",
       "expected_behavior": "Use a bounded exact-ID lookup with expected task kind and existing lock.",
-      "evidence": "An isolated Windows store held 101 pending manifests; Snapshot returned 100 and omitted the last ID. The direct store cancellation accepted the omitted ID. No worker ran.",
+      "evidence": "The original Windows store test reproduced a 100-row view over 101 manifests. At 9cfb7d1d397b72b334970a95cd557b2511880443, real MCP stdio addressed the excluded ID, refused contention, wrong scope and ambiguous names, then followed the same task through stopping and on-disk terminal receipt. No worker ran for that panel.",
       "user_consequence": "Newer pending IDs can become invisible and uncancellable through their submitting client.",
       "reproduction": "Submit 101 inert reviewed rows and address only the last ID.",
       "smallest_repair": "Use a bounded exact-ID lookup with expected task kind and existing lock.",
@@ -852,7 +852,7 @@
       "dependencies": [
         "MCP task lookup"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1318,6 +1318,29 @@
       "dependencies": ["Managed App Server lifecycle", "Shared usage enablement"],
       "repair_status": "open",
       "audited_revision": "ff0af3ee346ed9a3147719f046581f6dfb1bf3f0"
+    },
+    {
+      "id": "RC-AUD-035",
+      "severity": "Medium",
+      "component": "Legacy Focused loopback fixture reliability",
+      "classification": "Confirmed defect",
+      "verification_status": "intermittent Windows CI failure observed; timing phase and cause unresolved",
+      "confidence": "high",
+      "source": [
+        {"file": "src/world/tracking/reconcile/planning/focused.rs", "start": 340, "end": 450},
+        {"file": "src/world/tracking/reconcile/planning/focused.rs", "start": 983, "end": 1100},
+        {"file": "src/world/tracking/reconcile/planning/focused_transport.ps1", "start": 1, "end": 76}
+      ],
+      "observed_behavior": "Three legacy Focused fixtures reached their eight-second test deadlines in one Windows push run. Two could not inspect the wire result. The cancellation case returned timeout before its deliberately stalled second case.",
+      "expected_behavior": "The controlled fixture reports startup, mock exchange, cancel observation and teardown separately and checks the intended terminal outcome.",
+      "evidence": "Windows run 47182069194 attempt 1 failed the Rust step at ad8b2cc. Its same-SHA retry and PR run 47182080372 passed the Rust step. The unchanged target tests passed on main at 5ef7b84. See docs/COGNITIVE-ROUTER.md.",
+      "user_consequence": "A legacy transport fixture can block an unrelated merge. These test failures leave product transport reliability unresolved.",
+      "reproduction": "Run the legacy Focused loopback fixtures together under Windows CI with bounded phase timestamps. Compare ordinary and controlled contention runs.",
+      "smallest_repair": "Add test-only phase evidence and bounded mock shutdown. Replace timing assumptions with witnessed fixture boundaries where practical while preserving production limits and cancellation.",
+      "required_regression_test": "Distinguish known child startup delay, stalled response and cancellation after the mock observes request receipt. Verify output and redirect bounds remain exercised.",
+      "dependencies": ["Windows PowerShell transport fixture", "Focused reliability qualification"],
+      "repair_status": "open",
+      "audited_revision": "ad8b2ccd06919286afdc084e6178d57b6f6d4044"
     }
   ]
 }

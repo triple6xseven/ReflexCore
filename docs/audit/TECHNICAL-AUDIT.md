@@ -10,7 +10,9 @@ The follow-up repair closes RC-AUD-001 and RC-AUD-002. Windows fixtures exercise
 
 ## Stabilization pass coverage
 
-The refreshed inventory accounts for all 543 tracked paths at `ff0af3ee346ed9a3147719f046581f6dfb1bf3f0`: 83 media/font assets, 51 third-party notices, 9 reviewed first-party files, 96 partially reviewed, and 304 inventoried without content review. Unchanged paths carry forward their historical classifications. Changed paths without new review are marked as inventoried only. The pass traced Handoff through publication and the shared composition primitive and inspected optional usage collection against the installed Codex CLI protocol. RC-AUD-034 records the [Bridge allowance attribution issue](../INTELLIGENCE-BRIDGE-BENCHMARKS.md). No full product, game, or comparative productivity qualification follows from this coverage.
+The inventory accounts for all 549 tracked paths at `5ef7b84d181e6e75500cec9b6d041dc888a49c68`: 83 media/font assets, 51 third-party notices, 7 reviewed first-party files, 97 partially reviewed, and 311 inventoried without content review. Unchanged paths carry forward their historical classifications. Changed paths without a current review are marked as inventoried only. The earlier `ff0af3ee` inventory covered 543 paths, with 9 reviewed, 96 partial and 304 inventoried-only first-party files.
+
+The stabilization passes traced Handoff publication, Studio-to-tray identity, exact MCP task lookup, and the next Handoff approval boundary. They also examined [Bridge allowance attribution and observational recovery](../INTELLIGENCE-BRIDGE-BENCHMARKS.md) and [intermittent Focused fixture timing](../COGNITIVE-ROUTER.md#windows-ci-transport-reliability). RC-AUD-021 now has a real MCP regression with 101 inert entries. RC-AUD-034 and 035 remain open. No full product, game, or comparative productivity qualification follows from this coverage.
 
 ## Frozen baseline and coverage
 

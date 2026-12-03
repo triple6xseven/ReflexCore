@@ -178,6 +178,43 @@ POST attempt and reports unknown delivery if its transport is terminated.
 No retries are issued. Cancellation and expiry drop the client and the pending
 result. This does not establish when server-side inference stops.
 
+### Windows CI transport reliability
+
+On December 3, 2026, the Windows push job at
+[`ad8b2cc`, run 47182069194, attempt 1](https://github.com/triple6xseven/ReflexCore/actions/runs/47182069194/attempts/1)
+failed three controlled loopback tests. The valid-response and redirect/remote
+catalogue tests returned `Timeout` before their assertions could inspect the
+child result. The cancellation test received `Timeout` where it expected
+`Cancelled` in its first, eight-second case. That failure occurred before the
+deliberately stalled three-second timeout case. The step reported 200 passed,
+three failed and 10 ignored in 17.50 s. The same SHA's
+[push retry](https://github.com/triple6xseven/ReflexCore/actions/runs/47182069194/attempts/2)
+and [PR run](https://github.com/triple6xseven/ReflexCore/actions/runs/47182080372)
+passed the Rust step with 203 passed and 10 ignored in 8.36 s and 8.38 s,
+respectively. Both later encountered a separate Handoff fixture compile error.
+The [merged main run](https://github.com/triple6xseven/ReflexCore/actions/runs/47186275309)
+passed the Rust step in 8.20 s and completed the workflow.
+
+The three tests call the [legacy backend fixture](../src/world/tracking/reconcile/planning/focused.rs#L442)
+and serve synthetic replies on loopback. The Rust and
+[PowerShell transport](../src/world/tracking/reconcile/planning/focused_transport.ps1)
+blobs are identical between the failed SHA and merged main `5ef7b84`. The
+fixture deadline includes lease setup, Windows PowerShell startup, loopback
+HTTP work, child exit and output collection. The failure records no timestamps
+for those individual phases. It cannot identify a slow startup, a slow
+catalogue or generation exchange, or delayed child teardown as the cause.
+No live model or inference performance was measured by these fixtures.
+
+Track this as [RC-AUD-035](audit/FINDINGS.json). For the next diagnostic run,
+capture bounded, test-only elapsed times for spawning the child, mock
+`/api/tags` and `/api/generate` receipt, the cancellation witness and child
+exit/readback. Keep the fixtures isolated and give mock accept, read and join
+paths an explicit shutdown bound. Exercise a known startup delay and a
+separately witnessed response stall so the logs distinguish those failures
+from cancellation after request receipt. Compare both ordinary and contended
+Windows runs and retain any failures in the results. Keep the production
+50 s router and 45 s provider bounds and the no-retry behavior.
+
 ### Evidence after inference
 
 The model's response can express a semantic preference only. It carries no
