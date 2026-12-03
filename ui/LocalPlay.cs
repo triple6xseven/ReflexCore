@@ -91,12 +91,12 @@ public sealed partial class StudioWindow
             RunLocalPlayCommand(Cs16LobbySession.PowerShell, arguments, TimeSpan.FromSeconds(15), result =>
             {
                 configureClient.IsEnabled = true;
-                commandFeedback.Text = result.ExitCode == 0 ? "Keys installed. Use H for teammate orders and F9 to enable Learning in the private lobby." :
+                commandFeedback.Text = result.ExitCode == 0 ? "Keys installed. Use H for teammate orders and F9 to toggle your autopilot in the private lobby." :
                     "Could not install keys. Choose hl.exe next to its cstrike folder.";
             });
         }));
 
-        var actor = Detail("Join a team. H opens teammate orders. F9 enables the teammate and Learning.");
+        var actor = Detail("Join a team. H opens teammate orders. F9 toggles your autopilot.");
         Space(play, actor, 10);
         var commands = new WrapPanel();
         Space(play, commands, 8);

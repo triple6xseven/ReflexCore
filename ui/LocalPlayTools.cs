@@ -85,7 +85,7 @@ public sealed partial class StudioWindow
         var liveMode = Detail("Start the local teammate to enable Learning.");
         AutomationProperties.SetLiveSetting(liveMode, AutomationLiveSetting.Polite);
         Space(pane, liveMode, 8);
-        Space(pane, Detail("Join T or CT to collect gameplay samples. You can also enable Learning with F9 in the private match."), 4);
+        Space(pane, Detail("Join T or CT in the private match to collect gameplay samples."), 4);
         var row = new WrapPanel();
         Space(pane, row, 8);
         Space(pane, modeResult, 3);

@@ -18,9 +18,9 @@ copy_point(Float:dest[3],const Float:source[3])
     for(new i=0;i<3;i++) dest[i]=source[i];
 }
 
-bool:nav_hull(const Float:from[3],const Float:to[3],trace)
+bool:nav_hull(const Float:from[3],const Float:to[3],trace,actor=0)
 {
-    engfunc(EngFunc_TraceHull,from,to,IGNORE_MONSTERS,HULL_HUMAN,g_reflex,trace);
+    engfunc(EngFunc_TraceHull,from,to,IGNORE_MONSTERS,HULL_HUMAN,actor ? actor : g_reflex,trace);
     new Float:fraction;
     get_tr2(trace,TR_flFraction,fraction);
     return fraction>=0.985 && !get_tr2(trace,TR_StartSolid) && !get_tr2(trace,TR_AllSolid);
@@ -37,33 +37,34 @@ bool:nav_at(const Float:from[3],const Float:target[3],Float:radius)
     return nav_plane_distance(from,target)<=radius && floatabs(from[2]-target[2])<=24.0;
 }
 
-bool:nav_straight(const Float:from[3],const Float:to[3],trace)
+bool:nav_straight(const Float:from[3],const Float:to[3],trace,actor)
 {
     new Float:distance=get_distance_f(from,to);
     if(distance>352.0 || floatabs(from[2]-to[2])>72.0) return false;
-    if(!nav_hull(from,to,trace)){
+    if(!nav_hull(from,to,trace,actor)){
         new Float:a[3], Float:b[3];
         copy_point(a,from);copy_point(b,to);
         a[2]+=18.0;b[2]+=18.0;
-        if(!nav_hull(from,a,trace) || !nav_hull(a,b,trace)) return false;
+        if(!nav_hull(from,a,trace,actor) || !nav_hull(a,b,trace,actor)) return false;
     }
     new Float:sample[3], Float:drop[3], Float:fraction, steps=max(1,floatround(distance/64.0,floatround_ceil));
     for(new i=1;i<=steps;i++){
         for(new k=0;k<3;k++) sample[k]=from[k]+(to[k]-from[k])*float(i)/float(steps);
         sample[2]+=18.0;
         copy_point(drop,sample);drop[2]-=52.0;
-        engfunc(EngFunc_TraceHull,sample,drop,IGNORE_MONSTERS,HULL_HUMAN,g_reflex,trace);
+        engfunc(EngFunc_TraceHull,sample,drop,IGNORE_MONSTERS,HULL_HUMAN,actor,trace);
         get_tr2(trace,TR_flFraction,fraction);
         if(get_tr2(trace,TR_StartSolid) || fraction>=1.0) return false;
     }
     return true;
 }
 
-bool:nav_walk(const Float:from[3],const Float:to[3],trace)
+bool:nav_walk(const Float:from[3],const Float:to[3],trace,actor=0)
 {
+    if(!actor) actor=g_reflex;
     new Float:distance=nav_plane_distance(from,to);
     if(distance>352.0 || floatabs(from[2]-to[2])>100.0) return false;
-    if(nav_straight(from,to,trace)) return true;
+    if(nav_straight(from,to,trace,actor)) return true;
     new steps=max(1,floatround(distance/20.0,floatround_ceil));
     new Float:prior[3], Float:sample[3], Float:drop[3], Float:raised[3], Float:fraction;
     copy_point(prior,from);
@@ -71,16 +72,16 @@ bool:nav_walk(const Float:from[3],const Float:to[3],trace)
         for(new k=0;k<2;k++) sample[k]=from[k]+(to[k]-from[k])*float(i)/float(steps);
         sample[2]=prior[2]+18.0;
         copy_point(drop,sample);drop[2]-=52.0;
-        engfunc(EngFunc_TraceHull,sample,drop,IGNORE_MONSTERS,HULL_HUMAN,g_reflex,trace);
+        engfunc(EngFunc_TraceHull,sample,drop,IGNORE_MONSTERS,HULL_HUMAN,actor,trace);
         get_tr2(trace,TR_flFraction,fraction);
         if(get_tr2(trace,TR_StartSolid) || get_tr2(trace,TR_AllSolid) || fraction>=1.0) return false;
         get_tr2(trace,TR_vecEndPos,sample);
         sample[2]+=0.5;
-        if(!nav_hull(prior,sample,trace)){
+        if(!nav_hull(prior,sample,trace,actor)){
             copy_point(raised,prior);raised[2]+=18.0;
-            if(!nav_hull(prior,raised,trace)) return false;
+            if(!nav_hull(prior,raised,trace,actor)) return false;
             drop[0]=sample[0];drop[1]=sample[1];drop[2]=raised[2];
-            if(!nav_hull(raised,drop,trace) || !nav_hull(drop,sample,trace)) return false;
+            if(!nav_hull(raised,drop,trace,actor) || !nav_hull(drop,sample,trace,actor)) return false;
         }
         copy_point(prior,sample);
     }
@@ -139,21 +140,13 @@ nav_reset()
     g_nav_result=nav_unavailable;
 }
 
-bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
+nav_goal_costs(const Float:goal[3],trace,Float:cost[NAV_LIMIT],parents[NAV_LIMIT],actor,blocked_from,blocked_to)
 {
-    static Float:cost[NAV_LIMIT], parents[NAV_LIMIT], bool:visited[NAV_LIMIT];
-    g_nav_count_path=g_nav_cursor=0;
-    g_nav_last_node=NAV_NONE;
-    g_nav_progress=now;
-    copy_point(g_nav_position,from);
-    g_nav_retry=now+0.65;
-    copy_point(g_nav_dest,goal);
-    // Search backwards from the known goal to price alternative attachments
-    // under the same graph and legality checks.
+    static bool:visited[NAV_LIMIT];
     for(new n=0;n<g_nav_count;n++){
         visited[n]=false;
         parents[n]=NAV_NONE;
-        cost[n]=nav_walk(g_nav_node[n],goal,trace) ? get_distance_f(g_nav_node[n],goal) : 999999.0;
+        cost[n]=nav_walk(g_nav_node[n],goal,trace,actor) ? get_distance_f(g_nav_node[n],goal) : 999999.0;
     }
     for(new i=0;i<g_nav_count;i++){
         new best=NAV_NONE, Float:bestCost=999999.0;
@@ -164,11 +157,25 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
         visited[best]=true;
         for(new n=0;n<g_nav_count;n++){
             if(visited[n] || !g_nav_links[best][n]) continue;
-            if(now<g_nav_block_until && n==g_nav_block_from && best==g_nav_block_to) continue;
+            if(n==blocked_from && best==blocked_to) continue;
             new Float:link=bestCost+get_distance_f(g_nav_node[best],g_nav_node[n]);
             if(link<cost[n]){cost[n]=link;parents[n]=best;}
         }
     }
+}
+
+bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
+{
+    static Float:cost[NAV_LIMIT], parents[NAV_LIMIT];
+    g_nav_count_path=g_nav_cursor=0;
+    g_nav_last_node=NAV_NONE;
+    g_nav_progress=now;
+    copy_point(g_nav_position,from);
+    g_nav_retry=now+0.65;
+    copy_point(g_nav_dest,goal);
+    // Price attachments by searching backwards from the goal.
+    nav_goal_costs(goal,trace,cost,parents,g_reflex,
+        now<g_nav_block_until ? g_nav_block_from : NAV_NONE,g_nav_block_to);
     new primary=NAV_NONE,alternate=NAV_NONE;
     new Float:first=999999.0,Float:second=999999.0;
     new zone_goal=equal(g_goal,"objective") && equal(g_reason,"approach_site") && g_site_choice>=0 ? 1+g_site_choice : 0;

@@ -159,7 +159,7 @@ function Invoke-InlineLobby {
                     try{
                         Open-LobbyClient -Kind $kind
                         $detail=if($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
-                            else{'Client launch requested. Join T or CT. H opens teammate orders. F9 enables the teammate and Learning.'}
+                            else{'Client launch requested. Join T or CT. H opens teammate orders. F9 toggles your autopilot.'}
                     }
                     catch{$detail=$_.Exception.Message}
                 }

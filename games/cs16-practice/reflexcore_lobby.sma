@@ -3,6 +3,7 @@
 #include <fun>
 #include <hamsandwich>
 #include "reflexcore_lobby_actor.inc"
+#include "reflexcore_lobby_pilot.inc"
 
 new g_ammo[33], g_bhop[33];
 new bool:g_watch[33];
@@ -13,6 +14,8 @@ public plugin_init()
     register_plugin("ReflexCore Local Lobby", LOBBY_VERSION, "ReflexCore");
     register_clcmd("rc_lobby", "show_lobby");
     register_clcmd("rc_lobby_enable", "enable_lobby_teammate");
+    register_clcmd("rc_pilot", "toggle_pilot");
+    register_forward(FM_CmdStart,"pilot_command");
     register_cvar("rc_lobby_studio","0");
     register_clcmd("rc_lobby_bhop", "toggle_bhop");
     register_forward(FM_PlayerPreThink, "held_jump");
@@ -293,6 +296,9 @@ public client_putinserver(id) {
             set_task(1.5,"probe_spectate",12000+id,data,1);
         }
     }
+}
+public client_disconnected(id) {
+    if(id==g_pilot_id) release_pilot(id);
 }
 public team_changed(){
     new id=read_data(1);

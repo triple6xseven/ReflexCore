@@ -63,15 +63,15 @@ The qualified ReflexVision split was published and installed separately. A deskt
 
 In Studio, choose **Start local teammate**, launch or connect to its private
 loopback server, then join T or CT. **H** opens teammate orders and aim
-profiles. **F9** starts or resumes the teammate and requests Learning from
-Studio. A different server does not have the owned teammate module and does
-not accept this command. If the client was already open when the keys were
+profiles. **F9** toggles the local player's autopilot. **Enable Learning** in
+Studio controls collection independently. Autopilot is limited to the owned
+Studio lobby. If the client was already open when the keys were
 installed or updated, use **Copy join command** to reload the key config and
 connect to the exact owned lobby. The default CS16ReplayClient executable
 can serve both the ordinary launch and the Sandboxie spectator. An ordinary
 window from that executable leaves the spectator slot available.
 
-In a Windows loopback check with the normal launcher and an ordinary game
+In a historical Windows loopback check with the former F9 binding and an ordinary game
 client, the actor acknowledged Hold, then a physical-keyboard-equivalent F9
 event resumed the actor and changed the server mode from Off to Learn.
 Studio also applied Learn and Off before the fitting threshold. H and the
