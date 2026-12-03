@@ -185,7 +185,7 @@ namespace ReflexCore.Control
             var page=pages.SelectedTab;
             if(pages.SelectedIndex!=index || page==null || !page.Visible)
                 throw new InvalidOperationException("Hosted Studio page did not open: "+index);
-            var buttons=FindHostedActions(page).Where(button=>button.Visible).ToArray();
+            var buttons=FindHostedControls<ReflexCore.Diagnostics.HostedAction>(page).Where(button=>button.Visible).ToArray();
             foreach(var caption in captions.Concat(firstSection==null?new string[0]:new[]{firstSection,secondSection})){
                 var button=buttons.Single(item=>item.Text==caption);
                 var bounds=page.RectangleToClient(button.RectangleToScreen(button.ClientRectangle));
@@ -195,6 +195,10 @@ namespace ReflexCore.Control
                     page.RectangleToClient(other.RectangleToScreen(other.ClientRectangle)))))
                     throw new InvalidOperationException("Hosted Studio actions overlap: "+caption);
             }
+            if(index==1){
+                buttons.OfType<ThemedModelPicker>().Single().VerifyMenu();
+                FindHostedControls<ReflexCore.Diagnostics.HostedScrollPanel>(page).Single(panel=>panel.Visible).VerifyScroll();
+            }
             if(firstSection==null)return;
             var first=buttons.Single(button=>button.Text==firstSection);
             var second=buttons.Single(button=>button.Text==secondSection);
@@ -203,12 +207,12 @@ namespace ReflexCore.Control
                 throw new InvalidOperationException("Hosted Studio section selection did not update: "+secondSection);
             first.PerformClick();
         }
-        static IEnumerable<ReflexCore.Diagnostics.HostedAction> FindHostedActions(System.Windows.Forms.Control root)
+        static IEnumerable<T> FindHostedControls<T>(System.Windows.Forms.Control root) where T:System.Windows.Forms.Control
         {
             foreach(System.Windows.Forms.Control child in root.Controls){
-                var action=child as ReflexCore.Diagnostics.HostedAction;
+                var action=child as T;
                 if(action!=null)yield return action;
-                foreach(var descendant in FindHostedActions(child))yield return descendant;
+                foreach(var descendant in FindHostedControls<T>(child))yield return descendant;
             }
         }
         int apiTestBusy=0;
@@ -530,23 +534,29 @@ namespace ReflexCore.Control
             var credentials=HostedSection(ai,"Credentials");
             modelText=HostedLabel(credentials,"API key: checking…");
             HostedLabel(credentials,"API key");
-            keyInput=new TextBox{PasswordChar='●',BorderStyle=BorderStyle.FixedSingle,Dock=DockStyle.Fill,
+            keyInput=new TextBox{PasswordChar='●',BorderStyle=BorderStyle.None,Dock=DockStyle.Fill,
                 AccessibleName="API key",Margin=new Padding(0,0,0,10)};
-            credentials.Controls.Add(keyInput);
+            var keyField=ReflexCore.Diagnostics.HostedChrome.Field(keyInput);
+            keyField.Dock=DockStyle.Top;
+            credentials.Controls.Add(keyField);
             var keyButtons=HostedActions(credentials);
             AddHostedAction(keyButtons,"Save API key",SaveKey,true);
             AddHostedAction(keyButtons,"Delete key",DeleteKey,false,true);
             HostedLabel(credentials,"Windows DPAPI protects the locally stored key. Requests go to OpenAI over HTTPS.");
             var model=HostedSection(ai,"Model");
             HostedLabel(model,"Model ID (for example, gpt-4.1-mini)");
-            modelInput=new TextBox{Text=LoadModel(),BorderStyle=BorderStyle.FixedSingle,Dock=DockStyle.Fill,
+            modelInput=new TextBox{Text=LoadModel(),BorderStyle=BorderStyle.None,Dock=DockStyle.Fill,
                 AccessibleName="Model ID",Margin=new Padding(0,0,0,10)};
-            model.Controls.Add(modelInput);
+            var modelField=ReflexCore.Diagnostics.HostedChrome.Field(modelInput);
+            modelField.Dock=DockStyle.Top;
+            model.Controls.Add(modelField);
             AddHostedAction(HostedActions(model),"Save model",SaveModel);
             var connection=HostedSection(ai,"Connection");
             HostedLabel(connection,"The test makes one OpenAI API request and may incur a charge.");
             AddHostedAction(HostedActions(connection),"Test API connection",TestApiConnection,true);
             apiTestText=HostedLabel(connection,"Connection untested.");
+            WrapHostedSections(game);
+            WrapHostedSections(ai);
             timer=new System.Windows.Forms.Timer();timer.Interval=950;
             timer.Tick+=(sender,args)=>{
                 string lifecycle=Path.Combine(root,"data","bridge","ui-lifecycle.txt");
@@ -573,6 +583,13 @@ namespace ReflexCore.Control
                     }catch{}
                 }
             };timer.Start();Disposed+=delegate{timer.Dispose();};UpdateStatus();
+        }
+        static void WrapHostedSections(TabPage page)
+        {
+            var stack=page.Controls[0];
+            page.Controls.Remove(stack);
+            page.AutoScroll=false;
+            page.Controls.Add(new ReflexCore.Diagnostics.HostedScrollPanel(stack));
         }
         TableLayoutPanel HostedSection(TabPage page,string title)
         {
