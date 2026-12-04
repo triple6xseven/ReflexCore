@@ -90,3 +90,14 @@ function Set-LobbyKeys([string]$Exe,[string]$AssetsRoot){
     $suffix=[Text.Encoding]::ASCII.GetBytes([Environment]::NewLine+'exec reflexcore-lobby.cfg'+[Environment]::NewLine)
     Write-LobbyConfig $cfg ([byte[]]($prefix+$suffix)) $expected
 }
+
+# GoldSrc reads these bindings at startup. Saving files for an open client
+# does not change the command currently assigned to its physical F9 key.
+function Set-LobbyKeysForRunningClient([string]$Exe,[DateTime]$StartedUtc,[string]$AssetsRoot){
+    Set-LobbyKeys $Exe $AssetsRoot
+    $game=Join-Path ([IO.Path]::GetDirectoryName($Exe)) 'cstrike'
+    foreach($name in 'reflexcore-lobby.cfg','userconfig.cfg'){
+        if([IO.File]::GetLastWriteTimeUtc((Join-Path $game $name)) -gt $StartedUtc){return $true}
+    }
+    return $false
+}

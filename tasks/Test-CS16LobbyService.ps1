@@ -13,6 +13,10 @@ $configuration=@{}
 if($Runtime){$configuration.runner_exe=(Get-Item -LiteralPath $Runtime -ErrorAction Stop).FullName}
 [IO.File]::WriteAllText((Join-Path $settings 'cs16-practice.json'),($configuration|ConvertTo-Json -Compress))
 $engine=Join-Path $fixture 'InlineLobbyService.ps1'
+[IO.File]::Copy((Join-Path $root 'tools/CS16ClientBindings.ps1'),(Join-Path $fixture 'CS16ClientBindings.ps1'))
+$assets=Join-Path $fixture 'assets'
+[void][IO.Directory]::CreateDirectory($assets)
+[IO.File]::Copy((Join-Path $root 'games/cs16-practice/reflexcore-lobby.cfg'),(Join-Path $assets 'reflexcore-lobby.cfg'))
 $source=[IO.File]::ReadAllText((Join-Path $root 'tools/ReflexCore-CS16LobbyService.ps1'))
 $original='Local\ReflexCoreTeamPlay'
 if(!$source.Contains($original)){throw 'Inline lobby mutex no longer found.'}
@@ -24,6 +28,8 @@ $ErrorActionPreference='Stop'
 $private=$Base
 $root=$Base
 $port=27164
+$assets=Join-Path $Base 'assets'
+. (Join-Path $Base 'CS16ClientBindings.ps1')
 . (Join-Path $Base 'InlineLobbyService.ps1')
 function Start-Lobby {
     $script:lobbyAddonRoot=Join-Path $Base 'cstrike/addons/reflex-lobby'
@@ -43,7 +49,7 @@ function Open-LobbyClient { [IO.File]::WriteAllText((Join-Path $Base 'join.obser
 function Get-LobbyLanAddress { throw 'No trusted LAN address in this fixture.' }
 # The fixture has a real Windows UDP endpoint and no game window. Only the
 # initiating PowerShell process stands in for the ordinary game window.
-function Test-OrdinaryPlayerWindow($ClientProcess){ return $ClientProcess.Id -eq $OwnerProcessId }
+function Get-OrdinaryPlayerImage($ClientProcess){ if($ClientProcess.Id -eq $OwnerProcessId){return (Join-Path $Base 'client/hl.exe')} }
 Invoke-InlineLobby
 '@)
 $workers=@()
@@ -175,9 +181,27 @@ try{
         $created=$owner.StartTime.ToUniversalTime().ToFileTimeUtc()
         $port=$udp.Client.LocalEndPoint.Port
         $gameStatus=$actorLines+@('learning_mode=off','pilot_link=disconnected','pilot_mode=manual','host_userid=17',"host_port=$port")
+        $game=Join-Path $fixture 'client/cstrike'
+        [void][IO.Directory]::CreateDirectory($game)
+        [IO.File]::WriteAllText((Join-Path $fixture 'client/hl.exe'),'fixture executable identity')
+        $binding=Join-Path $game 'reflexcore-lobby.cfg'
+        [IO.File]::WriteAllText($binding,'bind "F9" "old_action"')
+        $originalHash=(Get-FileHash -LiteralPath $binding).Hash
+        $expectedHash=(Get-FileHash -LiteralPath (Join-Path $assets 'reflexcore-lobby.cfg')).Hash
         # Warm the Windows networking provider before publishing the fresh actor packet.
         if((Get-NetUDPEndpoint -LocalPort $port).OwningProcess -ne $owner.Id){throw 'Fixture endpoint owner mismatch.'}
-        foreach($case in 'connected','disconnected','changed_user','reused_pid','foreign','stale'){
+        foreach($case in 'changed_user','reused_pid','foreign','stale','disconnected','restart_keys','connected','keys_unavailable'){
+            if($case -eq 'connected'){
+                # The next client launch reads the previously saved files at startup.
+                foreach($name in 'userconfig.cfg','reflexcore-lobby.cfg'){
+                    [IO.File]::SetLastWriteTimeUtc((Join-Path $game $name),$owner.StartTime.ToUniversalTime().AddSeconds(-1))
+                }
+            }
+            if($case -eq 'keys_unavailable'){
+                # A changed configuration with a damaged content-addressed backup must refuse repair.
+                [IO.File]::WriteAllText($binding,'bind "F9" "old_action"')
+                [IO.File]::WriteAllText(($binding+'.reflex-'+$originalHash+'.bak'),'damaged backup')
+            }
             [IO.File]::WriteAllLines($actorFile,$gameStatus)
             if($case -eq 'foreign'){[IO.File]::WriteAllLines($actorFile,($gameStatus -replace $identity,$foreign))}
             if($case -eq 'stale'){[IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-12))}
@@ -194,8 +218,19 @@ try{
                     [IO.File]::ReadAllText($link) -cne "$identity $mode" -or $observed.actor.pilot_mode -cne 'manual'){
                     throw "Selected UDP player resolution or manual control changed: $case"
                 }
+            }elseif($case -in 'restart_keys','keys_unavailable'){
+                if($observed.selected_player.state -cne $case -or $observed.selected_player.userid -cne '17' -or
+                    [IO.File]::ReadAllText($link) -cne $before){throw "An unresolved F9 binding changed the player link: $case"}
+                if($case -ceq 'restart_keys' -and ((Get-FileHash $binding).Hash -cne $expectedHash -or
+                    (Get-FileHash ($binding+'.reflex-'+$originalHash+'.bak')).Hash -cne $originalHash)){
+                    throw 'The verified open client did not retain the original binding and save the current one.'
+                }
             }elseif($observed.selected_player.state -cne 'unverified' -or [IO.File]::ReadAllText($link) -cne $before){
                 throw "A stale or substituted player changed F9 permission: $case"
+            }
+            if($case -notin 'restart_keys','connected','keys_unavailable' -and
+                ((Get-FileHash $binding).Hash -cne $originalHash -or [IO.File]::Exists((Join-Path $game 'userconfig.cfg')))){
+                throw "A refused request or Disconnect modified client settings: $case"
             }
         }
     }finally{$udp.Dispose()}

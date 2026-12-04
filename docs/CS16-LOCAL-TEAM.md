@@ -18,7 +18,9 @@ To check the installed build, start the preset once with Reflex on each side. Co
 
 Choose **Connect Reflex to CS 1.6** when you are already playing on the Studio server.
 Studio checks the selected game's Windows process and UDP endpoint against the current
-match and shows the confirmed player number. **Disconnect Reflex** requests manual control
+match and shows the confirmed player number. If the selected client needs updated F9 keys,
+Studio saves a backup and asks you to restart CS and rejoin when ready.
+**Disconnect Reflex** requests manual control
 for that same player. If you have a separate local match open while a Studio server is
 running, select **Use my New Game** when prompted.
 

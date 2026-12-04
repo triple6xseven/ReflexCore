@@ -93,10 +93,11 @@ function Get-ConnectedLobbyPlayer($ClientProcess,[string]$Addons,[string]$Sessio
         $current.host_userid -ceq $actor.host_userid -and $current.host_port -ceq $actor.host_port){return $userId}
 }
 
-function Test-OrdinaryPlayerWindow($ClientProcess){
-    return ($ClientProcess.ProcessName -ieq 'hl' -and $ClientProcess.MainWindowHandle -ne 0 -and
-        !$ClientProcess.MainWindowTitle.StartsWith('[#]') -and
-        !@(Get-LobbyModulePaths $ClientProcess | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count)
+function Get-OrdinaryPlayerImage($ClientProcess){
+    if($ClientProcess.ProcessName -ine 'hl' -or $ClientProcess.MainWindowHandle -eq 0 -or
+        $ClientProcess.MainWindowTitle.StartsWith('[#]') -or
+        @(Get-LobbyModulePaths $ClientProcess | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){return}
+    return $ClientProcess.MainModule.FileName
 }
 
 # The client is already running. Changing its F9 permission must never join
@@ -107,17 +108,28 @@ function Set-SelectedPlayerLink([string]$Request,[string]$Addons,[string]$Sessio
     $client=$null
     try{
         $client=[Diagnostics.Process]::GetProcessById([int]$processId)
-        if($client.StartTime.ToUniversalTime().ToFileTimeUtc() -ne [long]$created -or
-            !(Test-OrdinaryPlayerWindow $client)){return $reply}
+        $started=$client.StartTime.ToUniversalTime()
+        if($started.ToFileTimeUtc() -ne [long]$created){return $reply}
+        $image=Get-OrdinaryPlayerImage $client
+        if(!$image){return $reply}
         $user=Get-ConnectedLobbyPlayer $client $Addons $SessionId
         if(!$user -or ($expectedUser -ne '0' -and [string]$user -cne $expectedUser)){return $reply}
         $actor=Read-InlineActor $Addons $SessionId
         if(!$actor -or $actor.host_userid -cne [string]$user -or $actor.pilot_link -cnotin 'connected','disconnected' -or
            (Test-InlineLobbyCancelled)){return $reply}
+        $reply.userid=[string]$user
+        if($mode -ceq 'connected'){
+            try{
+                if(Set-LobbyKeysForRunningClient $image $started $assets){
+                    $reply.state='restart_keys'
+                    return $reply
+                }
+            }catch{$reply.state='keys_unavailable';return $reply}
+            if((Get-ConnectedLobbyPlayer $client $Addons $SessionId) -ne $user -or (Test-InlineLobbyCancelled)){return $reply}
+        }
         $reply.written=[DateTime]::UtcNow.ToString('o')
         Write-InlineLobbyFile (Join-Path $Addons 'pilot-link.txt') "$SessionId $mode"
         $reply.state='sent'
-        $reply.userid=[string]$user
     }catch{ $reply.state='unverified' }
     finally{if($client){$client.Dispose()}}
     return $reply

@@ -229,7 +229,6 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
             throw 'The open client is not a supported Counter-Strike 1.6 installation.'
         }
         $game=Join-Path (Split-Path $client.Path) 'cstrike'
-        $keys=Join-Path $game 'reflexcore-lobby.cfg'
         $player=if($ServiceRoot){Get-ConnectedLobbyPlayer $client $script:lobbyAddonRoot (Split-Path $ServiceRoot -Leaf)}
         if($Kind -eq 'confirm'){
             $offer=$script:joinOffer
@@ -239,10 +238,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
                 throw 'The game or join offer changed. Choose Join Studio server again.'
             }
         }else{$script:joinOffer=$null}
-        Set-LobbyKeys $client.Path $assets
-        $started=$client.StartTime.ToUniversalTime()
-        $restartKeys=[IO.File]::GetLastWriteTimeUtc($keys) -gt $started -or
-            [IO.File]::GetLastWriteTimeUtc((Join-Path $game 'userconfig.cfg')) -gt $started
+        $restartKeys=Set-LobbyKeysForRunningClient $client.Path $client.StartTime.ToUniversalTime() $assets
         if($player){
             if($restartKeys){return "Connected to player #$player. New F9 keys are saved. Restart the client once and reconnect to load them."}
             return "Connected to player #$player at ${address}:$port. Join T or CT, then press F9."

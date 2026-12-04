@@ -81,6 +81,17 @@ public sealed partial class StudioWindow
             {
                 if (csLobby.PlayerReply("id") == playerRequest)
                 {
+                    if (csLobby.PlayerReply("state") == "restart_keys")
+                    {
+                        Release("F9 settings saved for player #" + csLobby.PlayerReply("userid") +
+                            ". When ready, restart this CS client, rejoin the Studio server and select Connect Reflex to CS 1.6.");
+                        return;
+                    }
+                    if (csLobby.PlayerReply("state") == "keys_unavailable")
+                    {
+                        Release("Studio could not verify or save the F9 binding for this client. Use Choose client and install keys… and reconnect.");
+                        return;
+                    }
                     if (csLobby.PlayerReply("state") != "sent")
                     {
                         Release("Studio could not verify this CS player on its server. Choose Join Studio server, or Use my New Game for your own match.");
