@@ -16,6 +16,19 @@ try{
     [IO.File]::WriteAllText($client,'disposable client identity')
     [IO.File]::WriteAllText((Join-Path $game 'liblist.gam'),'game "Counter-Strike"')
     . (Join-Path $runtime 'tools/CS16ClientBindings.ps1')
+    $junction=Join-Path $fixture 'linked-client'
+    $null=New-Item -ItemType Junction -Path $junction -Target $game
+    try {
+        $blocked=$false
+        try { Assert-LobbyClientPath (Join-Path $junction 'not-created/yet.cfg') }
+        catch { $blocked=$_.Exception.Message -like '*linked configuration*' }
+        Assert-KeyTest $blocked 'An absent file under a linked directory passed the client path check.'
+        Assert-LobbyClientPath (Join-Path $game 'not-created/yet.cfg')
+    } finally {
+        if([IO.File]::GetAttributes($junction) -band [IO.FileAttributes]::ReparsePoint){
+            [IO.Directory]::Delete($junction)
+        }
+    }
     $choices=Join-Path $env:LOCALAPPDATA 'ReflexCore'
     $copy=Join-Path $choices 'CS16ReplayClient/hl.exe'
     $copyGame=Join-Path (Split-Path $copy) 'cstrike'

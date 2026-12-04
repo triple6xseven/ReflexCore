@@ -6,6 +6,10 @@
 
 - Show one Start/Stop control for the Studio server and separate joining a server from connecting a New Game profile. Allow explicit player disconnect while the game stays open.
 
+## Unreleased - Studio lobby controls
+
+- Show a single Start/Stop control and the private server's terminal state. Ordinary launches now use the selected game installation. Explicit game probes use the replay fixture.
+
 ## Unreleased - Learning controls
 
 - Show the Learning mode and approach counts reported by the running lobby. Match each confirmation to its request and session, including repeated selections of the same mode.
