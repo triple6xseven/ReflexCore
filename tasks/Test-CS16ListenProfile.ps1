@@ -66,7 +66,27 @@ try{
         (Get-FileHash -LiteralPath (Join-Path $profilePath 'amxmodx/plugins/reflexcore_lobby.amxx')).Hash -ine $manifest.plugin_sha256){
         throw 'Map or server module mismatch after preparation.'
     }
-    if((Prepare).code -ne 0){throw 'Preparing an unchanged profile failed.'}
+    # Match the Studio child-process entry point. Desktop clients can inherit
+    # a search path with no Windows PowerShell modules, including Get-FileHash.
+    $start=[Diagnostics.ProcessStartInfo]::new()
+    $start.FileName=$engine
+    $start.Arguments='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$helper+'" -Client "'+$client+'"'
+    $start.WorkingDirectory=$runtime
+    $start.UseShellExecute=$false
+    $start.CreateNoWindow=$true
+    $start.EnvironmentVariables['PSModulePath']=Join-Path $fixture 'empty-modules'
+    $start.RedirectStandardOutput=$true
+    $worker=[Diagnostics.Process]::Start($start)
+    try{
+        $output=$worker.StandardOutput.ReadToEndAsync()
+        if(!$worker.WaitForExit(45000)){throw 'Preparing the unchanged profile timed out.'}
+        if($worker.ExitCode -ne 0 -or $output.Result.Trim() -cne ($profileId+' de_reflex_dust2')){
+            throw 'Repeated profile preparation depends on inherited developer modules.'
+        }
+    }finally{
+        if(!$worker.HasExited){$worker.Kill();$worker.WaitForExit()}
+        $worker.Dispose()
+    }
     $config=Join-Path $profilePath 'meta.ini'
     [IO.File]::AppendAllText($config,'changed')
     $result=Prepare

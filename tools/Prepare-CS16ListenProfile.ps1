@@ -11,6 +11,9 @@ trap {
     }
     exit 1
 }
+# Studio can inherit a PowerShell 7 module path while running Windows PowerShell.
+# Resolve the hashing cmdlet from this child host's own installation.
+Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $runtime=Split-Path $PSScriptRoot -Parent
 $settingsDir=Join-Path $runtime 'data/settings'
 $settings=Get-Content -LiteralPath (Join-Path $settingsDir 'cs16-practice.json') -Raw | ConvertFrom-Json
