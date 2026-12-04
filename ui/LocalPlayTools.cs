@@ -103,6 +103,8 @@ public sealed partial class StudioWindow
         var historySession = "";
         var historyDue = DateTime.MinValue;
         var eligible = 0L;
+        var trainingSession = "";
+        var trainingMode = "";
         var fitAllowed = false;
         var localFit = false;
         var cancelRequested = false;
@@ -120,7 +122,8 @@ public sealed partial class StudioWindow
         void Enable()
         {
             foreach (var button in modes.Values) button.IsEnabled = !isBusy && csLobby.Ready;
-            fitButton.IsEnabled = backendReady && fitAllowed && !isBusy && csLobby.Ready && currentMode == "learn" && eligible >= 24 &&
+            fitButton.IsEnabled = backendReady && fitAllowed && !isBusy && csLobby.Ready &&
+                trainingSession == csLobby.Identity && currentMode == "learn" && trainingMode == "learn" && eligible >= 24 &&
                 csLobby.Actor("learning_admitted").Length == 0;
             cancelButton.IsEnabled = localFit && !cancelRequested;
             refreshButton.IsEnabled = !isBusy && !reading;
@@ -172,6 +175,9 @@ public sealed partial class StudioWindow
                 summary.Text += "  ·  Collection suspended for aim practice";
             else if (fresh && csLobby.Actor("practice") == "finished")
                 summary.Text += "  ·  Collection resumes next round after aim practice";
+
+            var controller = fresh ? Count("policy") : "";
+            if (controller.Length == 64) summary.Text += "  ·  Controller " + controller.Substring(0, 12);
             if (requestSession.Length != 0 && requestSession != identity)
             {
                 modeResult.Text = requestId.Length == 0 ? "" : "The match ended before the request was confirmed.";
@@ -244,6 +250,8 @@ public sealed partial class StudioWindow
                 }
                 backendReady = identity.Length == 32 && WidgetSettings.Bool(values, "ready") &&
                     WidgetSettings.String(values, "session") == identity;
+                trainingSession = backendReady ? identity : "";
+                trainingMode = WidgetSettings.String(values, "mode");
                 eligible = (long)WidgetSettings.Number(values, "samples", 0);
                 var validation = WidgetSettings.String(values, "qualification", "NOT_RUN");
                 progress.Text = "Training history  ·  V1 evaluation " + Display(validation) + "  ·  " +
@@ -305,7 +313,9 @@ public sealed partial class StudioWindow
                 requestSession = csLobby.Identity;
                 requestedMode = mode;
                 requestClock.Restart();
-                modeResult.Text = "Waiting for the game to confirm " + ModeLabel(mode) + "…";
+                historyDue = DateTime.MinValue;
+                modeResult.Text = requestId.Length > 0 ? "Waiting for the game to confirm " + ModeLabel(mode) + "…" :
+                    "Sent " + ModeLabel(mode) + " to the legacy lobby service. Update the service and module for per-click confirmation.";
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
@@ -331,7 +341,8 @@ public sealed partial class StudioWindow
 
         void Fit()
         {
-            if (isBusy || !backendReady || !fitAllowed || !csLobby.Ready || eligible < 24 || currentMode != "learn" ||
+            if (isBusy || !backendReady || !fitAllowed || !csLobby.Ready || eligible < 24 ||
+                trainingSession != csLobby.Identity || trainingMode != "learn" ||
                 csLobby.Actor("learning_admitted").Length > 0 ||
                 !TryLearningPaths(out var runner, out var learning)) return;
             isBusy = localFit = true;

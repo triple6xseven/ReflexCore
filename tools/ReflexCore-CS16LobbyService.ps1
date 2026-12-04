@@ -62,9 +62,11 @@ function Read-InlineActor([string]$Addons,[string]$SessionId){
                 $snapshot[$matches[1]]=$matches[2]
             }
         }
-        if($snapshot.schema -ceq 'reflexcore.cs16.actor.v1' -and $snapshot.ContainsKey('learning_memory_rejected')){
+        if($snapshot.schema -ceq 'reflexcore.cs16.actor.v1'){
             if($snapshot.ContainsKey('actor_session') -and $snapshot.actor_session -cne $SessionId){return $null}
             if($snapshot.ContainsKey('learning_session') -and $snapshot.learning_session -cne $SessionId){return $null}
+            if(($snapshot.ContainsKey('actor_session') -or $snapshot.ContainsKey('learning_session') -or
+                $snapshot.ContainsKey('learning_request')) -and !$snapshot.ContainsKey('learning_memory_rejected')){return $null}
             $snapshot.observed_utc=$item.LastWriteTimeUtc.ToString('o')
             return $snapshot
         }
@@ -83,7 +85,7 @@ function Get-ConnectedLobbyPlayer($ClientProcess,[string]$Addons,[string]$Sessio
     if($owners.Count -eq 1 -and $owners[0] -eq $ClientProcess.Id -and !$ClientProcess.HasExited){return $userId}
 }
 
-function Set-InlineLearningMode([string]$Mode,[string]$RequestId){
+function Set-InlineLearningMode([string]$Mode,[string]$RequestId=[Guid]::NewGuid().ToString('N')){
     $learning=Join-Path $script:lobbyAddonRoot 'learning'
     $runner=@(
         (Join-Path $root 'target/release/reflexcore-cs16-learning.exe')
@@ -114,7 +116,7 @@ function Set-InlineLearningMode([string]$Mode,[string]$RequestId){
                 }
                 if(Test-InlineLobbyCancelled){break}
             }
-            if(!$worker.HasExited){$worker.Kill()}
+            if(!$worker.HasExited){$worker.Kill();$null=$worker.WaitForExit(1000)}
             return 'Learning runtime timed out or the lobby stopped. Check the actor status before retrying.'
         }finally{$worker.Dispose()}
     }catch{

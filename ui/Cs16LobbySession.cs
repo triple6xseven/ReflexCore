@@ -89,6 +89,11 @@ internal sealed class Cs16LobbySession : IDisposable
     {
         if (!Ready) throw new InvalidOperationException("The owned lobby is not running.");
         if (mode != "off" && mode != "observe" && mode != "learn") throw new ArgumentOutOfRangeException(nameof(mode));
+        if (!packet.ContainsKey("learning_request_id"))
+        {
+            Request("learning", mode);
+            return "";
+        }
         string id = Guid.NewGuid().ToString("N");
         Request("learning", id + " " + mode);
         return id;

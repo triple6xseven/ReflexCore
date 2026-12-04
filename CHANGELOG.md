@@ -4,6 +4,10 @@
 - Correlate Off, Observe and Learn with the owned session and the module's actual acknowledgement. Show live approach counters and retained training history separately.
 - Add explicit lobby visibility, team-specific practice bots and a bounded aim drill. The desktop demo checklist records the required interactive checks for this candidate.
 
+## Unreleased - Learning controls
+
+- Show the Learning mode and approach counts reported by the running lobby. Match each confirmation to its request and session, including repeated selections of the same mode.
+
 ## Unreleased - File effect verification
 
 - Resolve MCP task IDs independently of the Studio projection and enforce cancellation scope under the queue decision lock.
