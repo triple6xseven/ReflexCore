@@ -2,9 +2,14 @@ function Assert-LobbyClientPath([string]$Path){
     $part=[IO.Path]::GetFullPath($Path)
     if($part.StartsWith('\\')){throw 'Choose an ordinary local CS installation.'}
     while($part){
-        $entry=Get-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
-        if($entry -and ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){
-            throw 'Choose a client installation without linked configuration files or folders.'
+        # Inspect the directory entry itself, including links with a missing target.
+        # A future output may be absent, but every existing ancestor must be plain.
+        try {
+            if([IO.File]::GetAttributes($part) -band [IO.FileAttributes]::ReparsePoint){
+                throw 'Choose a client installation without linked configuration files or folders.'
+            }
+        } catch [IO.FileNotFoundException] {
+        } catch [IO.DirectoryNotFoundException] {
         }
         $part=[IO.Path]::GetDirectoryName($part)
     }

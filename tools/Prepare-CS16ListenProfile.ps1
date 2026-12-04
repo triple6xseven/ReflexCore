@@ -27,23 +27,13 @@ if($build.schema -cne 'reflexcore.cs16.lobby-build.v1' -or $build.pilot_protocol
    $build.plugin_sha256 -notmatch '^[a-f0-9]{64}$' -or $build.routes.Count -ne 4){
     throw 'Install the qualified host-pilot package in Studio first.'
 }
-function Assert-PlainPath([string]$Path){
-    $item=[IO.Path]::GetFullPath($Path)
-    if($item.StartsWith('\\')){throw 'A local game installation is required.'}
-    while($item){
-        if((Test-Path -LiteralPath $item) -and ((Get-Item -LiteralPath $item -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){
-            throw 'The profile cannot use linked directories or files.'
-        }
-        $item=[IO.Path]::GetDirectoryName($item)
-    }
-}
 function Require-Hash([string]$Path,[string]$Expected){
-    Assert-PlainPath $Path
+    Assert-LobbyClientPath $Path
     if(!(Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-FileHash -LiteralPath $Path).Hash -ine $Expected){
         throw ('The expected file differs or is missing: '+[IO.Path]::GetFileName($Path))
     }
 }
-Assert-PlainPath $Client
+Assert-LobbyClientPath $Client
 if(!(Test-Path -LiteralPath $Client -PathType Leaf) -or (Split-Path $Client -Leaf) -ine 'hl.exe'){throw 'Choose the installed Counter-Strike hl.exe.'}
 $game=Join-Path (Split-Path ([IO.Path]::GetFullPath($Client)) -Parent) 'cstrike'
 $reference=Join-Path (Split-Path $settings.server_exe -Parent) 'cstrike'
@@ -63,10 +53,10 @@ try{$profileId=[BitConverter]::ToString($hasher.ComputeHash($payload)).Replace('
 # The GoldSrc client splits +localinfo arguments at hyphens during startup.
 $base='addons/reflexlisten/'+$profileId
 $target=Join-Path $game $base
-Assert-PlainPath $target
+Assert-LobbyClientPath $target
 $mapName='de_dust2'
 $clientMap=Join-Path $game $original
-Assert-PlainPath $clientMap
+Assert-LobbyClientPath $clientMap
 if(!(Test-Path -LiteralPath $clientMap -PathType Leaf) -or (Get-FileHash -LiteralPath $clientMap).Hash -ine $build.map_sha256){
     $mapName='de_reflex_dust2'
 }
@@ -82,7 +72,7 @@ $gamedata='amxmodx/data/gamedata/'
 foreach($sub in 'common.games','modules.games','common.games/gamerules.games','common.games/entities.games/cstrike',
         'common.games/gamerules.games/cstrike','common.games/hostages.games/cstrike','common.games/others.games/cstrike','common.games/virtual.games/cstrike'){
     $dir=Join-Path $reference ('addons/'+$gamedata+$sub)
-    Assert-PlainPath $dir
+    Assert-LobbyClientPath $dir
     foreach($file in Get-ChildItem -LiteralPath $dir -File -Filter '*.txt'){
         $origins[$gamedata+$sub+'/'+$file.Name]=$file.FullName
         if($origins.Count -gt 135){throw 'Unexpected CS game data inventory.'}
@@ -99,7 +89,7 @@ foreach($name in $names){
 }
 [Array]::Sort($names,[StringComparer]::Ordinal)
 $inventory=foreach($name in $names){
-    Assert-PlainPath $origins[$name]
+    Assert-LobbyClientPath $origins[$name]
     $checks[$name]=(Get-FileHash -LiteralPath $origins[$name]).Hash
     $name+':'+$checks[$name].ToLowerInvariant()+[char]10
 }
@@ -143,7 +133,7 @@ try{
     }
     foreach($name in $files.Keys){
         $to=Join-Path $stage $name
-        Assert-PlainPath $to
+        Assert-LobbyClientPath $to
         $contents=$files[$name]+[char]10
         if(!$existing){
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
@@ -158,7 +148,7 @@ try{
     }
 }finally{
     if(!$existing -and (Test-Path -LiteralPath $stage)){
-        Assert-PlainPath $stage
+        Assert-LobbyClientPath $stage
         if([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($stage)) -ieq [IO.Path]::GetFullPath($parent) -and
            [IO.Path]::GetFileName($stage) -cmatch '^preparing-[0-9a-f]{32}$'){
             Remove-Item -LiteralPath $stage -Recurse -Force
@@ -167,7 +157,7 @@ try{
 }
 if($mapName -eq 'de_reflex_dust2'){
     $alias=Join-Path $game 'maps/de_reflex_dust2.bsp'
-    Assert-PlainPath $alias
+    Assert-LobbyClientPath $alias
     if(!(Test-Path -LiteralPath $alias)){
         $pending=$alias+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
         try{
