@@ -14,6 +14,10 @@ An alive operator receives the game's HE, flash and smoke grenades with replenis
 
 To check the installed build, start the preset once with Reflex on each side. Compare the menu count against the connected players. Throw each grenade and check the actual inventory. Switch aim profiles from Spectator, observe one target death, stop the drill, then confirm ordinary players and pre-existing bots are still present. Record the module identity and the result of each action. Compilation covers the Pawn interfaces; this manual check requires the owned game.
 
+## Local practice preview
+
+A separately installed **ReflexCore F9 - Local Practice (Preview)** shortcut opens the CS page without starting the desktop tray or Companion. Close any other Studio window when ready. Choose **Connect Reflex to CS 1.6**, **Use current CS client**, then **Launch or reconnect**. With CS closed, the preview launches the configured practice copy on the private Dust II map. An open primary client is identified separately from a spectator. A running unprepared client needs one restart. Join a team and press F9 twice to take and release control. Ordinary desktop shortcuts keep their installed release selection.
+
 ## Keys
 
 On the Windows candidate at `8fe9e92`, Studio attached to an already-running prepared Dust II listen match. The CT host selected through Studio (player 1) moved 88.1 engine units under F9, with 68 applied movement commands. A second F9 returned control and a manual W press moved the same player 44.7 units. Studio showed both transitions. This run started the prepared map on the command line. The New Game menu, separate dedicated teammate, LAN browser and Sandboxie require their own checks. The shipping desktop Learning build uses the earlier F9 binding.
