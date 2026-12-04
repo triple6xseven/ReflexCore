@@ -21,6 +21,7 @@ For your own **New Game**, use **Connect Reflex to CS 1.6**. Studio identifies t
 In the Studio lobby, join T or CT and press **F9** while alive. Wait for **Autopilot active**, then press **F9** again for **Manual**. **Disconnect Reflex from my player** disables F9 for that Studio server until you reconnect it. Teammate orders use **H**. To collect eligible approaches, choose **Observe** or **Learn** and check the mode acknowledged under **Learning**. Fitting has a separate admission.
 
 The server-side AMXX plugin associates player control with the local player's userid and life. A small Metamod movement adapter applies the selected commands during the server's movement step. The separate teammate is a different game entity. ReflexVision captures the selected window for preview and image detection. A vision box alone provides no team identification.
+
 ## Keys
 
 The Windows desktop preview at `e8f9462` opened a private Dust II match from Studio. A game-window F9 applied 54 movement commands to the CT host and the engine reported 64.4 units of displacement. The second F9 released the player. A manual W press moved the same life 58.0 units. Studio displayed the player ID and release reason. This checks the listen host on the separately labeled shortcut.
