@@ -128,7 +128,7 @@ function Start-Lobby {
     # status from the previous server before registering the new process.
     $learningSession=if($ServiceRoot){Split-Path $ServiceRoot -Leaf}else{[guid]::NewGuid().ToString('N')}
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$learningSession,[Text.Encoding]::ASCII)
-    if($ServiceRoot){Write-InlineLobbyFile (Join-Path $lobby 'pilot-link.txt') "$learningSession connected"}
+    if($ServiceRoot){Write-InlineLobbyFile (Join-Path $lobby 'pilot-link.txt') "$learningSession disconnected"}
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$pluginSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
     foreach($name in 'order.txt','status.txt','learning-hotkey.request','learning-hotkey.pending'){[IO.File]::Delete((Join-Path $lobby $name))}
     $metamodPlugins=@('win32 addons/amxmodx/dlls/amxmodx_mm.dll','win32 addons/yapb/bin/yapb.dll')

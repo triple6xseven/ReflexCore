@@ -19,12 +19,45 @@ public sealed partial class StudioWindow
 {
     void BuildLocalListen(StackPanel panel)
     {
-        var status = Detail("Connect your open game to enable F9. With CS closed, Connect opens a private Dust II match.");
+        var connection = Heading("Not connected", 17);
+        AutomationProperties.SetLiveSetting(connection, AutomationLiveSetting.Polite);
+        var badge = new Border
+        {
+            Child = connection, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+            Padding = new Thickness(12, 6, 12, 6), HorizontalAlignment = HorizontalAlignment.Left
+        };
+        badge.SetResourceReference(Border.BackgroundProperty, "Card");
+        void ShowConnection(string label, string tone = "PanelOutline")
+        {
+            if (connection.Text != label) connection.Text = label;
+            badge.SetResourceReference(Border.BorderBrushProperty, tone);
+            connection.SetResourceReference(TextBlock.ForegroundProperty, tone == "PanelOutline" ? "Sub" : tone);
+        }
+        ShowConnection("Not connected");
+        Space(panel, badge, 10);
+        var choice = new ComboBox { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 210 };
+        choice.Items.Add("Studio local server");
+        choice.Items.Add("My match (New Game)");
+        choice.SelectedIndex = 0;
+        AutomationProperties.SetName(choice, "Match to connect");
+        Space(panel, choice, 6);
+        var guide = Detail("");
+        void ShowGuide()
+        {
+            guide.Text = choice.SelectedIndex == 1
+                ? "Open your local CS match, then click Connect. If your game needs a restart, Studio will ask first."
+                : "Start the Studio server below and join it in CS. Then click Connect here.";
+        }
+        choice.SelectionChanged += (_, _) => ShowGuide();
+        ShowGuide();
+        Space(panel, guide, 6);
+        var status = Detail("After Connected appears, press F9 in the game to play as your character. Press F9 again to play manually.");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         Space(panel, status, 6);
         var row = new WrapPanel();
         Space(panel, row, 4);
         string client = "", map = "", revision = "", profile = "", session = "";
+        string chosenImage = null;
         DateTime connected = DateTime.MinValue, restartDeadline = DateTime.MinValue;
         FileStream owner = null;
         Process selected = null;
@@ -33,7 +66,7 @@ public sealed partial class StudioWindow
         int studioUser = 0;
         bool serverModuleObserved = false, preparing = false, connectRequested = false;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        Button current = null, prepare = null, disconnect = null, restart = null, newGame = null;
+        Button current = null, prepare = null, disconnect = null, restart = null;
 
         void Release(string message)
         {
@@ -61,6 +94,9 @@ public sealed partial class StudioWindow
             session = "";
             prepare.IsEnabled = current.IsEnabled = !preparing;
             disconnect.IsEnabled = false;
+            choice.IsEnabled = !preparing;
+            ShowConnection(preparing ? "Cancelling connection…" : "Not connected");
+            status.ToolTip = null;
             status.Text = message;
         }
 
@@ -69,7 +105,8 @@ public sealed partial class StudioWindow
             playerRequest = csLobby.RequestSelectedPlayer(selected, mode, studioUser);
             playerMode = mode;
             playerDeadline = DateTime.UtcNow.AddSeconds(10);
-            disconnect.IsEnabled = false;
+            disconnect.IsEnabled = mode == "connected";
+            ShowConnection(mode == "connected" ? "Connecting…" : "Disconnecting…", "Accent2");
             status.Text = mode == "connected" ? "Checking your player with the Studio server…" : "Waiting for the game to return your player to manual…";
         }
 
@@ -94,8 +131,8 @@ public sealed partial class StudioWindow
                     }
                     if (csLobby.PlayerReply("state") != "sent")
                     {
-                        Release("Studio could not verify this CS player on its server. Choose Join Studio server, or Use my New Game for your own match.");
-                        newGame.Visibility = Visibility.Visible;
+                        Release("Studio could not verify this CS player on its server. Join the Studio server below, or select My match (New Game) above.");
+
                         return;
                     }
                     if (csLobby.FreshActorPacket && csLobby.PlayerReply("userid") == csLobby.Actor("host_userid") &&
@@ -118,7 +155,10 @@ public sealed partial class StudioWindow
             if (!csLobby.FreshActorPacket || csLobby.Actor("host_userid") != studioUser.ToString(CultureInfo.InvariantCulture) ||
                 csLobby.Actor("pilot_link") != "connected")
             { Release("The Studio server connection or player changed. Check the game and reconnect."); return; }
-            status.Text = "Studio server · " + StudioPlayerStatus() + " · CS PID " + selected.Id;
+            var playerStatus = StudioPlayerStatus();
+            ShowConnection(playerStatus.StartsWith("Autopilot active", StringComparison.Ordinal)
+                ? "Connected · Autopilot active" : "Connected", "Accent");
+            status.Text = "Studio server · " + playerStatus + ". Press F9 in the game to switch control.";
         }
 
         void Tick()
@@ -174,7 +214,8 @@ public sealed partial class StudioWindow
                         next = "This CS process has not loaded the prepared server module. Use Restart CS with profile when you are ready to leave this match.";
                         restart.Visibility = Visibility.Visible;
                     }
-                    status.Text = "Waiting for your match · CS PID " + selected.Id + " · " + next;
+                    ShowConnection(restart.Visibility == Visibility.Visible ? "Restart required" : "Waiting for local match", "Accent2");
+                    status.Text = next;
                     return;
                 }
                 if (!serverModuleObserved)
@@ -186,11 +227,13 @@ public sealed partial class StudioWindow
                     if (!loaded.Contains(expectedHost, StringComparer.OrdinalIgnoreCase) ||
                         !loaded.Contains(expectedMovement, StringComparer.OrdinalIgnoreCase))
                     {
+                        ShowConnection("Waiting for local match", "Accent2");
                         status.Text = "Waiting for the prepared server module in the selected CS process.";
                         return;
                     }
                     serverModuleObserved = true;
                 }
+                ShowConnection("Connected", "Accent");
                 if (!int.TryParse(Field("host_userid"), out int player) || player <= 0)
                 {
                     status.Text = "Listen server connected. Join T or CT as the local host.";
@@ -202,7 +245,10 @@ public sealed partial class StudioWindow
                 if (samePlayer && (Field("pilot_mode") == "pending" || Field("pilot_mode") == "active"))
                 {
                     if (Field("pilot_mode") == "active" && int.TryParse(Field("pilot_applied"), out int applied) && applied > 0)
+                    {
+                        ShowConnection("Connected · Autopilot active", "Accent");
                         status.Text = "Autopilot active · " + prefix + " · Press F9 to return to manual.";
+                    }
                     else
                         status.Text = "Autopilot requested · " + prefix + " · Waiting for the game movement step. F9 cancels.";
                     return;
@@ -219,20 +265,22 @@ public sealed partial class StudioWindow
         }
         timer.Tick += (_, _) => Tick();
 
-        void PrepareClient(string image, Process running, bool remember)
+        void PrepareClient(string image, Process running)
         {
             DateTime requestedAt = DateTime.UtcNow;
             int expectedPid = running?.Id ?? 0;
             DateTime expectedStart = running?.StartTime.ToUniversalTime() ?? DateTime.MinValue;
             status.Text = "Preparing the local game profile and backing up the F9 binding…";
             preparing = connectRequested = true;
+            ShowConnection("Connecting…", "Accent2");
+            choice.IsEnabled = false;
             prepare.IsEnabled = current.IsEnabled = false;
             disconnect.IsEnabled = true;
             profile = "";
             var script = Path.Combine(projectRoot, "tools", "Prepare-CS16ListenProfile.ps1");
             var args = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
                 Cs16LobbySession.Quote(script) + " -ReportClient" +
-                (image == null ? "" : " -Client " + Cs16LobbySession.Quote(image)) + (remember ? " -RememberClient" : "");
+                (image == null ? "" : " -Client " + Cs16LobbySession.Quote(image));
             RunLocalPlayCommand(Cs16LobbySession.PowerShell, args, TimeSpan.FromSeconds(45), result =>
             {
                 preparing = false;
@@ -275,7 +323,7 @@ public sealed partial class StudioWindow
             });
         }
 
-        void Connect(string chosen, bool useListen = false)
+        void Connect(string chosen)
         {
             var clients = Process.GetProcessesByName("hl").Concat(Process.GetProcessesByName("cstrike")).ToArray();
             try
@@ -286,10 +334,12 @@ public sealed partial class StudioWindow
                 if (matches.Length > 1 || (ordinary.Length > 0 && matches.Length == 0))
                     throw new IOException("Choose the running primary hl.exe. For two games using the same installation, close the extra primary client first.");
                 var running = matches.SingleOrDefault();
-                newGame.Visibility = Visibility.Collapsed;
-                if (running != null && !useListen && csLobby.Active)
+
+                if (choice.SelectedIndex == 0)
                 {
-                    if (!csLobby.Ready) throw new IOException("Wait for the Studio server to finish starting or stopping, then connect again.");
+                    if (!csLobby.Ready || running == null)
+                        throw new IOException("Start the Studio server below, open CS and join that server before clicking Connect.");
+                    choice.IsEnabled = false;
                     selected = running;
                     studioSession = csLobby.Identity;
                     connected = DateTime.UtcNow;
@@ -298,19 +348,21 @@ public sealed partial class StudioWindow
                     timer.Start();
                     return;
                 }
-                PrepareClient(running?.MainModule.FileName ?? chosen, running, chosen != null);
+                if (running == null && chosen == null)
+                    throw new IOException("Open your CS client, or click Choose CS client… and select hl.exe first.");
+                PrepareClient(running?.MainModule.FileName ?? chosen, running);
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException || ex is UnauthorizedAccessException || ex is Win32Exception || ex is ArgumentException)
             { Release(ex.Message); }
             finally { foreach (var process in clients) if (process != selected) process.Dispose(); }
         }
-        current = LivingButton("Connect Reflex to CS 1.6", () => Connect(null));
-        newGame = LivingButton("Use my New Game", () => Connect(null, true));
-        newGame.Visibility = Visibility.Collapsed;
+        current = LivingButton("Connect Reflex to CS 1.6", () => Connect(chosenImage), true);
         prepare = LivingButton("Choose CS client…", () =>
         {
             var picker = new OpenFileDialog { Filter = "GoldSrc client (hl.exe)|hl.exe", Title = "Choose your primary CS client" };
-            if (picker.ShowDialog(this) == true) Connect(picker.FileName);
+            if (picker.ShowDialog(this) != true) return;
+            chosenImage = picker.FileName;
+            status.Text = "Selected " + Path.GetDirectoryName(chosenImage) + ". Click Connect when ready.";
         });
 
         void ConnectClient(int expectedPid, DateTime expectedStart)
@@ -385,6 +437,7 @@ public sealed partial class StudioWindow
                     return;
                 }
                 restartDeadline = DateTime.UtcNow.AddSeconds(30);
+                ShowConnection("Restarting CS…", "Accent2");
                 restart.Visibility = Visibility.Collapsed;
                 status.Text = "Waiting for CS to close. Confirm Quit in the game if prompted. Disconnect cancels the relaunch.";
             }
@@ -393,8 +446,9 @@ public sealed partial class StudioWindow
         });
         restart.Visibility = Visibility.Collapsed;
         disconnect.IsEnabled = false;
-        foreach (var button in new[] { current, disconnect, newGame, restart, prepare })
+        foreach (var button in new[] { current, disconnect, restart, prepare })
         { button.Margin = new Thickness(0, 0, 8, 4); row.Children.Add(button); }
+        Space(panel, Detail("Disconnect releases your player and leaves CS running. Learning and teammate orders have their own controls."), 4);
         Closed += (_, _) => Release("Studio closed.");
     }
 
