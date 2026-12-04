@@ -277,6 +277,7 @@ bool:known_enemy(id,CsTeams:team,actor=0)
 select_contact(CsTeams:team,const Float:eye[3])
 {
     new trace=create_tr2(), Float:point[3], Float:best=99999.0, selected;
+    new bool:retained=false;
     for(new id=1;id<=get_maxplayers();id++){
         if(!known_enemy(id,team)) continue;
         pev(id,pev_origin,point);
@@ -289,6 +290,7 @@ select_contact(CsTeams:team,const Float:eye[3])
         new Float:score=dist*(previous ? 0.60 : 1.0);
         if(score<best){
             best=score;selected=id;
+            retained=previous;
             copy_point(g_last_detection,point);
         }
     }
@@ -300,8 +302,11 @@ select_contact(CsTeams:team,const Float:eye[3])
         remember_cue(cue_seen,bearing(eye,g_last_detection),g_detection_at);
         g_visible_samples++;
     }
-    if(selected!=g_contact){
+    // A surviving slot can belong to a different userid or a new life.
+    // Use the identity that won the visibility check before overwriting it.
+    if(selected ? !retained : g_contact!=0){
         g_burst=0;
+        g_precision_lost_at=0.0;
         if(selected){
             new Float:now=get_gametime();
             g_contact_at=now;
