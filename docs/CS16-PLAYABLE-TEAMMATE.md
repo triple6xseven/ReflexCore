@@ -26,7 +26,7 @@ A separate objective fixture started after round freeze and placed the candidate
 
 The Studio lifecycle fixture started and stopped the exact prebuilt server module twice through the actual Play page. Both startups bound port 27164 on loopback with distinct HLDS processes. The game acknowledged Observe. The two-client fixture separately used the normal game menu to clear the overlay on a real Sandboxie spectator. The selected-window result contained 93 frames in 6.5 seconds at a 15 FPS ceiling, with 14.29 actual FPS and reader age of 32.56 ms p50 and 45.30 ms p95. The other client held foreground for the full sample. Detection was off. The output showed ongoing first-person spectator play. Combined GPU load and a detector-on comparison were outside this sample.
 
-The prepared local build binds the existing server executable, Dust II BSP, AMXX binary and four precomputed route files to the deployment manifest. A mismatch fails startup. When started with the prepared manifest, the inline launcher needs no Python, compiler or download. The user-facing path is **CS 1.6 & Control Ã¢â€ â€™ Start local teammate Ã¢â€ â€™ Open game client**. Join a team and use **H** for commands.
+The prepared local build binds the existing server executable, Dust II BSP, AMXX binary and four precomputed route files to the deployment manifest. A mismatch fails startup. When started with the prepared manifest, the inline launcher needs no Python, compiler or download. Open **CS 1.6 & Control**, start the private lobby under **Studio local server**, then choose **Join Studio server**. Join a team and use **H** for commands.
 
 The current navigation graph is a bounded union of four BSP-validated corridors from T and CT spawns. Active paths are found from the live actor position to a current reachable goal. Hull and floor checks guard attachments and waypoint progress. Temporarily blocked edges are penalized, with conservative failure when no path can be attached. A model or experience score cannot legalize an edge.
 
@@ -59,17 +59,90 @@ The final staged first-play check used module 85307a0d9c487eb3541bdcdc4ddd8f1164
 
 The qualified ReflexVision split was published and installed separately. A desktop-started Studio subsequently loaded and stopped the unchanged production loopback server and its previous module. Full scenario combat, rear-contact recovery, native H-menu switching and the learning campaign still gate a gameplay module rollout.
 
-## Manual test controls
+## Desktop demo checklist
 
-In Studio, choose **Start local teammate**, launch or connect to its private
-loopback server, then join T or CT. **H** opens teammate orders and aim
-profiles. **F9** starts or resumes the teammate and requests Learning from
-Studio. A different server does not have the owned teammate module and does
-not accept this command. If the client was already open when the keys were
-installed or updated, use **Copy join command** to reload the key config and
-connect to the exact owned lobby. The default CS16ReplayClient executable
-can serve both the ordinary launch and the Sandboxie spectator. An ordinary
-window from that executable leaves the spectator slot available.
+Use the player-control candidate with a compatible Studio, server module and
+client bindings. Record the Studio revision, module hash and displayed
+address. The game must acknowledge each step in the same round. Repeat
+the first steps with the game already open.
+
+1. Launch **ReflexCore** from the desktop and open **CS 1.6 & Control**.
+   Choose **Private on this PC**, **Start local teammate**, then **Join Studio
+   server**. For an open Steam game, confirm **Leave current match and join**
+   when ready. Join T or CT in the primary window. Record the player
+   number shown beside **Manual**. Open **H** and put the independent
+   teammate on your side or the opposite side.
+2. With the primary game window in the foreground, press **F9** and release
+   the keyboard. Check **Autopilot active**, its player number, movement in
+   the primary view, and the separate teammate in the spectator view. Press
+   **F9** a second time and check **Manual** before taking a step yourself.
+   Death, a team change and a new life require fresh consent.
+3. Use **Follow me** and go around a corner. Watch whether the teammate
+   rejoins at a reachable point. Record what actually happens. Choose
+   **Observe** under **Learning**. Look for its checkmark, the game's
+   acknowledgement and a subsequent change in the current match counters.
+   Select **Off** to end collection. See [Learning](CS16-LEARNING.md#operating-modes).
+4. Choose **Connect Reflex to CS 1.6** under **My player · F9 control**.
+   When the selected game is already on the Studio server, Studio checks
+   its process, UDP port and current player number before enabling F9 there.
+   If Studio cannot verify that connection and you are hosting your own match,
+   choose **Use my New Game**. An open client stays in its current match.
+   If its server module is missing, choose **Restart CS with profile…** when
+   ready to end the match. Studio asks for confirmation before requesting
+   a normal game exit. With CS closed, Connect opens the prepared private
+   Dust II match. Join T or CT and check the host's player number and both
+   F9 transitions. **Disconnect Reflex** releases the listen connection.
+   In the dedicated lobby, **Disconnect Reflex from my player** releases F9,
+   and **Stop local server** ends the server session. Set Learning separately.
+
+With the game closed, Studio uses the configured primary client, then the
+client explicitly selected in Play, then the client previously selected for
+local replay. If the selected installation is missing, choose its current
+`hl.exe`. A test replay copy is selected automatically only by an owned probe.
+
+The native game adapter runs inside the operator's GoldSrc server through
+Metamod and AMX Mod X. A listen server shares the game process with its
+host. With the local player's consent the module changes that player's
+movement and button commands as the server processes them. It checks the
+player, team and life on each command. The teammate occupies another game
+slot and has its own controller. Its inputs include map routes, visibility
+traces, bounded sound cues and observed game events. ReflexVision captures
+the selected window independently for preview and optional visual
+detections. A local language model is unnecessary for this demo.
+
+For engines that copy the original input before the game-DLL callback,
+the staged build includes a small server-side [movement adapter](../games/cs16-practice/pilot-move/README.md).
+The game still applies movement physics and collision to the selected player.
+
+Qualification requires a real keypress, an observed change of position for
+the consenting player, movement from the separate teammate and a return to
+manual movement. The previous qualification below applies to the older bind.
+
+### Round observation memory
+
+The teammate stores up to 300 seconds of observations in seven channels.
+Each channel keeps its most recent bearing per second in eight directions.
+A damage or plant notification can have an unknown direction. History stays
+with the same round, player userid and team across a respawn. A change to
+any of those identities clears it.
+
+An idle teammate can look toward a recently seen contact, heard step or
+heard shot from its current life. This requires an observation at most
+four one-second buckets old and an eye position within 64 game units of
+the original observer position. Movement, objective watching, immediate
+contact and damage investigation take priority. A recalled sector can
+only set view yaw. Shooting still requires current visibility.
+
+The [offline Pawn fixture](../games/cs16-practice/fixtures/test_cue_history.sma)
+uses the production archive and checks retention at 240 and 300 seconds,
+expiry, ring reuse, scope changes and the shorter idle-view window.
+Compile with the local AMXX compiler and the practice include directory.
+Execute its `main` in a 32-bit Pawn VM with the standard `arrayset` native.
+It returns zero on success or the source line of the failed check. The
+fixture uses controlled timestamps. A four-minute game observation and
+a matched audible/silent pair remain separate live checks.
+
+## Historical teammate hotkey check
 
 In a Windows loopback check with the normal launcher and an ordinary game
 client, the actor acknowledged Hold, then a physical-keyboard-equivalent F9

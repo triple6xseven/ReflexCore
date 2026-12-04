@@ -37,17 +37,34 @@ internal sealed class Cs16LobbySession : IDisposable
     internal bool Ready => Active && State == "running";
     internal string Identity => Ready ? Path.GetFileName(session) : "";
     internal int Port => Ready ? (int)WidgetSettings.Number(packet, "port", 0) : 0;
+    internal bool HasJoinOffer => Ready && WidgetSettings.String(packet, "join_offer") == "confirm";
+    internal bool PrivateRetryAvailable => !Active && State == "failed" &&
+        WidgetSettings.String(packet, "failure") == "lan_unavailable";
     internal string Actor(string key) =>
         packet.TryGetValue("actor", out var actor) && actor is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
     internal string Server(string key) =>
         packet.TryGetValue("server", out var server) && server is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
+    internal string PlayerReply(string key) =>
+        packet.TryGetValue("selected_player", out var reply) && reply is Dictionary<string, object> values
+            ? WidgetSettings.String(values, key) : "";
+
+    internal string RequestSelectedPlayer(Process client, string mode, int user)
+    {
+        if (!Ready || client.HasExited || user < 0 || (mode != "connected" && mode != "disconnected"))
+            throw new InvalidOperationException("The selected game or Studio server is no longer available.");
+        string id = Guid.NewGuid().ToString("N");
+        long created = client.StartTime.ToUniversalTime().ToFileTimeUtc();
+        WidgetSettings.Write(Path.Combine(session, "player.request"), FormattableString.Invariant(
+            $"{id} {mode} {client.Id} {created} {user}"));
+        return id;
+    }
 
     internal static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
     internal static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 
-    internal void Start(string root)
+    internal void Start(string root, bool advertise = false)
     {
         if (Active) return;
         var script = Path.Combine(root, "tools", "ReflexCore-CS16Lobby.ps1");
@@ -64,21 +81,32 @@ internal sealed class Cs16LobbySession : IDisposable
         using var owner = Process.GetCurrentProcess();
         string arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
             " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
-            " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture);
-        worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
+            " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) +
+            (advertise ? " -ShowLan" : "");
+        try
         {
-            WorkingDirectory = root,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden
-        });
-        if (worker == null) throw new IOException("The local lobby worker could not start.");
+            worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
+            {
+                WorkingDirectory = root,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+            if (worker == null) throw new IOException("The local lobby worker could not start.");
+        }
+        catch (Exception ex) when (ex is IOException || ex is System.ComponentModel.Win32Exception ||
+            ex is InvalidOperationException || ex is UnauthorizedAccessException)
+        {
+            State = "failed";
+            Detail = ex.Message;
+            throw;
+        }
     }
 
     internal void Request(string kind, string value)
     {
-        if (!Ready) return;
-        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning")
+        if (!Ready) throw new InvalidOperationException("The Studio server is not ready.");
+        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link")
             throw new ArgumentOutOfRangeException(nameof(kind));
         WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
     }
@@ -109,6 +137,8 @@ internal sealed class Cs16LobbySession : IDisposable
     internal void Refresh()
     {
         if (!Active) return;
+        // Once exit is observed, read the final packet before releasing the handle.
+        // A worker can write failure/stop and exit between two UI polling ticks.
         bool exited = worker.HasExited;
         var status = Path.Combine(session, "status.json");
         var stamp = File.GetLastWriteTimeUtc(status);
@@ -128,7 +158,15 @@ internal sealed class Cs16LobbySession : IDisposable
                 }
             }
         }
-        if (!exited) return;
+        if (!exited)
+        {
+            if (State == "running" && DateTime.UtcNow - lastRead > TimeSpan.FromSeconds(6))
+            {
+                State = "unresponsive";
+                Detail = "No recent status from the server worker. Wait for a fresh status or stop this server.";
+            }
+            return;
+        }
         worker.Dispose();
         worker = null;
         if (State != "stopped" && State != "failed")

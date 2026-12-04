@@ -109,7 +109,7 @@ try{
     $session=[guid]::NewGuid().ToString('N')
     $data.session=$session
     $stageSources=[IO.Directory]::CreateDirectory((Join-Path $stage 'src')).FullName
-    foreach($part in 'actor','learning','navigation'){Copy-Item -LiteralPath (Join-Path $assets ("reflexcore_lobby_$part.inc")) -Destination $stageSources}
+    foreach($part in 'actor','learning','navigation','senses','cue_history','pilot','practice'){Copy-Item -LiteralPath (Join-Path $assets ("reflexcore_lobby_$part.inc")) -Destination $stageSources}
     $source=[IO.File]::ReadAllText((Join-Path $assets 'reflexcore_lobby.sma'))
     $hook='register_srvcmd("rc_lobby_probe","probe_lobby");'
     if(!$source.Contains($hook)){throw 'Missing fixture registration point.'}

@@ -19,6 +19,33 @@ jobs:
       - name: Check ownership of the local game probe process
         shell: powershell
         run: ./tasks/Test-CS16ProbeOwnership.ps1
+      - name: Build and verify the x86 GoldSrc movement adapter
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $deps=Join-Path $env:RUNNER_TEMP 'reflexcore-pilot-sdk'
+          function Get-HeaderTree($name,$url,$revision,[string[]]$paths) {
+            $dest=Join-Path $deps $name
+            [void][IO.Directory]::CreateDirectory($dest)
+            git -C $dest init -q
+            if($LASTEXITCODE){throw "Cannot create the $name SDK checkout."}
+            git -C $dest remote add origin $url
+            git -C $dest sparse-checkout init --cone
+            git -C $dest sparse-checkout set -- $paths
+            git -C $dest fetch -q --depth=1 --filter=blob:none origin $revision
+            if($LASTEXITCODE){throw "Cannot fetch the pinned $name headers."}
+            git -C $dest checkout -q --detach FETCH_HEAD
+            if($LASTEXITCODE){throw "Cannot check out $name."}
+          }
+          Get-HeaderTree 'hlsdk' 'https://github.com/alliedmodders/hlsdk.git' 'a0edb7792a96998d349325bebab8ea41ec5cb239' @('common','dlls','engine','pm_shared','public')
+          Get-HeaderTree 'metamod' 'https://github.com/alliedmodders/metamod-hl1.git' '18a10db686702e8ae9e0fcb5b5febf8881dc9c2d' @('metamod')
+          ./tasks/Build-CS16PilotMove.ps1 -HLSDK (Join-Path $deps 'hlsdk') -MetamodSDK (Join-Path $deps 'metamod') -OutputDirectory (Join-Path $env:RUNNER_TEMP 'reflexcore-pilot-build')
+      - name: Verify local client binding backups and lobby acknowledgements
+        shell: powershell
+        run: |
+          ./tasks/Test-CS16ClientKeys.ps1
+          ./tasks/Test-CS16LobbyService.ps1
+
       - name: Check owned lobby Learning acknowledgements
         shell: powershell
         run: ./tasks/Test-CS16LobbyService.ps1 -Runtime ./target/release/reflexcore.exe
@@ -103,6 +130,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
           ./tasks/Test-CS16LobbyControls.ps1
           ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
+          ./tasks/Test-CS16ModuleInventory.ps1
       # Each fixture compiles the supervisor into its own PowerShell process.
       - name: Check runtime supervisor identity across installations
         shell: powershell

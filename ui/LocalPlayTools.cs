@@ -123,7 +123,7 @@ public sealed partial class StudioWindow
         {
             foreach (var button in modes.Values) button.IsEnabled = !isBusy && csLobby.Ready;
             fitButton.IsEnabled = backendReady && fitAllowed && !isBusy && csLobby.Ready &&
-                trainingSession == csLobby.Identity && trainingMode == "learn" && eligible >= 24 &&
+                trainingSession == csLobby.Identity && currentMode == "learn" && trainingMode == "learn" && eligible >= 24 &&
                 csLobby.Actor("learning_admitted").Length == 0;
             cancelButton.IsEnabled = localFit && !cancelRequested;
             refreshButton.IsEnabled = !isBusy && !reading;
@@ -166,8 +166,15 @@ public sealed partial class StudioWindow
                 csLobby.Ready ? "Waiting for a fresh Learning report from this server." :
                 csLobby.State == "failed" ? "Match unavailable  ·  " + csLobby.Detail : "No live collection  ·  Start the local teammate.";
             if (csLobby.Ready && !fresh && Count("mode").Length != 0 && Count("session").Length == 0)
-                summary.Text = csLobby.FreshActorPacket ? "Learning setup is incomplete. Check the prepared lobby and restart it." :
+                summary.Text = csLobby.FreshActorPacket ? "The player is connected. Learning setup is incomplete. Check the prepared lobby and restart it." :
                     "The loaded game module cannot identify this Learning session. Update the server module and restart the lobby.";
+
+            if (fresh && csLobby.Actor("practice") == "armed")
+                summary.Text += "  ·  Aim practice waiting for spawn";
+            else if (fresh && csLobby.Actor("practice") == "active")
+                summary.Text += "  ·  Collection suspended for aim practice";
+            else if (fresh && csLobby.Actor("practice") == "finished")
+                summary.Text += "  ·  Collection resumes next round after aim practice";
 
             var controller = fresh ? Count("policy") : "";
             if (controller.Length == 64) summary.Text += "  ·  Controller " + controller.Substring(0, 12);

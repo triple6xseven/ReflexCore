@@ -49,7 +49,8 @@ for a real example.
 
 ## Operating modes
 
-Start the owned lobby in Studio and join T or CT. Open **Learning** and select **Off**, **Observe** or **Learn**. A click
+In the player-control candidate, start the owned lobby in Studio and join T
+or CT. Open **Learning** and select **Off**, **Observe** or **Learn**. A click
 first shows a pending request. The checkmark and **Server-confirmed mode**
 follow a fresh module report. A confirmation for the click requires the
 same lobby session, request ID and applied mode. To see actual collection,
@@ -57,7 +58,12 @@ play with the teammate and watch **This match**. An increase in **admitted**
 means the actor started an eligible approach. **Retained** counts terminal
 observations, including interruptions. The separate **Training history**
 section describes previous work. An expired fit window still permits
-observation. The existing **F9** teammate shortcut can also request Learn in a private lobby.
+observation. Aim practice suspends collection for the diagnostic round.
+
+The candidate assigns **F9** to control of the local player's character.
+Older modules assigned that key to the separate teammate and Learning.
+The [desktop demo checklist](CS16-PLAYABLE-TEAMMATE.md#desktop-demo-checklist)
+includes the player, actor and session checks for a mixed installation.
 
 The scoped directory is the configured game server's cstrike/addons/reflex-lobby/learning. The launcher writes map, session and baseline identities in the parent directory. Off disables collection. Observe records bounded engine outcomes. Learn also enables the explicit Fit action. Fit saves an inactive candidate in the CS-only SQLite ledger and exports its empirical costs for comparison. The actor ignores the earlier experience-next marker, so fitting alone cannot change behavior. Studio separates the requested setting, the server's acknowledgement and the current behavior identity. Mode availability is checked against the live session and does not require the fit threshold. During a v2 session Studio displays current collection counters. The v1 fit control is reserved for v1 evidence.
 

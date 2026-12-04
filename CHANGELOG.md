@@ -1,3 +1,11 @@
+## Unreleased - Local player control candidate
+
+- Add a consent-based F9 toggle for the local human player and a separate prepared Dust II listen profile. Report the player's server userid, life and current control mode.
+- Correlate Off, Observe and Learn with the owned session and the module's actual acknowledgement. Show live approach counters and retained training history separately.
+- Add explicit lobby visibility, team-specific practice bots and a bounded aim drill. The desktop demo checklist records the required interactive checks for this candidate.
+
+- Show one Start/Stop control for the Studio server and separate joining a server from connecting a New Game profile. Allow explicit player disconnect while the game stays open.
+
 ## Unreleased - Studio lobby controls
 
 - Show a single Start/Stop control and the private server's terminal state. Ordinary launches now use the selected game installation. Explicit game probes use the replay fixture.
