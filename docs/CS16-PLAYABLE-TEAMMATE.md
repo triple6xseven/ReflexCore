@@ -115,6 +115,30 @@ Qualification requires a real keypress, an observed change of position for
 the consenting player, movement from the separate teammate and a return to
 manual movement. The previous qualification below applies to the older bind.
 
+### Round observation memory
+
+The teammate stores up to 300 seconds of observations in seven channels.
+Each channel keeps its most recent bearing per second in eight directions.
+A damage or plant notification can have an unknown direction. History stays
+with the same round, player userid and team across a respawn. A change to
+any of those identities clears it.
+
+An idle teammate can look toward a recently seen contact, heard step or
+heard shot from its current life. This requires an observation at most
+four one-second buckets old and an eye position within 64 game units of
+the original observer position. Movement, objective watching, immediate
+contact and damage investigation take priority. A recalled sector can
+only set view yaw. Shooting still requires current visibility.
+
+The [offline Pawn fixture](../games/cs16-practice/fixtures/test_cue_history.sma)
+uses the production archive and checks retention at 240 and 300 seconds,
+expiry, ring reuse, scope changes and the shorter idle-view window.
+Compile with the local AMXX compiler and the practice include directory.
+Execute its `main` in a 32-bit Pawn VM with the standard `arrayset` native.
+It returns zero on success or the source line of the failed check. The
+fixture uses controlled timestamps. A four-minute game observation and
+a matched audible/silent pair remain separate live checks.
+
 ## Historical teammate hotkey check
 
 In a Windows loopback check with the normal launcher and an ordinary game

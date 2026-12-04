@@ -300,6 +300,7 @@ select_contact(CsTeams:team,const Float:eye[3])
         g_contact_life=g_player_life[selected];
         g_detection_at=get_gametime();
         remember_cue(cue_seen,bearing(eye,g_last_detection),g_detection_at);
+        copy_point(g_glance_eye,eye);
         g_visible_samples++;
     }
     // A surviving slot can belong to a different userid or a new life.
@@ -760,6 +761,7 @@ public lobby_tick()
     if(!owned_reflex() || !is_user_alive(g_reflex)) return;
     new CsTeams:team=cs_get_user_team(g_reflex);
     if(team!=CS_TEAM_CT && team!=CS_TEAM_T) return;
+    set_cue_scope(g_round,g_reflex_userid,_:team);
     new Float:now=get_gametime(),Float:dt=now-g_motor_at;
     if(g_motor_at==0.0 || dt<0.0){g_motor_at=now;return;}
     if(dt<0.010) return;
@@ -826,6 +828,8 @@ public lobby_tick()
     }else if(g_move_speed>0.0){
         desired_yaw=g_move_yaw;
         copy(g_camera_intent,charsmax(g_camera_intent),"movement");
+    }else if(idle_cue_yaw(eye,now,desired_yaw)){
+        copy(g_camera_intent,charsmax(g_camera_intent),"memory_cue");
     }else copy(g_camera_intent,charsmax(g_camera_intent),"idle");
     if(!combat && watch_point) copy_point(target,g_look_point);
     if(combat || watch_point){

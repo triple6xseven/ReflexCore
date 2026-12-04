@@ -1,9 +1,5 @@
-// One second-resolution history per channel. Multiple events in a second
-// coalesce to the latest bearing. Bearings use eight sectors; -1 means unknown.
-// Only the short-lived camera cue below can affect motor intent.
-enum { cue_seen, cue_shot, cue_step, cue_damage, cue_ally, cue_drop, cue_plant, cue_count };
-#define HISTORY_SECONDS 300
-new g_history[cue_count][HISTORY_SECONDS+1], g_cues[cue_count];
+#include "reflexcore_lobby_cue_history.inc"
+new Float:g_glance_eye[3];
 new Float:g_audio_at, Float:g_audio_yaw, g_audio_kind, g_audio_lag;
 new Float:g_first_displacement, Float:g_idle_time, Float:g_max_tick;
 new g_ticks, g_slow_ticks;
@@ -27,10 +23,10 @@ register_actor_senses()
 
 reset_actor_senses()
 {
-    for(new kind=0;kind<cue_count;kind++){
-        arrayset(g_history[kind],0,HISTORY_SECONDS+1);
-        g_cues[kind]=0;
-    }
+    new team=owned_reflex() ? (_:cs_get_user_team(g_reflex)) : 0;
+    // A respawn can relocate the observer. Keep the same round's archive,
+    // but no observation from the previous life may steer the new one.
+    reset_cue_life(g_round,g_reflex_userid,team);
     g_audio_at=g_first_displacement=g_idle_time=g_max_tick=0.0;
     g_ticks=g_slow_ticks=0;
     g_audio_lag=-1;
@@ -38,18 +34,15 @@ reset_actor_senses()
 
 remember_cue(kind,sector,Float:now)
 {
-    new second=floatround(now,floatround_floor), slot=second%(HISTORY_SECONDS+1);
-    if((g_history[kind][slot]>>4)!=second+1) g_cues[kind]++;
-    g_history[kind][slot]=((second+1)<<4)|(sector+1);
+    record_cue_second(kind,sector,floatround(now,floatround_floor));
 }
 
-// Return -2 for an absent/overwritten bucket. -1 is an observed event with
-// no directional evidence, e.g. taking damage.
-recall_cue(kind,second,now)
+bool:idle_cue_yaw(const Float:eye[3],Float:now,&Float:yaw)
 {
-    if(second<0 || second>now || now-second>HISTORY_SECONDS) return -2;
-    new entry=g_history[kind][second%(HISTORY_SECONDS+1)];
-    return (entry>>4)==second+1 ? (entry&15)-1 : -2;
+    new sector=idle_cue_sector(floatround(now,floatround_floor));
+    if(sector<0 || get_distance_f(eye,g_glance_eye)>64.0) return false;
+    yaw=float(sector)*45.0;
+    return true;
 }
 
 bearing(const Float:eye[3],const Float:point[3])
@@ -76,7 +69,9 @@ hear_event(kind,source,Float:radius)
     free_tr2(trace);
     if(!clear) return;
     new Float:now=get_gametime(), sector=bearing(eye,point);
+    set_cue_scope(g_round,g_reflex_userid,_:cs_get_user_team(g_reflex));
     remember_cue(kind,sector,now);
+    copy_point(g_glance_eye,eye);
     if(g_audio_at>0.0 && now-g_audio_at<0.55) return;
     g_audio_at=now;
     g_audio_kind=kind;
