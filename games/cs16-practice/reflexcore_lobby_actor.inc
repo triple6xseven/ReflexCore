@@ -13,6 +13,7 @@ new g_trail_next, g_trail_count, g_trail_userid, g_trail_life;
 new Float:g_round_ready, Float:g_first_move, Float:g_first_discharge;
 new Float:g_site_retry, g_site_failed[2], g_site_route_failures, Float:g_precision_lost_at;
 new bool:g_site_in_progress;
+new g_site_watch_id=-1, Float:g_site_watch_at, Float:g_site_watch_sample, Float:g_site_watch_origin[3];
 new g_camera_intent[12]="idle";
 new Float:g_motor_at, Float:g_tactical_at, Float:g_shot_at, Float:g_reload_at;
 new Float:g_yaw, Float:g_pitch, Float:g_yaw_velocity, Float:g_pitch_velocity;
@@ -128,6 +129,7 @@ reset_actor_life()
     g_first_move=g_first_discharge=g_site_retry=g_precision_lost_at=0.0;
     g_site_failed[0]=g_site_failed[1]=g_site_route_failures=0;
     g_site_in_progress=false;
+    g_site_watch_id=-1;
     g_leader_idle=0.0;
     g_trail_next=g_trail_count=g_trail_userid=g_trail_life=0;
     copy(g_camera_intent,charsmax(g_camera_intent),"idle");
@@ -555,6 +557,20 @@ bool:site_target(const Float:origin[3],Float:goal[3])
     return true;
 }
 
+// Waypoint replans may keep returning a motor command at a solid corner.
+// Measure the actor across replans, only while the same site owns movement.
+bool:site_motion_stalled(const Float:origin[3],Float:now)
+{
+    if(g_site_watch_id!=g_site_choice || now-g_site_watch_sample>0.35 ||
+        nav_plane_distance(g_site_watch_origin,origin)>=24.0){
+        g_site_watch_id=g_site_choice;
+        g_site_watch_at=now;
+        copy_point(g_site_watch_origin,origin);
+    }
+    g_site_watch_sample=now;
+    return now-g_site_watch_at>=4.0;
+}
+
 tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
 {
     g_move_speed=0.0;g_look_fixed=false;
@@ -648,19 +664,24 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
         return;
     }
     if(nav_motion(origin,goal,now,g_move_yaw,g_move_speed)){
-        g_site_route_failures=0;
-        return;
+        if(g_move_speed<=0.0 || !site_motion_stalled(origin,now)){
+            g_site_route_failures=0;
+            return;
+        }
+        actor_reason("objective","site_motion_stalled");
+        g_move_speed=0.0;
+    }else{
+        actor_reason("objective",g_nav_result==nav_unavailable ? "unreachable_site" : "route_recovery");
+        if(g_nav_result!=nav_unavailable || ++g_site_route_failures<3) return;
     }
-    actor_reason("objective",g_nav_result==nav_unavailable ? "unreachable_site" : "route_recovery");
-    if(g_nav_result==nav_unavailable && ++g_site_route_failures>=3){
-        g_site_failed[g_site_choice]=1;
-        new alternate=1-g_site_choice;
-        if(g_nav_site[alternate]>=0 && !g_site_failed[alternate]) g_site_choice=alternate;
-        else {g_site_failed[0]=g_site_failed[1]=0;}
-        g_site_retry=now+1.25;
-        g_site_route_failures=0;
-        nav_reset();
-    }
+    g_site_failed[g_site_choice]=1;
+    new alternate=1-g_site_choice;
+    if(g_nav_site[alternate]>=0 && !g_site_failed[alternate]) g_site_choice=alternate;
+    else {g_site_failed[0]=g_site_failed[1]=0;}
+    g_site_retry=now+1.25;
+    g_site_route_failures=0;
+    g_site_watch_id=-1;
+    nav_reset();
 }
 
 buy_actor(CsTeams:team,Float:now)
