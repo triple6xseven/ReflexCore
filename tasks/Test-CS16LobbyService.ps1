@@ -102,8 +102,17 @@ try{
     [IO.File]::WriteAllText($learningPath,"$firstId learn")
     Wait-Result { (Read-State $live).learning_request_id -ceq $firstId } 'First Learning dispatch was lost.'
     [IO.File]::WriteAllText($learningPath,"$secondId observe")
-    Wait-Result { (Read-State $live).learning_request_id -ceq $secondId } 'Second Learning dispatch was lost.'
-    $pending=Read-State $live
+    # A live actor writes periodically. Keep its unchanged Off observation fresh
+    # while the two real runtime requests run, then assert against one packet.
+    $dispatchWatch=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow)
+        $pending=Read-State $live
+        if($pending.learning_request_id -ceq $secondId -and $pending.actor){break}
+        Start-Sleep -Milliseconds 50
+    }while($dispatchWatch.Elapsed.TotalSeconds -lt 8)
+    if($pending.learning_request_id -cne $secondId){throw 'Second Learning dispatch was lost.'}
+    if(!$pending.actor){throw 'No fresh actor accompanied the observed Learning dispatch.'}
     if($Runtime){
         $learning=Join-Path $fixture 'cstrike/addons/reflex-lobby/learning'
         $expectedStamp=(Split-Path $live -Leaf)+' '+$secondId+' observe'
