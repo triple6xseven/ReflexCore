@@ -18,6 +18,21 @@ internal sealed class Cs16LobbySession : IDisposable
     internal string State { get; private set; } = "idle";
     internal string Detail { get; private set; } = "Start a private Dust II lobby.";
     internal string LearningRequest => WidgetSettings.String(packet, "learning_request");
+    internal string LearningRequestId => WidgetSettings.String(packet, "learning_request_id");
+    internal bool FreshActorPacket
+    {
+        get
+        {
+            var actorSession = Actor("actor_session");
+            if (actorSession.Length == 0) actorSession = Actor("learning_session");
+            if (!Ready || worker.HasExited || actorSession != Identity ||
+                !DateTime.TryParseExact(Actor("observed_utc"), "o", CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind, out var stamp) || stamp.Kind != DateTimeKind.Utc) return false;
+            var age = DateTime.UtcNow - stamp;
+            return age >= TimeSpan.Zero && age <= TimeSpan.FromSeconds(4);
+        }
+    }
+    internal bool FreshLearningPacket => FreshActorPacket && Actor("learning_session") == Identity;
     internal bool Active => worker != null;
     internal bool Ready => Active && State == "running";
     internal string Identity => Ready ? Path.GetFileName(session) : "";
@@ -66,6 +81,20 @@ internal sealed class Cs16LobbySession : IDisposable
         if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning")
             throw new ArgumentOutOfRangeException(nameof(kind));
         WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
+    }
+
+    internal string RequestLearning(string mode)
+    {
+        if (!Ready) throw new InvalidOperationException("The owned lobby is not running.");
+        if (mode != "off" && mode != "observe" && mode != "learn") throw new ArgumentOutOfRangeException(nameof(mode));
+        if (!packet.ContainsKey("learning_request_id"))
+        {
+            Request("learning", mode);
+            return "";
+        }
+        string id = Guid.NewGuid().ToString("N");
+        Request("learning", id + " " + mode);
+        return id;
     }
 
     internal void Stop()
