@@ -78,13 +78,20 @@ function Set-LobbyKeys([string]$Exe){
 if($InstallKeys){
     Set-LobbyKeys $Client
     [void][IO.Directory]::CreateDirectory($private)
-    [IO.File]::WriteAllText((Join-Path $private 'cs16-lobby-client.txt'), (Resolve-Path -LiteralPath $Client).ProviderPath)
+    Write-LobbyConfig (Join-Path $private 'cs16-lobby-client.txt') ([Text.Encoding]::UTF8.GetBytes((Resolve-Path -LiteralPath $Client).ProviderPath))
     return
 }
 
+function Get-LobbyLanAddress {
+    $interfaces=@(Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -in 'Private','DomainAuthenticated' } | ForEach-Object InterfaceIndex)
+    $addresses=@(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceIndex -in $interfaces -and
+        $_.AddressState -eq 'Preferred' -and $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' })
+    if($addresses.Count -ne 1){throw 'LAN mode requires one active private IPv4 interface on a trusted network. Use Private on this PC for local play.'}
+    return $addresses[0].IPAddress
+}
 function Start-Lobby {
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
-    $bind=if($lanAddress -and $ShowLan){$lanAddress}elseif($lanAddress){"0.0.0.0"}else{"127.0.0.1"}
+    $bind=if($lanAddress){$lanAddress}else{"127.0.0.1"}
     $ErrorActionPreference='Stop'
     $env:SteamAppId="10";$env:SteamGameId="10"
     $settings=Get-Content (Join-Path $root 'data/settings/cs16-practice.json') -Raw | ConvertFrom-Json
@@ -125,6 +132,11 @@ function Start-Lobby {
         $prepared.server_sha256 -ine (Get-FileHash -LiteralPath $server).Hash -or $prepared.map_sha256 -ine $mapSha -or
         $prepared.plugin_sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $prepared.routes.Count -ne 4)){
         throw 'The prepared lobby does not match the owned server or map.'
+    }
+    $movement=$null
+    if($prepared){
+        . (Join-Path $root 'tools/CS16PilotMovement.ps1')
+        $movement=Get-LobbyMovementAdapter $prepared $game
     }
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-map.txt'),$mapSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
     $key=(Get-FileHash -LiteralPath $planner).Hash+$mapSha
@@ -177,7 +189,9 @@ function Start-Lobby {
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$learningSession,[Text.Encoding]::ASCII)
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$pluginSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
     foreach($name in 'order.txt','status.txt','learning-hotkey.request','learning-hotkey.pending'){[IO.File]::Delete((Join-Path $lobby $name))}
-    [IO.File]::WriteAllLines((Join-Path $lobby 'meta.ini'),[string[]]@('win32 addons/amxmodx/dlls/amxmodx_mm.dll','win32 addons/yapb/bin/yapb.dll'))
+    $metamodPlugins=@('win32 addons/amxmodx/dlls/amxmodx_mm.dll','win32 addons/yapb/bin/yapb.dll')
+    if($movement){$metamodPlugins+='win32 addons/reflex-lobby/reflexcore_pilot_mm.dll'}
+    [IO.File]::WriteAllLines((Join-Path $lobby 'meta.ini'),[string[]]$metamodPlugins)
     [IO.File]::WriteAllText((Join-Path $lobby 'core.ini'),"amxx_plugins addons/reflex-lobby/plugins.ini`r`n")
     [IO.File]::WriteAllText((Join-Path $lobby 'plugins.ini'),"reflexcore_lobby.amxx`r`n")
     $commands=@('hostname "ReflexCore | Local team play"','sv_lan 1','rc_practice_enabled 0','mp_autoteambalance 0','mp_limitteams 0','mp_freezetime 1','mp_startmoney 16000','mp_logdetail 3','yb_quota 0','log on','meta list','amxx plugins')
@@ -207,8 +221,16 @@ function Start-Lobby {
                 }finally{$stream.Dispose()}
                 if($recent -match 'YaPB\s+RUN' -and $recent -match 'ReflexCore Local Lobby[^\r\n]*running'){
                     if((Get-FileHash -LiteralPath $binary).Hash -cne $pluginSha){throw 'Lobby plugin changed during startup.'}
+                    if($movement){
+                        $proc.Refresh()
+                        $loaded=@($proc.Modules | Where-Object { $_.FileName -ieq [IO.Path]::GetFullPath($movement.Path) })
+                        if($loaded.Count -ne 1 -or (Get-FileHash -LiteralPath $movement.Path).Hash -ine $movement.Digest){
+                            throw 'The server did not load the matching host movement adapter.'
+                        }
+                    }
                     $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;endpoint="${bind}:$port";
                         server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant()}
+                    if($movement){$script:lobbyWitness.pilot_movement_sha256=$movement.Digest}
                     $script:lobbyAddonRoot=$lobby
                     return $proc
                 }
@@ -239,15 +261,6 @@ function Get-LobbyClientPath {
     if((Split-Path -Leaf $second) -ine 'hl.exe'){throw 'Choose an installed Counter-Strike hl.exe.'}
     return (Resolve-Path -LiteralPath $second).ProviderPath
 }
-function Get-ConnectedLobbyPlayer($Process){
-    if(!$ServiceRoot -or !$script:lobbyAddonRoot){return}
-    $sessionId=Split-Path $ServiceRoot -Leaf
-    $actor=Read-InlineActor $script:lobbyAddonRoot $sessionId
-    if(!$actor -or $actor.learning_session -cne $sessionId -or
-        [int]$actor.host_userid -lt 1 -or [int]$actor.host_port -lt 1 -or [int]$actor.host_port -gt 65535){return}
-    $endpoint=Get-NetUDPEndpoint -LocalPort ([int]$actor.host_port) -OwningProcess $Process.Id -ErrorAction SilentlyContinue
-    if($endpoint -and !$Process.HasExited){return $actor.host_userid}
-}
 function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][string]$Kind='auto',[switch]$OwnedProbe) {
     if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
     $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
@@ -267,7 +280,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
         }
         $game=Join-Path (Split-Path $client.Path) 'cstrike'
         $keys=Join-Path $game 'reflexcore-lobby.cfg'
-        $player=Get-ConnectedLobbyPlayer $client
+        $player=if($ServiceRoot){Get-ConnectedLobbyPlayer $client $script:lobbyAddonRoot (Split-Path $ServiceRoot -Leaf)}
         if($Kind -eq 'confirm'){
             $offer=$script:joinOffer
             $script:joinOffer=$null
@@ -432,7 +445,7 @@ function Button($text,$x,$y,$width,$action){
 [void](Label 'Join T or CT, then press H to add ReflexCore on either side. Keep this window open while playing.' 43 40)
 $status=Label 'Ready to start a private server.' 197 36
 $lan=New-Object Windows.Forms.CheckBox
-$lan.Checked=$true
+$lan.Checked=$false
 $lan.SetBounds(18,183,480,22)
 $lan.Text='Show in LAN browser (other devices on this network can join)'
 $form.Controls.Add($lan)
@@ -452,14 +465,11 @@ $start=Button 'Start local server' 18 90 230 {
     $script:lanAddress=$null
     $script:port=27164
     if($lan.Checked){
-        $script:lanAddress=Get-NetIPConfiguration | Where-Object {$_.NetAdapter.Status -eq 'Up'} |
-            Sort-Object @{Expression={[bool]$_.IPv4DefaultGateway};Descending=$true},InterfaceIndex |
-            ForEach-Object {$_.IPv4Address.IPAddress} | Where-Object {$_ -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'} | Select-Object -First 1
-        if(!$lanAddress){$status.Text='No private IPv4 network found.';return}
+        try{$script:lanAddress=Get-LobbyLanAddress}catch{$status.Text=$_.Exception.Message;return}
         $script:port=27015..27019 | Where-Object {!(Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue)} | Select-Object -First 1
         if(!$port){$status.Text='All LAN game ports are busy.';return}
     }
-    $script:address="connect 127.0.0.1:$port"
+    $script:address=if($lanAddress){"connect ${lanAddress}:$port"}else{"connect 127.0.0.1:$port"}
     $lan.Enabled=$false
     $script:lobbyStart=[DateTime]::UtcNow
     $start.Enabled=$false
@@ -504,7 +514,13 @@ $copy=Button 'Copy join command' 18 143 230 {
 [void](Button 'Install keys for my game...' 263 143 238 {
     $picker=New-Object Windows.Forms.OpenFileDialog
     $picker.Filter='CS 1.6 client (hl.exe)|hl.exe'
-    try{if($picker.ShowDialog($form) -eq 'OK'){Set-LobbyKeys $picker.FileName;[IO.File]::WriteAllText((Join-Path $private 'cs16-lobby-client.txt'),$picker.FileName);$status.Text='Keys installed. Run exec reflexcore-lobby.cfg in an open client.'}}catch{$status.Text=$_.Exception.Message}finally{$picker.Dispose()}
+    try{
+        if($picker.ShowDialog($form) -eq 'OK'){
+            Set-LobbyKeys $picker.FileName
+            Write-LobbyConfig (Join-Path $private 'cs16-lobby-client.txt') ([Text.Encoding]::UTF8.GetBytes($picker.FileName))
+            $status.Text='Keys installed. Restart once or run exec reflexcore-lobby.cfg in an open client.'
+        }
+    }catch{$status.Text=$_.Exception.Message}finally{$picker.Dispose()}
 })
 $secondBtn.Enabled=$false;$copy.Enabled=$false
 if($UiSmoke){

@@ -19,6 +19,13 @@ public plugin_init()
     register_srvcmd("rc_pilot_stop", "stop_host_pilot");
     register_cvar("rc_lobby_listen", "0");
     register_forward(FM_CmdStart, "pilot_command");
+    register_forward(FM_CmdEnd, "pilot_command_end", 1);
+    g_pilot_stamp=register_cvar("rc_pilot_move_stamp","0",FCVAR_SPONLY|FCVAR_UNLOGGED);
+    g_pilot_api=register_cvar("rc_pilot_move_api","0",FCVAR_SPONLY|FCVAR_UNLOGGED);
+    g_pilot_ack=register_cvar("rc_pilot_move_ack","0",FCVAR_SPONLY|FCVAR_UNLOGGED);
+    set_pcvar_num(g_pilot_stamp,0);
+    set_pcvar_num(g_pilot_api,0);
+    set_pcvar_num(g_pilot_ack,0);
     register_cvar("rc_lobby_studio","0");
     register_clcmd("rc_lobby_bhop", "toggle_bhop");
     register_forward(FM_PlayerPreThink, "held_jump");

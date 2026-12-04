@@ -13,7 +13,6 @@ $game=Join-Path $fixture 'cstrike'
 $map=Join-Path $game 'maps/de_dust2.bsp'
 $alias=Join-Path $game 'maps/de_reflex_dust2.bsp'
 $engine=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
-$profilePath=Join-Path $game ('addons/reflexlisten/'+$manifest.plugin_sha256.ToLowerInvariant())
 function Prepare {
     $result=& $engine -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $helper -Client $client
     return @{code=$LASTEXITCODE;message=($result -join ' ')}
@@ -26,9 +25,22 @@ try{
     [IO.File]::WriteAllText($map,'different client map')
     $original=(Get-FileHash -LiteralPath $map).Hash
     $result=Prepare
-    if($result.code -ne 0 -or $result.message -ine ($manifest.plugin_sha256+' de_reflex_dust2')){
+    if($result.code -ne 0 -or $result.message -cnotmatch '^([0-9a-f]{64}) de_reflex_dust2$'){
         throw ('Preparation failed. '+$result.message)
     }
+    $profileId=$matches[1]
+    $profilePath=Join-Path $game ('addons/reflexlisten/'+$profileId)
+    if($manifest.pilot_movement_sha256){
+        $identity=@('reflexcore.cs16.listen-profile.v2',$manifest.plugin_sha256.ToLowerInvariant(),$manifest.pilot_movement_sha256.ToLowerInvariant()) -join ':'
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{$expected=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($identity))).Replace('-','')}
+        finally{$sha.Dispose()}
+        if($profileId -ine $expected -or
+            (Get-FileHash -LiteralPath (Join-Path $profilePath 'reflexcore_pilot_mm.dll')).Hash -ine $manifest.pilot_movement_sha256 -or
+            !(Select-String -LiteralPath (Join-Path $profilePath 'meta.ini') -SimpleMatch "win32 addons/reflexlisten/$profileId/reflexcore_pilot_mm.dll" -Quiet)){
+            throw 'The profile failed to bind the optional movement adapter.'
+        }
+    }elseif($profileId -ine $manifest.plugin_sha256){throw 'The original pilot profile identity changed.'}
     if((Get-FileHash -LiteralPath $map).Hash -cne $original -or
         (Get-FileHash -LiteralPath $alias).Hash -ine $manifest.map_sha256 -or
         (Get-FileHash -LiteralPath (Join-Path $profilePath 'amxmodx/plugins/reflexcore_lobby.amxx')).Hash -ine $manifest.plugin_sha256){
@@ -40,7 +52,7 @@ try{
     $result=Prepare
     if($result.code -eq 0 -or $result.message -notlike '*profile has changed*'){throw 'Changed profile accepted.'}
     if(![IO.File]::ReadAllText($config).EndsWith('changed')){throw 'The installer overwrote the changed file.'}
-    'PASS: fresh and repeated preparation, original map preservation, alias and plugin identity, changed profile refusal. No game launched.'
+    "PASS: profile $profileId, fresh and repeated preparation, original map preservation, alias and module identity, changed profile refusal. No game launched."
 }finally{
     if([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($fixture)) -ieq $temp -and
         [IO.Path]::GetFileName($fixture) -ceq ('rc-listen-'+$token) -and [IO.Directory]::Exists($fixture)){

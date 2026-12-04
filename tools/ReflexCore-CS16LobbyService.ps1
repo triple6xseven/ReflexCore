@@ -50,9 +50,9 @@ function Read-InlineActor([string]$Addons,[string]$SessionId){
             }
             elseif($line -cmatch '^(learning_mode)=(off|observe|learn)$' -or
                    $line -cmatch '^(actor_session|learning_session|learning_request)=([a-f0-9]{32})$' -or
-                   $line -cmatch '^(pilot_mode)=(manual|active)$' -or
+                   $line -cmatch '^(pilot_mode)=(manual|pending|active)$' -or
                    $line -cmatch '^(pilot_reason)=([a-z0-9_]{1,48})$' -or
-                   $line -cmatch '^(pilot_userid|pilot_life|host_userid|host_life|host_port|practice_targets|teammate_userid)=([0-9]{1,10})$' -or
+                   $line -cmatch '^(pilot_userid|pilot_life|pilot_applied|host_userid|host_life|host_port|practice_targets|teammate_userid)=([0-9]{1,10})$' -or
                    $line -cmatch '^(host_team)=(t|ct|spectator|none)$' -or
                    $line -cmatch '^(practice)=(armed|active|finished|off)$' -or
                    $line -cmatch '^(learning_policy|learning_experience)=([a-f0-9]{64})$'){
@@ -70,6 +70,17 @@ function Read-InlineActor([string]$Addons,[string]$SessionId){
         }
     }catch [IO.IOException]{}catch [System.Management.Automation.ItemNotFoundException]{}
     return $null
+}
+
+function Get-ConnectedLobbyPlayer($ClientProcess,[string]$Addons,[string]$SessionId){
+    $actor=Read-InlineActor $Addons $SessionId
+    if(!$actor -or ($actor.actor_session -cne $SessionId -and $actor.learning_session -cne $SessionId)){return}
+    [int]$playerPort=0
+    [int]$userId=0
+    if(![int]::TryParse($actor.host_port,[ref]$playerPort) -or $playerPort -lt 1 -or $playerPort -gt 65535 -or
+        ![int]::TryParse($actor.host_userid,[ref]$userId) -or $userId -le 0){return}
+    $owners=@(Get-NetUDPEndpoint -LocalPort $playerPort -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+    if($owners.Count -eq 1 -and $owners[0] -eq $ClientProcess.Id -and !$ClientProcess.HasExited){return $userId}
 }
 
 function Set-InlineLearningMode([string]$Mode,[string]$RequestId){
@@ -97,7 +108,7 @@ function Set-InlineLearningMode([string]$Mode,[string]$RequestId){
                     if($worker.ExitCode -eq 0){
                         if(Test-InlineLobbyCancelled){return 'The lobby stopped before the game acknowledged the mode.'}
                         Write-InlineLobbyFile (Join-Path $learning 'mode-request.txt') "$identity $RequestId $Mode"
-                        return
+                        return $null
                     }
                     return 'Learning runtime refused the mode for this session. Check the local lobby files or restart the lobby.'
                 }
@@ -155,11 +166,7 @@ function Invoke-InlineLobby {
     try{
         if(!$first){$detail='A local lobby already owns the server.';return}
         if($ShowLan){
-            $interfaces=@(Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -in 'Private','DomainAuthenticated' } | ForEach-Object InterfaceIndex)
-            $addresses=@(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceIndex -in $interfaces -and
-                $_.AddressState -eq 'Preferred' -and $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } | Sort-Object InterfaceIndex)
-            if($addresses.Count -ne 1){throw 'LAN mode requires one active private IPv4 interface on a trusted network. Use Private on this PC for local play.'}
-            $script:lanAddress=$addresses[0].IPAddress
+            $script:lanAddress=Get-LobbyLanAddress
             $script:port=27015..27019 | Where-Object {!(Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue)} | Select-Object -First 1
             if(!$script:port){throw 'All supported LAN ports are busy.'}
         }

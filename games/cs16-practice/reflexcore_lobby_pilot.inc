@@ -10,6 +10,7 @@ new g_pilot_reason[32]="manual", g_pilot_lease[33];
 new g_listen_root[100], g_listen_map[32];
 new g_pilot_commands, g_pilot_motor_commands, g_pilot_post_commands, g_pilot_stage[16];
 new Float:g_pilot_requested_forward, Float:g_pilot_actual_speed;
+new g_pilot_stamp, g_pilot_serial, g_pilot_api, g_pilot_ack, g_pilot_expected, g_pilot_applied;
 
 configure_listen_pilot()
 {
@@ -72,6 +73,8 @@ release_pilot(const reason[], bool:notify=true)
 {
     new id=g_pilot_id, userid=g_pilot_userid;
     g_pilot_id=g_pilot_userid=g_pilot_life=0;
+    g_pilot_expected=0;
+    set_pcvar_num(g_pilot_stamp,0);
     g_pilot_speed=g_pilot_refresh=0.0;
     g_pilot_buttons=0;
     g_pilot_site=NAV_NONE;
@@ -111,7 +114,7 @@ check_pilot_scope()
 write_pilot_fields(file)
 {
     fprintf(file,"pilot_mode=%s^npilot_userid=%d^npilot_life=%d^npilot_reason=%s^n",
-        g_pilot_id ? "active" : "manual",g_pilot_userid,g_pilot_life,g_pilot_reason);
+        g_pilot_id ? (g_pilot_applied ? "active" : "pending") : "manual",g_pilot_userid,g_pilot_life,g_pilot_reason);
     new host=g_pilot_id;
     if(!host){
         for(new id=1;id<=get_maxplayers();id++){
@@ -137,6 +140,7 @@ write_pilot_fields(file)
         fprintf(file,"pilot_stage=%s^npilot_cmd_count=%d^npilot_moves=%d^npilot_posts=%d^n",
             g_pilot_stage,g_pilot_commands,g_pilot_motor_commands,g_pilot_post_commands);
         fprintf(file,"pilot_forward=%.2f^npilot_actual_speed=%.2f^n",g_pilot_requested_forward,g_pilot_actual_speed);
+        fprintf(file,"pilot_applied=%d^n",g_pilot_applied);
     }
     if(owned_reflex() && is_user_alive(g_reflex)){
         new Float:point[3];pev(g_reflex,pev_origin,point);
@@ -179,6 +183,11 @@ public toggle_pilot(id)
         client_print(id,print_chat,"[ReflexCore] Manual. This build requires the prepared Dust II routes.");
         return PLUGIN_HANDLED;
     }
+    if(get_pcvar_num(g_pilot_api)!=1){
+        copy(g_pilot_reason,charsmax(g_pilot_reason),"adapter_missing");
+        client_print(id,print_chat,"[ReflexCore] Manual. This server needs the compatible movement adapter.");
+        return PLUGIN_HANDLED;
+    }
     if(!is_dedicated_server() && !read_listen_lease(g_pilot_lease)){
         copy(g_pilot_reason,charsmax(g_pilot_reason),"studio_disconnected");
         client_print(id,print_chat,"[ReflexCore] Manual. Connect Studio to this listen server first.");
@@ -189,13 +198,13 @@ public toggle_pilot(id)
     g_pilot_life=g_player_life[id];
     g_pilot_team=team;
     g_pilot_refresh=0.0;
-    g_pilot_commands=g_pilot_motor_commands=g_pilot_post_commands=0;
+    g_pilot_commands=g_pilot_motor_commands=g_pilot_post_commands=g_pilot_expected=g_pilot_applied=0;
     g_pilot_requested_forward=g_pilot_actual_speed=0.0;
     copy(g_pilot_stage,charsmax(g_pilot_stage),"waiting_cmd");
     copy(g_pilot_reason,charsmax(g_pilot_reason),"f9");
     pev(id,pev_v_angle,g_pilot_angles);
-    client_print(id,print_center,"Autopilot active");
-    client_print(id,print_chat,"[ReflexCore] Autopilot on. Press F9 or move to return to manual control.");
+    client_print(id,print_center,"Autopilot requested");
+    client_print(id,print_chat,"[ReflexCore] Waiting for a movement tick. Press F9 or move to return to manual.");
     return PLUGIN_HANDLED;
 }
 
@@ -276,6 +285,7 @@ pilot_intent(id)
 public pilot_command(id,cmd,seed)
 {
     if(!g_pilot_id || id!=g_pilot_id) return FMRES_IGNORED;
+    g_pilot_expected=0;
     if(g_pilot_commands<1000000) g_pilot_commands++;
     if(!is_user_alive(id) ||
         get_user_userid(id)!=g_pilot_userid || g_player_life[id]!=g_pilot_life || cs_get_user_team(id)!=g_pilot_team){
@@ -308,6 +318,11 @@ public pilot_command(id,cmd,seed)
     set_uc(cmd,UC_Buttons,get_uc(cmd,UC_Buttons)|g_pilot_buttons);
     set_pev(id,pev_angles,g_pilot_angles);
     set_pev(id,pev_fixangle,1);
+    // One exactly representable stamp binds the PM_Move handoff to this
+    // accepted CmdStart. Untouched human input never creates a new stamp.
+    g_pilot_serial=g_pilot_serial%65535+1;
+    g_pilot_expected=g_pilot_serial*32+id-1;
+    set_pcvar_num(g_pilot_stamp,g_pilot_expected);
     return FMRES_HANDLED;
 }
 
@@ -315,6 +330,11 @@ public pilot_command_end(id)
 {
     if(id==g_pilot_id && g_pilot_id && is_user_alive(id) && get_user_userid(id)==g_pilot_userid &&
         g_player_life[id]==g_pilot_life){
+        if(g_pilot_expected && get_pcvar_num(g_pilot_ack)==g_pilot_expected){
+            if(!g_pilot_applied) client_print(id,print_center,"Autopilot active");
+            if(g_pilot_applied<1000000) g_pilot_applied++;
+        }
+        g_pilot_expected=0;
         new Float:velocity[3];
         pev(id,pev_velocity,velocity);
         g_pilot_actual_speed=floatsqroot(velocity[0]*velocity[0]+velocity[1]*velocity[1]);

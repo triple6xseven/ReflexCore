@@ -26,12 +26,15 @@ For a match created with **New Game**, expand **My match · New Game**, select *
 
 - H opens the local team menu.
 - F9 switches your own living local player between Manual and Autopilot. J opens bot settings. The Sandboxie spectator is separate.
+- The New Game profile runs the host autopilot. The Studio dedicated lobby provides the independent teammate, practice bots and Learning controls.
 - Insert toggles assisted jumping while Space is held. Gun binds also buy reserve ammunition.
 - Z buys a Desert Eagle, X buys an HE grenade, C buys armor and helmet, F buys an AWP, N buys a Scout, and V buys the team's AK-47 or M4A1.
 - Keypad 1 enables local server cheats, 2 toggles reserve ammunition refill, 3 toggles personal noclip, 4 disables team balancing and 5 removes the team limit.
 - Keypad 6 removes bots, 7 adds a CT bot, 8 sets a nine-minute round, and 9 restarts the round. Buy commands follow the game's normal purchase rules.
 
 ## Reproduce
+
+The optional x86 server movement adapter requires a prepared lobby build with `pilot_movement_protocol = 1` and an exact `pilot_movement_sha256`. Both values absent selects the original AMXX-only path. A partial manifest, wrong file, digest mismatch or incompatible machine type blocks the new adapter before launch. The listen profile gets a separate directory for each AMXX and movement DLL combination. Keep the previous runtime, server DLLs and manifest together when rolling back. The preparation step uses the operator's installed game and local reference server.
 
 ReflexVision keeps image detections separate from engine evidence. The installed YOLOX model returns person boxes without a Counter-Strike team label. The preview renders image detections locally. The architecture follows the separation between orchestration and application-specific execution in Microsoft UFO. Neither vision nor a language model participates in lobby movement or firing decisions. [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) Â· [Microsoft UFO](https://github.com/microsoft/UFO)
 
@@ -62,3 +65,8 @@ This workflow uses the owned local lobby. Shared Control input and ReflexVision 
 ## Actor lifecycle qualification
 
 The current lobby clears life-scoped navigation, trail and purchase state at join and owned live spawn. It keeps map-scoped patrol memory. The isolated loopback round probe confirmed team assignments and actor displacement after this port. See [branch reconciliation](BRANCH-AUDIT.md#lobby-closeout-qualification) for the trial limits and retained experiments.
+## Local player acceptance on the staged listen server
+
+On the Windows Dust II fixture, the original command hook received 406 forward requests for the opted-in Terrorist player. The engine reported zero speed and the player stayed at spawn. With the server movement adapter installed, a real F9 in the foreground game window activated userid 1. Its sampled position moved 64 units and its speed reached 180 units/s. The next F9 released the player. A physical-key input test then held W and observed 169 units of movement in manual mode.
+
+The test used AMXX image `423f0393d9fe2fa7824600c90408c245b660bffa884c4d929c55b1a4889d37ac` and Metamod adapter `d3b40292694b160bd30e46090244494f769ff7338830b7093b8d7e4f7613d113`. A fixture supplied the Studio lease and started the prepared map. This result covers the game input and movement path. Desktop attachment, the separate teammate, team changes and installation require their own checks.

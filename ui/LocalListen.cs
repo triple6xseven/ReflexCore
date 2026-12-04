@@ -21,7 +21,7 @@ public sealed partial class StudioWindow
         var area = new StackPanel();
         var disclosure = new Expander { Header = "My match · New Game", Content = area };
         Space(panel, disclosure, 8);
-        var status = Detail("Prepare your CS client once. Its next profile launch enables F9 in your own Dust II match.");
+        var status = Detail("Use F9 for your own player in a private Dust II match. Choose Start local teammate for a separate teammate and Learning.");
         Space(area, status, 6);
         var row = new WrapPanel();
         Space(area, row, 4);
@@ -100,9 +100,11 @@ public sealed partial class StudioWindow
                 if (!serverModuleObserved)
                 {
                     string expectedHost = Path.Combine(profile, "amxmodx", "dlls", "amxmodx_mm.dll");
+                    string expectedMovement = Path.Combine(profile, "reflexcore_pilot_mm.dll");
                     selected.Refresh();
-                    if (!selected.Modules.Cast<ProcessModule>().Any(m =>
-                        string.Equals(m.FileName, expectedHost, StringComparison.OrdinalIgnoreCase)))
+                    var loaded = selected.Modules.Cast<ProcessModule>().Select(m => m.FileName).ToArray();
+                    if (!loaded.Contains(expectedHost, StringComparer.OrdinalIgnoreCase) ||
+                        (File.Exists(expectedMovement) && !loaded.Contains(expectedMovement, StringComparer.OrdinalIgnoreCase)))
                     {
                         status.Text = "Waiting for the prepared server module in the selected CS process.";
                         return;
@@ -114,12 +116,22 @@ public sealed partial class StudioWindow
                     status.Text = "Listen server connected. Join T or CT as the local host.";
                     return;
                 }
-                bool pilot = Field("pilot_mode") == "active" && Field("host_userid") == Field("pilot_userid") &&
-                    Field("host_life") == Field("pilot_life");
+                bool samePlayer = Field("host_userid") == Field("pilot_userid") &&
+                    int.TryParse(Field("host_life"), out int life) && life > 0 && Field("host_life") == Field("pilot_life");
+                string prefix = "Player #" + player + " · " + map;
+                if (samePlayer && (Field("pilot_mode") == "pending" || Field("pilot_mode") == "active"))
+                {
+                    if (Field("pilot_mode") == "active" && int.TryParse(Field("pilot_applied"), out int applied) && applied > 0)
+                        status.Text = "Autopilot active · " + prefix + " · Press F9 to return to manual.";
+                    else
+                        status.Text = "Autopilot requested · " + prefix + " · Waiting for the game movement step. F9 cancels.";
+                    return;
+                }
                 string reason = Regex.IsMatch(Field("pilot_reason"), "^[a-z_]{1,32}$")
                     ? Field("pilot_reason").Replace('_', ' ') : "unknown";
-                status.Text = (pilot ? "Autopilot active" : "Manual") + " · Player #" + player + " · " + map +
-                    " · " + reason + (pilot ? ". Press F9 to return to manual." : ". Press F9 while alive to take over.");
+                status.Text = "Manual · " + prefix + " · " + (Field("pilot_reason") == "adapter_missing"
+                    ? "Install a Studio build with the compatible movement adapter, then prepare this profile again."
+                    : reason + ". Press F9 while alive to take over.");
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is Win32Exception)
             { Release(ex.Message); }

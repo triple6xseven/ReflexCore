@@ -176,7 +176,10 @@ public sealed partial class StudioWindow
             pilot.Text = !csLobby.Ready ? "" :
                 csLobby.Actor("version").Length != 0 && pilotMode.Length == 0 ? "Update the server module for F9 player control." :
                 !live ? "Waiting for the game module" :
-                pilotMode == "active" && !pilotMatches ? "Waiting for the game to confirm the controlling player and life." :
+                csLobby.Actor("pilot_reason") == "adapter_missing" ? "Manual  ·  Install the compatible server movement adapter." :
+                pilotMode == "pending" ? "Autopilot requested  ·  Waiting for the first game movement step." :
+                pilotMode == "active" && (!pilotMatches || !int.TryParse(csLobby.Actor("pilot_applied"), out var applied) || applied < 1)
+                    ? "Waiting for the game to confirm movement for this player and life." :
                 pilotMode == "active" ? "Autopilot active  ·  player #" + user + "  ·  F9 to release" :
                 user == "" || user == "0" ? "Waiting for a local player" :
                 "Manual  ·  player #" + user + "  ·  " + Display(csLobby.Actor("host_team")) +

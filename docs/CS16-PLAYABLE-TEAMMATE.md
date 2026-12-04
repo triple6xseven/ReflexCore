@@ -98,6 +98,10 @@ traces, bounded sound cues and observed game events. ReflexVision captures
 the selected window independently for preview and optional visual
 detections. A local language model is unnecessary for this demo.
 
+For engines that copy the original input before the game-DLL callback,
+the staged build includes a small server-side [movement adapter](../games/cs16-practice/pilot-move/README.md).
+The game still applies movement physics and collision to the selected player.
+
 Qualification requires a real keypress, an observed change of position for
 the consenting player, movement from the separate teammate and a return to
 manual movement. The previous qualification below applies to the older bind.

@@ -42,7 +42,20 @@ try{
     $blocked=$false
     try{& $launcher -InstallKeys -Client $client}catch{$blocked=$_.Exception.Message -like '*saved client backup differs*'}
     Assert-KeyTest $blocked 'Install accepted a corrupted backup.'
-    'PASS: original bytes, recovery copies, active key file, repeat installation and corrupt backup refusal.'
+    . (Join-Path $runtime 'tools/ReflexCore-CS16LobbyService.ps1')
+    $udp=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,0))
+    $process=[Diagnostics.Process]::GetCurrentProcess()
+    try{
+        $port=$udp.Client.LocalEndPoint.Port
+        $packet=Join-Path $fixture 'status.txt'
+        [IO.File]::WriteAllLines($packet,@('schema=reflexcore.cs16.actor.v1',"actor_session=$token",'host_userid=17',"host_port=$port",'learning_memory_rejected=0'))
+        Assert-KeyTest ((Get-ConnectedLobbyPlayer $process $fixture $token) -eq 17) 'The exact current player and owned UDP port were not found.'
+        Assert-KeyTest ($null -eq (Get-ConnectedLobbyPlayer $process $fixture ([guid]::NewGuid().ToString('N')))) 'Accepted a different server session.'
+        Assert-KeyTest ($null -eq (Get-ConnectedLobbyPlayer ([pscustomobject]@{Id=0;HasExited=$false}) $fixture $token)) 'Accepted another process UDP endpoint.'
+        [IO.File]::SetLastWriteTimeUtc($packet,[DateTime]::UtcNow.AddSeconds(-10))
+        Assert-KeyTest ($null -eq (Get-ConnectedLobbyPlayer $process $fixture $token)) 'Accepted an expired server observation.'
+    }finally{$udp.Dispose();$process.Dispose()}
+    'PASS: config recovery, idempotent install, corrupt backup refusal, exact player UDP ownership and stale or foreign session refusal.'
 }finally{
     $env:LOCALAPPDATA=$originalLocal
     if([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($fixture)) -ieq $temp -and
