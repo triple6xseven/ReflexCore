@@ -75,6 +75,8 @@ function Start-Lobby {
     $movement=$null
     if($prepared){
         . (Join-Path $root 'tools/CS16PilotMovement.ps1')
+        # The standalone Play window runs this function in its own runspace.
+        . (Join-Path $root 'tools/CS16ProcessModules.ps1')
         $movement=Get-LobbyMovementAdapter $prepared $game
     }
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-map.txt'),$mapSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
@@ -141,7 +143,10 @@ function Start-Lobby {
     if($ProbeNormalRound){$commands+='mp_roundtime';$commands+='mp_c4timer'}
     if($ProbeClient){$commands+='rc_lobby_probe_client 1'}
     if($Probe -or $ProbeRound -or $ProbeNormalRound){$commands+='rc_lobby_probe'}
-    $configName=if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){'rc-lobby-probe.cfg'}else{'rc-lobby.cfg'}
+    # GoldSrc tokenizes +command arguments at hyphens. Keep the command-line
+    # filename a single token, just as on the primary client.
+    $configName=if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){'rc_lobby_probe.cfg'}else{'rc_lobby.cfg'}
+    $commands+="echo REFLEX_LOBBY_CONFIG_$learningSession"
     [IO.File]::WriteAllLines((Join-Path $game $configName),[string[]]$commands)
     $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll +localinfo mm_pluginsfile addons/reflex-lobby/meta.ini +localinfo amxx_cfg addons/reflex-lobby/core.ini +localinfo amxx_plugins addons/reflex-lobby/plugins.ini +ip $bind +sv_lan 1 -port $port +maxplayers 32 +servercfgfile $configName +map de_dust2"
     $script:logPath=Join-Path $lab 'qconsole.log'
@@ -149,17 +154,26 @@ function Start-Lobby {
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     $proc=Start-Process -FilePath $server -ArgumentList $argsLine -WorkingDirectory $lab -WindowStyle Hidden -PassThru
     try{
-        for($i=0;$i -lt 40;$i++){
+        $startup=[Diagnostics.Stopwatch]::StartNew()
+        $endpointSeen=$false
+        $configSeen=$false
+        $yapbSeen=$false
+        $actorSeen=$false
+        while($startup.Elapsed.TotalSeconds -lt 25){
             if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
             if($proc.HasExited){throw 'Lobby server exited during startup.'}
             if((Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue) -and (Test-Path $logPath)){
+                $endpointSeen=$true
                 $stream=[IO.File]::Open($logPath,'Open','Read','ReadWrite')
                 try{
                     $stream.Position=[Math]::Max([long]$offset,$stream.Length-65536)
                     $reader=New-Object IO.StreamReader($stream)
                     $recent=$reader.ReadToEnd()
                 }finally{$stream.Dispose()}
-                if($recent -match 'YaPB\s+RUN' -and $recent -match 'ReflexCore Local Lobby[^\r\n]*running'){
+                $configSeen=$recent.Contains("REFLEX_LOBBY_CONFIG_$learningSession")
+                $yapbSeen=$recent -match 'YaPB\s+RUN'
+                $actorSeen=$recent -match 'ReflexCore Local Lobby[^\r\n]*running'
+                if($configSeen -and $yapbSeen -and $actorSeen){
                     if((Get-FileHash -LiteralPath $binary).Hash -cne $pluginSha){throw 'Lobby plugin changed during startup.'}
                     if($movement){
                         $proc.Refresh()
@@ -177,7 +191,10 @@ function Start-Lobby {
             }
             Start-Sleep -Milliseconds 200
         }
-        throw 'The loopback server and lobby plugins did not become ready.'
+        if(!$endpointSeen){throw "The game server did not confirm its listener at ${bind}:$port within 25 seconds."}
+        if(!$configSeen){throw 'The game server opened its port, but its local match configuration did not finish within 25 seconds.'}
+        if(!$yapbSeen){throw 'The local match configuration ran, but YaPB did not report RUN.'}
+        throw 'The local match configuration ran, but the ReflexCore lobby module did not report running.'
     }catch{
         try{
             if(!$proc.HasExited){$proc.Kill();if(!$proc.WaitForExit(3000)){throw 'Startup failed and the owned server exit is unconfirmed.'}}
