@@ -169,8 +169,8 @@ public sealed partial class StudioWindow
                 summary.Text = csLobby.FreshActorPacket ? "Learning setup is incomplete. Check the prepared lobby and restart it." :
                     "The loaded game module cannot identify this Learning session. Update the server module and restart the lobby.";
 
-            var livePolicy = fresh ? Count("policy") : "";
-            if (livePolicy.Length == 64) summary.Text += "  ·  Live policy " + livePolicy.Substring(0, 12);
+            var controller = fresh ? Count("policy") : "";
+            if (controller.Length == 64) summary.Text += "  ·  Controller " + controller.Substring(0, 12);
             if (requestSession.Length != 0 && requestSession != identity)
             {
                 modeResult.Text = requestId.Length == 0 ? "" : "The match ended before the request was confirmed.";
