@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Client)
+param([string]$Client,[switch]$ReportClient,[switch]$RememberClient)
 
 $ErrorActionPreference='Stop'
 trap {
@@ -17,6 +17,11 @@ Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft
 $runtime=Split-Path $PSScriptRoot -Parent
 $settingsDir=Join-Path $runtime 'data/settings'
 $settings=Get-Content -LiteralPath (Join-Path $settingsDir 'cs16-practice.json') -Raw | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'CS16ClientBindings.ps1')
+$clientChoices=Join-Path $env:LOCALAPPDATA 'ReflexCore'
+if(!$Client -and $RememberClient){throw 'Choose the primary client before saving its location.'}
+$preferred=if($Client){$Client}else{$settings.client_exe}
+$Client=Resolve-LobbyClient $clientChoices $preferred
 $build=Get-Content -LiteralPath (Join-Path $settingsDir 'cs16-lobby-build.json') -Raw | ConvertFrom-Json
 if($build.schema -cne 'reflexcore.cs16.lobby-build.v1' -or $build.pilot_protocol -ne 1 -or
    $build.plugin_sha256 -notmatch '^[a-f0-9]{64}$' -or $build.routes.Count -ne 4){
@@ -173,6 +178,10 @@ if($mapName -eq 'de_reflex_dust2'){
     }
     Require-Hash $alias $build.map_sha256
 }
-. (Join-Path $PSScriptRoot 'CS16ClientBindings.ps1')
 Set-LobbyKeys $Client (Join-Path $runtime 'games/cs16-practice')
-"$profileId $mapName"
+if($RememberClient){
+    [void][IO.Directory]::CreateDirectory($clientChoices)
+    Write-LobbyConfig (Join-Path $clientChoices 'cs16-lobby-client.txt') ([Text.Encoding]::UTF8.GetBytes($Client))
+}
+if($ReportClient){"$profileId $mapName "+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Client))}
+else{"$profileId $mapName"}

@@ -23,6 +23,7 @@ try{
     [void][IO.Directory]::CreateDirectory((Join-Path $game 'dlls'))
     [IO.File]::WriteAllText($client,'disposable client identity')
     [IO.File]::WriteAllText((Join-Path $game 'dlls/mp.dll'),'disposable game identity')
+    [IO.File]::WriteAllText((Join-Path $game 'liblist.gam'),'game "Counter-Strike"')
     [IO.File]::WriteAllText($map,'different client map')
     if(!$manifest.pilot_movement_sha256){
         $result=Prepare
@@ -38,6 +39,7 @@ try{
     $longClient=Join-Path $longDir 'hl.exe'
     [IO.File]::Copy($client,$longClient)
     [IO.File]::Copy((Join-Path $game 'dlls/mp.dll'),(Join-Path $longDir 'cstrike/dlls/mp.dll'))
+    [IO.File]::Copy((Join-Path $game 'liblist.gam'),(Join-Path $longDir 'cstrike/liblist.gam'))
     $refusal=& $engine -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $helper -Client $longClient
     if(!$LASTEXITCODE -or "$refusal" -notlike '*path is too long*' -or
         (Test-Path -LiteralPath (Join-Path $longDir 'cstrike/userconfig.cfg'))){throw 'Long game paths must be refused before writing client bindings.'}
@@ -51,6 +53,10 @@ try{
         throw ('Preparation failed. '+$result.message)
     }
     $profileId=$matches[1]
+    $reported=& $engine -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $helper -Client $client -ReportClient
+    $fields=("$reported").Trim().Split(' ')
+    if($LASTEXITCODE -or $fields.Count -ne 3 -or $fields[0] -cne $profileId -or $fields[1] -cne 'de_reflex_dust2' -or
+        [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($fields[2])) -cne $client){throw 'Studio did not receive the exact prepared game identity.'}
     $binding=Get-Content -LiteralPath (Join-Path $game 'reflexcore-lobby.cfg')
     if(!($binding -match '^\s*bind\s+"F9"\s+"rc_pilot"') -or
         ([IO.File]::ReadAllText($keys).TrimEnd() -split '\r?\n')[-1] -ne 'exec reflexcore-lobby.cfg' -or

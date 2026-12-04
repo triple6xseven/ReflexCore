@@ -14,6 +14,30 @@ try{
     $env:LOCALAPPDATA=Join-Path $fixture 'appdata'
     [void][IO.Directory]::CreateDirectory($game)
     [IO.File]::WriteAllText($client,'disposable client identity')
+    [IO.File]::WriteAllText((Join-Path $game 'liblist.gam'),'game "Counter-Strike"')
+    . (Join-Path $runtime 'tools/CS16ClientBindings.ps1')
+    $choices=Join-Path $env:LOCALAPPDATA 'ReflexCore'
+    $copy=Join-Path $choices 'CS16ReplayClient/hl.exe'
+    $copyGame=Join-Path (Split-Path $copy) 'cstrike'
+    [void][IO.Directory]::CreateDirectory($copyGame)
+    [IO.File]::Copy($client,$copy)
+    [IO.File]::Copy((Join-Path $game 'liblist.gam'),(Join-Path $copyGame 'liblist.gam'))
+    $replay=Join-Path $choices 'cs16-replay-client.txt'
+    $lobby=Join-Path $choices 'cs16-lobby-client.txt'
+    $missing=$false
+    try { [void](Resolve-LobbyClient $choices) } catch { $missing=$_.Exception.Message -like '*Choose the primary CS client*' }
+    Assert-KeyTest $missing 'The unselected replay fixture was used as the player installation.'
+    [IO.File]::WriteAllText($replay,$client)
+    Assert-KeyTest ((Resolve-LobbyClient $choices) -ieq $client) 'The replay fixture displaced the saved real game.'
+    Assert-KeyTest ((Resolve-LobbyClient $choices -OwnedProbe) -ieq $copy) 'The engine probe selected the operator installation.'
+    [IO.File]::WriteAllText($lobby,$copy)
+    Assert-KeyTest ((Resolve-LobbyClient $choices) -ieq $copy) 'The explicit lobby choice was ignored.'
+    Assert-KeyTest ((Resolve-LobbyClient $choices $client) -ieq $client) 'The configured client identity was ignored.'
+    [IO.File]::WriteAllText($lobby,(Join-Path $fixture 'missing/hl.exe'))
+    $missing=$false
+    try { [void](Resolve-LobbyClient $choices) } catch { $missing=$_.Exception.Message -like '*installation is unavailable*' }
+    Assert-KeyTest $missing 'The missing primary selection silently changed clients.'
+    [IO.File]::Delete($lobby)
     $before=@{}
     foreach($name in $names){
         $file=Join-Path $game $name

@@ -31,7 +31,6 @@ public sealed partial class StudioWindow
         bool serverModuleObserved = false, preparing = false, connectRequested = false;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         Button current = null, prepare = null, disconnect = null, restart = null;
-        var savedClient = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReflexCore", "cs16-lobby-client.txt");
 
         void Release(string message)
         {
@@ -157,12 +156,8 @@ public sealed partial class StudioWindow
         }
         timer.Tick += (_, _) => Tick();
 
-        void PrepareClient(string path, Process running)
+        void PrepareClient(string image, Process running, bool remember)
         {
-            string image = Path.GetFullPath(path);
-            CheckListenPath(image);
-            if (!File.Exists(image) || !Path.GetFileName(image).Equals("hl.exe", StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Choose the primary Counter-Strike hl.exe.");
             DateTime requestedAt = DateTime.UtcNow;
             int expectedPid = running?.Id ?? 0;
             DateTime expectedStart = running?.StartTime.ToUniversalTime() ?? DateTime.MinValue;
@@ -173,7 +168,8 @@ public sealed partial class StudioWindow
             profile = "";
             var script = Path.Combine(projectRoot, "tools", "Prepare-CS16ListenProfile.ps1");
             var args = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
-                Cs16LobbySession.Quote(script) + " -Client " + Cs16LobbySession.Quote(image);
+                Cs16LobbySession.Quote(script) + " -ReportClient" +
+                (image == null ? "" : " -Client " + Cs16LobbySession.Quote(image)) + (remember ? " -RememberClient" : "");
             RunLocalPlayCommand(Cs16LobbySession.PowerShell, args, TimeSpan.FromSeconds(45), result =>
             {
                 preparing = false;
@@ -188,7 +184,7 @@ public sealed partial class StudioWindow
                     return;
                 }
                 var fields = result.Output.Trim().Split(' ');
-                if (result.ExitCode != 0 || fields.Length != 2 || !Regex.IsMatch(fields[0], "^[a-f0-9]{64}$") ||
+                if (result.ExitCode != 0 || fields.Length != 3 || !Regex.IsMatch(fields[0], "^[a-f0-9]{64}$") ||
                     (fields[1] != "de_dust2" && fields[1] != "de_reflex_dust2"))
                 {
                     string detail = result.Output.Trim();
@@ -196,7 +192,19 @@ public sealed partial class StudioWindow
                         ? detail : "Profile unavailable. Check that the selected client and the qualified local lobby are installed.");
                     return;
                 }
-                client = image;
+                try
+                {
+                    if (fields[2].Length > 16384) throw new IOException("Invalid game path in the prepared profile.");
+                    client = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(fields[2]));
+                    if (string.IsNullOrEmpty(client) || !Path.IsPathRooted(client) || !File.Exists(client) ||
+                        !string.Equals(Path.GetFileName(client), "hl.exe", StringComparison.OrdinalIgnoreCase) ||
+                        (image != null && !string.Equals(image, client, StringComparison.OrdinalIgnoreCase)))
+                        throw new IOException("The prepared profile does not match the selected game.");
+                    CheckListenPath(client);
+                }
+                catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is FormatException || ex is UnauthorizedAccessException)
+                { Release("The prepared client identity could not be verified. Choose the primary hl.exe again."); return; }
+                status.ToolTip = client;
                 revision = fields[0];
                 map = fields[1];
                 profile = Path.Combine(Path.GetDirectoryName(client), "cstrike", "addons", "reflexlisten", revision);
@@ -215,12 +223,7 @@ public sealed partial class StudioWindow
                 if (matches.Length > 1 || (ordinary.Length > 0 && matches.Length == 0))
                     throw new IOException("Choose the running primary hl.exe. For two games using the same installation, close the extra primary client first.");
                 var running = matches.SingleOrDefault();
-                string path = running?.MainModule.FileName ?? chosen;
-                if (string.IsNullOrEmpty(path) && File.Exists(savedClient)) path = SmallListenFile(savedClient, 4096).Trim();
-                if (string.IsNullOrEmpty(path)) path = WidgetSettings.String(WidgetSettings.Read(
-                    Path.Combine(projectRoot, "data", "settings", "cs16-practice.json")), "client_exe");
-                if (string.IsNullOrEmpty(path)) throw new IOException("Open your CS client or use Choose CS client…");
-                PrepareClient(path, running);
+                PrepareClient(running?.MainModule.FileName ?? chosen, running, chosen != null);
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException || ex is UnauthorizedAccessException || ex is Win32Exception || ex is ArgumentException)
             { Release(ex.Message); }

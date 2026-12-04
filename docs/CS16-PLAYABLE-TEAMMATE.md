@@ -92,6 +92,11 @@ the first steps with the game already open.
    In the dedicated lobby, **Disconnect Reflex from my player** releases F9,
    and **Stop local server** ends the server session. Set Learning separately.
 
+With the game closed, Studio uses the configured primary client, then the
+client explicitly selected in Play, then the client previously selected for
+local replay. If the selected installation is missing, choose its current
+`hl.exe`. A test replay copy is selected automatically only by an owned probe.
+
 The native game adapter runs inside the operator's GoldSrc server through
 Metamod and AMX Mod X. A listen server shares the game process with its
 host. With the local player's consent the module changes that player's
