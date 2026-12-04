@@ -84,6 +84,13 @@ foreach($sub in 'common.games','modules.games','common.games/gamerules.games','c
 }
 $checks=@{}
 $names=[string[]]$origins.Keys
+foreach($name in $names){
+    # AMXX opens these files through legacy Win32 paths during map startup.
+    # PowerShell can read longer paths which the game itself cannot open.
+    if([IO.Path]::GetFullPath((Join-Path $target $name)).Length -ge 260){
+        throw 'This CS installation path is too long for the game modules. Choose a client in a shorter local folder.'
+    }
+}
 [Array]::Sort($names,[StringComparer]::Ordinal)
 $inventory=foreach($name in $names){
     Assert-PlainPath $origins[$name]

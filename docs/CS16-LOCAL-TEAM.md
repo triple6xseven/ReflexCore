@@ -16,7 +16,7 @@ To check the installed build, start the preset once with Reflex on each side. Co
 
 ## Local practice preview
 
-A separately installed **ReflexCore F9 - Local Practice (Preview)** shortcut opens the CS page without starting the desktop tray or Companion. Close any other Studio window when ready. Choose **Connect Reflex to CS 1.6**, **Use current CS client**, then **Launch or reconnect**. With CS closed, the preview launches the configured practice copy on the private Dust II map. An open primary client is identified separately from a spectator. A running unprepared client needs one restart. Join a team and press F9 twice to take and release control. Ordinary desktop shortcuts keep their installed release selection.
+A separately installed **ReflexCore F9 - Local Practice (Preview)** shortcut opens the CS page without starting the desktop tray or Companion. Close any other Studio window when ready. Choose **Connect Reflex to CS 1.6**, **Use current CS client**, then **Launch or reconnect**. With CS closed, the preview launches the configured practice copy on the private Dust II map. An open primary client is identified separately from a spectator. A running unprepared client needs one restart. Join a team and press F9 twice to take and release control. Ordinary desktop shortcuts keep their installed release selection. The preview checks legacy game-module paths before it changes the client. A 279-character path to a verified file prevented AMXX from loading Ham Sandwich on Windows. The same file was readable from the setup script. Use a short local path for the practice client.
 
 ## Keys
 

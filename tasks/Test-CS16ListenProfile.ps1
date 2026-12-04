@@ -6,7 +6,7 @@ $helper=Join-Path $runtime 'tools/Prepare-CS16ListenProfile.ps1'
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $runtime 'data/settings/cs16-lobby-build.json') | ConvertFrom-Json
 if($manifest.pilot_protocol -ne 1){throw 'Use a staged build with the host-pilot protocol.'}
 $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
-$token=[guid]::NewGuid().ToString('N')
+$token=[guid]::NewGuid().ToString('N').Substring(0,12)
 $fixture=Join-Path $temp ('rc-listen-'+$token)
 $client=Join-Path $fixture 'hl.exe'
 $game=Join-Path $fixture 'cstrike'
@@ -17,12 +17,21 @@ function Prepare {
     $result=& $engine -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $helper -Client $client
     return @{code=$LASTEXITCODE;message=($result -join ' ')}
 }
+New-Item -ItemType Directory -Path $fixture -ErrorAction Stop | Out-Null
 try{
     [void][IO.Directory]::CreateDirectory((Split-Path $map -Parent))
     [void][IO.Directory]::CreateDirectory((Join-Path $game 'dlls'))
     [IO.File]::WriteAllText($client,'disposable client identity')
     [IO.File]::WriteAllText((Join-Path $game 'dlls/mp.dll'),'disposable game identity')
     [IO.File]::WriteAllText($map,'different client map')
+    $longDir=Join-Path $fixture ('long-client-'+'x'*84)
+    [void][IO.Directory]::CreateDirectory((Join-Path $longDir 'cstrike/dlls'))
+    $longClient=Join-Path $longDir 'hl.exe'
+    [IO.File]::Copy($client,$longClient)
+    [IO.File]::Copy((Join-Path $game 'dlls/mp.dll'),(Join-Path $longDir 'cstrike/dlls/mp.dll'))
+    $refusal=& $engine -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $helper -Client $longClient
+    if(!$LASTEXITCODE -or "$refusal" -notlike '*path is too long*' -or
+        (Test-Path -LiteralPath (Join-Path $longDir 'cstrike/userconfig.cfg'))){throw 'Long game paths must be refused before writing client bindings.'}
     $keys=Join-Path $game 'userconfig.cfg'
     $legacy='exec reflexcore-lobby.cfg'+[Environment]::NewLine+'bind F9 rc_lobby_enable'
     [IO.File]::WriteAllText($keys,$legacy)
