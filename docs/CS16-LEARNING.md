@@ -207,6 +207,22 @@ absolute failure conditions before fitting. The first-leg geometry is a
 candidate input, with no established effect benefit. Further live trials
 and fitting require separate authorization within the existing ledger.
 
+## Replay an asynchronous route advisor
+
+Run `reflexcore cs16 learning replay-route-advisor <historical-ledger-dir> <evidence-dir>` on a retained v2 evaluation. The command opens the cumulative database read-only and uses the same candidate, frozen dataset, controller, map, route, schedule, engine and outcome checks as `compare-v2`. An installation with a different controller is ineligible. For historical analysis use a separate read-only copy of the original compatible baseline files and the charged ledger.
+
+Only paired arm C decisions with a recorded choice and independent outcome enter the replay. The native decision starts with the existing empirical ranking. A single worker scores the two recorded legal options using the fitted Rust MLP. It receives the option IDs, distances, team and goal. The terminal outcome and actual choice stay with the verifier. On its first poll the caller immediately has a selection, even while the worker is busy.
+
+The verifier then allows up to 100 ms of replay time for a reply. Only the matching candidate, session, actor, life, sequence, goal and legal options can consume that reply. A late reply leaves the current baseline in control. A candidate digest binds the stored weights, controller, map and route set. Output includes both first-poll and final choices, actual engine choice, measured worker time and wall time. These timings describe this process on the replay host. Comparing recorded choices cannot establish what would have happened after a different move. This command has no game or training output path.
+
+### Archived Dust II replay
+
+The Windows x64 release binary built from `84cc74b4bd7f5e4cb16813dfed42749d236320fd` reopened candidate `7b844cd94308af7548d9951728273b6eb4e7c6a1358c1630cf5a043256fee679` for archived controller `6a5db597edf5d745ad2de29984f906938b6cc404fb9f248166f1137f2a27ec7d`. Of 12 scheduled arm C trials, 9 had a recorded neural decision and 7 had an independently paired outcome. The replay used those 7 pairs once. The installed controller `14eb44b8428bbd6c7c55112ef1582bb3847199689565bf26638320a42ccc6a85` was refused at the compatibility check. Both SQLite files retained their original SHA-256.
+
+All seven first polls returned the empirical choice immediately. All seven replies arrived before the 100 ms deadline and changed the scores. **Zero replies changed the selected route.** All seven final selections matched their recorded engine selections. In this single replay, the first poll took 2.2–10.8 µs (median 4.6 µs). The MLP calculation took 0.4–0.9 µs (median 0.5 µs). Submission through final selection took 17.2–235.9 µs (median 22.7 µs). These figures cover seven replay decisions on the reference PC. No game actions, optimizer updates or policy activations occurred.
+
+In 16 of the 19 frozen training episodes and 2 of the 7 replayed decisions, both options had identical inputs after distance normalization. With team and goal also shared within the pair, any weights for this MLP assign both options the same neural adjustment. A prospective fit needs decision-time evidence that distinguishes real route alternatives and independently observed outcomes for the executed moves. The historical comparison remains `INCOMPLETE`.
+
 ## Obstruction recovery follow-up
 
 A [separate development protocol](CS16-RECOVERY-DEVELOPMENT.md) compares a

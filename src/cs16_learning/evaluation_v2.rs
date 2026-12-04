@@ -7,6 +7,8 @@ use super::{
     store, *,
 };
 use std::io::{BufReader, Read};
+#[path = "route_advisor.rs"]
+mod route_advisor;
 
 const ORDERS: [[usize; 3]; 6] = [
     [0, 1, 2],
@@ -63,30 +65,15 @@ impl Decision {
         {
             return None;
         }
-        let empirical: [f32; 2] = std::array::from_fn(|i| {
-            let key = Key {
-                team: row.team,
-                goal: row.goal,
-                option: self.options[i],
-            };
-            let penalty = candidate
-                .experience
-                .iter()
-                .find(|e| e.key == key)
-                .map_or(0, |e| e.penalty());
-            self.travel[i] as f32 + 0.0256 * f32::from(penalty)
-        });
+        let context = route_advisor::Options {
+            nodes: self.options,
+            travel: self.travel,
+            team: row.team,
+            goal: row.goal,
+        };
+        let empirical = empirical_costs(context, candidate);
         let neural = if self.arm == 2 {
-            std::array::from_fn(|i| {
-                let x = [
-                    self.travel[i].min(4096) as f32 / 4096.0,
-                    f32::from(row.team - 1),
-                    f32::from(row.goal - 1),
-                    0.0,
-                    0.0,
-                ];
-                empirical[i] - 64.0 * candidate.scorer.forward(x).1.clamp(-1.0, 1.0)
-            })
+            neural_costs(context, candidate, empirical)
         } else {
             empirical
         };
@@ -104,6 +91,39 @@ impl Decision {
         let expected = [0, b, c][self.arm];
         (index == expected).then_some((self.arm == 1 && b != 0, self.arm == 2 && c != b))
     }
+}
+
+fn empirical_costs(options: route_advisor::Options, candidate: &CandidateV2) -> [f32; 2] {
+    std::array::from_fn(|i| {
+        let key = Key {
+            team: options.team,
+            goal: options.goal,
+            option: options.nodes[i],
+        };
+        let penalty = candidate
+            .experience
+            .iter()
+            .find(|e| e.key == key)
+            .map_or(0, |e| e.penalty());
+        options.travel[i] as f32 + 0.0256 * f32::from(penalty)
+    })
+}
+
+fn neural_costs(
+    options: route_advisor::Options,
+    candidate: &CandidateV2,
+    empirical: [f32; 2],
+) -> [f32; 2] {
+    std::array::from_fn(|i| {
+        let x = [
+            options.travel[i].min(4096) as f32 / 4096.0,
+            f32::from(options.team - 1),
+            f32::from(options.goal - 1),
+            0.0,
+            0.0,
+        ];
+        empirical[i] - 64.0 * candidate.scorer.forward(x).1.clamp(-1.0, 1.0)
+    })
 }
 
 #[derive(Default)]
@@ -232,7 +252,14 @@ impl ArmCoverage {
     }
 }
 
-pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()> {
+#[derive(PartialEq)]
+pub(super) enum Output {
+    Compare,
+    Record,
+    Advisor,
+}
+
+pub(super) fn report(ledger: &Path, evidence: &Path, output: Output) -> Result<()> {
     let run = PracticeReceipt::read(evidence, "approach-evaluation.json")?;
     let (identity, candidate) = adaptive::verified_candidate(ledger, evidence, &run.session)?;
     let train = PracticeReceipt::read(evidence, "approach-collection.json")?;
@@ -306,6 +333,7 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
     let mut changed_neural = 0;
     let mut reasons = Vec::new();
     let mut progress = [0_u32; 3];
+    let mut replays = Vec::new();
     let mut dispositions = [TrialCoverage::default(); TRIALS];
     for (trial, reason) in cohort.first_interruptions {
         dispositions[(trial - 1) as usize] = TrialCoverage::Interrupted(reason);
@@ -334,6 +362,9 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
             continue;
         }
         if let Some((empirical, neural)) = decision.validate(sample.row, &candidate) {
+            if output == Output::Advisor && arm == 2 {
+                replays.push((sample.row, *decision));
+            }
             dispositions[slot] = TrialCoverage::Paired;
             arms[arm].add(effect);
             progress[arm] += u32::from(effect.progress_bp);
@@ -342,6 +373,9 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
         } else {
             dispositions[slot] = TrialCoverage::ScoreOrChoiceMismatch;
         }
+    }
+    if output == Output::Advisor {
+        return route_advisor::replay(&identity, &run.session, &candidate, &replays);
     }
     let mut coverage: [ArmCoverage; 3] = Default::default();
     for (slot, disposition) in dispositions.into_iter().enumerate() {
@@ -370,7 +404,7 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
         changed_neural,
         observed: arms.each_ref().map(|m| m.observed),
     };
-    if record {
+    if output == Output::Record {
         let path = store::root(ledger)?;
         store::atomic(
             &path.join("latest-v2-assessment.json"),
