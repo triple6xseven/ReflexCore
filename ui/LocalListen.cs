@@ -102,7 +102,7 @@ public sealed partial class StudioWindow
                     string expectedHost = Path.Combine(profile, "amxmodx", "dlls", "amxmodx_mm.dll");
                     string expectedMovement = Path.Combine(profile, "reflexcore_pilot_mm.dll");
                     selected.Refresh();
-                    var loaded = selected.Modules.Cast<ProcessModule>().Select(m => m.FileName).ToArray();
+                    var loaded = LocalGameModules.Read(selected);
                     if (!loaded.Contains(expectedHost, StringComparer.OrdinalIgnoreCase) ||
                         (File.Exists(expectedMovement) && !loaded.Contains(expectedMovement, StringComparer.OrdinalIgnoreCase)))
                     {
@@ -257,7 +257,7 @@ public sealed partial class StudioWindow
 
     static bool IsOrdinaryCs(Process process) =>
         !process.MainWindowTitle.StartsWith("[#]", StringComparison.Ordinal) &&
-        !process.Modules.Cast<ProcessModule>().Any(m => m.ModuleName.Equals("SbieDll.dll", StringComparison.OrdinalIgnoreCase));
+        !LocalGameModules.Read(process).Any(path => Path.GetFileName(path).Equals("SbieDll.dll", StringComparison.OrdinalIgnoreCase));
 
     static string SmallListenFile(string path, int maxBytes)
     {
