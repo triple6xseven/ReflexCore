@@ -168,4 +168,6 @@ if($mapName -eq 'de_reflex_dust2'){
     }
     Require-Hash $alias $build.map_sha256
 }
+. (Join-Path $PSScriptRoot 'CS16ClientBindings.ps1')
+Set-LobbyKeys $Client (Join-Path $runtime 'games/cs16-practice')
 "$profileId $mapName"

@@ -23,12 +23,23 @@ try{
     [IO.File]::WriteAllText($client,'disposable client identity')
     [IO.File]::WriteAllText((Join-Path $game 'dlls/mp.dll'),'disposable game identity')
     [IO.File]::WriteAllText($map,'different client map')
+    $keys=Join-Path $game 'userconfig.cfg'
+    $legacy='exec reflexcore-lobby.cfg'+[Environment]::NewLine+'bind F9 rc_lobby_enable'
+    [IO.File]::WriteAllText($keys,$legacy)
+    [IO.File]::WriteAllText((Join-Path $game 'reflexcore-lobby.cfg'),'bind F9 rc_lobby_enable')
     $original=(Get-FileHash -LiteralPath $map).Hash
     $result=Prepare
     if($result.code -ne 0 -or $result.message -cnotmatch '^([0-9a-f]{64}) de_reflex_dust2$'){
         throw ('Preparation failed. '+$result.message)
     }
     $profileId=$matches[1]
+    $binding=Get-Content -LiteralPath (Join-Path $game 'reflexcore-lobby.cfg')
+    if(!($binding -match '^\s*bind\s+"F9"\s+"rc_pilot"') -or
+        ([IO.File]::ReadAllText($keys).TrimEnd() -split '\r?\n')[-1] -ne 'exec reflexcore-lobby.cfg' -or
+        !(Get-ChildItem -LiteralPath $game -Filter 'userconfig.cfg.reflex-*.bak' |
+            Where-Object { [IO.File]::ReadAllText($_.FullName) -ceq $legacy })){
+        throw 'The old F9 configuration was not backed up and superseded on profile preparation.'
+    }
     $profilePath=Join-Path $game ('addons/reflexlisten/'+$profileId)
     if($manifest.pilot_movement_sha256){
         $identity=@('reflexcore.cs16.listen-profile.v2',$manifest.plugin_sha256.ToLowerInvariant(),$manifest.pilot_movement_sha256.ToLowerInvariant()) -join ':'

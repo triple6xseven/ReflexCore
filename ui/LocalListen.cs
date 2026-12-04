@@ -233,7 +233,7 @@ public sealed partial class StudioWindow
                         string rel = "addons/reflexlisten/" + revision;
                         string args = "-game cstrike -insecure -nomaster -dll " + rel + "/metamod/dlls/metamod.dll" +
                             " +localinfo mm_pluginsfile " + rel + "/meta.ini +localinfo amxx_cfg " + rel + "/core.ini" +
-                            " +localinfo rc_listen_profile " + revision + " +ip 127.0.0.1 +sv_lan 1 +bind F9 rc_pilot";
+                            " +localinfo rc_listen_profile " + revision + " +ip 127.0.0.1 +sv_lan 1 +exec reflexcore_lobby.cfg";
                         selected = Process.Start(new ProcessStartInfo(client, args)
                         { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(client) });
                     }
