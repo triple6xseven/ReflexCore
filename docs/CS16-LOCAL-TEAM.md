@@ -1,6 +1,6 @@
 # Local team play on Dust II
 
-In **CS 1.6 & Control → Studio local server**, select **Start local teammate**. The status shows **Server running** once the private server is ready. The same button becomes **Stop local server**. Use **Launch and join local game** with CS closed. If CS is already open, use **Copy join command** in that client. Use **Choose client and install keys…** to select your ordinary installation. Test probes use the separate replay installation.
+In **CS 1.6 & Control → Studio local server**, select **Start local teammate**. The status shows **Server running** once the private server is ready. During startup, **Start local teammate** stays disabled. Use **Cancel startup** to abandon the request or **Stop local server** once it is running. Use **Launch and join local game** with CS closed. If CS is already open, use **Copy join command** in that client. Use **Choose client and install keys…** to select your ordinary installation. Test probes use the separate replay installation.
 
 The integrated private server listens on loopback. For LAN discovery, the separate **Play with a teammate** tool offers **Show in LAN browser** and a free UDP port in 27015–27019. In the game open **Find Servers → LAN → Refresh**. Clear **Show in LAN browser** before startup to use loopback port 27164. Two simultaneous clients require an existing Sandboxie Plus DefaultBox.
 

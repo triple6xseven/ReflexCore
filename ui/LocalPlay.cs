@@ -52,14 +52,34 @@ public sealed partial class StudioWindow
                 commandFeedback.Text = ex.Message;
             }
         }
-        Button serverToggle = null;
-        serverToggle = Add(rows, "Start local teammate", () => PlayAction(() =>
+        Button startServer = null;
+        Button stopServer = null;
+        void RefreshServerActions()
         {
-            if (csLobby.Active) csLobby.Stop();
-            else csLobby.Start(projectRoot);
-            state.Text = csLobby.State == "stopping" ? "Server stopping…" : "Server starting…";
-            serverToggle.IsEnabled = false;
+            startServer.IsEnabled = !csLobby.Active;
+            stopServer.IsEnabled = csLobby.Active && (csLobby.State == "starting" || csLobby.Ready);
+            var stopLabel = csLobby.State == "starting" ? "Cancel startup" : "Stop local server";
+            stopServer.Content = stopLabel;
+            AutomationProperties.SetName(stopServer, stopLabel);
+        }
+
+        startServer = Add(rows, "Start local teammate", () => PlayAction(() =>
+        {
+            if (csLobby.Active) return;
+            commandFeedback.Text = "";
+            csLobby.Start(projectRoot);
+            state.Text = "Server starting…";
+            notice.Text = csLobby.Detail;
+            RefreshServerActions();
         }), true);
+        stopServer = Add(rows, "Stop local server", () => PlayAction(() =>
+        {
+            if (!stopServer.IsEnabled) return;
+            csLobby.Stop();
+            state.Text = "Server stopping…";
+            notice.Text = csLobby.Detail;
+            RefreshServerActions();
+        }));
         var clients = new WrapPanel();
         Space(play, clients, 8);
         var join = Add(clients, "Launch and join local game", () => PlayAction(() => csLobby.Request("join", "primary")));
@@ -118,12 +138,7 @@ public sealed partial class StudioWindow
                 lastRound = round;
                 refreshCs16Learning?.Invoke();
             }
-            serverToggle.Content = csLobby.Active
-                ? (csLobby.State == "stopping" ? "Stopping server…" : "Stop local server")
-                : "Start local teammate";
-            AutomationProperties.SetName(serverToggle, (string)serverToggle.Content);
-            serverToggle.IsEnabled = !csLobby.Active || (csLobby.State != "stopping" &&
-                csLobby.State != "failed" && csLobby.State != "stopped");
+            RefreshServerActions();
             join.IsEnabled = spectator.IsEnabled = copy.IsEnabled = csLobby.Ready;
             commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
                 (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
