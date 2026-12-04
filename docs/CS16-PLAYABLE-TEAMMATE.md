@@ -26,7 +26,7 @@ A separate objective fixture started after round freeze and placed the candidate
 
 The Studio lifecycle fixture started and stopped the exact prebuilt server module twice through the actual Play page. Both startups bound port 27164 on loopback with distinct HLDS processes. The game acknowledged Observe. The two-client fixture separately used the normal game menu to clear the overlay on a real Sandboxie spectator. The selected-window result contained 93 frames in 6.5 seconds at a 15 FPS ceiling, with 14.29 actual FPS and reader age of 32.56 ms p50 and 45.30 ms p95. The other client held foreground for the full sample. Detection was off. The output showed ongoing first-person spectator play. Combined GPU load and a detector-on comparison were outside this sample.
 
-The prepared local build binds the existing server executable, Dust II BSP, AMXX binary and four precomputed route files to the deployment manifest. A mismatch fails startup. When started with the prepared manifest, the inline launcher needs no Python, compiler or download. The user-facing path is **CS 1.6 & Control Ã¢â€ â€™ Start local teammate Ã¢â€ â€™ Open game client**. Join a team and use **H** for commands.
+The prepared local build binds the existing server executable, Dust II BSP, AMXX binary and four precomputed route files to the deployment manifest. A mismatch fails startup. When started with the prepared manifest, the inline launcher needs no Python, compiler or download. Open **CS 1.6 & Control**, start the private lobby under **Studio local server**, then choose **Join Studio server**. Join a team and use **H** for commands.
 
 The current navigation graph is a bounded union of four BSP-validated corridors from T and CT spawns. Active paths are found from the live actor position to a current reachable goal. Hull and floor checks guard attachments and waypoint progress. Temporarily blocked edges are penalized, with conservative failure when no path can be attached. A model or experience score cannot legalize an edge.
 
@@ -67,8 +67,9 @@ address. The game must acknowledge each step in the same round. Repeat
 the first steps with the game already open.
 
 1. Launch **ReflexCore** from the desktop and open **CS 1.6 & Control**.
-   Choose **Private on this PC**, **Start local teammate**, then **Connect
-   Reflex to CS 1.6**. Join T or CT in the primary window. Record the player
+   Choose **Private on this PC**, **Start local teammate**, then **Join Studio
+   server**. For an open Steam game, confirm **Leave current match and join**
+   when ready. Join T or CT in the primary window. Record the player
    number shown beside **Manual**. Open **H** and put the independent
    teammate on your side or the opposite side.
 2. With the primary game window in the foreground, press **F9** and release
@@ -81,12 +82,15 @@ the first steps with the game already open.
    **Observe** under **Learning**. Look for its checkmark, the game's
    acknowledgement and a subsequent change in the current match counters.
    Select **Off** to end collection. See [Learning](CS16-LEARNING.md#operating-modes).
-4. For a separate local **New Game**, expand **My match · New Game**,
-   select **Prepare my client…**, then **Launch or reconnect**. A client
-   started without the profile needs a restart; finish the existing game
-   first. Use the Dust II map named by the profile. Check the listen host's
-   own player number and both F9 transitions. The dedicated lobby supplies
-   the separate teammate and collection workflow.
+4. For your own **New Game**, choose **Connect Reflex to CS 1.6** under
+   **My player · New Game**. An open client stays in its current match.
+   If its server module is missing, choose **Restart CS with profile…** when
+   ready to end the match. Studio asks for confirmation before requesting
+   a normal game exit. With CS closed, Connect opens the prepared private
+   Dust II match. Join T or CT and check the host's player number and both
+   F9 transitions. **Disconnect Reflex** releases the listen connection.
+   In the dedicated lobby, **Disconnect Reflex from my player** releases F9,
+   and **Stop local server** ends the server session. Set Learning separately.
 
 The native game adapter runs inside the operator's GoldSrc server through
 Metamod and AMX Mod X. A listen server shares the game process with its

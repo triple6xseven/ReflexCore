@@ -24,6 +24,15 @@ try{
     [IO.File]::WriteAllText($client,'disposable client identity')
     [IO.File]::WriteAllText((Join-Path $game 'dlls/mp.dll'),'disposable game identity')
     [IO.File]::WriteAllText($map,'different client map')
+    if(!$manifest.pilot_movement_sha256){
+        $result=Prepare
+        if(!$result.code -or $result.message -notlike '*no F9 movement adapter*' -or
+            [IO.File]::Exists((Join-Path $game 'userconfig.cfg')) -or [IO.Directory]::Exists((Join-Path $game 'addons/reflexlisten'))){
+            throw 'A package without a movement adapter must refuse F9 before writing a profile or bindings.'
+        }
+        'PASS: missing F9 movement adapter refused before profile and binding changes. No game launched.'
+        return
+    }
     $longDir=Join-Path $fixture ('long-client-'+'x'*84)
     [void][IO.Directory]::CreateDirectory((Join-Path $longDir 'cstrike/dlls'))
     $longClient=Join-Path $longDir 'hl.exe'
@@ -50,17 +59,15 @@ try{
         throw 'The old F9 configuration was not backed up and superseded on profile preparation.'
     }
     $profilePath=Join-Path $game ('addons/reflexlisten/'+$profileId)
-    if($manifest.pilot_movement_sha256){
-        $identity=@('reflexcore.cs16.listen-profile.v2',$manifest.plugin_sha256.ToLowerInvariant(),$manifest.pilot_movement_sha256.ToLowerInvariant()) -join ':'
-        $sha=[Security.Cryptography.SHA256]::Create()
-        try{$expected=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($identity))).Replace('-','')}
-        finally{$sha.Dispose()}
-        if($profileId -ine $expected -or
-            (Get-FileHash -LiteralPath (Join-Path $profilePath 'reflexcore_pilot_mm.dll')).Hash -ine $manifest.pilot_movement_sha256 -or
-            !(Select-String -LiteralPath (Join-Path $profilePath 'meta.ini') -SimpleMatch "win32 addons/reflexlisten/$profileId/reflexcore_pilot_mm.dll" -Quiet)){
-            throw 'The profile failed to bind the optional movement adapter.'
-        }
-    }elseif($profileId -ine $manifest.plugin_sha256){throw 'The original pilot profile identity changed.'}
+    $identity=@('reflexcore.cs16.listen-profile.v2',$manifest.plugin_sha256.ToLowerInvariant(),$manifest.pilot_movement_sha256.ToLowerInvariant()) -join ':'
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{$expected=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($identity))).Replace('-','')}
+    finally{$sha.Dispose()}
+    if($profileId -ine $expected -or
+        (Get-FileHash -LiteralPath (Join-Path $profilePath 'reflexcore_pilot_mm.dll')).Hash -ine $manifest.pilot_movement_sha256 -or
+        !(Select-String -LiteralPath (Join-Path $profilePath 'meta.ini') -SimpleMatch "win32 addons/reflexlisten/$profileId/reflexcore_pilot_mm.dll" -Quiet)){
+        throw 'The profile failed to bind the required movement adapter.'
+    }
     if((Get-FileHash -LiteralPath $map).Hash -cne $original -or
         (Get-FileHash -LiteralPath $alias).Hash -ine $manifest.map_sha256 -or
         (Get-FileHash -LiteralPath (Join-Path $profilePath 'amxmodx/plugins/reflexcore_lobby.amxx')).Hash -ine $manifest.plugin_sha256){

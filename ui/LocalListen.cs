@@ -10,33 +10,35 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Threading;
 
 namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
-    Expander BuildLocalListen(StackPanel panel)
+    void BuildLocalListen(StackPanel panel)
     {
-        var area = new StackPanel();
-        var disclosure = new Expander { Header = "My match · New Game", Content = area };
-        Space(panel, disclosure, 8);
-        var status = Detail("Use F9 for your own player in a private Dust II match. Choose Start local teammate for a separate teammate and Learning.");
-        Space(area, status, 6);
+        var status = Detail("Disconnected. Connect to your open CS client for F9. With CS closed, Connect opens a private Dust II match.");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        Space(panel, status, 6);
         var row = new WrapPanel();
-        Space(area, row, 4);
+        Space(panel, row, 4);
         string client = "", map = "", revision = "", profile = "", session = "";
-        DateTime connected = DateTime.MinValue;
+        DateTime connected = DateTime.MinValue, restartDeadline = DateTime.MinValue;
         FileStream owner = null;
         Process selected = null;
-        bool serverModuleObserved = false;
+        bool serverModuleObserved = false, preparing = false, connectRequested = false;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        Button current = null, prepare = null, launch = null, disconnect = null;
+        Button current = null, prepare = null, disconnect = null, restart = null;
         var savedClient = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReflexCore", "cs16-lobby-client.txt");
 
         void Release(string message)
         {
             timer.Stop();
+            connectRequested = false;
+            restartDeadline = DateTime.MinValue;
+            restart.Visibility = Visibility.Collapsed;
             if (owner != null)
             {
                 try
@@ -44,7 +46,8 @@ public sealed partial class StudioWindow
                     var lease = Path.Combine(profile, "pilot-lease.txt");
                     if (File.Exists(lease) && SmallListenFile(lease, 34) == session) File.Delete(lease);
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                { message += " The game lease will expire automatically."; }
                 owner.Dispose();
                 owner = null;
             }
@@ -52,8 +55,7 @@ public sealed partial class StudioWindow
             selected = null;
             serverModuleObserved = false;
             session = "";
-            prepare.IsEnabled = current.IsEnabled = true;
-            launch.IsEnabled = profile.Length != 0;
+            prepare.IsEnabled = current.IsEnabled = !preparing;
             disconnect.IsEnabled = false;
             status.Text = message;
         }
@@ -62,17 +64,26 @@ public sealed partial class StudioWindow
         {
             try
             {
-                if (selected == null || selected.HasExited)
-                {
-                    Release("The selected game has closed.");
-                    return;
-                }
                 var stop = Path.Combine(projectRoot, "data", "bridge", "global-stop.signal");
                 if (File.GetLastWriteTimeUtc(stop) >= connected)
                 {
                     Release("Stopped by Studio. Manual control.");
                     return;
                 }
+                if (selected == null || selected.HasExited)
+                {
+                    bool reopen = restartDeadline != DateTime.MinValue && DateTime.UtcNow <= restartDeadline;
+                    Release("Disconnected. Select Connect Reflex to CS 1.6 to open a prepared private match.");
+                    if (reopen) ConnectClient(0, DateTime.MinValue);
+                    return;
+                }
+                if (restartDeadline != DateTime.MinValue)
+                {
+                    if (DateTime.UtcNow >= restartDeadline)
+                        Release("The game is still open. Reconnect when you are ready.");
+                    return;
+                }
+                restart.Visibility = Visibility.Collapsed;
                 var lease = Path.Combine(profile, "pilot-lease.txt");
                 CheckListenPath(lease);
                 if (SmallListenFile(lease, 34) != session) throw new IOException("The listen session changed. Reconnect from Studio.");
@@ -93,8 +104,15 @@ public sealed partial class StudioWindow
                 if (Field("schema") != "reflexcore.cs16.listen-pilot.v1" || Field("session") != session)
                 {
                     serverModuleObserved = false;
-                    status.Text = "Waiting for the local server. In New Game choose " + map +
-                        ". If CS was already open without this profile, close it and use Launch or reconnect.";
+                    string expectedHost = Path.Combine(profile, "amxmodx", "dlls", "amxmodx_mm.dll");
+                    string next = "In New Game choose " + map + " and join T or CT.";
+                    if (DateTime.UtcNow - connected >= TimeSpan.FromSeconds(4) &&
+                        !LocalGameModules.Read(selected).Contains(expectedHost, StringComparer.OrdinalIgnoreCase))
+                    {
+                        next = "This CS process has not loaded the prepared server module. Use Restart CS with profile when you are ready to leave this match.";
+                        restart.Visibility = Visibility.Visible;
+                    }
+                    status.Text = "Waiting for your match · CS PID " + selected.Id + " · " + next;
                     return;
                 }
                 if (!serverModuleObserved)
@@ -104,7 +122,7 @@ public sealed partial class StudioWindow
                     selected.Refresh();
                     var loaded = LocalGameModules.Read(selected);
                     if (!loaded.Contains(expectedHost, StringComparer.OrdinalIgnoreCase) ||
-                        (File.Exists(expectedMovement) && !loaded.Contains(expectedMovement, StringComparer.OrdinalIgnoreCase)))
+                        !loaded.Contains(expectedMovement, StringComparer.OrdinalIgnoreCase))
                     {
                         status.Text = "Waiting for the prepared server module in the selected CS process.";
                         return;
@@ -118,7 +136,7 @@ public sealed partial class StudioWindow
                 }
                 bool samePlayer = Field("host_userid") == Field("pilot_userid") &&
                     int.TryParse(Field("host_life"), out int life) && life > 0 && Field("host_life") == Field("pilot_life");
-                string prefix = "Player #" + player + " · " + map;
+                string prefix = "Player #" + player + " · " + map + " · CS PID " + selected.Id;
                 if (samePlayer && (Field("pilot_mode") == "pending" || Field("pilot_mode") == "active"))
                 {
                     if (Field("pilot_mode") == "active" && int.TryParse(Field("pilot_applied"), out int applied) && applied > 0)
@@ -139,73 +157,83 @@ public sealed partial class StudioWindow
         }
         timer.Tick += (_, _) => Tick();
 
-        void PrepareClient(string path)
+        void PrepareClient(string path, Process running)
         {
             string image = Path.GetFullPath(path);
             CheckListenPath(image);
             if (!File.Exists(image) || !Path.GetFileName(image).Equals("hl.exe", StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Choose the primary CS installation with Prepare my client…");
-            status.Text = "Preparing " + image + "…";
-            prepare.IsEnabled = current.IsEnabled = launch.IsEnabled = false;
+                throw new IOException("Choose the primary Counter-Strike hl.exe.");
+            DateTime requestedAt = DateTime.UtcNow;
+            int expectedPid = running?.Id ?? 0;
+            DateTime expectedStart = running?.StartTime.ToUniversalTime() ?? DateTime.MinValue;
+            status.Text = "Preparing the local game profile and backing up the F9 binding…";
+            preparing = connectRequested = true;
+            prepare.IsEnabled = current.IsEnabled = false;
+            disconnect.IsEnabled = true;
             profile = "";
             var script = Path.Combine(projectRoot, "tools", "Prepare-CS16ListenProfile.ps1");
             var args = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
                 Cs16LobbySession.Quote(script) + " -Client " + Cs16LobbySession.Quote(image);
             RunLocalPlayCommand(Cs16LobbySession.PowerShell, args, TimeSpan.FromSeconds(45), result =>
             {
-                prepare.IsEnabled = current.IsEnabled = true;
+                preparing = false;
+                if (!connectRequested)
+                {
+                    Release("Disconnected. No game connection was opened.");
+                    return;
+                }
+                if (File.GetLastWriteTimeUtc(Path.Combine(projectRoot, "data", "bridge", "global-stop.signal")) >= requestedAt)
+                {
+                    Release("Stopped by Studio before connecting.");
+                    return;
+                }
                 var fields = result.Output.Trim().Split(' ');
                 if (result.ExitCode != 0 || fields.Length != 2 || !Regex.IsMatch(fields[0], "^[a-f0-9]{64}$") ||
                     (fields[1] != "de_dust2" && fields[1] != "de_reflex_dust2"))
                 {
                     string detail = result.Output.Trim();
-                    status.Text = detail.StartsWith("Profile unavailable.", StringComparison.Ordinal) && detail.Length <= 240
-                        ? detail : "Profile unavailable. Check that the selected client and the qualified local lobby are installed.";
+                    Release(detail.StartsWith("Profile unavailable.", StringComparison.Ordinal) && detail.Length <= 240
+                        ? detail : "Profile unavailable. Check that the selected client and the qualified local lobby are installed.");
                     return;
                 }
                 client = image;
                 revision = fields[0];
                 map = fields[1];
                 profile = Path.Combine(Path.GetDirectoryName(client), "cstrike", "addons", "reflexlisten", revision);
-                launch.IsEnabled = true;
-                status.Text = "Ready. " + image + " · Launch or reconnect opens private " + map +
-                    " when CS is closed. An open client stays in its current match. A client started without the profile needs one restart.";
+                ConnectClient(expectedPid, expectedStart);
             });
         }
-        current = LivingButton("Use current CS client", () =>
+
+        void Connect(string chosen)
         {
+            var clients = Process.GetProcessesByName("hl").Concat(Process.GetProcessesByName("cstrike")).ToArray();
             try
             {
-                var all = Process.GetProcessesByName("hl").Concat(Process.GetProcessesByName("cstrike")).ToArray();
-                string path;
-                try
-                {
-                    var ordinary = all.Where(IsOrdinaryCs).ToArray();
-                    if (ordinary.Length > 1) throw new IOException("Multiple ordinary games are open. Use Prepare my client… to choose one.");
-                    path = ordinary.SingleOrDefault()?.MainModule.FileName;
-                }
-                finally { foreach (var process in all) process.Dispose(); }
-                if (string.IsNullOrEmpty(path))
-                    path = WidgetSettings.String(WidgetSettings.Read(Path.Combine(projectRoot, "data", "settings", "cs16-practice.json")), "client_exe");
+                var ordinary = clients.Where(IsOrdinaryCs).ToArray();
+                var matches = ordinary.Where(p => chosen == null || string.Equals(
+                    p.MainModule.FileName, chosen, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (matches.Length > 1 || (ordinary.Length > 0 && matches.Length == 0))
+                    throw new IOException("Choose the running primary hl.exe. For two games using the same installation, close the extra primary client first.");
+                var running = matches.SingleOrDefault();
+                string path = running?.MainModule.FileName ?? chosen;
                 if (string.IsNullOrEmpty(path) && File.Exists(savedClient)) path = SmallListenFile(savedClient, 4096).Trim();
-                if (string.IsNullOrEmpty(path)) throw new IOException("Open your CS client or select it with Prepare my client…");
-                PrepareClient(path);
+                if (string.IsNullOrEmpty(path)) path = WidgetSettings.String(WidgetSettings.Read(
+                    Path.Combine(projectRoot, "data", "settings", "cs16-practice.json")), "client_exe");
+                if (string.IsNullOrEmpty(path)) throw new IOException("Open your CS client or use Choose CS client…");
+                PrepareClient(path, running);
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException || ex is UnauthorizedAccessException || ex is Win32Exception || ex is ArgumentException)
-            { status.Text = ex.Message; }
-        });
-        prepare = LivingButton("Prepare my client…", () =>
+            { Release(ex.Message); }
+            finally { foreach (var process in clients) process.Dispose(); }
+        }
+        current = LivingButton("Connect Reflex to CS 1.6", () => Connect(null));
+        prepare = LivingButton("Choose CS client…", () =>
         {
             var picker = new OpenFileDialog { Filter = "GoldSrc client (hl.exe)|hl.exe", Title = "Choose your primary CS client" };
-            try
-            {
-                if (File.Exists(savedClient)) picker.FileName = SmallListenFile(savedClient, 4096).Trim();
-                if (picker.ShowDialog(this) == true) PrepareClient(picker.FileName);
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
-            { status.Text = ex.Message; }
+            if (picker.ShowDialog(this) == true) Connect(picker.FileName);
         });
-        launch = LivingButton("Launch or reconnect", () =>
+
+        void ConnectClient(int expectedPid, DateTime expectedStart)
         {
             try
             {
@@ -216,8 +244,9 @@ public sealed partial class StudioWindow
                 {
                     var ordinary = all.Where(IsOrdinaryCs).ToArray();
                     var matches = ordinary.Where(p => string.Equals(p.MainModule.FileName, client, StringComparison.OrdinalIgnoreCase)).ToArray();
-                    if (ordinary.Length != 0 && matches.Length != 1)
-                        throw new IOException("Select the running primary hl.exe. Close extra primary clients before reconnecting.");
+                    if (expectedPid == 0 ? ordinary.Length != 0 :
+                        matches.Length != 1 || matches[0].Id != expectedPid || matches[0].StartTime.ToUniversalTime() != expectedStart)
+                        throw new IOException("The primary game changed during setup. Click Connect to select the current client.");
                     CheckListenPath(profile);
                     string lockPath = Path.Combine(profile, "pilot-owner.lock");
                     CheckListenPath(lockPath);
@@ -241,20 +270,44 @@ public sealed partial class StudioWindow
                     }
                 }
                 finally { foreach (var process in all) if (process != selected) process.Dispose(); }
-                prepare.IsEnabled = current.IsEnabled = launch.IsEnabled = false;
+                prepare.IsEnabled = current.IsEnabled = false;
                 disconnect.IsEnabled = true;
                 Tick();
                 if (owner != null) timer.Start();
             }
             catch (Exception ex) when (ex is IOException || ex is Win32Exception || ex is InvalidOperationException || ex is UnauthorizedAccessException)
             { Release(ex.Message); }
+        }
+        disconnect = LivingButton("Disconnect Reflex", () => Release(preparing
+            ? "Disconnecting. Finishing the current file check. No game connection will be opened."
+            : "Disconnected. The local game checks for manual release every half second."));
+        restart = LivingButton("Restart CS with profile…", () =>
+        {
+            if (selected == null || restartDeadline != DateTime.MinValue) return;
+            var target = selected;
+            var answer = MessageBox.Show(this, "Close CS (PID " + target.Id + ") and open a private " + map +
+                " match with F9 enabled? Your current match will end. Confirm Quit in CS if prompted.",
+                "Restart your CS client", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes || selected != target || restart.Visibility != Visibility.Visible) return;
+            try
+            {
+                if (target.HasExited || !target.CloseMainWindow())
+                {
+                    Release("CS could not accept a normal close request. Close the game yourself and click Connect.");
+                    return;
+                }
+                restartDeadline = DateTime.UtcNow.AddSeconds(30);
+                restart.Visibility = Visibility.Collapsed;
+                status.Text = "Waiting for CS to close. Confirm Quit in the game if prompted. Disconnect cancels the relaunch.";
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is Win32Exception)
+            { Release(ex.Message); }
         });
-        disconnect = LivingButton("Disconnect profile", () => Release("Studio disconnected. The server checks for release every half second."));
-        launch.IsEnabled = disconnect.IsEnabled = false;
-        foreach (var button in new[] { current, prepare, launch, disconnect })
+        restart.Visibility = Visibility.Collapsed;
+        disconnect.IsEnabled = false;
+        foreach (var button in new[] { current, disconnect, restart, prepare })
         { button.Margin = new Thickness(0, 0, 8, 4); row.Children.Add(button); }
         Closed += (_, _) => Release("Studio closed.");
-        return disclosure;
     }
 
     static bool IsOrdinaryCs(Process process) =>

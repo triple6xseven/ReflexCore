@@ -9,12 +9,12 @@
 new g_ammo[33], g_bhop[33];
 new g_watch[33], g_watch_life[33];
 new Float:g_lastChange;
-new g_enable_userid, Float:g_enable_deadline;
 public plugin_init()
 {
     register_plugin("ReflexCore Local Lobby", LOBBY_VERSION, "ReflexCore");
     register_clcmd("rc_lobby", "show_lobby");
-    register_clcmd("rc_lobby_enable", "enable_lobby_teammate");
+    // Older open clients still have rc_lobby_enable bound to F9.
+    register_clcmd("rc_lobby_enable", "toggle_pilot");
     register_clcmd("rc_pilot", "toggle_pilot");
     register_srvcmd("rc_pilot_stop", "stop_host_pilot");
     register_cvar("rc_lobby_listen", "0");
@@ -95,53 +95,6 @@ bool:spectator_client(id)
     new spectator[8];
     get_user_info(id,"_rcspec",spectator,charsmax(spectator));
     return bool:equal(spectator,"1");
-}
-
-public enable_lobby_teammate(id)
-{
-    if (!lobby_operator(id)) return PLUGIN_HANDLED;
-    if (!get_cvar_num("rc_lobby_studio") || !g_lr_map[0]) {
-        client_print(id,print_chat,"[ReflexCore] Start a local teammate lobby in Studio to enable collection.");
-        return PLUGIN_HANDLED;
-    }
-    new CsTeams:team=cs_get_user_team(id);
-    if (team!=CS_TEAM_T && team!=CS_TEAM_CT) {
-        client_print(id,print_chat,"[ReflexCore] Join T or CT to enable the teammate.");
-        return PLUGIN_HANDLED;
-    }
-    new userid=get_user_userid(id);
-    if (owned_reflex()) {
-        if (cs_get_user_team(g_reflex)!=team || (g_leader_userid && g_leader_userid!=userid)) {
-            client_print(id,print_chat,"[ReflexCore] Put ReflexCore on your team using H.");
-            return PLUGIN_HANDLED;
-        }
-        g_leader_userid=userid;
-        if (g_hold) actor_order("autonomous");
-    } else if (!spawn_teammate(team,userid)) {
-        client_print(id,print_chat,"[ReflexCore] Could not start the teammate. Check free slots and retry.");
-        return PLUGIN_HANDLED;
-    }
-    if (learning_mode()==LEARN_ADAPT) {
-        client_print(id,print_chat,"[ReflexCore] Teammate enabled. Learning is active; recording eligible play.");
-        return PLUGIN_HANDLED;
-    }
-    if (g_enable_userid==userid && get_gametime()<g_enable_deadline) return PLUGIN_HANDLED;
-    new request[]="addons/reflex-lobby/learning-hotkey.request";
-    new staging[]="addons/reflex-lobby/learning-hotkey.pending";
-    new file=fopen(staging,"wt");
-    if (file) {
-        fprintf(file,"%s",g_lr_session);
-        fclose(file);
-        if (rename_file(staging,request,1)) {
-            g_enable_userid=userid;
-            g_enable_deadline=get_gametime()+5.0;
-            client_print(id,print_chat,"[ReflexCore] Teammate enabled. Requesting Learning from Studio.");
-            return PLUGIN_HANDLED;
-        }
-        delete_file(staging);
-    }
-    client_print(id,print_chat,"[ReflexCore] Could not request Learning. Check the Learning panel in Studio.");
-    return PLUGIN_HANDLED;
 }
 
 public show_lobby(id)
@@ -443,13 +396,6 @@ public lobby_state(){
         }
     }
     new mode=learning_mode();
-    if (g_enable_userid && (mode==LEARN_ADAPT || get_gametime()>=g_enable_deadline)) {
-        new player=find_player("k",g_enable_userid);
-        if (local_player(player)) client_print(player,print_chat,mode==LEARN_ADAPT ?
-            "[ReflexCore] Learning is active. Recording eligible play." :
-            "[ReflexCore] Learning was not acknowledged. Check the Learning panel in Studio.");
-        g_enable_userid=0;
-    }
     new status=fopen("addons/reflex-lobby/status.txt","wt");
     if(!status) return;
     new CsTeams:team=owned_reflex() ? cs_get_user_team(g_reflex) : CS_TEAM_UNASSIGNED;

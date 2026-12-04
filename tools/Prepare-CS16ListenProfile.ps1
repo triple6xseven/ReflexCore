@@ -51,12 +51,10 @@ Require-Hash $map $build.map_sha256
 $moduleId=$build.plugin_sha256.ToLowerInvariant()
 . (Join-Path $PSScriptRoot 'CS16PilotMovement.ps1')
 $movement=Get-LobbyMovementAdapter $build $reference
-$profileId=$moduleId
-if($movement){
-    $payload=[Text.Encoding]::ASCII.GetBytes('reflexcore.cs16.listen-profile.v2:'+ $moduleId+':'+$movement.Digest)
-    $hasher=[Security.Cryptography.SHA256]::Create()
-    try{$profileId=[BitConverter]::ToString($hasher.ComputeHash($payload)).Replace('-','').ToLowerInvariant()}finally{$hasher.Dispose()}
-}
+if(!$movement){throw 'This Studio server package has no F9 movement adapter. Install a matching player-control build before connecting.'}
+$payload=[Text.Encoding]::ASCII.GetBytes('reflexcore.cs16.listen-profile.v2:'+ $moduleId+':'+$movement.Digest)
+$hasher=[Security.Cryptography.SHA256]::Create()
+try{$profileId=[BitConverter]::ToString($hasher.ComputeHash($payload)).Replace('-','').ToLowerInvariant()}finally{$hasher.Dispose()}
 # The GoldSrc client splits +localinfo arguments at hyphens during startup.
 $base='addons/reflexlisten/'+$profileId
 $target=Join-Path $game $base
@@ -107,10 +105,8 @@ if($digest -ine '4a551d7fd768903b191d121ac98e5951d28b6c6e548ecf43cf5de50039e8c0f
 $plugin='amxmodx/plugins/reflexcore_lobby.amxx'
 $origins[$plugin]=Join-Path $reference ('addons/'+$plugin)
 $checks[$plugin]=$moduleId
-if($movement){
-    $origins['reflexcore_pilot_mm.dll']=$movement.Path
-    $checks['reflexcore_pilot_mm.dll']=$movement.Digest
-}
+$origins['reflexcore_pilot_mm.dll']=$movement.Path
+$checks['reflexcore_pilot_mm.dll']=$movement.Digest
 foreach($index in 0..3){
     $name="route$index.txt"
     $origins[$name]=Join-Path $reference ('addons/reflex-lobby/'+$name)
@@ -119,14 +115,13 @@ foreach($index in 0..3){
 $amxx=$base+'/amxmodx'
 $files=@{
     'map.txt'=$mapName
-    'meta.ini'="win32 $amxx/dlls/amxmodx_mm.dll"
+    'meta.ini'="win32 $amxx/dlls/amxmodx_mm.dll`nwin32 $base/reflexcore_pilot_mm.dll"
     'amxmodx/configs/plugins.ini'='reflexcore_lobby.amxx'
     'amxmodx/configs/modules.ini'="fun`ncstrike`ncsx`nfakemeta`nhamsandwich"
     'core.ini'=("amxx_basedir $amxx","amxx_logs $amxx/logs","amxx_configsdir $amxx/configs","amxx_datadir $amxx/data",
         "amxx_plugins $amxx/configs/plugins.ini","amxx_pluginsdir $amxx/plugins","amxx_modules $amxx/configs/modules.ini",
         "amxx_modulesdir $amxx/modules","amxx_vault $amxx/data/vault.ini","amxx_customdir $amxx/custom" -join "`n")
 }
-if($movement){$files['meta.ini']+="`nwin32 $base/reflexcore_pilot_mm.dll"}
 $existing=Test-Path -LiteralPath $target -PathType Container
 $parent=Split-Path $target -Parent
 [void][IO.Directory]::CreateDirectory($parent)

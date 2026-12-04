@@ -32,6 +32,13 @@ try{
     Assert-KeyTest ([Convert]::ToBase64String($result,0,$original.Length) -ceq [Convert]::ToBase64String($original)) 'User binding bytes changed.'
     $expected=(Get-FileHash -LiteralPath (Join-Path $runtime 'games/cs16-practice/reflexcore-lobby.cfg')).Hash
     Assert-KeyTest ((Get-FileHash -LiteralPath (Join-Path $game 'reflexcore-lobby.cfg')).Hash -ceq $expected) 'Published bindings were not selected.'
+    $f9=@(Get-Content -LiteralPath (Join-Path $game 'reflexcore-lobby.cfg') | Where-Object {$_ -match '^\s*bind\s+"?F9"?\s'})
+    Assert-KeyTest ($f9.Count -eq 1 -and $f9[0] -cmatch '^bind "F9" "rc_pilot"\s*$') 'The installed F9 binding must issue exactly one player command.'
+    $module=[IO.File]::ReadAllText((Join-Path $runtime 'games/cs16-practice/reflexcore_lobby.sma'))
+    foreach($command in 'rc_pilot','rc_lobby_enable'){
+        $registered=[regex]::Matches($module,('(?m)^\s*register_clcmd\("'+$command+'",\s*"([^"]+)"\);'))
+        Assert-KeyTest ($registered.Count -eq 1 -and $registered[0].Groups[1].Value -ceq 'toggle_pilot') ('Unexpected current or legacy F9 handler: '+$command)
+    }
     Assert-KeyTest ([IO.File]::ReadAllText((Join-Path $game 'reflexcore_lobby.cfg')).Trim() -ceq 'exec reflexcore-lobby.cfg') 'GoldSrc startup did not get a compatible cfg entry point.'
     Assert-KeyTest ((Get-FileHash -LiteralPath (Join-Path $game 'config.cfg')).Hash -ceq $before['config.cfg']) 'Current config changed.'
     & $launcher -InstallKeys -Client $client
