@@ -101,6 +101,7 @@ jobs:
         run: |
           dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
+          ./tasks/Test-CS16LobbyControls.ps1
           ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
       # Each fixture compiles the supervisor into its own PowerShell process.
       - name: Check runtime supervisor identity across installations
