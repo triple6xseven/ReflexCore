@@ -19,6 +19,11 @@ jobs:
       - name: Check ownership of the local game probe process
         shell: powershell
         run: ./tasks/Test-CS16ProbeOwnership.ps1
+      - name: Verify local client binding backups and lobby acknowledgements
+        shell: powershell
+        run: |
+          ./tasks/Test-CS16ClientKeys.ps1
+          ./tasks/Test-CS16LobbyService.ps1
       - name: Qualify worktree-scoped development recovery
         shell: powershell
         run: ./tasks/Test-DevContext.ps1 -Executable ./target/release/reflexcore.exe

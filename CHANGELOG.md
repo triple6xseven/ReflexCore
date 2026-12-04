@@ -1,3 +1,9 @@
+## Unreleased - Local player control candidate
+
+- Add a consent-based F9 toggle for the local human player and a separate prepared Dust II listen profile. Report the player's server userid, life and current control mode.
+- Correlate Off, Observe and Learn with the owned session and the module's actual acknowledgement. Show live approach counters and retained training history separately.
+- Add explicit lobby visibility, team-specific practice bots and a bounded aim drill. The desktop demo checklist records the required interactive checks for this candidate.
+
 ## Unreleased - File effect verification
 
 - Resolve MCP task IDs independently of the Studio projection and enforce cancellation scope under the queue decision lock.

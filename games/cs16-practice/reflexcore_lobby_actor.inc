@@ -1,7 +1,7 @@
 #include <fakemeta>
 #include <csx>
 
-#define LOBBY_VERSION "1.3"
+#define LOBBY_VERSION "1.4"
 #define PLAYER_LIMIT 32
 
 new g_reflex, g_reflex_userid, g_leader_userid;
@@ -29,6 +29,9 @@ new bool:g_look_fixed, Float:g_look_point[3];
 new g_bomb[14]="unknown", bool:g_plant_observed, Float:g_planted_at;
 new g_bomb_ent, g_defuser, g_defuser_life;
 new Float:g_last_detection[3], Float:g_detection_at;
+new Float:g_defense_position[3], Float:g_defense_lane[3], Float:g_defense_until;
+new Float:g_next_jump, Float:g_jump_until, Float:g_jump_heading, Float:g_drop_retry;
+new Float:g_drop_start, Float:g_drop_best;
 
 #include "reflexcore_lobby_learning.inc"
 
@@ -38,6 +41,7 @@ new g_episode_hp, g_episode_last_hp, g_episode_stall, g_episode_out, g_episode_p
 new bool:g_episode_contact;
 
 #include "reflexcore_lobby_navigation.inc"
+#include "reflexcore_lobby_senses.inc"
 
 finish_approach(reason, const Float:origin[3], Float:now)
 {
@@ -56,7 +60,7 @@ finish_approach(reason, const Float:origin[3], Float:now)
 start_approach(const Float:origin[3], const Float:goal[3], Float:now,
     zone, primary, alternate, travel, alternate_travel)
 {
-    if(g_probe || learning_mode()==LEARN_OFF) return;
+    if(g_probe || practice_round() || learning_mode()==LEARN_OFF) return;
     new Float:distance=get_distance_f(origin,goal);
     if(!zone || distance<80.0){learning_count(lr_ineligible);return;}
     if(g_lr_in_flight) return;
@@ -114,6 +118,8 @@ actor_reason(const goal[],const reason[])
 
 reset_actor_life()
 {
+    reset_actor_senses();
+    g_defense_until=g_next_jump=g_jump_until=g_drop_retry=g_drop_start=0.0;
     cancel_approach(lr_life_ended);
     g_episode_retry=0.0;
     nav_reset();
@@ -154,20 +160,20 @@ remove_reflex()
     reset_actor_life();
 }
 
-bool:join_reflex(team,leader)
+create_lobby_player(const name[],team)
 {
-    new reject[128],bot=engfunc(EngFunc_CreateFakeClient,"ReflexCore");
-    if(bot<=0) return false;
+    if (get_playersnum(1) >= get_maxplayers()) return 0;
+    new reject[128],bot=engfunc(EngFunc_CreateFakeClient,name);
+    if(bot<=0) return 0;
     engfunc(EngFunc_FreeEntPrivateData,bot);
     dllfunc(MetaFunc_CallGameEntity,"player",bot);
-    if(!dllfunc(DLLFunc_ClientConnect,bot,"ReflexCore","127.0.0.1",reject)) return false;
+    if(!dllfunc(DLLFunc_ClientConnect,bot,name,"127.0.0.1",reject)){
+        new userid=get_user_userid(bot);
+        if(userid>0) server_cmd("kick #%d",userid);
+        return 0;
+    }
     dllfunc(DLLFunc_ClientPutInServer,bot);
     set_pev(bot,pev_flags,pev(bot,pev_flags)|FL_FAKECLIENT|FL_CLIENT);
-    g_reflex=bot;
-    g_reflex_userid=get_user_userid(bot);
-    g_leader_userid=leader;
-    g_hold=g_roam=g_manual_follow=false;
-    reset_actor_life();
     new Float:angles[3],value[2];
     num_to_str(team,value,charsmax(value));
     for(new i=0;i<4 && get_ent_data(bot,"CBasePlayer","m_iJoiningState")!=4;i++)
@@ -176,9 +182,21 @@ bool:join_reflex(team,leader)
     engclient_cmd(bot,"joinclass","1");
     for(new i=0;i<4 && get_ent_data(bot,"CBasePlayer","m_iJoiningState")!=0;i++)
         engfunc(EngFunc_RunPlayerMove,bot,angles,0.0,0.0,0.0,0,0,1);
-    if(_:cs_get_user_team(bot)==team) return true;
-    remove_reflex();
-    return false;
+    if(_:cs_get_user_team(bot)==team) return bot;
+    if(get_user_userid(bot)>0) server_cmd("kick #%d",get_user_userid(bot));
+    return 0;
+}
+
+bool:join_reflex(team,leader)
+{
+    new bot=create_lobby_player("ReflexCore",team);
+    if (!bot) return false;
+    g_reflex=bot;
+    g_reflex_userid=get_user_userid(bot);
+    g_leader_userid=leader;
+    g_hold=g_roam=g_manual_follow=false;
+    reset_actor_life();
+    return true;
 }
 
 Float:angle_delta(Float:value,Float:current)
@@ -208,19 +226,19 @@ eye_position(id,Float:out[3])
     out[2]+=offset[2];
 }
 
-bool:visible_hit(id,const Float:eye[3],const Float:point[3],trace,bool:head)
+bool:visible_hit(id,const Float:eye[3],const Float:point[3],trace,bool:head,actor=0)
 {
-    engfunc(EngFunc_TraceLine,eye,point,DONT_IGNORE_MONSTERS,g_reflex,trace);
+    engfunc(EngFunc_TraceLine,eye,point,DONT_IGNORE_MONSTERS,actor ? actor : g_reflex,trace);
     return get_tr2(trace,TR_pHit)==id && (!head || get_tr2(trace,TR_iHitgroup)==HIT_HEAD);
 }
 
-bool:visible_body(id,const Float:eye[3],Float:point[3],trace)
+bool:visible_body(id,const Float:eye[3],Float:point[3],trace,actor=0)
 {
     pev(id,pev_origin,point);
     point[2]+=12.0;
-    if(visible_hit(id,eye,point,trace,false)) return true;
+    if(visible_hit(id,eye,point,trace,false,actor)) return true;
     eye_position(id,point);
-    return visible_hit(id,eye,point,trace,false);
+    return visible_hit(id,eye,point,trace,false,actor);
 }
 
 bool:visible_head(id,const Float:eye[3],Float:point[3],trace)
@@ -246,9 +264,9 @@ bool:visible_head(id,const Float:eye[3],Float:point[3],trace)
     return false;
 }
 
-bool:known_enemy(id,CsTeams:team)
+bool:known_enemy(id,CsTeams:team,actor=0)
 {
-    if(id<1 || id>get_maxplayers() || id==g_reflex || !is_user_alive(id)) return false;
+    if(id<1 || id>get_maxplayers() || id==(actor ? actor : g_reflex) || !is_user_alive(id)) return false;
     new CsTeams:other=cs_get_user_team(id);
     return (other==CS_TEAM_T || other==CS_TEAM_CT) && other!=team;
 }
@@ -276,6 +294,7 @@ select_contact(CsTeams:team,const Float:eye[3])
         g_contact_userid=get_user_userid(selected);
         g_contact_life=g_player_life[selected];
         g_detection_at=get_gametime();
+        remember_cue(cue_seen,bearing(eye,g_last_detection),g_detection_at);
         g_visible_samples++;
     }
     if(selected!=g_contact){
@@ -325,8 +344,25 @@ bool:leader_point(CsTeams:team,Float:now,Float:goal[3])
 {
     for(new id=1;id<=get_maxplayers();id++){
         if(!is_user_alive(id) || cs_get_user_team(id)!=team || get_user_userid(id)!=g_leader_userid) continue;
-        new Float:point[3];pev(id,pev_origin,point);
-        if(pev(id,pev_movetype)==MOVETYPE_WALK && (pev(id,pev_flags)&FL_ONGROUND)){
+        if(pev(id,pev_movetype)!=MOVETYPE_WALK) break;
+        if(g_trail_userid!=g_leader_userid || g_trail_life!=g_player_life[id]){
+            g_anchor_valid=false;
+            g_trail_count=0;
+        }
+        new Float:point[3],Float:eye[3];pev(id,pev_origin,point);eye_position(g_reflex,eye);
+        new bool:seen=line_to(point,eye,g_reflex) && get_distance_f(point,eye)<=1600.0;
+        if(seen && !(pev(id,pev_flags)&FL_ONGROUND)){
+            // Project a visible jumping leader onto real standing support.
+            new trace=create_tr2(), Float:floor[3],Float:normal[3],Float:f;
+            copy_point(floor,point);floor[2]-=104.0;
+            engfunc(EngFunc_TraceHull,point,floor,IGNORE_MONSTERS,HULL_HUMAN,id,trace);
+            get_tr2(trace,TR_flFraction,f);get_tr2(trace,TR_vecPlaneNormal,normal);
+            seen=f<1.0 && !get_tr2(trace,TR_StartSolid) && !get_tr2(trace,TR_AllSolid) && normal[2]>=0.7;
+            if(seen){get_tr2(trace,TR_vecEndPos,point);point[2]+=0.5;}
+            free_tr2(trace);
+        }
+        if(seen){
+            remember_cue(cue_ally,bearing(eye,point),now);
             if(g_anchor_valid && get_distance_f(point,g_anchor)>512.0) nav_reset();
             if(g_trail_userid!=g_leader_userid || g_trail_life!=g_player_life[id] ||
                 (g_anchor_valid && get_distance_f(point,g_anchor)>512.0)){
@@ -348,7 +384,7 @@ bool:leader_point(CsTeams:team,Float:now,Float:goal[3])
             copy_point(g_anchor,point);
             g_anchor_at=now;g_anchor_valid=true;
         }
-        if(!g_anchor_valid || now-g_anchor_at>2.0) return false;
+        if(!g_anchor_valid || now-g_anchor_at>6.0) return false;
         copy_point(goal,g_anchor);
         return true;
     }
@@ -415,6 +451,91 @@ bool:nearby_cover(const Float:origin[3],const Float:threat[3],Float:result[3])
     return best<99999.0;
 }
 
+// Select an eye position with a view onto a mapped approach. Reuse it until
+// the decision expires. Cover for reloading still uses its separate predicate.
+defend_site(const Float:origin[3],const Float:objective[3],Float:now)
+{
+    if(now>=g_defense_until){
+        new trace=create_tr2(), Float:eye[3], Float:point[3], Float:best=-99999.0;
+        // The current location and up to four nearby legal alternatives bound trace work.
+        new positions[5], count=1;
+        positions[0]=NAV_NONE;
+        for(new n=0;n<g_nav_count && count<sizeof positions;n++){
+            new Float:d=get_distance_f(origin,g_nav_node[n]);
+            if(d<48.0 || d>256.0 || get_distance_f(objective,g_nav_node[n])>320.0 ||
+                !nav_walk(origin,g_nav_node[n],trace)) continue;
+            positions[count++]=n;
+        }
+        for(new k=0;k<count;k++){
+            new Float:pos[3];
+            if(positions[k]==NAV_NONE) copy_point(pos,origin);
+            else copy_point(pos,g_nav_node[positions[k]]);
+            copy_point(eye,pos);eye[2]+=18.0;
+            for(new lane=0;lane<g_nav_count;lane++){
+                copy_point(point,g_nav_node[lane]);point[2]+=18.0;
+                new Float:span=nav_plane_distance(pos,point);
+                if(span<112.0 || span>550.0 || get_distance_f(objective,point)<112.0) continue;
+                new Float:score=span-0.65*nav_plane_distance(pos,origin);
+                if(score<=best || !line_to(point,eye,g_reflex)) continue;
+                best=score;copy_point(g_defense_position,pos);copy_point(g_defense_lane,point);
+            }
+        }
+        free_tr2(trace);
+        g_defense_until=now+3.0;
+        if(best<0.0){
+            // Uncovered graph area: retain the current heading and goal,
+            // without treating the concealed objective as an observation lane.
+            copy_point(g_defense_position,origin);
+            copy_point(g_defense_lane,origin);
+        }
+    }
+    if(nav_plane_distance(g_defense_lane,g_defense_position)<8.0){
+        actor_reason("cover","no_visible_lane");return;
+    }
+    actor_reason("cover","watch_visible_lane");
+    if(!nav_at(origin,g_defense_position,24.0)){
+        nav_motion(origin,g_defense_position,now,g_move_yaw,g_move_speed,24.0);
+    }
+    g_look_fixed=true;copy_point(g_look_point,g_defense_lane);
+}
+
+bool:pursue_drop(const Float:origin[3],const Float:goal[3],Float:now)
+{
+    if(now<g_drop_retry) return false;
+    new Float:distance=get_distance_f(origin,goal);
+    if(!g_drop_start || distance+7.0<g_drop_best){
+        g_drop_start=now;g_drop_best=distance;
+    }else if(now-g_drop_start>2.0){
+        g_drop_retry=now+4.0;g_drop_start=g_jump_until=0.0;nav_reset();
+        return false;
+    }
+    new Float:rise=goal[2]-origin[2],Float:xy=nav_plane_distance(origin,goal);
+    if(rise>18.0 && rise<=43.0 && xy>=12.0 && xy<=88.0 && (pev(g_reflex,pev_flags)&FL_ONGROUND)){
+        new tr=create_tr2(),Float:up[3],Float:across[3],Float:down[3],Float:f,Float:normal[3];
+        copy_point(up,origin);up[2]+=45.0;
+        copy_point(across,goal);across[2]=up[2];
+        copy_point(down,across);down[2]-=52.0;
+        new bool:jump=nav_hull(origin,up,tr) && nav_hull(up,across,tr);
+        if(jump){
+            engfunc(EngFunc_TraceHull,across,down,IGNORE_MONSTERS,HULL_HUMAN,g_reflex,tr);
+            get_tr2(tr,TR_flFraction,f);get_tr2(tr,TR_vecPlaneNormal,normal);
+            jump=f<1.0 && !get_tr2(tr,TR_StartSolid) && normal[2]>=0.7;
+        }
+        free_tr2(tr);
+        if(jump){
+            g_jump_heading=floatatan2(goal[1]-origin[1],goal[0]-origin[0],degrees);
+            g_jump_until=now+0.38;
+        }
+    }
+    if(now<g_jump_until){
+        g_move_yaw=g_jump_heading;g_move_speed=200.0;
+        actor_reason("objective","reachable_c4_ledge");return true;
+    }
+    actor_reason("objective","seen_dropped_c4");
+    nav_motion(origin,goal,now,g_move_yaw,g_move_speed);
+    return true;
+}
+
 bool:site_target(const Float:origin[3],Float:goal[3])
 {
     new a=g_nav_site[0],b=g_nav_site[1];
@@ -422,7 +543,12 @@ bool:site_target(const Float:origin[3],Float:goal[3])
     if(g_site_choice<0){
         if(a<0) g_site_choice=1;
         else if(b<0) g_site_choice=0;
-        else g_site_choice=get_distance_f(origin,g_nav_node[b])<get_distance_f(origin,g_nav_node[a]) ? 1 : 0;
+        else{
+            new Float:da=get_distance_f(origin,g_nav_node[a]),Float:db=get_distance_f(origin,g_nav_node[b]);
+            // Both corridors have comparable opening distances; alternate their load by round.
+            if(floatmax(da,db)<=1.25*floatmin(da,db)) g_site_choice=g_round%2;
+            else g_site_choice=db<da ? 1 : 0;
+        }
     }
     if(g_nav_site[g_site_choice]<0) return false;
     copy_point(goal,g_nav_node[g_nav_site[g_site_choice]]);
@@ -462,16 +588,14 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
         return;
     }
     if(g_plant_observed && team==CS_TEAM_T && known_bomb(eye,goal)){
-        actor_reason("cover","defend_planted_bomb");
-        new Float:cover[3];
-        if(nearby_cover(origin,goal,cover)) nav_motion(origin,cover,now,g_move_yaw,g_move_speed);
-        g_look_fixed=true;copy_point(g_look_point,goal);
+        defend_site(origin,goal,now);
         return;
     }
     if(team==CS_TEAM_T && !g_plant_observed && !user_has_weapon(g_reflex,CSW_C4) && known_drop(eye,goal)){
-        actor_reason("objective","seen_dropped_c4");
-        nav_motion(origin,goal,now,g_move_yaw,g_move_speed);
-        return;
+        remember_cue(cue_drop,bearing(eye,goal),now);
+        if(pursue_drop(origin,goal,now)) return;
+    }else{
+        g_drop_start=g_jump_until=0.0;
     }
     if(!g_manual_follow && !g_plant_observed && known_carrier(team,eye,goal)){
         new Float:spacing=get_distance_f(origin,goal);
@@ -501,6 +625,9 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
             actor_reason("follow","spacing");return;
         }
     }
+    else if(g_manual_follow && g_trail_count && now-g_anchor_at<=12.0 && rejoin_trail(origin)){
+        actor_reason("regroup","last_observed_trail");return;
+    }
     actor_reason("objective",g_plant_observed ? "searching_sites" : "approach_site");
     if(!site_target(origin,goal)){actor_reason("objective","map_route_unavailable");return;}
     if(now<g_site_retry){actor_reason("objective","route_recovery");return;}
@@ -517,7 +644,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
                 return;
             }
         }
-        actor_reason("cover","site_reached");
+        defend_site(origin,goal,now);
         return;
     }
     if(nav_motion(origin,goal,now,g_move_yaw,g_move_speed)){
@@ -570,11 +697,13 @@ public lobby_tick()
     if(g_motor_at==0.0 || dt<0.0){g_motor_at=now;return;}
     if(dt<0.010) return;
     g_motor_at=now;
+    new Float:tick_interval=dt;
     dt=floatmin(dt,0.05);
     buy_actor(team,now);
     if(g_frozen || !lobby_is_local()) return;
     new Float:origin[3],Float:eye[3],Float:target[3],Float:punch[3],Float:velocity[3],Float:angles[3];
     pev(g_reflex,pev_origin,origin);eye_position(g_reflex,eye);
+    sample_actor_motion(origin,tick_interval,now);
     if(now>=g_perception_at){
         select_contact(team,eye);
         g_perception_at=now+0.045;
@@ -612,17 +741,27 @@ public lobby_tick()
         if(combat) g_probe_contact_ticks++;
         else g_probe_lost_contact++;
     }
+    new bool:watch_point=g_look_fixed;
     if(combat) copy(g_camera_intent,charsmax(g_camera_intent),"contact");
-    else if(g_look_fixed) copy(g_camera_intent,charsmax(g_camera_intent),"objective");
+    else if(!equal(g_goal,"defuse") && !equal(g_goal,"plant") && g_audio_at>0.0 && now-g_audio_at<=0.9){
+        watch_point=false;
+        desired_yaw=g_audio_yaw;
+        if(g_audio_lag<0) g_audio_lag=floatround((now-g_audio_at)*1000.0);
+        copy(g_camera_intent,charsmax(g_camera_intent),g_audio_kind==cue_shot ? "heard_shot" : "heard_step");
+    }
+    else if(watch_point) copy(g_camera_intent,charsmax(g_camera_intent),"objective");
     else if(now<g_scan_until){
         desired_yaw=g_scan_yaw+(g_scan_until-now>0.40 ? 78.0 : -106.0);
         copy(g_camera_intent,charsmax(g_camera_intent),"investigate");
+    }else if(g_detection_at>0.0 && now-g_detection_at<1.2){
+        desired_yaw=floatatan2(g_last_detection[1]-eye[1],g_last_detection[0]-eye[0],degrees);
+        copy(g_camera_intent,charsmax(g_camera_intent),"last_seen");
     }else if(g_move_speed>0.0){
         desired_yaw=g_move_yaw;
         copy(g_camera_intent,charsmax(g_camera_intent),"movement");
     }else copy(g_camera_intent,charsmax(g_camera_intent),"idle");
-    if(!combat && g_look_fixed) copy_point(target,g_look_point);
-    if(combat || g_look_fixed){
+    if(!combat && watch_point) copy_point(target,g_look_point);
+    if(combat || watch_point){
         new Float:dx=target[0]-eye[0],Float:dy=target[1]-eye[1];
         new Float:horizontal=floatsqroot(dx*dx+dy*dy);
         if(horizontal>=8.0){
@@ -665,6 +804,12 @@ public lobby_tick()
         if(g_probe && !(buttons&IN_ATTACK)) g_probe_aim_refused++;
     }
     new Float:speed=g_move_speed, Float:motor_heading=g_move_yaw;
+    if(!combat && !g_hold && equal(g_reason,"reachable_c4_ledge") && now<g_jump_until){
+        motor_heading=g_jump_heading;speed=200.0;
+        if(now>=g_next_jump && (pev(g_reflex,pev_flags)&FL_ONGROUND)){
+            buttons|=IN_JUMP;g_next_jump=now+0.85;
+        }
+    }
     if(combat && !equal(g_goal,"reload")){
         speed=0.0;
         pev(g_reflex,pev_velocity,velocity);
@@ -713,6 +858,7 @@ public actor_under_fire(victim,inflictor,attacker,Float:damage,damageType)
         || damage<=0.0 || !known_enemy(attacker,cs_get_user_team(g_reflex))) return;
     new Float:now=get_gametime();
     g_damage_at=now;
+    remember_cue(cue_damage,-1,now);
     g_perception_at=g_tactical_at=0.0;
     if(!g_contact && now>=g_scan_until){
         // Damage reveals that this actor was hit. It does not disclose where the attacker is.
@@ -764,6 +910,7 @@ public bomb_planted(planter)
     g_plant_observed=true;g_planted_at=get_gametime();
     g_bomb_ent=0;g_site_choice=-1;
     copy(g_bomb,charsmax(g_bomb),"planted");
+    if(owned_reflex() && is_user_alive(g_reflex)) remember_cue(cue_plant,-1,get_gametime());
     if(planter==g_reflex && owned_reflex()){
         copy(g_last,charsmax(g_last),"plant_confirmed");
         new Float:eye[3],Float:point[3];
@@ -801,6 +948,7 @@ public actor_new_round()
 public actor_live_round(){g_round_ready=get_gametime();g_tactical_at=g_perception_at=0.0;g_frozen=false;}
 public actor_death(id)
 {
+    pilot_death(id);
     if(id==g_reflex && owned_reflex()){
         if(g_probe) server_print("Lobby life ended: visible=%d rounds_executed=%d",g_visible_samples,g_clip_decrements);
         reset_actor_life();

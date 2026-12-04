@@ -59,17 +59,50 @@ The final staged first-play check used module 85307a0d9c487eb3541bdcdc4ddd8f1164
 
 The qualified ReflexVision split was published and installed separately. A desktop-started Studio subsequently loaded and stopped the unchanged production loopback server and its previous module. Full scenario combat, rear-contact recovery, native H-menu switching and the learning campaign still gate a gameplay module rollout.
 
-## Manual test controls
+## Desktop demo checklist
 
-In Studio, choose **Start local teammate**, launch or connect to its private
-loopback server, then join T or CT. **H** opens teammate orders and aim
-profiles. **F9** starts or resumes the teammate and requests Learning from
-Studio. A different server does not have the owned teammate module and does
-not accept this command. If the client was already open when the keys were
-installed or updated, use **Copy join command** to reload the key config and
-connect to the exact owned lobby. The default CS16ReplayClient executable
-can serve both the ordinary launch and the Sandboxie spectator. An ordinary
-window from that executable leaves the spectator slot available.
+Use the player-control candidate with a compatible Studio, server module and
+client bindings. Record the Studio revision, module hash and displayed
+address. The game must acknowledge each step in the same round. Repeat
+the first steps with the game already open.
+
+1. Launch **ReflexCore** from the desktop and open **CS 1.6 & Control**.
+   Choose **Private on this PC**, **Start local teammate**, then **Connect
+   Reflex to CS 1.6**. Join T or CT in the primary window. Record the player
+   number shown beside **Manual**. Open **H** and put the independent
+   teammate on your side or the opposite side.
+2. With the primary game window in the foreground, press **F9** and release
+   the keyboard. Check **Autopilot active**, its player number, movement in
+   the primary view, and the separate teammate in the spectator view. Press
+   **F9** a second time and check **Manual** before taking a step yourself.
+   Death, a team change and a new life require fresh consent.
+3. Use **Follow me** and go around a corner. Watch whether the teammate
+   rejoins at a reachable point. Record what actually happens. Choose
+   **Observe** under **Learning**. Look for its checkmark, the game's
+   acknowledgement and a subsequent change in the current match counters.
+   Select **Off** to end collection. See [Learning](CS16-LEARNING.md#operating-modes).
+4. For a separate local **New Game**, expand **My match · New Game**,
+   select **Prepare my client…**, then **Launch or reconnect**. A client
+   started without the profile needs a restart; finish the existing game
+   first. Use the Dust II map named by the profile. Check the listen host's
+   own player number and both F9 transitions. The dedicated lobby supplies
+   the separate teammate and collection workflow.
+
+The native game adapter runs inside the operator's GoldSrc server through
+Metamod and AMX Mod X. A listen server shares the game process with its
+host. With the local player's consent the module changes that player's
+movement and button commands as the server processes them. It checks the
+player, team and life on each command. The teammate occupies another game
+slot and has its own controller. Its inputs include map routes, visibility
+traces, bounded sound cues and observed game events. ReflexVision captures
+the selected window independently for preview and optional visual
+detections. A local language model is unnecessary for this demo.
+
+Qualification requires a real keypress, an observed change of position for
+the consenting player, movement from the separate teammate and a return to
+manual movement. The previous qualification below applies to the older bind.
+
+## Historical teammate hotkey check
 
 In a Windows loopback check with the normal launcher and an ordinary game
 client, the actor acknowledged Hold, then a physical-keyboard-equivalent F9

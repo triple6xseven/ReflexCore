@@ -26,7 +26,8 @@ function Start-Lobby {
     $script:lobbyAddonRoot=Join-Path $Base 'addons'
     [void][IO.Directory]::CreateDirectory($lobbyAddonRoot)
     [IO.File]::WriteAllLines((Join-Path $lobbyAddonRoot 'status.txt'),@(
-        'schema=reflexcore.cs16.actor.v1','team=ct','goal=regroup','round=2','life=1'))
+        'schema=reflexcore.cs16.actor.v1','team=ct','goal=regroup','round=2','life=1',
+        'learning_mode=off',('learning_session='+(Split-Path $ServiceRoot -Leaf)),'learning_memory_rejected=0'))
     $mock=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @(
         '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 30') -WindowStyle Hidden -PassThru
     $script:lobbyWitness=@{server_pid=$mock.Id;server_created=$mock.StartTime.ToUniversalTime().ToFileTimeUtc()}
@@ -34,6 +35,10 @@ function Start-Lobby {
     return $mock
 }
 function Open-LobbyClient { [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join') }
+function Set-InlineLearningMode([string]$Mode,[string]$RequestId) {
+    # Record service dispatch separately from the actor observations supplied by the test.
+    Write-InlineLobbyFile (Join-Path $Base 'learning.dispatched') "$RequestId $Mode"
+}
 Invoke-InlineLobby
 '@)
 $workers=@()
@@ -88,13 +93,47 @@ try{
        @($first,$second) -notcontains 'precision'){throw 'Unexpected request enum or missing command.'}
     Wait-Result { Test-Path -LiteralPath (Join-Path $fixture 'join.observed') } 'Join was not passed to the owned service.'
 
+    $firstId=[guid]::NewGuid().ToString('N')
+    $secondId=[guid]::NewGuid().ToString('N')
+    $learningPath=Join-Path $live 'learning.request'
+    [IO.File]::WriteAllText($learningPath,"$firstId learn")
+    Wait-Result { (Read-State $live).learning_request_id -ceq $firstId } 'First Learning dispatch was lost.'
+    [IO.File]::WriteAllText($learningPath,"$secondId observe")
+    Wait-Result { (Read-State $live).learning_request_id -ceq $secondId } 'Second Learning dispatch was lost.'
+    $pending=Read-State $live
+    if($pending.actor.learning_mode -cne 'off' -or $pending.actor.learning_request){
+        throw 'A dispatched Learning request was reported as an actor acknowledgement.'
+    }
+    $identity=Split-Path $live -Leaf
+    $actorFile=Join-Path $fixture 'addons/status.txt'
+    $actorLines=@('schema=reflexcore.cs16.actor.v1',"actor_session=$identity","learning_session=$identity",
+        'learning_memory_rejected=0')
+    [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=learn',"learning_request=$firstId")))
+    Wait-Result { (Read-State $live).actor.learning_request -ceq $firstId } 'Delayed actor observation not received.'
+    if((Read-State $live).learning_request_id -cne $secondId){throw 'A delayed actor report replaced the latest dispatch.'}
+    [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId",'learning_admitted=1')))
+    Wait-Result { $a=(Read-State $live).actor; $a.learning_mode -ceq 'observe' -and
+        $a.learning_request -ceq $secondId -and $a.learning_session -ceq $identity -and $a.learning_admitted -ceq '1' } 'Exact actor acknowledgement and counter were lost.'
+    $foreign=[guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"learning_session=$foreign",
+        "learning_request=$secondId",'learning_mode=observe','learning_memory_rejected=0'))
+    Wait-Result { $state=Read-State $live; $state.state -ceq 'running' -and !$state.actor } 'A foreign session supplied an acknowledgement for this request.'
+    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"actor_session=$identity",
+        'pilot_mode=manual','learning_memory_rejected=0'))
+    Wait-Result { $a=(Read-State $live).actor; $a.actor_session -ceq $identity -and
+        $a.pilot_mode -ceq 'manual' -and !$a.learning_session -and !$a.learning_request } 'Player control depended on an available Learning dataset.'
+    [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId")))
+    Wait-Result { (Read-State $live).actor.learning_session -ceq $identity } 'The current actor did not recover after the foreign report.'
+    [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-10))
+    Wait-Result { $state=Read-State $live; $state.state -ceq 'running' -and !$state.actor } 'An expired observation remained live.'
+
     $bridge=Join-Path $fixture 'data/bridge'
     [void][IO.Directory]::CreateDirectory($bridge)
     [IO.File]::WriteAllText((Join-Path $bridge 'global-stop.signal'),'stop')
     Wait-Result { (Read-State $live).state -eq 'stopped' } 'The service did not acknowledge global stop.'
     if(!$liveProcess.HasExited){throw 'The owned child remained alive after terminal stop.'}
     $liveProcess.Dispose()
-    'PASS: inline lobby ownership, pre-start cancellation, distinct pending orders, actor status and global stop.'
+    'PASS: inline lobby ownership, pre-start cancellation, pending orders, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
 }finally{
     try{
         foreach($session in $sessions){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}

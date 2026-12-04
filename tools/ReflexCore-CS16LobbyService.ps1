@@ -25,26 +25,36 @@ function Read-InlineLobbyRequest([string]$Name,[string[]]$Allowed,[string]$Direc
     try{
         [IO.File]::Move($path,$taken)
         $item=Get-Item -LiteralPath $taken
-        if(!($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le 32){
+        $limit=if($Name -ceq 'learning'){40}else{32}
+        if(!($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le $limit){
             $value=[IO.File]::ReadAllText($taken).Trim()
             if($Allowed -ccontains $value){return $value}
+            if($Name -ceq 'learning' -and $value -cmatch '^([0-9a-f]{32}) (off|observe|learn)$'){return $value}
         }
         return $null
     }catch [IO.IOException]{return $null}
     finally{if([IO.File]::Exists($taken)){[IO.File]::Delete($taken)}}
 }
 
-function Read-InlineActor([string]$Addons){
+function Read-InlineActor([string]$Addons,[string]$SessionId){
     $path=Join-Path $Addons 'status.txt'
     try{
         $item=Get-Item -LiteralPath $path -ErrorAction Stop
-        if($item.Length -gt 2048 -or $item.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddSeconds(-4)){return $null}
+        $age=[DateTime]::UtcNow-$item.LastWriteTimeUtc
+        if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -gt 4096 -or
+            $age.TotalSeconds -lt 0 -or $age.TotalSeconds -gt 4){return $null}
         $snapshot=@{}
         foreach($line in [IO.File]::ReadLines($path)){
             if($line -cmatch '^((?:schema|version|goal|aim|reason|team|round|life|bomb|last|camera))=([a-z0-9._-]{1,48})$'){
                 $snapshot[$matches[1]]=$matches[2]
             }
             elseif($line -cmatch '^(learning_mode)=(off|observe|learn)$' -or
+                   $line -cmatch '^(actor_session|learning_session|learning_request)=([a-f0-9]{32})$' -or
+                   $line -cmatch '^(pilot_mode)=(manual|active)$' -or
+                   $line -cmatch '^(pilot_reason)=([a-z0-9_]{1,48})$' -or
+                   $line -cmatch '^(pilot_userid|pilot_life|host_userid|host_life|host_port|practice_targets|teammate_userid)=([0-9]{1,10})$' -or
+                   $line -cmatch '^(host_team)=(t|ct|spectator|none)$' -or
+                   $line -cmatch '^(practice)=(armed|active|finished|off)$' -or
                    $line -cmatch '^(learning_policy|learning_experience)=([a-f0-9]{64})$'){
                 $snapshot[$matches[1]]=$matches[2]
             }
@@ -52,12 +62,17 @@ function Read-InlineActor([string]$Addons){
                 $snapshot[$matches[1]]=$matches[2]
             }
         }
-        if($snapshot.schema -ceq 'reflexcore.cs16.actor.v1'){return $snapshot}
+        if($snapshot.schema -ceq 'reflexcore.cs16.actor.v1' -and $snapshot.ContainsKey('learning_memory_rejected')){
+            if($snapshot.ContainsKey('actor_session') -and $snapshot.actor_session -cne $SessionId){return $null}
+            if($snapshot.ContainsKey('learning_session') -and $snapshot.learning_session -cne $SessionId){return $null}
+            $snapshot.observed_utc=$item.LastWriteTimeUtc.ToString('o')
+            return $snapshot
+        }
     }catch [IO.IOException]{}catch [System.Management.Automation.ItemNotFoundException]{}
     return $null
 }
 
-function Set-InlineLearningMode([string]$Mode){
+function Set-InlineLearningMode([string]$Mode,[string]$RequestId){
     $learning=Join-Path $script:lobbyAddonRoot 'learning'
     $runner=@(
         (Join-Path $root 'target/release/reflexcore-cs16-learning.exe')
@@ -79,7 +94,11 @@ function Set-InlineLearningMode([string]$Mode){
         try{
             for($i=0;$i -lt 20;$i++){
                 if($worker.WaitForExit(100)){
-                    if($worker.ExitCode -eq 0){return "Learning request accepted: $Mode. Check the actor acknowledgement."}
+                    if($worker.ExitCode -eq 0){
+                        if(Test-InlineLobbyCancelled){return 'The lobby stopped before the game acknowledged the mode.'}
+                        Write-InlineLobbyFile (Join-Path $learning 'mode-request.txt') "$identity $RequestId $Mode"
+                        return
+                    }
                     return 'Learning runtime refused the mode for this session. Check the local lobby files or restart the lobby.'
                 }
                 if(Test-InlineLobbyCancelled){break}
@@ -94,7 +113,8 @@ function Set-InlineLearningMode([string]$Mode){
 
 function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
-        state=$State;detail=$Detail;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest}
+        state=$State;detail=$Detail;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId
+        join_offer=$(if($script:joinOffer -and $script:joinOffer.until -gt [DateTime]::UtcNow){'confirm'}else{''})}
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
 }
 
@@ -110,6 +130,7 @@ function Invoke-InlineLobby {
         }
     }
     $learningRequest=$null
+    $learningRequestId=$null
     $inlineStarted=[DateTime]::UtcNow
     if(Test-InlineLobbyCancelled){
         Write-InlineLobbyState 'stopped' 'Lobby startup cancelled.' $null $null
@@ -133,11 +154,20 @@ function Invoke-InlineLobby {
     $instance=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
     try{
         if(!$first){$detail='A local lobby already owns the server.';return}
+        if($ShowLan){
+            $interfaces=@(Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -in 'Private','DomainAuthenticated' } | ForEach-Object InterfaceIndex)
+            $addresses=@(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceIndex -in $interfaces -and
+                $_.AddressState -eq 'Preferred' -and $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } | Sort-Object InterfaceIndex)
+            if($addresses.Count -ne 1){throw 'LAN mode requires one active private IPv4 interface on a trusted network. Use Private on this PC for local play.'}
+            $script:lanAddress=$addresses[0].IPAddress
+            $script:port=27015..27019 | Where-Object {!(Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue)} | Select-Object -First 1
+            if(!$script:port){throw 'All supported LAN ports are busy.'}
+        }
         Write-InlineLobbyState 'starting' 'Preparing the owned local lobby.' $null $null
         $owned=Start-Lobby
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
-        $detail="Private loopback lobby at 127.0.0.1:$port. Use Launch and join or Copy join command. It does not advertise on the LAN."
+        $detail=if($ShowLan){"In CS 1.6, open Find Servers, select LAN and refresh."}else{"Private on this PC. Choose Connect Reflex to CS 1.6 to join."}
         $identity=Split-Path $inlineSession -Leaf
         $orderFile=Join-Path $script:lobbyAddonRoot 'order.txt'
         $packetKey=''
@@ -145,15 +175,15 @@ function Invoke-InlineLobby {
         $nextSlot=0
         while(!$owned.HasExited -and !(Test-InlineLobbyCancelled)){
             $now=[DateTime]::UtcNow
-            $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator')
+            $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm')
             if($join){
-                if($now -ge $joinAllowed){
+                if($now -ge $joinAllowed -or ($join -eq 'confirm' -and $script:joinOffer)){
                     $joinAllowed=$now.AddSeconds(5)
                     $kind=if($join -eq 'join'){'auto'}else{$join}
                     try{
-                        Open-LobbyClient -Kind $kind
-                        $detail=if($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
-                            else{'Client launch requested. Join T or CT. H opens teammate orders. F9 enables the teammate and Learning.'}
+                        $feedback=Open-LobbyClient -Kind $kind
+                        $detail=if($feedback -is [string]){$feedback}elseif($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
+                            else{'Client launch requested. Join T or CT. F9 toggles control of your player. H opens teammate orders.'}
                     }
                     catch{$detail=$_.Exception.Message}
                 }
@@ -170,10 +200,18 @@ function Invoke-InlineLobby {
             }
             $requested=Read-InlineLobbyRequest 'learning' @('off','observe','learn')
             $hotkey=Read-InlineLobbyRequest 'learning-hotkey' @($identity) $script:lobbyAddonRoot
-            if($requested){$learningRequest=Set-InlineLearningMode $requested}
-            elseif($hotkey){$learningRequest=Set-InlineLearningMode 'learn'}
-            $actor=Read-InlineActor $script:lobbyAddonRoot
-            $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest) -Compress -Depth 3
+            if($requested -or $hotkey){
+                if($requested -cmatch '^([0-9a-f]{32}) (off|observe|learn)$'){
+                    $learningRequestId=$matches[1]
+                    $mode=$matches[2]
+                }else{
+                    $learningRequestId=[Guid]::NewGuid().ToString('N')
+                    $mode=if($requested){$requested}else{'learn'}
+                }
+                $learningRequest=Set-InlineLearningMode $mode $learningRequestId
+            }
+            $actor=Read-InlineActor $script:lobbyAddonRoot $identity
+            $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest,$learningRequestId) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){
                 Write-InlineLobbyState 'running' $detail $actor $script:lobbyWitness
                 $packetKey=$key

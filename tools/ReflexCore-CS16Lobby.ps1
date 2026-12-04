@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
-    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime)
+    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
@@ -13,17 +13,67 @@ if ($ProbeVision) { $ProbeClient = $true }
 if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke -or $InstallKeys -or $ServiceRoot)) {
     throw 'Choose the normal round probe by itself.'
 }
+function Assert-LobbyClientPath([string]$Path){
+    $part=[IO.Path]::GetFullPath($Path)
+    if($part.StartsWith('\\')){throw 'Choose an ordinary local CS installation.'}
+    while($part){
+        $entry=Get-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+        if($entry -and ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+            throw 'Choose a client installation without linked configuration files or folders.'
+        }
+        $part=[IO.Path]::GetDirectoryName($part)
+    }
+}
+function Save-LobbyConfig([string]$Path){
+    Assert-LobbyClientPath $Path
+    if(![IO.File]::Exists($Path)){return}
+    if((Get-Item -LiteralPath $Path).Length -gt 1MB){throw 'The client configuration is too large to back up.'}
+    $hash=(Get-FileHash -LiteralPath $Path).Hash
+    $backup="$Path.reflex-$hash.bak"
+    Assert-LobbyClientPath $backup
+    if(![IO.File]::Exists($backup)){[IO.File]::Copy($Path,$backup,$false)}
+    if((Get-FileHash -LiteralPath $backup).Hash -cne $hash){throw 'The saved client backup differs. Configuration update stopped.'}
+    return $hash
+}
+function Write-LobbyConfig([string]$Path,[byte[]]$Bytes,[string]$Expected){
+    Assert-LobbyClientPath $Path
+    $temp=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+    try{
+        [IO.File]::WriteAllBytes($temp,$Bytes)
+        $old=if([IO.File]::Exists($Path)){(Get-FileHash -LiteralPath $Path).Hash}else{'absent'}
+        if($Expected -and $old -ine $Expected){throw 'Client settings changed during key setup. Retry when the game is idle.'}
+        if($old -ceq (Get-FileHash -LiteralPath $temp).Hash){return}
+        if($old -ceq 'absent'){[IO.File]::Move($temp,$Path);return}
+        if((Save-LobbyConfig $Path) -cne $old){throw 'The client configuration changed during backup.'}
+        if((Get-FileHash -LiteralPath $Path).Hash -cne $old){throw 'Client settings changed during key setup. Retry when the game is idle.'}
+        [IO.File]::Replace($temp,$Path,[NullString]::Value)
+    }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+}
 function Set-LobbyKeys([string]$Exe){
+    Assert-LobbyClientPath $Exe
     if(!(Test-Path -LiteralPath $Exe -PathType Leaf) -or (Split-Path $Exe -Leaf) -ine 'hl.exe'){throw 'Choose hl.exe from Counter-Strike 1.6.'}
     $game=Join-Path (Split-Path $Exe -Parent) 'cstrike'
     if(!(Test-Path -LiteralPath $game -PathType Container)){throw 'Missing cstrike folder.'}
-    Copy-Item -LiteralPath (Join-Path $assets 'reflexcore-lobby.cfg') -Destination (Join-Path $game 'reflexcore-lobby.cfg') -Force
+    $src=Join-Path $assets 'reflexcore-lobby.cfg'
+    $dest=Join-Path $game 'reflexcore-lobby.cfg'
+    [void](Save-LobbyConfig (Join-Path $game 'config.cfg'))
+    Write-LobbyConfig $dest ([IO.File]::ReadAllBytes($src))
+    # GoldSrc splits +exec arguments at hyphens before its config parser runs.
+    # Keep the canonical cfg for existing userconfig and manual callers.
+    Write-LobbyConfig (Join-Path $game 'reflexcore_lobby.cfg') ([Text.Encoding]::ASCII.GetBytes("exec reflexcore-lobby.cfg`r`n"))
     $cfg=Join-Path $game 'userconfig.cfg'
+    Assert-LobbyClientPath $cfg
+    [byte[]]$prefix=@()
+    $expected='absent'
     if(Test-Path -LiteralPath $cfg){
+        if((Get-Item -LiteralPath $cfg).Length -gt 1MB){throw 'The user configuration is too large to update.'}
         if(Select-String -LiteralPath $cfg -Pattern '^\s*exec\s+"?reflexcore-lobby\.cfg"?\s*$' -Quiet){return}
-        Copy-Item -LiteralPath $cfg -Destination ($cfg+'.'+[guid]::NewGuid().ToString('N')+'.bak')
+        $prefix=[IO.File]::ReadAllBytes($cfg)
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{$expected=[BitConverter]::ToString($sha.ComputeHash($prefix)).Replace('-','')}finally{$sha.Dispose()}
     }
-    [IO.File]::AppendAllText($cfg,[Environment]::NewLine+'exec reflexcore-lobby.cfg'+[Environment]::NewLine,[Text.Encoding]::ASCII)
+    $suffix=[Text.Encoding]::ASCII.GetBytes([Environment]::NewLine+'exec reflexcore-lobby.cfg'+[Environment]::NewLine)
+    Write-LobbyConfig $cfg ([byte[]]($prefix+$suffix)) $expected
 }
 if($InstallKeys){
     Set-LobbyKeys $Client
@@ -34,7 +84,7 @@ if($InstallKeys){
 
 function Start-Lobby {
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
-    $bind=if($lanAddress){"0.0.0.0"}else{"127.0.0.1"}
+    $bind=if($lanAddress -and $ShowLan){$lanAddress}elseif($lanAddress){"0.0.0.0"}else{"127.0.0.1"}
     $ErrorActionPreference='Stop'
     $env:SteamAppId="10";$env:SteamGameId="10"
     $settings=Get-Content (Join-Path $root 'data/settings/cs16-practice.json') -Raw | ConvertFrom-Json
@@ -139,7 +189,7 @@ function Start-Lobby {
     if($Probe -or $ProbeRound -or $ProbeNormalRound){$commands+='rc_lobby_probe'}
     $configName=if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){'rc-lobby-probe.cfg'}else{'rc-lobby.cfg'}
     [IO.File]::WriteAllLines((Join-Path $game $configName),[string[]]$commands)
-    $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll +localinfo mm_pluginsfile addons/reflex-lobby/meta.ini +localinfo amxx_cfg addons/reflex-lobby/core.ini +localinfo amxx_plugins addons/reflex-lobby/plugins.ini +ip $bind +sv_lan 1 -port $port +maxplayers 8 +servercfgfile $configName +map de_dust2"
+    $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll +localinfo mm_pluginsfile addons/reflex-lobby/meta.ini +localinfo amxx_cfg addons/reflex-lobby/core.ini +localinfo amxx_plugins addons/reflex-lobby/plugins.ini +ip $bind +sv_lan 1 -port $port +maxplayers 32 +servercfgfile $configName +map de_dust2"
     $script:logPath=Join-Path $lab 'qconsole.log'
     $script:offset=if(Test-Path $logPath){(Get-Item $logPath).Length}else{0}
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
@@ -157,7 +207,7 @@ function Start-Lobby {
                 }finally{$stream.Dispose()}
                 if($recent -match 'YaPB\s+RUN' -and $recent -match 'ReflexCore Local Lobby[^\r\n]*running'){
                     if((Get-FileHash -LiteralPath $binary).Hash -cne $pluginSha){throw 'Lobby plugin changed during startup.'}
-                    $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;
+                    $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;endpoint="${bind}:$port";
                         server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant()}
                     $script:lobbyAddonRoot=$lobby
                     return $proc
@@ -189,22 +239,73 @@ function Get-LobbyClientPath {
     if((Split-Path -Leaf $second) -ine 'hl.exe'){throw 'Choose an installed Counter-Strike hl.exe.'}
     return (Resolve-Path -LiteralPath $second).ProviderPath
 }
-function Open-LobbyClient([ValidateSet('auto','primary','spectator')][string]$Kind='auto',[switch]$OwnedProbe) {
+function Get-ConnectedLobbyPlayer($Process){
+    if(!$ServiceRoot -or !$script:lobbyAddonRoot){return}
+    $sessionId=Split-Path $ServiceRoot -Leaf
+    $actor=Read-InlineActor $script:lobbyAddonRoot $sessionId
+    if(!$actor -or $actor.learning_session -cne $sessionId -or
+        [int]$actor.host_userid -lt 1 -or [int]$actor.host_port -lt 1 -or [int]$actor.host_port -gt 65535){return}
+    $endpoint=Get-NetUDPEndpoint -LocalPort ([int]$actor.host_port) -OwningProcess $Process.Id -ErrorAction SilentlyContinue
+    if($endpoint -and !$Process.HasExited){return $actor.host_userid}
+}
+function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][string]$Kind='auto',[switch]$OwnedProbe) {
     if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
-    $second=Get-LobbyClientPath
     $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
-    if($Kind -eq 'primary' -and $clients.Count){
-        throw "A game client is already open. Use Copy join command and paste it into that client's console."
+    $address=if($lanAddress){$lanAddress}else{'127.0.0.1'}
+    try{
+        $primary=@($clients | Where-Object { !$_.MainWindowTitle.StartsWith('[#]') -and
+            !(Get-Process -Id $_.Id -Module -ErrorAction Stop | Where-Object ModuleName -EQ 'SbieDll.dll') })
+    }catch{throw 'Studio could not identify the open game. Run Studio and the ordinary CS client as the same Windows user.'}
+    if($Kind -eq 'confirm' -and !$primary.Count){throw 'The selected game closed. Choose Connect Reflex to CS 1.6 again.'}
+    if($Kind -in 'primary','confirm' -and $primary.Count){
+        if($primary.Count -ne 1 -or $primary[0].MainWindowHandle -eq 0 -or !$primary[0].Path){
+            throw 'Open one ordinary CS game window and try again. The spectator stays separate.'
+        }
+        $client=$primary[0]
+        if($client.ProcessName -ne 'hl' -or !(Test-Path -LiteralPath (Join-Path (Split-Path $client.Path) 'cstrike/liblist.gam'))){
+            throw 'The open client is not a supported Counter-Strike 1.6 installation.'
+        }
+        $game=Join-Path (Split-Path $client.Path) 'cstrike'
+        $keys=Join-Path $game 'reflexcore-lobby.cfg'
+        $player=Get-ConnectedLobbyPlayer $client
+        if($Kind -eq 'confirm'){
+            $offer=$script:joinOffer
+            $script:joinOffer=$null
+            if(!$offer -or $offer.until -le [DateTime]::UtcNow -or $offer.pid -ne $client.Id -or
+               $offer.created -ne $client.StartTime.ToUniversalTime().ToFileTimeUtc() -or $offer.path -ine $client.Path){
+                throw 'The game or join offer changed. Choose Connect Reflex to CS 1.6 again.'
+            }
+        }else{$script:joinOffer=$null}
+        Set-LobbyKeys $client.Path
+        $started=$client.StartTime.ToUniversalTime()
+        $restartKeys=[IO.File]::GetLastWriteTimeUtc($keys) -gt $started -or
+            [IO.File]::GetLastWriteTimeUtc((Join-Path $game 'userconfig.cfg')) -gt $started
+        if($player){
+            if($restartKeys){return "Connected to player #$player. New F9 keys are saved. Restart the client once and reconnect to load them."}
+            return "Connected to player #$player at ${address}:$port. Join T or CT, then press F9."
+        }
+        Write-LobbyConfig (Join-Path $game 'reflexcore-join.cfg') ([Text.Encoding]::ASCII.GetBytes("exec reflexcore-lobby.cfg`r`nsetinfo _rcspec 0`r`nconnect ${address}:$port`r`n"))
+        if($client.Path -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'){
+            if($Kind -ne 'confirm'){
+                $script:joinOffer=@{pid=$client.Id;created=$client.StartTime.ToUniversalTime().ToFileTimeUtc()
+                    path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45)}
+                return "Open Steam client found. Choose Join this Studio server to leave the current match for ${address}:$port, or stay in your game."
+            }
+            Start-Process "steam://connect/${address}:$port" -ErrorAction Stop
+            if($restartKeys){return 'Join requested through Steam. Restart the client once to load the new F9 key.'}
+            return 'Join requested through Steam. The player status confirms the connection.'
+        }
+        if($restartKeys){return "Keys saved. Restart this client once, then press F8 in the game to join ${address}:$port."}
+        return "Game ready. Press F8 in the selected CS window to join ${address}:$port. Your current match stays open until then."
     }
-    $same=@($clients | Where-Object Path -eq $second)
-    # The default replay executable can also be the primary client.
-    if($same.Count -gt 1 -or ($same.Count -eq 1 -and $same[0].MainWindowTitle.StartsWith('[#]'))){
-        throw 'The second client is already open.'
-    }
-    Set-LobbyKeys $second
+    $second=Get-LobbyClientPath
     $sandbox=($Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
+    if($sandbox -and $clients.Count -gt $primary.Count){throw 'The Sandboxie game is already open.'}
+    Set-LobbyKeys $second
     $clientPort=[int]$port+$(if($sandbox){2}else{1})
-    $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort +exec reflexcore-lobby.cfg +connect 127.0.0.1:$port"
+    $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort +exec reflexcore_lobby.cfg +connect ${address}:$port"
+    $roleArgs=if($sandbox){'+setinfo _rcspec 1 +unbind F8'}else{'+setinfo _rcspec 0'}
+    $gameArgs=$gameArgs.Replace('+connect ',"$roleArgs +connect ")
     if($sandbox){
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
         if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
