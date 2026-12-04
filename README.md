@@ -7,6 +7,8 @@ ReflexCore is a local-first Windows app for supervised desktop tasks. Use Studio
 
 **Windows Preview 3** · **Windows 11 x64** · **Early alpha** · `0.7.1-alpha.2-windows.3`
 
+[Watch Reflex play Counter-Strike 1.6 on YouTube](https://youtu.be/zH8WdD5n7SI?si=1jx8FdLFH5RYOW5t). The demo shows the local teammate in a match, with a brief look at the desktop Companion and Studio near the end.
+
 Choose **Setup** for the installation wizard and shortcuts. The Portable ZIP is a secondary option. GitHub's **Code → Download ZIP** and **Source code** links contain source files. The Windows downloads above include the runtime. The basic demo requires no Git, Rust, Cargo, Python, Codex, Ollama or game installation.
 
 ## Your first task
