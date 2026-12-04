@@ -25,26 +25,31 @@ function Read-InlineLobbyRequest([string]$Name,[string[]]$Allowed,[string]$Direc
     try{
         [IO.File]::Move($path,$taken)
         $item=Get-Item -LiteralPath $taken
-        if(!($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le 32){
+        $limit=if($Name -ceq 'learning'){40}else{32}
+        if(!($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le $limit){
             $value=[IO.File]::ReadAllText($taken).Trim()
             if($Allowed -ccontains $value){return $value}
+            if($Name -ceq 'learning' -and $value -cmatch '^([0-9a-f]{32}) (off|observe|learn)$'){return $value}
         }
         return $null
     }catch [IO.IOException]{return $null}
     finally{if([IO.File]::Exists($taken)){[IO.File]::Delete($taken)}}
 }
 
-function Read-InlineActor([string]$Addons){
+function Read-InlineActor([string]$Addons,[string]$SessionId){
     $path=Join-Path $Addons 'status.txt'
     try{
         $item=Get-Item -LiteralPath $path -ErrorAction Stop
-        if($item.Length -gt 2048 -or $item.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddSeconds(-4)){return $null}
+        $age=[DateTime]::UtcNow-$item.LastWriteTimeUtc
+        if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -gt 2048 -or
+            $age.TotalSeconds -lt 0 -or $age.TotalSeconds -gt 4){return $null}
         $snapshot=@{}
         foreach($line in [IO.File]::ReadLines($path)){
             if($line -cmatch '^((?:schema|version|goal|aim|reason|team|round|life|bomb|last|camera))=([a-z0-9._-]{1,48})$'){
                 $snapshot[$matches[1]]=$matches[2]
             }
             elseif($line -cmatch '^(learning_mode)=(off|observe|learn)$' -or
+                   $line -cmatch '^(actor_session|learning_session|learning_request)=([a-f0-9]{32})$' -or
                    $line -cmatch '^(learning_policy|learning_experience)=([a-f0-9]{64})$'){
                 $snapshot[$matches[1]]=$matches[2]
             }
@@ -52,12 +57,19 @@ function Read-InlineActor([string]$Addons){
                 $snapshot[$matches[1]]=$matches[2]
             }
         }
-        if($snapshot.schema -ceq 'reflexcore.cs16.actor.v1'){return $snapshot}
+        if($snapshot.schema -ceq 'reflexcore.cs16.actor.v1'){
+            if($snapshot.ContainsKey('actor_session') -and $snapshot.actor_session -cne $SessionId){return $null}
+            if($snapshot.ContainsKey('learning_session') -and $snapshot.learning_session -cne $SessionId){return $null}
+            if(($snapshot.ContainsKey('actor_session') -or $snapshot.ContainsKey('learning_session') -or
+                $snapshot.ContainsKey('learning_request')) -and !$snapshot.ContainsKey('learning_memory_rejected')){return $null}
+            $snapshot.observed_utc=$item.LastWriteTimeUtc.ToString('o')
+            return $snapshot
+        }
     }catch [IO.IOException]{}catch [System.Management.Automation.ItemNotFoundException]{}
     return $null
 }
 
-function Set-InlineLearningMode([string]$Mode){
+function Set-InlineLearningMode([string]$Mode,[string]$RequestId=[Guid]::NewGuid().ToString('N')){
     $learning=Join-Path $script:lobbyAddonRoot 'learning'
     $runner=@(
         (Join-Path $root 'target/release/reflexcore-cs16-learning.exe')
@@ -79,12 +91,16 @@ function Set-InlineLearningMode([string]$Mode){
         try{
             for($i=0;$i -lt 20;$i++){
                 if($worker.WaitForExit(100)){
-                    if($worker.ExitCode -eq 0){return "Learning request accepted: $Mode. Check the actor acknowledgement."}
+                    if($worker.ExitCode -eq 0){
+                        if(Test-InlineLobbyCancelled){return 'The lobby stopped before the game acknowledged the mode.'}
+                        Write-InlineLobbyFile (Join-Path $learning 'mode-request.txt') "$identity $RequestId $Mode"
+                        return $null
+                    }
                     return 'Learning runtime refused the mode for this session. Check the local lobby files or restart the lobby.'
                 }
                 if(Test-InlineLobbyCancelled){break}
             }
-            if(!$worker.HasExited){$worker.Kill()}
+            if(!$worker.HasExited){$worker.Kill();$null=$worker.WaitForExit(1000)}
             return 'Learning runtime timed out or the lobby stopped. Check the actor status before retrying.'
         }finally{$worker.Dispose()}
     }catch{
@@ -94,7 +110,7 @@ function Set-InlineLearningMode([string]$Mode){
 
 function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
-        state=$State;detail=$Detail;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest}
+        state=$State;detail=$Detail;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId}
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
 }
 
@@ -110,6 +126,7 @@ function Invoke-InlineLobby {
         }
     }
     $learningRequest=$null
+    $learningRequestId=$null
     $inlineStarted=[DateTime]::UtcNow
     if(Test-InlineLobbyCancelled){
         Write-InlineLobbyState 'stopped' 'Lobby startup cancelled.' $null $null
@@ -170,10 +187,18 @@ function Invoke-InlineLobby {
             }
             $requested=Read-InlineLobbyRequest 'learning' @('off','observe','learn')
             $hotkey=Read-InlineLobbyRequest 'learning-hotkey' @($identity) $script:lobbyAddonRoot
-            if($requested){$learningRequest=Set-InlineLearningMode $requested}
-            elseif($hotkey){$learningRequest=Set-InlineLearningMode 'learn'}
-            $actor=Read-InlineActor $script:lobbyAddonRoot
-            $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest) -Compress -Depth 3
+            if($requested -or $hotkey){
+                if($requested -cmatch '^([0-9a-f]{32}) (off|observe|learn)$'){
+                    $learningRequestId=$matches[1]
+                    $mode=$matches[2]
+                }else{
+                    $learningRequestId=[Guid]::NewGuid().ToString('N')
+                    $mode=if($requested){$requested}else{'learn'}
+                }
+                $learningRequest=Set-InlineLearningMode $mode $learningRequestId
+            }
+            $actor=Read-InlineActor $script:lobbyAddonRoot $identity
+            $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest,$learningRequestId) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){
                 Write-InlineLobbyState 'running' $detail $actor $script:lobbyWitness
                 $packetKey=$key

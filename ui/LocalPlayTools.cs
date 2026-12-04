@@ -76,25 +76,35 @@ public sealed partial class StudioWindow
 
     void BuildPlayLearning(StackPanel pane)
     {
-        var summary = Detail("Read local learning status to see the active mode and verified outcomes.");
+        var summary = Heading("Waiting for the local match", 16);
         var progress = Detail("");
         var modeResult = Detail("");
         var fitResult = Detail("");
         var collection = Detail("");
-        Space(pane, Detail("In the private match, join T or CT and press F9 to enable the teammate and Learning."), 4);
+        Space(pane, Detail("Observe and Learn collect eligible approaches in your match. Fitting is a separate action."), 4);
         Space(pane, summary, 8);
-        Space(pane, progress, 3);
-        Space(pane, collection, 3);
-        Space(pane, modeResult, 3);
-        Space(pane, fitResult, 3);
         var row = new WrapPanel();
         Space(pane, row, 8);
-        var actions = new List<Button>();
+        Space(pane, modeResult, 3);
+        Space(pane, collection, 3);
+        Space(pane, progress, 8);
+        Space(pane, fitResult, 3);
+        var modes = new Dictionary<string, Button>();
         var isBusy = false;
         var reading = false;
         var backendReady = false;
-        var currentMode = "off";
+        var currentMode = "";
+        var requestId = "";
+        var requestSession = "";
+        var requestedMode = "";
+        var requestClock = new Stopwatch();
+        var countsSession = "";
+        var lastCounts = "";
+        var historySession = "";
+        var historyDue = DateTime.MinValue;
         var eligible = 0L;
+        var trainingSession = "";
+        var trainingMode = "";
         var fitAllowed = false;
         var localFit = false;
         var cancelRequested = false;
@@ -111,8 +121,9 @@ public sealed partial class StudioWindow
         }
         void Enable()
         {
-            foreach (var button in actions) button.IsEnabled = !isBusy && csLobby.Ready;
-            fitButton.IsEnabled = backendReady && fitAllowed && !isBusy && csLobby.Ready && currentMode == "learn" && eligible >= 24 &&
+            foreach (var button in modes.Values) button.IsEnabled = !isBusy && csLobby.Ready;
+            fitButton.IsEnabled = backendReady && fitAllowed && !isBusy && csLobby.Ready &&
+                trainingSession == csLobby.Identity && trainingMode == "learn" && eligible >= 24 &&
                 csLobby.Actor("learning_admitted").Length == 0;
             cancelButton.IsEnabled = localFit && !cancelRequested;
             refreshButton.IsEnabled = !isBusy && !reading;
@@ -132,26 +143,84 @@ public sealed partial class StudioWindow
             return Directory.Exists(Path.GetDirectoryName(learning));
         }
 
+        string ModeLabel(string mode) => mode == "learn" ? "Learn" : mode == "observe" ? "Observe" : "Off";
+        string Count(string key) => csLobby.Actor("learning_" + key);
+        void ReadLive()
+        {
+            var identity = csLobby.Identity;
+            var fresh = csLobby.FreshLearningPacket;
+            var reported = fresh ? Count("mode") : "";
+            currentMode = modes.ContainsKey(reported) ? reported : "";
+            foreach (var item in modes)
+            {
+                bool selected = item.Key == currentMode;
+                var button = item.Value;
+                var caption = ModeLabel(item.Key) + (selected ? "  ✓" : "");
+                if (!Equals(button.Content, caption))
+                {
+                    button.Content = caption;
+                    button.SetResourceReference(StyleProperty, selected ? "LivingPrimary" : "LivingButton");
+                }
+            }
+            summary.Text = currentMode != "" ? "Server-confirmed mode  ·  " + ModeLabel(currentMode) :
+                csLobby.Ready ? "Waiting for a fresh Learning report from this server." :
+                csLobby.State == "failed" ? "Match unavailable  ·  " + csLobby.Detail : "No live collection  ·  Start the local teammate.";
+            if (csLobby.Ready && !fresh && Count("mode").Length != 0 && Count("session").Length == 0)
+                summary.Text = csLobby.FreshActorPacket ? "Learning setup is incomplete. Check the prepared lobby and restart it." :
+                    "The loaded game module cannot identify this Learning session. Update the server module and restart the lobby.";
+
+            var livePolicy = fresh ? Count("policy") : "";
+            if (livePolicy.Length == 64) summary.Text += "  ·  Live policy " + livePolicy.Substring(0, 12);
+            if (requestSession.Length != 0 && requestSession != identity)
+            {
+                modeResult.Text = requestId.Length == 0 ? "" : "The match ended before the request was confirmed.";
+                requestSession = requestId = "";
+            }
+            if (requestId.Length != 0)
+            {
+                if (fresh && Count("request") == requestId && currentMode == requestedMode)
+                {
+                    modeResult.Text = "The game confirmed " + ModeLabel(requestedMode) + ".";
+                    requestId = "";
+                }
+                else if (csLobby.LearningRequestId == requestId && csLobby.LearningRequest.Length > 0)
+                {
+                    modeResult.Text = csLobby.LearningRequest;
+                    requestId = "";
+                }
+                else if (requestClock.Elapsed >= TimeSpan.FromSeconds(7))
+                    modeResult.Text = "The game has not confirmed " + ModeLabel(requestedMode) +
+                        ". Check the live server and retry the mode if needed.";
+            }
+            if (fresh && Count("admitted").Length > 0)
+            {
+                countsSession = identity;
+                lastCounts = $"{Count("admitted")} admitted  ·  {Count("finished")} retained  ·  " +
+                    $"{Count("reached")} reached  ·  {Count("contact")} combat horizons\n" +
+                    $"Interrupted: {Count("replanned")} replans, {Count("goal_changed")} goal changes, {Count("life_ended")} life ends. " +
+                    $"Rejected: {Count("invalid")} invalid, {Count("io_error")} write failures. {Count("no_route")} searches found no route.";
+                if (Count("memory_rejected") == "1") lastCounts += "  ·  Legacy policy marker refused.";
+            }
+            collection.Text = lastCounts.Length == 0 ? "" :
+                (countsSession == identity && fresh ? "This match  ·  " : "Last observed counters  ·  ") + lastCounts;
+            Enable();
+        }
+
         void ReadStatus()
         {
+            ReadLive();
             if (isBusy || reading) return;
-            modeResult.Text = csLobby.LearningRequest;
+            var identity = csLobby.Identity;
+            if (identity == historySession && DateTime.UtcNow < historyDue) return;
+            historySession = identity;
+            historyDue = DateTime.UtcNow.AddSeconds(12);
             if (!TryLearningPaths(out var runner, out var learning))
             {
                 backendReady = false;
-                summary.Text = "Learning tools or server are unavailable. Start the owned local teammate from Play or restore the complete installation.";
+                progress.Text = "Stored training history unavailable. Check the local installation.";
                 Enable();
                 return;
             }
-            var identity = csLobby.Identity;
-            string Count(string key) => csLobby.Actor("learning_" + key);
-            collection.Text = Count("admitted").Length == 0 ? "" :
-                $"This session (v2 evidence)  ·  {Count("admitted")} admitted  ·  {Count("finished")} retained  ·  " +
-                $"{Count("reached")} reached  ·  {Count("contact")} combat horizons\n" +
-                $"Interrupted: {Count("replanned")} replans, {Count("goal_changed")} goal changes, {Count("life_ended")} life ends. " +
-                $"Rejected: {Count("invalid")} invalid, {Count("io_error")} write failures. " +
-                $"{Count("no_route")} searches found no route.";
-            if (Count("memory_rejected") == "1") collection.Text += "  ·  Legacy policy marker refused.";
             reading = true;
             Enable();
             RunLocalPlayCommand(runner, "cs16 learning status " + Cs16LobbySession.Quote(learning),
@@ -168,26 +237,18 @@ public sealed partial class StudioWindow
                 if (!schema.StartsWith("reflexcore.cs16.learning", StringComparison.Ordinal))
                 {
                     backendReady = false;
-                    summary.Text = "Learning status unavailable from this local runtime.";
-                    progress.Text = "";
+                    progress.Text = "Stored training history unavailable from this local runtime.";
                     Enable();
                     return;
                 }
                 backendReady = identity.Length == 32 && WidgetSettings.Bool(values, "ready") &&
                     WidgetSettings.String(values, "session") == identity;
-                var reportedMode = WidgetSettings.String(values, "mode");
-                currentMode = reportedMode.Length == 0 ? "off" : reportedMode;
+                trainingSession = backendReady ? identity : "";
+                trainingMode = WidgetSettings.String(values, "mode");
                 eligible = (long)WidgetSettings.Number(values, "samples", 0);
                 var validation = WidgetSettings.String(values, "qualification", "NOT_RUN");
-                var serverMode = csLobby.Actor("learning_mode");
-                var livePolicy = csLobby.Actor("learning_policy");
-                summary.Text = !csLobby.Ready ? "Start the owned local teammate to change learning mode." :
-                    !backendReady ? "Waiting for learning tools to confirm this lobby session." :
-                    "Requested " + Display(currentMode) + "  ·  Server " +
-                    (serverMode.Length == 0 ? "waiting for actor status" : Display(serverMode)) +
-                    (serverMode.Length != 0 && serverMode != currentMode ? " (awaiting acknowledgement)" : "") +
-                    "  ·  V1 evaluation " + Display(validation);
-                progress.Text = eligible.ToString(CultureInfo.InvariantCulture) + " eligible v1 samples  ·  " +
+                progress.Text = "Training history  ·  V1 evaluation " + Display(validation) + "  ·  " +
+                    eligible.ToString(CultureInfo.InvariantCulture) + " eligible v1 samples  ·  " +
                     ((long)WidgetSettings.Number(values, "experience_entries", 0)).ToString(CultureInfo.InvariantCulture) + " experience entries";
                 fitAllowed = false;
                 if (values.TryGetValue("fit_budget", out var budget) && budget is Dictionary<string, object> reservation)
@@ -204,7 +265,6 @@ public sealed partial class StudioWindow
                         _ => "Fit budget unavailable"
                     });
                 }
-                if (livePolicy.Length == 64) progress.Text += "  ·  Live policy " + livePolicy.Substring(0, 12);
                 var activeExperience = WidgetSettings.String(values, "active_experience");
                 if (activeExperience.Length != 0) progress.Text += "  ·  Experience " + activeExperience;
                 var candidate = WidgetSettings.String(values, "latest_candidate");
@@ -231,10 +291,8 @@ public sealed partial class StudioWindow
                     progress.Text += "\nV2 candidate inactive";
                 }
                 if (WidgetSettings.Bool(values, "busy")) progress.Text += "  ·  Training";
-                else if (currentMode == "learn" && eligible < 24)
-                    progress.Text += Count("admitted").Length > 0
-                        ? "  ·  Recording v2 evidence. Policy changes require independent evaluation."
-                        : $"  ·  Collecting. {24 - eligible} more eligible samples needed for fitting.";
+                else if (eligible < 24 && fitAllowed)
+                    progress.Text += $"  ·  V1 fitting requires {24 - eligible} more eligible v1 samples.";
                 Enable();
             });
         }
@@ -244,11 +302,17 @@ public sealed partial class StudioWindow
             if (isBusy || !csLobby.Ready) return;
             try
             {
-                csLobby.Request("learning", mode);
-                modeResult.Text = "Requesting learning mode: " + Display(mode) + ".";
+                requestId = csLobby.RequestLearning(mode);
+                requestSession = csLobby.Identity;
+                requestedMode = mode;
+                requestClock.Restart();
+                historyDue = DateTime.MinValue;
+                modeResult.Text = requestId.Length > 0 ? "Waiting for the game to confirm " + ModeLabel(mode) + "…" :
+                    "Sent " + ModeLabel(mode) + " to the legacy lobby service. Update the service and module for per-click confirmation.";
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
             {
+                requestId = "";
                 modeResult.Text = "Could not send the learning request to this lobby.";
             }
         }
@@ -270,7 +334,8 @@ public sealed partial class StudioWindow
 
         void Fit()
         {
-            if (isBusy || !backendReady || !fitAllowed || !csLobby.Ready || eligible < 24 || currentMode != "learn" ||
+            if (isBusy || !backendReady || !fitAllowed || !csLobby.Ready || eligible < 24 ||
+                trainingSession != csLobby.Identity || trainingMode != "learn" ||
                 csLobby.Actor("learning_admitted").Length > 0 ||
                 !TryLearningPaths(out var runner, out var learning)) return;
             isBusy = localFit = true;
@@ -289,16 +354,16 @@ public sealed partial class StudioWindow
                         ((long)WidgetSettings.Number(values, "updates", 0)) + " updates. Held-out qualification pending.";
                 else fitResult.Text = "The fit ended without a saved candidate. Inspect the refreshed training status.";
                 Enable();
+                historyDue = DateTime.MinValue;
                 ReadStatus();
             });
         }
 
-        actions.Add(Add("Learning Off", () => SetMode("off")));
-        actions.Add(Add("Observe", () => SetMode("observe")));
-        actions.Add(Add("Learn while playing", () => SetMode("learn")));
+        foreach (var mode in new[] { "off", "observe", "learn" })
+            modes.Add(mode, Add(ModeLabel(mode), () => SetMode(mode)));
         fitButton = Add("Fit v1 practice candidate", Fit);
         cancelButton = Add("Cancel fit", CancelFit);
-        refreshButton = Add("Refresh status", ReadStatus);
+        refreshButton = Add("Refresh status", () => { historyDue = DateTime.MinValue; ReadStatus(); });
         Enable();
         refreshCs16Learning = ReadStatus;
         pane.Loaded += (_, _) => ReadStatus();

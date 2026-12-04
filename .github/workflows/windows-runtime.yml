@@ -19,6 +19,9 @@ jobs:
       - name: Check ownership of the local game probe process
         shell: powershell
         run: ./tasks/Test-CS16ProbeOwnership.ps1
+      - name: Check owned lobby Learning acknowledgements
+        shell: powershell
+        run: ./tasks/Test-CS16LobbyService.ps1 -Runtime ./target/release/reflexcore.exe
       - name: Qualify worktree-scoped development recovery
         shell: powershell
         run: ./tasks/Test-DevContext.ps1 -Executable ./target/release/reflexcore.exe

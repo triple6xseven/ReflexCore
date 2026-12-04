@@ -399,6 +399,7 @@ public lobby_state(){
     fprintf(status,"schema=reflexcore.cs16.actor.v1^nversion=%s^ngoal=%s^naim=%s^nreason=%s^nteam=%s^nround=%d^nlife=%d^nbomb=%s^nlast=%s^nlearning_samples=%d^n",
         LOBBY_VERSION,g_goal,g_precision ? "precision" : "normal",g_reason,team==CS_TEAM_T ? "t" : (team==CS_TEAM_CT ? "ct" : "none"),
         g_round,g_reflex ? g_player_life[g_reflex] : 0,bomb,g_last,g_lr_seq);
+    if(g_lr_session[0]) fprintf(status,"actor_session=%s^n",g_lr_session);
     fprintf(status,"camera=%s^nmove_start_ms=%d^nshot_ms=%d^ndamage_reaction_ms=%d^n",
         g_camera_intent,g_first_move>0.0 && g_round_ready>0.0 ? floatround((g_first_move-g_round_ready)*1000.0) : -1,
         g_first_discharge>0.0 && g_contact_at>0.0 ? floatround((g_first_discharge-g_contact_at)*1000.0) : -1,
@@ -406,6 +407,7 @@ public lobby_state(){
             floatround((g_contact_at-g_damage_at)*1000.0) : -1);
     fprintf(status,"learning_mode=%s^nlearning_policy=%s^nlearning_experience=%s^n",
         mode==LEARN_ADAPT ? "learn" : (mode==LEARN_OBSERVE ? "observe" : "off"),g_lr_behavior,g_lr_cost_id);
+    if(g_lr_map[0]) fprintf(status,"learning_session=%s^nlearning_request=%s^n",g_lr_session,g_lr_request);
     fprintf(status,"learning_admitted=%d^nlearning_finished=%d^nlearning_direct=%d^nlearning_reached=%d^nlearning_contact=%d^nlearning_horizon=%d^n",
         g_lr_counts[lr_admitted],g_lr_counts[lr_finished],g_lr_counts[lr_direct],g_lr_counts[lr_reached],
         g_lr_counts[lr_contact],g_lr_counts[lr_horizon]);

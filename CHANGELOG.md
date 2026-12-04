@@ -1,3 +1,7 @@
+## Unreleased - Learning controls
+
+- Show the Learning mode and approach counts reported by the running lobby. Match each confirmation to its request and session, including repeated selections of the same mode.
+
 ## Unreleased - File effect verification
 
 - Resolve MCP task IDs independently of the Studio projection and enforce cancellation scope under the queue decision lock.
