@@ -62,23 +62,37 @@ public sealed partial class StudioWindow
                 commandFeedback.Text = ex.Message;
             }
         }
+        Button startServer = null;
+        Button stopServer = null;
+        void RefreshServerActions()
+        {
+            startServer.IsEnabled = !csLobby.Active;
+            stopServer.IsEnabled = csLobby.Active && (csLobby.State == "starting" ||
+                csLobby.State == "unresponsive" || csLobby.Ready);
+            var stopLabel = csLobby.State == "starting" ? "Cancel startup" : "Stop local server";
+            stopServer.Content = stopLabel;
+            AutomationProperties.SetName(stopServer, stopLabel);
+        }
+
         void StartSelectedServer()
         {
+            if (csLobby.Active) return;
             commandFeedback.Text = "";
             csLobby.Start(projectRoot, access.SelectedIndex == 1);
             state.Text = "Server starting…";
+            notice.Text = csLobby.Detail;
+            RefreshServerActions();
         }
-        Button serverToggle = null;
-        serverToggle = Add(rows, "Start local teammate", () => PlayAction(() =>
+
+        startServer = Add(rows, "Start local teammate", () => PlayAction(StartSelectedServer), true);
+        stopServer = Add(rows, "Stop local server", () => PlayAction(() =>
         {
-            serverToggle.IsEnabled = false;
-            if (csLobby.Active)
-            {
-                csLobby.Stop();
-                state.Text = "Server stopping…";
-            }
-            else StartSelectedServer();
-        }), true);
+            if (!stopServer.IsEnabled) return;
+            csLobby.Stop();
+            state.Text = "Server stopping…";
+            notice.Text = csLobby.Detail;
+            RefreshServerActions();
+        }));
         var retryPrivate = Add(rows, "Start privately on this PC", () => PlayAction(() =>
         {
             access.SelectedIndex = 0;
@@ -168,10 +182,7 @@ public sealed partial class StudioWindow
                 lastRound = round;
                 refreshCs16Learning?.Invoke();
             }
-            serverToggle.Content = csLobby.Active
-                ? (csLobby.State == "stopping" ? "Stopping server…" : "Stop local server") : "Start local teammate";
-            AutomationProperties.SetName(serverToggle, (string)serverToggle.Content);
-            serverToggle.IsEnabled = !csLobby.Active || (csLobby.State != "stopping" && csLobby.State != "failed" && csLobby.State != "stopped");
+            RefreshServerActions();
             retryPrivate.Visibility = csLobby.PrivateRetryAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             access.IsEnabled = !csLobby.Active;
             join.IsEnabled = csLobby.Ready;
