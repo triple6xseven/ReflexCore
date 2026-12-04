@@ -207,6 +207,14 @@ absolute failure conditions before fitting. The first-leg geometry is a
 candidate input, with no established effect benefit. Further live trials
 and fitting require separate authorization within the existing ledger.
 
+## Replay an asynchronous route advisor
+
+Run `reflexcore cs16 learning replay-route-advisor <historical-ledger-dir> <evidence-dir>` on a retained v2 evaluation. The command opens the cumulative database read-only and uses the same candidate, frozen dataset, controller, map, route, schedule, engine and outcome checks as `compare-v2`. An installation with a different controller is ineligible. For historical analysis use a separate read-only copy of the original compatible baseline files and the charged ledger.
+
+Only paired arm C decisions with a recorded choice and independent outcome enter the replay. The native decision starts with the existing empirical ranking. A single worker scores the two recorded legal options using the fitted Rust MLP. It receives the option IDs, distances, team and goal. The terminal outcome and actual choice stay with the verifier. On its first poll the caller immediately has a selection, even while the worker is busy.
+
+The verifier then allows up to 100 ms of replay time for a reply. Only the matching candidate, session, actor, life, sequence, goal and legal options can consume that reply. A late reply leaves the current baseline in control. A candidate digest binds the stored weights, controller, map and route set. Output includes both first-poll and final choices, actual engine choice, measured worker time and wall time. These timings describe this process on the replay host. Comparing recorded choices cannot establish what would have happened after a different move. This command has no game or training output path.
+
 ## Obstruction recovery follow-up
 
 A [separate development protocol](CS16-RECOVERY-DEVELOPMENT.md) compares a

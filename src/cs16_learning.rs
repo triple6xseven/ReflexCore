@@ -444,15 +444,18 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             adaptive::recover_v1_status(Path::new(ledger), Path::new(evidence))
         }
         ["compare-v2", ledger, evidence] => {
-            evaluation_v2::report(Path::new(ledger), Path::new(evidence), false)
+            evaluation_v2::report(Path::new(ledger), Path::new(evidence), evaluation_v2::Output::Compare)
         }
         ["record-v2-evaluation", ledger, evidence] => {
-            evaluation_v2::report(Path::new(ledger), Path::new(evidence), true)
+            evaluation_v2::report(Path::new(ledger), Path::new(evidence), evaluation_v2::Output::Record)
+        }
+        ["replay-route-advisor", ledger, evidence] => {
+            evaluation_v2::report(Path::new(ledger), Path::new(evidence), evaluation_v2::Output::Advisor)
         }
         ["compare", root, frozen, episodes] => {
             qualification::report(Path::new(root), Path::new(frozen), Path::new(episodes))
         }
-        _ => Err("Usage: cs16 learning <status|inspect-v2|fit|cancel> <lobby-learning-dir> | mode <dir> <off|observe|learn> [session] | preflight-v2-fit <ledger-dir> <evidence-dir> | fit-v2 <ledger-dir> <evidence-dir> | export-v2-evaluation <ledger-dir> <evidence-dir> <new-session> | recover-v1-status <ledger-dir> <evidence-dir> | compare-v2 <ledger-dir> <evidence-dir> | record-v2-evaluation <ledger-dir> <evidence-dir> | inspect-recovery-development <private-evidence-dir> | compare <dir> <freeze> <episodes>".into()),
+        _ => Err("Usage: cs16 learning <status|inspect-v2|fit|cancel> <lobby-learning-dir> | mode <dir> <off|observe|learn> [session] | preflight-v2-fit <ledger-dir> <evidence-dir> | fit-v2 <ledger-dir> <evidence-dir> | export-v2-evaluation <ledger-dir> <evidence-dir> <new-session> | recover-v1-status <ledger-dir> <evidence-dir> | replay-route-advisor <ledger-dir> <evidence-dir> | compare-v2 <ledger-dir> <evidence-dir> | record-v2-evaluation <ledger-dir> <evidence-dir> | inspect-recovery-development <private-evidence-dir> | compare <dir> <freeze> <episodes>".into()),
     }
 }
 
