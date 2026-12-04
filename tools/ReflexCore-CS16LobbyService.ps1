@@ -51,6 +51,7 @@ function Read-InlineActor([string]$Addons,[string]$SessionId){
             elseif($line -cmatch '^(learning_mode)=(off|observe|learn)$' -or
                    $line -cmatch '^(actor_session|learning_session|learning_request)=([a-f0-9]{32})$' -or
                    $line -cmatch '^(pilot_mode)=(manual|pending|active)$' -or
+                   $line -cmatch '^(pilot_link)=(connected|disconnected)$' -or
                    $line -cmatch '^(pilot_reason)=([a-z0-9_]{1,48})$' -or
                    $line -cmatch '^(pilot_userid|pilot_life|pilot_applied|host_userid|host_life|host_port|practice_targets|teammate_userid)=([0-9]{1,10})$' -or
                    $line -cmatch '^(host_team)=(t|ct|spectator|none)$' -or
@@ -126,7 +127,7 @@ function Set-InlineLearningMode([string]$Mode,[string]$RequestId=[Guid]::NewGuid
 
 function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
-        state=$State;detail=$Detail;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId
+        state=$State;detail=$Detail;failure=$failure;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId
         join_offer=$(if($script:joinOffer -and $script:joinOffer.until -gt [DateTime]::UtcNow){'confirm'}else{''})}
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
 }
@@ -144,6 +145,7 @@ function Invoke-InlineLobby {
     }
     $learningRequest=$null
     $learningRequestId=$null
+    $failure=$null
     $inlineStarted=[DateTime]::UtcNow
     if(Test-InlineLobbyCancelled){
         Write-InlineLobbyState 'stopped' 'Lobby startup cancelled.' $null $null
@@ -156,27 +158,31 @@ function Invoke-InlineLobby {
     $script:lobbyAddonRoot=$null
     $script:lanAddress=$null
     $script:port=27164
-    $settings=Get-Content -LiteralPath (Join-Path $root 'data/settings/cs16-practice.json') -Raw | ConvertFrom-Json
-    if($null -ne $settings.lobby_port){
-        if($settings.lobby_port -isnot [int] -or $settings.lobby_port -lt 1024 -or $settings.lobby_port -gt 65533){
-            throw 'Invalid private lobby port.'
-        }
-        $script:port=$settings.lobby_port
-    }
     $first=$false
     $instance=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
     try{
         if(!$first){$detail='A local lobby already owns the server.';return}
+        $configPath=Join-Path $root 'data/settings/cs16-practice.json'
+        if(![IO.File]::Exists($configPath)){throw 'This installation has no configured CS server. Restore the owned server configuration or use My player for New Game.'}
+        $settings=Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+        if($null -ne $settings.lobby_port){
+            if($settings.lobby_port -isnot [int] -or $settings.lobby_port -lt 1024 -or $settings.lobby_port -gt 65533){
+                throw 'Invalid private lobby port.'
+            }
+            $script:port=$settings.lobby_port
+        }
         if($ShowLan){
-            $script:lanAddress=Get-LobbyLanAddress
-            $script:port=27015..27019 | Where-Object {!(Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue)} | Select-Object -First 1
-            if(!$script:port){throw 'All supported LAN ports are busy.'}
+            try{
+                $script:lanAddress=Get-LobbyLanAddress
+                $script:port=27015..27019 | Where-Object {!(Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue)} | Select-Object -First 1
+                if(!$script:port){throw 'All supported LAN ports are busy.'}
+            }catch{$failure='lan_unavailable';throw}
         }
         Write-InlineLobbyState 'starting' 'Preparing the owned local lobby.' $null $null
         $owned=Start-Lobby
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
-        $detail=if($ShowLan){"In CS 1.6, open Find Servers, select LAN and refresh."}else{"Private on this PC. Choose Connect Reflex to CS 1.6 to join."}
+        $detail=if($ShowLan){"In CS 1.6, open Find Servers, select LAN and refresh."}else{"Private on this PC. Choose Join Studio server to play."}
         $identity=Split-Path $inlineSession -Leaf
         $orderFile=Join-Path $script:lobbyAddonRoot 'order.txt'
         $packetKey=''
@@ -195,7 +201,7 @@ function Invoke-InlineLobby {
                             else{'Client launch requested. Join T or CT. F9 toggles control of your player. H opens teammate orders.'}
                     }
                     catch{$detail=$_.Exception.Message}
-                }
+                }else{$detail='A client request was just sent. Check the game window or try again in a few seconds.'}
             }
             if(![IO.File]::Exists($orderFile)){
                 $slot=@('goal','aim')[$nextSlot]
@@ -207,15 +213,20 @@ function Invoke-InlineLobby {
                     $detail="Requested teammate order: $value. The actor status reports the applied goal."
                 }
             }
+            $link=Read-InlineLobbyRequest 'pilot-link' @('connected','disconnected')
+            if($link){
+                try{Write-InlineLobbyFile (Join-Path $script:lobbyAddonRoot 'pilot-link.txt') "$identity $link"}
+                catch [IO.IOException]{$detail='Could not update your F9 connection. Check the player status and retry.'}
+                catch [UnauthorizedAccessException]{$detail='Studio cannot write player connection settings in the owned server directory.'}
+            }
             $requested=Read-InlineLobbyRequest 'learning' @('off','observe','learn')
-            $hotkey=Read-InlineLobbyRequest 'learning-hotkey' @($identity) $script:lobbyAddonRoot
-            if($requested -or $hotkey){
+            if($requested){
                 if($requested -cmatch '^([0-9a-f]{32}) (off|observe|learn)$'){
                     $learningRequestId=$matches[1]
                     $mode=$matches[2]
                 }else{
                     $learningRequestId=[Guid]::NewGuid().ToString('N')
-                    $mode=if($requested){$requested}else{'learn'}
+                    $mode=$requested
                 }
                 $learningRequest=Set-InlineLearningMode $mode $learningRequestId
             }

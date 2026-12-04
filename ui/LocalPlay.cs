@@ -32,8 +32,8 @@ public sealed partial class StudioWindow
         }
         void Tool(string id) => Dispatch(() => actions.GameTool(id));
 
-        var play = Group("Play", "\uE7FC");
-        var state = Heading("Ready", 17);
+        var play = Group("Studio local server", "\uE7FC");
+        var state = Heading("Server stopped", 17);
         var notice = Detail("Start a private Dust II lobby. Press H in the game to order your teammate.");
         AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
         Space(play, state, 10);
@@ -62,31 +62,36 @@ public sealed partial class StudioWindow
                 commandFeedback.Text = ex.Message;
             }
         }
-        var start = Add(rows, "Start local teammate", () => PlayAction(() =>
+        void StartSelectedServer()
         {
+            commandFeedback.Text = "";
             csLobby.Start(projectRoot, access.SelectedIndex == 1);
-            state.Text = "Start pending";
+            state.Text = "Server starting…";
+        }
+        Button serverToggle = null;
+        serverToggle = Add(rows, "Start local teammate", () => PlayAction(() =>
+        {
+            serverToggle.IsEnabled = false;
+            if (csLobby.Active)
+            {
+                csLobby.Stop();
+                state.Text = "Server stopping…";
+            }
+            else StartSelectedServer();
         }), true);
-        var stopLobby = Add(rows, "Stop local server", () => PlayAction(() => { csLobby.Stop(); state.Text = "Stop pending"; }));
+        var retryPrivate = Add(rows, "Start privately on this PC", () => PlayAction(() =>
+        {
+            access.SelectedIndex = 0;
+            StartSelectedServer();
+        }));
         var clients = new WrapPanel();
         Space(play, clients, 8);
-        Expander listen = null;
-        var join = Add(clients, "Connect Reflex to CS 1.6", () => PlayAction(() =>
+        var join = Add(clients, "Join Studio server", () => PlayAction(() =>
         {
-            if (!csLobby.Ready)
-            {
-                listen.IsExpanded = true;
-                listen.BringIntoView();
-                commandFeedback.Text = "For your own New Game match, prepare the primary client below. For a Studio match, choose Start local teammate.";
-                return;
-            }
+            csLobby.Request("join", csLobby.HasJoinOffer ? "confirm" : "primary");
             commandFeedback.Text = "";
-            csLobby.Request("join", "primary");
-        }), true);
-        join.ToolTip = "Connect to this Studio server. A running game stays in its current match until you choose to join.";
-        var joinOpen = Add(clients, "Join this Studio server", () => PlayAction(() => csLobby.Request("join", "confirm")));
-        joinOpen.ToolTip = "Leave the current match in the selected Steam client and join this Studio server.";
-        joinOpen.Visibility = Visibility.Collapsed;
+        }));
+        join.ToolTip = "Connect the ordinary game client to this Studio server. Moving an open Steam game requires confirmation.";
         var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => csLobby.Request("join", "spectator")));
         var copy = Add(clients, "Copy join command", () => PlayAction(() =>
         {
@@ -122,7 +127,21 @@ public sealed partial class StudioWindow
         AutomationProperties.SetLiveSetting(pilot, AutomationLiveSetting.Polite);
         Space(play, pilot, 4);
         Space(play, Detail("F9  ·  Play as me / return to manual     H  ·  Teammate orders     J  ·  Practice bots"), 6);
-        listen = BuildLocalListen(play);
+        var linkRow = new WrapPanel();
+        Space(play, linkRow, 4);
+        string requestedLink = null;
+        DateTime requestedAt = DateTime.MinValue;
+        var link = Add(linkRow, "Disconnect Reflex from my player", () => PlayAction(() =>
+        {
+            var mode = csLobby.Actor("pilot_link") == "connected" ? "disconnected" : "connected";
+            csLobby.Request("pilot-link", mode);
+            requestedLink = mode;
+            requestedAt = DateTime.UtcNow;
+        }));
+        link.ToolTip = "Enable or release F9 for your player on this Studio server. Your game, teammate and Learning keep running.";
+        var linkStatus = Detail("");
+        AutomationProperties.SetLiveSetting(linkStatus, AutomationLiveSetting.Polite);
+        Space(play, linkStatus, 2);
         var actor = Detail("");
         Space(play, actor, 10);
         var commands = new WrapPanel();
@@ -149,25 +168,40 @@ public sealed partial class StudioWindow
                 lastRound = round;
                 refreshCs16Learning?.Invoke();
             }
-            start.IsEnabled = !csLobby.Active;
+            serverToggle.Content = csLobby.Active
+                ? (csLobby.State == "stopping" ? "Stopping server…" : "Stop local server") : "Start local teammate";
+            AutomationProperties.SetName(serverToggle, (string)serverToggle.Content);
+            serverToggle.IsEnabled = !csLobby.Active || (csLobby.State != "stopping" && csLobby.State != "failed" && csLobby.State != "stopped");
+            retryPrivate.Visibility = csLobby.PrivateRetryAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             access.IsEnabled = !csLobby.Active;
-            stopLobby.IsEnabled = csLobby.Active && csLobby.State != "stopping";
-            join.IsEnabled = csLobby.Ready || !csLobby.Active;
+            join.IsEnabled = csLobby.Ready;
+            join.Content = csLobby.HasJoinOffer ? "Leave current match and join" : "Join Studio server";
+            AutomationProperties.SetName(join, (string)join.Content);
             spectator.IsEnabled = copy.IsEnabled = csLobby.Ready;
-            joinOpen.Visibility = csLobby.HasJoinOffer ? Visibility.Visible : Visibility.Collapsed;
             commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
                 (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
             state.Text = csLobby.State switch
             {
-                "starting" => "Start pending",
-                "running" => "Running",
-                "stopping" => "Stop pending",
-                "stopped" => "Stopped",
-                "failed" => "Failed",
-                _ => "Ready"
+                "starting" => "Server starting…",
+                "running" => "Server running",
+                "stopping" => "Server stopping…",
+                "unresponsive" => "Server status delayed",
+                "failed" => "Server unavailable",
+                _ => "Server stopped"
             };
             notice.Text = csLobby.Ready ? "Studio lobby  ·  " + csLobby.Server("endpoint") + "\n" + csLobby.Detail : csLobby.Detail;
             bool live = csLobby.FreshActorPacket;
+            var acknowledgedLink = live ? csLobby.Actor("pilot_link") : "";
+            bool knownLink = acknowledgedLink == "connected" || acknowledgedLink == "disconnected";
+            if (!csLobby.Ready || (requestedLink == acknowledgedLink &&
+                (requestedLink != "disconnected" || csLobby.Actor("pilot_mode") == "manual"))) requestedLink = null;
+            bool pendingLink = requestedLink != null && DateTime.UtcNow - requestedAt < TimeSpan.FromSeconds(5);
+            link.IsEnabled = knownLink && !pendingLink;
+            linkRow.Visibility = csLobby.Ready && knownLink ? Visibility.Visible : Visibility.Collapsed;
+            link.Content = acknowledgedLink == "connected" ? "Disconnect Reflex from my player" : "Reconnect Reflex to my player";
+            AutomationProperties.SetName(link, (string)link.Content);
+            linkStatus.Text = pendingLink ? "Waiting for the game to acknowledge the player connection…" :
+                requestedLink != null ? "The game has not confirmed the player connection. Check the match and retry." : "";
             string user = live ? csLobby.Actor("host_userid") : "";
             string pilotMode = csLobby.Actor("pilot_mode");
             string life = csLobby.Actor("host_life");
@@ -176,6 +210,7 @@ public sealed partial class StudioWindow
             pilot.Text = !csLobby.Ready ? "" :
                 csLobby.Actor("version").Length != 0 && pilotMode.Length == 0 ? "Update the server module for F9 player control." :
                 !live ? "Waiting for the game module" :
+                acknowledgedLink == "disconnected" && pilotMode == "manual" ? "Manual  ·  F9 disconnected for this Studio server" :
                 csLobby.Actor("pilot_reason") == "adapter_missing" ? "Manual  ·  Install the compatible server movement adapter." :
                 pilotMode == "pending" ? "Autopilot requested  ·  Waiting for the first game movement step." :
                 pilotMode == "active" && (!pilotMatches || !int.TryParse(csLobby.Actor("pilot_applied"), out var applied) || applied < 1)
@@ -201,6 +236,7 @@ public sealed partial class StudioWindow
             actor.ToolTip = hash.Length == 64 ? "Lobby startup plugin SHA-256 " + hash : null;
         }
 
+        BuildLocalListen(Group("My player · New Game", "\uE7FC"));
         BuildPlayLearning(Group("Learning", "\uE81C"));
         BuildPlayVision(Group("Vision", "\uE890"));
         var diagnostics = Group("Diagnostics & Replays", "\uE9D9");

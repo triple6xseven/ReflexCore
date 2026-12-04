@@ -127,6 +127,7 @@ function Start-Lobby {
     # status from the previous server before registering the new process.
     $learningSession=if($ServiceRoot){Split-Path $ServiceRoot -Leaf}else{[guid]::NewGuid().ToString('N')}
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$learningSession,[Text.Encoding]::ASCII)
+    if($ServiceRoot){Write-InlineLobbyFile (Join-Path $lobby 'pilot-link.txt') "$learningSession connected"}
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$pluginSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
     foreach($name in 'order.txt','status.txt','learning-hotkey.request','learning-hotkey.pending'){[IO.File]::Delete((Join-Path $lobby $name))}
     $metamodPlugins=@('win32 addons/amxmodx/dlls/amxmodx_mm.dll','win32 addons/yapb/bin/yapb.dll')
@@ -178,7 +179,12 @@ function Start-Lobby {
             Start-Sleep -Milliseconds 200
         }
         throw 'The loopback server and lobby plugins did not become ready.'
-    }catch{if(!$proc.HasExited){$proc.Kill()};throw}
+    }catch{
+        try{
+            if(!$proc.HasExited){$proc.Kill();if(!$proc.WaitForExit(3000)){throw 'Startup failed and the owned server exit is unconfirmed.'}}
+        }finally{$proc.Dispose()}
+        throw
+    }
 }
 
 function Get-LobbyClientPath {
@@ -209,7 +215,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
         $primary=@($clients | Where-Object { !$_.MainWindowTitle.StartsWith('[#]') -and
             !(Get-LobbyModulePaths $_ | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }) })
     }catch{throw 'Studio could not identify the open game. Run Studio and the ordinary CS client as the same Windows user.'}
-    if($Kind -eq 'confirm' -and !$primary.Count){throw 'The selected game closed. Choose Connect Reflex to CS 1.6 again.'}
+    if($Kind -eq 'confirm' -and !$primary.Count){throw 'The selected game closed. Choose Join Studio server again.'}
     if($Kind -in 'primary','confirm' -and $primary.Count){
         if($primary.Count -ne 1 -or $primary[0].MainWindowHandle -eq 0 -or !$primary[0].Path){
             throw 'Open one ordinary CS game window and try again. The spectator stays separate.'
@@ -226,7 +232,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
             $script:joinOffer=$null
             if(!$offer -or $offer.until -le [DateTime]::UtcNow -or $offer.pid -ne $client.Id -or
                $offer.created -ne $client.StartTime.ToUniversalTime().ToFileTimeUtc() -or $offer.path -ine $client.Path){
-                throw 'The game or join offer changed. Choose Connect Reflex to CS 1.6 again.'
+                throw 'The game or join offer changed. Choose Join Studio server again.'
             }
         }else{$script:joinOffer=$null}
         Set-LobbyKeys $client.Path $assets
@@ -242,7 +248,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
             if($Kind -ne 'confirm'){
                 $script:joinOffer=@{pid=$client.Id;created=$client.StartTime.ToUniversalTime().ToFileTimeUtc()
                     path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45)}
-                return "Open Steam client found. Choose Join this Studio server to leave the current match for ${address}:$port, or stay in your game."
+                return "Open Steam client found. Choose Leave current match and join to play on ${address}:$port."
             }
             Start-Process "steam://connect/${address}:$port" -ErrorAction Stop
             if($restartKeys){return 'Join requested through Steam. Restart the client once to load the new F9 key.'}

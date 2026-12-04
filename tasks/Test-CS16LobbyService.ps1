@@ -19,7 +19,7 @@ if(!$source.Contains($original)){throw 'Inline lobby mutex no longer found.'}
 [IO.File]::WriteAllText($engine,$source.Replace($original,('Local\ReflexCoreLobbyFixture-'+$token)))
 $helper=Join-Path $fixture 'Fixture.ps1'
 [IO.File]::WriteAllText($helper,@'
-param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime)
+param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan)
 $ErrorActionPreference='Stop'
 $private=$Base
 $root=$Base
@@ -40,18 +40,20 @@ function Start-Lobby {
     return $mock
 }
 function Open-LobbyClient { [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join') }
+function Get-LobbyLanAddress { throw 'No trusted LAN address in this fixture.' }
 Invoke-InlineLobby
 '@)
 $workers=@()
 $sessions=@()
 $owner=[Diagnostics.Process]::GetCurrentProcess()
-function New-Session([switch]$AlreadyCancelled){
+function New-Session([switch]$AlreadyCancelled,[switch]$Lan){
     $session=Join-Path $fixture ('runtime/cs16-lobby/'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($session)
     if($AlreadyCancelled){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}
     $cmd='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$helper+'" -Base "'+$fixture+
         '" -ServiceRoot "'+$session+'" -OwnerProcessId '+$owner.Id+
         ' -OwnerCreationFileTime '+$owner.StartTime.ToUniversalTime().ToFileTimeUtc()
+    if($Lan){$cmd+=' -ShowLan'}
     $proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $cmd -WindowStyle Hidden -PassThru
     $script:workers+=@($proc)
     $script:sessions+=@($session)
@@ -73,6 +75,9 @@ try{
     $cancelled=New-Session -AlreadyCancelled
     Wait-Result {(Read-State $cancelled).state -eq 'stopped'} 'Pre-start cancellation did not yield stopped.'
     if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'Pre-start cancellation created an owned child.'}
+    $lan=New-Session -Lan
+    Wait-Result { $s=Read-State $lan; $s.state -ceq 'failed' -and $s.failure -ceq 'lan_unavailable' } 'LAN refusal did not offer a private restart.'
+    if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'LAN refusal silently started a private server.'}
 
     $live=New-Session
     Wait-Result { (Read-State $live).state -eq 'running' -and (Read-State $live).actor.goal -eq 'regroup' } 'The owned process and actor status were not published.'
@@ -93,6 +98,17 @@ try{
     if($first -eq $second -or @($first,$second) -notcontains 'follow' -or
        @($first,$second) -notcontains 'precision'){throw 'Unexpected request enum or missing command.'}
     Wait-Result { Test-Path -LiteralPath (Join-Path $fixture 'join.observed') } 'Join was not passed to the owned service.'
+
+    $identity=Split-Path $live -Leaf
+    $addon=Join-Path $fixture 'cstrike/addons/reflex-lobby'
+    $link=Join-Path $addon 'pilot-link.txt'
+    [IO.File]::WriteAllText((Join-Path $addon 'learning-hotkey.request'),$identity)
+    foreach($mode in 'disconnected','connected'){
+        [IO.File]::WriteAllText((Join-Path $live 'pilot-link.request'),$mode)
+        Wait-Result { [IO.File]::Exists($link) -and [IO.File]::ReadAllText($link) -ceq "$identity $mode" } 'Pilot request did not reach the exact server session.'
+        $s=Read-State $live
+        if($s.state -cne 'running' -or $s.actor.pilot_link -or $s.learning_request_id){throw 'Pilot dispatch implied acknowledgement, stopped the match or also changed Learning.'}
+    }
 
     $firstId=[guid]::NewGuid().ToString('N')
     $secondId=[guid]::NewGuid().ToString('N')
@@ -160,7 +176,7 @@ try{
     Wait-Result { (Read-State $live).state -eq 'stopped' } 'The service did not acknowledge global stop.'
     if(!$liveProcess.HasExited){throw 'The owned child remained alive after terminal stop.'}
     $liveProcess.Dispose()
-    'PASS: inline lobby ownership, pre-start cancellation, pending orders, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
+    'PASS: inline lobby ownership, LAN refusal without fallback, pre-start cancellation, pending orders, isolated F9 disconnect/reconnect, ignored legacy hotkey, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
 }finally{
     try{
         foreach($session in $sessions){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}

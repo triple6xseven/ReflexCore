@@ -69,6 +69,18 @@ bool:pilot_host(id)
         (equal(address,"loopback") || equal(address,"127.0.0.1"));
 }
 
+// Dedicated F9 stays revoked across deaths and retries until this Studio
+// session explicitly reconnects it. Never read the filesystem on a motor tick.
+bool:studio_pilot_connected()
+{
+    new path[]="addons/reflex-lobby/pilot-link.txt";
+    new record[48], expected[48];
+    if(!g_lr_session[0] || file_size(path)!=42 ||
+        !learning_read_line(path,record,charsmax(record))) return false;
+    formatex(expected,charsmax(expected),"%s connected",g_lr_session);
+    return bool:equal(expected,record);
+}
+
 release_pilot(const reason[], bool:notify=true)
 {
     new id=g_pilot_id, userid=g_pilot_userid;
@@ -104,7 +116,9 @@ check_pilot_scope()
         release_pilot("owner_lost");
         return;
     }
-    if(!is_dedicated_server()){
+    if(is_dedicated_server()){
+        if(!studio_pilot_connected()) release_pilot("studio_disconnected");
+    }else{
         new session[33];
         if(!read_listen_lease(session) || !equal(session,g_pilot_lease))
             release_pilot("studio_disconnected");
@@ -113,6 +127,8 @@ check_pilot_scope()
 
 write_pilot_fields(file)
 {
+    if(is_dedicated_server())
+        fprintf(file,"pilot_link=%s^n",studio_pilot_connected() ? "connected" : "disconnected");
     fprintf(file,"pilot_mode=%s^npilot_userid=%d^npilot_life=%d^npilot_reason=%s^n",
         g_pilot_id ? (g_pilot_applied ? "active" : "pending") : "manual",g_pilot_userid,g_pilot_life,g_pilot_reason);
     new host=g_pilot_id;
@@ -170,6 +186,11 @@ public toggle_pilot(id)
     }
     if(!pilot_host(id)){
         client_print(id,print_chat,"[ReflexCore] Manual. Connect the local player through Studio first.");
+        return PLUGIN_HANDLED;
+    }
+    if(is_dedicated_server() && !studio_pilot_connected()){
+        copy(g_pilot_reason,charsmax(g_pilot_reason),"studio_disconnected");
+        client_print(id,print_chat,"[ReflexCore] Manual. Reconnect Reflex to your player in Studio to enable F9.");
         return PLUGIN_HANDLED;
     }
     new CsTeams:team=cs_get_user_team(id);

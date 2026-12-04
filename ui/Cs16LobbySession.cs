@@ -38,6 +38,8 @@ internal sealed class Cs16LobbySession : IDisposable
     internal string Identity => Ready ? Path.GetFileName(session) : "";
     internal int Port => Ready ? (int)WidgetSettings.Number(packet, "port", 0) : 0;
     internal bool HasJoinOffer => Ready && WidgetSettings.String(packet, "join_offer") == "confirm";
+    internal bool PrivateRetryAvailable => !Active && State == "failed" &&
+        WidgetSettings.String(packet, "failure") == "lan_unavailable";
     internal string Actor(string key) =>
         packet.TryGetValue("actor", out var actor) && actor is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
@@ -67,20 +69,30 @@ internal sealed class Cs16LobbySession : IDisposable
             " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
             " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) +
             (advertise ? " -ShowLan" : "");
-        worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
+        try
         {
-            WorkingDirectory = root,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden
-        });
-        if (worker == null) throw new IOException("The local lobby worker could not start.");
+            worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
+            {
+                WorkingDirectory = root,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+            if (worker == null) throw new IOException("The local lobby worker could not start.");
+        }
+        catch (Exception ex) when (ex is IOException || ex is System.ComponentModel.Win32Exception ||
+            ex is InvalidOperationException || ex is UnauthorizedAccessException)
+        {
+            State = "failed";
+            Detail = ex.Message;
+            throw;
+        }
     }
 
     internal void Request(string kind, string value)
     {
-        if (!Ready) return;
-        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning")
+        if (!Ready) throw new InvalidOperationException("The Studio server is not ready.");
+        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link")
             throw new ArgumentOutOfRangeException(nameof(kind));
         WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
     }
@@ -129,7 +141,15 @@ internal sealed class Cs16LobbySession : IDisposable
                 }
             }
         }
-        if (!worker.HasExited) return;
+        if (!worker.HasExited)
+        {
+            if (State == "running" && DateTime.UtcNow - lastRead > TimeSpan.FromSeconds(6))
+            {
+                State = "unresponsive";
+                Detail = "No recent status from the server worker. Wait for a fresh status or stop this server.";
+            }
+            return;
+        }
         worker.Dispose();
         worker = null;
         if (State != "stopped" && State != "failed")
