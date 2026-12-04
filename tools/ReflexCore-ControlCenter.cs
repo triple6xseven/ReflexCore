@@ -49,6 +49,12 @@ namespace ReflexCore.Control
                 if(!first)
                 {
                     var target=SupervisorEndpoint.Resolve(root,SupervisorRole.Studio);
+                    if(initialTab=="LocalMatchPreview")
+                    {
+                        MessageBox.Show(target==null ? "Close the other Studio window when ready, then open the local preview again."
+                            : "The local preview is already open. Select its Studio window.", "ReflexCore local practice");
+                        return;
+                    }
                     var page=initialTab=="Models"?SupervisorCommand.Models:
                         initialTab=="Diagnostics"?SupervisorCommand.Diagnostics:
                         initialTab=="Overview"?SupervisorCommand.Overview:SupervisorCommand.Agent;
@@ -259,6 +265,7 @@ namespace ReflexCore.Control
             diagnosticsTab.Enter+=(sender,args)=>{if(!diagnosticView.Visible)diagnosticView.Show();};
             if(initialTab=="Models")tabs.SelectedTab=modelsTab;
             else if(initialTab=="Diagnostics")tabs.SelectedTab=diagnosticsTab;
+            else if(initialTab=="LocalMatchPreview")tabs.SelectedTab=shared;
             else tabs.SelectedTab=agent;
             if(tabs.SelectedTab==diagnosticsTab)diagnosticView.Show();
             agent.Controls.Add(Header("Ask Reflex",18,14));
