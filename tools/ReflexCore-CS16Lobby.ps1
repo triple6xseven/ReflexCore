@@ -7,7 +7,7 @@ Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
 $private=Join-Path $env:LOCALAPPDATA 'ReflexCore'
-$second=Join-Path $private 'CS16ReplayClient/hl.exe'
+. (Join-Path $PSScriptRoot 'CS16ClientBindings.ps1')
 $port=27164
 if ($ProbeVision) { $ProbeClient = $true }
 if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke -or $InstallKeys -or $ServiceRoot)) {
@@ -169,29 +169,17 @@ function Start-Lobby {
     }catch{if(!$proc.HasExited){$proc.Kill()};throw}
 }
 
-function Get-LobbyClientPath {
-    $selected=Join-Path $private 'cs16-lobby-client.txt'
+function Get-LobbyClientPath([switch]$OwnedProbe) {
     $configured=$null
-    if($ServiceRoot){
-        $configured=(Get-Content -LiteralPath (Join-Path $root 'data/settings/cs16-practice.json') -Raw | ConvertFrom-Json).client_exe
+    $settingsFile=Join-Path $root 'data/settings/cs16-practice.json'
+    if(!$OwnedProbe -and (Test-Path -LiteralPath $settingsFile -PathType Leaf)){
+        $configured=(Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json).client_exe
     }
-    if($configured){
-        if($configured -isnot [string] -or $configured.Length -gt 4096){throw 'Invalid configured game client.'}
-        $second=$configured
-    }elseif(Test-Path -LiteralPath $selected -PathType Leaf){
-        if((Get-Item -LiteralPath $selected).Length -gt 4096){throw 'The saved client selection is invalid.'}
-        $second=[IO.File]::ReadAllText($selected).Trim()
-    }elseif(!(Test-Path -LiteralPath $second -PathType Leaf)){
-        $saved=Join-Path $private 'cs16-replay-client.txt'
-        if(!(Test-Path -LiteralPath $saved -PathType Leaf)){throw 'Choose your client using Install keys for my game first.'}
-        $second=[IO.File]::ReadAllText($saved).Trim()
-    }
-    if((Split-Path -Leaf $second) -ine 'hl.exe'){throw 'Choose an installed Counter-Strike hl.exe.'}
-    return (Resolve-Path -LiteralPath $second).ProviderPath
+    Resolve-LobbyClient $private $configured -OwnedProbe:$OwnedProbe
 }
 function Open-LobbyClient([ValidateSet('auto','primary','spectator')][string]$Kind='auto',[switch]$OwnedProbe) {
     if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
-    $second=Get-LobbyClientPath
+    $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
     $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
     if($Kind -eq 'primary' -and $clients.Count){
         throw "A game client is already open. Use Copy join command and paste it into that client's console."
@@ -228,7 +216,7 @@ if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){
             throw 'Close existing game clients before running the direct client probe.'
         }
         . (Join-Path $PSScriptRoot 'ReflexCore-CS16ProbeProcess.ps1')
-        [void](Get-LobbyClientPath)
+        [void](Get-LobbyClientPath -OwnedProbe)
     }
     $proc=Start-Lobby
     try{

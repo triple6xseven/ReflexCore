@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -90,7 +92,38 @@ public sealed partial class StudioWindow
         }
         var name=Heading(windowTitle,primary?20:13);
         name.Margin=new Thickness(primary?0:12,0,0,0);
+        if(primary)
+        {
+            var build=ReadCaptionBuild();
+            name.Inlines.Add(new System.Windows.Documents.Run("   "+build)
+                { FontSize=12, FontWeight=FontWeights.Normal });
+            name.TextTrimming=TextTrimming.CharacterEllipsis;
+            name.ToolTip=windowTitle+" · "+build;
+        }
         bar.Children.Add(name);
+    }
+
+    static string ReadCaptionBuild()
+    {
+        // Resolve the package hosting this assembly. The runtime can be a different checkout.
+        var root=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","..","..",".."));
+        try
+        {
+            var version=ReadCaptionStamp(Path.Combine(root,"VERSION.txt"));
+            var revision=ReadCaptionStamp(Path.Combine(root,"SOURCE-REVISION.txt"));
+            if(Regex.IsMatch(version,@"\A[0-9][0-9A-Za-z.+-]{0,47}\z") &&
+                Regex.IsMatch(revision,@"\A[0-9a-f]{40}\z"))
+                return version+" · "+revision.Substring(0,7);
+        }
+        catch(IOException) { }
+        catch(UnauthorizedAccessException) { }
+        return "Development build";
+    }
+
+    static string ReadCaptionStamp(string path)
+    {
+        var file=new FileInfo(path);
+        return file.Exists && file.Length<=128 ? File.ReadAllText(path).Trim() : "";
     }
 
     static Button CaptionButton(string label,string shape,Action click)

@@ -39,6 +39,8 @@ var menu_scroll: ScrollContainer
 var menu_rows: VBoxContainer
 var menu_buttons: Dictionary = {}
 var outside_menu_since := -1.0
+var menu_opened_at := -1.0
+var published_menu_rect := Rect2i()
 var rig: RefCounted
 var model_file := ""
 var model_error := ""
@@ -56,7 +58,8 @@ var seat_offset := 0.0
 var body_size := BASE_SIZE
 var view_margin := VIEW_MARGIN
 var press_origin := Vector2.ZERO
-var can_click_until := -1.0
+var hit_image: Image
+var hit_image_at := -1.0
 var surface_clock := 0.0
 var last_geometry := ""
 var identities := {}
@@ -84,6 +87,7 @@ var right_click_ready := false
 var routed_hit_at := -1.0
 var routed_hit_position := Vector2.INF
 var drag_button := MOUSE_BUTTON_LEFT
+var routed_drag := false
 var avatar_state := "idle"
 var last_reported_pose := ""
 var transition_fps_until := 0.0
@@ -309,15 +313,28 @@ func _show_menu(anchor: Vector2) -> void:
 	menu_scroll.scroll_vertical=0
 	menu_scroll.scroll_horizontal=0
 	outside_menu_since=-1
+	menu_opened_at=now
 	menu.show()
+	_publish_mouse_menu()
 	_set_cursor_passthrough(false)
 	_publish()
 
 func _hide_menu() -> void:
 	menu.hide()
 	outside_menu_since=-1
-	can_click_until=-1
+	published_menu_rect=Rect2i()
+	DirAccess.remove_absolute(bridge.path_join("mouse-menu.txt"))
 	_publish()
+
+func _publish_mouse_menu() -> void:
+	var rect := Rect2i(get_window().position+Vector2i(menu.position.floor()),Vector2i(menu.size.ceil()))
+	if rect==published_menu_rect:
+		return
+	var file := FileAccess.open(bridge.path_join("mouse-menu.txt"),FileAccess.WRITE)
+	if file!=null:
+		file.store_string("%d,%d,%d,%d,%d" % [OS.get_process_id(),rect.position.x,rect.position.y,rect.size.x,rect.size.y])
+		file.close()
+		published_menu_rect=rect
 
 func _read_json(path: String, limit: int) -> Dictionary:
 	var file := FileAccess.open(path,FileAccess.READ)
@@ -807,6 +824,7 @@ func _process(delta: float) -> void:
 		cloud.show_at(camera,Vector2(motion.cloud_x,motion.cloud_edge if not motion.cloud_seated else motion.position.y+body_size.y*DesktopMotion.SEAT_RATIO)-Vector2(actual),float(options.zoom),motion.cloud_alpha*motion.portal_scale,now,window.size.y)
 	if actual!=window.position:
 		window.position=actual
+	local=Vector2(pointer-window.position)
 	_update_bubble()
 	shown=true
 	pointer_distance=_model_distance(local)
@@ -968,29 +986,24 @@ func _model_distance(local: Vector2) -> float:
 		distance=minf(distance,local.distance_to(point)-float(pair[2])*zoom)
 	return distance
 
-func _pointer_on_character(local: Vector2, pointer_distance: float) -> bool:
-	for ear in projected_ears:
-		if local.distance_to(ear)<24*float(options.zoom):
-			return true
-	if pointer_distance<12.0:
-		return true
-	var zoom := float(options.zoom)
-	if projected_bones.has("hips"):
-		var hips: Vector2=projected_bones["hips"]
-		var outfit := (local-hips-Vector2(0,14*zoom))/Vector2(62,47)/zoom
-		if outfit.length_squared()<1.0:
-			return true
-	if motion.cloud_seated and cloud.visible:
-		var seat := Vector2(motion.cloud_x,motion.position.y+body_size.y*DesktopMotion.SEAT_RATIO)-Vector2(get_window().position)
-		return ((local-seat-Vector2(0,19*zoom))/Vector2(77,23)/zoom).length_squared()<1.0
-	return false
+func _pointer_on_character(local: Vector2) -> bool:
+	var size := Vector2(get_window().size)
+	if not Rect2(Vector2.ZERO,size).has_point(local):
+		return false
+	if now-hit_image_at>=0.075:
+		hit_image=get_window().get_texture().get_image()
+		hit_image_at=now
+	if hit_image==null or hit_image.is_empty():
+		return false
+	var pixel := Vector2i(local/size*Vector2(hit_image.get_size()))
+	return hit_image.get_pixelv(pixel).a>=0.20
 
 func _track_input(local: Vector2, desktop_pointer: Vector2, pointer_distance: float) -> void:
-	# Use pointer hit tests because animated native polygons also clip Windows rendering.
-	# Pass clicks outside projected hit zones through to the desktop.
-	var left_through := bool(options.clickthrough) and right_click_ready
-	if left_through and not menu.visible and _pointer_on_character(local,pointer_distance):
-		if routed_hit_position.distance_to(desktop_pointer)>8 or now-routed_hit_at>0.15:
+	# Native passthrough polygons also clip rendering. Sample the composed alpha instead.
+	var left_through := bool(options.clickthrough)
+	var can_click := not menu.visible and not pressed and _pointer_on_character(local)
+	if can_click:
+		if routed_hit_position!=desktop_pointer or now-routed_hit_at>0.15:
 			var hit := FileAccess.open(bridge.path_join("mouse-hit.txt"),FileAccess.WRITE)
 			if hit!=null:
 				hit.store_string("%d,%d,%d" % [OS.get_process_id(),int(desktop_pointer.x),int(desktop_pointer.y)])
@@ -1002,18 +1015,17 @@ func _track_input(local: Vector2, desktop_pointer: Vector2, pointer_distance: fl
 		routed_hit_at=-1.0
 		routed_hit_position=Vector2.INF
 	if menu.visible:
+		_publish_mouse_menu()
 		var over_menu := menu.get_rect().has_point(local)
-		if over_menu:
+		if menu.get_rect().grow(32.0).has_point(local):
 			outside_menu_since=-1
 		elif outside_menu_since<0:
 			outside_menu_since=now
-		if outside_menu_since>=0 and now-outside_menu_since>0.20:
+		if outside_menu_since>=0 and now-menu_opened_at>=1.0 and now-outside_menu_since>=0.65:
 			_hide_menu()
-		_set_cursor_passthrough(not over_menu and (left_through or not _pointer_on_character(local,pointer_distance)))
+		_set_cursor_passthrough(not over_menu)
 		return
-	var can_click := _pointer_on_character(local,pointer_distance)
-	if can_click:can_click_until=now+0.14
-	_set_cursor_passthrough(left_through or not (pressed or can_click or now<can_click_until))
+	_set_cursor_passthrough(left_through or not (pressed or can_click))
 	if pressed:
 		_sample_throw(desktop_pointer)
 		_maybe_grab(desktop_pointer)
@@ -1062,14 +1074,16 @@ func _input(event: InputEvent) -> void:
 			_hide_menu()
 		elif mouse.pressed and mouse.button_index==MOUSE_BUTTON_RIGHT:
 			_hide_menu()
-			_set_cursor_passthrough(not _pointer_on_character(mouse.position,_model_distance(mouse.position)))
+			_set_cursor_passthrough(bool(options.clickthrough) or not _pointer_on_character(mouse.position))
 			return
 		else:
 			return
 	if mouse.button_index==drag_button and not mouse.pressed and pressed:
 		_release()
 		return
-	if mouse.button_index==MOUSE_BUTTON_RIGHT and mouse.pressed and (_pointer_on_character(mouse.position,_model_distance(mouse.position)) or now<can_click_until):
+	if pressed and mouse.button_index!=drag_button:
+		return
+	if mouse.button_index==MOUSE_BUTTON_RIGHT and mouse.pressed and _pointer_on_character(mouse.position):
 		preview_until=0.0
 		if pressed:_release(false)
 		motion.interrupt(now,bool(options.physics))
@@ -1077,10 +1091,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if mouse.button_index!=MOUSE_BUTTON_MIDDLE and (bool(options.clickthrough) or mouse.button_index!=MOUSE_BUTTON_LEFT):
 		return
-	if mouse.pressed and (_pointer_on_character(mouse.position,_model_distance(mouse.position)) or pressed or now<can_click_until):
-		# A fresh press supersedes a stale capture even if the prior mouse-up was lost.
+	if mouse.pressed and _pointer_on_character(mouse.position):
 		if pressed:_release(false)
 		drag_button=mouse.button_index
+		routed_drag=drag_button==MOUSE_BUTTON_MIDDLE and bool(options.clickthrough) and right_click_ready
 		pressed=true
 		pressed_zone=_click_pose_at(mouse.position)
 		motion.interrupt(now,bool(options.physics))
@@ -1100,7 +1114,7 @@ func _input(event: InputEvent) -> void:
 func _check_drag_release() -> void:
 	if not pressed:
 		return
-	if now-last_drag_motion>12.0:
+	if routed_drag and not right_click_ready and now-last_drag_motion>12.0:
 		_release(false)
 		return
 	if now<release_check_at:
@@ -1109,7 +1123,7 @@ func _check_drag_release() -> void:
 	var marker := FileAccess.open(bridge.path_join("drag-release.txt"),FileAccess.READ)
 	if marker!=null and marker.get_length()<=24 and marker.get_as_text().to_int()==gesture_token:
 		_release()
-	elif drag_button==MOUSE_BUTTON_LEFT and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	elif not routed_drag and not Input.is_mouse_button_pressed(drag_button):
 		_release()
 
 func _click_pose_at(point: Vector2) -> String:
@@ -1133,6 +1147,7 @@ func _sample_throw(point: Vector2) -> void:
 
 func _release(react := true) -> void:
 	pressed=false
+	routed_drag=false
 	var active := bridge.path_join("drag-active.txt")
 	if FileAccess.file_exists(active):
 		DirAccess.remove_absolute(active)

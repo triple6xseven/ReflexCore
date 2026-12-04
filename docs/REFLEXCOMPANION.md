@@ -34,7 +34,9 @@ A drag ends on button release, even when a non-activating overlay misses the rel
 
 Cloud lobes render in the avatar's 3D scene, so the skirt and legs can cover the platform from the front. Turning off magic clears its support immediately.
 
-Motion uses the original body footprint while the transparent viewport adds margins around it. Tilt pivots around the torso and the seated hip contact is aligned to the actual support in screen space. A fresh press replaces an older capture without waiting for the release watcher. Test with check_overlay.gd, using a scratch bridge directory containing the private avatar.
+Motion uses the original body footprint while the transparent viewport adds margins around it. Tilt pivots around the torso and the seated hip contact is aligned to the actual support in screen space. Pointer hit testing samples the rendered alpha, so transparent margins pass input to the desktop. Left-click through applies across the overlay when its menu is closed. Middle-button dragging keeps ownership until release, even when the pointer leaves the rendered model or stops moving. Test with check_overlay.gd, using a scratch bridge directory containing the private avatar.
+
+On Windows the tray applies native layered-window passthrough to the owned Companion window, including over the taskbar. The context menu receives input inside its bounds and stays open near its edge. It closes after the pointer leaves the surrounding margin and the dismissal delay expires. A routed middle-button gesture finishes on the physical mouse-up from the tray hook.
 
 The right-click menu is rendered inside the companion viewport. Moving away dismisses it. The Windows input region follows the projected body and visible panels so the transparent area can pass clicks to the desktop. A Windows test opened and dismissed the menu with the mouse, clicked a second application's window through the transparent area, and closed the companion through the menu. The pose check measures each seated thigh and shin in body space rather than assuming the default model's orientation.
 

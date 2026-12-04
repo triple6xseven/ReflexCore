@@ -1,6 +1,8 @@
 # Local team play on Dust II
 
-In Studio, open **CS 1.6 & Control â†’ Play with a teammate â†’ Start local server**. In the game, open **Find Servers â†’ LAN â†’ Refresh** and join **ReflexCore | Local team play**. LAN mode uses a free UDP port in 27015â€“27019 and allows other players on the local network to join. Clear **Show in LAN browser** before startup to use loopback port 27164. **Open second game window** joins directly with sound enabled. Two simultaneous clients use an existing Sandboxie Plus DefaultBox.
+In **CS 1.6 & Control → Studio local server**, select **Start local teammate**. The status shows **Server running** once the private server is ready. The same button becomes **Stop local server**. Use **Launch and join local game** with CS closed. If CS is already open, use **Copy join command** in that client. Use **Choose client and install keys…** to select your ordinary installation. Test probes use the separate replay installation.
+
+The integrated private server listens on loopback. For LAN discovery, the separate **Play with a teammate** tool offers **Show in LAN browser** and a free UDP port in 27015–27019. In the game open **Find Servers → LAN → Refresh**. Clear **Show in LAN browser** before startup to use loopback port 27164. Two simultaneous clients require an existing Sandboxie Plus DefaultBox.
 
 Join T or CT. The first host player to choose a team gets a ReflexCore teammate and one YaPB opponent. Press **H → 1** to follow, **H → 2** for FreeRoam, or **H → 4** to spectate ReflexCore from that client. **J** opens the local YaPB difficulty and bot menu. Difficulty changes replace the YaPB opponent. Show ReflexVision uses the local YOLOX worker to draw tentative person detections in the preview only. It can see human players and bots visible to the camera. Team and player identity are not inferred. The first-person camera cannot see its own player model. Stop the server from the lobby or close its window.
 

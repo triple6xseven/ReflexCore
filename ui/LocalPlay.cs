@@ -32,8 +32,8 @@ public sealed partial class StudioWindow
         }
         void Tool(string id) => Dispatch(() => actions.GameTool(id));
 
-        var play = Group("Play", "\uE7FC");
-        var state = Heading("Ready", 17);
+        var play = Group("Studio local server", "\uE7FC");
+        var state = Heading("Server stopped", 17);
         var notice = Detail("Start a private Dust II lobby. Press H in the game to order your teammate.");
         AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
         Space(play, state, 10);
@@ -52,12 +52,14 @@ public sealed partial class StudioWindow
                 commandFeedback.Text = ex.Message;
             }
         }
-        var start = Add(rows, "Start local teammate", () => PlayAction(() =>
+        Button serverToggle = null;
+        serverToggle = Add(rows, "Start local teammate", () => PlayAction(() =>
         {
-            csLobby.Start(projectRoot);
-            state.Text = "Start pending";
+            if (csLobby.Active) csLobby.Stop();
+            else csLobby.Start(projectRoot);
+            state.Text = csLobby.State == "stopping" ? "Server stopping…" : "Server starting…";
+            serverToggle.IsEnabled = false;
         }), true);
-        var stopLobby = Add(rows, "Stop local server", () => PlayAction(() => { csLobby.Stop(); state.Text = "Stop pending"; }));
         var clients = new WrapPanel();
         Space(play, clients, 8);
         var join = Add(clients, "Launch and join local game", () => PlayAction(() => csLobby.Request("join", "primary")));
@@ -116,19 +118,22 @@ public sealed partial class StudioWindow
                 lastRound = round;
                 refreshCs16Learning?.Invoke();
             }
-            start.IsEnabled = !csLobby.Active;
-            stopLobby.IsEnabled = csLobby.Active && csLobby.State != "stopping";
+            serverToggle.Content = csLobby.Active
+                ? (csLobby.State == "stopping" ? "Stopping server…" : "Stop local server")
+                : "Start local teammate";
+            AutomationProperties.SetName(serverToggle, (string)serverToggle.Content);
+            serverToggle.IsEnabled = !csLobby.Active || (csLobby.State != "stopping" &&
+                csLobby.State != "failed" && csLobby.State != "stopped");
             join.IsEnabled = spectator.IsEnabled = copy.IsEnabled = csLobby.Ready;
             commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
                 (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
             state.Text = csLobby.State switch
             {
-                "starting" => "Start pending",
-                "running" => "Running",
-                "stopping" => "Stop pending",
-                "stopped" => "Stopped",
-                "failed" => "Failed",
-                _ => "Ready"
+                "starting" => "Server starting…",
+                "running" => "Server running",
+                "stopping" => "Server stopping…",
+                "failed" => "Server unavailable",
+                _ => "Server stopped"
             };
             notice.Text = csLobby.Detail;
             var goal = csLobby.Actor("goal");

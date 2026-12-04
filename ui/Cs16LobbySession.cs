@@ -109,9 +109,10 @@ internal sealed class Cs16LobbySession : IDisposable
     internal void Refresh()
     {
         if (!Active) return;
+        bool exited = worker.HasExited;
         var status = Path.Combine(session, "status.json");
         var stamp = File.GetLastWriteTimeUtc(status);
-        if (stamp != lastRead)
+        if (exited || stamp != lastRead)
         {
             var next = WidgetSettings.Read(status);
             if (WidgetSettings.String(next, "schema") == Schema &&
@@ -127,7 +128,7 @@ internal sealed class Cs16LobbySession : IDisposable
                 }
             }
         }
-        if (!worker.HasExited) return;
+        if (!exited) return;
         worker.Dispose();
         worker = null;
         if (State != "stopped" && State != "failed")
