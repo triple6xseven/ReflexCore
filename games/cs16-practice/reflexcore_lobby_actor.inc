@@ -31,6 +31,7 @@ new g_bomb[14]="unknown", bool:g_plant_observed, Float:g_planted_at;
 new g_bomb_ent, g_defuser, g_defuser_life;
 new Float:g_last_detection[3], Float:g_detection_at;
 new Float:g_defense_position[3], Float:g_defense_lane[3], Float:g_defense_until;
+new bool:g_defense_seen_lane;
 new Float:g_next_jump, Float:g_jump_until, Float:g_jump_heading, Float:g_drop_retry;
 new Float:g_drop_start, Float:g_drop_best;
 
@@ -311,6 +312,7 @@ select_contact(CsTeams:team,const Float:eye[3])
         } else {
             g_contact_at=0.0;
             g_tactical_at=0.0;
+            if(g_plant_observed) g_defense_until=0.0;
         }
     }
     g_contact=selected;
@@ -426,14 +428,30 @@ bool:known_carrier(CsTeams:team,const Float:eye[3],Float:point[3])
     return false;
 }
 
+bool:visible_drop_point(entity,const Float:eye[3],const Float:point[3],trace)
+{
+    engfunc(EngFunc_TraceLine,eye,point,IGNORE_MONSTERS,g_reflex,trace);
+    new Float:f;get_tr2(trace,TR_flFraction,f);
+    return !get_tr2(trace,TR_StartSolid) && (f==1.0 || get_tr2(trace,TR_pHit)==entity);
+}
+
 bool:known_drop(const Float:eye[3],Float:point[3])
 {
     new entity=0,model[48];
     while((entity=engfunc(EngFunc_FindEntityByString,entity,"classname","weaponbox"))>0){
         pev(entity,pev_model,model,charsmax(model));
         if(!equal(model,"models/w_backpack.mdl")) continue;
-        pev(entity,pev_origin,point);point[2]+=36.0;
-        if(get_distance_f(eye,point)<800.0 && line_to(point,eye,g_reflex)) return true;
+        pev(entity,pev_origin,point);
+        if(get_distance_f(eye,point)>=800.0) continue;
+        new Float:yaw=floatatan2(point[1]-eye[1],point[0]-eye[0],degrees);
+        if(floatabs(angle_delta(yaw,g_yaw))>80.0) continue;
+        new Float:low[3],Float:high[3],Float:center[3];
+        pev(entity,pev_absmin,low);pev(entity,pev_absmax,high);
+        for(new k=0;k<3;k++) center[k]=(low[k]+high[k])*0.5;
+        new trace=create_tr2();
+        new bool:seen=visible_drop_point(entity,eye,center,trace) || visible_drop_point(entity,eye,point,trace);
+        free_tr2(trace);
+        if(seen) return true;
     }
     return false;
 }
@@ -459,6 +477,8 @@ defend_site(const Float:origin[3],const Float:objective[3],Float:now)
 {
     if(now>=g_defense_until){
         new trace=create_tr2(), Float:eye[3], Float:point[3], Float:best=-99999.0;
+        new bool:recent=g_plant_observed && g_detection_at>0.0 && now-g_detection_at<1.2;
+        g_defense_seen_lane=false;
         // The current location and up to four nearby legal alternatives bound trace work.
         new positions[5], count=1;
         positions[0]=NAV_NONE;
@@ -473,18 +493,29 @@ defend_site(const Float:origin[3],const Float:objective[3],Float:now)
             if(positions[k]==NAV_NONE) copy_point(pos,origin);
             else copy_point(pos,g_nav_node[positions[k]]);
             copy_point(eye,pos);eye[2]+=18.0;
+            new Float:seenDistance=nav_plane_distance(pos,g_last_detection);
             for(new lane=0;lane<g_nav_count;lane++){
                 copy_point(point,g_nav_node[lane]);point[2]+=18.0;
                 new Float:span=nav_plane_distance(pos,point);
                 if(span<112.0 || span>550.0 || get_distance_f(objective,point)<112.0) continue;
                 new Float:score=span-0.65*nav_plane_distance(pos,origin);
-                if(score<=best || !line_to(point,eye,g_reflex)) continue;
+                new bool:seenLane=false;
+                if(recent && seenDistance>=8.0){
+                    // A unit-vector dot product of cos(45 degrees) bounds the
+                    // observed bearing. The remembered point cannot authorize a shot.
+                    new Float:alignment=((g_last_detection[0]-pos[0])*(point[0]-pos[0])+
+                        (g_last_detection[1]-pos[1])*(point[1]-pos[1]))/(seenDistance*span);
+                    seenLane=alignment>=0.707107;
+                }
+                if((g_defense_seen_lane && !seenLane) ||
+                    (g_defense_seen_lane==seenLane && score<=best) || !line_to(point,eye,g_reflex)) continue;
                 best=score;copy_point(g_defense_position,pos);copy_point(g_defense_lane,point);
+                g_defense_seen_lane=seenLane;
             }
         }
         free_tr2(trace);
-        g_defense_until=now+3.0;
-        if(best<0.0){
+        g_defense_until=recent ? g_detection_at+1.2 : now+3.0;
+        if(best==-99999.0){
             // Uncovered graph area: retain the current heading and goal,
             // without treating the concealed objective as an observation lane.
             copy_point(g_defense_position,origin);
@@ -494,16 +525,21 @@ defend_site(const Float:origin[3],const Float:objective[3],Float:now)
     if(nav_plane_distance(g_defense_lane,g_defense_position)<8.0){
         actor_reason("cover","no_visible_lane");return;
     }
-    actor_reason("cover","watch_visible_lane");
+    actor_reason("cover",g_defense_seen_lane ? "watch_last_seen_lane" : "watch_visible_lane");
     if(!nav_at(origin,g_defense_position,24.0)){
         nav_motion(origin,g_defense_position,now,g_move_yaw,g_move_speed,24.0);
     }
-    g_look_fixed=true;copy_point(g_look_point,g_defense_lane);
+    new Float:currentEye[3];eye_position(g_reflex,currentEye);
+    if(line_to(g_defense_lane,currentEye,g_reflex)){
+        g_look_fixed=true;copy_point(g_look_point,g_defense_lane);
+    }
 }
 
-bool:pursue_drop(const Float:origin[3],const Float:goal[3],Float:now)
+bool:pursue_drop(const Float:origin[3],const Float:item[3],Float:now)
 {
     if(now<g_drop_retry) return false;
+    new Float:goal[3];copy_point(goal,item);
+    goal[2]+=36.0; // Standing hull origin above the weaponbox ground position.
     new Float:distance=get_distance_f(origin,goal);
     if(!g_drop_start || distance+7.0<g_drop_best){
         g_drop_start=now;g_drop_best=distance;
@@ -512,7 +548,9 @@ bool:pursue_drop(const Float:origin[3],const Float:goal[3],Float:now)
         return false;
     }
     new Float:rise=goal[2]-origin[2],Float:xy=nav_plane_distance(origin,goal);
-    if(rise>18.0 && rise<=43.0 && xy>=12.0 && xy<=88.0 && (pev(g_reflex,pev_flags)&FL_ONGROUND)){
+    new bool:grounded=bool:(pev(g_reflex,pev_flags)&FL_ONGROUND);
+    if(grounded) g_jump_until=0.0;
+    if(grounded && rise>18.0 && rise<=43.0 && xy>=12.0 && xy<=88.0){
         new tr=create_tr2(),Float:up[3],Float:across[3],Float:down[3],Float:f,Float:normal[3];
         copy_point(up,origin);up[2]+=45.0;
         copy_point(across,goal);across[2]=up[2];
@@ -520,8 +558,11 @@ bool:pursue_drop(const Float:origin[3],const Float:goal[3],Float:now)
         new bool:jump=nav_hull(origin,up,tr) && nav_hull(up,across,tr);
         if(jump){
             engfunc(EngFunc_TraceHull,across,down,IGNORE_MONSTERS,HULL_HUMAN,g_reflex,tr);
-            get_tr2(tr,TR_flFraction,f);get_tr2(tr,TR_vecPlaneNormal,normal);
-            jump=f<1.0 && !get_tr2(tr,TR_StartSolid) && normal[2]>=0.7;
+            new Float:landing[3];
+            get_tr2(tr,TR_flFraction,f);get_tr2(tr,TR_vecPlaneNormal,normal);get_tr2(tr,TR_vecEndPos,landing);
+            new Float:climb=landing[2]-origin[2];
+            jump=f<1.0 && !get_tr2(tr,TR_StartSolid) && !get_tr2(tr,TR_AllSolid) && normal[2]>=0.7 &&
+                climb>18.0 && climb<=43.0 && floatabs(landing[2]-goal[2])<=8.0;
         }
         free_tr2(tr);
         if(jump){
