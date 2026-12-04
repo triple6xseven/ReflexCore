@@ -14,6 +14,7 @@ if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke
     throw 'Choose the normal round probe by itself.'
 }
 . (Join-Path $PSScriptRoot 'CS16ClientBindings.ps1')
+. (Join-Path $PSScriptRoot 'CS16ProcessModules.ps1')
 if($InstallKeys){
     Set-LobbyKeys $Client $assets
     [void][IO.Directory]::CreateDirectory($private)
@@ -162,7 +163,7 @@ function Start-Lobby {
                     if((Get-FileHash -LiteralPath $binary).Hash -cne $pluginSha){throw 'Lobby plugin changed during startup.'}
                     if($movement){
                         $proc.Refresh()
-                        $loaded=@($proc.Modules | Where-Object { $_.FileName -ieq [IO.Path]::GetFullPath($movement.Path) })
+                        $loaded=@(Get-LobbyModulePaths $proc | Where-Object { $_ -ieq [IO.Path]::GetFullPath($movement.Path) })
                         if($loaded.Count -ne 1 -or (Get-FileHash -LiteralPath $movement.Path).Hash -ine $movement.Digest){
                             throw 'The server did not load the matching host movement adapter.'
                         }
@@ -206,7 +207,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
     $address=if($lanAddress){$lanAddress}else{'127.0.0.1'}
     try{
         $primary=@($clients | Where-Object { !$_.MainWindowTitle.StartsWith('[#]') -and
-            !(Get-Process -Id $_.Id -Module -ErrorAction Stop | Where-Object ModuleName -EQ 'SbieDll.dll') })
+            !(Get-LobbyModulePaths $_ | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }) })
     }catch{throw 'Studio could not identify the open game. Run Studio and the ordinary CS client as the same Windows user.'}
     if($Kind -eq 'confirm' -and !$primary.Count){throw 'The selected game closed. Choose Connect Reflex to CS 1.6 again.'}
     if($Kind -in 'primary','confirm' -and $primary.Count){

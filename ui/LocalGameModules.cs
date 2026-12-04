@@ -6,9 +6,10 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace ReflexCore.Studio;
+namespace ReflexCore.Studio
+{
 
-internal static class LocalGameModules
+public static class LocalGameModules
 {
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool K32EnumProcessModulesEx(IntPtr process, [Out] IntPtr[] modules,
@@ -17,15 +18,16 @@ internal static class LocalGameModules
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     static extern uint K32GetModuleFileNameExW(IntPtr process, IntPtr module, StringBuilder path, int capacity);
 
-    internal static IReadOnlyList<string> Read(Process process)
+    public static IReadOnlyList<string> Read(Process process)
     {
         // The game is 32-bit. Include WOW64 modules when Studio runs in a 64-bit CLR.
         const uint ListModulesAll = 3;
         var modules = new IntPtr[256];
         for (int attempt = 0; attempt < 2; attempt++)
         {
+            int bytes;
             if (!K32EnumProcessModulesEx(process.Handle, modules, modules.Length * IntPtr.Size,
-                out int bytes, ListModulesAll)) throw new Win32Exception();
+                out bytes, ListModulesAll)) throw new Win32Exception();
             if (bytes <= 0 || bytes % IntPtr.Size != 0 || bytes / IntPtr.Size > 2048)
                 throw new IOException("Could not verify the selected game modules.");
             int count = bytes / IntPtr.Size;
@@ -44,4 +46,5 @@ internal static class LocalGameModules
         }
         throw new IOException("The game is still loading modules. Try connecting again.");
     }
+}
 }

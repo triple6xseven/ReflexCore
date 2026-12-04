@@ -20,6 +20,10 @@ A separately installed **ReflexCore F9 - Local Practice (Preview)** shortcut ope
 
 ## Keys
 
+The Windows desktop preview at `e8f9462` opened a private Dust II match from Studio. A game-window F9 applied 54 movement commands to the CT host and the engine reported 64.4 units of displacement. The second F9 released the player. A manual W press moved the same life 58.0 units. Studio displayed the player ID and release reason. This checks the listen host on the separately labeled shortcut.
+
+The dedicated lobby has a separate adapter check. An earlier run printed the movement plugin as running in Metamod while the 64-bit PowerShell service rejected its 32-bit module inventory. The service now uses the same cross-bitness reader as Studio for both the server adapter and spectator detection. It still verifies the exact module path and disk digest before declaring the server ready.
+
 On the Windows candidate at `8fe9e92`, Studio attached to an already-running prepared Dust II listen match. The CT host selected through Studio (player 1) moved 88.1 engine units under F9, with 68 applied movement commands. A second F9 returned control and a manual W press moved the same player 44.7 units. Studio showed both transitions. This run started the prepared map on the command line. The New Game menu, separate dedicated teammate, LAN browser and Sandboxie require their own checks. The shipping desktop Learning build uses the earlier F9 binding.
 
 The actor attempts a team rifle purchase in a buy zone and checks the inventory before reporting success. The lobby refills wallets to $16,000 once a second. The independent practice adapter does the same during authorized test runs.
