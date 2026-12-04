@@ -46,6 +46,20 @@ internal sealed class Cs16LobbySession : IDisposable
     internal string Server(string key) =>
         packet.TryGetValue("server", out var server) && server is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
+    internal string PlayerReply(string key) =>
+        packet.TryGetValue("selected_player", out var reply) && reply is Dictionary<string, object> values
+            ? WidgetSettings.String(values, key) : "";
+
+    internal string RequestSelectedPlayer(Process client, string mode, int user)
+    {
+        if (!Ready || client.HasExited || user < 0 || (mode != "connected" && mode != "disconnected"))
+            throw new InvalidOperationException("The selected game or Studio server is no longer available.");
+        string id = Guid.NewGuid().ToString("N");
+        long created = client.StartTime.ToUniversalTime().ToFileTimeUtc();
+        WidgetSettings.Write(Path.Combine(session, "player.request"), FormattableString.Invariant(
+            $"{id} {mode} {client.Id} {created} {user}"));
+        return id;
+    }
 
     internal static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
     internal static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";

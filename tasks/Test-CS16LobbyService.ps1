@@ -41,6 +41,9 @@ function Start-Lobby {
 }
 function Open-LobbyClient { [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join') }
 function Get-LobbyLanAddress { throw 'No trusted LAN address in this fixture.' }
+# The fixture has a real Windows UDP endpoint and no game window. Only the
+# initiating PowerShell process stands in for the ordinary game window.
+function Test-OrdinaryPlayerWindow($ClientProcess){ return $ClientProcess.Id -eq $OwnerProcessId }
 Invoke-InlineLobby
 '@)
 $workers=@()
@@ -165,6 +168,37 @@ try{
         "learning_request=$secondId",'learning_mode=observe'))
     Start-Sleep -Milliseconds 400
     if((Read-State $live).actor){throw 'An incomplete actor write acknowledged the mode.'}
+
+    $udp=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,0))
+    try{
+        $playerFile=Join-Path $live 'player.request'
+        $created=$owner.StartTime.ToUniversalTime().ToFileTimeUtc()
+        $port=$udp.Client.LocalEndPoint.Port
+        $gameStatus=$actorLines+@('learning_mode=off','pilot_link=disconnected','pilot_mode=manual','host_userid=17',"host_port=$port")
+        # Warm the Windows networking provider before publishing the fresh actor packet.
+        if((Get-NetUDPEndpoint -LocalPort $port).OwningProcess -ne $owner.Id){throw 'Fixture endpoint owner mismatch.'}
+        foreach($case in 'connected','disconnected','changed_user','reused_pid','foreign','stale'){
+            [IO.File]::WriteAllLines($actorFile,$gameStatus)
+            if($case -eq 'foreign'){[IO.File]::WriteAllLines($actorFile,($gameStatus -replace $identity,$foreign))}
+            if($case -eq 'stale'){[IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-12))}
+            $request=[guid]::NewGuid().ToString('N')
+            $mode=if($case -eq 'disconnected'){'disconnected'}else{'connected'}
+            $user=if($case -eq 'changed_user'){18}elseif($case -eq 'connected'){0}else{17}
+            $generation=if($case -eq 'reused_pid'){$created+1}else{$created}
+            $before=[IO.File]::ReadAllText($link)
+            [IO.File]::WriteAllText($playerFile,"$request $mode $($owner.Id) $generation $user")
+            Wait-Result { (Read-State $live).selected_player.id -ceq $request } "Missing player reply: $case"
+            $observed=Read-State $live
+            if($case -in 'connected','disconnected'){
+                if($observed.selected_player.state -cne 'sent' -or $observed.selected_player.userid -cne '17' -or
+                    [IO.File]::ReadAllText($link) -cne "$identity $mode" -or $observed.actor.pilot_mode -cne 'manual'){
+                    throw "Selected UDP player resolution or manual control changed: $case"
+                }
+            }elseif($observed.selected_player.state -cne 'unverified' -or [IO.File]::ReadAllText($link) -cne $before){
+                throw "A stale or substituted player changed F9 permission: $case"
+            }
+        }
+    }finally{$udp.Dispose()}
     [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1','team=ct','goal=regroup','learning_mode=off'))
     Wait-Result { $a=(Read-State $live).actor; $a.team -ceq 'ct' -and !$a.learning_session -and !$a.learning_request } 'Legacy actor diagnostics disappeared.'
     [IO.File]::WriteAllText($learningPath,'off')

@@ -82,8 +82,11 @@ the first steps with the game already open.
    **Observe** under **Learning**. Look for its checkmark, the game's
    acknowledgement and a subsequent change in the current match counters.
    Select **Off** to end collection. See [Learning](CS16-LEARNING.md#operating-modes).
-4. For your own **New Game**, choose **Connect Reflex to CS 1.6** under
-   **My player · New Game**. An open client stays in its current match.
+4. Choose **Connect Reflex to CS 1.6** under **My player · F9 control**.
+   When the selected game is already on the Studio server, Studio checks
+   its process, UDP port and current player number before enabling F9 there.
+   If Studio cannot verify that connection and you are hosting your own match,
+   choose **Use my New Game**. An open client stays in its current match.
    If its server module is missing, choose **Restart CS with profile…** when
    ready to end the match. Studio asks for confirmation before requesting
    a normal game exit. With CS closed, Connect opens the prepared private

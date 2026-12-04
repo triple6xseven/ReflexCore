@@ -16,6 +16,12 @@ To check the installed build, start the preset once with Reflex on each side. Co
 
 ## Play as your own character
 
+Choose **Connect Reflex to CS 1.6** when you are already playing on the Studio server.
+Studio checks the selected game's Windows process and UDP endpoint against the current
+match and shows the confirmed player number. **Disconnect Reflex** requests manual control
+for that same player. If you have a separate local match open while a Studio server is
+running, select **Use my New Game** when prompted.
+
 For your own **New Game**, use **Connect Reflex to CS 1.6**. Studio identifies the primary client separately from the Sandboxie spectator. An already prepared client can stay open. A client started without the server module needs one restart. Check the map name Studio displays. Where the original Dust II differs from the reference map, the prepared map is named `de_reflex_dust2`. **Disconnect Reflex** releases the profile and leaves CS open.
 
 In the Studio lobby, join T or CT and press **F9** while alive. Wait for **Autopilot active**, then press **F9** again for **Manual**. **Disconnect Reflex from my player** disables F9 for that Studio server until you reconnect it. Teammate orders use **H**. To collect eligible approaches, choose **Observe** or **Learn** and check the mode acknowledged under **Learning**. Fitting has a separate admission.

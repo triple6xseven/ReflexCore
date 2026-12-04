@@ -202,23 +202,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(link, (string)link.Content);
             linkStatus.Text = pendingLink ? "Waiting for the game to acknowledge the player connection…" :
                 requestedLink != null ? "The game has not confirmed the player connection. Check the match and retry." : "";
-            string user = live ? csLobby.Actor("host_userid") : "";
-            string pilotMode = csLobby.Actor("pilot_mode");
-            string life = csLobby.Actor("host_life");
-            bool pilotMatches = user.Length != 0 && user != "0" && user == csLobby.Actor("pilot_userid") &&
-                life.Length != 0 && life == csLobby.Actor("pilot_life");
-            pilot.Text = !csLobby.Ready ? "" :
-                csLobby.Actor("version").Length != 0 && pilotMode.Length == 0 ? "Update the server module for F9 player control." :
-                !live ? "Waiting for the game module" :
-                acknowledgedLink == "disconnected" && pilotMode == "manual" ? "Manual  ·  F9 disconnected for this Studio server" :
-                csLobby.Actor("pilot_reason") == "adapter_missing" ? "Manual  ·  Install the compatible server movement adapter." :
-                pilotMode == "pending" ? "Autopilot requested  ·  Waiting for the first game movement step." :
-                pilotMode == "active" && (!pilotMatches || !int.TryParse(csLobby.Actor("pilot_applied"), out var applied) || applied < 1)
-                    ? "Waiting for the game to confirm movement for this player and life." :
-                pilotMode == "active" ? "Autopilot active  ·  player #" + user + "  ·  F9 to release" :
-                user == "" || user == "0" ? "Waiting for a local player" :
-                "Manual  ·  player #" + user + "  ·  " + Display(csLobby.Actor("host_team")) +
-                (csLobby.Actor("pilot_reason") == "manual" ? "" : "  ·  " + Display(csLobby.Actor("pilot_reason")));
+            pilot.Text = StudioPlayerStatus();
             var goal = live ? csLobby.Actor("goal") : "";
             if (goal.Length > 0)
             {
@@ -236,7 +220,7 @@ public sealed partial class StudioWindow
             actor.ToolTip = hash.Length == 64 ? "Lobby startup plugin SHA-256 " + hash : null;
         }
 
-        BuildLocalListen(Group("My player · New Game", "\uE7FC"));
+        BuildLocalListen(Group("My player · F9 control", "\uE7FC"));
         BuildPlayLearning(Group("Learning", "\uE81C"));
         BuildPlayVision(Group("Vision", "\uE890"));
         var diagnostics = Group("Diagnostics & Replays", "\uE9D9");
@@ -257,6 +241,32 @@ public sealed partial class StudioWindow
         ConfigureScroll(localPlay, page);
         Refresh();
         poll.IsEnabled = localPlay.IsVisible;
+    }
+
+    string StudioPlayerStatus()
+    {
+        if (!csLobby.Ready) return "";
+        if (!csLobby.FreshActorPacket) return "Waiting for the game module";
+        string mode = csLobby.Actor("pilot_mode");
+        string user = csLobby.Actor("host_userid");
+        string life = csLobby.Actor("host_life");
+        string reason = csLobby.Actor("pilot_reason");
+        if (mode.Length == 0) return "Update the server module for F9 player control.";
+        if (csLobby.Actor("pilot_link") == "disconnected" && mode == "manual")
+            return "Manual  ·  F9 disconnected for this Studio server";
+        if (reason == "adapter_missing") return "Manual  ·  Install the compatible server movement adapter.";
+        if (mode == "active" || mode == "pending")
+        {
+            if (user.Length == 0 || user == "0" || user != csLobby.Actor("pilot_userid") ||
+                life.Length == 0 || life != csLobby.Actor("pilot_life"))
+                return "Waiting for the game to confirm this player and life.";
+            if (mode != "active" || !int.TryParse(csLobby.Actor("pilot_applied"), out int applied) || applied <= 0)
+                return "Autopilot requested  ·  Waiting for the first game movement step.";
+            return "Autopilot active  ·  player #" + user + "  ·  F9 to release";
+        }
+        return user == "" || user == "0" ? "Waiting for a local player" :
+            "Manual  ·  player #" + user + "  ·  " + Display(csLobby.Actor("host_team")) +
+            (reason == "manual" ? "" : "  ·  " + Display(reason));
     }
 
     static string Display(string value) => value.Length == 0 ? "Unknown" : value.Replace('_', ' ').Replace('-', ' ');

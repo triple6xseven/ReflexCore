@@ -25,10 +25,14 @@ function Read-InlineLobbyRequest([string]$Name,[string[]]$Allowed,[string]$Direc
     try{
         [IO.File]::Move($path,$taken)
         $item=Get-Item -LiteralPath $taken
-        $limit=if($Name -ceq 'learning'){40}else{32}
+        $limit=if($Name -ceq 'player'){95}elseif($Name -ceq 'learning'){40}else{32}
         if(!($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le $limit){
             $value=[IO.File]::ReadAllText($taken).Trim()
             if($Allowed -ccontains $value){return $value}
+            if($Name -ceq 'player' -and $value -cmatch '^([a-f0-9]{32}) (connected|disconnected) ([1-9][0-9]{0,9}) ([1-9][0-9]{14,18}) ([0-9]{1,10})$'){
+                $age=([DateTime]::UtcNow-$item.LastWriteTimeUtc).TotalSeconds
+                if($age -ge 0 -and $age -le 5){return $value}
+            }
             if($Name -ceq 'learning' -and $value -cmatch '^([0-9a-f]{32}) (off|observe|learn)$'){return $value}
         }
         return $null
@@ -83,7 +87,40 @@ function Get-ConnectedLobbyPlayer($ClientProcess,[string]$Addons,[string]$Sessio
     if(![int]::TryParse($actor.host_port,[ref]$playerPort) -or $playerPort -lt 1 -or $playerPort -gt 65535 -or
         ![int]::TryParse($actor.host_userid,[ref]$userId) -or $userId -le 0){return}
     $owners=@(Get-NetUDPEndpoint -LocalPort $playerPort -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
-    if($owners.Count -eq 1 -and $owners[0] -eq $ClientProcess.Id -and !$ClientProcess.HasExited){return $userId}
+    if($owners.Count -ne 1 -or $owners[0] -ne $ClientProcess.Id -or $ClientProcess.HasExited){return}
+    $current=Read-InlineActor $Addons $SessionId
+    if($current -and ($current.actor_session -ceq $SessionId -or $current.learning_session -ceq $SessionId) -and
+        $current.host_userid -ceq $actor.host_userid -and $current.host_port -ceq $actor.host_port){return $userId}
+}
+
+function Test-OrdinaryPlayerWindow($ClientProcess){
+    return ($ClientProcess.ProcessName -ieq 'hl' -and $ClientProcess.MainWindowHandle -ne 0 -and
+        !$ClientProcess.MainWindowTitle.StartsWith('[#]') -and
+        !@(Get-LobbyModulePaths $ClientProcess | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count)
+}
+
+# The client is already running. Changing its F9 permission must never join
+# another server, spawn a teammate or write controls into a foreign game.
+function Set-SelectedPlayerLink([string]$Request,[string]$Addons,[string]$SessionId){
+    $id,$mode,$processId,$created,$expectedUser=$Request.Split(' ')
+    $reply=@{id=$id;state='unverified';userid='';written=''}
+    $client=$null
+    try{
+        $client=[Diagnostics.Process]::GetProcessById([int]$processId)
+        if($client.StartTime.ToUniversalTime().ToFileTimeUtc() -ne [long]$created -or
+            !(Test-OrdinaryPlayerWindow $client)){return $reply}
+        $user=Get-ConnectedLobbyPlayer $client $Addons $SessionId
+        if(!$user -or ($expectedUser -ne '0' -and [string]$user -cne $expectedUser)){return $reply}
+        $actor=Read-InlineActor $Addons $SessionId
+        if(!$actor -or $actor.host_userid -cne [string]$user -or $actor.pilot_link -cnotin 'connected','disconnected' -or
+           (Test-InlineLobbyCancelled)){return $reply}
+        $reply.written=[DateTime]::UtcNow.ToString('o')
+        Write-InlineLobbyFile (Join-Path $Addons 'pilot-link.txt') "$SessionId $mode"
+        $reply.state='sent'
+        $reply.userid=[string]$user
+    }catch{ $reply.state='unverified' }
+    finally{if($client){$client.Dispose()}}
+    return $reply
 }
 
 function Set-InlineLearningMode([string]$Mode,[string]$RequestId=[Guid]::NewGuid().ToString('N')){
@@ -128,6 +165,7 @@ function Set-InlineLearningMode([string]$Mode,[string]$RequestId=[Guid]::NewGuid
 function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
         state=$State;detail=$Detail;failure=$failure;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId
+        selected_player=$selectedPlayer
         join_offer=$(if($script:joinOffer -and $script:joinOffer.until -gt [DateTime]::UtcNow){'confirm'}else{''})}
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
 }
@@ -145,6 +183,7 @@ function Invoke-InlineLobby {
     }
     $learningRequest=$null
     $learningRequestId=$null
+    $selectedPlayer=$null
     $failure=$null
     $inlineStarted=[DateTime]::UtcNow
     if(Test-InlineLobbyCancelled){
@@ -219,6 +258,8 @@ function Invoke-InlineLobby {
                 catch [IO.IOException]{$detail='Could not update your F9 connection. Check the player status and retry.'}
                 catch [UnauthorizedAccessException]{$detail='Studio cannot write player connection settings in the owned server directory.'}
             }
+            $playerRequest=Read-InlineLobbyRequest 'player' @()
+            if($playerRequest){$selectedPlayer=Set-SelectedPlayerLink $playerRequest $script:lobbyAddonRoot $identity}
             $requested=Read-InlineLobbyRequest 'learning' @('off','observe','learn')
             if($requested){
                 if($requested -cmatch '^([0-9a-f]{32}) (off|observe|learn)$'){
@@ -231,7 +272,7 @@ function Invoke-InlineLobby {
                 $learningRequest=Set-InlineLearningMode $mode $learningRequestId
             }
             $actor=Read-InlineActor $script:lobbyAddonRoot $identity
-            $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest,$learningRequestId) -Compress -Depth 3
+            $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest,$learningRequestId,$selectedPlayer) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){
                 Write-InlineLobbyState 'running' $detail $actor $script:lobbyWitness
                 $packetKey=$key
