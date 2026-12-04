@@ -10,6 +10,7 @@ new g_lr_round, g_lr_life, g_lr_actor, g_lr_team, g_lr_goal, g_lr_primary, g_lr_
 new bool:g_lr_in_flight;
 new g_lr_travel, g_lr_alternate_travel;
 new g_lr_mode;
+new g_lr_request[33];
 new Float:g_lr_last_read;
 
 // Approach v2 is a separate observational stream. Its results are not v1 labels.
@@ -45,9 +46,18 @@ stock learning_mode() {
         g_lr_last_read = now + 0.75;
         new setting[12];
         g_lr_mode = LEARN_OFF;
+        g_lr_request[0] = 0;
         if (learning_read_line("addons/reflex-lobby/learning/mode.txt", setting, charsmax(setting))) {
             if (equal(setting, "observe")) g_lr_mode = LEARN_OBSERVE;
             else if (equal(setting, "learn")) g_lr_mode = LEARN_ADAPT;
+            else if (!equal(setting, "off")) return g_lr_mode;
+
+            // The actor witnesses the bytes it actually used, including repeated Off requests.
+            new stamp[80], session[34], request[34], expected[12];
+            if (g_lr_map[0] && learning_read_line("addons/reflex-lobby/learning/mode-request.txt", stamp, charsmax(stamp)) &&
+                parse(stamp,session,charsmax(session),request,charsmax(request),expected,charsmax(expected)) == 3 &&
+                equal(session, g_lr_session) && learning_hash(request, 32) && equal(expected, setting))
+                copy(g_lr_request, charsmax(g_lr_request), request);
         }
     }
     return g_lr_mode;
@@ -58,10 +68,15 @@ stock learning_set_behavior(const hash[]) {
 }
 
 stock learning_setup() {
+    // The launcher rotates this identity for every owned server. Player status
+    // can still report its session when collection prerequisites are unavailable.
+    if (!learning_read_line("addons/reflex-lobby/learning-session.txt", g_lr_session, charsmax(g_lr_session)) ||
+        !learning_hash(g_lr_session, 32)) {
+        g_lr_session[0] = 0;
+        return;
+    }
     if (!learning_read_line("addons/reflex-lobby/learning-map.txt", g_lr_map, charsmax(g_lr_map)) ||
         !learning_hash(g_lr_map, 64) ||
-        !learning_read_line("addons/reflex-lobby/learning-session.txt", g_lr_session, charsmax(g_lr_session)) ||
-        !learning_hash(g_lr_session, 32) ||
         !learning_read_line("addons/reflex-lobby/learning-behavior.txt", g_lr_baseline, charsmax(g_lr_baseline)) ||
         !learning_hash(g_lr_baseline, 64)) {
         g_lr_map[0] = 0;
