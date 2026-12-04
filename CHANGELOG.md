@@ -4,6 +4,8 @@
 - Correlate Off, Observe and Learn with the owned session and the module's actual acknowledgement. Show live approach counters and retained training history separately.
 - Add explicit lobby visibility, team-specific practice bots and a bounded aim drill. The desktop demo checklist records the required interactive checks for this candidate.
 
+- Show one Start/Stop control for the Studio server and separate joining a server from connecting a New Game profile. Allow explicit player disconnect while the game stays open.
+
 ## Unreleased - Learning controls
 
 - Show the Learning mode and approach counts reported by the running lobby. Match each confirmation to its request and session, including repeated selections of the same mode.
