@@ -168,8 +168,8 @@ public sealed partial class StudioWindow
                 map = fields[1];
                 profile = Path.Combine(Path.GetDirectoryName(client), "cstrike", "addons", "reflexlisten", revision);
                 launch.IsEnabled = true;
-                status.Text = "Ready. " + image + " · Launch or reconnect, then select " + map +
-                    " in New Game. A client started without the profile needs one restart.";
+                status.Text = "Ready. " + image + " · Launch or reconnect opens private " + map +
+                    " when CS is closed. An open client stays in its current match. A client started without the profile needs one restart.";
             });
         }
         current = LivingButton("Use current CS client", () =>
@@ -234,7 +234,8 @@ public sealed partial class StudioWindow
                         string rel = "addons/reflexlisten/" + revision;
                         string args = "-game cstrike -insecure -nomaster -dll " + rel + "/metamod/dlls/metamod.dll" +
                             " +localinfo mm_pluginsfile " + rel + "/meta.ini +localinfo amxx_cfg " + rel + "/core.ini" +
-                            " +localinfo rc_listen_profile " + revision + " +ip 127.0.0.1 +sv_lan 1 +exec reflexcore_lobby.cfg";
+                            " +localinfo rc_listen_profile " + revision + " +ip 127.0.0.1 +sv_lan 1 +exec reflexcore_lobby.cfg" +
+                            " +maxplayers 10 +map " + map;
                         selected = Process.Start(new ProcessStartInfo(client, args)
                         { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(client) });
                     }
