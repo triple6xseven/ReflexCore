@@ -127,8 +127,9 @@ public sealed partial class StudioWindow
                         status.Text = "Autopilot requested · " + prefix + " · Waiting for the game movement step. F9 cancels.";
                     return;
                 }
-                string reason = Regex.IsMatch(Field("pilot_reason"), "^[a-z_]{1,32}$")
-                    ? Field("pilot_reason").Replace('_', ' ') : "unknown";
+                string code = Field("pilot_reason");
+                string reason = code == "f9" ? "Released with F9" :
+                    Regex.IsMatch(code, "^[a-z_]{1,32}$") ? code.Replace('_', ' ') : "unknown";
                 status.Text = "Manual · " + prefix + " · " + (Field("pilot_reason") == "adapter_missing"
                     ? "Install a Studio build with the compatible movement adapter, then prepare this profile again."
                     : reason + ". Press F9 while alive to take over.");

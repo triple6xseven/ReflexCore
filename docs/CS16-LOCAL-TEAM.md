@@ -16,6 +16,8 @@ To check the installed build, start the preset once with Reflex on each side. Co
 
 ## Keys
 
+On the Windows candidate at `8fe9e92`, Studio attached to an already-running prepared Dust II listen match. The CT host selected through Studio (player 1) moved 88.1 engine units under F9, with 68 applied movement commands. A second F9 returned control and a manual W press moved the same player 44.7 units. Studio showed both transitions. This run started the prepared map on the command line. The New Game menu, separate dedicated teammate, LAN browser and Sandboxie require their own checks. The shipping desktop Learning build uses the earlier F9 binding.
+
 The actor attempts a team rifle purchase in a buy zone and checks the inventory before reporting success. The lobby refills wallets to $16,000 once a second. The independent practice adapter does the same during authorized test runs.
 
 **Choose client and install keys…** accepts the primary client's `hl.exe`. The launcher installs `reflexcore-lobby.cfg` and adds one line to `userconfig.cfg`. Close CS before restoring controls. The original copies are beside the affected files as `<name>.reflex-<SHA256>.bak`. Restore the copies from the installation you want to undo, including `config.cfg`. For a newly created `userconfig.cfg`, remove the `exec reflexcore-lobby.cfg` line.
