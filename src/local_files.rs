@@ -5,7 +5,7 @@ use std::{
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt},
-        io::AsRawHandle,
+        io::{AsRawHandle, FromRawHandle},
     },
     path::{Component, Path, PathBuf, Prefix},
 };
@@ -80,14 +80,22 @@ pub(super) fn relative(s: &str) -> io::Result<PathBuf> {
     Ok(PathBuf::from(s))
 }
 
-// Normal drive paths only. Inspect each component without following reparse points
-// and retain directory handles without write/delete sharing until inspection ends.
+// Normal drive paths only. Inspect each component without following reparse points.
+// Owned fixture preparation also requests list access to make rename denial effective.
 pub(super) struct Directory {
     pub path: PathBuf,
     _pins: Vec<File>,
 }
 impl Directory {
     pub fn local(path: &Path) -> io::Result<Self> {
+        Self::open_path(path, false)
+    }
+
+    pub(crate) fn owned_parent(path: &Path) -> io::Result<Self> {
+        Self::open_path(path, true)
+    }
+
+    fn open_path(path: &Path, protect_rename: bool) -> io::Result<Self> {
         let mut parts = path.components();
         let Some(Component::Prefix(prefix)) = parts.next() else {
             return Err(invalid());
@@ -107,12 +115,113 @@ impl Directory {
             path: root,
             _pins: Vec::new(),
         };
-        dir.pin()?;
+        dir.pin(protect_rename)?;
         for part in parts {
-            dir.descend(part)?;
+            dir.descend(part, protect_rename)?;
         }
         Ok(dir)
     }
+    /// Create a single directory and retain the handle to that exact new object.
+    pub(crate) fn create_child(mut self, name: &str) -> io::Result<Self> {
+        use windows::{
+            core::PWSTR,
+            Wdk::{
+                Foundation::OBJECT_ATTRIBUTES,
+                Storage::FileSystem::{
+                    NtCreateFile, FILE_CREATE, FILE_DIRECTORY_FILE, FILE_SYNCHRONOUS_IO_NONALERT,
+                },
+            },
+            Win32::{
+                Foundation::{RtlNtStatusToDosError, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE, UNICODE_STRING},
+                Storage::FileSystem::{
+                    FILE_ATTRIBUTE_NORMAL, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ, SYNCHRONIZE,
+                },
+                System::IO::IO_STATUS_BLOCK,
+            },
+        };
+
+        if !safe_name(name) || name.contains(['\\', '/']) {
+            return Err(invalid());
+        }
+        let parent = self._pins.last().ok_or_else(invalid)?;
+        let mut wide_name: Vec<u16> = name.encode_utf16().collect();
+        let length = u16::try_from(wide_name.len() * 2).map_err(|_| invalid())?;
+        let native_name = UNICODE_STRING {
+            Length: length,
+            MaximumLength: length,
+            Buffer: PWSTR(wide_name.as_mut_ptr()),
+        };
+        let attributes = OBJECT_ATTRIBUTES {
+            Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
+            RootDirectory: HANDLE(parent.as_raw_handle()),
+            ObjectName: &native_name,
+            Attributes: OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE,
+            ..Default::default()
+        };
+        let mut handle = HANDLE::default();
+        let mut status_block = IO_STATUS_BLOCK::default();
+        // FILE_CREATE refuses a collision. Sharing blocks writes and renames of
+        // the created directory while the fixture uses it.
+        let status = unsafe {
+            NtCreateFile(
+                &mut handle,
+                FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                &attributes,
+                &mut status_block,
+                None,
+                FILE_ATTRIBUTE_NORMAL,
+                FILE_SHARE_READ,
+                FILE_CREATE,
+                FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                None,
+                0,
+            )
+        };
+        if status.0 < 0 {
+            return Err(io::Error::from_raw_os_error(unsafe { RtlNtStatusToDosError(status) } as i32));
+        }
+        if handle.is_invalid() {
+            return Err(invalid());
+        }
+        self.path.push(name);
+        self._pins.push(unsafe { File::from_raw_handle(handle.0) });
+        Ok(self)
+    }
+
+    pub(crate) fn finish_child_setup(&mut self) -> io::Result<()> {
+        // Once the first write is complete, allow ordinary sibling publication.
+        // Overlap handles so the directory has no rename window.
+        let protected = self._pins.last_mut().ok_or_else(invalid)?;
+        let shared = open_directory(&self.path, true)?;
+        if object_identity(&shared)? != object_identity(protected)? {
+            return Err(invalid());
+        }
+        *protected = shared;
+        Ok(())
+    }
+
+    pub(crate) fn remove_created_child(&mut self) -> io::Result<()> {
+        // Keep the ancestors pinned when upgrading the child handle to DELETE.
+        // Match the creation handle before marking the empty directory.
+        let child = self._pins.pop().ok_or_else(invalid)?;
+        let original = object_identity(&child)?;
+        drop(child);
+        let handle = OpenOptions::new()
+            .read(true)
+            .access_mode(READ_ATTRIBUTES | 0x0001_0000)
+            .share_mode(1)
+            .custom_flags(OPEN_REPARSE_POINT | BACKUP_SEMANTICS)
+            .open(&self.path)?;
+        let metadata = handle.metadata()?;
+        if !metadata.is_dir() || metadata.file_attributes() & REPARSE != 0
+            || object_identity(&handle)? != original
+        {
+            return Err(invalid());
+        }
+        mark_for_removal(&handle)
+    }
+
     pub(crate) fn require_ntfs(&self)->io::Result<()> {
         use windows::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
         let mut name=[0u16;32];
@@ -124,15 +233,11 @@ impl Directory {
     pub fn physical(&self) -> io::Result<PathBuf> {
         physical(self._pins.last().ok_or_else(invalid)?)
     }
-    fn pin(&mut self) -> io::Result<()> {
-        let file = open(&self.path, false, 1)?;
-        if !file.metadata()?.is_dir() {
-            return Err(invalid());
-        }
-        self._pins.push(file);
+    fn pin(&mut self, protect_rename: bool) -> io::Result<()> {
+        self._pins.push(open_directory(&self.path, protect_rename)?);
         Ok(())
     }
-    fn descend(&mut self, part: Component<'_>) -> io::Result<()> {
+    fn descend(&mut self, part: Component<'_>, protect_rename: bool) -> io::Result<()> {
         let Component::Normal(name) = part else {
             return Err(invalid());
         };
@@ -140,7 +245,7 @@ impl Directory {
             return Err(invalid());
         }
         self.path.push(name);
-        self.pin()
+        self.pin(protect_rename)
     }
     pub fn child_parent(&self, path: &Path) -> io::Result<Self> {
         let mut dir = Self {
@@ -148,11 +253,30 @@ impl Directory {
             _pins: Vec::new(),
         };
         for part in path.parent().ok_or_else(invalid)?.components() {
-            dir.descend(part)?;
+            dir.descend(part, false)?;
         }
         Ok(dir)
     }
 }
+fn open_directory(path: &Path, protect_rename: bool) -> io::Result<File> {
+    use windows::Win32::Storage::FileSystem::FILE_LIST_DIRECTORY;
+    let file = if protect_rename {
+        OpenOptions::new()
+            .read(true)
+            .access_mode(READ_ATTRIBUTES | FILE_LIST_DIRECTORY.0)
+            .share_mode(3) // Share read and write, excluding rename/delete.
+            .custom_flags(OPEN_REPARSE_POINT | BACKUP_SEMANTICS)
+            .open(path)?
+    } else {
+        open(path, false, 1)?
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_dir() || metadata.file_attributes() & REPARSE != 0 {
+        return Err(invalid());
+    }
+    Ok(file)
+}
+
 pub(super) fn open(path: &Path, read: bool, share: u32) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options
@@ -182,6 +306,13 @@ pub(super) fn target(path: &Path) -> io::Result<(Directory, PathBuf)> {
 pub(crate) struct FileIdentity(u64, [u8; 16]);
 
 pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
+    if !file.metadata()?.is_file() {
+        return Err(invalid());
+    }
+    object_identity(file)
+}
+
+fn object_identity(file: &File) -> io::Result<FileIdentity> {
     let mut info = FILE_ID_INFO::default();
     unsafe {
         GetFileInformationByHandleEx(
@@ -192,7 +323,7 @@ pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
         )
     }
     .map_err(io::Error::from)?;
-    if info.FileId.Identifier == [0; 16] || !file.metadata()?.is_file() {
+    if info.FileId.Identifier == [0; 16] {
         return Err(invalid());
     }
     Ok(FileIdentity(info.VolumeSerialNumber, info.FileId.Identifier))

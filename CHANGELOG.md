@@ -1,3 +1,7 @@
+## Unreleased - World State fixture ownership
+
+- Keep the newly created World State scratch directory bound through setup and cleanup. Independently witnessed files and directories scope deletion. Preserve normal owned copy publication.
+
 ## Unreleased - Concurrent read-only Focused inspection
 
 - Allow an independent deterministic flow while the read-only Focused fixture awaits inference. Keep exclusive ownership for the discovery window and effect-authorized operations.
