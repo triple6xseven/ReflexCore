@@ -66,13 +66,19 @@ To reproduce the failing check from the extracted candidate's `ReflexCore` direc
 .\runtime\Godot.exe --headless --path .\companion3d --script res://check_rig.gd -- "$((Get-Location).Path)\data\companion3d\avatar-zxc-stockings.vrm"
 ```
 
-## Building the packages
+## Canonical local delivery
 
 ### Single active installation on Windows
 
-Update the current managed installation in place. Preserve settings, model storage, Companion customization, game settings, learning data, Bridge checkpoints and window layouts. Keep tested rollback material in a managed private backup directory. Use isolated build and qualification paths without desktop shortcuts, startup entries or active MCP registrations. A second user-facing installation requires an explicit request.
+Use protected main as the source for local delivery. Validate the implementation and commit, push and open a protected PR. Verify CI for the exact head, merge, and verify the resulting main CI. Back up the current qualified installation, deploy the qualified runtime or user-facing change to the managed installation and verify it promptly. Documentation-only changes require no local build or reinstallation of unchanged components.
+
+Preserve settings, model storage, Companion customization, game settings, learning data, Bridge checkpoints and window layouts. Keep a verified rollback to the previous qualified installation in a private managed backup directory. Restore and verify that installation if activation or installed verification fails. Keep isolated builds and qualification paths out of desktop shortcuts, startup entries and MCP registrations. A second user-facing installation requires an explicit operator request.
 
 On an operator installation with both `ReflexCore.lnk` and `ReflexCore.bat`, resolve each through the canonical launcher and independently verify the live Studio and native runtime identities. Check the tray owner, live MCP connection and installed game module provenance. Detect obsolete startup entries and retire them after successful migration.
+
+## Building public packages
+
+Build public installers, portable archives and release assets or create a GitHub Release only when the operator explicitly requests it. Public downloads can remain on a preceding qualified release after local delivery. Retain the historical assets and links until an authorized publication supplies verified replacements.
 
 Current packaging requires a clean tracked tree and records the source commit in `ReflexCore/SOURCE-REVISION.txt` inside the ZIP and setup payload.
 
