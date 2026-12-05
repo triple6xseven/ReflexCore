@@ -1,6 +1,21 @@
 #requires -Version 5.1
-param([Parameter(Mandatory)][string]$Fixture)
+param([string]$Fixture)
 $ErrorActionPreference='Stop'
+if(!$Fixture){
+    $testRoot=Join-Path ([IO.Path]::GetTempPath()) ('ReflexCore-LobbyJoin-'+[guid]::NewGuid().ToString('N'))
+    $game=Join-Path $testRoot 'primary/cstrike'
+    [void][IO.Directory]::CreateDirectory($game)
+    try{
+        [IO.File]::WriteAllText((Join-Path $game 'liblist.gam'),'game "Counter-Strike"')
+        & $PSCommandPath -Fixture $testRoot
+    }finally{
+        foreach($file in 'liblist.gam','reflexcore-join.cfg'){[IO.File]::Delete((Join-Path $game $file))}
+        [IO.Directory]::Delete($game)
+        [IO.Directory]::Delete((Split-Path $game -Parent))
+        [IO.Directory]::Delete($testRoot)
+    }
+    return
+}
 $root=Split-Path $PSScriptRoot -Parent
 $tokens=$null
 $parseErrors=$null
