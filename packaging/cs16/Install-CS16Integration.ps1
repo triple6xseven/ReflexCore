@@ -6,7 +6,9 @@ param(
     [string]$ServerSource,
     [string]$Destination,
     [switch]$AcquireServer,
-    [switch]$AllowCancel
+    [switch]$AllowCancel,
+    [int]$OwnerId,
+    [long]$OwnerCreated
 )
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
@@ -14,9 +16,19 @@ Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $utf8=[Text.UTF8Encoding]::new($false)
 $cancelFile=Join-Path $PSScriptRoot 'cancel.signal'
+$setupOwner=$null
+if($OwnerId -or $OwnerCreated){
+    try {
+        $setupOwner=[Diagnostics.Process]::GetProcessById($OwnerId)
+        if($setupOwner.StartTime.ToUniversalTime().ToFileTimeUtc() -ne $OwnerCreated){throw 'Setup owner changed.'}
+        [void]$setupOwner.Handle
+    } catch {throw 'The installer is no longer running.'}
+}
 
 function Assert-SetupRunning {
-    if($AllowCancel -and [IO.File]::Exists($cancelFile)){throw 'Installation cancelled. Your active integration was preserved.'}
+    if(($setupOwner -and $setupOwner.HasExited) -or ($AllowCancel -and [IO.File]::Exists($cancelFile))){
+        throw 'Installation cancelled. Your active integration was preserved.'
+    }
 }
 
 function Report-SetupProgress([string]$Message) {
@@ -75,6 +87,12 @@ function PlainFiles([string]$Path) {
         if($attributes -band [IO.FileAttributes]::ReparsePoint){throw 'The game or destination contains a linked file.'}
         if($attributes -band [IO.FileAttributes]::Directory){PlainFiles $entry}else{$entry}
     }
+}
+
+function Remove-InstallStage([string]$Path) {
+    if(![IO.Directory]::Exists($Path)){return}
+    foreach($file in (PlainFiles $Path)){ }
+    [IO.Directory]::Delete($Path,$true)
 }
 
 function Invoke-SetupProcess([string]$Image,[string]$Arguments,[string]$Folder,[int]$TimeoutSeconds,[switch]$SteamProgress) {
@@ -257,6 +275,7 @@ $first=$false
 $mutex=[Threading.Mutex]::new($true,(Get-Cs16IntegrationMutexName $Studio),[ref]$first)
 try {
     if(!$first){throw 'Stop the ReflexCore local server before changing its integration.'}
+    Assert-SetupRunning
     $old=if([IO.File]::Exists($pointer)){Read-Cs16IntegrationJson $pointer}
     if($old -and ($old.schema -cne 'reflexcore.cs16.integration-selection.v1' -or
         $old.slot -cnotmatch '^[a-f0-9]{32}$' -or $old.owner -cnotmatch '^[a-f0-9]{32}$')){
@@ -273,6 +292,7 @@ try {
         foreach($file in $manifest.critical.PSObject.Properties){
             Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild (Join-Path $previousSlot 'server') $file.Name) $file.Value
         }
+        Assert-SetupRunning
         Write-Json $pointer $previous $null
         Write-Json $previousFile $old $null
         Write-Output 'Previous verified integration selected.'
@@ -295,6 +315,7 @@ try {
         }
         # The selection goes away before the server files. Studio cannot launch a partially removed server.
         $retired=Join-Path $base ('removed-'+[guid]::NewGuid().ToString('N')+'.json')
+        Assert-SetupRunning
         [IO.File]::Move($pointer,$retired)
         if([IO.File]::Exists($previousFile)){[IO.File]::Delete($previousFile)}
         foreach($record in $records){Remove-OwnedSlot (Join-Path $base $record.slot) $record.ownership_sha256 | ConvertTo-Json -Compress}
@@ -354,10 +375,7 @@ try {
                 Install-ServerFile $file (Join-Path $server $relative)
             }
         }
-        if($AcquireServer){
-            foreach($file in (PlainFiles $acquisition)){ }
-            [IO.Directory]::Delete($acquisition,$true)
-        }
+        if($AcquireServer){Remove-InstallStage $acquisition}
         foreach($d in $payload.dependencies){
             $archive=Download-Archive $d $downloads
             if($d.id -eq 'metamod'){
@@ -421,13 +439,21 @@ try {
             ownership_sha256=(Get-FileHash -LiteralPath (Join-Path $stage 'ownership.json')).Hash}
         Assert-SetupRunning
         [IO.Directory]::Move($stage,$slot)
-        Write-Json $pointer $next $previousFile
+        try {
+            Assert-SetupRunning
+            Write-Json $pointer $next $previousFile
+        } catch {
+            # Keep any slot that may already have been published.
+            $selected=if([IO.File]::Exists($pointer)){Read-Cs16IntegrationJson $pointer}
+            if(!$selected -or $selected.slot -cne $id){Remove-InstallStage $slot}
+            throw
+        }
         Write-Output 'Integration installed and file identities verified. Start the server from Studio for live verification.'
     }finally{
-        if([IO.Directory]::Exists($stage)){
-            # Only the unique unpublished stage may be removed here.
-            foreach($file in (PlainFiles $stage)){ }
-            [IO.Directory]::Delete($stage,$true)
-        }
+        Remove-InstallStage $stage
     }
-}finally{if($first){$mutex.ReleaseMutex()};$mutex.Dispose()}
+}finally{
+    if($first){$mutex.ReleaseMutex()}
+    $mutex.Dispose()
+    if($setupOwner){$setupOwner.Dispose()}
+}

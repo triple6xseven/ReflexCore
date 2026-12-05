@@ -97,6 +97,11 @@ internal static class IntegrationSetup
             }
             if (action == "Install" && String.IsNullOrWhiteSpace(server)) parts.Add("-AcquireServer");
             if (cancellation.CanBeCanceled) parts.Add("-AllowCancel");
+            using (var owner = Process.GetCurrentProcess())
+            {
+                parts.Add(String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "-OwnerId {0} -OwnerCreated {1}", owner.Id, owner.StartTime.ToUniversalTime().ToFileTimeUtc()));
+            }
             string host = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             using (cancellation.Register(() => File.WriteAllText(Path.Combine(stage, "cancel.signal"), "")))
             using (var worker = Process.Start(new ProcessStartInfo(host, String.Join(" ", parts)) {
