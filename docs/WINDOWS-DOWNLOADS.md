@@ -22,7 +22,7 @@ For Setup, use `ReflexCore-Setup-win-x64.exe` as the filename. Setup and the por
 - **Foreground tasks** need the owned target window to have focus. If it loses focus, leave the task stopped and restart it only after checking the result. **Background** is available for supported workflows in this preview. It avoids taking the keyboard or mouse for those workflows.
 - **Companion.** The preview includes the Godot renderer and Original and ZXC characters. Use **Companion & Widgets** or the tray **Widget** menu to switch off the overlay or configure its behavior. Its bundled profile starts ZXC in Free Roam. See [Companion setup](REFLEXCOMPANION.md).
 - **Local models.** Install [Ollama](https://ollama.com/download/windows) separately to try model-assisted tasks. Use Studio's **Models** page to inspect the local service and choose a supported model appropriate for the machine. See [local model controls](MODEL-CONSOLE-062.md).
-- **Offline Gaming Lab.** The game, owned GoldSrc server, and game-specific dependencies are separate. See [Local Teammate](CS16-LOCAL-TEAM.md).
+- **Counter-Strike 1.6.** See the [CS 1.6 Add-on Setup Guide](CS16-QUICK-START.md) for download availability and what you need for a local practice match.
 
 ## Troubleshooting and removal
 

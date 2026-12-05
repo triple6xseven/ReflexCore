@@ -1,5 +1,7 @@
 # Local team play on Dust II
 
+If you're setting this up for the first time, start with the [CS 1.6 Add-on Setup Guide](CS16-QUICK-START.md). This page describes the controls and testing for an already prepared server.
+
 In **CS 1.6 & Control**, choose **Private on this PC** or opt into **Show in LAN browser** on a trusted local network. Choose **Start local teammate**. Wait for **Server running**, check the displayed address, then choose **Join Studio server**. During startup, **Start local teammate** stays disabled. Use **Cancel startup** to abandon the request or **Stop local server** once it is running. If LAN admission fails, **Start privately on this PC** starts a loopback lobby. A loopback server can be joined directly on this PC. LAN browser discovery requires an eligible private network and a client that receives its discovery replies. **Launch Sandboxie spectator** starts a separate client using the installed Sandboxie Plus DefaultBox.
 
 To save a running server in the CS browser, use **Copy server address**. In CS, open **Find Servers > Favorites > Add a server**, paste the address and save it. A private address works on this PC.
