@@ -1397,7 +1397,7 @@
       ],
       "observed_behavior": "HLDS can create the listener and load the game modules before Steam initialization fails. A filesystem shutdown assertion may leave the server stopped at a dialog.",
       "expected_behavior": "Studio exposes Join and dependent development actions only after GoldSrc initializes and starts a round. A fatal owned process or dialog produces an actionable failure and scoped cleanup.",
-      "evidence": "Operator startup failed after map and navigation initialization. The pinned Steam libraries matched the official source. An isolated Valve HLDS fixture produced the same shutdown assertion. A separate stock trial with running Steam and the existing CS environment reached a real round.",
+      "evidence": "Operator startup failed after map and navigation initialization. The pinned Steam libraries matched the official source. Stock Valve HLDS reproduced the shutdown assertion. With Steam running, the exact aeb13b2 managed build started from Studio, admitted the ordinary and Sandboxie clients, and logged a Reflex kill against an active YaPB opponent. Scoped Stop ended all three processes. A2S still timed out and the Sandboxie camera was never selected in that run.",
       "user_consequence": "Studio can offer a lobby which never admits the game client. The release is blocked until the full product path is qualified.",
       "reproduction": "Start the exact managed HLDS from Studio and compare cold starts with Steam running and closed. Keep A2S separate from actual admission.",
       "smallest_repair": "Seal the Valve server configuration and Steam runtime identities. Require fresh engine and round witnesses, detect fatal initialization and owned dialogs, and stop the failing server.",

@@ -1,24 +1,28 @@
-// Owned loopback spectator launch. One ticket, one GoldSrc client.
+// The Studio worker requests the camera after verifying its Sandboxie socket.
 new g_dev_spectator_port[33], g_dev_spectator_tries[33];
 
-dev_spectator_ticket(id)
+accept_dev_spectator()
 {
-    if(!is_dedicated_server() || !get_cvar_num("rc_lobby_studio") ||
-        !local_player(id) || !spectator_client(id)) return 0;
-    new bind[32], address[32], token[40], expected[40], line[88], path[]="addons/reflex-lobby/dev-spectator.txt";
-    get_cvar_string("ip",bind,charsmax(bind));
-    if(!equal(bind,"127.0.0.1")) return 0;
-    get_user_ip(id,address,charsmax(address),0);
-    if(!equal(address,"127.0.0.1:",10)) return 0;
-    get_user_info(id,"_rcdev",token,charsmax(token));
-    if(strlen(token)!=32 || file_size(path)<44 || file_size(path)>=sizeof(line)) return 0;
+    if(!is_dedicated_server() || !get_cvar_num("rc_lobby_studio") || !g_lr_session[0]) return;
+    new lan[32], session[33], endpoint[32], address[32], line[88], path[]="addons/reflex-lobby/dev-spectator.txt";
+    get_cvar_string("rc_lobby_host",lan,charsmax(lan));
+    if(lan[0] || file_size(path)<44 || file_size(path)>=sizeof(line)) return;
     new file=fopen(path,"rt");
-    if(!file) return 0;
+    if(!file) return;
     fgets(file,line,charsmax(line)); fclose(file);
-    new endpoint[32];
-    if(parse(line,expected,charsmax(expected),endpoint,charsmax(endpoint))!=2 ||
-        !equal(token,expected) || !equal(address,endpoint) || !delete_file(path)) return 0;
-    return str_to_num(address[10]);
+    if(!delete_file(path) || parse(line,session,charsmax(session),endpoint,charsmax(endpoint))!=2 ||
+        !equal(session,g_lr_session) || !equal(endpoint,"127.0.0.1:",10)) return;
+    for(new id=1; id<=get_maxplayers(); id++){
+        if(!local_player(id) || !spectator_client(id)) continue;
+        get_user_ip(id,address,charsmax(address),0);
+        if(!equal(address,endpoint)) continue;
+        if(g_dev_spectator_port[id]) return;
+        g_dev_spectator_port[id]=str_to_num(endpoint[10]);
+        g_dev_spectator_tries[id]=0;
+        new data[1]; data[0]=get_user_userid(id);
+        dev_spectator_join(data,13000+id);
+        return;
+    }
 }
 
 public dev_spectator_join(data[],task)
@@ -26,7 +30,7 @@ public dev_spectator_join(data[],task)
     new id=task-13000;
     if(!g_dev_spectator_port[id] || !local_player(id) || get_user_userid(id)!=data[0] || !spectator_client(id)) return;
     if(cs_get_user_team(id)==CS_TEAM_SPECTATOR) return;
-    if(cs_get_user_team(id)!=CS_TEAM_UNASSIGNED || g_dev_spectator_tries[id]++>=6){
+    if(cs_get_user_team(id)!=CS_TEAM_UNASSIGNED || g_dev_spectator_tries[id]++>=20){
         g_dev_spectator_port[id]=0;
         return;
     }

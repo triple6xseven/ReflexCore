@@ -12,7 +12,7 @@ If you already have a prepared server, open **CS 1.6 & Control**, click **Start 
 
 1. Install Counter-Strike 1.6 through Steam and open it once.
 2. From the same [Windows release][releases], download and run **ReflexCore Setup**, then **CS 1.6 Integration Setup**. Confirm the detected game or browse to `hl.exe`, and leave **Recommended · Download the official server** selected.
-3. In Studio, open **CS 1.6 & Control**, click **Start local teammate**, then **Join Studio server**. Choose a team in CS to meet Reflex.
+3. Keep Steam open and signed in. In Studio, open **CS 1.6 & Control**, click **Start local teammate**, then **Join Studio server**. Choose a team in CS to meet Reflex.
 
 <details>
 <summary>Advanced setup with an existing server folder</summary>

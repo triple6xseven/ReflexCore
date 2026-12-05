@@ -276,12 +276,7 @@ public client_putinserver(id) {
     g_watch_life[id]=-1;
     g_bhop[id] = 0;
     g_ammo[id] = 0;
-    g_dev_spectator_port[id]=dev_spectator_ticket(id);
-    g_dev_spectator_tries[id]=0;
-    if(g_dev_spectator_port[id]){
-        new data[1]; data[0]=get_user_userid(id);
-        set_task(0.75,"dev_spectator_join",13000+id,data,1);
-    }
+    g_dev_spectator_port[id]=0;
     if(local_player(id)) {
         server_print("Lobby local human connected");
         new address[32];
@@ -455,6 +450,7 @@ release_watch_target(id) {
 }
 
 public update_watchers() {
+    accept_dev_spectator();
     for (new id=1;id<=get_maxplayers();id++) {
         if (g_dev_spectator_port[id] && local_player(id) && cs_get_user_team(id)==CS_TEAM_SPECTATOR &&
             owned_reflex() && g_watch[id]!=g_reflex_userid) {

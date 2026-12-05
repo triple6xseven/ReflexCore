@@ -112,7 +112,7 @@ internal sealed class IntegrationWizard : Form
             heading.Text = "Set up local CS 1.6 practice";
             LabelAt("Play an owned local Dust II match with a Reflex teammate and YaPB opponents. Studio controls the private server.", 25, 55);
             LabelAt("Install the matching ReflexCore for Windows package and Counter-Strike 1.6 first. Setup can download the official Valve server and prepare it in a separate folder.", 100, 79);
-            LabelAt("Setup adds the Reflex teammate and local opponents. Your existing game files, key bindings and addons stay in place.", 187, 62);
+            LabelAt("Open Steam and sign in before starting the practice server in Studio. Setup preserves your game files, key bindings and addons.", 187, 62);
             var help = new LinkLabel { Left = 28, Top = 266, Width = 440, Text = "Open preparation and compatibility guide" };
             help.LinkClicked += delegate { Process.Start("https://github.com/triple6xseven/ReflexCore/blob/main/docs/CS16-QUICK-START.md"); };
             content.Controls.Add(help);

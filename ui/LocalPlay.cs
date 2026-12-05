@@ -360,7 +360,9 @@ public sealed partial class StudioWindow
                 }
                 else if (!devAttached && DateTime.UtcNow >= devDeadline)
                 {
-                    devStatus.Text = "No verified spectator camera yet. Join a team in the ordinary client, or stop and try again.";
+                    devStatus.Text = csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected"
+                        ? "Player control connected. The Sandboxie spectator camera is still unavailable."
+                        : "No verified spectator camera yet. Join a team in the ordinary client, or check the server status and try again.";
                     devDeadline = DateTime.UtcNow.AddSeconds(30);
                 }
                 else if (csLobby.Ready)
@@ -394,6 +396,10 @@ public sealed partial class StudioWindow
                     if (devAttached && csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected")
                     {
                         devStatus.Text = "ReflexVision is watching ReflexCore. Player control connected. Use your existing F9 binding in CS.";
+                    }
+                    else if (!devAttached && csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected")
+                    {
+                        devStatus.Text = "Player control connected. Use your existing F9 binding in CS. See the server status for Sandboxie.";
                     }
                 }
             }

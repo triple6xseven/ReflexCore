@@ -56,7 +56,7 @@ function Read-LobbyStartupLog([string]$Path,[long]$Offset){
 
 function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
     $failure=if($Recent -match 'Unable to initialize Steam|Failed to initialize authentication interface'){
-        'HLDS could not initialize Steam. Close the failed server, then retry. If it persists, repair CS 1.6 Integration and check Steam under the same Windows account.'
+        'HLDS could not initialize Steam. Open the Steam desktop app under this Windows account, sign in, and retry. If it still fails, repair CS 1.6 Integration.'
     }elseif($Recent -match 'FATAL ERROR|!m_bMounted|Assertion failed'){
         'HLDS reported a fatal engine error. Review the server log or repair CS 1.6 Integration before retrying.'
     }
@@ -115,12 +115,29 @@ function Assert-LobbyServerHealthy($Server,$Evidence){
     }
 }
 
+function Assert-LobbySteamRunning {
+    $steam=Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction SilentlyContinue
+    $image=if($steam.SteamPath){Join-Path $steam.SteamPath 'Steam.exe'}
+    $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
+    $running=$false
+    foreach($process in (Get-Process steam -ErrorAction SilentlyContinue)){
+        try {
+            if($image -and $process.SessionId -eq $session -and
+                $process.Path -ieq [IO.Path]::GetFullPath($image)){$running=$true}
+        }finally{$process.Dispose()}
+    }
+    if(!$running){
+        throw 'Open the Steam desktop app in this Windows session and sign in, then try starting the CS 1.6 lobby again.'
+    }
+}
+
 function Start-Lobby {
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     $bind=if($lanAddress){$lanAddress}else{"127.0.0.1"}
     $ErrorActionPreference='Stop'
     $env:SteamAppId="10";$env:SteamGameId="10"
     $profile=Get-LobbyConfiguration $root -Verify
+    if($profile.Manifest){Assert-LobbySteamRunning}
     $settings=$profile.Settings
     $server=(Resolve-Path -LiteralPath $settings.server_exe).ProviderPath
     $lab=Split-Path $server -Parent
@@ -400,12 +417,11 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
     $gameArgs=$gameArgs.Replace('+connect ',"$roleArgs +connect ")
     if($sandbox){
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
-        if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
         if($devTest){
             if(!$ServiceRoot -or $address -cne '127.0.0.1' -or (Test-InlineLobbyCancelled)){
                 throw 'Start Dev test requires a private Studio server.'
             }
-            if(Get-NetUDPEndpoint -LocalPort $clientPort -ErrorAction SilentlyContinue){throw 'The spectator UDP port is busy.'}
+            $script:devRunning=$true
             if($primary.Count -eq 0){
                 if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
                 $ordinary=Start-PrimaryLobbyClient $second $address $port -PreserveBindings
@@ -414,12 +430,13 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
                     Watch-InlineLobbyJoin $ordinary
                 }finally{$ordinary.Dispose()}
             }
-            $token=[guid]::NewGuid().ToString('N')
+        }
+        if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
+        if($devTest){
+            if(Get-NetUDPEndpoint -LocalPort $clientPort -ErrorAction SilentlyContinue){throw 'The spectator UDP port is busy.'}
             $ticket=Join-Path $script:lobbyAddonRoot 'dev-spectator.txt'
-            Write-InlineLobbyFile $ticket "$token 127.0.0.1:$clientPort"
-            $gameArgs=$gameArgs.Replace('+connect ',"+setinfo _rcdev $token +connect ")
             $script:devSpectator=@{image=$second;port=$clientPort;ticket=$ticket;
-                started=[DateTime]::UtcNow;until=[DateTime]::UtcNow.AddSeconds(35)}
+                started=[DateTime]::UtcNow;until=[DateTime]::UtcNow.AddSeconds(50);nextTicket=[DateTime]::MinValue}
         }
         try {
             $launch=Start-Process $launcher -WorkingDirectory (Split-Path $second) -ArgumentList ('/box:DefaultBox "'+$second+'" '+$gameArgs) -PassThru
