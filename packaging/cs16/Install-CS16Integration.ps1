@@ -244,6 +244,10 @@ try {
                 Expand-RuntimeZip $archive $game '^addons/yapb/'
                 $cfg=Join-Path $game 'addons/yapb/conf/yapb.cfg'
                 [IO.File]::WriteAllText($cfg,([IO.File]::ReadAllText($cfg) -replace '(?m)^yb_quota "9"','yb_quota "0"'),$utf8)
+            }elseif($d.id -eq 'amxx-cstrike'){
+                # The add-on also contains example configurations. The owned
+                # server uses the base configuration and loads these modules.
+                Expand-RuntimeZip $archive $game '^addons/amxmodx/modules/(?:cstrike|csx)_amxx\.dll$'
             }else{
                 Expand-RuntimeZip $archive $game '^addons/amxmodx/(?:dlls/amxmodx_mm\.dll|modules/(?:fakemeta|fun|hamsandwich|cstrike|csx)_amxx\.dll|data/(?:gamedata|lang)/|configs/(?:core\.ini|modules\.ini))'
             }
