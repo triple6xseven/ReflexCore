@@ -1,10 +1,14 @@
-## Unreleased - Local lobby controls
+## Unreleased - Local practice controls
 
-- Keep join progress and server errors on the server card. Copy the running lobby address for Favorites or copy the console join command.
-- Explain trusted LAN admission and give a one-click private fallback.
-- Disable stock idle kicks on the Studio server. Refill grenades for its teammate owner and Reflex. Extend the round clock on supported GameDLL builds.
+- Refill grenades for the teammate owner and Reflex. Extend the round clock on supported GameDLL builds.
 - Add readable H menu styles, a direct J round restart, a manual practice trigger, a practice turn rate and opt-in teammate bunny hop.
 - Accept an explicit Follow order from a distant teammate using one shared rendezvous. Display the current bomb countdown.
+
+## Unreleased - Studio lobby connection
+
+- Show join progress and server errors on the server card. Copy the running lobby's address for Favorites or copy its console join command.
+- Explain trusted LAN admission and offer a private start when LAN cannot start.
+- Disable stock idle kicks on the Studio server and request prolonged buying and the stock maximum round length.
 
 ## Unreleased - Local player control candidate
 
