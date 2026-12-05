@@ -47,6 +47,23 @@ pub(crate) enum Submission {
     CompletionReported,
 }
 
+impl Submission {
+    pub(crate) fn release_proven(self) -> bool {
+        matches!(self, Self::NotAttempted | Self::CompletionReported)
+    }
+}
+
+#[derive(Deserialize)]
+struct Terminal {
+    model: String,
+    done: bool,
+}
+
+pub(crate) fn terminal_reply(body: &str, model: &str) -> bool {
+    serde_json::from_str::<Terminal>(body)
+        .is_ok_and(|terminal| terminal.done && terminal.model == model)
+}
+
 /// A Windows share-deny handle serializes cooperating clients for a loopback port.
 pub(crate) fn lease(port: u16) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -129,7 +146,7 @@ async fn exchange(
     body: &str,
     port: u16,
     result: &mut Wire,
-    submission: &mut Submission,
+    submission: &std::cell::Cell<Submission>,
 ) -> Result<(), WireStatus> {
     if body.len() > 4096 {
         return Err(WireStatus::Oversize);
@@ -153,7 +170,7 @@ async fn exchange(
         Some(identity(&bounded(tags, 32768).await?, model).ok_or(WireStatus::ModelNotLocal)?);
     let start = Instant::now();
     result.sent = true;
-    *submission = Submission::AttemptUnconfirmed;
+    submission.set(Submission::AttemptUnconfirmed);
     let reply = client
         .post(format!("{base}/api/generate"))
         .header("Content-Type", "application/json")
@@ -162,10 +179,15 @@ async fn exchange(
         .await
         .map_err(|_| WireStatus::Unavailable)?;
     result.header_ms = Some(start.elapsed().as_millis() as u64);
-    *submission = Submission::EndpointResponded;
+    submission.set(Submission::EndpointResponded);
     let text = bounded(reply, 8192).await?;
     result.request_ms = Some(start.elapsed().as_millis() as u64);
     result.response_bytes = text.len();
+    // This witness belongs to this one transport exchange. Record it before an
+    // interrupt can withhold the semantic result from the caller.
+    if terminal_reply(&text, model) {
+        submission.set(Submission::CompletionReported);
+    }
     result.reply = Some(text);
     Ok(())
 }
@@ -174,7 +196,7 @@ pub(crate) fn generate(
     body: &str,
     port: u16,
     deadline: Instant,
-    cancelled: impl Fn() -> bool,
+    cancelled: impl Fn(Submission) -> bool,
     submission: &mut Submission,
 ) -> Result<Wire, Interrupted> {
     let mut result = Wire {
@@ -186,7 +208,7 @@ pub(crate) fn generate(
         header_ms: None,
         response_bytes: 0,
     };
-    if cancelled() {
+    if cancelled(*submission) {
         return Err(Interrupted::Cancelled);
     }
     if Instant::now() >= deadline {
@@ -198,22 +220,28 @@ pub(crate) fn generate(
     else {
         return Ok(result);
     };
+    let observed = std::cell::Cell::new(*submission);
     let status = runtime.block_on(async {
-        let operation = exchange(body, port, &mut result, submission);
+        let should_interrupt = || cancelled(observed.get());
+        let operation = exchange(body, port, &mut result, &observed);
         tokio::pin!(operation);
         loop {
             tokio::select! {
                 biased;
                 _ = tokio::time::sleep_until(deadline.into()) => return Err(Interrupted::Timeout),
-                done = &mut operation => {
-                    if cancelled() { return Err(Interrupted::Cancelled); }
-                    return Ok(done.err().unwrap_or(WireStatus::Ok));
-                }
-                _ = tokio::time::sleep(Duration::from_millis(12)) => if cancelled() { return Err(Interrupted::Cancelled); }
+                done = &mut operation => return Ok(done.err().unwrap_or(WireStatus::Ok)),
+                _ = tokio::time::sleep(Duration::from_millis(12)) => if should_interrupt() { return Err(Interrupted::Cancelled); }
             }
         }
-    })?;
-    result.status = status;
+    });
+    *submission = observed.get();
+    if cancelled(*submission) {
+        return Err(Interrupted::Cancelled);
+    }
+    if Instant::now() >= deadline {
+        return Err(Interrupted::Timeout);
+    }
+    result.status = status?;
     Ok(result)
 }
 
