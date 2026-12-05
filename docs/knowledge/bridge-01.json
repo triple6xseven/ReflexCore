@@ -15,6 +15,20 @@
       "validated": "2026-12-05"
     },
     {
+      "id": "windows-single-active-installation-02",
+      "component": "bridge",
+      "topic": "windows-single-active-installation",
+      "kind": "contract",
+      "statement": "After protected exact-head and main CI, promptly deploy qualified runtime and user-facing updates to the single canonical Windows installation. Public packages and releases require an explicit operator request.",
+      "rationale": "Tip-Top records source, local and public identities separately. A verified private rollback protects the previous qualified installation. Documentation-only changes leave the installed components at their verified revisions.",
+      "reference": "docs/WINDOWS-DOWNLOADS.md",
+      "commit": "0058e189d42eae988f7c42ec02617ffc13f25ffc",
+      "dependencies": ["AGENTS.md", "docs/WINDOWS-DOWNLOADS.md", "docs/TIP-TOP.md"],
+      "supersedes": "windows-single-active-installation-01",
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
       "id": "mcp-exact-task-identity-01",
       "component": "bridge",
       "topic": "mcp-exact-task-identity",
