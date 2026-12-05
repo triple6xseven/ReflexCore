@@ -1,5 +1,7 @@
 ## Unreleased - Local lobby feedback
 
+- Keep the active LAN address and direct-join options visible. Distinguish a network profile refusal from occupied or unavailable UDP port information.
+- Prefer the shorter estimated route when a CT searches for planted C4. Retain the C4 position the current life saw and use reachable, visible local sectors as a T post-plant fallback.
 - Keep the client join result visible when issuing a separate teammate command. Report the join request as soon as the operator clicks.
 - Allow the route executor to leave a waypoint it already occupies. Confirm the manual practice shot through an observed magazine decrease before consuming the request.
 - Explain trusted LAN admission in the server panel, keep Copy join command accessible, and report a join only after the selected client matches the live server's player record.

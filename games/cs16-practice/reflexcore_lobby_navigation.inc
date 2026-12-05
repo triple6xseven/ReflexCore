@@ -285,9 +285,11 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
         }else if(score<second){second=score;alternate=n;}
     }
     if(primary==NAV_NONE){
+        if(equal(g_reason,"searching_sites")) trace_retake("no_attachment",from);
         if(!g_probe && zone_goal && learning_mode()!=LEARN_OFF) learning_count(lr_no_route);
         return false;
     }
+    if(equal(g_reason,"searching_sites")) trace_retake("attachment",from,-1.0,-1.0,primary,parents[primary]);
     if(g_lr_in_flight && (!zone_goal || g_lr_primary!=primary+1 || g_lr_goal!=zone_goal ||
         get_distance_f(goal,g_episode_goal)>35.0)) finish_approach(lr_replanned,from,now);
     if(zone_goal){
@@ -358,6 +360,7 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
 
     if(g_nav_direct || !g_nav_cursor){
         if(now-g_nav_progress<=1.35 && nav_plane_distance(origin,goal)>=2.0 && nav_walk(origin,goal,trace)){
+            if(!g_nav_direct && equal(g_reason,"searching_sites")) trace_retake("direct_leg",origin);
             if(!g_nav_direct && !g_probe && equal(g_goal,"objective") && equal(g_reason,"approach_site") &&
                 g_site_choice>=0 && !g_lr_in_flight && now>=g_episode_retry && get_distance_f(origin,goal)>=80.0)
                 start_approach(origin,goal,now,1+g_site_choice,0,-1,floatround(get_distance_f(origin,goal)),-1);

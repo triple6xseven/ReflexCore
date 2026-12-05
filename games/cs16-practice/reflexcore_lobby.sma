@@ -30,6 +30,7 @@ public plugin_init()
     set_pcvar_num(g_pilot_ack,0);
     register_cvar("rc_lobby_studio","0");
     register_cvar("rc_lobby_supplies","0");
+    g_retake_trace=register_cvar("rc_lobby_retake_trace","0",FCVAR_SPONLY|FCVAR_UNLOGGED);
     register_clcmd("rc_lobby_bhop", "toggle_bhop");
     register_forward(FM_PlayerPreThink, "held_jump");
     register_clcmd("rc_bot_menu","bot_menu");

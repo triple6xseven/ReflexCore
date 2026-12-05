@@ -60,8 +60,11 @@ internal sealed class Cs16LobbySession : IDisposable
             return "exec reflexcore-lobby.cfg; connect " + endpoint;
         }
     }
-    internal bool PrivateRetryAvailable => !Active && State == "failed" &&
+    internal bool HasLanEndpoint => JoinCommand.Length != 0 && !Server("endpoint").StartsWith("127.0.0.1:", StringComparison.Ordinal);
+    internal bool LanNetworkSettingsAvailable => !Active && State == "failed" &&
         WidgetSettings.String(packet, "failure") == "lan_unavailable";
+    internal bool PrivateRetryAvailable => !Active && State == "failed" &&
+        WidgetSettings.String(packet, "failure") is "lan_unavailable" or "lan_ports_busy" or "lan_ports_unknown";
     internal string Actor(string key) =>
         packet.TryGetValue("actor", out var actor) && actor is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";

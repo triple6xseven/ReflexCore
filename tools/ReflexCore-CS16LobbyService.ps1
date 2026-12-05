@@ -268,17 +268,20 @@ function Invoke-InlineLobby {
             $script:port=$settings.lobby_port
         }
         if($ShowLan){
-            try{
-                $script:lanAddress=Get-LobbyLanAddress
-                $script:port=27015..27019 | Where-Object {!(Get-NetUDPEndpoint -LocalPort $_ -ErrorAction SilentlyContinue)} | Select-Object -First 1
-                if(!$script:port){throw 'All supported LAN ports are busy.'}
-            }catch{$failure='lan_unavailable';throw}
+            try{$script:lanAddress=Get-LobbyLanAddress}catch{$failure='lan_unavailable';throw}
+            try{$used=@(Get-NetUDPEndpoint -ErrorAction Stop | Select-Object -ExpandProperty LocalPort)}
+            catch{$failure='lan_ports_unknown';throw 'Windows could not report the local UDP ports. Retry LAN or start privately on this PC.'}
+            $script:port=27015..27019 | Where-Object {$_ -notin $used} | Select-Object -First 1
+            if(!$script:port){
+                $failure='lan_ports_busy'
+                throw 'All LAN UDP ports (27015-27019) are in use. Retry after one becomes free, or start privately on this PC.'
+            }
         }
         Write-InlineLobbyState 'starting' 'Preparing the owned local lobby.' $null $null
         $owned=Start-Lobby
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
-        $detail=if($ShowLan){"In CS 1.6, open Find Servers, select LAN and refresh."}else{"Private on this PC. Choose Join Studio server to play."}
+        $detail='Choose Join Studio server to play.'
         $identity=Split-Path $inlineSession -Leaf
         $orderFile=Join-Path $script:lobbyAddonRoot 'order.txt'
         $packetKey=''

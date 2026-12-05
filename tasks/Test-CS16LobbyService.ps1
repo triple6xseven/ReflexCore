@@ -23,7 +23,7 @@ if(!$source.Contains($original)){throw 'Inline lobby mutex no longer found.'}
 [IO.File]::WriteAllText($engine,$source.Replace($original,('Local\ReflexCoreLobbyFixture-'+$token)))
 $helper=Join-Path $fixture 'Fixture.ps1'
 [IO.File]::WriteAllText($helper,@'
-param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan)
+param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[string]$LanTestMode)
 $ErrorActionPreference='Stop'
 $private=$Base
 $root=$Base
@@ -49,7 +49,15 @@ function Open-LobbyClient {
     [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join')
     'Fixture join status.'
 }
-function Get-LobbyLanAddress { throw 'No trusted LAN address in this fixture.' }
+function Get-LobbyLanAddress {
+    if($LanTestMode){return '192.168.3.4'}
+    throw 'No trusted LAN address in this fixture.'
+}
+if($LanTestMode -eq 'busy'){
+    function Get-NetUDPEndpoint { 27015..27019 | ForEach-Object {[pscustomobject]@{LocalPort=$_}} }
+}elseif($LanTestMode -eq 'unknown'){
+    function Get-NetUDPEndpoint { throw 'Simulated UDP inventory failure.' }
+}
 # The fixture has a real Windows UDP endpoint and no game window. Only the
 # initiating PowerShell process stands in for the ordinary game window.
 function Get-OrdinaryPlayerImage($ClientProcess){ if($ClientProcess.Id -eq $OwnerProcessId){return (Join-Path $Base 'client/hl.exe')} }
@@ -58,7 +66,7 @@ Invoke-InlineLobby
 $workers=@()
 $sessions=@()
 $owner=[Diagnostics.Process]::GetCurrentProcess()
-function New-Session([switch]$AlreadyCancelled,[switch]$Lan){
+function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy','unknown')][string]$LanTestMode){
     $session=Join-Path $fixture ('runtime/cs16-lobby/'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($session)
     if($AlreadyCancelled){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}
@@ -66,6 +74,7 @@ function New-Session([switch]$AlreadyCancelled,[switch]$Lan){
         '" -ServiceRoot "'+$session+'" -OwnerProcessId '+$owner.Id+
         ' -OwnerCreationFileTime '+$owner.StartTime.ToUniversalTime().ToFileTimeUtc()
     if($Lan){$cmd+=' -ShowLan'}
+    if($LanTestMode){$cmd+=' -LanTestMode '+$LanTestMode}
     $proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $cmd -WindowStyle Hidden -PassThru
     $script:workers+=@($proc)
     $script:sessions+=@($session)
@@ -99,6 +108,10 @@ try{
     if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'Pre-start cancellation created an owned child.'}
     $lan=New-Session -Lan
     Wait-Result { $s=Read-State $lan; $s.state -ceq 'failed' -and $s.failure -ceq 'lan_unavailable' } 'LAN refusal did not offer a private restart.'
+    $busyLan=New-Session -Lan -LanTestMode busy
+    Wait-Result { $s=Read-State $busyLan; $s.state -ceq 'failed' -and $s.failure -ceq 'lan_ports_busy' } 'Busy LAN ports were reported as a network-profile problem.'
+    $unknownLan=New-Session -Lan -LanTestMode unknown
+    Wait-Result { $s=Read-State $unknownLan; $s.state -ceq 'failed' -and $s.failure -ceq 'lan_ports_unknown' } 'Unavailable UDP inventory was reported as free ports.'
     if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'LAN refusal silently started a private server.'}
 
     $live=New-Session

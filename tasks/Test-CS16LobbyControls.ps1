@@ -40,7 +40,7 @@ try{
         $type.GetField('session',$flags).SetValue($control,$session)
         $type.GetField('worker',$flags).SetValue($control,$worker)
         foreach($case in @(
-            @{state='running';endpoint='192.168.1.5:27016';port=27016;valid=$true},
+            @{state='running';endpoint='192.168.1.5:27016';port=27016;valid=$true;lan=$true},
             @{state='running';endpoint='127.0.0.1:27164';port=27164;valid=$true},
             @{state='failed';endpoint='192.168.1.5:27016';port=27016;valid=$false},
             @{state='running';endpoint='192.168.1.5:27015';port=27016;valid=$false},
@@ -53,6 +53,21 @@ try{
             $actual=$type.GetProperty('JoinCommand',$flags).GetValue($control)
             $expected=if($case.valid){'exec reflexcore-lobby.cfg; connect '+$case.endpoint}else{''}
             if($actual -cne $expected){throw "Incorrect join command for $($case.state) $($case.endpoint)"}
+            $hasLan=$type.GetProperty('HasLanEndpoint',$flags).GetValue($control)
+            if($hasLan -ne [bool]$case.lan){throw "Incorrect LAN status for $($case.state) $($case.endpoint)"}
+        }
+        foreach($failure in 'lan_unavailable','lan_ports_busy','lan_ports_unknown',''){
+            $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=$id;state='failed';failure=$failure}
+            [IO.File]::WriteAllText($status,($packet|ConvertTo-Json -Compress))
+            $type.GetField('lastRead',$flags).SetValue($control,[DateTime]::MinValue)
+            [void]$type.GetMethod('Refresh',$flags).Invoke($control,$null)
+            $type.GetField('worker',$flags).SetValue($control,$null)
+            try{
+                if($type.GetProperty('LanNetworkSettingsAvailable',$flags).GetValue($control) -ne ($failure -ceq 'lan_unavailable') -or
+                   $type.GetProperty('PrivateRetryAvailable',$flags).GetValue($control) -ne [bool]$failure){
+                    throw "Wrong recovery options for LAN failure '$failure'."
+                }
+            }finally{$type.GetField('worker',$flags).SetValue($control,$worker)}
         }
     }finally{$type.GetField('worker',$flags).SetValue($control,$null);$worker.Dispose();$worker=$null;$control.Dispose()}
     foreach($valid in $true,$false){

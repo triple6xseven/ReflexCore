@@ -51,8 +51,14 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(access, "Lobby visibility");
         Space(play, access, 8);
         var accessHint = Detail("");
-        access.SelectionChanged += (_, _) => accessHint.Text = access.SelectedIndex == 1
-            ? "Other players on your private network can join. Start only on a trusted network." : "";
+        void RefreshAccessHint(bool lan)
+        {
+            accessHint.Text = lan
+                ? "In CS 1.6, refresh Find Servers → LAN. If the lobby is missing, use Join Studio server or Copy join command."
+                : !csLobby.Active && csLobby.State != "failed" && access.SelectedIndex == 1
+                    ? "Other players on your private network can join. Start only on a trusted network." : "";
+        }
+        access.SelectionChanged += (_, _) => RefreshAccessHint(csLobby.HasLanEndpoint);
         Space(play, accessHint, 2);
         Space(play, rows, 10);
 
@@ -200,7 +206,9 @@ public sealed partial class StudioWindow
             }
             RefreshServerActions();
             retryPrivate.Visibility = csLobby.PrivateRetryAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
-            networkSettings.Visibility = retryPrivate.Visibility;
+            networkSettings.Visibility = csLobby.LanNetworkSettingsAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            var lan = csLobby.HasLanEndpoint;
+            RefreshAccessHint(lan);
             access.IsEnabled = !csLobby.Active;
             join.IsEnabled = csLobby.Ready && !csLobby.RestartingClient;
             join.Content = csLobby.RestartingClient ? "Waiting for CS to restart…" : csLobby.JoinOffer == "restart" ?
@@ -233,7 +241,9 @@ public sealed partial class StudioWindow
                 "failed" => "Server unavailable",
                 _ => "Server stopped"
             };
-            notice.Text = csLobby.Ready ? "Studio lobby  ·  " + csLobby.Server("endpoint") + "\n" + csLobby.Detail : csLobby.Detail;
+            notice.Text = csLobby.Ready
+                ? (lan ? "LAN server" : "Studio lobby") + "  ·  " + csLobby.Server("endpoint") + "\n" + csLobby.Detail
+                : csLobby.Detail;
             bool live = csLobby.FreshActorPacket;
             var goal = live ? csLobby.Actor("goal") : "";
             if (goal.Length > 0)

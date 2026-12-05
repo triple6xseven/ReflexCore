@@ -29,7 +29,7 @@ new g_goal[20]="follow",g_reason[36]="waiting_for_actor",g_last[32]="none";
 new bool:g_probe, g_site_choice = -1;
 new bool:g_look_fixed, Float:g_look_point[3];
 new g_bomb[14]="unknown", bool:g_plant_observed, Float:g_planted_at;
-new g_bomb_ent, g_defuser, g_defuser_life;
+new g_bomb_ent, g_defuser, g_defuser_life, g_retake_trace;
 new Float:g_bomb_point[3],Float:g_bomb_deadline,Float:g_escape_goal[3],Float:g_escape_until;
 new Float:g_use_goal[3],Float:g_use_goal_until;
 new bool:g_holding_defuse;
@@ -131,6 +131,7 @@ reset_actor_life()
     g_defense_until=g_defense_since=g_next_jump=g_jump_until=g_drop_retry=g_drop_start=0.0;
     g_drop_seen_at=g_drop_plan_at=0.0;g_drop_has_takeoff=false;
     g_escape_until=g_use_goal_until=0.0;g_holding_defuse=false;
+    g_bomb_ent=0;
     cancel_approach(lr_life_ended);
     g_episode_retry=0.0;
     nav_reset();
@@ -346,26 +347,40 @@ bool:line_to(const Float:point[3],const Float:eye[3],actor)
 bool:known_bomb(const Float:eye[3],Float:point[3])
 {
     if(!g_plant_observed) return false;
-    new entity=0,model[48];
+    new entity=0,model[48],classname[16];
+    if(g_bomb_ent && pev_valid(g_bomb_ent)==2){
+        pev(g_bomb_ent,pev_classname,classname,charsmax(classname));
+        pev(g_bomb_ent,pev_model,model,charsmax(model));
+        if(equal(classname,"grenade") && equal(model,"models/w_c4.mdl")){
+            // This planted charge has already been seen in this life. Keep
+            // the observed position while routing around walls or away from it.
+            copy_point(point,g_bomb_point);
+            return true;
+        }
+    }
+    if(g_bomb_ent){
+        g_bomb_ent=0;
+        g_use_goal_until=0.0;
+    }
     while((entity=engfunc(EngFunc_FindEntityByString,entity,"classname","grenade"))>0){
         if(pev_valid(entity)!=2) continue;
         pev(entity,pev_model,model,charsmax(model));
         if(!equal(model,"models/w_c4.mdl")) continue;
         pev(entity,pev_origin,point);point[2]+=4.0;
         if(get_distance_f(eye,point)>=1400.0) continue;
-        if(entity!=g_bomb_ent && nav_plane_distance(eye,point)>=48.0 &&
+        if(nav_plane_distance(eye,point)>=48.0 &&
             floatabs(angle_delta(g_yaw,floatatan2(point[1]-eye[1],point[0]-eye[0],degrees)))>85.0) continue;
         new trace=create_tr2(),bool:seen=visible_drop_point(entity,eye,point,trace);free_tr2(trace);
         if(seen){
-            if(!g_bomb_ent || get_distance_f(point,g_bomb_point)>8.0) g_use_goal_until=0.0;
+            g_use_goal_until=0.0;
             g_bomb_ent=entity;copy_point(g_bomb_point,point);
             new Float:deadline=cs_get_c4_explode_time(entity);
             if(deadline>=g_planted_at && deadline<=g_planted_at+600.0) g_bomb_deadline=deadline;
+            new Float:origin[3];pev(g_reflex,pev_origin,origin);
+            trace_retake("c4_first_seen",origin);
             return true;
         }
-        if(g_bomb_ent==entity){copy_point(point,g_bomb_point);return true;}
     }
-    g_bomb_ent=0;
     return false;
 }
 
@@ -573,14 +588,53 @@ bool:nearby_cover(const Float:origin[3],const Float:threat[3],Float:result[3])
     return best<99999.0;
 }
 
-// Select an eye position with a view onto a mapped approach. Reuse it until
-// the decision expires. Cover for reloading still uses its separate predicate.
+defense_rear_cover(const bool:wall[8],heading)
+{
+    new rear=(heading+4)%8;
+    return (wall[rear] ? 180 : 0)+(wall[(rear+1)%8] ? 48 : 0)+(wall[(rear+7)%8] ? 48 : 0);
+}
+
+defense_local_sectors(const bool:wall[8],&primary,&secondary)
+{
+    new bestCover=-1;
+    primary=secondary=-1;
+    for(new sector=0;sector<8;sector++){
+        if(wall[sector]) continue;
+        new cover=defense_rear_cover(wall,sector);
+        if(cover<=bestCover) continue;
+        bestCover=cover;primary=sector;
+    }
+    if(primary<0) return bestCover;
+    new bestGap=1;
+    for(new sector=0;sector<8;sector++){
+        if(wall[sector]) continue;
+        new gap=sector>primary ? sector-primary : primary-sector;
+        if(gap>4) gap=8-gap;
+        if(gap<=bestGap) continue;
+        bestGap=gap;secondary=sector;
+    }
+    return bestCover;
+}
+
+defense_sector_point(Float:point[3],const Float:eye[3],sector)
+{
+    copy_point(point,eye);
+    point[0]+=88.0*floatcos(float(sector*45),degrees);
+    point[1]+=88.0*floatsin(float(sector*45),degrees);
+}
+
+// Select an eye position with a view onto a mapped approach, then fall back
+// to visible local space for T post-plant defense when the graph has no lane.
+// Cover for reloading still uses its separate predicate.
 defend_site(const Float:origin[3],const Float:objective[3],Float:now)
 {
     if(!g_defense_since) g_defense_since=now;
     if(now>=g_defense_until){
         new trace=create_tr2(), Float:eye[3], Float:point[3], Float:best=-99999.0;
         new bool:recent=g_plant_observed && g_detection_at>0.0 && now-g_detection_at<1.2;
+        new bool:postPlant=g_plant_observed && cs_get_user_team(g_reflex)==CS_TEAM_T;
+        new Float:localBest=-99999.0, Float:localPosition[3], Float:localLane[3], Float:localSide[3];
+        new bool:localHasSide;
         g_defense_seen_lane=g_defense_has_side=false;
         // Keep one nearby legal position per quadrant, independent of file order.
         new Float:positions[9][3], Float:near[4], bool:filled[9];filled[0]=true;
@@ -610,18 +664,27 @@ defend_site(const Float:origin[3],const Float:objective[3],Float:now)
             new Float:pos[3], bool:wall[8];copy_point(pos,positions[k]);
             copy_point(eye,pos);eye[2]+=18.0;
             for(new s=0;s<8;s++){
-                copy_point(point,eye);point[0]+=88.0*floatcos(float(s*45),degrees);
-                point[1]+=88.0*floatsin(float(s*45),degrees);
+                defense_sector_point(point,eye,s);
                 wall[s]=!line_to(point,eye,g_reflex);
+            }
+            if(postPlant){
+                new primary,secondary;
+                new cover=defense_local_sectors(wall,primary,secondary);
+                new Float:score=float(cover)-0.25*nav_plane_distance(pos,origin);
+                if(primary>=0 && score>localBest){
+                    localBest=score;copy_point(localPosition,pos);
+                    defense_sector_point(localLane,eye,primary);
+                    localHasSide=secondary>=0 && !recent;
+                    if(localHasSide) defense_sector_point(localSide,eye,secondary);
+                }
             }
             new Float:seenDistance=nav_plane_distance(pos,g_last_detection);
             for(new lane=0;lane<g_nav_count;lane++){
                 copy_point(point,g_nav_node[lane]);point[2]+=18.0;
                 new Float:span=nav_plane_distance(pos,point);
                 if(span<112.0 || span>550.0 || get_distance_f(objective,point)<112.0) continue;
-                new rear=(bearing(pos,point)+4)%8;
                 new Float:score=floatmin(span,320.0)-0.25*nav_plane_distance(pos,origin)
-                    +(wall[rear] ? 180.0 : 0.0)+(wall[(rear+1)%8] ? 48.0 : 0.0)+(wall[(rear+7)%8] ? 48.0 : 0.0);
+                    +float(defense_rear_cover(wall,bearing(pos,point)));
                 new bool:seenLane=false;
                 if(recent && seenDistance>=8.0){
                     // A unit-vector dot product of cos(45 degrees) bounds the
@@ -638,10 +701,13 @@ defend_site(const Float:origin[3],const Float:objective[3],Float:now)
         }
         g_defense_until=recent ? g_detection_at+1.2 : now+4.0;
         if(best==-99999.0){
-            // Uncovered graph area: retain the current heading and goal,
-            // without treating the concealed objective as an observation lane.
-            copy_point(g_defense_position,origin);
-            copy_point(g_defense_lane,origin);
+            if(localBest!=-99999.0){
+                copy_point(g_defense_position,localPosition);copy_point(g_defense_lane,localLane);
+                g_defense_has_side=localHasSide;
+                if(localHasSide) copy_point(g_defense_side,localSide);
+            }else{
+                copy_point(g_defense_position,origin);copy_point(g_defense_lane,origin);
+            }
         }else if(!recent){
             copy_point(eye,g_defense_position);eye[2]+=18.0;
             new primary=bearing(eye,g_defense_lane);
@@ -749,30 +815,58 @@ bool:pursue_drop(const Float:origin[3],const Float:item[3],Float:now)
     return true;
 }
 
+trace_retake(const event[],const Float:origin[3],Float:cost0=-1.0,Float:cost1=-1.0,entry=NAV_NONE,next=NAV_NONE)
+{
+    if(!g_plant_observed || !g_retake_trace || !get_pcvar_num(g_retake_trace) ||
+       !owned_reflex() || cs_get_user_team(g_reflex)!=CS_TEAM_CT) return;
+    new ip[32];get_cvar_string("ip",ip,charsmax(ip));
+    if(!equal(ip,"127.0.0.1")) return;
+    server_print("[RC_RETAKE_PLAN] userid=%d life=%d round=%d time=%.3f event=%s reason=%s site=%d known=%d cost0=%.1f cost1=%.1f from=%.1f,%.1f,%.1f entry=%d next=%d",
+        g_reflex_userid,g_player_life[g_reflex],g_round,get_gametime(),event,g_reason,g_site_choice,g_bomb_ent!=0,
+        cost0,cost1,origin[0],origin[1],origin[2],entry,next);
+}
+
+site_by_cost(Float:first,Float:second,round,bool:retake)
+{
+    if(first==second || (!retake && floatmax(first,second)<=1.25*floatmin(first,second))) return round%2;
+    return second<first ? 1 : 0;
+}
+
 bool:site_target(CsTeams:team,const Float:origin[3],Float:goal[3])
 {
     new a=nav_team_site(team,0),b=nav_team_site(team,1);
     if(a<0 && b<0) return false;
     if(g_site_choice<0){
+        new Float:da=-1.0,Float:db=-1.0;
         if(a<0) g_site_choice=1;
         else if(b<0) g_site_choice=0;
         else{
             // Compare actual directed routes from the current floor. Two goals
             // separated by a wall or a drop can look equally close in 3D.
-            static Float:costA[NAV_LIMIT],Float:costB[NAV_LIMIT],parents[NAV_LIMIT];
-            new trace=create_tr2(),Float:da=999999.0,Float:db=999999.0;
-            nav_goal_costs(g_nav_node[a],trace,costA,parents,g_reflex,NAV_NONE,NAV_NONE);
-            nav_goal_costs(g_nav_node[b],trace,costB,parents,g_reflex,NAV_NONE,NAV_NONE);
+            static Float:costA[NAV_LIMIT],Float:costB[NAV_LIMIT],parentsA[NAV_LIMIT],parentsB[NAV_LIMIT];
+            new trace=create_tr2();
+            da=nav_at(origin,g_nav_node[a],22.0) ? 0.0 : 999999.0;
+            db=nav_at(origin,g_nav_node[b],22.0) ? 0.0 : 999999.0;
+            nav_goal_costs(g_nav_node[a],trace,costA,parentsA,g_reflex,NAV_NONE,NAV_NONE);
+            nav_goal_costs(g_nav_node[b],trace,costB,parentsB,g_reflex,NAV_NONE,NAV_NONE);
             for(new n=0;n<g_nav_count;n++){
                 new Float:attach=get_distance_f(origin,g_nav_node[n]);
-                if((attach+costA[n]>=da && attach+costB[n]>=db) || !nav_walk(origin,g_nav_node[n],trace)) continue;
+                if(attach+costA[n]>=da && attach+costB[n]>=db) continue;
+                if(nav_plane_distance(origin,g_nav_node[n])<2.0){
+                    // Price the same occupied outgoing edges that nav_plan
+                    // can execute, independently for each site.
+                    if(attach>=2.0) continue;
+                    if(parentsA[n]!=NAV_NONE) da=floatmin(da,attach+costA[n]);
+                    if(parentsB[n]!=NAV_NONE) db=floatmin(db,attach+costB[n]);
+                    continue;
+                }
+                if(!nav_walk(origin,g_nav_node[n],trace)) continue;
                 da=floatmin(da,attach+costA[n]);db=floatmin(db,attach+costB[n]);
             }
             free_tr2(trace);
-            if(da>=999999.0 && db>=999999.0) g_site_choice=g_round%2;
-            else if(floatmax(da,db)<=1.25*floatmin(da,db)) g_site_choice=g_round%2;
-            else g_site_choice=db<da ? 1 : 0;
+            g_site_choice=site_by_cost(da,db,g_round,g_plant_observed && team==CS_TEAM_CT);
         }
+        trace_retake("site_choice",origin,da,db);
     }
     new node=nav_team_site(team,g_site_choice);
     if(node==NAV_NONE) return false;
@@ -915,6 +1009,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
             if(nav_team_site(team,alternate)>=0 && !g_site_failed[alternate]){
                 g_site_failed[g_site_choice]=1;
                 g_site_choice=alternate;
+                trace_retake("site_searched",origin);
                 g_site_retry=now+0.75;
                 g_site_route_failures=0;
                 nav_reset();
@@ -942,6 +1037,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
     new alternate=1-g_site_choice;
     if(nav_team_site(team,alternate)>=0 && !g_site_failed[alternate]) g_site_choice=alternate;
     else {g_site_failed[0]=g_site_failed[1]=0;}
+    trace_retake("site_route_failed",origin);
     g_site_retry=now+1.25;
     g_site_route_failures=0;
     g_site_watch_id=-1;
