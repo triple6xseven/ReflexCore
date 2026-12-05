@@ -1,6 +1,7 @@
 ## Unreleased - Deterministic owned copy admission
 
 - Route the explicitly authorized Focused copy fixture directly through the verified composition even when a model is configured. Keep semantic diagnostics read-only and report cumulative controller verification time.
+- Reject byte-identical replacements of an owned source and retain an unowned replacement during teardown.
 
 ## Unreleased - Focused owned copy pilot
 
