@@ -149,3 +149,5 @@ Download [Valve SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) and
 Keep the setup EXE for inspection, repair, rollback and uninstall. Use the same managed destination for repair. Setup keeps original files in the Valve source and client folders. It removes its unchanged files on uninstall and preserves generated or changed files. **Choose client and install keys** is a separate action with its existing backup flow. [Dependency inventory](CS16-INTEGRATION-DEPENDENCIES.md).
 
 **Save layout**, **Restore layout** and **Reset layout** apply to the verified Dev test windows. **Stop Dev test** stops its preview and requests a normal close for the game windows it launched and can still identify. Confirm Quit if the client prompts. A private Studio server started by Dev test stops with that test. A previously started Studio server stays open.
+
+Sandboxie Plus is optional. **Start local teammate** and **Join Studio server** use the ordinary client. Only the spectator and **Start Dev test** use Sandboxie.

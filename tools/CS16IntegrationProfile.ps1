@@ -61,6 +61,18 @@ function Assert-Cs16IntegrationX86([string]$Path, [switch]$Dll) {
     }finally{$stream.Dispose()}
 }
 
+function Get-Cs16IntegrationClientMap([string]$Client,[string]$Digest) {
+    Assert-Cs16IntegrationX86 $Client
+    if([IO.Path]::GetFileName($Client) -ine 'hl.exe'){throw 'Choose the Counter-Strike hl.exe file.'}
+    $game=Join-Path (Split-Path $Client -Parent) 'cstrike'
+    Assert-Cs16IntegrationX86 (Join-Path $game 'dlls/mp.dll') -Dll
+    foreach($name in 'de_dust2','de_reflex_dust2'){
+        $path=Get-Cs16IntegrationChild $game "maps/$name.bsp"
+        if([IO.File]::Exists($path) -and (Get-FileHash -LiteralPath $path).Hash -ieq $Digest){return $name}
+    }
+    throw 'This client has neither the supported Dust II map nor the verified ReflexCore practice map.'
+}
+
 function Get-Cs16IntegrationProfile([string]$StudioRoot,[switch]$Verify) {
     $pointer=Get-Cs16IntegrationPointer $StudioRoot
     Assert-LobbyClientPath $pointer
@@ -89,6 +101,11 @@ function Get-Cs16IntegrationProfile([string]$StudioRoot,[switch]$Verify) {
     }
     $server=Join-Path $slot 'server'
     $exe=Join-Path $server 'hlds.exe'
+    $map=if($manifest.map){$manifest.map}else{'de_dust2'}
+    if($map -cnotin 'de_dust2','de_reflex_dust2' -or
+        $manifest.critical."cstrike/maps/$map.bsp" -ine $manifest.build.map_sha256){
+        throw 'The practice map is not sealed in this integration.'
+    }
     if($Verify){
         foreach($file in $manifest.critical.PSObject.Properties){
             Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild $server $file.Name) $file.Value
@@ -96,12 +113,14 @@ function Get-Cs16IntegrationProfile([string]$StudioRoot,[switch]$Verify) {
         Assert-Cs16IntegrationX86 $exe
         Assert-Cs16IntegrationX86 (Join-Path $server 'cstrike/dlls/mp.dll') -Dll
         if($record.client){
-            Assert-Cs16IntegrationX86 $record.client
-            Assert-Cs16IntegrationHash (Join-Path (Split-Path $record.client -Parent) 'cstrike/maps/de_dust2.bsp') $manifest.build.map_sha256
+            $clientMap=Get-Cs16IntegrationClientMap $record.client $manifest.build.map_sha256
+            if($clientMap -cne $map){
+                Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild (Split-Path $record.client -Parent) "cstrike/maps/$map.bsp") $manifest.build.map_sha256
+            }
         }
     }
     [pscustomobject]@{
-        Settings=[pscustomobject]@{server_exe=$exe;client_exe=$record.client}
+        Settings=[pscustomobject]@{server_exe=$exe;client_exe=$record.client;map=$map}
         Build=$manifest.build
         Record=$record
         Manifest=$manifest

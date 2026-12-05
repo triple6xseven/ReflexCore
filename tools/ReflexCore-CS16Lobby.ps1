@@ -72,12 +72,13 @@ function Start-Lobby {
         Move-Item -LiteralPath $package -Destination $bot
         Remove-Item -LiteralPath $archive
     }
-    if(!(Test-Path (Join-Path $bot 'data/graph/de_dust2.graph'))){throw 'Missing YaPB Dust II navigation graph.'}
+    $mapName=if($profile.Manifest){$settings.map}else{'de_dust2'}
+    if(!(Test-Path (Join-Path $bot "data/graph/$mapName.graph"))){throw 'Missing YaPB Dust II navigation graph.'}
     if((Get-FileHash (Join-Path $bot 'bin/yapb.dll')).Hash -ne '7F4C2F661E8F177FB3AA14B54FE370482C74A00AF432C884CB928B76CDDF4504'){throw 'The installed YaPB version differs from the supported 4.4.957 build.'}
     $lobby=Join-Path $addons 'reflex-lobby'
     [void][IO.Directory]::CreateDirectory($lobby)
     $planner=Join-Path $root 'examples/plan_cs16_bsp_route.py'
-    $map=Join-Path $game 'maps/de_dust2.bsp'
+    $map=Join-Path $game "maps/$mapName.bsp"
     $mapSha=(Get-FileHash -LiteralPath $map).Hash
     if($prepared -and ($prepared.schema -cne 'reflexcore.cs16.lobby-build.v1' -or
         $prepared.server_sha256 -ine (Get-FileHash -LiteralPath $server).Hash -or $prepared.map_sha256 -ine $mapSha -or
@@ -166,7 +167,7 @@ function Start-Lobby {
     $configName=if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){'rc_lobby_probe.cfg'}else{'rc_lobby.cfg'}
     $commands+="echo REFLEX_LOBBY_CONFIG_$learningSession"
     [IO.File]::WriteAllLines((Join-Path $game $configName),[string[]]$commands)
-    $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll$loaderArgs +ip $bind +sv_lan 1 -port $port +maxplayers 32 +servercfgfile $configName +map de_dust2"
+    $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll$loaderArgs +ip $bind +sv_lan 1 -port $port +maxplayers 32 +servercfgfile $configName +map $mapName"
     $script:logPath=Join-Path $lab 'qconsole.log'
     $script:offset=if(Test-Path $logPath){(Get-Item $logPath).Length}else{0}
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}

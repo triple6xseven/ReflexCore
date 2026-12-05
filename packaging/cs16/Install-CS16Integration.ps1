@@ -288,13 +288,17 @@ try {
         $previousSlot=Join-Path (LocalPath $previous.location) $previous.slot
         Assert-Cs16IntegrationHash (Join-Path $previousSlot 'integration.json') $previous.manifest_sha256
         $manifest=Read-Cs16IntegrationJson (Join-Path $previousSlot 'integration.json') 524288
-        if($manifest.version -cne ([IO.File]::ReadAllText($versionFile)).Trim()){throw 'The previous integration requires its matching Studio version.'}
+        $revisionFile=Join-Path $Studio 'SOURCE-REVISION.txt'
+        Assert-LobbyClientPath $revisionFile
+        if($manifest.version -cne ([IO.File]::ReadAllText($versionFile)).Trim() -or
+           $manifest.revision -cne ([IO.File]::ReadAllText($revisionFile)).Trim()){
+            throw 'Switch to the previous matching Studio build before rolling back its integration.'
+        }
         foreach($file in $manifest.critical.PSObject.Properties){
             Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild (Join-Path $previousSlot 'server') $file.Name) $file.Value
         }
         Assert-SetupRunning
-        Write-Json $pointer $previous $null
-        Write-Json $previousFile $old $null
+        Write-Json $pointer $previous $previousFile
         Write-Output 'Previous verified integration selected.'
         return
     }
@@ -327,11 +331,10 @@ try {
     if($AcquireServer -and !$Client){throw 'Choose hl.exe from your installed Counter-Strike 1.6 game.'}
     if(!$AcquireServer){$ServerSource=LocalPath $ServerSource}
     $Destination=LocalPath $Destination
-    if($Client){$Client=LocalPath $Client; Assert-Cs16IntegrationX86 $Client
-        if([IO.Path]::GetFileName($Client) -ine 'hl.exe'){throw 'Choose the Counter-Strike hl.exe file.'}
+    $map='de_dust2'
+    if($Client){$Client=LocalPath $Client
         $clientRoot=Split-Path $Client -Parent
-        Assert-Cs16IntegrationX86 (Join-Path $clientRoot 'cstrike/dlls/mp.dll') -Dll
-        Assert-Cs16IntegrationHash (Join-Path $clientRoot 'cstrike/maps/de_dust2.bsp') $payload.valve.'cstrike/maps/de_dust2.bsp'
+        $map=Get-Cs16IntegrationClientMap $Client $payload.build.map_sha256
     }
     if((!$AcquireServer -and (Overlaps $Destination $ServerSource)) -or (Overlaps $Destination $Studio) -or
         ($Client -and (Overlaps $Destination $clientRoot))){
@@ -424,8 +427,16 @@ try {
         }
         $graph='cstrike/addons/yapb/data/graph/de_dust2.graph'
         $critical[$graph]=(Get-FileHash -LiteralPath (Join-Path $server $graph)).Hash
+        if($map -ceq 'de_reflex_dust2'){
+            $alias="cstrike/maps/$map.bsp"
+            $aliasGraph="cstrike/addons/yapb/data/graph/$map.graph"
+            Copy-Plain (Join-Path $server 'cstrike/maps/de_dust2.bsp') (Join-Path $server $alias)
+            Copy-Plain (Join-Path $server $graph) (Join-Path $server $aliasGraph)
+            $critical[$alias]=$payload.build.map_sha256
+            $critical[$aliasGraph]=$critical[$graph]
+        }
         $manifest=[ordered]@{schema='reflexcore.cs16.integration.v1';version=$payload.version;revision=$payload.revision;
-            lobby_version=$payload.lobby_version;dependencies=$payload.dependencies;build=$payload.build;critical=$critical}
+            lobby_version=$payload.lobby_version;dependencies=$payload.dependencies;build=$payload.build;critical=$critical;map=$map}
         Write-Json (Join-Path $stage 'integration.json') $manifest $null
         $inventory=[ordered]@{}
         foreach($file in (PlainFiles $stage)){
