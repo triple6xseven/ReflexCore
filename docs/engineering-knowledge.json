@@ -380,6 +380,13 @@
     },
     {
       "component": "bridge",
+      "topic": "cs16-beta-short-retake",
+      "shard": "bridge-01",
+      "keys": ["CT short rail", "owned B retake", "raised C4"],
+      "record_ids": ["cs16-beta-short-retake-01"]
+    },
+    {
+      "component": "bridge",
       "topic": "cs16-approach-learning",
       "shard": "bridge-01",
       "keys": ["cs16-approach-v1", "approach scorer", "policy gate"],

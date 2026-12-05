@@ -526,6 +526,23 @@
       "created": "2026-12-01",
       "validated": "2026-12-01",
       "supersedes": "cross-session-recovery-01"
+    },
+    {
+      "id": "cs16-beta-short-retake-01",
+      "component": "bridge",
+      "topic": "cs16-beta-short-retake",
+      "kind": "experiment",
+      "statement": "A matched owned Dust II pair verified grounded rail and crate travel and same-actor engine defuse in the candidate. The baseline exploded.",
+      "rationale": "The controlled pair does not qualify active-opponent combat or the reverse path. A separate staged round verified credited raised-C4 acquisition and same-life inventory.",
+      "reference": "docs/CS16-BENCHMARK.md",
+      "commit": "666618f66f1a325ee7edde9314ccd508a0102c5b",
+      "tested_commit": "4b0be220ed3ae556177e864c83a4ad16efcf2831",
+      "dependencies": [
+        "games/cs16-practice/reflexcore_lobby_actor.inc",
+        "games/cs16-practice/reflexcore_lobby_navigation.inc"
+      ],
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
     }
   ]
 }

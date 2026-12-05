@@ -116,4 +116,3 @@ Candidate `4b0be220ed3ae556177e864c83a4ad16efcf2831` was compared with installed
 - Active defense: the first B setup failed before a verified plant. These measurements do not qualify T post-plant handling, a retake against active opponents, the reverse traversal, or a win-rate change.
 
 For a matched follow-up, observe the actor from natural starts with active opponents and retain all failures. Track actual dynamic paths, camera direction, admitted combat events and attributable round outcomes. The candidate remains separate from the installed grenade-supply release.
-
