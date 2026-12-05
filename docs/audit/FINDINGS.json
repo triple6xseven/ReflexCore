@@ -1530,25 +1530,25 @@
       "severity": "Low",
       "component": "ReflexVision desktop refresh fixture availability",
       "classification": "Confirmed intermittent fixture failure",
-      "verification_status": "One original release failure. Five release runs then passed with one bounded fresh-sample recovery in two runs.",
+      "verification_status": "One original release failure. Five release runs then passed with one bounded fresh-sample recovery in two runs. A separate producer trace measured source-side timestamp leads in four of 12 verified resize trials.",
       "confidence": "high",
       "source": [
         {
           "file": "src/world/visual.rs",
-          "start": 107,
-          "end": 151
+          "start": 148,
+          "end": 198
         },
         {
           "file": "src/world/visual.rs",
-          "start": 264,
-          "end": 296
+          "start": 306,
+          "end": 335
         }
       ],
       "observed_behavior": "A released-profile isolated fixture stopped at the capture ordering or timestamp refusal during the combined acceptance run.",
-      "expected_behavior": "A malformed, replayed or foreign observation never refreshes World State. A valid fresh successor can still be considered inside the original deadline.",
-      "evidence": "The combined build passed its decoder and existing artifact tests and then returned the visual frame refusal on a live run. Five instrumented release runs passed. Five runs of the corrected release also passed, including two that refused one sample before accepting fresh corroborated geometry. The first refusal did not retain the individual packet counters, so the upstream cause is unresolved.",
+      "expected_behavior": "A future, malformed, replayed or foreign observation never refreshes World State. A valid fresh successor can still be considered inside the original deadline.",
+      "evidence": "The combined build passed its decoder and existing artifact tests and then returned the visual frame refusal on a live run. Five instrumented release runs passed. Five runs of the corrected release also passed, including two that refused one sample before accepting fresh corroborated geometry. The first refusal did not retain individual packet counters. An earlier diagnostic recorded two frame timestamps ahead of consumer QPC by 7.648 ms and 2.986 ms. A separate producer diagnostic on the owned release fixture verified 12 of 12 resize trials and logged 24 frames at 10 MHz. Four resized timestamps led same-thread QPC immediately after metadata retrieval by 1.6699, 1.8000, 0.2677 and 0.4006 ms. These leads were present before the pixel copy. All timestamps were at or before QPC at publication. No consumer refused a frame in this series. The upstream reason for the WGC timestamps remains unresolved.",
       "user_consequence": "The explicit desktop geometry diagnostic may reject an isolated sample and fail to finish that trial.",
-      "reproduction": "Retain failed live command output while repeatedly running the owned Windows release fixture. A deterministic negative control supplies a timestamp from the future and then a fresh observation in the current generation.",
+      "reproduction": "Retain failed live command output while repeatedly running the owned Windows release fixture. A deterministic negative control supplies a timestamp from the future and then a fresh observation in the current generation. For source attribution, compare WGC time with producer QPC immediately after reading the metadata and again before publishing the frame.",
       "smallest_repair": "Keep invalid frames outside the generation watermark and permit one fixture repaint inside the existing deadline. Retain the timing and generation gate and refuse repeated invalid packets.",
       "required_regression_test": "visual_gate_rejects_replayed_stale_and_replaced_frames and the real release world visual-fixture entry point.",
       "dependencies": [

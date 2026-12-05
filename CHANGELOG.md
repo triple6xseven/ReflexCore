@@ -27,6 +27,7 @@
 ## Unreleased - ReflexVision desktop observation
 
 - Add an owned Windows fixture where a fresh geometry change from the capture helper requests a new read-only World State observation. Verify the geometry independently and retire capture when the source closes.
+- Exercise the same refresh and source retirement with an owned WPF window. Compare a pixel-triggered status refresh with independent native UI Automation and reject a same-title replacement source.
 
 ## 0.7.1-alpha.2-windows.4 - Windows Preview 4
 

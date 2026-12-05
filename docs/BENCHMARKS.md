@@ -1069,6 +1069,36 @@ refusal remains open as RC-AUD-043.
 The unit tests cover replay, wrong generation, stale or future timestamps,
 foreign scope, incomplete payloads and invalid dimensions.
 
+### WPF geometry and rendered status
+
+The Windows x64 release-build panel passed one legacy WinForms resize, three
+real WPF resizes and five WPF status transitions. Each WPF resize matched a
+separate Win32 geometry read, refreshed World State once and retired the
+closed source. A same-title replacement could produce a valid frame in its
+own session but could not extend the original session. Median WPF geometry
+age was 21.793 ms. Median World State refresh was 87.838 ms across the three
+resize trials.
+
+The five status trials changed the captured center marker from waiting to
+ready at a fixed window size. The native UI Automation check and visual
+consumer started from the same fixture stimulus while capture was already
+running. Each accepted visual transition requested one World State read.
+Two trials refused one sample and recovered within the unchanged deadline.
+
+| Measurement across five paired trials | Median |
+|---|---:|
+| Age of accepted WGC frame at the consumer | 30.258 ms |
+| Fixture stimulus to recognized ready pixels | 82.991 ms |
+| Fixture stimulus to direct UI Automation confirmation | 87.934 ms |
+| Fixture stimulus to visually triggered, independently verified World State read | 169.242 ms |
+
+Pixels arrived before the direct logical read in four trials. The direct
+read completed before every independently verified visual refresh. The
+captured appearance is distinct evidence that the specified marker was
+rendered. The direct native interface remains sufficient for logical status.
+Five pairs do not establish tail latency or general detection quality.
+Notepad and Chrome ownership refusals are separate from this panel.
+
 ## Bounded desktop witness selection with a local model
 
 On eight frozen synthetic cases, choose one read-only probe to corroborate a
