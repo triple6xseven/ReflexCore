@@ -300,6 +300,6 @@ set_aim_practice(id,bool:enable,bool:from_bot_menu=false) {
     g_practice_pending=true;
     service_aim_practice();
     if (g_practice_pending)
-        client_print(id,print_chat,"[ReflexCore] Armed. Targets appear when Reflex returns to a team spawn. Cancel with H.");
+        client_print(id,print_chat,"[ReflexCore] Armed. Targets appear when Reflex returns to a team spawn. Cancel from J.");
     return from_bot_menu ? bot_menu(id) : show_lobby(id);
 }
