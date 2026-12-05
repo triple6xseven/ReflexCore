@@ -148,7 +148,10 @@ refresh or prove current geometry.
 
 Reports carry the exact opaque fixture generation, capture generation, sequence,
 desktop perspective, provenance, corroboration and age. Status-only, missing,
-stale, invalid and replaced samples supply no usable geometry. The test only
+stale, invalid and replaced samples supply no usable geometry. One refused
+ordering or timestamp sample can trigger one repaint of the synthetic fixture
+within the original deadline. A refused frame does not advance the capture
+watermark. Repeated invalid samples end the trial. The test only
 provides a read-only geometry observation. The spectator view, actor perception,
 and YOLOX person outputs retain their existing separate contracts. See the
 [measured fixture](BENCHMARKS.md#reflexvision-desktop-refresh-fixture).

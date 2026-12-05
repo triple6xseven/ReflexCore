@@ -124,8 +124,8 @@ impl Gate {
         if value.generation < self.generation || value.sequence < self.sequence {
             return FrameState::Invalid;
         }
-        self.generation = value.generation;
         if value.status != 0 {
+            self.generation = value.generation;
             self.sequence = value.sequence;
             return FrameState::Unknown;
         }
@@ -135,7 +135,9 @@ impl Gate {
         {
             return FrameState::Invalid;
         }
-        // Advance the watermark even if the buffered frame already expired.
+        // Advance the watermark only for a valid observation, including one
+        // that is already stale on receipt.
+        self.generation = value.generation;
         self.sequence = value.sequence;
         self.captured = value.captured;
         if now - value.captured > MAX_AGE_100NS {
@@ -260,8 +262,9 @@ fn fresh(
     clock: &Clock,
     prior: Option<(Geometry, i64)>,
     mut fixture_repaint: impl FnMut() -> Result<()>,
-) -> Result<(Packet, i64)> {
+) -> Result<(Packet, i64, u8)> {
     let deadline = Instant::now() + WAIT;
+    let mut invalid_samples = 0;
     loop {
         let frame = capture.next(deadline)?;
         let (process, window) = fixture.identity();
@@ -272,11 +275,17 @@ fn fresh(
                 if prior
                     .is_none_or(|(size, after)| size != geometry && after <= frame.captured) =>
             {
-                return Ok((frame, now - frame.captured));
+                return Ok((frame, now - frame.captured, invalid_samples));
             }
             FrameState::Missing => return Err("The owned capture source closed or changed".into()),
+            FrameState::Invalid if invalid_samples == 0 => {
+                // Refuse the sample and give the owned fixture one opportunity
+                // to produce a fresh observation inside the original deadline.
+                invalid_samples += 1;
+                fixture_repaint()?;
+            }
             FrameState::Invalid => {
-                return Err("Capture identity, ordering or timestamp is invalid".into());
+                return Err("Repeated invalid ordering or timestamp from capture".into());
             }
             FrameState::Unknown if frame.status == GEOMETRY_RESET => fixture_repaint()?,
             _ => {}
@@ -296,7 +305,22 @@ pub(super) fn run() -> Result<()> {
     unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA)? };
     let capture = Capture::start(&fixture)?;
     let mut gate = Gate::new(world.entity.clone());
-    let (initial, initial_age) = fresh(&mut fixture, &capture, &mut gate, &clock, None, || Ok(()))?;
+    let repaint = || {
+        // This is the fixture stimulus. The read-only consumer asks World State
+        // for independent evidence only after a fresh sample passes its gate.
+        unsafe {
+            RedrawWindow(
+                Some(window),
+                None,
+                None,
+                RDW_ALLCHILDREN | RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW,
+            )
+            .ok()?;
+        }
+        Ok(())
+    };
+    let (initial, initial_age, initial_refused) =
+        fresh(&mut fixture, &capture, &mut gate, &clock, None, repaint)?;
     let before = client_geometry(window)?;
     if initial.size != before {
         return Err("Initial frame does not match the client-area witness".into());
@@ -316,26 +340,13 @@ pub(super) fn run() -> Result<()> {
             SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER,
         )?;
     }
-    let (changed, changed_age) = fresh(
+    let (changed, changed_age, changed_refused) = fresh(
         &mut fixture,
         &capture,
         &mut gate,
         &clock,
         Some((initial.size, changed_at)),
-        || {
-            // The test fixture explicitly repaints after the capture helper
-            // recreates its frame pool. Real applications supply their own paints.
-            unsafe {
-                RedrawWindow(
-                    Some(window),
-                    None,
-                    None,
-                    RDW_ALLCHILDREN | RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW,
-                )
-                .ok()?;
-            }
-            Ok(())
-        },
+        repaint,
     )?;
     let requested = Instant::now();
     let refresh_sequence = fixture.capture(&mut world)?;
@@ -383,7 +394,8 @@ pub(super) fn run() -> Result<()> {
             "after": {"size":changed.size,"generation":changed.generation,"sequence":changed.sequence,"capture_to_consumer_us":changed_age/10},
             "observation_kind":"sampled_window_geometry", "confidence":"independently_corroborated",
         "independent_geometry_match": true, "source_closed": true, "refresh_count":1,
-            "refresh_us":refresh_us,"baseline_world_sequence":baseline_sequence,"world_refresh":report
+            "refused_samples":initial_refused + changed_refused,
+        "refresh_us":refresh_us,"baseline_world_sequence":baseline_sequence,"world_refresh":report
         })
     );
     Ok(())
@@ -424,8 +436,14 @@ mod tests {
         );
         frame.sequence += 1;
         frame.captured = 30;
+        frame.generation += 3;
         assert_eq!(gate.observe(&entity, true, frame, 29), FrameState::Invalid);
-        frame.sequence -= 1;
+        frame.generation -= 3;
+        frame.captured = 21;
+        assert_eq!(
+            gate.observe(&entity, true, frame, 21),
+            FrameState::Known(size)
+        );
         frame.status = GEOMETRY_RESET;
         frame.generation += 1;
         assert_eq!(gate.observe(&entity, true, frame, 21), FrameState::Unknown);
