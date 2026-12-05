@@ -806,13 +806,18 @@ fn apply_copy(session: &mut Session, report: &mut FocusedReport, started: System
         session.budget.deadline,
         report.effect.as_mut().expect("owned copy authorization"),
         || {
-            let at = Instant::now();
-            let current = candidate.applicability(&mut session.index, session.slot, at);
-            let accepted = if current == Applicability::CurrentForInspection {
-                verify_pending_input(session, &candidate.revision)
-            } else {
-                Err(status_from_decision(refusal_for_applicability(current)))
-            };
+            let accepted = verify_pending_input(session, &candidate.revision).and_then(|()| {
+                let current = candidate.applicability(
+                    &mut session.index,
+                    session.slot,
+                    Instant::now(),
+                );
+                if current == Applicability::CurrentForInspection {
+                    Ok(())
+                } else {
+                    Err(status_from_decision(refusal_for_applicability(current)))
+                }
+            });
             refused = accepted.err();
             accepted.map_err(|_| "Copy evidence is no longer applicable".into())
         },
