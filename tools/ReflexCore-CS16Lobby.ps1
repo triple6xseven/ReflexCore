@@ -310,6 +310,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
     }
     $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
     $devTest=$Kind -ceq 'devtest'
+    if($devTest -and $script:devSpectator){return 'Waiting for the existing Dev test spectator.'}
     $sandbox=($devTest -or $Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
     if($sandbox -and $clients.Count -gt $primary.Count){throw 'The Sandboxie game is already open.'}
     if(!$devTest){Set-LobbyKeys $second $assets}
@@ -334,7 +335,10 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
                 if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
                 Set-LobbyKeys $second $assets
                 $ordinary=Start-PrimaryLobbyClient $second $address $port
-                try{Watch-InlineLobbyJoin $ordinary}finally{$ordinary.Dispose()}
+                try {
+                    $script:devPrimary=@{pid=$ordinary.Id;created=$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc();image=$second}
+                    Watch-InlineLobbyJoin $ordinary
+                }finally{$ordinary.Dispose()}
             }
             $token=[guid]::NewGuid().ToString('N')
             $ticket=Join-Path $script:lobbyAddonRoot 'dev-spectator.txt'

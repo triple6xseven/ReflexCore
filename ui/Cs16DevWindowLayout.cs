@@ -13,7 +13,7 @@ internal sealed class Cs16DevWindowLayout
 {
     const string Preferences = "studio-cs16-dev-layout.json";
     readonly Dictionary<string, object> saved = WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, Preferences));
-    readonly Dictionary<string, (IntPtr Window, int Pid)> tracked = new();
+    readonly Dictionary<string, (IntPtr Window, int Pid, long Created)> tracked = new();
 
     [StructLayout(LayoutKind.Sequential)]
     struct Bounds
@@ -28,16 +28,38 @@ internal sealed class Cs16DevWindowLayout
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
-    static bool IsOwned(IntPtr window, int pid) =>
-        window != IntPtr.Zero && GetWindowThreadProcessId(window, out uint owner) != 0 && owner == (uint)pid;
-
-    internal void Track(string role, VisionWindowSource window) => Track(role, window.Window, window.Pid);
-
-    internal void Track(string role, IntPtr window, int pid)
+    static bool IsOwned(IntPtr window, int pid, long created)
     {
-        if (!IsOwned(window, pid)) return;
-        if (tracked.TryGetValue(role, out var current) && current == (window, pid)) return;
-        tracked[role] = (window, pid);
+        if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out uint owner) == 0 || owner != (uint)pid) return false;
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited && process.StartTime.ToUniversalTime().ToFileTimeUtc() == created;
+        }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+    }
+
+    internal void Track(string role, VisionWindowSource window) => Track(role, window.Window, window.Pid, window.CreationFileTime);
+
+    internal void Track(string role, IntPtr window, int pid, long created)
+    {
+        if (!IsOwned(window, pid, created)) return;
+        if (tracked.TryGetValue(role, out var current) && current == (window, pid, created)) return;
+        tracked[role] = (window, pid, created);
+        Restore(role, window, pid, created);
+    }
+
+    internal void Restore()
+    {
+        foreach (var role in tracked)
+            Restore(role.Key, role.Value.Window, role.Value.Pid, role.Value.Created);
+    }
+
+    void Restore(string role, IntPtr window, int pid, long created)
+    {
+        if (!IsOwned(window, pid, created)) return;
         if (!IsIconic(window) && !IsZoomed(window) && saved.TryGetValue(role, out var value) &&
             value is string data && TryReadBounds(data, out var position))
         {
@@ -47,8 +69,14 @@ internal sealed class Cs16DevWindowLayout
             int left = Math.Max(area.Left, Math.Min(position.Left, area.Right - width));
             int top = Math.Max(area.Top, Math.Min(position.Top, area.Bottom - height));
             const uint noZOrderOrActivation = 0x0004 | 0x0010;
-            if (IsOwned(window, pid)) SetWindowPos(window, IntPtr.Zero, left, top, width, height, noZOrderOrActivation);
+            if (IsOwned(window, pid, created)) SetWindowPos(window, IntPtr.Zero, left, top, width, height, noZOrderOrActivation);
         }
+    }
+
+    internal void Reset()
+    {
+        WidgetSettings.Write(Path.Combine(WidgetSettings.Folder, Preferences), "{}");
+        saved.Clear();
     }
 
     static bool TryReadBounds(string value, out Rectangle position)
@@ -69,8 +97,8 @@ internal sealed class Cs16DevWindowLayout
         var changed = new Dictionary<string, object>();
         foreach (var role in tracked)
         {
-            var (window, pid) = role.Value;
-            if (!IsOwned(window, pid) || IsIconic(window) || IsZoomed(window) ||
+            var (window, pid, created) = role.Value;
+            if (!IsOwned(window, pid, created) || IsIconic(window) || IsZoomed(window) ||
                 !GetWindowRect(window, out var bounds)) continue;
             var position = bounds.Rectangle;
             string value = FormattableString.Invariant($"{position.Left},{position.Top},{position.Width},{position.Height}");

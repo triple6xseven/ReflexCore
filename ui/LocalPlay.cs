@@ -16,7 +16,8 @@ public sealed partial class StudioWindow
 {
     readonly Cs16LobbySession csLobby = new();
     Action refreshCs16Learning;
-    Action connectDevPlayer;
+    Func<int, long, bool> connectDevPlayer;
+    Action disconnectDevPlayer;
 
     void BuildLocalPlay()
     {
@@ -206,9 +207,11 @@ public sealed partial class StudioWindow
         var devLayout = new Cs16DevWindowLayout();
         var devStatus = Detail("");
         Func<int, long, bool> attachDevVision = null;
+        Action stopDevVision = null;
         DateTime devDeadline = DateTime.MinValue, nextLayoutSave = DateTime.MinValue;
         string devSession = "";
         bool devRequested = false, devAttached = false, devPlayerRequested = false;
+        bool devOwnsServer = false, devWaitingToStop = false;
         var dev = Add(clients, "Start Dev test", () => PlayAction(() =>
         {
             if (csLobby.HasLanEndpoint || (csLobby.Active && !csLobby.Ready))
@@ -216,7 +219,8 @@ public sealed partial class StudioWindow
                 devStatus.Text = "Wait for a private server, or stop the LAN server before starting Dev test.";
                 return;
             }
-            if (!csLobby.Active)
+            devOwnsServer = !csLobby.Active;
+            if (devOwnsServer)
             {
                 access.SelectedIndex = 0;
                 StartSelectedServer();
@@ -225,10 +229,33 @@ public sealed partial class StudioWindow
             devDeadline = DateTime.UtcNow.AddSeconds(65);
             devRequested = devAttached = devPlayerRequested = false;
             using var studio = Process.GetCurrentProcess();
-            devLayout.Track("studio", new System.Windows.Interop.WindowInteropHelper(this).Handle, studio.Id);
+            devLayout.Track("studio", new System.Windows.Interop.WindowInteropHelper(this).Handle, studio.Id,
+                studio.StartTime.ToUniversalTime().ToFileTimeUtc());
             devStatus.Text = "Preparing the private server and the Sandboxie camera.";
         }));
+        var stopDev = Add(clients, "Stop Dev test", () => PlayAction(() =>
+        {
+            if (devSession.Length == 0 || devWaitingToStop) return;
+            stopDevVision?.Invoke();
+            devLayout.Remember();
+            if (devPlayerRequested) disconnectDevPlayer?.Invoke();
+            if (csLobby.Ready)
+            {
+                csLobby.Request("dev-stop", "stop");
+                devWaitingToStop = true;
+                devDeadline = DateTime.UtcNow.AddSeconds(6);
+                devStatus.Text = "Stopping the Dev test capture and requesting owned game windows to close.";
+                return;
+            }
+            if (devOwnsServer && csLobby.Active) csLobby.Stop();
+            devSession = "";
+        }));
         Space(play, devStatus, 3);
+        var layoutActions = new WrapPanel();
+        Space(play, layoutActions, 3);
+        Add(layoutActions, "Save layout", () => PlayAction(devLayout.Remember));
+        Add(layoutActions, "Restore layout", () => PlayAction(devLayout.Restore));
+        Add(layoutActions, "Reset layout", () => PlayAction(devLayout.Reset));
         void CopyLiveCommand()
         {
             var command = csLobby.JoinCommand;
@@ -318,15 +345,30 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(join, (string)join.Content);
             spectator.IsEnabled = csLobby.Ready && !csLobby.RestartingClient;
             dev.IsEnabled = devSession.Length == 0;
+            stopDev.IsEnabled = devSession.Length != 0 && !devWaitingToStop;
             if (devSession.Length != 0)
             {
-                if (csLobby.WorkerSession != devSession || DateTime.UtcNow >= devDeadline)
+                if (devWaitingToStop)
                 {
-                    if (!devAttached)
-                        devStatus.Text = "Dev test could not verify the camera. Check Sandboxie and join a team in the ordinary client.";
-                    else if (!devPlayerRequested)
-                        devStatus.Text = "ReflexVision is open. Join the private lobby as a player to connect F9.";
+                    var stopped = csLobby.DevStop;
+                    if (stopped.Length != 0 || DateTime.UtcNow >= devDeadline || csLobby.WorkerSession != devSession)
+                    {
+                        if (devOwnsServer && csLobby.WorkerSession == devSession) csLobby.Stop();
+                        devWaitingToStop = false;
+                        devStatus.Text = stopped.Length != 0 ? stopped : "Capture stopped. Game window closure could not be verified.";
+                        devSession = "";
+                    }
+                }
+                else if (csLobby.WorkerSession != devSession)
+                {
+                    stopDevVision?.Invoke();
+                    devStatus.Text = "The Dev test server ended. " + csLobby.Detail;
                     devSession = "";
+                }
+                else if (!devAttached && DateTime.UtcNow >= devDeadline)
+                {
+                    devStatus.Text = "No verified spectator camera yet. Join a team in the ordinary client, or stop and try again.";
+                    devDeadline = DateTime.UtcNow.AddSeconds(30);
                 }
                 else if (csLobby.Ready)
                 {
@@ -352,14 +394,13 @@ public sealed partial class StudioWindow
                         if (player != null)
                         {
                             devLayout.Track("player", player);
-                            devPlayerRequested = true;
-                            if (csLobby.Actor("pilot_link") != "connected") connectDevPlayer?.Invoke();
+                            if (csLobby.Actor("pilot_link") != "connected")
+                                devPlayerRequested = connectDevPlayer?.Invoke(playerPid, playerCreated) == true;
                         }
                     }
-                    if (devAttached && devPlayerRequested)
+                    if (devAttached && csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected")
                     {
-                        devStatus.Text = "ReflexVision is watching ReflexCore. See Player control above for F9 connection status.";
-                        devSession = "";
+                        devStatus.Text = "ReflexVision is watching ReflexCore. F9 is connected for your player.";
                     }
                 }
             }
@@ -417,7 +458,7 @@ public sealed partial class StudioWindow
         }
 
         BuildPlayLearning(Group("Learning", "\uE81C"));
-        attachDevVision = BuildPlayVision(Group("Vision", "\uE890"), devLayout);
+        attachDevVision = BuildPlayVision(Group("Vision", "\uE890"), devLayout, out stopDevVision);
         var diagnostics = Group("Diagnostics & Replays", "\uE9D9");
         BuildPlayReplays(diagnostics);
         var advanced = new Expander { Header = "Advanced fixtures and Shared Control" };

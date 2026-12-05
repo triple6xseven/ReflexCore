@@ -24,7 +24,7 @@
       "name": "AMX Mod X 1.10.0.5488 Counter-Strike",
       "file": "amxmodx-1.10.0-git5488-cstrike-windows.zip",
       "url": "https://github.com/alliedmodders/amxmodx/releases/download/1.10.0.5488/amxmodx-1.10.0-git5488-cstrike-windows.zip",
-      "sha256": "84cdfb25db7c2057b69756319e303103bbeafba25e261bc9f464978dab9b28210",
+      "sha256": "84cdfb25db7c2057b69756319e303103bbeafb25e261bc9f464978dab9b28210",
       "source": "https://github.com/alliedmodders/amxmodx/tree/1.10.0.5488"
     },
     {

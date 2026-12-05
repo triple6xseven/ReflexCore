@@ -358,11 +358,34 @@ public sealed partial class StudioWindow
             finally { foreach (var process in clients) if (process != selected) process.Dispose(); }
         }
         current = LivingButton("Connect Reflex to CS 1.6", () => Connect(chosenImage), true);
-        connectDevPlayer = () =>
+        connectDevPlayer = (pid, created) =>
         {
-            if (selected != null || preparing) return;
-            choice.SelectedIndex = 0;
-            Connect(null);
+            if (selected != null || preparing || !csLobby.Ready) return false;
+            Process candidate = null;
+            try
+            {
+                candidate = Process.GetProcessById(pid);
+                if (candidate.HasExited || candidate.StartTime.ToUniversalTime().ToFileTimeUtc() != created ||
+                    !IsOrdinaryCs(candidate)) return false;
+                choice.SelectedIndex = 0;
+                choice.IsEnabled = false;
+                selected = candidate;
+                studioSession = csLobby.Identity;
+                connected = DateTime.UtcNow;
+                current.IsEnabled = prepare.IsEnabled = false;
+                ChangeDedicatedLink("connected");
+                timer.Start();
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
+                ex is ArgumentException || ex is Win32Exception || ex is UnauthorizedAccessException)
+            { Release(ex.Message); return false; }
+            finally { if (candidate != selected) candidate?.Dispose(); }
+        };
+        disconnectDevPlayer = () =>
+        {
+            if (selected != null && studioSession.Length != 0 && studioSession == csLobby.Identity)
+                ChangeDedicatedLink("disconnected");
         };
         prepare = LivingButton("Choose CS client…", () =>
         {

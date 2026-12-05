@@ -15,7 +15,7 @@ namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
-    Func<int, long, bool> BuildPlayVision(StackPanel pane, Cs16DevWindowLayout devLayout)
+    Func<int, long, bool> BuildPlayVision(StackPanel pane, Cs16DevWindowLayout devLayout, out Action stopDevVision)
     {
         const string preferences = "studio-cs16-vision.json";
         var saved = WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, preferences));
@@ -417,6 +417,10 @@ public sealed partial class StudioWindow
                 StopPreview("Preview stopped while Studio was minimized.");
         };
         RefreshSources();
+        stopDevVision = () =>
+        {
+            if (devStream) StopPreview("Dev test capture stopped.");
+        };
         return (pid, created) =>
         {
             RefreshSources();
@@ -425,7 +429,9 @@ public sealed partial class StudioWindow
             if (selected == null) return false;
             if (stream != null && !devStream) stream.Close();
             source.SelectedItem = selected;
-            if (captureSource != selected || capture == null) StartPreview();
+            if (capture == null || captureSource == null || captureSource.Pid != selected.Pid ||
+                captureSource.Window != selected.Window || captureSource.CreationFileTime != selected.CreationFileTime)
+                StartPreview();
             if (capture == null) return false;
             devLayout.Track("sandboxie", selected);
             devStream = true;
@@ -433,9 +439,10 @@ public sealed partial class StudioWindow
             if (stream != null)
             {
                 using var owner = Process.GetCurrentProcess();
-                devLayout.Track("vision", new System.Windows.Interop.WindowInteropHelper(stream).Handle, owner.Id);
+                devLayout.Track("vision", new System.Windows.Interop.WindowInteropHelper(stream).Handle, owner.Id,
+                    owner.StartTime.ToUniversalTime().ToFileTimeUtc());
             }
-            return stream != null;
+            return stream != null && delivered > 0;
         };
     }
 }

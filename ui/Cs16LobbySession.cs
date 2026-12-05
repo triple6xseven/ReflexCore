@@ -80,6 +80,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal string DevCamera(string key) =>
         Ready && packet.TryGetValue("dev_camera", out var source) && source is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
+    internal string DevStop => Ready ? WidgetSettings.String(packet, "dev_stop") : "";
 
     internal string RequestSelectedPlayer(Process client, string mode, int user)
     {
@@ -137,7 +138,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal void Request(string kind, string value)
     {
         if (!Ready) throw new InvalidOperationException("The Studio server is not ready.");
-        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link")
+        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link" && kind != "dev-stop")
             throw new ArgumentOutOfRangeException(nameof(kind));
         WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
     }
