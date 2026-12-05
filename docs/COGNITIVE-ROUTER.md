@@ -296,6 +296,16 @@ test checks replacement using a synthetic model intent. The optional live
 Ollama run evaluates actual completions with no model requirement for ordinary
 CI. [Measurements](BENCHMARKS.md#085-focused-reasoning).
 
+### Independent work during read-only inference
+
+Focused inspection holds the shared Flow lock while launching and binding the
+unique discovery window. It releases that lock before capturing or requesting
+inference. The owned process and window identity, generation and freshness are
+still checked when using the result. A second flow requesting the same discovery
+fixture is refused. Unrelated deterministic flows can use their own fixtures.
+The effect-authorized Focused command holds the lock for its whole operation.
+Provider reservations, queue cancellation and foreground-input rules are unchanged.
+
 ## Next checkpoint C. Deep Reasoning
 
 Keep the same executor boundary. Define one supported compositional question
