@@ -237,8 +237,13 @@ try {
         foreach($d in $payload.dependencies){
             $archive=Download-Archive $d $downloads
             if($d.id -eq 'metamod'){
-                & (Join-Path $env:SystemRoot 'System32/tar.exe') -xf $archive -C $downloads metamod.dll
-                if($LASTEXITCODE){throw 'Could not extract the x86 Metamod runtime.'}
+                Push-Location -LiteralPath $downloads
+                try {
+                    # The Windows inbox extractor can narrow non-ASCII command
+                    # arguments. Use the already verified archive's ASCII name.
+                    & (Join-Path $env:SystemRoot 'System32/tar.exe') -xf $d.file metamod.dll
+                    if($LASTEXITCODE){throw 'Could not extract the x86 Metamod runtime.'}
+                }finally{Pop-Location}
                 Copy-Plain (Join-Path $downloads 'metamod.dll') (Join-Path $game 'addons/metamod/dlls/metamod.dll')
             }elseif($d.id -eq 'yapb'){
                 Expand-RuntimeZip $archive $game '^addons/yapb/'
