@@ -265,7 +265,7 @@ public sealed partial class StudioWindow
                 var camera = csLobby.Actor("camera");
                 actor.Text = "Team " + Display(csLobby.Actor("team")) + "  ·  Round " + Display(csLobby.Actor("round")) +
                     "  ·  Bomb " + Display(csLobby.Actor("bomb")) +
-                    (bombSeconds.Length == 0 ? "" : " (" + bombSeconds + " s)") + "\nGoal " + Display(goal) +
+                    "\nGoal " + Display(goal) +
                     "  ·  " + Display(csLobby.Actor("reason")) + "  ·  Active aim profile: " +
                     (csLobby.Actor("aim") == "precision" ? "Precision" : csLobby.Actor("aim") == "normal" ? "Normal" : "Unavailable") +
                     (camera.Length == 0 ? "" : "  ·  Camera " + Display(camera)) +
