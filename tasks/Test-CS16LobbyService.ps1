@@ -14,6 +14,7 @@ if($Runtime){$configuration.runner_exe=(Get-Item -LiteralPath $Runtime -ErrorAct
 [IO.File]::WriteAllText((Join-Path $settings 'cs16-practice.json'),($configuration|ConvertTo-Json -Compress))
 $engine=Join-Path $fixture 'InlineLobbyService.ps1'
 [IO.File]::Copy((Join-Path $root 'tools/CS16ClientBindings.ps1'),(Join-Path $fixture 'CS16ClientBindings.ps1'))
+[IO.File]::Copy((Join-Path $root 'tools/CS16IntegrationProfile.ps1'),(Join-Path $fixture 'CS16IntegrationProfile.ps1'))
 $assets=Join-Path $fixture 'assets'
 [void][IO.Directory]::CreateDirectory($assets)
 [IO.File]::Copy((Join-Path $root 'games/cs16-practice/reflexcore-lobby.cfg'),(Join-Path $assets 'reflexcore-lobby.cfg'))
@@ -29,7 +30,7 @@ $private=$Base
 $root=$Base
 $port=27164
 $assets=Join-Path $Base 'assets'
-. (Join-Path $Base 'CS16ClientBindings.ps1')
+. (Join-Path $Base 'CS16IntegrationProfile.ps1')
 . (Join-Path $Base 'InlineLobbyService.ps1')
 function Start-Lobby {
     $script:lobbyAddonRoot=Join-Path $Base 'cstrike/addons/reflex-lobby'

@@ -8,6 +8,7 @@ Start with [Windows downloads](WINDOWS-DOWNLOADS.md) and [Studio](STUDIO.md) for
 - **Published developer plugin**: [Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) is a separate experimental prerelease. It requires local configuration and enrolled worktrees.
 - **Development source**: **Main** records an integrated source entry point. **Fixture** limits qualification claims to the published test setup and outputs. **Experimental** identifies restricted or research workflows. **Branch** identifies work that requires separate qualification and integration.
 - **Installed locally**: The launcher-selected Studio executable, its runtime root and the loaded Codex plugin can have different revisions. Check the [installation identity](WINDOWS-DOWNLOADS.md#managed-upgrades-and-recovery) and [developer preflight](CODEX-INTEGRATION.md) for the actual machine. A published asset or a merged commit alone gives no installed status.
+- **Integration candidate**: A separate CS 1.6 setup provisions an owned Windows HLDS copy and verifies its dependencies. **Start Dev test** is part of this candidate. See the [installation guide and limitations](CS16-LOCAL-TEAM.md#windows-integration-setup-candidate). The current public preview does not include these additions.
 
 ## Desktop tasks and interface
 

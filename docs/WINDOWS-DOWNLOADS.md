@@ -66,4 +66,6 @@ Current packaging requires a clean tracked tree and records the source commit in
 
 From the [release source revision](https://github.com/triple6xseven/ReflexCore/tree/10af12f54b92e3c16b8d03e474ff8bc2c2933f36), run `packaging/Build-WindowsRelease.ps1` with Windows PowerShell 5.1 and the project's normal Rust and .NET build prerequisites. Pass `-Version 0.7.1-alpha.2-windows.3`. Supply the official Godot 4.7.2 executable, the approved distribution copies of the Original and ZXC VRM pairs, a signed .NET 4.8 offline installer and an empty output directory. See [avatar attribution](COMPANION-ASSET-LICENSE.md).
 
+The separate [CS 1.6 Integration Setup candidate](CS16-LOCAL-TEAM.md#windows-integration-setup-candidate) uses the matching Windows package and a Valve-supplied practice server source. Its build inputs are listed in the [dependency inventory](CS16-INTEGRATION-DEPENDENCIES.md).
+
 [Godot licensing](https://docs.godotengine.org/en/4.7/about/complying_with_licenses.html) · [Microsoft Framework installation guidance](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-10)

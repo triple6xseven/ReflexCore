@@ -358,6 +358,12 @@ public sealed partial class StudioWindow
             finally { foreach (var process in clients) if (process != selected) process.Dispose(); }
         }
         current = LivingButton("Connect Reflex to CS 1.6", () => Connect(chosenImage), true);
+        connectDevPlayer = () =>
+        {
+            if (selected != null || preparing) return;
+            choice.SelectedIndex = 0;
+            Connect(null);
+        };
         prepare = LivingButton("Choose CS client…", () =>
         {
             var picker = new OpenFileDialog { Filter = "GoldSrc client (hl.exe)|hl.exe", Title = "Choose your primary CS client" };

@@ -77,6 +77,10 @@ internal sealed class Cs16LobbySession : IDisposable
         packet.TryGetValue("selected_player", out var reply) && reply is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
 
+    internal string DevCamera(string key) =>
+        Ready && packet.TryGetValue("dev_camera", out var source) && source is Dictionary<string, object> values
+            ? WidgetSettings.String(values, key) : "";
+
     internal string RequestSelectedPlayer(Process client, string mode, int user)
     {
         if (!Ready || client.HasExited || user < 0 || (mode != "connected" && mode != "disconnected"))

@@ -1,0 +1,132 @@
+using Microsoft.Win32;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+internal static class IntegrationSetup
+{
+    internal const string Title = "ReflexCore CS 1.6 Integration";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        try
+        {
+            if (args.Length != 0)
+            {
+                if (args.Length != 7 || args[0] != "--apply") return 2;
+                var effect = Apply(args[1], args[2], args[3], args[4], args[5]).GetAwaiter().GetResult();
+                File.WriteAllText(args[6], effect.Item2, new UTF8Encoding(false));
+                return effect.Item1;
+            }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using (var wizard = new IntegrationWizard()) return wizard.ShowDialog() == DialogResult.OK ? 0 : 1;
+        }
+        catch (Exception error)
+        {
+            if (args.Length == 7) File.WriteAllText(args[6], error.Message, new UTF8Encoding(false));
+            else if (args.Length == 0) MessageBox.Show(error.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+    }
+
+    private static string Quote(string value)
+    {
+        return "\"" + Regex.Replace(value, @"(\\*)(""|$)", match =>
+            match.Groups[1].Value + match.Groups[1].Value +
+            (match.Groups[2].Value.Length == 0 ? "" : "\\\"")) + "\"";
+    }
+
+    internal static async Task<Tuple<int, string>> Apply(string action, string studio, string client, string server, string destination)
+    {
+        if (!new[] { "Install", "Inspect", "Rollback", "Uninstall" }.Contains(action))
+            throw new ArgumentException("Choose a supported integration operation.");
+        string stage = Path.Combine(Path.GetTempPath(), "ReflexCore-CS16-" + Guid.NewGuid().ToString("N"));
+        InstallPath.RejectLinks(stage);
+        Directory.CreateDirectory(stage);
+        try
+        {
+            using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("ReflexCore.CS16.zip"))
+            using (var zip = new ZipArchive(resource, ZipArchiveMode.Read))
+            {
+                foreach (var entry in zip.Entries)
+                {
+                    if (entry.Name.Length == 0) continue;
+                    string path = InstallPath.Child(stage, entry.FullName);
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    entry.ExtractToFile(path);
+                }
+            }
+
+            var parts = new List<string> {
+                "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", Quote(Path.Combine(stage, "Install-CS16Integration.ps1")),
+                "-Action", action, "-Studio", Quote(studio)
+            };
+            foreach (var arg in new[] { Tuple.Create("-Client", client), Tuple.Create("-ServerSource", server), Tuple.Create("-Destination", destination) })
+            {
+                if (!String.IsNullOrWhiteSpace(arg.Item2)) { parts.Add(arg.Item1); parts.Add(Quote(arg.Item2)); }
+            }
+            string host = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+            using (var worker = Process.Start(new ProcessStartInfo(host, String.Join(" ", parts)) {
+                WorkingDirectory = stage, CreateNoWindow = true, UseShellExecute = false,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            }))
+            {
+                var output = worker.StandardOutput.ReadToEndAsync();
+                var errors = worker.StandardError.ReadToEndAsync();
+                await Task.WhenAll(output, errors).ConfigureAwait(false);
+                worker.WaitForExit();
+                return Tuple.Create(worker.ExitCode, (worker.ExitCode == 0 || errors.Result.Trim().Length == 0 ? output.Result : errors.Result).Trim());
+            }
+        }
+        finally { InstallPath.DeleteOwnedTree(stage); }
+    }
+
+    internal static string DetectStudio()
+    {
+        using (var uninstall = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall"))
+        {
+            if (uninstall == null) return "";
+            foreach (string key in uninstall.GetSubKeyNames().Where(name => name.StartsWith("ReflexCore", StringComparison.OrdinalIgnoreCase)))
+            {
+                using (var entry = uninstall.OpenSubKey(key))
+                {
+                    string root = entry == null ? "" : entry.GetValue("InstallLocation") as string;
+                    if (!String.IsNullOrEmpty(root) && File.Exists(Path.Combine(root, "ReflexCore.exe"))) return root;
+                }
+            }
+        }
+        return "";
+    }
+
+    internal static string DetectClient()
+    {
+        string steam = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", "") as string;
+        if (String.IsNullOrWhiteSpace(steam)) return "";
+        var libraries = new List<string> { steam };
+        string vdf = Path.Combine(steam, @"steamapps\libraryfolders.vdf");
+        if (File.Exists(vdf) && new FileInfo(vdf).Length <= 1024 * 1024)
+        {
+            foreach (Match match in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"\\r\\n]+)\""))
+                libraries.Add(match.Groups[1].Value.Replace(@"\\", @"\"));
+        }
+        foreach (var library in libraries)
+        {
+            if (!Path.IsPathRooted(library) || library.StartsWith(@"\\", StringComparison.Ordinal)) continue;
+            var client = Path.Combine(library, @"steamapps\common\Half-Life\hl.exe");
+            if (File.Exists(Path.Combine(library, @"steamapps\appmanifest_10.acf")) &&
+                File.Exists(client) && File.Exists(Path.Combine(Path.GetDirectoryName(client), @"cstrike\dlls\mp.dll"))) return client;
+        }
+        return "";
+    }
+}

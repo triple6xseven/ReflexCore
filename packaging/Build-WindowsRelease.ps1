@@ -57,6 +57,7 @@ try {
         }
     }
     Put 'target/release/reflexcore.exe' 'ReflexCore/target/release/reflexcore.exe'
+    Put 'target/release/reflex-vision-capture.exe' 'ReflexCore/target/release/reflex-vision-capture.exe'
     Put 'ui/bin/Release/net48/ReflexCore.Studio.dll' 'ReflexCore/ui/bin/Release/net48/ReflexCore.Studio.dll'
     Put 'tools/bin/Release/net48/ReflexCore.StudioHost.exe' 'ReflexCore/ui/bin/Release/net48/ReflexCore.StudioHost.exe'
     Put 'tools/bin/Release/net48/ReflexCore.StudioHost.exe.config' 'ReflexCore/ui/bin/Release/net48/ReflexCore.StudioHost.exe.config'

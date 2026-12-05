@@ -15,7 +15,7 @@ namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
-    void BuildPlayVision(StackPanel pane)
+    Func<int, long, bool> BuildPlayVision(StackPanel pane, Cs16DevWindowLayout devLayout)
     {
         const string preferences = "studio-cs16-vision.json";
         var saved = WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, preferences));
@@ -70,6 +70,7 @@ public sealed partial class StudioWindow
         VisionPeopleResult people = null;
         VisionWindowSource captureSource = null;
         Window stream = null;
+        bool devStream = false;
         TextBlock streamDetection = null;
         Image streamImage = null;
         Canvas streamBoxes = null;
@@ -274,6 +275,8 @@ public sealed partial class StudioWindow
             stream.ContextMenu = menu;
             stream.Closed += (_, _) =>
             {
+                if (devStream) devLayout.Remember();
+                devStream = false;
                 stream = null;
                 streamImage = null;
                 streamBoxes = null;
@@ -414,5 +417,25 @@ public sealed partial class StudioWindow
                 StopPreview("Preview stopped while Studio was minimized.");
         };
         RefreshSources();
+        return (pid, created) =>
+        {
+            RefreshSources();
+            if (source.ItemsSource is not VisionWindowSource[] windows) return false;
+            var selected = Array.Find(windows, item => item.Pid == pid && item.CreationFileTime == created);
+            if (selected == null) return false;
+            if (stream != null && !devStream) stream.Close();
+            source.SelectedItem = selected;
+            if (captureSource != selected || capture == null) StartPreview();
+            if (capture == null) return false;
+            devLayout.Track("sandboxie", selected);
+            devStream = true;
+            ShowStream();
+            if (stream != null)
+            {
+                using var owner = Process.GetCurrentProcess();
+                devLayout.Track("vision", new System.Windows.Interop.WindowInteropHelper(stream).Handle, owner.Id);
+            }
+            return stream != null;
+        };
     }
 }

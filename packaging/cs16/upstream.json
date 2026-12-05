@@ -1,0 +1,47 @@
+{
+  "schema": "reflexcore.cs16.upstream.v1",
+  "valve_build": 15961496,
+  "valve": {
+    "hlds.exe": "be96b878e5f4be6bdd4e1ad21603c570d8ab4238542f36a7f84c4ab573ccce8c",
+    "swds.dll": "64b6872f9c2875ea7da88eb694a34e6e46f2aac7cb35fb436744f462611c03ae",
+    "steam_api.dll": "1ac139ebad2a653adff5700347274cf9816256eb5d69ae6dc43c4cf9c8532aa7",
+    "FileSystem_Stdio.dll": "07a432b6214c6ea5ea4a988d5c8384d3ab35a531b49fe71c354f3fed5ce9f316",
+    "cstrike/dlls/mp.dll": "6467586318f408b04b2eb0700cb8a8577f146f6124fd2c26a404ad0e4528c723",
+    "cstrike/liblist.gam": "0dc83870fe4685bf409c3ba630a946da4e5fee6b782f9870242fcdaa6e2c3514",
+    "cstrike/maps/de_dust2.bsp": "15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286"
+  },
+  "dependencies": [
+    {
+      "id": "amxx-base",
+      "name": "AMX Mod X 1.10.0.5488 base",
+      "file": "amxmodx-1.10.0-git5488-base-windows.zip",
+      "url": "https://github.com/alliedmodders/amxmodx/releases/download/1.10.0.5488/amxmodx-1.10.0-git5488-base-windows.zip",
+      "sha256": "a348ee99ad712e0aae1fb3ca48b3fc004f03a09e051943c9bdda56d9e49b6229",
+      "source": "https://github.com/alliedmodders/amxmodx/tree/1.10.0.5488"
+    },
+    {
+      "id": "amxx-cstrike",
+      "name": "AMX Mod X 1.10.0.5488 Counter-Strike",
+      "file": "amxmodx-1.10.0-git5488-cstrike-windows.zip",
+      "url": "https://github.com/alliedmodders/amxmodx/releases/download/1.10.0.5488/amxmodx-1.10.0-git5488-cstrike-windows.zip",
+      "sha256": "84cdfb25db7c2057b69756319e303103bbeafba25e261bc9f464978dab9b28210",
+      "source": "https://github.com/alliedmodders/amxmodx/tree/1.10.0.5488"
+    },
+    {
+      "id": "metamod",
+      "name": "Metamod-P 1.21p38",
+      "file": "metamod_i686_linux_win32-1.21p38.tar.xz",
+      "url": "https://github.com/Bots-United/metamod-p/releases/download/v1.21p38/metamod_i686_linux_win32-1.21p38.tar.xz",
+      "sha256": "4e2aa8f84decae0251802dc689f370710cc40cb42cf9dd8a2664f090637b6996",
+      "source": "https://github.com/Bots-United/metamod-p/tree/v1.21p38"
+    },
+    {
+      "id": "yapb",
+      "name": "YaPB 4.4.957",
+      "file": "yapb-4.4.957-windows.zip",
+      "url": "https://github.com/yapb/yapb/releases/download/4.4.957/yapb-4.4.957-windows.zip",
+      "sha256": "c32a5b4d77c08c3c59c417568c5719f9227238c6d627d478cfb1d9f7d9c113f4",
+      "source": "https://github.com/yapb/yapb/tree/4.4.957"
+    }
+  ]
+}

@@ -122,3 +122,19 @@ In that last round, 40 of the 41 `watch_visible_lane` samples had the same pose 
 | Pick up dropped C4 on a ledge | Test the weaponbox center or origin in the actor's current field of view. Derive a separate standing-hull target. A jump requires clear space above and across, a walkable landing 18–43 units above the start, and a landing height within 8 units of the intended target. | Record a visible box pickup credited to the actor by the engine. With an obstructed or incorrectly elevated landing, record the refused jump and subsequent action. |
 
 Both changes passed the AMX Mod X 1.10.0.5488 compiler. Their effect on ordinary matches and the crate pickup remain unverified.
+
+## Windows Integration Setup candidate
+
+The separate integration installer creates a managed practice copy of Valve HLDS. The current public Windows Preview 3 still uses the previous workflow below. The new installer and **Start Dev test** are under qualification.
+
+1. Install the matching ReflexCore Windows package. Install and launch Counter-Strike 1.6 through Steam at least once.
+2. Obtain [Valve SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD). Extract it to a new folder. From that folder run the command below, selecting a new folder you own. App 90 can require a second pass to fetch the shared game depots. Check that the selected folder contains `hlds.exe`, `cstrike/dlls/mp.dll` and `cstrike/maps/de_dust2.bsp`.
+3. Open `ReflexCore-CS16-Integration-Setup-win-x64.exe`. Select the Studio folder, the Counter-Strike `hl.exe`, the Valve server folder and a different empty practice destination. Setup downloads pinned server extensions and verifies the installed files.
+4. Open **CS 1.6 & Control** and select **Check integration**. Use **Start local teammate** and **Join Studio server**. If F8 does not run in the CS main menu, press F8 with the Studio CS page focused or use the Join button. The current match is left open until you confirm any required restart.
+5. To observe, select **Start Dev test** on the private Studio server. It launches the Sandboxie spectator, waits for the server to report the ReflexCore point of view, and opens detached ReflexVision on that exact window. It requests F9 connection for a verified ordinary player in the same match. You still press F9 to start or stop autopilot. Join a team in the ordinary client to give the spectator a Reflex teammate to watch. Studio saves the positions of Studio, the two verified game windows and the detached preview.
+
+```powershell
+.\steamcmd.exe +force_install_dir "C:\Games\Reflex Valve HLDS" +login anonymous +app_set_config 90 mod cstrike +app_update 90 validate +quit
+```
+
+Keep the setup EXE for inspection, repair, rollback and uninstall. Use the same managed destination for repair. Setup keeps original files in the Valve source and client folders. It removes its unchanged files on uninstall and preserves generated or changed files. **Choose client and install keys** is a separate action with its existing backup flow. [Dependency inventory](CS16-INTEGRATION-DEPENDENCIES.md).

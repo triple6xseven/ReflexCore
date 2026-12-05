@@ -1,0 +1,297 @@
+#requires -Version 5.1
+param(
+    [ValidateSet('Inspect','Install','Rollback','Uninstall')][string]$Action='Inspect',
+    [Parameter(Mandatory)][string]$Studio,
+    [string]$Client,
+    [string]$ServerSource,
+    [string]$Destination
+)
+$ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
+. (Join-Path $PSScriptRoot 'CS16IntegrationProfile.ps1')
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$utf8=[Text.UTF8Encoding]::new($false)
+
+function LocalPath([string]$Path) {
+    if($Path -notmatch '^[A-Za-z]:[\\/]'){throw 'Choose an absolute folder on a local drive.'}
+    $full=[IO.Path]::GetFullPath($Path).TrimEnd('\')
+    if($full.Length -le 3){throw 'Choose a dedicated folder, not a drive root.'}
+    Assert-LobbyClientPath $full
+    $full
+}
+
+function Overlaps([string]$A,[string]$B) {
+    $A -ieq $B -or $A.StartsWith($B+'\',[StringComparison]::OrdinalIgnoreCase) -or
+        $B.StartsWith($A+'\',[StringComparison]::OrdinalIgnoreCase)
+}
+
+function Write-Json([string]$Path,$Value,[string]$Backup) {
+    Assert-LobbyClientPath $Path
+    [void][IO.Directory]::CreateDirectory((Split-Path $Path -Parent))
+    $temp="$Path.$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [IO.File]::WriteAllText($temp,($Value|ConvertTo-Json -Depth 14 -Compress),$utf8)
+        if([IO.File]::Exists($Path)){
+            if($Backup){[IO.File]::Replace($temp,$Path,$Backup)}
+            else{[IO.File]::Replace($temp,$Path,[NullString]::Value)}
+        }
+        else{[IO.File]::Move($temp,$Path)}
+    }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+}
+
+function Copy-Plain([string]$From,[string]$To) {
+    Assert-LobbyClientPath $From
+    Assert-LobbyClientPath $To
+    [void][IO.Directory]::CreateDirectory((Split-Path $To -Parent))
+    [IO.File]::Copy($From,$To,$false)
+}
+
+function PlainFiles([string]$Path) {
+    Assert-LobbyClientPath $Path
+    foreach($entry in [IO.Directory]::EnumerateFileSystemEntries($Path)){
+        $attributes=[IO.File]::GetAttributes($entry)
+        if($attributes -band [IO.FileAttributes]::ReparsePoint){throw 'The game or destination contains a linked file.'}
+        if($attributes -band [IO.FileAttributes]::Directory){PlainFiles $entry}else{$entry}
+    }
+}
+
+function Download-Archive($Dependency,[string]$Directory) {
+    if($Dependency.url -notmatch '^https://github\.com/(alliedmodders/amxmodx|Bots-United/metamod-p|yapb/yapb)/releases/download/' -or
+        $Dependency.file -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{1,120}$'){throw 'Invalid upstream dependency.'}
+    $path=Join-Path $Directory $Dependency.file
+    [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+    $curl=Join-Path $env:SystemRoot 'System32/curl.exe'
+    & $curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 67108864 --output $path $Dependency.url
+    if($LASTEXITCODE){throw ('Could not download '+$Dependency.name+'. Retry when its upstream release is available.')}
+    Assert-Cs16IntegrationHash $path $Dependency.sha256
+    $path
+}
+
+function Expand-RuntimeZip([string]$Zip,[string]$Root,[string]$Pattern) {
+    $archive=[IO.Compression.ZipFile]::OpenRead($Zip)
+    try{
+        $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach($entry in $archive.Entries){
+            $name=$entry.FullName
+            if(!$entry.Name -or $name -cnotmatch $Pattern){continue}
+            if($entry.Length -gt 32MB -or !$seen.Add($name) -or (($entry.ExternalAttributes -shr 16) -band 0xF000) -eq 0xA000){
+                throw 'An upstream package contains an invalid runtime entry.'
+            }
+            $file=Get-Cs16IntegrationChild $Root $name
+            [void][IO.Directory]::CreateDirectory((Split-Path $file -Parent))
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$file,$false)
+        }
+    }finally{$archive.Dispose()}
+}
+
+function Remove-OwnedSlot([string]$Slot,[string]$Expected) {
+    $installed=Join-Path $Slot 'ownership.json'
+    Assert-Cs16IntegrationHash $installed $Expected
+    $inventory=Read-Cs16IntegrationJson $installed 16777216
+    $listed=@($inventory.PSObject.Properties)
+    foreach($file in $listed){[void](Get-Cs16IntegrationChild $Slot $file.Name)}
+    $left=0
+    foreach($file in $listed){
+        $path=Get-Cs16IntegrationChild $Slot $file.Name
+        if(![IO.File]::Exists($path)){continue}
+        if((Get-FileHash -LiteralPath $path).Hash -ieq $file.Value){[IO.File]::Delete($path)}else{$left++}
+    }
+    # Prune only empty directories derived from inventory. Files created later remain on disk.
+    $directories=@($listed | ForEach-Object { Split-Path (Join-Path $Slot $_.Name) -Parent })
+    $directories=@(foreach($dir in $directories){
+        while($dir.Length -gt $Slot.Length){$dir; $dir=Split-Path $dir -Parent}
+    })
+    foreach($dir in ($directories | Sort-Object -Unique | Sort-Object Length -Descending)){
+        Assert-LobbyClientPath $dir
+        if([IO.Directory]::Exists($dir) -and !([IO.Directory]::EnumerateFileSystemEntries($dir)|Select-Object -First 1)){
+            [IO.Directory]::Delete($dir,$false)
+        }
+    }
+    [IO.File]::Delete($installed)
+    if(!([IO.Directory]::EnumerateFileSystemEntries($Slot)|Select-Object -First 1)){[IO.Directory]::Delete($Slot,$false)}
+    [pscustomobject]@{ModifiedFilesRetained=$left;FolderRetained=[IO.Directory]::Exists($Slot)}
+}
+
+$Studio=LocalPath $Studio
+$studioExe=Join-Path $Studio 'ReflexCore.exe'
+if(![IO.File]::Exists($studioExe)){throw 'Choose the ReflexCore installation folder containing ReflexCore.exe.'}
+Assert-LobbyClientPath $studioExe
+$pointer=Get-Cs16IntegrationPointer $Studio
+Assert-LobbyClientPath $pointer
+$previousFile=$pointer+'.previous'
+Assert-LobbyClientPath $previousFile
+$payload=Read-Cs16IntegrationJson (Join-Path $PSScriptRoot 'payload.json')
+$versionFile=Join-Path $Studio 'VERSION.txt'
+Assert-LobbyClientPath $versionFile
+if($Action -eq 'Install'){
+    $currentVersion=[IO.File]::ReadAllText($versionFile).Trim()
+    $revisionFile=Join-Path $Studio 'SOURCE-REVISION.txt'
+    Assert-LobbyClientPath $revisionFile
+    if($currentVersion -cne $payload.version -or [IO.File]::ReadAllText($revisionFile).Trim() -cne $payload.revision){
+        throw 'Install the matching ReflexCore Windows package first.'
+    }
+}
+if($Action -eq 'Inspect'){
+    $profile=Get-Cs16IntegrationProfile $Studio -Verify
+    if(!$profile){Write-Output 'Integration is missing.';return}
+    Write-Output ("Files verified: {0}; lobby {1}; x86 adapter protocol {2}; Dust II." -f $profile.Manifest.version,
+        $profile.Manifest.lobby_version,$profile.Build.pilot_movement_protocol)
+    return
+}
+
+# Use the same ownership boundary as Studio's server. An unrelated HLDS process is never stopped.
+$first=$false
+$mutex=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
+try {
+    if(!$first){throw 'Stop the ReflexCore local server before changing its integration.'}
+    $old=if([IO.File]::Exists($pointer)){Read-Cs16IntegrationJson $pointer}
+    if($old -and ($old.schema -cne 'reflexcore.cs16.integration-selection.v1' -or
+        $old.slot -cnotmatch '^[a-f0-9]{32}$' -or $old.owner -cnotmatch '^[a-f0-9]{32}$')){
+        throw 'The existing integration selection is unavailable or not owned by this setup.'
+    }
+    if($Action -eq 'Rollback'){
+        $previous=Read-Cs16IntegrationJson $previousFile
+        if(!$old -or $previous.owner -cne $old.owner -or $previous.location -ine $old.location -or
+            $previous.slot -cnotmatch '^[a-f0-9]{32}$' -or $previous.slot -ceq $old.slot){throw 'No matching previous integration is available.'}
+        $previousSlot=Join-Path (LocalPath $previous.location) $previous.slot
+        Assert-Cs16IntegrationHash (Join-Path $previousSlot 'integration.json') $previous.manifest_sha256
+        $manifest=Read-Cs16IntegrationJson (Join-Path $previousSlot 'integration.json')
+        if($manifest.version -cne ([IO.File]::ReadAllText($versionFile)).Trim()){throw 'The previous integration requires its matching Studio version.'}
+        foreach($file in $manifest.critical.PSObject.Properties){
+            Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild (Join-Path $previousSlot 'server') $file.Name) $file.Value
+        }
+        Write-Json $pointer $previous $null
+        Write-Json $previousFile $old $null
+        Write-Output 'Previous verified integration selected.'
+        return
+    }
+    if($Action -eq 'Uninstall'){
+        if(!$old){Write-Output 'No integration to remove.';return}
+        $base=LocalPath $old.location
+        $current=Join-Path $base $old.slot
+        Assert-Cs16IntegrationHash (Join-Path $current 'ownership.json') $old.ownership_sha256
+        $records=@($old)
+        if([IO.File]::Exists($previousFile)){
+            $previous=Read-Cs16IntegrationJson $previousFile
+            if($previous.owner -cne $old.owner -or $previous.location -ine $base -or
+                $previous.slot -cnotmatch '^[a-f0-9]{32}$'){throw 'The previous install record is inconsistent.'}
+            if($previous.slot -cne $old.slot){
+                Assert-Cs16IntegrationHash (Join-Path (Join-Path $base $previous.slot) 'ownership.json') $previous.ownership_sha256
+                $records+=@($previous)
+            }
+        }
+        # The selection goes away before the server files. Studio cannot launch a partially removed server.
+        $retired=Join-Path $base ('removed-'+[guid]::NewGuid().ToString('N')+'.json')
+        [IO.File]::Move($pointer,$retired)
+        if([IO.File]::Exists($previousFile)){[IO.File]::Delete($previousFile)}
+        foreach($record in $records){Remove-OwnedSlot (Join-Path $base $record.slot) $record.ownership_sha256 | ConvertTo-Json -Compress}
+        Write-Output 'Integration removed. Modified files and game-generated data were preserved.'
+        return
+    }
+
+    $ServerSource=LocalPath $ServerSource
+    $Destination=LocalPath $Destination
+    if($Client){$Client=LocalPath $Client; Assert-Cs16IntegrationX86 $Client
+        if([IO.Path]::GetFileName($Client) -ine 'hl.exe'){throw 'Choose the Counter-Strike hl.exe file.'}
+        $clientRoot=Split-Path $Client -Parent
+        Assert-Cs16IntegrationX86 (Join-Path $clientRoot 'cstrike/dlls/mp.dll') -Dll
+        Assert-Cs16IntegrationHash (Join-Path $clientRoot 'cstrike/maps/de_dust2.bsp') $payload.valve.'cstrike/maps/de_dust2.bsp'
+    }
+    if((Overlaps $Destination $ServerSource) -or (Overlaps $Destination $Studio) -or
+        ($Client -and (Overlaps $Destination $clientRoot))){
+        throw 'Choose a separate managed practice folder outside the game and Studio folders.'
+    }
+    if($old -and $old.location -ine $Destination){throw 'Use the existing practice folder for repair or uninstall it before moving the integration.'}
+    if(!$old -and [IO.Directory]::Exists($Destination) -and
+        ([IO.Directory]::EnumerateFileSystemEntries($Destination)|Select-Object -First 1)){
+        throw 'Choose a new or empty dedicated practice folder.'
+    }
+    foreach($check in $payload.valve.PSObject.Properties){
+        Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild $ServerSource $check.Name) $check.Value
+    }
+    Assert-Cs16IntegrationX86 (Join-Path $ServerSource 'hlds.exe')
+    Assert-Cs16IntegrationX86 (Join-Path $ServerSource 'cstrike/dlls/mp.dll') -Dll
+
+    [void][IO.Directory]::CreateDirectory($Destination)
+    $id=[guid]::NewGuid().ToString('N')
+    $stage=Join-Path $Destination ('.stage-'+$id)
+    $slot=Join-Path $Destination $id
+    $server=Join-Path $stage 'server'
+    $game=Join-Path $server 'cstrike'
+    $downloads=Join-Path $stage 'downloads'
+    [void][IO.Directory]::CreateDirectory($downloads)
+    try{
+        foreach($dll in [IO.Directory]::EnumerateFiles($ServerSource,'*.dll')){
+            Copy-Plain $dll (Join-Path $server ([IO.Path]::GetFileName($dll)))
+        }
+        Copy-Plain (Join-Path $ServerSource 'hlds.exe') (Join-Path $server 'hlds.exe')
+        foreach($sub in 'valve','platform','cstrike'){
+            $origin=Join-Path $ServerSource $sub
+            foreach($file in (PlainFiles $origin)){
+                $relative=$file.Substring($ServerSource.Length+1)
+                if($relative -match '^[^\\]+\\(addons|logs|download|downloads|save)\\' -or
+                    $relative -match '(?i)\.(exe|bat|cmd|ps1|lnk|url)$'){continue}
+                Copy-Plain $file (Join-Path $server $relative)
+            }
+        }
+        foreach($d in $payload.dependencies){
+            $archive=Download-Archive $d $downloads
+            if($d.id -eq 'metamod'){
+                & (Join-Path $env:SystemRoot 'System32/tar.exe') -xf $archive -C $downloads metamod.dll
+                if($LASTEXITCODE){throw 'Could not extract the x86 Metamod runtime.'}
+                Copy-Plain (Join-Path $downloads 'metamod.dll') (Join-Path $game 'addons/metamod/dlls/metamod.dll')
+            }elseif($d.id -eq 'yapb'){
+                Expand-RuntimeZip $archive $game '^addons/yapb/'
+                $cfg=Join-Path $game 'addons/yapb/conf/yapb.cfg'
+                [IO.File]::WriteAllText($cfg,([IO.File]::ReadAllText($cfg) -replace '(?m)^yb_quota "9"','yb_quota "0"'),$utf8)
+            }else{
+                Expand-RuntimeZip $archive $game '^addons/amxmodx/(?:dlls/amxmodx_mm\.dll|modules/(?:fakemeta|fun|hamsandwich|cstrike|csx)_amxx\.dll|data/(?:gamedata|lang)/|configs/(?:core\.ini|modules\.ini))'
+            }
+        }
+        foreach($asset in $payload.assets.PSObject.Properties){
+            $source=Get-Cs16IntegrationChild $PSScriptRoot $asset.Name
+            Assert-Cs16IntegrationHash $source $asset.Value
+            Copy-Plain $source (Get-Cs16IntegrationChild $game $asset.Name)
+        }
+        [IO.File]::WriteAllText((Join-Path $game 'rc-practice.cfg'),'// Managed ReflexCore practice server.',$utf8)
+        foreach($file in (PlainFiles $downloads)){[IO.File]::Delete($file)}
+        [IO.Directory]::Delete($downloads,$false)
+        foreach($file in $payload.valve.PSObject.Properties){
+            Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild $server $file.Name) $file.Value
+        }
+        foreach($d in $payload.native_modules){
+            Assert-Cs16IntegrationX86 (Get-Cs16IntegrationChild $game $d) -Dll
+        }
+        $critical=[ordered]@{}
+        foreach($file in $payload.valve.PSObject.Properties){$critical[$file.Name]=$file.Value}
+        foreach($file in $payload.assets.PSObject.Properties){$critical['cstrike/'+$file.Name]=$file.Value}
+        foreach($directory in 'addons/amxmodx/data/gamedata','addons/amxmodx/modules','addons/yapb/bin','addons/metamod/dlls','addons/amxmodx/dlls'){
+            foreach($file in (PlainFiles (Join-Path $game $directory))){
+                $critical[$file.Substring($server.Length+1).Replace('\','/')]=(Get-FileHash -LiteralPath $file).Hash
+            }
+        }
+        $graph='cstrike/addons/yapb/data/graph/de_dust2.graph'
+        $critical[$graph]=(Get-FileHash -LiteralPath (Join-Path $server $graph)).Hash
+        $manifest=[ordered]@{schema='reflexcore.cs16.integration.v1';version=$payload.version;revision=$payload.revision;
+            lobby_version=$payload.lobby_version;dependencies=$payload.dependencies;build=$payload.build;critical=$critical}
+        Write-Json (Join-Path $stage 'integration.json') $manifest $null
+        $inventory=[ordered]@{}
+        foreach($file in (PlainFiles $stage)){
+            $inventory[$file.Substring($stage.Length+1).Replace('\','/')]=(Get-FileHash -LiteralPath $file).Hash
+        }
+        Write-Json (Join-Path $stage 'ownership.json') $inventory $null
+        $owner=if($old){$old.owner}else{[guid]::NewGuid().ToString('N')}
+        $next=[ordered]@{schema='reflexcore.cs16.integration-selection.v1';owner=$owner;location=$Destination;slot=$id;client=$Client;server_source=$ServerSource;
+            manifest_sha256=(Get-FileHash -LiteralPath (Join-Path $stage 'integration.json')).Hash;
+            ownership_sha256=(Get-FileHash -LiteralPath (Join-Path $stage 'ownership.json')).Hash}
+        [IO.Directory]::Move($stage,$slot)
+        Write-Json $pointer $next $previousFile
+        Write-Output 'Integration installed and file identities verified. Start the server from Studio for live verification.'
+    }finally{
+        if([IO.Directory]::Exists($stage)){
+            # Only the unique unpublished stage may be removed here.
+            foreach($file in (PlainFiles $stage)){ }
+            [IO.Directory]::Delete($stage,$true)
+        }
+    }
+}finally{if($first){$mutex.ReleaseMutex()};$mutex.Dispose()}

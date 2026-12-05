@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using ReflexCore.Vision;
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -7,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace ReflexCore.Studio;
 
@@ -14,6 +16,7 @@ public sealed partial class StudioWindow
 {
     readonly Cs16LobbySession csLobby = new();
     Action refreshCs16Learning;
+    Action connectDevPlayer;
 
     void BuildLocalPlay()
     {
@@ -33,6 +36,58 @@ public sealed partial class StudioWindow
             return button;
         }
         void Tool(string id) => Dispatch(() => actions.GameTool(id));
+
+        var integration = Group("CS 1.6 Integration", "\uE7FC");
+        var integrationState = Heading("Checking integration…", 16);
+        var integrationDetail = Detail("");
+        Space(integration, integrationState, 6);
+        Space(integration, integrationDetail, 8);
+        var integrationActions = new WrapPanel();
+        Space(integration, integrationActions, 2);
+        var download = Add(integrationActions, "Download Integration", () =>
+            Process.Start(new ProcessStartInfo("https://github.com/triple6xseven/ReflexCore/releases")
+                { UseShellExecute = true }));
+        var install = Add(integrationActions, "Open Integration Setup…", () =>
+        {
+            var picker = new OpenFileDialog
+            {
+                Title = "Open the downloaded ReflexCore CS 1.6 Integration Setup",
+                Filter = "ReflexCore Integration Setup|ReflexCore-CS16-Integration-Setup-win-x64.exe",
+                CheckFileExists = true
+            };
+            if (picker.ShowDialog(this) != true) return;
+            if (!String.Equals(Path.GetFileName(picker.FileName), "ReflexCore-CS16-Integration-Setup-win-x64.exe",
+                StringComparison.OrdinalIgnoreCase)) return;
+            try { Process.Start(new ProcessStartInfo(picker.FileName) { UseShellExecute = true }); }
+            catch (Exception ex) when (ex is IOException || ex is Win32Exception ||
+                ex is InvalidOperationException || ex is UnauthorizedAccessException)
+            { integrationDetail.Text = "Could not open Setup. " + ex.Message; }
+        });
+        Button checkIntegration = null;
+        void CheckIntegration()
+        {
+            if (!checkIntegration.IsEnabled) return;
+            checkIntegration.IsEnabled = false;
+            integrationState.Text = "Checking integration…";
+            var script = Path.Combine(projectRoot, "tools", "Get-CS16IntegrationStatus.ps1");
+            RunLocalPlayCommand(Cs16LobbySession.PowerShell,
+                "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File " + Cs16LobbySession.Quote(script),
+                TimeSpan.FromSeconds(18), result =>
+                {
+                    var fields = result.Object();
+                    var status = fields.TryGetValue("state", out var stateValue) ? stateValue as string : null;
+                    integrationState.Text = status == "verified" ? "Integration installed · files verified" :
+                        status == "legacy" ? "Prepared local server" : status == "repair" ? "Integration needs repair" :
+                        status == "missing" ? "Integration missing" : "Integration check unavailable";
+                    integrationDetail.Text = fields.TryGetValue("detail", out var detailValue)
+                        ? detailValue as string ?? "" : "Run the matching Integration Setup and check again.";
+                    download.Visibility = status == "verified" ? Visibility.Collapsed : Visibility.Visible;
+                    install.Content = status == "repair" || status == "verified" ? "Repair Integration…" : "Open Integration Setup…";
+                    checkIntegration.IsEnabled = true;
+                });
+        }
+        checkIntegration = Add(integrationActions, "Check integration", CheckIntegration);
+        integration.Loaded += (_, _) => CheckIntegration();
 
         BuildLocalListen(Group("Connect CS 1.6 · Player control", "\uE7FC"));
         var play = Group("Studio local server", "\uE7FC");
@@ -141,6 +196,39 @@ public sealed partial class StudioWindow
             RequestJoin(csLobby.JoinOffer.Length > 0 ? "confirm" : "primary")));
         join.ToolTip = "Join with the ordinary game client. An open game stays in its current match until you choose to leave.";
         var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => RequestJoin("spectator")));
+        Space(play, Detail("From the CS main menu, use Join Studio server or press F8 here in Studio."), 4);
+        PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key != Key.F8 || args.IsRepeat || !localPlay.IsVisible || !join.IsEnabled) return;
+            args.Handled = true;
+            PlayAction(() => RequestJoin("join"));
+        };
+        var devLayout = new Cs16DevWindowLayout();
+        var devStatus = Detail("");
+        Func<int, long, bool> attachDevVision = null;
+        DateTime devDeadline = DateTime.MinValue, nextLayoutSave = DateTime.MinValue;
+        string devSession = "";
+        bool devRequested = false, devAttached = false, devPlayerRequested = false;
+        var dev = Add(clients, "Start Dev test", () => PlayAction(() =>
+        {
+            if (csLobby.HasLanEndpoint || (csLobby.Active && !csLobby.Ready))
+            {
+                devStatus.Text = "Wait for a private server, or stop the LAN server before starting Dev test.";
+                return;
+            }
+            if (!csLobby.Active)
+            {
+                access.SelectedIndex = 0;
+                StartSelectedServer();
+            }
+            devSession = csLobby.WorkerSession;
+            devDeadline = DateTime.UtcNow.AddSeconds(65);
+            devRequested = devAttached = devPlayerRequested = false;
+            using var studio = Process.GetCurrentProcess();
+            devLayout.Track("studio", new System.Windows.Interop.WindowInteropHelper(this).Handle, studio.Id);
+            devStatus.Text = "Preparing the private server and the Sandboxie camera.";
+        }));
+        Space(play, devStatus, 3);
         void CopyLiveCommand()
         {
             var command = csLobby.JoinCommand;
@@ -229,6 +317,57 @@ public sealed partial class StudioWindow
                 "Restart CS and join" : csLobby.JoinOffer.Length > 0 ? "Leave current match and join" : "Join Studio server";
             AutomationProperties.SetName(join, (string)join.Content);
             spectator.IsEnabled = csLobby.Ready && !csLobby.RestartingClient;
+            dev.IsEnabled = devSession.Length == 0;
+            if (devSession.Length != 0)
+            {
+                if (csLobby.WorkerSession != devSession || DateTime.UtcNow >= devDeadline)
+                {
+                    if (!devAttached)
+                        devStatus.Text = "Dev test could not verify the camera. Check Sandboxie and join a team in the ordinary client.";
+                    else if (!devPlayerRequested)
+                        devStatus.Text = "ReflexVision is open. Join the private lobby as a player to connect F9.";
+                    devSession = "";
+                }
+                else if (csLobby.Ready)
+                {
+                    if (!devRequested)
+                    {
+                        devRequested = true;
+                        if (csLobby.DevCamera("pid").Length == 0) csLobby.Request("join", "devtest");
+                        devStatus.Text = "Waiting for the server to confirm the ReflexCore spectator camera.";
+                    }
+                    if (!devAttached && int.TryParse(csLobby.DevCamera("pid"), out var cameraPid) &&
+                        long.TryParse(csLobby.DevCamera("created"), out var cameraCreated))
+                    {
+                        devAttached = attachDevVision?.Invoke(cameraPid, cameraCreated) == true;
+                        devStatus.Text = devAttached ? "ReflexVision is watching ReflexCore." :
+                            "The spectator camera is ready. Waiting for ReflexVision to open its window.";
+                    }
+                    if (!devPlayerRequested && int.TryParse(csLobby.DevCamera("player_pid"), out var playerPid) &&
+                        long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated) &&
+                        csLobby.Actor("host_team") is "t" or "ct")
+                    {
+                        var player = Array.Find(VisionFrameSession.Enumerate(), item => item.Pid == playerPid &&
+                            item.CreationFileTime == playerCreated);
+                        if (player != null)
+                        {
+                            devLayout.Track("player", player);
+                            devPlayerRequested = true;
+                            if (csLobby.Actor("pilot_link") != "connected") connectDevPlayer?.Invoke();
+                        }
+                    }
+                    if (devAttached && devPlayerRequested)
+                    {
+                        devStatus.Text = "ReflexVision is watching ReflexCore. See Player control above for F9 connection status.";
+                        devSession = "";
+                    }
+                }
+            }
+            if (DateTime.UtcNow >= nextLayoutSave)
+            {
+                devLayout.Remember();
+                nextLayoutSave = DateTime.UtcNow.AddSeconds(2);
+            }
             var joinDetail = csLobby.JoinDetail;
             var joinRevision = csLobby.JoinRevision;
             if (!csLobby.Ready || joinDetail != lastJoinDetail || joinRevision != lastJoinRevision)
@@ -278,7 +417,7 @@ public sealed partial class StudioWindow
         }
 
         BuildPlayLearning(Group("Learning", "\uE81C"));
-        BuildPlayVision(Group("Vision", "\uE890"));
+        attachDevVision = BuildPlayVision(Group("Vision", "\uE890"), devLayout);
         var diagnostics = Group("Diagnostics & Replays", "\uE9D9");
         BuildPlayReplays(diagnostics);
         var advanced = new Expander { Header = "Advanced fixtures and Shared Control" };
@@ -292,8 +431,12 @@ public sealed partial class StudioWindow
         Space(diagnostics, advanced, 12);
         var poll = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         poll.Tick += (_, _) => Refresh();
-        localPlay.IsVisibleChanged += (_, _) => { poll.IsEnabled = localPlay.IsVisible; if (poll.IsEnabled) Refresh(); };
-        Closed += (_, _) => { poll.Stop(); csLobby.Dispose(); };
+        localPlay.IsVisibleChanged += (_, _) =>
+        {
+            poll.IsEnabled = localPlay.IsVisible || devSession.Length != 0;
+            if (poll.IsEnabled) Refresh();
+        };
+        Closed += (_, _) => { poll.Stop(); devLayout.Remember(); csLobby.Dispose(); };
         ConfigureScroll(localPlay, page);
         Refresh();
         poll.IsEnabled = localPlay.IsVisible;

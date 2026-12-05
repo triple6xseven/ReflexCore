@@ -12,7 +12,7 @@ if ($ProbeVision) { $ProbeClient = $true }
 if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke -or $InstallKeys -or $ServiceRoot)) {
     throw 'Choose the normal round probe by itself.'
 }
-. (Join-Path $PSScriptRoot 'CS16ClientBindings.ps1')
+. (Join-Path $PSScriptRoot 'CS16IntegrationProfile.ps1')
 . (Join-Path $PSScriptRoot 'CS16ProcessModules.ps1')
 if($InstallKeys){
     Set-LobbyKeys $Client $assets
@@ -48,7 +48,8 @@ function Start-Lobby {
     $bind=if($lanAddress){$lanAddress}else{"127.0.0.1"}
     $ErrorActionPreference='Stop'
     $env:SteamAppId="10";$env:SteamGameId="10"
-    $settings=Get-Content (Join-Path $root 'data/settings/cs16-practice.json') -Raw | ConvertFrom-Json
+    $profile=Get-LobbyConfiguration $root -Verify
+    $settings=$profile.Settings
     $server=(Resolve-Path -LiteralPath $settings.server_exe).ProviderPath
     $lab=Split-Path $server -Parent
     $game=Join-Path $lab 'cstrike'
@@ -56,11 +57,7 @@ function Start-Lobby {
     if((Get-Process hlds -ErrorAction SilentlyContinue | Where-Object Path -eq $server) -or (Get-NetUDPEndpoint -LocalPort $port -ErrorAction SilentlyContinue)){throw 'The lab server or lobby port is busy.'}
     $addons=Join-Path $game 'addons'
     $bot=Join-Path $addons 'yapb'
-    $buildManifest=Join-Path $root 'data/settings/cs16-lobby-build.json'
-    $prepared=if(Test-Path -LiteralPath $buildManifest -PathType Leaf){
-        if((Get-Item -LiteralPath $buildManifest).Length -gt 8192){throw 'The local lobby build manifest is too large.'}
-        Get-Content -LiteralPath $buildManifest -Raw | ConvertFrom-Json
-    }else{$null}
+    $prepared=$profile.Build
     if(!(Test-Path $bot)){
         if($prepared -or $ServiceRoot){throw 'Prepare the qualified local YaPB files before starting the lobby.'}
         $stage=Join-Path $private ('staging/lobby-'+[guid]::NewGuid())
@@ -145,7 +142,7 @@ function Start-Lobby {
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$learningSession,[Text.Encoding]::ASCII)
     if($ServiceRoot){Write-InlineLobbyFile (Join-Path $lobby 'pilot-link.txt') "$learningSession disconnected"}
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$pluginSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
-    foreach($name in 'order.txt','status.txt','learning-hotkey.request','learning-hotkey.pending'){[IO.File]::Delete((Join-Path $lobby $name))}
+    foreach($name in 'order.txt','status.txt','learning-hotkey.request','learning-hotkey.pending','dev-spectator.txt'){[IO.File]::Delete((Join-Path $lobby $name))}
     $metamodPlugins=@('win32 addons/amxmodx/dlls/amxmodx_mm.dll','win32 addons/yapb/bin/yapb.dll')
     if($movement){$metamodPlugins+='win32 addons/reflex-lobby/reflexcore_pilot_mm.dll'}
     [IO.File]::WriteAllLines((Join-Path $lobby 'meta.ini'),[string[]]$metamodPlugins)
@@ -222,9 +219,13 @@ function Start-Lobby {
 
 function Get-LobbyClientPath([switch]$OwnedProbe) {
     $configured=$null
-    $settingsFile=Join-Path $root 'data/settings/cs16-practice.json'
-    if(!$OwnedProbe -and (Test-Path -LiteralPath $settingsFile -PathType Leaf)){
-        $configured=(Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json).client_exe
+    if(!$OwnedProbe){
+        $profile=Get-Cs16IntegrationProfile $root
+        if($profile){$configured=$profile.Settings.client_exe}
+        else {
+            $settingsFile=Join-Path $root 'data/settings/cs16-practice.json'
+            if([IO.File]::Exists($settingsFile)){$configured=(Read-Cs16IntegrationJson $settingsFile).client_exe}
+        }
     }
     Resolve-LobbyClient $private $configured -OwnedProbe:$OwnedProbe
 }
@@ -252,7 +253,7 @@ function Publish-StudioQuickJoin([string]$Image,[switch]$AlreadyConfigured) {
         return $false
     }
 }
-function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][string]$Kind='auto',[switch]$OwnedProbe) {
+function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','devtest')][string]$Kind='auto',[switch]$OwnedProbe) {
     if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
     $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
     $address=if($lanAddress){$lanAddress}else{'127.0.0.1'}
@@ -308,9 +309,10 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
         return 'Confirm Quit in the selected game if prompted. Studio will reopen that client and join this server after it exits.'
     }
     $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
-    $sandbox=($Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
+    $devTest=$Kind -ceq 'devtest'
+    $sandbox=($devTest -or $Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
     if($sandbox -and $clients.Count -gt $primary.Count){throw 'The Sandboxie game is already open.'}
-    Set-LobbyKeys $second $assets
+    if(!$devTest){Set-LobbyKeys $second $assets}
     if(!$sandbox -and !$OwnedProbe){
         $started=Start-PrimaryLobbyClient $second $address $port
         try{if($ServiceRoot){Watch-InlineLobbyJoin $started}}finally{$started.Dispose()}
@@ -323,7 +325,26 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
     if($sandbox){
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
         if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
-        Start-Process $launcher -WorkingDirectory (Split-Path $second) -ArgumentList ('/box:DefaultBox "'+$second+'" '+$gameArgs)
+        if($devTest){
+            if(!$ServiceRoot -or $address -cne '127.0.0.1' -or (Test-InlineLobbyCancelled)){
+                throw 'Start Dev test requires a private Studio server.'
+            }
+            if(Get-NetUDPEndpoint -LocalPort $clientPort -ErrorAction SilentlyContinue){throw 'The spectator UDP port is busy.'}
+            $token=[guid]::NewGuid().ToString('N')
+            $ticket=Join-Path $script:lobbyAddonRoot 'dev-spectator.txt'
+            Write-InlineLobbyFile $ticket "$token 127.0.0.1:$clientPort"
+            $gameArgs=$gameArgs.Replace('+connect ',"+setinfo _rcdev $token +connect ")
+            $script:devSpectator=@{image=$second;port=$clientPort;ticket=$ticket;
+                started=[DateTime]::UtcNow;until=[DateTime]::UtcNow.AddSeconds(35)}
+        }
+        try {
+            $launch=Start-Process $launcher -WorkingDirectory (Split-Path $second) -ArgumentList ('/box:DefaultBox "'+$second+'" '+$gameArgs) -PassThru
+            $launch.Dispose()
+        }catch{
+            if($devTest){[IO.File]::Delete($ticket);$script:devSpectator=$null}
+            throw
+        }
+        if($devTest){return 'Sandboxie launched. Waiting for the ReflexCore spectator camera.'}
     }else{
         Start-OwnedLobbyProbeProcess $second $gameArgs -Visible
     }

@@ -8,6 +8,7 @@
 
 new g_ammo[33], g_bhop[33];
 new g_watch[33], g_watch_life[33];
+#include "reflexcore_lobby_dev_spectator.inc"
 new Float:g_lastChange;
 public plugin_init()
 {
@@ -142,6 +143,7 @@ public choose(id, menu, item)
         if (g_watch[id]) {
             release_watch_target(id);
             g_watch[id]=0;
+            g_dev_spectator_port[id]=0;
             return PLUGIN_HANDLED;
         }
         if (!owned_reflex()) {
@@ -274,6 +276,12 @@ public client_putinserver(id) {
     g_watch_life[id]=-1;
     g_bhop[id] = 0;
     g_ammo[id] = 0;
+    g_dev_spectator_port[id]=dev_spectator_ticket(id);
+    g_dev_spectator_tries[id]=0;
+    if(g_dev_spectator_port[id]){
+        new data[1]; data[0]=get_user_userid(id);
+        set_task(0.75,"dev_spectator_join",13000+id,data,1);
+    }
     if(local_player(id)) {
         server_print("Lobby local human connected");
         new address[32];
@@ -292,6 +300,8 @@ public client_disconnected(id) {
     if (g_practice_owner == id || id == g_reflex) stop_aim_practice();
     g_practice_target[id]=0;
     g_watch[id]=0;
+    g_dev_spectator_port[id]=0;
+    remove_task(13000+id);
     if (get_user_userid(id) == g_leader_userid) g_leader_userid=0;
     if (g_pilot_id == id) release_pilot("disconnected", false);
 }
@@ -412,6 +422,7 @@ public lobby_state(){
         g_round,g_reflex ? g_player_life[g_reflex] : 0,bomb,g_last,g_lr_seq);
     if(g_lr_session[0]) fprintf(status,"actor_session=%s^n",g_lr_session);
     write_pilot_fields(status);
+    write_dev_spectator(status);
     fprintf(status,"practice=%s^npractice_targets=%d^n",g_practice_owner ?
         (g_practice_pending ? "armed" : "active") : (practice_round() ? "finished" : "off"),
         g_practice_owner ? practice_targets() : 0);
@@ -445,6 +456,11 @@ release_watch_target(id) {
 
 public update_watchers() {
     for (new id=1;id<=get_maxplayers();id++) {
+        if (g_dev_spectator_port[id] && local_player(id) && cs_get_user_team(id)==CS_TEAM_SPECTATOR &&
+            owned_reflex() && g_watch[id]!=g_reflex_userid) {
+            g_watch[id]=g_reflex_userid;
+            g_watch_life[id]=-1;
+        }
         if (!g_watch[id]) continue;
         if (!local_player(id) || cs_get_user_team(id)!=CS_TEAM_SPECTATOR ||
             !owned_reflex() || g_watch[id]!=g_reflex_userid) {g_watch[id]=0;continue;}
@@ -479,6 +495,7 @@ public probe_spectate(data[],task){
 }
 
 public lobby_probe_motd(message,destination,id){
+    if(g_dev_spectator_port[id] && local_player(id)) return PLUGIN_HANDLED;
     if(get_cvar_num("rc_lobby_probe_client")!=2 || !local_player(id)) return PLUGIN_CONTINUE;
     new address[32];
     get_user_ip(id,address,charsmax(address),0);
