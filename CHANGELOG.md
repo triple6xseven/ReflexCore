@@ -1,3 +1,9 @@
+## Unreleased - Studio lobby connection
+
+- Show join progress and server errors on the server card. Copy the running lobby's address for Favorites or copy its console join command.
+- Explain trusted LAN admission and offer a private start when LAN cannot start.
+- Disable stock idle kicks on the Studio server and request prolonged buying and the stock maximum round length.
+
 ## Unreleased - Local player control candidate
 
 - Add a consent-based F9 toggle for the local human player and a separate prepared Dust II listen profile. Report the player's server userid, life and current control mode.
