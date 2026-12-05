@@ -63,6 +63,18 @@ if((git -C $root rev-parse HEAD) -cne $revision -or
 $versionLine=Get-ChildItem -LiteralPath $src -File | Select-String -Pattern '^\s*#define\s+LOBBY_VERSION\s+"(\d+\.\d+)"' | Select-Object -First 1
 if(!$versionLine){throw 'Lobby version not found.'}
 $lobbyVersion=$versionLine.Matches[0].Groups[1].Value
+# A clean GoldSrc server can initialize Metamod before +localinfo is applied.
+# Seal the default loader lists with the managed lobby and its native adapter.
+$metamodList=Join-Path $pkg 'addons/metamod/plugins.ini'
+$amxxList=Join-Path $pkg 'addons/amxmodx/configs/plugins.ini'
+[void][IO.Directory]::CreateDirectory((Split-Path $metamodList -Parent))
+[void][IO.Directory]::CreateDirectory((Split-Path $amxxList -Parent))
+[IO.File]::WriteAllLines($metamodList,[string[]]@(
+    'win32 addons/amxmodx/dlls/amxmodx_mm.dll',
+    'win32 addons/yapb/bin/yapb.dll',
+    'win32 addons/reflex-lobby/reflexcore_pilot_mm.dll'
+))
+[IO.File]::WriteAllLines($amxxList,[string[]]@('reflexcore_lobby.amxx'))
 $assets=[ordered]@{}
 Get-ChildItem -LiteralPath $pkg -Recurse -File | ForEach-Object {
     $assets[$_.FullName.Substring($pkg.Length+1).Replace('\','/')]=(Get-FileHash -LiteralPath $_.FullName).Hash

@@ -10,7 +10,7 @@ The Windows Integration Setup targets a free, owned local GoldSrc practice match
 | Valve HLDS and CS GameDLL | SteamCMD app 90 with the `cstrike` mod, build 15961496. The lock lists the verified engine, GameDLL, DLLs and `liblist.gam`. Automatic and Advanced setup accept the same file identities. |
 | Counter-Strike 1.6 client | User-supplied Steam client or explicitly qualified local installation. The setup checks `hl.exe`, the x86 GameDLL and the exact supported Dust II BSP. Steam requires a license for app 10. |
 | Dust II | Locally supplied Valve BSP SHA-256 `15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286`. |
-| ReflexCore Lobby and movement adapter | Built from the release source. The installer records the Pawn module digest, x86 movement adapter digest and protocol version. |
+| ReflexCore Lobby and movement adapter | Built from the release source. The installer records the Pawn module digest, x86 movement adapter digest and protocol version. Managed servers use sealed default Metamod and AMX Mod X plugin lists so the engine can load the modules during initial startup. |
 | Four ReflexCore routes | Generated at build time with `examples/plan_cs16_bsp_route.py` from the exact Valve BSP. The setup embeds only the numeric route files and their SHA-256 digests. |
 | AMX Mod X 1.10.0.5488 | Official base and Counter-Strike ZIPs. Runtime files include AMX Mod X, CStrike, CSX, FakeMeta, Fun, Ham Sandwich, gamedata, language data and config. The compiler stays in the build environment. |
 | Metamod-P 1.21p38 | Official release and exact Windows i686 DLL. |
