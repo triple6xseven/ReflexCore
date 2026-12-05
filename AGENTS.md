@@ -14,6 +14,8 @@ The component map is in docs/COGNITIVE-RUNTIME.md. Update the benchmark report w
 
 ## Engineering quality
 
+Prefer the smallest reliable implementation that meets the verified requirement. Avoid speculative architecture and repeat qualification only when a relevant input, artifact, configuration or verifier has changed.
+
 Review the changed entry point and the state, permission, and external-effect boundaries it touches. Identify interacting callers and preserve their identity, ownership, cancellation and compatibility rules. Add the smallest relevant negative or recovery test when existing coverage misses the risk. Confirm external effects independently, and exercise the normal operator workflow when claiming product behavior. Record the exact source, fixture, outcome and remaining limits. Use broader impact review for shared contracts and focused review for ordinary changes. Carry open findings and unresolved operations in the current Tip-Top checkpoint. See the [technical audit](docs/audit/TECHNICAL-AUDIT.md).
 
 Update the owning documentation in the same change when behavior, configuration, permissions, versioned contracts or qualification changes. Record the reason for an architectural decision and relevant alternatives. Describe the affected entry points, compatibility, rollback and performance evidence where applicable. Keep proposed work, implementation, fixture qualification, product qualification, merge, local installation and public release claims distinct. Update the capability catalogue when availability or access changes and preserve earlier measurements under their original provenance.
