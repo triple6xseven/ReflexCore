@@ -38,6 +38,15 @@ is withheld from the fixture. The two samples then inspect only that generation.
 They do not focus the target, send input, invoke the Apply button or alter the
 artifact. The process and scratch folder are released at the end.
 
+World fixtures keep the NTFS directory handle returned by exclusive creation
+through the first write and use the original file identity for later readback.
+The temporary path components deny directory rename while the fixture lives.
+Once the source is ready, ordinary sibling publication can proceed. Cleanup
+removes its witnessed file and marks the matching empty directory by handle.
+Unrelated contents and replaced leaves survive. Windows validation covered
+an occupied name, rename refusal, independent contents, equal-byte replacement
+and normal copy publication. Other fixture types retain their existing contract.
+
 In all three profiles the UI comparison can read `expected`. Disk evidence is
 independently absent, matching or the exact negative control, respectively.
 `match` confirms a comparison against the prepared synthetic file. It supplies
