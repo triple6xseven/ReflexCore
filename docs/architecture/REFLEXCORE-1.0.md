@@ -4,6 +4,8 @@
 
 ## Starting point
 
+The current Windows deployment contract requires a single active user-facing Studio, runtime, tray, MCP configuration and compatible game integration for each operator. Both desktop entry points resolve through the same active installation. Versioned payloads are staged privately, and release activation follows independent launch and identity checks. Rollback artifacts have no active shortcuts, startup registration or MCP endpoint. [Windows installation and update procedure](../WINDOWS-DOWNLOADS.md)
+
 | Revision | What to reuse |
 | --- | --- |
 | [main at 2b3fefd](https://github.com/triple6xseven/ReflexCore/tree/2b3fefd) | Compatible CLI commands, Studio, the queue, and current manifest formats |

@@ -3,6 +3,13 @@
   "routes": [
     {
       "component": "bridge",
+      "topic": "windows-single-active-installation",
+      "shard": "bridge-01",
+      "keys": ["canonical Windows deployment", "desktop launchers", "private rollback"],
+      "record_ids": ["windows-single-active-installation-01"]
+    },
+    {
+      "component": "bridge",
       "topic": "mcp-exact-task-identity",
       "shard": "bridge-01",
       "keys": ["RC-AUD-021", "get_task_result", "exact queue cancellation"],

@@ -62,6 +62,12 @@ To reproduce the failing check from the extracted candidate's `ReflexCore` direc
 
 ## Building the packages
 
+### Single active installation on Windows
+
+Update the current managed installation in place. Preserve settings, model storage, Companion customization, game settings, learning data, Bridge checkpoints and window layouts. Keep tested rollback material in a managed private backup directory. Use isolated build and qualification paths without desktop shortcuts, startup entries or active MCP registrations. A second user-facing installation requires an explicit request.
+
+On an operator installation with both `ReflexCore.lnk` and `ReflexCore.bat`, resolve each through the canonical launcher and independently verify the live Studio and native runtime identities. Check the tray owner, live MCP connection and installed game module provenance. Detect obsolete startup entries and retire them after successful migration.
+
 Current packaging requires a clean tracked tree and records the source commit in `ReflexCore/SOURCE-REVISION.txt` inside the ZIP and setup payload.
 
 From the [release source revision](https://github.com/triple6xseven/ReflexCore/tree/10af12f54b92e3c16b8d03e474ff8bc2c2933f36), run `packaging/Build-WindowsRelease.ps1` with Windows PowerShell 5.1 and the project's normal Rust and .NET build prerequisites. Pass `-Version 0.7.1-alpha.2-windows.3`. Supply the official Godot 4.7.2 executable, the approved distribution copies of the Original and ZXC VRM pairs, a signed .NET 4.8 offline installer and an empty output directory. See [avatar attribution](COMPANION-ASSET-LICENSE.md).

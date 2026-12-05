@@ -1384,6 +1384,29 @@
       "audited_revision": "5b1d7686cfc74b8136866060ad5649db838b06a4"
     },
     {
+      "id": "RC-AUD-039",
+      "severity": "Critical",
+      "component": "Preview 4 managed GoldSrc startup",
+      "classification": "Confirmed defect",
+      "verification_status": "Operator failure and stock filesystem assertion reproduced. Managed release acceptance is open.",
+      "confidence": "high",
+      "source": [
+        {"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 46, "end": 236},
+        {"file": "tools/ReflexCore-CS16LobbyService.ps1", "start": 369, "end": 479},
+        {"file": "packaging/cs16/Install-CS16Integration.ps1", "start": 358, "end": 430}
+      ],
+      "observed_behavior": "HLDS can create the listener and load the game modules before Steam initialization fails. A filesystem shutdown assertion may leave the server stopped at a dialog.",
+      "expected_behavior": "Studio exposes Join and dependent development actions only after GoldSrc initializes and starts a round. A fatal owned process or dialog produces an actionable failure and scoped cleanup.",
+      "evidence": "Operator startup failed after map and navigation initialization. The pinned Steam libraries matched the official source. An isolated Valve HLDS fixture produced the same shutdown assertion. A separate stock trial with running Steam and the existing CS environment reached a real round.",
+      "user_consequence": "Studio can offer a lobby which never admits the game client. The release is blocked until the full product path is qualified.",
+      "reproduction": "Start the exact managed HLDS from Studio and compare cold starts with Steam running and closed. Keep A2S separate from actual admission.",
+      "smallest_repair": "Seal the Valve server configuration and Steam runtime identities. Require fresh engine and round witnesses, detect fatal initialization and owned dialogs, and stop the failing server.",
+      "required_regression_test": "Reject a fatal record after module markers, reject an owned error dialog and independently verify repeated installed starts and real joins.",
+      "dependencies": ["Valve app 90", "Steam runtime", "Studio local lobby worker"],
+      "repair_status": "open",
+      "audited_revision": "bacd0a0e87ca6ab52f55a70a53bb19a98980ecb0"
+    },
+    {
       "id": "RC-AUD-038",
       "severity": "Medium",
       "component": "F9 control lifetime",

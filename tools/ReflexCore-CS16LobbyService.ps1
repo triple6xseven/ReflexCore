@@ -380,8 +380,13 @@ function Invoke-InlineLobby {
         $packetKey=''
         $written=[DateTime]::MinValue
         $nextSlot=0
+        $nextHealthCheck=[DateTime]::MinValue
         while(!$owned.HasExited -and !(Test-InlineLobbyCancelled)){
             $now=[DateTime]::UtcNow
+            if($script:lobbyWitness.startup_stage -eq 'ready' -and $now -ge $nextHealthCheck){
+                $nextHealthCheck=$now.AddSeconds(1)
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
+            }
             $devRequest=Read-InlineLobbyRequest 'dev-stop' @('stop')
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
             if($devRequest){
@@ -453,7 +458,12 @@ function Invoke-InlineLobby {
             Start-Sleep -Milliseconds 125
         }
         if(Test-InlineLobbyCancelled){$state='stopped';$detail='Owned lobby stopped.'}
-        else{$detail='The owned server exited.'}
+        else{
+            if($script:lobbyWitness.startup_stage -eq 'ready'){
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
+            }
+            $detail='The owned server exited.'
+        }
     }catch{
         if(Test-InlineLobbyCancelled){$state='stopped';$detail='Lobby startup cancelled.'}
         else{$detail=$_.Exception.Message}

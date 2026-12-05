@@ -27,6 +27,8 @@
 !/tasks/Test-CS16AutoRoute.ps1
 !/tasks/Test-CS16ApproachObservations.ps1
 !/tasks/Test-CS16LobbyControls.ps1
+!/tasks/Test-CS16LobbyStartup.ps1
+!/tasks/Test-CS16CanonicalDeployment.ps1
 !/tasks/Test-CS16ProbeOwnership.ps1
 !/tasks/Test-CS16ListenProfile.ps1
 !/tasks/Test-CS16ClientKeys.ps1

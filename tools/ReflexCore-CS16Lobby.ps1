@@ -43,6 +43,78 @@ function Get-LobbyLanAddress {
     }
     return [string]$addresses[0].IPAddress
 }
+function Read-LobbyStartupLog([string]$Path,[long]$Offset){
+    if(![IO.File]::Exists($Path)){return ''}
+    try{
+        $stream=[IO.File]::Open($Path,'Open','Read','ReadWrite,Delete')
+        try{
+            $stream.Position=[Math]::Max([long]$Offset,$stream.Length-65536)
+            ([IO.StreamReader]::new($stream)).ReadToEnd()
+        }finally{$stream.Dispose()}
+    }catch [IO.IOException]{return ''}
+}
+
+function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
+    $failure=if($Recent -match 'Unable to initialize Steam|Failed to initialize authentication interface'){
+        'HLDS could not initialize Steam. Close the failed server, then retry. If it persists, repair CS 1.6 Integration and check Steam under the same Windows account.'
+    }elseif($Recent -match 'FATAL ERROR|!m_bMounted|Assertion failed'){
+        'HLDS reported a fatal engine error. Review the server log or repair CS 1.6 Integration before retrying.'
+    }
+    $marker="REFLEX_LOBBY_CONFIG_$SessionId"
+    $configured=$Recent.Contains($marker)
+    $afterConfig=if($configured){$Recent.Substring($Recent.LastIndexOf($marker,[StringComparison]::Ordinal))}
+    [pscustomobject]@{
+        failure=$failure
+        configured=$configured
+        yapb=$Recent -match 'YaPB\s+RUN'
+        actor=$Recent -match 'ReflexCore Local Lobby[^\r\n]*running'
+        engine=$afterConfig -match 'VAC secure mode disabled'
+        round=$afterConfig -match 'World triggered "Round_Start"'
+    }
+}
+
+function Test-LobbyFailureDialog([int]$ProcessId){
+    if(!('ReflexCore.LobbyStartupWindows' -as [type])){
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace ReflexCore {
+    public static class LobbyStartupWindows {
+        private delegate bool Visitor(IntPtr window, IntPtr state);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(Visitor visitor, IntPtr state);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+        public static bool HasDialog(uint process) {
+            bool found = false;
+            EnumWindows(delegate(IntPtr window, IntPtr state) {
+                uint owner;
+                GetWindowThreadProcessId(window, out owner);
+                if (owner != process || !IsWindowVisible(window)) return true;
+                var name = new StringBuilder(32);
+                GetClassName(window, name, name.Capacity);
+                found = name.ToString() == "#32770";
+                return !found;
+            }, IntPtr.Zero);
+            return found;
+        }
+    }
+}
+'@
+    }
+    [ReflexCore.LobbyStartupWindows]::HasDialog([uint32]$ProcessId)
+}
+
+function Assert-LobbyServerHealthy($Server,$Evidence){
+    if($Evidence.failure){throw $Evidence.failure}
+    if($Server.HasExited){throw "HLDS exited (code $($Server.ExitCode)). Review its server log and repair the integration if the error recurs."}
+    if((Test-LobbyFailureDialog $Server.Id)){
+        throw 'HLDS opened an error dialog. Studio will stop the failed server. Review the server log or repair CS 1.6 Integration.'
+    }
+}
+
 function Start-Lobby {
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     $bind=if($lanAddress){$lanAddress}else{"127.0.0.1"}
@@ -175,24 +247,18 @@ function Start-Lobby {
     try{
         $startup=[Diagnostics.Stopwatch]::StartNew()
         $endpointSeen=$false
-        $configSeen=$false
-        $yapbSeen=$false
-        $actorSeen=$false
-        while($startup.Elapsed.TotalSeconds -lt 25){
+        $readySince=$null
+        while($startup.Elapsed.TotalSeconds -lt 40){
             if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
-            if($proc.HasExited){throw 'Lobby server exited during startup.'}
-            if((Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue) -and (Test-Path $logPath)){
+            $evidence=Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession
+            Assert-LobbyServerHealthy $proc $evidence
+            if(!$endpointSeen -and (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
                 $endpointSeen=$true
-                $stream=[IO.File]::Open($logPath,'Open','Read','ReadWrite')
-                try{
-                    $stream.Position=[Math]::Max([long]$offset,$stream.Length-65536)
-                    $reader=New-Object IO.StreamReader($stream)
-                    $recent=$reader.ReadToEnd()
-                }finally{$stream.Dispose()}
-                $configSeen=$recent.Contains("REFLEX_LOBBY_CONFIG_$learningSession")
-                $yapbSeen=$recent -match 'YaPB\s+RUN'
-                $actorSeen=$recent -match 'ReflexCore Local Lobby[^\r\n]*running'
-                if($configSeen -and $yapbSeen -and $actorSeen){
+            }
+            if($endpointSeen -and $evidence.configured -and $evidence.yapb -and $evidence.actor -and $evidence.engine -and $evidence.round){
+                if($null -eq $readySince){$readySince=$startup.Elapsed.TotalSeconds}
+                if($startup.Elapsed.TotalSeconds-$readySince -ge 1 -and
+                    (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
                     if((Get-FileHash -LiteralPath $binary).Hash -cne $pluginSha){throw 'Lobby plugin changed during startup.'}
                     if($movement){
                         $proc.Refresh()
@@ -201,19 +267,21 @@ function Start-Lobby {
                             throw 'The server did not load the matching host movement adapter.'
                         }
                     }
+                    Assert-LobbyServerHealthy $proc (Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession)
                     $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;endpoint="${bind}:$port";
-                        server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant()}
+                        server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant();
+                        startup_stage='ready'}
                     if($movement){$script:lobbyWitness.pilot_movement_sha256=$movement.Digest}
                     $script:lobbyAddonRoot=$lobby
                     return $proc
                 }
-            }
+            }else{$readySince=$null}
             Start-Sleep -Milliseconds 200
         }
-        if(!$endpointSeen){throw "The game server did not confirm its listener at ${bind}:$port within 25 seconds."}
-        if(!$configSeen){throw 'The game server opened its port, but its local match configuration did not finish within 25 seconds.'}
-        if(!$yapbSeen){throw 'The local match configuration ran, but YaPB did not report RUN.'}
-        throw 'The local match configuration ran, but the ReflexCore lobby module did not report running.'
+        if(!$endpointSeen){throw "HLDS did not confirm its listener at ${bind}:$port within 40 seconds."}
+        if(!$evidence.configured){throw 'HLDS opened its port but the local match configuration did not finish. Check the server log.'}
+        if(!$evidence.yapb -or !$evidence.actor){throw 'HLDS opened its port but the required game modules did not report running. Repair CS 1.6 Integration.'}
+        throw 'The server modules loaded but GoldSrc did not confirm engine initialization and round start. Check the server log before retrying.'
     }catch{
         try{
             if(!$proc.HasExited){$proc.Kill();if(!$proc.WaitForExit(3000)){throw 'Startup failed and the owned server exit is unconfirmed.'}}

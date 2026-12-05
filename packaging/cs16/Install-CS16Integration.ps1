@@ -369,6 +369,7 @@ try {
             Install-ServerFile $dll (Join-Path $server ([IO.Path]::GetFileName($dll)))
         }
         Install-ServerFile (Join-Path $ServerSource 'hlds.exe') (Join-Path $server 'hlds.exe')
+        Install-ServerFile (Join-Path $ServerSource 'hlds_steamgames.vdf') (Join-Path $server 'hlds_steamgames.vdf')
         foreach($sub in 'valve','platform','cstrike'){
             $origin=Join-Path $ServerSource $sub
             foreach($file in (PlainFiles $origin)){
