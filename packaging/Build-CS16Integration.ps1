@@ -56,6 +56,8 @@ $routes=@(foreach($i in 0..3){
     (Get-FileHash -LiteralPath $path).Hash
 })
 $sha=(Get-FileHash -LiteralPath $plugin).Hash
+if((git -C $root rev-parse HEAD) -cne $revision -or
+    (git -C $root status --porcelain --untracked-files=all)){throw 'Source changed during the integration build.'}
 $versionLine=Get-ChildItem -LiteralPath $src -File | Select-String -Pattern '^\s*#define\s+LOBBY_VERSION\s+"(\d+\.\d+)"' | Select-Object -First 1
 if(!$versionLine){throw 'Lobby version not found.'}
 $lobbyVersion=$versionLine.Matches[0].Groups[1].Value

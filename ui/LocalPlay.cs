@@ -334,7 +334,7 @@ public sealed partial class StudioWindow
                     {
                         devRequested = true;
                         if (csLobby.DevCamera("pid").Length == 0) csLobby.Request("join", "devtest");
-                        devStatus.Text = "Waiting for the server to confirm the ReflexCore spectator camera.";
+                        devStatus.Text = "Waiting for the ReflexCore spectator camera. Join a team in your ordinary CS client.";
                     }
                     if (!devAttached && int.TryParse(csLobby.DevCamera("pid"), out var cameraPid) &&
                         long.TryParse(csLobby.DevCamera("created"), out var cameraCreated))
@@ -345,7 +345,7 @@ public sealed partial class StudioWindow
                     }
                     if (!devPlayerRequested && int.TryParse(csLobby.DevCamera("player_pid"), out var playerPid) &&
                         long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated) &&
-                        csLobby.Actor("host_team") is "t" or "ct")
+                        csLobby.FreshActorPacket && csLobby.Actor("host_team") is "t" or "ct")
                     {
                         var player = Array.Find(VisionFrameSession.Enumerate(), item => item.Pid == playerPid &&
                             item.CreationFileTime == playerCreated);

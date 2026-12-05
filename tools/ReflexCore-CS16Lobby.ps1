@@ -330,6 +330,12 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
                 throw 'Start Dev test requires a private Studio server.'
             }
             if(Get-NetUDPEndpoint -LocalPort $clientPort -ErrorAction SilentlyContinue){throw 'The spectator UDP port is busy.'}
+            if($primary.Count -eq 0){
+                if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
+                Set-LobbyKeys $second $assets
+                $ordinary=Start-PrimaryLobbyClient $second $address $port
+                try{Watch-InlineLobbyJoin $ordinary}finally{$ordinary.Dispose()}
+            }
             $token=[guid]::NewGuid().ToString('N')
             $ticket=Join-Path $script:lobbyAddonRoot 'dev-spectator.txt'
             Write-InlineLobbyFile $ticket "$token 127.0.0.1:$clientPort"

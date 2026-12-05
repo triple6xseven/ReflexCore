@@ -35,6 +35,9 @@ try {
     Assert-Exit 'Rust build'
     dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
     Assert-Exit 'Studio build'
+    if((git rev-parse --verify HEAD) -cne $revision){throw 'Source revision changed during compilation.'}
+    git diff --quiet HEAD --
+    Assert-Exit 'Tracked source changed during compilation'
     $files=git ls-files
     Assert-Exit 'Source inventory'
     foreach($name in $files){

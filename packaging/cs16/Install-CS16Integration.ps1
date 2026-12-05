@@ -139,9 +139,9 @@ if($Action -eq 'Inspect'){
     return
 }
 
-# Use the same ownership boundary as Studio's server. An unrelated HLDS process is never stopped.
+# Only this Studio root depends on the selected installation record.
 $first=$false
-$mutex=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
+$mutex=[Threading.Mutex]::new($true,(Get-Cs16IntegrationMutexName $Studio),[ref]$first)
 try {
     if(!$first){throw 'Stop the ReflexCore local server before changing its integration.'}
     $old=if([IO.File]::Exists($pointer)){Read-Cs16IntegrationJson $pointer}

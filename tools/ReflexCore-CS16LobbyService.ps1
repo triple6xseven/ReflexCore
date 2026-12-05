@@ -293,8 +293,12 @@ function Invoke-InlineLobby {
     $script:port=27164
     $first=$false
     $instance=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
+    $profileGate=$null
+    $profileOwned=$false
     try{
         if(!$first){$detail='A local lobby already owns the server.';return}
+        $profileGate=[Threading.Mutex]::new($true,(Get-Cs16IntegrationMutexName $root),[ref]$profileOwned)
+        if(!$profileOwned){throw 'CS 1.6 Integration Setup is working on this installation.'}
         $settings=(Get-LobbyConfiguration $root).Settings
         if($null -ne $settings.lobby_port){
             if($settings.lobby_port -isnot [int] -or $settings.lobby_port -lt 1024 -or $settings.lobby_port -gt 65533){
@@ -418,6 +422,7 @@ function Invoke-InlineLobby {
             $detail=($detail -replace '[\x00-\x1f]',' ').Trim()
             Write-InlineLobbyState $state $detail.Substring(0,[Math]::Min(240,$detail.Length)) $null $script:lobbyWitness
         }finally{
+            if($profileGate){if($profileOwned){$profileGate.ReleaseMutex()};$profileGate.Dispose()}
             if($first){$instance.ReleaseMutex()}
             $instance.Dispose()
         }

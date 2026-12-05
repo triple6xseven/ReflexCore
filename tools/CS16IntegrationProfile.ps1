@@ -12,6 +12,15 @@ function Get-Cs16IntegrationPointer([string]$StudioRoot) {
     Join-Path $StudioRoot 'data/settings/cs16-integration.json'
 }
 
+function Get-Cs16IntegrationMutexName([string]$StudioRoot) {
+    $canonical=[IO.Path]::GetFullPath($StudioRoot).TrimEnd('\').ToUpperInvariant()
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try {
+        $digest=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($canonical))).Replace('-','')
+        'Local\ReflexCoreCS16Setup-'+$digest
+    }finally{$sha.Dispose()}
+}
+
 function Get-Cs16IntegrationChild([string]$Root,[string]$Relative) {
     if(!$Relative -or $Relative.Length -gt 220 -or $Relative.Contains('\') -or
         @($Relative -split '/' | Where-Object { !$_.Length -or $_.EndsWith('.') -or $_.EndsWith(' ') -or
