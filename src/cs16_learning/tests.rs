@@ -101,6 +101,7 @@ fn fitted_route_weights_improve_unseen_separable_approaches() {
     let mut initial_loss = 0.0;
     let mut fitted_loss = 0.0;
     let offsets = [0, 100, 200];
+    let mut held_out_options = Vec::new();
     for offset in offsets {
         // The cheaper option stalls. The route encoder distinguishes these
         // unseen approaches without depending on an option-ID penalty.
@@ -124,6 +125,7 @@ fn fitted_route_weights_improve_unseen_separable_approaches() {
             fitted_loss += (candidate.scorer.forward(option.inputs()).1 - target).powi(2);
         }
         let expected = options[1].option;
+        held_out_options.push(options);
         baseline_correct +=
             usize::from(rank(&options, 1, 1, &[], None).unwrap().0.option == expected);
         fitted_correct += usize::from(
@@ -134,6 +136,19 @@ fn fitted_route_weights_improve_unseen_separable_approaches() {
                 == expected,
         );
     }
+    let measured = Instant::now();
+    for _ in 0..10_000 {
+        for options in &held_out_options {
+            std::hint::black_box(rank(
+                std::hint::black_box(options),
+                1,
+                1,
+                &[],
+                Some(std::hint::black_box(&candidate.scorer)),
+            ));
+        }
+    }
+    let mean_rank_ns = measured.elapsed().as_nanos() / 30_000;
     let final_weights_sha = hash(&candidate.scorer).unwrap();
     assert_ne!(candidate.initial_weights_sha, final_weights_sha);
     println!(
@@ -141,6 +156,8 @@ fn fitted_route_weights_improve_unseen_separable_approaches() {
         serde_json::json!({
             "training_episodes": training.len(),
             "held_out_pairs": offsets.len(),
+            "holdout_options": held_out_options,
+            "mean_rank_ns": mean_rank_ns,
             "dataset_sha": candidate.data_sha,
             "initial_weights_sha": candidate.initial_weights_sha,
             "final_weights_sha": final_weights_sha,

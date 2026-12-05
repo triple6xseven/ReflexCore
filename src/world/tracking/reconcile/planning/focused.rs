@@ -1,6 +1,8 @@
 //! Focused semantic advice. The provider only returns a closed intent enum.
 use super::*;
-use crate::flow::world::DiskFinding;
+use crate::flow::world::{DiskFinding, EXPECTED};
+use crate::skill_registry::composition::{self, OwnedCopyReceipt};
+use std::time::SystemTime;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::Read;
@@ -155,6 +157,8 @@ fn sentence(id: &str) -> Option<(&'static str, &'static str)> {
 #[serde(rename_all = "snake_case")]
 enum Status {
     Proposed,
+    EffectVerified,
+    EffectFailed,
     Refused,
     InvalidProposal,
     Oversize,
@@ -219,6 +223,14 @@ const PROVIDER_LIMITS: ProviderLimits = ProviderLimits {
     temperature: 0,
 };
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CopyDecision {
+    Model,
+    DeterministicCopy,
+    DeterministicInspect,
+}
+
 #[derive(Serialize)]
 struct FocusedReport {
     schema: &'static str,
@@ -237,6 +249,12 @@ struct FocusedReport {
     provider: ProviderMeasurements,
     #[serde(skip_serializing_if = "Option::is_none")]
     controller: Option<ControllerProgress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effect: Option<OwnedCopyReceipt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    decision_source: Option<CopyDecision>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fallback_reason: Option<Status>,
     validation_us: u64,
     reacquisition_us: u64,
     timings: RoutingTimes,
@@ -556,26 +574,33 @@ fn explicitly_unsupported(preference: &str) -> bool {
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
-    const USAGE: &str = "Usage: cognitive focused <case> --model <local-model> [--refresh] [--async-controller] [--profile matching|conflict|capability]";
+    const USAGE: &str = "Usage: cognitive focused <case> --model <local-model> [--refresh] [--async-controller] [--profile matching|conflict|capability] [--execute-owned-copy], or cognitive focused example-copy --deterministic-copy";
     let mut args = args.iter().map(String::as_str);
     let (case, preference) = args.next().and_then(sentence).ok_or(USAGE)?;
-    if args.next() != Some("--model") {
-        return Err(USAGE.into());
-    }
-    let model = args
-        .next()
-        .filter(|name| identify_model(name))
-        .ok_or(USAGE)?;
+    let model = match args.next() {
+        Some("--model") => Some(args.next().filter(|name| identify_model(name)).ok_or(USAGE)?),
+        Some("--deterministic-copy") if case == "example-copy" => None,
+        _ => return Err(USAGE.into()),
+    };
     let mut refresh = false;
     let mut async_controller = false;
     let mut profile = None;
+    let mut execute = model.is_none();
     while let Some(flag) = args.next() {
         match flag {
             "--refresh" if !refresh => refresh = true,
             "--async-controller" if !async_controller => async_controller = true,
+            "--execute-owned-copy" if !execute => execute = true,
             "--profile" if profile.is_none() => profile = Some(args.next().ok_or(USAGE)?),
             _ => return Err(USAGE.into()),
         }
+    }
+    if execute {
+        if case != "example-copy" || std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
+            return Err(USAGE.into());
+        }
+        refresh = true;
+        async_controller = model.is_some();
     }
     let (setup, capabilities) = match profile.unwrap_or("matching") {
         "matching" => (Setup::Matching, CopyCapabilities::OWNED_WINFORMS_PREVIEW),
@@ -583,13 +608,14 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         "capability" => (Setup::Matching, CopyCapabilities::VERIFY_ONLY),
         _ => return Err(USAGE.into()),
     };
+    let started = SystemTime::now();
     let start = Instant::now();
     let foreground = observer::foreground_window();
     let mut report = FocusedReport {
         schema: SCHEMA,
-        authority: "inspection_only",
+        authority: if execute { "owned_fixture_copy" } else { "inspection_only" },
         case,
-        model: model.into(),
+        model: model.unwrap_or("").into(),
         status: Status::Cancelled,
         gate: Decision::CANCELLED,
         revision_used_for_inference: None,
@@ -601,6 +627,13 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         provider_limits: PROVIDER_LIMITS,
         provider: ProviderMeasurements::default(),
         controller: async_controller.then(ControllerProgress::default),
+        effect: execute.then(OwnedCopyReceipt::default),
+        decision_source: execute.then_some(if model.is_some() {
+            CopyDecision::Model
+        } else {
+            CopyDecision::DeterministicCopy
+        }),
+        fallback_reason: None,
         validation_us: 0,
         reacquisition_us: 0,
         timings: RoutingTimes::default(),
@@ -627,11 +660,13 @@ pub(super) fn run(args: &[String]) -> Result<()> {
                     ..RoutingTimes::default()
                 },
             };
-            report.status = match reason(&mut session, &mut report, preference, model, capabilities)
-            {
+            report.status = match reason(&mut session, &mut report, preference, model, capabilities, started) {
                 Ok(()) => Status::Proposed,
                 Err(status) => status,
             };
+            if report.status == Status::Proposed && execute && report.semantic_choice == Some(Selection::Copy) {
+                report.status = apply_copy(&mut session, &mut report, started);
+            }
             report.usage = session.budget.used;
             report.timings = session.times;
         }
@@ -655,9 +690,15 @@ fn reason(
     session: &mut Session,
     report: &mut FocusedReport,
     preference: &str,
-    model: &str,
+    model: Option<&str>,
     capabilities: CopyCapabilities,
+    started: SystemTime,
 ) -> std::result::Result<(), Status> {
+    let execute = report.effect.is_some();
+    let stopped = || execute && composition::check_owned_copy_stop(started).is_err();
+    if stopped() {
+        return Err(Status::Cancelled);
+    }
     session.capture(false).map_err(status_from_decision)?;
     let (gate, original) = session
         .assess(0, capabilities)
@@ -666,6 +707,10 @@ fn reason(
     if gate.outcome != Route::ReflexPlan {
         return Err(status_from_decision(gate));
     }
+    let Some(model) = model else {
+        report.provider.generation_requested = Some(false);
+        return accept_selection(session, report, &original, Selection::Copy, capabilities, true);
+    };
     // These opt-in cases ask which supported goal to use. A typed goal uses
     // the existing Reflex command and never reaches this provider branch.
     report.gate = Decision::new(Route::ReasoningRequired, Why::SemanticPreference);
@@ -691,7 +736,7 @@ fn reason(
             &original.revision,
             progress,
             |cancel| generate(&request, model, deadline, &mut report.provider, || {
-                cancel.load(Ordering::Relaxed) || task_integrity::cancelled()
+                cancel.load(Ordering::Relaxed) || task_integrity::cancelled() || stopped()
             }),
         ),
         None => generate(&request, model, deadline, &mut report.provider, task_integrity::cancelled),
@@ -702,28 +747,88 @@ fn reason(
             .budget
             .check(checked, task_integrity::cancelled())
             .map_err(status_from_decision)?;
-        let intent = interpret(wire?, model, &mut report.provider)?;
-        if intent == Selection::Unsupported {
-            report.semantic_choice = Some(intent);
-            return Err(Status::Refused);
+        if stopped() {
+            return Err(Status::Cancelled);
         }
-        let candidate = validate_current(
-            session,
-            &original,
-            intent,
-            capabilities,
-            &mut report.refreshed_for_validation,
-            &mut report.reacquisition_us,
-        )?;
-        report.planning = Some(candidate);
-        report.semantic_choice = Some(intent);
-        Ok(())
+        let intent = match wire.and_then(|wire| interpret(wire, model, &mut report.provider)) {
+            Ok(intent) => intent,
+            Err(status @ (Status::Unavailable | Status::ModelNotLocal | Status::Timeout |
+                Status::Oversize | Status::InvalidProposal)) if execute => {
+                report.decision_source = Some(CopyDecision::DeterministicInspect);
+                report.fallback_reason = Some(status);
+                Selection::Inspect
+            }
+            Err(status) => return Err(status),
+        };
+        accept_selection(session, report, &original, intent, capabilities, execute)
     })();
     report.validation_us = elapsed_us(checked.elapsed()).saturating_sub(report.reacquisition_us);
     // Only this semantic enum was interpreted. No provider-authored plan exists.
     // Retain the original inference revision separately for audit.
     report.revision_used_for_inference = Some(original.revision);
     result
+}
+
+fn accept_selection(
+    session: &mut Session,
+    report: &mut FocusedReport,
+    original: &Evaluation,
+    intent: Selection,
+    capabilities: CopyCapabilities,
+    require_refresh: bool,
+) -> std::result::Result<(), Status> {
+    if intent == Selection::Unsupported {
+        report.semantic_choice = Some(intent);
+        return Err(Status::Refused);
+    }
+    let candidate = validate_current(
+        session,
+        original,
+        intent,
+        capabilities,
+        require_refresh,
+        &mut report.refreshed_for_validation,
+        &mut report.reacquisition_us,
+    )?;
+    report.planning = Some(candidate);
+    report.semantic_choice = Some(intent);
+    Ok(())
+}
+
+fn apply_copy(session: &mut Session, report: &mut FocusedReport, started: SystemTime) -> Status {
+    let candidate = report.planning.as_ref().expect("validated copy candidate");
+    let run = session.fixture.artifact_run.clone();
+    let mut refused = None;
+    let result = composition::execute_owned_copy(
+        &run,
+        EXPECTED,
+        started,
+        session.budget.deadline,
+        report.effect.as_mut().expect("owned copy authorization"),
+        || {
+            let accepted = verify_pending_input(session, &candidate.revision).and_then(|()| {
+                let current = candidate.applicability(
+                    &mut session.index,
+                    session.slot,
+                    Instant::now(),
+                );
+                if current == Applicability::CurrentForInspection {
+                    Ok(())
+                } else {
+                    Err(status_from_decision(refusal_for_applicability(current)))
+                }
+            });
+            refused = accepted.err();
+            accepted.map_err(|_| "Copy evidence is no longer applicable".into())
+        },
+    );
+    match (result, refused) {
+        (Ok(()), None) => Status::EffectVerified,
+        (_, Some(status)) => status,
+        (Err(error), None) if matches!(error.downcast_ref::<task_integrity::Fault>(),
+            Some(task_integrity::Fault::Cancelled | task_integrity::Fault::CancelledUnknown)) => Status::Cancelled,
+        _ => Status::EffectFailed,
+    }
 }
 
 fn generate(
@@ -805,6 +910,7 @@ fn validate_current(
     original: &Evaluation,
     intent: Selection,
     capabilities: CopyCapabilities,
+    require_refresh: bool,
     refreshed: &mut bool,
     reacquisition_us: &mut u64,
 ) -> std::result::Result<Evaluation, Status> {
@@ -818,8 +924,9 @@ fn validate_current(
     let at = Instant::now();
     let applicability = original.applicability(&mut session.index, session.slot, at);
     match applicability {
-        Applicability::CurrentForInspection => (),
-        Applicability::Expired if session.budget.limits.refresh_count == 1 => {
+        Applicability::CurrentForInspection if !require_refresh => (),
+        Applicability::CurrentForInspection | Applicability::Expired
+            if session.budget.limits.refresh_count == 1 => {
             let at = Instant::now();
             let capture = session.capture(true).map_err(status_from_decision);
             *reacquisition_us = elapsed_us(at.elapsed());
@@ -1261,6 +1368,7 @@ mod focused_revalidation_tests {
                 &original,
                 Selection::Copy,
                 capabilities,
+                false,
                 &mut false,
                 &mut 0
             )

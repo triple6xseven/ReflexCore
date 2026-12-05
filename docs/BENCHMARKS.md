@@ -1083,6 +1083,47 @@ excluded in both arms. Dataset and weight digests are emitted by the
 The labels and feature vectors are synthetic. Live route qualification and
 policy promotion retain their original evidence requirements.
 
+## Focused owned copy and independent effect
+
+An explicitly authorized Windows WinForms fixture supplied the same copy task
+to the existing registered composition. The typed baseline completed in
+1.278 s, including 20.894 ms in composition, with zero provider calls. The
+warm local Qwen3-VL 2B Instruct Q4_K_M arm completed in 26.946 s, including
+25.842 s in the provider and 13.365 ms in composition. Preload was a separate
+66.416 s operation. The controller completed 938 independent readbacks
+while the model was pending, with a maximum gap of 33.681 ms. Fresh UI and
+disk evidence agreed before publication. Both commands produced one
+exclusive copy. Separate PowerShell byte reads verified the two outputs
+and foreground was preserved.
+
+One conflicting fixture consumed zero calls and published zero outputs.
+With the endpoint absent, a bounded provider attempt returned an independently
+revalidated read-only inspection with zero submissions and zero publications.
+The first provider startup opened the local listener before its API had
+answered the readiness probe. The successful startup verified a version
+response and exact model residency before the measured request.
+
+### Native scorer and local model on the same options
+
+The existing 24-episode synthetic fit ran 300 updates and reproduced the
+v81 weight digests. Fixed route costs scored 0/3 and the fitted scorer
+scored 3/3 on the unchanged related holdout pairs, with experience
+penalties excluded. The native rank function averaged 134 ns on 30,000
+repeated in-memory selections from those three pairs. This measures
+ranking only.
+
+Warm Qwen3-VL 2B received the same two option vectors for each pair with
+column definitions, the objective and reversed presentation order in
+the middle pair. No labels or expected choices were sent. It completed
+one bounded batch in 929 ms through Ollama with 246 input and 13 output
+tokens, and selected the unsuccessful fixture option in all three pairs.
+The expected choices were B/A/B and the model returned A/B/A. The
+training-informed scorer and the zero-shot model have different prior
+information. These measurements cover microbenchmark ranking and batch
+provider latency respectively. The holdout shares the fixture generator
+with training and establishes neither game performance nor policy
+promotion. No live or final-split learning gate was opened.
+
 ## Neural Engine managed execution checkpoint
 
 The first managed b7999 CPU inspection took 987,326 µs end to end on one synthetic input, with 242,252 µs of identity verification. See the [measurement boundary and lifecycle tests](NEURAL-MANAGED-EXECUTION.md).

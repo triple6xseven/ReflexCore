@@ -4,24 +4,59 @@
     {
       "id": "aura-autopilot",
       "url": "https://github.com/ramenvr/autopilot",
-      "revision": "d6cd88c9a119f776b515d4e769e9427c4c5e5b41",
-      "reviewed": "2026-12-02",
+      "revision": "5da9b1f09e3056be177686ebd46470180f722fe1",
+      "reviewed": "2026-12-05",
       "files": [
-        "autopilot/KIT.md",
-        "autopilot/kit/harness.py",
         "autopilot/runtime.py",
+        "autopilot/kit/harness.py",
+        "autopilot/kit/clock.py",
+        "autopilot/kit/nav.py",
+        "autopilot/watch.py",
+        "autopilot/memory.py",
         "autopilot/evolve.py",
-        "autopilot/memory.py"
+        "autopilot/regress.py",
+        "bench/run_autopilot.py"
       ],
-      "license": "Apache-2.0",
+      "license": "Apache-2.0 at the pinned root LICENSE. This adaptation is independently written. Future redistribution of upstream code would require review of section 4, applicable notices and change attribution.",
       "disposition": "independent-pattern",
-      "mechanism": "Harness.Option stores legal options and drives a running executor over multiple ticks. Runtime, evolve and memory separate scheduling, a frozen evaluation identity and checkpoints.",
-      "decision": "Keep the engine tick independent from slower decisions. Recheck option legality after a generation change. No Jev, generated executors or observation/telemetry transfer.",
+      "mechanism": "The runtime submits bounded option choices asynchronously. The harness steps an active option while the observation worker publishes the latest frame. Watch coalesces incidents for visual review. Clock and navigation distinguish several sources of estimated progress. Evolve freezes and compares harness variants, memory snapshots notes and source, and regress replays choices.",
+      "decision": "Apply current owner, generation, phase and evidence checks to a fixed registered effect in Rust. Reuse typed skill admission and independent disk evidence. Reject generated Python execution, Jev and cloud dependencies, transfer of game observations, name-only reply validity, upstream navigation replacement and harness-reported success as effect proof.",
       "local_paths": [
+        "src/world/tracking/reconcile/planning/focused.rs",
+        "src/skill_registry/composition.rs",
+        "docs/REFLEXVISION.md",
         "games/cs16-practice/reflexcore_lobby_actor.inc"
       ],
-      "validation": "Bounded leader-trail fallback and independently sampled GoldSrc camera behavior. The five-second site A sample removed 467.7 degrees of idle yaw travel.",
-      "review_trigger": "Review changes to the option/executor boundary before adding optional planning."
+      "validation": "WinForms model-assisted and deterministic runs each published and independently verified one exclusive copy. Conflicting evidence skipped the model. The same three synthetic route pairs compared the native policy and local Qwen in docs/BENCHMARKS.md. Visual review and replay remain research references.",
+      "review_trigger": "Review only when a new owner-bound effect, verified perception event, or frozen training dataset changes this decision.",
+      "previous_review": {
+        "revision": "d6cd88c9a119f776b515d4e769e9427c4c5e5b41",
+        "validation": "Bounded leader-trail fallback and independently sampled GoldSrc camera behavior. The five-second site A sample removed 467.7 degrees of idle yaw travel."
+      },
+      "upstream_pull_requests": [
+        {
+          "number": 91,
+          "head": "1c41933562711478c872bf8e24f871a694ea4ef4",
+          "limitation": "Turning reset movement stall time. The proposed pause accumulates observed progress time across rotations. Evidence is simulator-only."
+        },
+        {
+          "number": 92,
+          "head": "9b832c4f50945b0ae9f5d95bf0edbc39d4b3a5c4",
+          "limitation": "An image-incompatible route reused a failing provider. The proposed disablement distinguishes persistent and transient errors through status and text heuristics. The reported hosted failure lacks independent confirmation."
+        },
+        {
+          "number": 93,
+          "head": "f1fac9266386a534f9b9ed6853b86bffee711179",
+          "limitation": "Questions can duplicate in-flight work or arrive during an uninterruptible phase. The proposed option-set filter is opt-in. Trace replay measures call savings without live outcome evidence."
+        },
+        {
+          "number": 94,
+          "head": "d04f24266da29fd2d44b7953d96018800fb097af",
+          "limitation": "Replies may arrive after an option ended and still match a name. The proposed phase and age filters are opt-in. The combined live report does not isolate either rule."
+        }
+      ],
+      "pull_request_review_base": "6f95722f7f8c98117deaffbee25ab0b3c87e4f21",
+      "pull_request_review_status": "Open and unmerged when reviewed."
     },
     {
       "id": "game-autoresearch",
