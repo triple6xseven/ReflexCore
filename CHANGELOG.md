@@ -1,3 +1,7 @@
+## Unreleased - Dev test preview readback
+
+- Check the current detached ReflexVision surface, source identity and frame freshness before reporting that Dev test is watching ReflexCore. Report an interrupted preview independently of the F9 connection.
+
 ## Unreleased - World State fixture ownership
 
 - Keep the newly created World State scratch directory bound through setup and cleanup. Independently witnessed files and directories scope deletion. Preserve normal owned copy publication.
