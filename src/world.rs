@@ -328,23 +328,48 @@ impl Stream {
         foreground_preserved: bool,
         now: Instant,
     ) -> Result<serde_json::Value> {
+        self.report_owned(setup, foreground_preserved, now, false)
+    }
+
+    fn report_owned(
+        &self,
+        setup: Setup,
+        foreground_preserved: bool,
+        now: Instant,
+        wpf: bool,
+    ) -> Result<serde_json::Value> {
         let frame = self.last.as_ref().ok_or("No fixture observation")?;
+        let (scope, source, profile, disk_verifier) = if wpf {
+            (
+                "owned_wpf_fixture_only",
+                "owned_wpf_fixture",
+                "owned_nonactivating_wpf_v1",
+                None,
+            )
+        } else {
+            (
+                "owned_discovery_fixture_only",
+                "owned_winforms_fixture",
+                "owned_nonactivating_winforms_v1",
+                Some(DISK_VERIFIER.id),
+            )
+        };
         let age = now.saturating_duration_since(frame.capture_start);
         Ok(serde_json::json!({
             "schema": SCHEMA,
             "observation_id": format!("{}:{}", self.id, frame.sequence),
             "session": self.id,
             "entity": self.entity,
-            "scope": "owned_discovery_fixture_only",
-            "source": {"id":"owned_winforms_fixture", "adapter":UI_ADAPTER, "version":1,
-                       "disk_verifier":DISK_VERIFIER.id},
+            "scope": scope,
+            "source": {"id":source, "adapter":UI_ADAPTER, "version":1,
+                       "disk_verifier":disk_verifier},
             "sequence":frame.sequence,
             "capture_unix_ms":frame.capture_unix_ms,
             "capture_us":frame.capture_us,
             "freshness":{"basis":"process_local_monotonic",
                 "capture_offset_us":elapsed_us(frame.capture_start.duration_since(self.epoch)),
                 "age_ms":age.as_millis(),"limits":self.freshness},
-            "compatibility":{"id":compatibility(),"profile":"owned_nonactivating_winforms_v1","architecture":std::env::consts::ARCH},
+            "compatibility":{"id":compatibility(),"profile":profile,"architecture":std::env::consts::ARCH},
             "provenance":{"fixture_setup":setup,"source_commit":option_env!("REFLEXCORE_SOURCE_COMMIT"),"model_calls":0},
             "facts":frame.facts.at(age,self.freshness),
             "foreground_preserved":foreground_preserved,
@@ -356,6 +381,7 @@ struct OwnedFixture {
     process: FixtureProcess,
     hwnd: Hwnd,
     hwnd_arg: String,
+    title: String,
     witness: Vec<u16>,
     entity: Entity,
     _exclusive_artifact: Option<std::fs::File>,
@@ -411,13 +437,35 @@ impl OwnedFixture {
             None
         };
         // The fixture receives no output path. It cannot write the synthetic artifact.
-        let (mut process, hwnd_arg) = start_fixture_profile(None, true, true)?;
+        let (process, hwnd_arg) = start_fixture_profile(None, true, true)?;
+        let mut fixture = Self::bind_window(
+            process,
+            hwnd_arg,
+            DISCOVERY_TITLE,
+            entity,
+            artifact,
+            artifact_run,
+            setup,
+        )?;
+        fixture._exclusive_artifact = exclusive_artifact;
+        Ok(fixture)
+    }
+
+    fn bind_window(
+        mut process: FixtureProcess,
+        hwnd_arg: String,
+        title: &str,
+        entity: Entity,
+        artifact: FixtureArtifact,
+        artifact_run: String,
+        setup: Setup,
+    ) -> Result<Self> {
         let hwnd = usize::from_str_radix(hwnd_arg.trim_start_matches("0x"), 16)? as Hwnd;
         let witness = format!("ReflexCore.World.{}", entity.generation)
             .encode_utf16()
             .chain(Some(0))
             .collect::<Vec<_>>();
-        observer::require_owned_window(DISCOVERY_TITLE, &hwnd_arg, process.child.id())?;
+        observer::require_owned_window(title, &hwnd_arg, process.child.id())?;
         if process.child.try_wait()?.is_some()
             || unsafe {
                 SetPropW(
@@ -433,9 +481,10 @@ impl OwnedFixture {
             process,
             hwnd,
             hwnd_arg,
+            title: title.into(),
             witness,
             entity,
-            _exclusive_artifact: exclusive_artifact,
+            _exclusive_artifact: None,
             artifact,
             artifact_run,
             setup,
@@ -483,7 +532,7 @@ impl OwnedFixture {
                 reason: Reason::OwnershipLost,
             };
         }
-        if observer::require_owned_window(DISCOVERY_TITLE, &self.hwnd_arg, self.process.child.id())
+        if observer::require_owned_window(&self.title, &self.hwnd_arg, self.process.child.id())
             .is_err()
         {
             return Fact::Ambiguous {
@@ -736,7 +785,9 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             .collect::<Vec<_>>()
             .as_slice()
         {
-            ["visual-fixture"] => return visual::run(),
+            ["visual-fixture"] => return visual::run(false),
+            ["visual-fixture", "wpf"] => return visual::run(true),
+            ["visual-fixture", "wpf-status"] => return visual::run_status(),
             ["track"] => return tracking::run(),
             ["plan", rest @ ..] => return tracking::reconcile::planning::run(rest),
             ["reconcile", rest @ ..] => return tracking::reconcile::run(rest),
@@ -744,7 +795,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             ["observe", "matching"] => Setup::Matching,
             ["observe", "mismatching"] => Setup::Mismatching,
             _ => return Err(
-                "Usage: world visual-fixture | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
+                "Usage: world visual-fixture [wpf|wpf-status] | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
                     .into(),
             ),
         };

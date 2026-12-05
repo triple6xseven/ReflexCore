@@ -135,6 +135,8 @@ From the source root on an unlocked desktop, run:
 ~~~powershell
 cargo build --locked --release --bin reflexcore --bin reflex-vision-capture
 .\target\release\reflexcore.exe world visual-fixture
+.\target\release\reflexcore.exe world visual-fixture wpf
+.\target\release\reflexcore.exe world visual-fixture wpf-status
 ~~~
 
 The diagnostic creates the existing nonactivating WinForms fixture and selects
@@ -151,7 +153,43 @@ desktop perspective, provenance, corroboration and age. Status-only, missing,
 stale, invalid and replaced samples supply no usable geometry. One refused
 ordering or timestamp sample can trigger one repaint of the synthetic fixture
 within the original deadline. A refused frame does not advance the capture
-watermark. Repeated invalid samples end the trial. The test only
-provides a read-only geometry observation. The spectator view, actor perception,
-and YOLOX person outputs retain their existing separate contracts. See the
-[measured fixture](BENCHMARKS.md#reflexvision-desktop-refresh-fixture).
+watermark. Repeated invalid samples end the trial.
+
+The `wpf` variant runs an independent nonactivating WPF process and uses the
+same capture, freshness and refresh path. It verifies source closure and shows
+that a fresh frame from a replacement process with the same title cannot
+continue the prior source. The Notepad attempt was refused because the launched
+process did not own the resulting document window and foreground changed.
+An isolated Chrome profile was also refused when startup changed foreground.
+
+The `wpf-status` variant samples five central BGRA pixels in the fixture's
+fixed-size client area. A witnessed waiting-to-ready color transition requests
+one fresh World State read. UI Automation checks the fixture status
+independently. The sample can confirm what the capture actually rendered.
+Native UI Automation remains the direct route to logical status. The
+classifier applies only to the fixture's defined marker and does not store
+frames, give actions authority or affect the spectator, actor perception or
+YOLOX contracts. See the [paired measurements](BENCHMARKS.md#reflexvision-desktop-refresh-fixture).
+
+### Capture timestamps and freshness
+
+The helper carries the compositor's QPC timestamp from
+`Direct3D11CaptureFrame.SystemRelativeTime` through RVF1 in 100 ns units.
+World State samples QPC after reading the payload and verifying window
+ownership. Its integer conversion to 100 ns truncates less than one unit.
+Windows documents a cross-thread ordering uncertainty of one QPC tick.
+[WGC frame timestamp](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime),
+[WinRT TimeSpan units](https://learn.microsoft.com/en-us/uwp/api/windows.foundation.timespan#fields),
+[Windows QPC guidance](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps)
+
+RC-AUD-043 retains the original release refusal and the two earlier diagnostic
+refusals whose frame timestamps led consumer QPC by 7.648 ms and 2.986 ms.
+In a separate producer diagnostic, 12 owned resize trials verified one refresh
+and closure in every trial. The producer measured 10 MHz QPC in all 24 frame
+records. Four of the 12 resized frames carried WGC timestamps 0.268–1.800 ms
+ahead of QPC on the same thread immediately after metadata retrieval and
+before the pixel copy. Every timestamp was at or before QPC by publication,
+and every trial finished without a consumer refusal. This establishes that
+the sampled leads already existed upstream of the pipe. The reason WGC
+reported those timestamps remains open. The freshness gate continues to
+refuse future frames.

@@ -55,9 +55,11 @@ no evidence that an action caused a save. An unrecognized readable file produces
 and stores no observation history.
 
 The explicit `world visual-fixture` diagnostic uses the same World State
-stream. A fresh change in the owned window's captured client area requests
-one new observation, with independent window geometry and source-closure
-readback. See [the ReflexVision fixture](REFLEXVISION.md#read-only-world-state-refresh-fixture).
+stream across separate owned WinForms and WPF processes. A fresh change in
+captured geometry requests one new read. The WPF status variant uses a small
+pixel sample to trigger the same read and corroborates the logical state with
+UI Automation. The visual sample carries its own source and frame identities.
+See [the ReflexVision fixture](REFLEXVISION.md#read-only-world-state-refresh-fixture).
 
 ## Contract
 

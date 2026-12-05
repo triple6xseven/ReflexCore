@@ -1,4 +1,4 @@
-//! Read-only ReflexVision geometry refresh for the owned World State fixture.
+//! Read-only ReflexVision refresh for owned World State fixtures.
 use super::{
     elapsed_us, observer, task_integrity, Entity, Fact, FlowLock, Freshness, OwnedFixture,
     Presence, Result, Setup, Stream,
@@ -12,15 +12,15 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::Win32::{
-    Foundation::{COLORREF, HANDLE, HWND, RECT},
+    Foundation::{COLORREF, HANDLE, HWND, LPARAM, RECT, WPARAM},
     Graphics::Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW},
     System::{
         Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
         Threading::{GetProcessTimes, CREATE_NO_WINDOW},
     },
     UI::WindowsAndMessaging::{
-        GetClientRect, SetLayeredWindowAttributes, SetWindowPos, LWA_ALPHA, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOZORDER,
+        GetClientRect, SendMessageTimeoutW, SetLayeredWindowAttributes, SetWindowPos, LWA_ALPHA,
+        SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
     },
 };
 
@@ -44,9 +44,53 @@ struct Packet {
     generation: u64,
     sequence: u64,
     captured: i64,
+    marker: Option<StatusMark>,
 }
 
-fn packet(reader: &mut impl Read) -> io::Result<Packet> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StatusMark {
+    Waiting,
+    Ready,
+}
+
+fn drain(reader: &mut impl Read, bytes: u64) -> io::Result<()> {
+    if io::copy(&mut reader.take(bytes), &mut io::sink())? != bytes {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(())
+}
+
+fn read_marker(
+    reader: &mut impl Read,
+    width: u32,
+    height: u32,
+    bytes: u64,
+) -> io::Result<Option<StatusMark>> {
+    // The WPF fixture paints its own solid marker over the middle of the
+    // selected client area. RVF1 packs BGRA rows. Retain only a small sample.
+    let offset = (u64::from(height / 2) * u64::from(width) + u64::from(width / 2 - 2)) * 4;
+    drain(reader, offset)?;
+    let mut sample = [0; 20];
+    reader.read_exact(&mut sample)?;
+    drain(reader, bytes - offset - sample.len() as u64)?;
+    let matches = |color: [u8; 3]| {
+        sample.chunks_exact(4).all(|pixel| {
+            pixel[..3]
+                .iter()
+                .zip(color)
+                .all(|(actual, expected)| actual.abs_diff(expected) <= 10)
+        })
+    };
+    Ok(if matches([180, 130, 70]) {
+        Some(StatusMark::Waiting)
+    } else if matches([34, 139, 34]) {
+        Some(StatusMark::Ready)
+    } else {
+        None
+    })
+}
+
+fn packet(reader: &mut impl Read, sample_status: bool) -> io::Result<Packet> {
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
     let mut header = [0; 40];
     reader.read_exact(&mut header)?;
@@ -62,6 +106,7 @@ fn packet(reader: &mut impl Read) -> io::Result<Packet> {
     if generation == 0 || status > 7 {
         return Err(bad());
     }
+    let mut marker = None;
     if status == 0 {
         if width == 0
             || width > 1280
@@ -73,8 +118,10 @@ fn packet(reader: &mut impl Read) -> io::Result<Packet> {
             return Err(bad());
         }
         let bytes = u64::from(width) * u64::from(height) * 4;
-        if io::copy(&mut reader.take(bytes), &mut io::sink())? != bytes {
-            return Err(io::ErrorKind::UnexpectedEof.into());
+        if sample_status && width >= 8 && height >= 8 {
+            marker = read_marker(reader, width, height, bytes)?;
+        } else {
+            drain(reader, bytes)?;
         }
     } else if width != 0 || height != 0 || captured != 0 {
         return Err(bad());
@@ -85,6 +132,7 @@ fn packet(reader: &mut impl Read) -> io::Result<Packet> {
         generation,
         sequence,
         captured,
+        marker,
     })
 }
 
@@ -172,7 +220,7 @@ struct Capture {
 }
 
 impl Capture {
-    fn start(fixture: &OwnedFixture) -> Result<Self> {
+    fn start(fixture: &OwnedFixture, sample_status: bool) -> Result<Self> {
         let executable = std::env::current_exe()?.with_file_name("reflex-vision-capture.exe");
         let _image = crate::local_files::open_for_readback(&executable)?;
         let mut created = Default::default();
@@ -213,7 +261,7 @@ impl Capture {
         std::thread::Builder::new()
             .name("world-visual-frames".into())
             .spawn(move || loop {
-                let sample = packet(&mut reader);
+                let sample = packet(&mut reader, sample_status);
                 let terminal = sample.as_ref().map_or(true, |p| p.status == SOURCE_LOST);
                 if send.send(sample).is_err() || terminal {
                     break;
@@ -260,7 +308,7 @@ fn fresh(
     capture: &Capture,
     gate: &mut Gate,
     clock: &Clock,
-    prior: Option<(Geometry, i64)>,
+    mut select: impl FnMut(&Packet) -> bool,
     mut fixture_repaint: impl FnMut() -> Result<()>,
 ) -> Result<(Packet, i64, u8)> {
     let deadline = Instant::now() + WAIT;
@@ -271,10 +319,7 @@ fn fresh(
         let owned = process == Fact::known(Presence::Present) && window == process;
         let now = clock.now()?;
         match gate.observe(&fixture.entity, owned, frame, now) {
-            FrameState::Known(geometry)
-                if prior
-                    .is_none_or(|(size, after)| size != geometry && after <= frame.captured) =>
-            {
+            FrameState::Known(_) if select(&frame) => {
                 return Ok((frame, now - frame.captured, invalid_samples));
             }
             FrameState::Missing => return Err("The owned capture source closed or changed".into()),
@@ -293,39 +338,56 @@ fn fresh(
     }
 }
 
-pub(super) fn run() -> Result<()> {
+#[path = "visual/wpf.rs"]
+mod wpf;
+
+fn open(
+    use_wpf: bool,
+    foreground: super::Hwnd,
+    replacement_title: Option<&str>,
+    status: bool,
+) -> Result<OwnedFixture> {
+    if !use_wpf {
+        return OwnedFixture::prepare(Setup::Empty, super::new_id());
+    }
+    let entity = Entity {
+        id: super::new_id(),
+        generation: super::new_id(),
+    };
+    let run = task_integrity::run_id();
+    let temp = super::local_files::Directory::owned_parent(&std::env::temp_dir())?;
+    temp.require_ntfs()?;
+    let mut artifact = super::FixtureArtifact::new_witnessed(&run, temp)?;
+    artifact.finish_setup()?;
+    let title = format!("ReflexCore Visual {run}");
+    let title = replacement_title.unwrap_or(&title);
+    let (process, hwnd) = wpf::start(title, foreground, status)?;
+    OwnedFixture::bind_window(process, hwnd, title, entity, artifact, run, Setup::Empty)
+}
+
+pub(super) fn run(use_wpf: bool) -> Result<()> {
     task_integrity::check_cancel()?;
     let _lock = FlowLock::acquire()?;
     let foreground = observer::foreground_window();
-    let mut fixture = OwnedFixture::prepare(Setup::Empty, super::new_id())?;
+    let mut fixture = open(use_wpf, foreground, None, false)?;
     let mut world = Stream::new(fixture.entity.clone(), Freshness::default())?;
     let clock = Clock::start()?;
     let window = HWND(fixture.hwnd);
     // The test window is already bound to this process and remains nonactivating.
-    unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA)? };
-    let capture = Capture::start(&fixture)?;
+    if !use_wpf {
+        unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA)? };
+    }
+    let capture = Capture::start(&fixture, false)?;
     let mut gate = Gate::new(world.entity.clone());
-    let repaint = || {
-        // This is the fixture stimulus. The read-only consumer asks World State
-        // for independent evidence only after a fresh sample passes its gate.
-        unsafe {
-            RedrawWindow(
-                Some(window),
-                None,
-                None,
-                RDW_ALLCHILDREN | RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW,
-            )
-            .ok()?;
-        }
-        Ok(())
-    };
+    let repaint = || repaint_fixture(window);
     let (initial, initial_age, initial_refused) =
-        fresh(&mut fixture, &capture, &mut gate, &clock, None, repaint)?;
+        fresh(&mut fixture, &capture, &mut gate, &clock, |_| true, repaint)?;
     let before = client_geometry(window)?;
     if initial.size != before {
         return Err("Initial frame does not match the client-area witness".into());
     }
     let baseline_sequence = fixture.capture(&mut world)?;
+    require_fixture_stimulus(&mut fixture, foreground)?;
     let changed_at = clock.now()?;
     // The test stimulus changes only the fixture. The visual consumer can only
     // request a read of the existing World State stream.
@@ -345,7 +407,7 @@ pub(super) fn run() -> Result<()> {
         &capture,
         &mut gate,
         &clock,
-        Some((initial.size, changed_at)),
+        |frame| frame.size != initial.size && frame.captured >= changed_at,
         repaint,
     )?;
     let requested = Instant::now();
@@ -369,21 +431,40 @@ pub(super) fn run() -> Result<()> {
         return Err("World refresh did not match the independent geometry witness".into());
     }
     let preserved = observer::foreground_window() == foreground;
-    let report = world.report(fixture.setup, preserved, Instant::now())?;
+    let report = world.report_owned(fixture.setup, preserved, Instant::now(), use_wpf)?;
+    let original_title = fixture.title.clone();
     drop(fixture);
-    // The helper must retire the original window even if an old frame was queued.
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let terminal = capture.next(deadline)?;
-        if terminal.status == SOURCE_LOST {
-            if gate.observe(&world.entity, false, terminal, clock.now()?) != FrameState::Missing {
-                return Err("Closed window still held a visual observation".into());
-            }
-            break;
-        }
-    }
+    retire(&capture, &mut gate, &clock, &world.entity)?;
     if !preserved {
         return Err("Foreground changed during this capture trial".into());
+    }
+    drop(capture);
+    let replacement_refused = if use_wpf {
+        let mut replacement = open(true, foreground, Some(&original_title), false)?;
+        let replacement_window = HWND(replacement.hwnd);
+        let capture = Capture::start(&replacement, false)?;
+        let mut replacement_gate = Gate::new(replacement.entity.clone());
+        let (frame, _, _) = fresh(
+            &mut replacement,
+            &capture,
+            &mut replacement_gate,
+            &clock,
+            |_| true,
+            || repaint_fixture(replacement_window),
+        )?;
+        let mut original = Gate::new(world.entity.clone());
+        let now = clock.now()?;
+        if original.observe(&replacement.entity, true, frame, now) != FrameState::Missing
+            || gate.observe(&replacement.entity, true, frame, now) != FrameState::Missing
+        {
+            return Err("Replacement frame was accepted for the original source".into());
+        }
+        true
+    } else {
+        false
+    };
+    if observer::foreground_window() != foreground {
+        return Err("Foreground changed during replacement verification".into());
     }
     println!(
         "{}",
@@ -393,9 +474,186 @@ pub(super) fn run() -> Result<()> {
             "before": {"size":before,"generation":initial.generation,"sequence":initial.sequence,"capture_to_consumer_us":initial_age/10},
             "after": {"size":changed.size,"generation":changed.generation,"sequence":changed.sequence,"capture_to_consumer_us":changed_age/10},
             "observation_kind":"sampled_window_geometry", "confidence":"independently_corroborated",
-        "independent_geometry_match": true, "source_closed": true, "refresh_count":1,
+            "independent_geometry_match": true, "source_closed": true, "refresh_count":1,
+            "replacement_refused": use_wpf.then_some(replacement_refused),
             "refused_samples":initial_refused + changed_refused,
-        "refresh_us":refresh_us,"baseline_world_sequence":baseline_sequence,"world_refresh":report
+            "refresh_us":refresh_us,"baseline_world_sequence":baseline_sequence,"world_refresh":report
+        })
+    );
+    Ok(())
+}
+
+fn require_fixture_stimulus(fixture: &mut OwnedFixture, foreground: super::Hwnd) -> Result<()> {
+    task_integrity::check_cancel()?;
+    if observer::foreground_window() != foreground
+        || fixture.identity().1 != Fact::known(Presence::Present)
+    {
+        return Err("The owned fixture or original foreground changed before the stimulus".into());
+    }
+    Ok(())
+}
+
+fn repaint_fixture(window: HWND) -> Result<()> {
+    unsafe {
+        RedrawWindow(
+            Some(window),
+            None,
+            None,
+            RDW_ALLCHILDREN | RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW,
+        )
+        .ok()?;
+    }
+    Ok(())
+}
+
+fn retire(capture: &Capture, gate: &mut Gate, clock: &Clock, entity: &Entity) -> Result<()> {
+    // A buffered frame cannot equal a terminal notification from the helper.
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let terminal = capture.next(deadline)?;
+        if terminal.status == SOURCE_LOST {
+            if gate.observe(entity, false, terminal, clock.now()?) != FrameState::Missing {
+                return Err("Closed window still held a visual observation".into());
+            }
+            return Ok(());
+        }
+    }
+}
+
+pub(super) fn run_status() -> Result<()> {
+    task_integrity::check_cancel()?;
+    let _lock = FlowLock::acquire()?;
+    let foreground = observer::foreground_window();
+    let mut fixture = open(true, foreground, None, true)?;
+    let mut world = Stream::new(fixture.entity.clone(), Freshness::default())?;
+    let clock = Clock::start()?;
+    let window = HWND(fixture.hwnd);
+    let capture = Capture::start(&fixture, true)?;
+    let mut gate = Gate::new(world.entity.clone());
+    let repaint = || repaint_fixture(window);
+    let (waiting, waiting_age, waiting_refused) = fresh(
+        &mut fixture,
+        &capture,
+        &mut gate,
+        &clock,
+        |frame| frame.marker == Some(StatusMark::Waiting),
+        repaint,
+    )?;
+    let initial = fixture.capture(&mut world)?;
+    if !world.last.as_ref().is_some_and(|frame| {
+        frame.facts.output_value == Fact::known(super::ValueFinding::Different)
+    }) || client_geometry(window)? != waiting.size {
+        return Err("The waiting status was not independently witnessed".into());
+    }
+    require_fixture_stimulus(&mut fixture, foreground)?;
+    let stimulus_qpc = clock.now()?;
+    let stimulus = Instant::now();
+    let mut response = 0;
+    // The stimulus belongs to the test process. No input or planned action is
+    // routed from the observation. The acknowledgement alone proves no paint.
+    let delivered = unsafe {
+        SendMessageTimeoutW(
+            window,
+            0x8154,
+            WPARAM(0),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT,
+            500,
+            Some(&mut response),
+        )
+    };
+    if delivered.0 == 0 || response != 1 {
+        return Err("Owned WPF status stimulus was refused".into());
+    }
+
+    let hwnd_arg = fixture.hwnd_arg.clone();
+    let run = fixture.artifact_run.clone();
+    let pid = fixture.process.child.id();
+    let (
+        frame,
+        age,
+        rejected,
+        visual_us,
+        native_us,
+        sequence,
+        refresh_us,
+        verified_from_stimulus_us,
+    ) = std::thread::scope(|scope| -> Result<_> {
+        // Compare both observations from the same stimulus without delaying
+        // either arm for the other. The native arm has only read permissions.
+        let native = scope.spawn(|| {
+            let args = [
+                format!("--hwnd={hwnd_arg}"),
+                "--name=ReflexCore Output".into(),
+                "--action=assert-value".into(),
+                format!("--value={}", super::EXPECTED),
+                format!("--timeout-ms={}", super::WORKER_TIMEOUT_MS),
+                "--max-nodes=64".into(),
+            ];
+            let result = super::uia_actions::dispatch(&args, &run, 3, Some(pid), false, None);
+            let found = result.is_ok_and(|reply| reply["status"] == "assertion_passed");
+            (found, elapsed_us(stimulus.elapsed()))
+        });
+        let (frame, age, rejected) = fresh(
+            &mut fixture,
+            &capture,
+            &mut gate,
+            &clock,
+            |frame| {
+                frame.marker == Some(StatusMark::Ready)
+                    && frame.size == waiting.size
+                    && frame.captured >= stimulus_qpc
+            },
+            repaint,
+        )?;
+        let visual_us = elapsed_us(stimulus.elapsed());
+        let requested = Instant::now();
+        let sequence = fixture.capture(&mut world)?;
+        let refresh_us = elapsed_us(requested.elapsed());
+        let verified_from_stimulus_us = elapsed_us(stimulus.elapsed());
+        let (verified, native_us) = native.join().map_err(|_| "Native status witness failed")?;
+        if !verified || fixture.identity().1 != Fact::known(Presence::Present) {
+            return Err("Native status readback was not verified for the owned window".into());
+        }
+        Ok((
+            frame,
+            age,
+            rejected,
+            visual_us,
+            native_us,
+            sequence,
+            refresh_us,
+            verified_from_stimulus_us,
+        ))
+    })?;
+    let preserved = observer::foreground_window() == foreground;
+    if sequence != initial + 1
+        || client_geometry(window)? != waiting.size
+        || !world.last.as_ref().is_some_and(|frame| {
+            frame.facts.owned_process == Fact::known(Presence::Present)
+                && frame.facts.owned_window == Fact::known(Presence::Present)
+                && frame.facts.output_value == Fact::known(super::ValueFinding::Expected)
+        })
+        || !preserved
+    {
+        return Err("Pixel-triggered World State refresh was not independently verified".into());
+    }
+    let report = world.report_owned(fixture.setup, preserved, Instant::now(), true)?;
+    drop(fixture);
+    retire(&capture, &mut gate, &clock, &world.entity)?;
+    println!(
+        "{}",
+        serde_json::json!({
+            "schema":"reflexcore.world.visual_status.v1",
+            "source":{"entity":world.entity,"perspective":"owned_desktop_fixture","provenance":"windows_graphics_capture","actor_local":false},
+            "observation_kind":"sampled_wpf_status_marker", "before":"waiting", "after":"ready",
+            "waiting":{"generation":waiting.generation,"sequence":waiting.sequence,"capture_to_consumer_us":waiting_age/10},
+            "ready":{"generation":frame.generation,"sequence":frame.sequence,"capture_to_consumer_us":age/10},
+            "unchanged_geometry":frame.size, "source_closed":true, "refresh_count":1,
+            "native_verified":true, "native_from_stimulus_us":native_us,
+            "pixel_from_stimulus_us":visual_us, "capture_to_consumer_us":age/10,
+            "pixel_triggered_refresh_us":refresh_us, "pixel_verified_from_stimulus_us":verified_from_stimulus_us,
+            "refused_samples":waiting_refused + rejected, "world_refresh":report
         })
     );
     Ok(())
@@ -421,6 +679,7 @@ mod tests {
             sequence: 1,
             generation: 2,
             captured: 10,
+            marker: None,
         };
         let mut gate = Gate::new(entity.clone());
         assert_eq!(
@@ -469,6 +728,35 @@ mod tests {
     }
 
     #[test]
+    fn wpf_marker_samples_only_the_center_and_requires_complete_frames() {
+        let header = [
+            b"RVF1".as_slice(),
+            &0u32.to_le_bytes(),
+            &8u32.to_le_bytes(),
+            &8u32.to_le_bytes(),
+            &1u64.to_le_bytes(),
+            &1u64.to_le_bytes(),
+            &1i64.to_le_bytes(),
+        ]
+        .concat();
+        let mut frame = header;
+        frame.extend([0u8; 8 * 8 * 4]);
+        let center = 40 + (8 * 4 + 2) * 4;
+        for pixel in frame[center..center + 20].chunks_exact_mut(4) {
+            pixel.copy_from_slice(&[34, 139, 34, 255]);
+        }
+        assert_eq!(
+            packet(&mut &frame[..], true).unwrap().marker,
+            Some(StatusMark::Ready)
+        );
+        assert_eq!(packet(&mut &frame[..], false).unwrap().marker, None);
+        frame[center] = 180;
+        assert_eq!(packet(&mut &frame[..], true).unwrap().marker, None);
+        frame.pop();
+        assert!(packet(&mut &frame[..], true).is_err());
+    }
+
+    #[test]
     fn visual_frame_reader_refuses_incomplete_or_invalid_geometry() {
         let mut bytes = vec![0; 40];
         bytes[..4].copy_from_slice(b"RVF1");
@@ -477,10 +765,10 @@ mod tests {
         bytes[16..24].copy_from_slice(&1u64.to_le_bytes());
         bytes[24..32].copy_from_slice(&1u64.to_le_bytes());
         bytes[32..].copy_from_slice(&1i64.to_le_bytes());
-        assert!(packet(&mut &bytes[..]).is_err());
+        assert!(packet(&mut &bytes[..], false).is_err());
         bytes.extend([0; 8]);
-        assert!(packet(&mut &bytes[..]).is_ok());
+        assert!(packet(&mut &bytes[..], false).is_ok());
         bytes[8..12].copy_from_slice(&1290u32.to_le_bytes());
-        assert!(packet(&mut &bytes[..]).is_err());
+        assert!(packet(&mut &bytes[..], false).is_err());
     }
 }
