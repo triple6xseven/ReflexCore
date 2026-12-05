@@ -1,3 +1,7 @@
+## Unreleased - Focused provider completion evidence
+
+- Retain the exact complete provider witness on cancellation while refusing its semantic result. Keep an unresolved reservation when the complete response is unproved.
+
 ## Unreleased - Deterministic owned copy admission
 
 - Route the explicitly authorized Focused copy fixture directly through the verified composition even when a model is configured. Keep semantic diagnostics read-only and report cumulative controller verification time.

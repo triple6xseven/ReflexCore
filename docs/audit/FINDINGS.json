@@ -227,7 +227,7 @@
       ],
       "observed_behavior": "An uncertain provider submission may retain a non-ended shared reservation. Supported recovery handles a separate owned-process case.",
       "expected_behavior": "An uncertain provider effect stays blocked until supported evidence resolves that specific provider attempt.",
-      "evidence": "The conservative hold protects resource admission but lacks an ordinary recovery path for an unknown provider result. Focused may also discard a completed reply when cancellation wins at its final boundary. Preserve proven provider termination separately from semantic acceptance. The conservative hold still applies if completion cannot be proved.",
+      "evidence": "The conservative hold protects resource admission but lacks an ordinary recovery path for an unknown provider result. The Focused native and legacy receive-boundary fixtures cover cancellation after a complete response. Terminal accounting is retained and semantic acceptance is refused. Unknown submissions and separate shared-provider recovery are still open.",
       "user_consequence": "One interrupted provider call can indefinitely block cooperating local model features.",
       "reproduction": "Use a disposable local provider that acknowledges receipt and drops the result.",
       "smallest_repair": "Expose the affected request and allow narrowly scoped recovery after definitive provider-terminal evidence; preserve charged operations.",

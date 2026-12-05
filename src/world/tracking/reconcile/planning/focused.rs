@@ -354,11 +354,20 @@ fn transport_with_evidence(
             Err(_) => return Err(Status::Unavailable),
         }
     } else { port };
-    transport_backend(native,request,port,deadline,cancelled,submission)
+    transport_backend(native, request, port, deadline, |_| cancelled(), submission)
 }
 
-fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, cancelled:impl Fn()->bool, submission:&mut ollama::Submission) -> std::result::Result<Wire, Status> {
-    if cancelled() { return Err(Status::Cancelled); }
+fn transport_backend(
+    native: bool,
+    request: &str,
+    port: u16,
+    deadline: Instant,
+    cancelled: impl Fn(ollama::Submission) -> bool,
+    submission: &mut ollama::Submission,
+) -> std::result::Result<Wire, Status> {
+    if cancelled(*submission) {
+        return Err(Status::Cancelled);
+    }
     if native {
         let _lease = ollama::lease(port).map_err(|_| Status::Unavailable)?;
         let bound = deadline.min(Instant::now() + Duration::from_millis(TIMEOUT));
@@ -366,9 +375,6 @@ fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, canc
             ollama::Interrupted::Cancelled => Status::Cancelled,
             ollama::Interrupted::Timeout => Status::Timeout,
         });
-    }
-    if cancelled() {
-        return Err(Status::Cancelled);
     }
     let _lease = ollama::lease(port).map_err(|_| Status::Unavailable)?;
     let remaining = deadline
@@ -417,7 +423,7 @@ fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, canc
         Ok::<_, std::io::Error>(bytes)
     });
     let result = loop {
-        if cancelled() {
+        if cancelled(*submission) {
             break Err(Status::Cancelled);
         }
         if Instant::now() >= deadline {
@@ -438,25 +444,40 @@ fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, canc
         .join()
         .map_err(|_| Status::Unavailable)?
         .map_err(|_| Status::Unavailable)?;
+    let parsed = if bytes.len() > MAX_WIRE {
+        Err(Status::Oversize)
+    } else {
+        serde_json::from_slice::<Wire>(&bytes).map_err(|_| Status::Unavailable)
+    };
+    if let Ok(wire) = &parsed {
+        let complete = matches!(wire.status, WireStatus::Ok)
+            && wire.sent
+            && wire.reply.as_ref().is_some_and(|reply| {
+                reply.len() == wire.response_bytes && reply.len() <= 8192
+                    && serde_json::from_str::<Value>(request).ok().is_some_and(|packet| {
+                        packet["model"].as_str().is_some_and(|name| ollama::terminal_reply(reply, name))
+                    })
+            });
+        if complete {
+            *submission = ollama::Submission::CompletionReported;
+        } else if result.is_ok() {
+            *submission = if wire.header_ms.is_some() {
+                ollama::Submission::EndpointResponded
+            } else if wire.sent {
+                ollama::Submission::AttemptUnconfirmed
+            } else {
+                ollama::Submission::NotAttempted
+            };
+        }
+    }
     result?;
-    if cancelled() {
+    if cancelled(*submission) {
         return Err(Status::Cancelled);
     }
     if Instant::now() >= deadline {
         return Err(Status::Timeout);
     }
-    if bytes.len() > MAX_WIRE {
-        return Err(Status::Oversize);
-    }
-    let wire: Wire = serde_json::from_slice(&bytes).map_err(|_| Status::Unavailable)?;
-    *submission = if wire.header_ms.is_some() {
-        ollama::Submission::EndpointResponded
-    } else if wire.sent {
-        ollama::Submission::AttemptUnconfirmed
-    } else {
-        ollama::Submission::NotAttempted
-    };
-    Ok(wire)
+    parsed
 }
 
 #[cfg(test)]
@@ -466,14 +487,7 @@ fn transport(
     deadline: Instant,
     cancelled: impl Fn() -> bool,
 ) -> std::result::Result<Wire, Status> {
-    transport_backend(false,request, port, deadline, cancelled, &mut ollama::Submission::default())
-}
-
-fn terminal_or_unsubmitted(wire: &std::result::Result<Wire,Status>, model:&str, submission:ollama::Submission) -> bool {
-    submission == ollama::Submission::NotAttempted ||
-        wire.as_ref().ok().and_then(|w| w.reply.as_ref())
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-            .is_some_and(|v| v["done"] == true && v["model"] == model)
+    transport_backend(false, request, port, deadline, |_| cancelled(), &mut ollama::Submission::default())
 }
 
 fn interpret(
@@ -505,7 +519,6 @@ fn interpret(
     if completion.model != model || !completion.done {
         return Err(Status::InvalidProposal);
     }
-    stats.generation_submission = ollama::Submission::CompletionReported;
     stats.prompt_eval_ns = completion.prompt_eval_duration;
     if completion.done_reason == "length"
         || completion
@@ -830,7 +843,7 @@ fn generate(
     );
     // Transport terminal evidence, not model output semantics, releases admission.
     admission
-        .close(terminal_or_unsubmitted(&wire, model, provider.generation_submission))
+        .close(provider.generation_submission.release_proven())
         .map_err(|_| Status::Unavailable)?;
     provider.client_us = elapsed_us(start.elapsed());
     wire
@@ -1039,11 +1052,115 @@ mod tests {
     }
 
     #[test]
+    fn complete_response_releases_both_transports_when_stop_wins() {
+        use crate::neural_runtime::campaign::{Ledger, SharedRequest};
+        use ollama::Submission;
+        for native in [true, false] {
+            let root = std::env::temp_dir().join(task_integrity::run_id());
+            let admission = SharedRequest::begin_in(Ledger::open(&root).unwrap(), "focused", MODEL).unwrap();
+            let packet = json!({"model": MODEL}).to_string();
+            let (port, received, server) = mock(
+                Some(mock_json(r#"{"operation":"prepare_separate_copy"}"#)),
+                Duration::ZERO,
+            );
+            let mut submission = Submission::default();
+            let result = transport_backend(
+                native, &packet, port, Instant::now() + Duration::from_secs(8),
+                // Synchronize Stop to the completed witness, without a timing
+                // assumption about response or Windows helper startup.
+                |observed| observed == Submission::CompletionReported,
+                &mut submission,
+            );
+            server.join().unwrap();
+            assert!(received.load(Ordering::Acquire));
+            assert!(matches!(result, Err(Status::Cancelled)));
+            assert_eq!(submission, Submission::CompletionReported);
+            admission.close(submission.release_proven()).unwrap();
+            let reopened = Ledger::open(&root).unwrap();
+            assert!(reopened.active().unwrap().is_none());
+            let next = SharedRequest::begin_in(reopened, "focused", MODEL).unwrap();
+            next.close(Submission::NotAttempted.release_proven()).unwrap();
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn invalid_or_duplicate_terminal_fields_never_release_accounting() {
+        use ollama::Submission;
+        let invalid = [
+            r#"{"model":"fixture:local","done":true,"done":true}"#,
+            r#"{"model":"other","model":"fixture:local","done":true}"#,
+            r#"{"model":"fixture:local","done":false}"#,
+            r#"{"model":"fixture:local"}"#,
+            r#"{"done":true}"#,
+            r#"{"model":"other","done":true}"#,
+            r#"{"model":"fixture:local","done":true"#,
+            r#"{"model":"fixture:local","done":true}{"model":"fixture:local","done":true}"#,
+        ];
+        for (index, body) in invalid.into_iter().enumerate() {
+            assert!(!ollama::terminal_reply(body, MODEL));
+            let (port, _, server) = mock(Some(body.to_owned()), Duration::ZERO);
+            let mut submission = Submission::default();
+            let wire = transport_backend(
+                index % 2 == 0,
+                &json!({"model": MODEL}).to_string(),
+                port,
+                Instant::now() + Duration::from_secs(8),
+                |_| false,
+                &mut submission,
+            ).unwrap();
+            server.join().unwrap();
+            assert_eq!(submission, Submission::EndpointResponded);
+            assert!(!submission.release_proven());
+            assert_eq!(interpret(wire, MODEL, &mut ProviderMeasurements::default()), Err(Status::InvalidProposal));
+        }
+    }
+
+    #[test]
+    fn transport_disconnect_after_headers_is_not_terminal() {
+        use crate::neural_runtime::campaign::{Ledger, SharedRequest};
+        use ollama::Submission;
+        for native in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let (mut tags, _) = listener.accept().unwrap();
+                serve(&mut tags, "GET", "/api/tags");
+                let catalog = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
+                    "details":{"format":"gguf"}}]});
+                send(&mut tags, "200 OK", &catalog.to_string());
+                drop(tags);
+                let (mut generate, _) = listener.accept().unwrap();
+                serve(&mut generate, "POST", "/api/generate");
+                // Even a full-looking JSON prefix cannot prove a complete HTTP body.
+                let prefix = r#"{"model":"fixture:local","done":true}"#;
+                write!(generate, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{prefix}",
+                    prefix.len() + 8).unwrap();
+            });
+            let root = std::env::temp_dir().join(task_integrity::run_id());
+            let admission = SharedRequest::begin_in(Ledger::open(&root).unwrap(), "focused", MODEL).unwrap();
+            let mut submission = Submission::default();
+            let result = transport_backend(
+                native, &json!({"model": MODEL}).to_string(), port,
+                Instant::now() + Duration::from_secs(8), |_| false, &mut submission,
+            );
+            server.join().unwrap();
+            assert!(result.map_or(true, |wire| !matches!(wire.status, WireStatus::Ok)));
+            assert!(!submission.release_proven());
+            admission.close(submission.release_proven()).unwrap();
+            let reopened = Ledger::open(&root).unwrap();
+            assert_eq!(reopened.active().unwrap().unwrap().1, "unknown");
+            assert!(SharedRequest::begin_in(reopened, "focused", MODEL).is_err());
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
     fn native_submission_evidence_survives_client_cancellation() {
         let packet = json!({"model": MODEL}).to_string();
         let until = Instant::now() + Duration::from_secs(8);
         let mut submission = ollama::Submission::default();
-        let before_send = ollama::generate(&packet, 1, until, || true, &mut submission);
+        let before_send = ollama::generate(&packet, 1, until, |_| true, &mut submission);
         assert!(matches!(before_send, Err(ollama::Interrupted::Cancelled)));
         assert_eq!(submission, ollama::Submission::NotAttempted);
         let (release,hold)=std::sync::mpsc::channel();
@@ -1052,11 +1169,11 @@ mod tests {
         let root=std::env::temp_dir().join(task_integrity::run_id());
         let admission=SharedRequest::begin_in(Ledger::open(&root).unwrap(),"focused",MODEL).unwrap();
         let result = transport_backend(true,
-            &packet, port, until, || server_received.load(Ordering::Acquire), &mut submission,
+            &packet, port, until, |_| server_received.load(Ordering::Acquire), &mut submission,
         );
         assert!(matches!(result, Err(Status::Cancelled)));
         assert_eq!(submission, ollama::Submission::AttemptUnconfirmed);
-        admission.close(terminal_or_unsubmitted(&Err(Status::Cancelled),MODEL,submission)).unwrap();
+        admission.close(submission.release_proven()).unwrap();
         assert!(!handle.is_finished());
         assert!(SharedRequest::begin_in(Ledger::open(&root).unwrap(),"console",MODEL).is_err());
         release.send(()).unwrap();
@@ -1074,9 +1191,9 @@ mod tests {
         let mut stats = ProviderMeasurements::default();
         let wire = ollama::generate(
             &json!({"model": MODEL}).to_string(), port, Instant::now() + Duration::from_secs(5),
-            || false, &mut stats.generation_submission,
+            |_| false, &mut stats.generation_submission,
         ).ok().unwrap();
-        assert_eq!(stats.generation_submission, ollama::Submission::EndpointResponded);
+        assert_eq!(stats.generation_submission, ollama::Submission::CompletionReported);
         assert_eq!(interpret(wire, MODEL, &mut stats), Err(Status::InvalidProposal));
         assert_eq!(stats.generation_submission, ollama::Submission::CompletionReported);
         assert_eq!(stats.prompt_eval_ns, Some(123));
