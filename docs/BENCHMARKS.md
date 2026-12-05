@@ -1052,6 +1052,37 @@ One Windows owned-fixture copy request used an isolated Ollama 0.40.19 CPU insta
 
 The isolated research series evaluated three small model families, trained a language adapter and a native specialist, and compared compute and file-cache choices. On eight frozen bilingual inputs the Smol baseline scored 0/8, adapted Smol 4/8 and non-thinking Qwen3-0.6B 2/8. All four adapted successes were refusals. An eight-cell CPU specialist comparison on eight additional cases found 7.97% lower mean latency for the combined policy at unchanged 6/8 exact, below its 10% target. The detailed artifact ledger and research code remain on the laboratory branch. [Frozen pilot report](https://github.com/triple6xseven/ReflexCore/blob/3d1d5772e7805f3203a85ffed7a29c8c979809d4/docs/NEURAL-PILOT-FINDINGS.md) and [factorial results](https://github.com/triple6xseven/ReflexCore/blob/3d1d5772e7805f3203a85ffed7a29c8c979809d4/docs/NEURAL-SPECIALIST-ABLATION.md).
 
+## Asynchronous Focused controller pilot
+
+One warm Windows run of the owned inspection case used Ollama 0.40.19 and
+the installed Qwen3-VL 2B Instruct Q4_K_M model, manifest
+`afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e`.
+Preloading took 27.101 s. The request completed in 23.888 s with 370 input and
+11 output tokens. The provider reported 23.678 s for prompt evaluation and
+0.119 s for generation. End-to-end time was 25.212 s. The controller completed
+867 independent readbacks during inference. The longest check took 5.447 ms,
+and the longest gap between check starts was 30.936 ms. Fresh UI Automation
+and the registered disk verifier agreed that the fixture already matched.
+The operator foreground was preserved. A separate owned fixture changed the
+saved file while a worker was pending. The controller cancelled the worker
+and rejected the stale evidence.
+
+The installed 4B model timed out in two attempts. Its cold load was cancelled
+at the 45 s request limit after 1,605 controller readbacks. An independently
+admitted preload took 57.478 s. The warm request still timed out after 1,593
+readbacks, and Ollama logged cancellation of the active task. Both attempts
+preserved foreground. These are individual Windows samples. They establish one
+verified model-assisted inspection and two timeout observations.
+
+The existing approach scorer ran 300 updates on 24 synthetic training episodes.
+It improved MSE from 0.311629 to 0.237077 on six unseen feature vectors from
+three related pairs. The fixed route costs selected the expected fixture
+option in 0/3 pairs and the fitted scorer in 3/3 with experience penalties
+excluded in both arms. Dataset and weight digests are emitted by the
+`fitted_route_weights_improve_unseen_separable_approaches` test.
+The labels and feature vectors are synthetic. Live route qualification and
+policy promotion retain their original evidence requirements.
+
 ## Neural Engine managed execution checkpoint
 
 The first managed b7999 CPU inspection took 987,326 µs end to end on one synthetic input, with 242,252 µs of identity verification. See the [measurement boundary and lifecycle tests](NEURAL-MANAGED-EXECUTION.md).

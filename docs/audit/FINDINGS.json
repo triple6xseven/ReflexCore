@@ -1424,6 +1424,28 @@
       "dependencies": ["Studio player consent", "GoldSrc CmdStart/CmdEnd", "Movement adapter"],
       "repair_status": "open",
       "audited_revision": "5b1d7686cfc74b8136866060ad5649db838b06a4"
+    },
+    {
+      "id": "RC-AUD-040",
+      "severity": "Medium",
+      "component": "Focused local model availability",
+      "classification": "Confirmed limitation",
+      "verification_status": "Reproduced with the installed Qwen3-VL 4B model on Windows.",
+      "confidence": "high",
+      "source": [
+        {"file": "src/world/tracking/reconcile/planning/focused.rs", "start": 10, "end": 18},
+        {"file": "src/neural_runtime/campaign.rs", "start": 123, "end": 168}
+      ],
+      "observed_behavior": "Cold loading and warm inference both exceeded the 45-second Focused request budget on this host. The unacknowledged client completions retained unknown terminal status.",
+      "expected_behavior": "The controller remains responsive and exposes the bounded provider failure. Later work proceeds only after trustworthy terminal evidence.",
+      "evidence": "Native loopback retained 1605 independent verified reads and reported a 45013 ms provider timeout. The owned provider logged HTTP 499 and aborted load. A separate admitted preload confirmed exact 4B model residency in 57478 ms. The warm request still timed out after 1593 controller readbacks. The installed 2B model completed one independent inspection after preload.",
+      "user_consequence": "A cold local model can exceed the response budget. If the provider cannot acknowledge completion, later cooperating model requests remain blocked.",
+      "reproduction": "Start the pinned local Ollama model from an empty residency set and run the native asynchronous Focused inspect case on the same host.",
+      "smallest_repair": "Measure separate load and inference phases on the chosen installed model. Retain the deadline and require trustworthy provider termination evidence before releasing an unresolved reservation.",
+      "required_regression_test": "Compare bounded cold and warm attempts across supported hardware. Verify foreground ownership, terminal completion, and reservation refusal after an unacknowledged client disconnect.",
+      "dependencies": ["Installed Ollama", "Focused native loopback transport", "Shared model reservation"],
+      "repair_status": "open",
+      "audited_revision": "58d03af329b3fd482b5bcd98c7460a45b29eaafd"
     }
   ]
 }
