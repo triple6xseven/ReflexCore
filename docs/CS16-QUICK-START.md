@@ -11,13 +11,13 @@ If you already have a prepared server, open **CS 1.6 & Control**, click **Start 
 ## When the add-on installer is available
 
 1. Install Counter-Strike 1.6 through Steam and open it once.
-2. From the same [Windows release][releases], download and run **ReflexCore Setup**, then **CS 1.6 Integration Setup**. Select the Studio folder, your game, and the folder containing `hlds.exe`. The add-on makes a separate practice copy.
+2. From the same [Windows release][releases], download and run **ReflexCore Setup**, then **CS 1.6 Integration Setup**. Confirm the detected game or browse to `hl.exe`, and leave **Recommended · Download the official server** selected.
 3. In Studio, open **CS 1.6 & Control**, click **Start local teammate**, then **Join Studio server**. Choose a team in CS to meet Reflex.
 
 <details>
-<summary>Where do I get the server folder?</summary>
+<summary>Advanced setup with an existing server folder</summary>
 
-Download and extract [Valve SteamCMD for Windows][steamcmd-zip]. Open PowerShell in the extracted folder and paste this command.
+Choose **Advanced · Use an existing HLDS folder** if you already have a compatible dedicated server. To prepare one yourself, download and extract [Valve SteamCMD for Windows][steamcmd-zip]. Open PowerShell in the extracted folder and paste this command.
 
 ```powershell
 .\steamcmd.exe +force_install_dir "$env:LOCALAPPDATA\ReflexCore Valve Server" +login anonymous +app_set_config 90 mod cstrike +app_update 90 validate +quit
