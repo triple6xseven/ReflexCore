@@ -26,3 +26,6 @@ The skills are instructions. The Windows observer, PowerShell tools, repository 
 Checkpoints and continuation files live in private Git metadata. Keep prompt and receipt data out of commits, downloads and logs. A saved prompt does not authorize an experiment, retry, merge or deployment. Current operator authority, resource limits and unsatisfied permission gates still apply.
 
 To update, switch the reviewed launcher to the documented release, refresh the observer when needed, and update the ReflexCore plugin from the same marketplace. Start a fresh session. To remove the plugin, uninstall it in the client. Remove the single ReflexCore MCP entry only if retiring the integration. Preserve private Git metadata and installation backups when you want to resume or roll back later.
+## Deployment continuations
+
+Carry the single active Windows installation policy through every deployment checkpoint. Record both desktop launcher identities, the live Studio and runtime, tray ownership, MCP connection, the compatible game integration and the private rollback location. Keep a pending installation or cleanup effect open until its readback is verified. See [Windows deployment](WINDOWS-DOWNLOADS.md#single-active-installation-on-windows).

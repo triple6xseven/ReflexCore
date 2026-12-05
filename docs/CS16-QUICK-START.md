@@ -10,14 +10,14 @@ If you already have a prepared server, open **CS 1.6 & Control**, click **Start 
 
 ## When the add-on installer is available
 
-1. Install Counter-Strike 1.6 through Steam and open it once.
-2. From the same [Windows release][releases], download and run **ReflexCore Setup**, then **CS 1.6 Integration Setup**. Select the Studio folder, your game, and the folder containing `hlds.exe`. The add-on makes a separate practice copy.
-3. In Studio, open **CS 1.6 & Control**, click **Start local teammate**, then **Join Studio server**. Choose a team in CS to meet Reflex.
+1. Install **ReflexCore for Windows**. Have Counter-Strike 1.6 installed on this PC.
+2. Run **CS 1.6 Add-on Setup**, choose your Counter-Strike 1.6 folder, and click **Install add-on**. Setup prepares the practice server automatically.
+3. Open Studio → **CS 1.6 & Control** → **Start local teammate**. Click **Join Studio server**, then choose a team in the game to meet Reflex.
 
 <details>
-<summary>Where do I get the server folder?</summary>
+<summary>Advanced setup with an existing server folder</summary>
 
-Download and extract [Valve SteamCMD for Windows][steamcmd-zip]. Open PowerShell in the extracted folder and paste this command.
+Open **Advanced options** and choose **Use an existing HLDS folder** if you already have a compatible dedicated server. To prepare one yourself, download and extract [Valve SteamCMD for Windows][steamcmd-zip]. Open PowerShell in the extracted folder and paste this command.
 
 ```powershell
 .\steamcmd.exe +force_install_dir "$env:LOCALAPPDATA\ReflexCore Valve Server" +login anonymous +app_set_config 90 mod cstrike +app_update 90 validate +quit
@@ -30,7 +30,6 @@ In the add-on wizard, select **ReflexCore Valve Server** under your Windows Loca
 [Follow the add-on installer’s progress][installer-pr].
 
 [studio]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.3/ReflexCore-Setup-win-x64.exe
-[releases]: https://github.com/triple6xseven/ReflexCore/releases
 [steamcmd]: https://developer.valvesoftware.com/wiki/SteamCMD
 [steamcmd-zip]: https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip
 [installer-pr]: https://github.com/triple6xseven/ReflexCore/pull/84

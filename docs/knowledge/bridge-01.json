@@ -2,6 +2,19 @@
   "schema": 1,
   "records": [
     {
+      "id": "windows-single-active-installation-01",
+      "component": "bridge",
+      "topic": "windows-single-active-installation",
+      "kind": "contract",
+      "statement": "One canonical deployment owns Desktop, startup, tray and MCP registrations. Isolated build fixtures and private rollback have no active product registration.",
+      "rationale": "An explicit operator policy makes independent readback of both launchers, live component identities and compatible game integration part of every qualified update.",
+      "reference": "docs/WINDOWS-DOWNLOADS.md",
+      "commit": "bacd0a0e87ca6ab52f55a70a53bb19a98980ecb0",
+      "dependencies": ["docs/WINDOWS-DOWNLOADS.md", "docs/TIP-TOP.md", "tools/ReflexCore-Supervisor.cs"],
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
       "id": "mcp-exact-task-identity-01",
       "component": "bridge",
       "topic": "mcp-exact-task-identity",

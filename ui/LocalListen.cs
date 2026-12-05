@@ -101,9 +101,9 @@ public sealed partial class StudioWindow
             status.Text = message;
         }
 
-        void ChangeDedicatedLink(string mode)
+        void ChangeDedicatedLink(string mode, bool preserveBindings = false)
         {
-            playerRequest = csLobby.RequestSelectedPlayer(selected, mode, studioUser);
+            playerRequest = csLobby.RequestSelectedPlayer(selected, mode, studioUser, preserveBindings);
             playerMode = mode;
             playerDeadline = DateTime.UtcNow.AddSeconds(10);
             disconnect.IsEnabled = mode == "connected";
@@ -358,6 +358,35 @@ public sealed partial class StudioWindow
             finally { foreach (var process in clients) if (process != selected) process.Dispose(); }
         }
         current = LivingButton("Connect Reflex to CS 1.6", () => Connect(chosenImage), true);
+        connectDevPlayer = (pid, created) =>
+        {
+            if (selected != null || preparing || !csLobby.Ready) return false;
+            Process candidate = null;
+            try
+            {
+                candidate = Process.GetProcessById(pid);
+                if (candidate.HasExited || candidate.StartTime.ToUniversalTime().ToFileTimeUtc() != created ||
+                    !IsOrdinaryCs(candidate)) return false;
+                choice.SelectedIndex = 0;
+                choice.IsEnabled = false;
+                selected = candidate;
+                studioSession = csLobby.Identity;
+                connected = DateTime.UtcNow;
+                current.IsEnabled = prepare.IsEnabled = false;
+                ChangeDedicatedLink("connected", preserveBindings: true);
+                timer.Start();
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
+                ex is ArgumentException || ex is Win32Exception || ex is UnauthorizedAccessException)
+            { Release(ex.Message); return false; }
+            finally { if (candidate != selected) candidate?.Dispose(); }
+        };
+        disconnectDevPlayer = () =>
+        {
+            if (selected != null && studioSession.Length != 0 && studioSession == csLobby.Identity)
+                ChangeDedicatedLink("disconnected");
+        };
         prepare = LivingButton("Choose CS client…", () =>
         {
             var picker = new OpenFileDialog { Filter = "GoldSrc client (hl.exe)|hl.exe", Title = "Choose your primary CS client" };

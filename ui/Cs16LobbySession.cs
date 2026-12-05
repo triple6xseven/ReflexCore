@@ -77,21 +77,27 @@ internal sealed class Cs16LobbySession : IDisposable
         packet.TryGetValue("selected_player", out var reply) && reply is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
 
-    internal string RequestSelectedPlayer(Process client, string mode, int user)
+    internal string DevCamera(string key) =>
+        Ready && packet.TryGetValue("dev_camera", out var source) && source is Dictionary<string, object> values
+            ? WidgetSettings.String(values, key) : "";
+    internal string DevStop => Ready ? WidgetSettings.String(packet, "dev_stop") : "";
+
+    internal string RequestSelectedPlayer(Process client, string mode, int user, bool preserveBindings)
     {
         if (!Ready || client.HasExited || user < 0 || (mode != "connected" && mode != "disconnected"))
             throw new InvalidOperationException("The selected game or Studio server is no longer available.");
         string id = Guid.NewGuid().ToString("N");
         long created = client.StartTime.ToUniversalTime().ToFileTimeUtc();
+        string policy = preserveBindings && mode == "connected" ? " preserve_bindings" : "";
         WidgetSettings.Write(Path.Combine(session, "player.request"), FormattableString.Invariant(
-            $"{id} {mode} {client.Id} {created} {user}"));
+            $"{id} {mode} {client.Id} {created} {user}{policy}"));
         return id;
     }
 
     internal static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
     internal static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 
-    internal void Start(string root, bool advertise = false)
+    internal void Start(string root, bool advertise = false, bool devTest = false)
     {
         if (Active) return;
         var script = Path.Combine(root, "tools", "ReflexCore-CS16Lobby.ps1");
@@ -109,7 +115,7 @@ internal sealed class Cs16LobbySession : IDisposable
         string arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
             " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
             " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) +
-            (advertise ? " -ShowLan" : "");
+            (advertise ? " -ShowLan" : "") + (devTest ? " -DevTest" : "");
         try
         {
             worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
@@ -133,7 +139,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal void Request(string kind, string value)
     {
         if (!Ready) throw new InvalidOperationException("The Studio server is not ready.");
-        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link")
+        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link" && kind != "dev-stop")
             throw new ArgumentOutOfRangeException(nameof(kind));
         WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
     }

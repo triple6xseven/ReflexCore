@@ -32,7 +32,7 @@ configure_listen_pilot()
 bool:pilot_map_ready()
 {
     new map[32];get_mapname(map,charsmax(map));
-    if(is_dedicated_server()) return bool:equal(map,"de_dust2");
+    if(is_dedicated_server()) return bool:(equal(map,"de_dust2") || equal(map,"de_reflex_dust2"));
     return bool:(g_listen_root[0] && equal(map,g_listen_map));
 }
 

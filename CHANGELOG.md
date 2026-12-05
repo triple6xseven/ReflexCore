@@ -1,3 +1,11 @@
+## Unreleased - CS 1.6 Integration Setup candidate
+
+- Add a separate setup for a managed Valve HLDS copy, checked upstream server extensions, prebuilt ReflexCore modules and the supported Dust II routes.
+- Add file verification and repair actions to Studio. Keep live server and player readiness separate.
+- Add **Start Dev test** for the owned Sandboxie spectator, detached ReflexVision and the ordinary player's scoped F9 connection. Preserve client bindings and remember the verified game and Studio window positions.
+- Add automatic official HLDS acquisition to CS 1.6 Integration Setup. Existing compatible server folders remain available in Advanced setup.
+- Include the Windows ReflexVision capture helper in Setup and Portable.
+
 ## Unreleased - Owned Studio practice supplies
 
 - Stock a living local teammate owner and Reflex with one HE grenade, one smoke grenade, and two flashbangs. Refill up to the normal inventory limits in the Studio practice lobby.

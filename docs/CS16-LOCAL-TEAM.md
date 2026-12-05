@@ -124,3 +124,30 @@ In that last round, 40 of the 41 `watch_visible_lane` samples had the same pose 
 | Pick up dropped C4 on a ledge | Test the weaponbox center or origin in the actor's current field of view. Derive a separate standing-hull target. A jump requires clear space above and across, a walkable landing 18–43 units above the start, and a landing height within 8 units of the intended target. | Record a visible box pickup credited to the actor by the engine. With an obstructed or incorrectly elevated landing, record the refused jump and subsequent action. |
 
 Both changes passed the AMX Mod X 1.10.0.5488 compiler. Their effect on ordinary matches and the crate pickup remain unverified.
+
+## Windows Integration Setup candidate
+
+The separate integration installer creates a managed practice copy of Valve HLDS. The current public Windows Preview 3 still uses the previous workflow below. The new installer and **Start Dev test** are under qualification.
+
+1. Install the matching ReflexCore Windows package and have Counter-Strike 1.6 installed on this PC.
+2. Open **CS 1.6 Add-on Setup**, choose the Counter-Strike 1.6 folder, and click **Install add-on**. Setup finds ReflexCore and prepares the practice server automatically.
+3. Use **Advanced options** to select a portable Studio folder, change the practice destination, or reuse an existing compatible HLDS server.
+4. Open Studio → **CS 1.6 & Control** → **Start local teammate** → **Join Studio server**. Use that Join button if your game's main menu ignores F8. Your current match stays open until you confirm any required restart.
+5. To observe, select **Start Dev test** beside **Start local teammate**. It starts or reuses the private Studio server, launches the Sandboxie spectator, and opens detached ReflexVision once the server confirms the spectator is watching ReflexCore. Join a team in the ordinary client in this match. Studio connects player control for that client without changing its key bindings. Use your existing F9 binding to start or stop autopilot. Studio remembers the positions of the verified windows, including the Sandboxie spectator and detached preview.
+
+<details>
+<summary>Prepare an HLDS folder manually for Advanced setup</summary>
+
+Download [Valve SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) and extract it to a new folder. Run this command from that folder. App 90 can require a second pass to fetch the shared depots. The resulting server folder should contain `hlds.exe`, `cstrike/dlls/mp.dll` and `cstrike/maps/de_dust2.bsp`.
+
+```powershell
+.\steamcmd.exe +force_install_dir "C:\Games\Reflex Valve HLDS" +login anonymous +app_set_config 90 mod cstrike +app_update 90 validate +quit
+```
+
+</details>
+
+Keep the setup EXE for inspection, repair, rollback and uninstall. Use the same managed destination for repair. Setup keeps original files in the Valve source and client folders. It removes its unchanged files on uninstall and preserves generated or changed files. **Choose client and install keys** is a separate action with its existing backup flow. [Dependency inventory](CS16-INTEGRATION-DEPENDENCIES.md).
+
+**Save layout**, **Restore layout** and **Reset layout** apply to the verified Dev test windows. **Stop Dev test** stops its preview and requests a normal close for the game windows it launched and can still identify. Confirm Quit if the client prompts. A private Studio server started by Dev test stops with that test. A previously started Studio server stays open.
+
+Sandboxie Plus is optional. **Start local teammate** and **Join Studio server** use the ordinary client. Only the spectator and **Start Dev test** use Sandboxie.

@@ -1,0 +1,34 @@
+# CS 1.6 Integration dependencies
+
+The Windows Integration Setup targets a free, owned local GoldSrc practice match. It requires the matching ReflexCore Windows package and a compatible client from the user's Counter-Strike 1.6 installation. Setup can obtain the dedicated server automatically, or reuse a compatible HLDS folder in Advanced mode. It downloads third-party server extensions from their official release URLs and verifies each archive against `packaging/cs16/upstream.json`.
+
+## Runtime inventory
+
+| Component | Origin and verification |
+| --- | --- |
+| Valve SteamCMD | [Official Windows bootstrap](https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip). Setup checks Valve's Authenticode signature and uses an anonymous session in temporary installation staging. Valve maintains its own updater. |
+| Valve HLDS and CS GameDLL | SteamCMD app 90 with the `cstrike` mod, build 15961496. The lock lists the verified engine, GameDLL, DLLs and `liblist.gam`. Automatic and Advanced setup accept the same file identities. |
+| Counter-Strike 1.6 client | User-supplied Steam client or explicitly qualified local installation. Setup checks the x86 executables and the exact supported BSP as `de_dust2` or an existing `de_reflex_dust2`. For the latter, the managed server uses the same alias and a copy of the pinned YaPB graph. Setup leaves client files intact. Steam requires a license for app 10. |
+| Dust II | Locally supplied Valve BSP SHA-256 `15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286`. |
+| ReflexCore Lobby and movement adapter | Built from the release source. The installer records the Pawn module digest, x86 movement adapter digest and protocol version. Managed servers use sealed default Metamod and AMX Mod X plugin lists so the engine can load the modules during initial startup. |
+| Four ReflexCore routes | Generated at build time with `examples/plan_cs16_bsp_route.py` from the exact Valve BSP. The setup embeds only the numeric route files and their SHA-256 digests. |
+| AMX Mod X 1.10.0.5488 | Official base and Counter-Strike ZIPs. Runtime files include AMX Mod X, CStrike, CSX, FakeMeta, Fun, Ham Sandwich, gamedata, language data and config. The compiler stays in the build environment. |
+| Metamod-P 1.21p38 | Official release and exact Windows i686 DLL. |
+| YaPB 4.4.957 | Official Windows ZIP, bot DLL, configuration, localization and navigation graph. |
+| Studio and setup | Windows x64, .NET Framework 4.8, Windows PowerShell, curl and tar. Engine plugins remain Windows x86. |
+
+The integration setup, the main ReflexCore installer, and the portable archive contain no Valve executables, maps, credentials or copyrighted game assets. A live server fixture still needs the original files supplied by the user or obtained from Valve.
+
+## Notices and source
+
+- [ReflexCore source and MIT license](https://github.com/triple6xseven/ReflexCore) cover first-party source. The build inventory identifies the exact commit for the shipped binaries.
+- [AMX Mod X release 1.10.0.5488](https://github.com/alliedmodders/amxmodx/releases/tag/1.10.0.5488) provides the original archives and corresponding GPL source and exceptions.
+- [Metamod-P 1.21p38](https://github.com/Bots-United/metamod-p/releases/tag/v1.21p38) provides the original archive and GPL source.
+- [YaPB 4.4.957](https://github.com/yapb/yapb/releases/tag/4.4.957) provides the original archives and source. Those files retain upstream terms and notices.
+- The x86 adapter uses [Valve's HLSDK at the pinned revision](https://github.com/alliedmodders/hlsdk/tree/a0edb7792a96998d349325bebab8ea41ec5cb239) and [the pinned Metamod HL1 API](https://github.com/alliedmodders/metamod-hl1/tree/18a10db686702e8ae9e0fcb5b5febf8881dc9c2d). The SDK allows free game modifications and directs commercial SDK use to Valve. Its terms and the Metamod GPL linking exception apply to the adapter's external interfaces. Public packaging requires review of all applicable notices and corresponding source.
+
+The local profile seals the selected engine, GameDLL, routes and critical extension files. Studio reports file verification separately from confirming a live listener, loaded modules and a connected client.
+
+The managed HLDS build retains Valve's `hlds_steamgames.vdf` and verifies the x86 Steam runtime libraries from the same source. Setup uses SteamCMD to acquire server files. Studio confirms the engine reaches a live round. If HLDS reports that it could not initialize Steam, open the Steam desktop app and retry. RC-AUD-039 tracks that failure and the shutdown assertion observed after it.
+
+AMX Mod X 1.10.0.5488 emits CRC mismatch warnings for several gamedata entries on the pinned engine and GameDLL. Their observed CRCs are `E739418A` and `57C8CF95`. The same warning class occurred in working starts and did not block the earlier client join, bot spawn or movement. Those outcomes do not cover every CRC-gated hook. Keep the compatibility checks enabled.

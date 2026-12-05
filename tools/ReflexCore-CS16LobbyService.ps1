@@ -25,11 +25,12 @@ function Read-InlineLobbyRequest([string]$Name,[string[]]$Allowed,[string]$Direc
     try{
         [IO.File]::Move($path,$taken)
         $item=Get-Item -LiteralPath $taken
-        $limit=if($Name -ceq 'player'){95}elseif($Name -ceq 'learning'){40}else{32}
+        $limit=if($Name -ceq 'player'){110}elseif($Name -ceq 'learning'){40}else{32}
         if(!($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le $limit){
             $value=[IO.File]::ReadAllText($taken).Trim()
             if($Allowed -ccontains $value){return $value}
-            if($Name -ceq 'player' -and $value -cmatch '^([a-f0-9]{32}) (connected|disconnected) ([1-9][0-9]{0,9}) ([1-9][0-9]{14,18}) ([0-9]{1,10})$'){
+            if($Name -ceq 'player' -and $value -cmatch '^[a-f0-9]{32} (connected|disconnected) [1-9][0-9]{0,9} [1-9][0-9]{14,18} [0-9]{1,10}( preserve_bindings)?$' -and
+                !($matches[1] -ceq 'disconnected' -and $matches[2])){
                 $age=([DateTime]::UtcNow-$item.LastWriteTimeUtc).TotalSeconds
                 if($age -ge 0 -and $age -le 5){return $value}
             }
@@ -57,7 +58,7 @@ function Read-InlineActor([string]$Addons,[string]$SessionId){
                    $line -cmatch '^(pilot_mode)=(manual|pending|active)$' -or
                    $line -cmatch '^(pilot_link)=(connected|disconnected)$' -or
                    $line -cmatch '^(pilot_reason)=([a-z0-9_]{1,48})$' -or
-                   $line -cmatch '^(pilot_userid|pilot_life|pilot_applied|host_userid|host_life|host_port|practice_targets|teammate_userid|bomb_seconds)=([0-9]{1,10})$' -or
+                   $line -cmatch '^(pilot_userid|pilot_life|pilot_applied|host_userid|host_life|host_port|practice_targets|teammate_userid|bomb_seconds|dev_spectator_port)=([0-9]{1,10})$' -or
                    $line -cmatch '^(host_team)=(t|ct|spectator|none)$' -or
                    $line -cmatch '^(practice)=(armed|active|finished|off)$' -or
                    $line -cmatch '^(learning_policy|learning_experience)=([a-f0-9]{64})$'){
@@ -103,7 +104,7 @@ function Get-OrdinaryPlayerImage($ClientProcess){
 # The client is already running. Changing its F9 permission must never join
 # another server, spawn a teammate or write controls into a foreign game.
 function Set-SelectedPlayerLink([string]$Request,[string]$Addons,[string]$SessionId){
-    $id,$mode,$processId,$created,$expectedUser=$Request.Split(' ')
+    $id,$mode,$processId,$created,$expectedUser,$keyPolicy=$Request.Split(' ')
     $reply=@{id=$id;state='unverified';userid='';written=''}
     $client=$null
     try{
@@ -119,12 +120,14 @@ function Set-SelectedPlayerLink([string]$Request,[string]$Addons,[string]$Sessio
            (Test-InlineLobbyCancelled)){return $reply}
         $reply.userid=[string]$user
         if($mode -ceq 'connected'){
-            try{
-                if(Set-LobbyKeysForRunningClient $image $started $assets){
-                    $reply.state='restart_keys'
-                    return $reply
-                }
-            }catch{$reply.state='keys_unavailable';return $reply}
+            if($keyPolicy -cne 'preserve_bindings'){
+                try{
+                    if(Set-LobbyKeysForRunningClient $image $started $assets){
+                        $reply.state='restart_keys'
+                        return $reply
+                    }
+                }catch{$reply.state='keys_unavailable';return $reply}
+            }
             if((Get-ConnectedLobbyPlayer $client $Addons $SessionId) -ne $user -or (Test-InlineLobbyCancelled)){return $reply}
         }
         $reply.written=[DateTime]::UtcNow.ToString('o')
@@ -177,10 +180,99 @@ function Set-InlineLearningMode([string]$Mode,[string]$RequestId=[Guid]::NewGuid
 function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
         state=$State;detail=$Detail;failure=$failure;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId
-        selected_player=$selectedPlayer;join_detail=$joinDetail;join_revision=$joinRevision
+        selected_player=$selectedPlayer;join_detail=$joinDetail;join_revision=$joinRevision;dev_camera=$devCamera;dev_stop=$devStop
         join_offer=$(if($script:joinOffer -and $script:joinOffer.until -gt [DateTime]::UtcNow){$script:joinOffer.action}else{''})
         join_restarting=[bool]$script:joinRestart}
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
+}
+
+function Request-InlineDevClose([string]$SessionId){
+    $script:devRunning=$false
+    $waiting=0
+    if($script:devSpectator){
+        $launch=$script:devSpectator
+        [IO.File]::Delete($launch.ticket)
+        $ids=@(Get-NetUDPEndpoint -LocalPort $launch.port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+        if($ids.Count -eq 1){
+            $client=Get-Process -Id $ids[0] -ErrorAction SilentlyContinue
+            if($client){
+                try {
+                    if($client.Path -ieq $launch.image -and $client.StartTime.ToUniversalTime() -ge $launch.started -and
+                        @(Get-LobbyModulePaths $client | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){
+                        [void]$client.CloseMainWindow()
+                        $waiting++
+                    }
+                }finally{$client.Dispose()}
+            }
+        }
+    }
+    if($script:devPrimary){
+        $identity=$script:devPrimary
+        $client=Get-Process -Id $identity.pid -ErrorAction SilentlyContinue
+        if($client){
+            try {
+                if($client.StartTime.ToUniversalTime().ToFileTimeUtc() -eq $identity.created -and
+                    (Get-OrdinaryPlayerImage $client) -ieq $identity.image -and
+                    (Get-ConnectedLobbyPlayer $client $script:lobbyAddonRoot $SessionId)){
+                    [void]$client.CloseMainWindow()
+                    $waiting++
+                }
+            }finally{$client.Dispose()}
+        }
+    }
+    $script:devPrimary=$null
+    $script:devSpectator=$null
+    if($waiting){return 'Close requested for the owned game windows. Confirm Quit if the game asks.'}
+    'No owned game window could be verified for closing.'
+}
+
+function Read-InlineDevState($Actor,[string]$SessionId){
+    if(!$Actor -or ($Actor.actor_session -cne $SessionId -and $Actor.learning_session -cne $SessionId)){return}
+    $result=@{}
+    [int]$hostPort=0
+    if([int]::TryParse($Actor.host_port,[ref]$hostPort) -and $hostPort -ge 1024 -and $hostPort -le 65535){
+        $players=@(Get-NetUDPEndpoint -LocalPort $hostPort -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+        if($players.Count -eq 1){
+            $player=Get-Process -Id $players[0] -ErrorAction SilentlyContinue
+            if($player){
+                try {
+                    if((Get-OrdinaryPlayerImage $player) -and (Get-ConnectedLobbyPlayer $player $script:lobbyAddonRoot $SessionId)){
+                        $result.player_pid=[string]$player.Id
+                        $result.player_created=[string]$player.StartTime.ToUniversalTime().ToFileTimeUtc()
+                    }
+                }catch [System.InvalidOperationException]{}catch [System.ComponentModel.Win32Exception]{}
+                finally{$player.Dispose()}
+            }
+        }
+    }
+
+    $launch=$script:devSpectator
+    if(!$launch){return $result}
+    $ids=@(Get-NetUDPEndpoint -LocalPort $launch.port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+    if($ids.Count -ne 1){return $result}
+    $spectator=Get-Process -Id $ids[0] -ErrorAction SilentlyContinue
+    if(!$spectator){return $result}
+    try {
+        $created=$spectator.StartTime.ToUniversalTime()
+        if($spectator.Path -ine $launch.image -or $created -lt $launch.started -or $spectator.MainWindowHandle -eq 0 -or
+           !@(Get-LobbyModulePaths $spectator | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){return $result}
+        if([string]$launch.port -ceq $Actor.dev_spectator_port){
+            $result.pid=[string]$spectator.Id
+            $result.created=[string]$created.ToFileTimeUtc()
+        }else{
+            $now=[DateTime]::UtcNow
+            if($now -le $launch.until -and $now -ge $launch.nextTicket){
+                $live=Get-Item -LiteralPath (Join-Path $script:lobbyAddonRoot "client-$($launch.port).live") -ErrorAction SilentlyContinue
+                if($live -and !($live.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                    $live.LastWriteTimeUtc -ge $created -and $live.LastWriteTimeUtc -ge $now.AddSeconds(-4)){
+                    Write-InlineLobbyFile $launch.ticket "$SessionId 127.0.0.1:$($launch.port)"
+                    $launch.nextTicket=$now.AddSeconds(3)
+                }
+            }
+        }
+    }catch [IO.IOException]{}catch [System.InvalidOperationException]{}catch [System.ComponentModel.Win32Exception]{}
+    finally{$spectator.Dispose()}
+    return $result
 }
 
 function Watch-InlineLobbyJoin($Client) {
@@ -239,6 +331,10 @@ function Invoke-InlineLobby {
     $learningRequest=$null
     $learningRequestId=$null
     $selectedPlayer=$null
+    $devCamera=$null
+    $script:devRunning=$false
+    $devStop=''
+    $devCameraRead=[DateTime]::MinValue
     $joinDetail=''
     $joinRevision=0
     $failure=$null
@@ -253,15 +349,19 @@ function Invoke-InlineLobby {
     $script:lobbyWitness=$null
     $script:lobbyAddonRoot=$null
     $script:quickJoinTargets=@{}
+    $script:devSpectator=$null
+    $script:devPrimary=$null
     $script:lanAddress=$null
     $script:port=27164
     $first=$false
     $instance=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
+    $profileGate=$null
+    $profileOwned=$false
     try{
         if(!$first){$detail='A local lobby already owns the server.';return}
-        $configPath=Join-Path $root 'data/settings/cs16-practice.json'
-        if(![IO.File]::Exists($configPath)){throw 'This installation has no configured CS server. Restore the owned server configuration or use My player for New Game.'}
-        $settings=Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+        $profileGate=[Threading.Mutex]::new($true,(Get-Cs16IntegrationMutexName $root),[ref]$profileOwned)
+        if(!$profileOwned){throw 'CS 1.6 Integration Setup is working on this installation.'}
+        $settings=(Get-LobbyConfiguration $root).Settings
         if($null -ne $settings.lobby_port){
             if($settings.lobby_port -isnot [int] -or $settings.lobby_port -lt 1024 -or $settings.lobby_port -gt 65533){
                 throw 'Invalid private lobby port.'
@@ -283,7 +383,7 @@ function Invoke-InlineLobby {
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
         $detail='Choose Join Studio server to play.'
-        if($script:lobbyWitness.endpoint){
+        if($script:lobbyWitness.endpoint -and !$DevTest){
             try{
                 $clientImage=Get-LobbyClientPath
                 if(Publish-StudioQuickJoin $clientImage -AlreadyConfigured){
@@ -298,15 +398,27 @@ function Invoke-InlineLobby {
         $packetKey=''
         $written=[DateTime]::MinValue
         $nextSlot=0
+        $nextHealthCheck=[DateTime]::MinValue
         while(!$owned.HasExited -and !(Test-InlineLobbyCancelled)){
             $now=[DateTime]::UtcNow
-            $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm')
+            if($script:lobbyWitness.startup_stage -eq 'ready' -and $now -ge $nextHealthCheck){
+                $nextHealthCheck=$now.AddSeconds(1)
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
+            }
+            $devRequest=Read-InlineLobbyRequest 'dev-stop' @('stop')
+            $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
+            if($devRequest){
+                $devCamera=$null
+                $devStop=Request-InlineDevClose $identity
+                if($join -ceq 'devtest'){$join=$null}
+            }
             if($join -and !$script:joinRestart){
                 $joinRevision++
                 if($now -ge $joinAllowed -or ($join -eq 'confirm' -and $script:joinOffer)){
                     $joinAllowed=$now.AddSeconds(5)
                     $kind=if($join -eq 'join'){'auto'}else{$join}
                     try{
+                        if($kind -ceq 'devtest'){$devStop=''}
                         $feedback=Open-LobbyClient -Kind $kind
                         $joinDetail=if($feedback -is [string]){$feedback}elseif($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
                             else{'Client launch requested. Join T or CT. F9 toggles control of your player. H opens teammate orders.'}
@@ -346,7 +458,16 @@ function Invoke-InlineLobby {
             $actor=Read-InlineActor $script:lobbyAddonRoot $identity
             try{$joinResult=Update-InlineLobbyJoin $actor $identity;if($joinResult){$joinDetail=$joinResult}}
             catch{$joinDetail='Could not finish joining the selected client. Check the game window and choose Join Studio server again.'}
-            $key=ConvertTo-Json -InputObject @($detail,$joinDetail,$joinRevision,$actor,$learningRequest,$learningRequestId,$selectedPlayer) -Compress -Depth 3
+            if($script:devRunning -and ($now-$devCameraRead).TotalSeconds -ge 0.8){
+                $devCameraRead=$now
+                $devCamera=Read-InlineDevState $actor $identity
+                if($script:devSpectator -and !$devCamera.pid -and $now -gt $script:devSpectator.until -and !$script:devSpectator.timedOut){
+                    [IO.File]::Delete($script:devSpectator.ticket)
+                    $joinDetail='Sandboxie camera could not be verified. Join a team in the ordinary client and check the spectator window.'
+                    $script:devSpectator.timedOut=$true
+                }elseif($devCamera.pid){$script:devSpectator.until=$now.AddSeconds(50)}
+            }
+            $key=ConvertTo-Json -InputObject @($detail,$joinDetail,$joinRevision,$actor,$learningRequest,$learningRequestId,$selectedPlayer,$devCamera,$devStop) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){
                 Write-InlineLobbyState 'running' $detail $actor $script:lobbyWitness
                 $packetKey=$key
@@ -355,13 +476,20 @@ function Invoke-InlineLobby {
             Start-Sleep -Milliseconds 125
         }
         if(Test-InlineLobbyCancelled){$state='stopped';$detail='Owned lobby stopped.'}
-        else{$detail='The owned server exited.'}
+        else{
+            if($script:lobbyWitness.startup_stage -eq 'ready'){
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
+            }
+            $detail='The owned server exited.'
+        }
     }catch{
         if(Test-InlineLobbyCancelled){$state='stopped';$detail='Lobby startup cancelled.'}
         else{$detail=$_.Exception.Message}
     }finally{
         try{
             if($script:joinRestart){$script:joinRestart.process.Dispose();$script:joinRestart=$null}
+            if($script:devSpectator){[IO.File]::Delete($script:devSpectator.ticket);$script:devSpectator=$null}
+            $devCamera=$null
             foreach($target in $script:quickJoinTargets.Values){
                 try{Clear-LobbyQuickJoinTarget $target}catch{$detail+=' Quick join could not be reset. Check the game configuration.'}
             }
@@ -373,6 +501,7 @@ function Invoke-InlineLobby {
             $detail=($detail -replace '[\x00-\x1f]',' ').Trim()
             Write-InlineLobbyState $state $detail.Substring(0,[Math]::Min(240,$detail.Length)) $null $script:lobbyWitness
         }finally{
+            if($profileGate){if($profileOwned){$profileGate.ReleaseMutex()};$profileGate.Dispose()}
             if($first){$instance.ReleaseMutex()}
             $instance.Dispose()
         }
