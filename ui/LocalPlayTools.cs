@@ -164,7 +164,7 @@ public sealed partial class StudioWindow
             }
             summary.Text = currentMode != "" ? "Server-confirmed mode  ·  " + ModeLabel(currentMode) :
                 csLobby.Ready ? "Waiting for a fresh Learning report from this server." :
-                csLobby.State == "failed" ? "Match unavailable  ·  " + csLobby.Detail : "No live collection  ·  Start the local teammate.";
+                csLobby.State == "failed" ? "No live collection  ·  Check Studio local server above." : "No live collection  ·  Start the local teammate.";
             if (csLobby.Ready && !fresh && Count("mode").Length != 0 && Count("session").Length == 0)
                 summary.Text = csLobby.FreshActorPacket ? "The player is connected. Learning setup is incomplete. Check the prepared lobby and restart it." :
                     "The loaded game module cannot identify this Learning session. Update the server module and restart the lobby.";
