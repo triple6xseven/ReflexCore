@@ -2,6 +2,19 @@
   "schema": 2,
   "routes": [
     {
+      "component": "universal",
+      "topic": "engineering-evidence",
+      "shard": "universal-01",
+      "keys": [
+        "engineering hypotheses",
+        "risk-proportional review",
+        "RC-AUD-041"
+      ],
+      "record_ids": [
+        "engineering-hypotheses-01"
+      ]
+    },
+    {
       "component": "bridge",
       "topic": "windows-single-active-installation",
       "shard": "bridge-01",

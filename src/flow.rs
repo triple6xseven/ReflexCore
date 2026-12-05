@@ -560,13 +560,19 @@ fn discovery_trial<'a>(
     Ok(binding.qualification_readback(run, artifact_run, QUALIFICATION_TEXT, negative_control)?)
 }
 
-struct FixtureArtifact(PathBuf, bool);
+enum FixtureCleanup {
+    ByPath,
+    Preserve,
+    Witnessed(Option<crate::local_files::FileIdentity>),
+}
+
+struct FixtureArtifact(PathBuf, FixtureCleanup);
 
 impl FixtureArtifact {
     fn new(run: &str) -> Result<Self> {
         let dir = crate::skill_registry::saved_text::winforms_folder(run)?;
         fs::create_dir(&dir)?;
-        Ok(Self(dir, false))
+        Ok(Self(dir, FixtureCleanup::ByPath))
     }
 
     fn path(&self) -> PathBuf {
@@ -576,8 +582,18 @@ impl FixtureArtifact {
 
 impl Drop for FixtureArtifact {
     fn drop(&mut self) {
-        if self.1 { return; } // A composed Goal retains its original synthetic document.
-        let _ = fs::remove_file(self.path());
+        match self.1 {
+            FixtureCleanup::ByPath => {
+                let _ = fs::remove_file(self.path());
+            }
+            FixtureCleanup::Preserve => return,
+            FixtureCleanup::Witnessed(None) => {}
+            FixtureCleanup::Witnessed(Some(identity)) => {
+                if crate::local_files::remove_witnessed_file(&self.path(), identity).is_err() {
+                    return;
+                }
+            }
+        }
         let _ = fs::remove_dir(&self.0);
     }
 }
@@ -642,7 +658,9 @@ pub(crate) fn verified_demo<'a>(background: bool, run: &'a str, composition: Opt
     let _lock = FlowLock::acquire()?;
     if let Some(plan)=composition {plan.check_editor()?;}
     let mut artifact = FixtureArtifact::new(run)?;
-    artifact.1 = composition.is_some();
+    if composition.is_some() {
+        artifact.1 = FixtureCleanup::Preserve;
+    }
     let path = artifact.path();
     let (fixture, hwnd) = start_fixture(Some(&path), background)?;
     let owned = (&*hwnd, fixture.child.id());

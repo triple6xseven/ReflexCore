@@ -2,6 +2,23 @@
   "schema": 1,
   "records": [
     {
+      "id": "engineering-hypotheses-01",
+      "component": "universal",
+      "topic": "engineering-evidence",
+      "kind": "contract",
+      "statement": "Treat external and internal designs as hypotheses. Consequential changes need a demonstrated need, known callers, bounded authority, independent verification, compatible behavior and a reversible path.",
+      "rationale": "An independently verified effect can expose attribution errors that a green test or an identical payload misses. Compare simpler deterministic routes before granting inference a role.",
+      "reference": "AGENTS.md",
+      "commit": "2a68119b2934b119724a939a87512e7bfd12e57b",
+      "dependencies": [
+        "AGENTS.md",
+        "docs/audit/FINDINGS.json",
+        "docs/COGNITIVE-ROUTER.md"
+      ],
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
       "id": "focused-transport-timeout-01",
       "component": "universal",
       "topic": "focused-transport-reliability",

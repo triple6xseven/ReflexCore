@@ -223,14 +223,6 @@ const PROVIDER_LIMITS: ProviderLimits = ProviderLimits {
     temperature: 0,
 };
 
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum CopyDecision {
-    Model,
-    DeterministicCopy,
-    DeterministicInspect,
-}
-
 #[derive(Serialize)]
 struct FocusedReport {
     schema: &'static str,
@@ -252,9 +244,7 @@ struct FocusedReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     effect: Option<OwnedCopyReceipt>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    decision_source: Option<CopyDecision>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    fallback_reason: Option<Status>,
+    decision_source: Option<&'static str>,
     validation_us: u64,
     reacquisition_us: u64,
     timings: RoutingTimes,
@@ -266,6 +256,7 @@ struct ControllerProgress {
     verified_reads_while_pending: u32,
     max_tick_us: u64,
     max_tick_gap_us: u64,
+    verification_us: u64,
 }
 
 impl Budget {
@@ -600,7 +591,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             return Err(USAGE.into());
         }
         refresh = true;
-        async_controller = model.is_some();
+        async_controller = false;
     }
     let (setup, capabilities) = match profile.unwrap_or("matching") {
         "matching" => (Setup::Matching, CopyCapabilities::OWNED_WINFORMS_PREVIEW),
@@ -628,12 +619,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         provider: ProviderMeasurements::default(),
         controller: async_controller.then(ControllerProgress::default),
         effect: execute.then(OwnedCopyReceipt::default),
-        decision_source: execute.then_some(if model.is_some() {
-            CopyDecision::Model
-        } else {
-            CopyDecision::DeterministicCopy
-        }),
-        fallback_reason: None,
+        decision_source: execute.then_some("deterministic_copy"),
         validation_us: 0,
         reacquisition_us: 0,
         timings: RoutingTimes::default(),
@@ -707,12 +693,14 @@ fn reason(
     if gate.outcome != Route::ReflexPlan {
         return Err(status_from_decision(gate));
     }
-    let Some(model) = model else {
+    // The effect flag and fixed case identify a typed, authorized goal.
+    // A configured model must not introduce a second decision on this path.
+    if execute {
         report.provider.generation_requested = Some(false);
         return accept_selection(session, report, &original, Selection::Copy, capabilities, true);
-    };
-    // These opt-in cases ask which supported goal to use. A typed goal uses
-    // the existing Reflex command and never reaches this provider branch.
+    }
+    let model = model.ok_or(Status::Refused)?;
+    // The diagnostic cases only ask which supported goal to propose.
     report.gate = Decision::new(Route::ReasoningRequired, Why::SemanticPreference);
     let request = packet(preference, &original, model)?.to_string();
     if request.len() > MAX_PACKET {
@@ -736,7 +724,7 @@ fn reason(
             &original.revision,
             progress,
             |cancel| generate(&request, model, deadline, &mut report.provider, || {
-                cancel.load(Ordering::Relaxed) || task_integrity::cancelled() || stopped()
+                cancel.load(Ordering::Relaxed) || task_integrity::cancelled()
             }),
         ),
         None => generate(&request, model, deadline, &mut report.provider, task_integrity::cancelled),
@@ -747,20 +735,8 @@ fn reason(
             .budget
             .check(checked, task_integrity::cancelled())
             .map_err(status_from_decision)?;
-        if stopped() {
-            return Err(Status::Cancelled);
-        }
-        let intent = match wire.and_then(|wire| interpret(wire, model, &mut report.provider)) {
-            Ok(intent) => intent,
-            Err(status @ (Status::Unavailable | Status::ModelNotLocal | Status::Timeout |
-                Status::Oversize | Status::InvalidProposal)) if execute => {
-                report.decision_source = Some(CopyDecision::DeterministicInspect);
-                report.fallback_reason = Some(status);
-                Selection::Inspect
-            }
-            Err(status) => return Err(status),
-        };
-        accept_selection(session, report, &original, intent, capabilities, execute)
+        let intent = interpret(wire?, model, &mut report.provider)?;
+        accept_selection(session, report, &original, intent, capabilities, false)
     })();
     report.validation_us = elapsed_us(checked.elapsed()).saturating_sub(report.reacquisition_us);
     // Only this semantic enum was interpreted. No provider-authored plan exists.
@@ -798,10 +774,14 @@ fn accept_selection(
 fn apply_copy(session: &mut Session, report: &mut FocusedReport, started: SystemTime) -> Status {
     let candidate = report.planning.as_ref().expect("validated copy candidate");
     let run = session.fixture.artifact_run.clone();
+    let Some(source_identity) = session.fixture.expected_artifact_identity() else {
+        return Status::EvidenceChanged;
+    };
     let mut refused = None;
     let result = composition::execute_owned_copy(
         &run,
         EXPECTED,
+        source_identity,
         started,
         session.budget.deadline,
         report.effect.as_mut().expect("owned copy authorization"),
@@ -825,6 +805,10 @@ fn apply_copy(session: &mut Session, report: &mut FocusedReport, started: System
     match (result, refused) {
         (Ok(()), None) => Status::EffectVerified,
         (_, Some(status)) => status,
+        (Err(error), None) if matches!(
+            error.downcast_ref::<task_integrity::Fault>(),
+            Some(task_integrity::Fault::PreconditionFailed)
+        ) => Status::EvidenceChanged,
         (Err(error), None) if matches!(error.downcast_ref::<task_integrity::Fault>(),
             Some(task_integrity::Fault::Cancelled | task_integrity::Fault::CancelledUnknown)) => Status::Cancelled,
         _ => Status::EffectFailed,
@@ -890,7 +874,9 @@ fn generate_with_controller(
             }
             last_tick = Some(tick);
             controller = verify_pending_input(session, revision);
-            progress.max_tick_us = progress.max_tick_us.max(elapsed_us(tick.elapsed()));
+            let verification_us = elapsed_us(tick.elapsed());
+            progress.verification_us += verification_us;
+            progress.max_tick_us = progress.max_tick_us.max(verification_us);
             if controller.is_err() {
                 cancel.store(true, Ordering::Relaxed);
                 break;
@@ -1332,6 +1318,54 @@ mod focused_revalidation_tests {
         assert_eq!(result.err(), Some(Status::EvidenceChanged));
         assert!(cancelled.load(Ordering::Relaxed));
         assert_eq!(session.budget.used.refreshes_started, 0);
+    }
+
+    #[test]
+    #[ignore = "requires an unlocked Windows desktop"]
+    fn live_focused_refuses_byte_identical_replacement_and_preserves_it() {
+        let _lock = FlowLock::acquire().unwrap();
+        let (index, slot, fixture, _) = open_fixture(Setup::Matching).unwrap().unwrap();
+        let mut session = Session {
+            index,
+            fixture,
+            slot,
+            goal: Goal::DeriveCopy,
+            budget: Budget::focused(Instant::now(), true),
+            times: RoutingTimes::default(),
+        };
+        session.capture(false).unwrap();
+        let capabilities = CopyCapabilities::OWNED_WINFORMS_PREVIEW;
+        let (_, prior) = session.assess(0, capabilities).unwrap();
+        let source = session.fixture.artifact.path();
+        let displaced = source.with_file_name("original-fixture.txt");
+        std::fs::rename(&source, &displaced).unwrap();
+        std::fs::write(&source, EXPECTED).unwrap();
+        assert_eq!(std::fs::read(&source).unwrap(), std::fs::read(&displaced).unwrap());
+        assert_eq!(verify_pending_input(&mut session, &prior.revision), Err(Status::EvidenceChanged));
+
+        let mut receipt = OwnedCopyReceipt::default();
+        let publish = composition::execute_owned_copy(
+            &session.fixture.artifact_run,
+            EXPECTED,
+            session.fixture.expected_artifact_identity().unwrap(),
+            SystemTime::now(),
+            Instant::now() + Duration::from_secs(5),
+            &mut receipt,
+            || panic!("a replaced source must not reach the publication gate"),
+        );
+        assert!(matches!(
+            publish.unwrap_err().downcast_ref::<task_integrity::Fault>(),
+            Some(task_integrity::Fault::PreconditionFailed)
+        ));
+        assert!(!source.with_file_name("focused-copy.txt").exists());
+        drop(session);
+
+        // Independent opens occur after the fixture's cleanup has run.
+        assert_eq!(std::fs::read(&source).unwrap(), EXPECTED.as_bytes());
+        assert_eq!(std::fs::read(&displaced).unwrap(), EXPECTED.as_bytes());
+        std::fs::remove_file(&source).unwrap();
+        std::fs::remove_file(displaced).unwrap();
+        std::fs::remove_dir(source.parent().unwrap()).unwrap();
     }
 
     #[test]

@@ -1124,6 +1124,54 @@ provider latency respectively. The holdout shares the fixture generator
 with training and establishes neither game performance nor policy
 promotion. No live or final-split learning gate was opened.
 
+## Typed copy and indirect request routing
+
+On Windows with Ollama stopped, the existing model-bearing effect invocation
+completed the same independently read copy in 888 ms with zero model calls.
+The explicit typed invocation took 862 ms. Both recorded one verified output.
+A conflicting fixture and a verify-only fixture each refused with zero
+provider calls and zero publications. Earlier v82 copy timings remain
+historical measurements on different binaries. A live negative control
+created a separate equal-byte source after capture. Both observation and
+composition rejected it, and independent file reads after teardown confirmed
+that the replacement and displaced original remained. Composition fixtures
+also verified competing destinations, abrupt exit, and Stop before and after
+rename.
+
+A frozen indirect request supplied both feasible goals in a WinForms fixture.
+The user wanted an editable version while preserving the original. The
+deterministic baseline maps this requirement to the registered separate-copy
+goal and checks the actual capabilities and reconciled facts. It proposed that
+route in 756 ms. The local Qwen3-VL 2B Q4_K_M semantic case independently
+selected the same goal in 2.853 s. The two arms use the real owned window and
+artifact and show the same checked copy route. This diagnostic comparison
+measures the plan and freezes its expected goal before the run. The separate
+authorized copy test measures the actual output. This sample found no
+additional useful decision information from the model.
+
+The model was preloaded in 6.223 s and its resident digest was checked. The
+warm request used 376 input and 12 output tokens: 1.588 s client time,
+1.356 s prompt evaluation, 0.128 s generation, and 0.009 s reported load.
+The controller performed 59 independent reads totaling 109 ms, with a
+maximum check of 3.084 ms and a maximum interval of 28.404 ms. One model
+request was submitted. No retry or duplicate occurred. The model path's
+sampled fixture tree used 1,234 ms CPU and 79.1 MiB peak private memory.
+The board peaked at 88 percent GPU utilization and 2,543 MiB VRAM over
+seven samples. Minimum sampled available host memory was 2,002 MiB.
+Ollama front-end sampling excludes the separate inference runner. The
+native comparison sampled 781 ms CPU and 78.1 MiB private memory across its
+fixture tree, with 2,913 MiB minimum host headroom. GPU and memory samples
+are observational and include other activity on the host.
+
+Prompt evaluation exceeded the cumulative verification cost in this
+comparison. Earlier warm 2B copy samples also varied primarily in prompt
+evaluation. The measurements do not identify the cause of the variation.
+The repeated reads still guard cancellation and freshness. A later
+comparison can remove per-run identifiers from the semantic provider packet
+while retaining them in Rust for post-response validation. Filesystem
+notifications can trigger fresh reads but cannot independently verify bytes.
+Do not infer overall model quality or a stable speedup from one indirect case.
+
 ## Neural Engine managed execution checkpoint
 
 The first managed b7999 CPU inspection took 987,326 µs end to end on one synthetic input, with 242,252 µs of identity verification. See the [measurement boundary and lifecycle tests](NEURAL-MANAGED-EXECUTION.md).

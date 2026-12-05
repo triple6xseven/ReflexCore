@@ -1,3 +1,8 @@
+## Unreleased - Deterministic owned copy admission
+
+- Route the explicitly authorized Focused copy fixture directly through the verified composition even when a model is configured. Keep semantic diagnostics read-only and report cumulative controller verification time.
+- Reject byte-identical replacements of an owned source and retain an unowned replacement during teardown.
+
 ## Unreleased - Focused owned copy pilot
 
 - Execute one explicitly authorized disposable WinForms copy through the existing skill executor. Report independently verified publication, progress during inference, and the zero-model baseline.

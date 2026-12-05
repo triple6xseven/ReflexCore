@@ -178,7 +178,7 @@ pub(super) fn target(path: &Path) -> io::Result<(Directory, PathBuf)> {
     let path = parent.path.join(name);
     Ok((parent, path))
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FileIdentity(u64, [u8; 16]);
 
 pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
@@ -196,6 +196,33 @@ pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
         return Err(invalid());
     }
     Ok(FileIdentity(info.VolumeSerialNumber, info.FileId.Identifier))
+}
+
+fn mark_for_removal(file: &File) -> io::Result<()> {
+    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    unsafe {
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileDispositionInfo,
+            std::ptr::from_ref(&info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    }
+    .map_err(io::Error::from)
+}
+
+pub(crate) fn remove_witnessed_file(path: &Path, expected: FileIdentity) -> io::Result<()> {
+    let (_parent, path) = target(path)?;
+    let handle = OpenOptions::new()
+        .read(true)
+        .access_mode(READ_ATTRIBUTES | 0x0001_0000) // DELETE
+        .share_mode(1)
+        .custom_flags(OPEN_REPARSE_POINT)
+        .open(&path)?;
+    if handle.metadata()?.file_attributes() & REPARSE != 0 || file_identity(&handle)? != expected {
+        return Err(invalid());
+    }
+    mark_for_removal(&handle)
 }
 
 /// Holds exclusive write and rename authority over a newly created artifact.
@@ -248,15 +275,7 @@ impl StagedFile {
 impl Drop for StagedFile {
     fn drop(&mut self) {
         if !self.published {
-            let info = FILE_DISPOSITION_INFO { DeleteFile: true };
-            unsafe {
-                let _ = SetFileInformationByHandle(
-                    HANDLE(self.file.as_raw_handle()),
-                    FileDispositionInfo,
-                    std::ptr::from_ref(&info).cast(),
-                    std::mem::size_of_val(&info) as u32,
-                );
-            }
+            let _ = mark_for_removal(&self.file);
         }
     }
 }
