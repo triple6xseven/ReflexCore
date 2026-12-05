@@ -8,6 +8,12 @@ Join T or CT. The first local player to choose a team gets a ReflexCore teammate
 
 Reflex runs as a server-side fake client. Its native game adapter uses the local Dust II routes and observable in-game evidence. See [playable teammate](CS16-PLAYABLE-TEAMMATE.md) for the independently exercised scenarios. YaPB supplies the separate comparison opponent. The prepared server binds the local map, module, routes and [YaPB release](https://github.com/yapb/yapb/releases/tag/4.4.957) to their deployment identities. Stop the session from Studio.
 
+## Studio practice supplies
+
+The Studio practice lobby stocks the living teammate owner and Reflex with one HE grenade, one smoke grenade, and two flashbangs. The server checks their inventory once a second and restores missing items up to the normal limits. Spectators and other players do not receive this supply. Matches outside the Studio practice configuration keep their usual inventory rules.
+
+The stock Windows GameDLL sends a 540-second round clock. Studio requests a 99-minute buy window in ordinary buy zones and disables the stock idle kick. The plant countdown and the usual ways to finish a round remain active. The long buy window and extended spectator session require separate gameplay qualification.
+
 ## Manual aim practice
 
 In the private Studio lobby, the teammate owner selects **H → More → Start aim practice**. At a T or CT spawn the drill places up to seven stationary opponents around the live Reflex actor. Away from spawn the menu displays a pending request that can be cancelled. Actual capacity and current player-hull clearance can reduce the count. The in-game message reports how many targets were placed. Normal weapon, health, damage and kill events apply to these targets.

@@ -27,6 +27,7 @@ public plugin_init()
     set_pcvar_num(g_pilot_api,0);
     set_pcvar_num(g_pilot_ack,0);
     register_cvar("rc_lobby_studio","0");
+    register_cvar("rc_lobby_supplies","0");
     register_clcmd("rc_lobby_bhop", "toggle_bhop");
     register_forward(FM_PlayerPreThink, "held_jump");
     register_clcmd("rc_bot_menu","bot_menu");
@@ -234,8 +235,12 @@ public toggle_ammo(id) {
 public refill_wallets() {
     service_aim_practice();
     if (!lobby_is_local()) return;
+    new bool:supplies=studio_practice_supplies();
+    if (supplies && owned_reflex() && is_user_alive(g_reflex)) fill_lobby_grenades(g_reflex);
     for (new id = 1; id <= get_maxplayers(); id++) {
         if (!local_player(id)) continue;
+        if (supplies && !spectator_client(id) && is_user_alive(id) && get_user_userid(id)==g_leader_userid)
+            fill_lobby_grenades(id);
         new addr[32], host[24], port[8], path[80];
         get_user_ip(id, addr, charsmax(addr));
         strtok(addr, host, charsmax(host), port, charsmax(port), ':');

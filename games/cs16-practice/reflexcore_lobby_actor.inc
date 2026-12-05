@@ -1,7 +1,7 @@
 #include <fakemeta>
 #include <csx>
 
-#define LOBBY_VERSION "1.4"
+#define LOBBY_VERSION "1.7"
 #define PLAYER_LIMIT 32
 
 new g_reflex, g_reflex_userid, g_leader_userid;

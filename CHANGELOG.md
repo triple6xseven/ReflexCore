@@ -1,3 +1,8 @@
+## Unreleased - Owned Studio practice supplies
+
+- Stock a living local teammate owner and Reflex with one HE grenade, one smoke grenade, and two flashbangs. Refill up to the normal inventory limits in the Studio practice lobby.
+- Keep the stock nine-minute round clock, ordinary C4 and round outcomes, and existing teammate and practice controls.
+
 ## Unreleased - Local quick join
 
 - Prepare the selected client's F8 destination when the owned Studio server is ready. Clear the matching destination on stop and retain the verified Studio Join path on clients whose main menu ignores F8.
