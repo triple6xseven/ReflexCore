@@ -435,6 +435,19 @@
       "validated": "2026-12-02"
     },
     {
+      "id": "reflexvision-rendered-discrepancy-01",
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "kind": "experiment",
+      "statement": "A selected owned WPF window's captured marker exposed a covered Ready state in three of three trials. Neither of the two three-trial controls reported a discrepancy.",
+      "rationale": "UI Automation returned Ready in covered and visible Ready conditions. WGC and an off-screen render of the WPF tree corroborated the presentation difference. Preserve the native route for logical status and keep this fixture-only evidence outside action routing.",
+      "reference": "docs/BENCHMARKS.md",
+      "commit": "f3ea321c8b93f7707e8afa45219f9c7bf4eb2439",
+      "dependencies": ["docs/BENCHMARKS.md", "docs/REFLEXVISION.md", "src/world/visual/discrepancy.rs", "tools/ReflexCore-WpfVisualFixture.ps1"],
+      "created": "2026-12-06",
+      "validated": "2026-12-06"
+    },
+    {
       "id": "owned-lobby-policy-01",
       "component": "bridge",
       "topic": "owned-lobby-policy",

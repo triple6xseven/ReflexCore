@@ -341,11 +341,14 @@ fn fresh(
 #[path = "visual/wpf.rs"]
 mod wpf;
 
+#[path = "visual/discrepancy.rs"]
+pub(super) mod discrepancy;
+
 fn open(
     use_wpf: bool,
     foreground: super::Hwnd,
     replacement_title: Option<&str>,
-    status: bool,
+    mode: wpf::Mode,
 ) -> Result<OwnedFixture> {
     if !use_wpf {
         return OwnedFixture::prepare(Setup::Empty, super::new_id());
@@ -361,7 +364,7 @@ fn open(
     artifact.finish_setup()?;
     let title = format!("ReflexCore Visual {run}");
     let title = replacement_title.unwrap_or(&title);
-    let (process, hwnd) = wpf::start(title, foreground, status)?;
+    let (process, hwnd) = wpf::start(title, foreground, mode)?;
     OwnedFixture::bind_window(process, hwnd, title, entity, artifact, run, Setup::Empty)
 }
 
@@ -369,7 +372,7 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
     task_integrity::check_cancel()?;
     let _lock = FlowLock::acquire()?;
     let foreground = observer::foreground_window();
-    let mut fixture = open(use_wpf, foreground, None, false)?;
+    let mut fixture = open(use_wpf, foreground, None, wpf::Mode::Geometry)?;
     let mut world = Stream::new(fixture.entity.clone(), Freshness::default())?;
     let clock = Clock::start()?;
     let window = HWND(fixture.hwnd);
@@ -440,25 +443,7 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
     }
     drop(capture);
     let replacement_refused = if use_wpf {
-        let mut replacement = open(true, foreground, Some(&original_title), false)?;
-        let replacement_window = HWND(replacement.hwnd);
-        let capture = Capture::start(&replacement, false)?;
-        let mut replacement_gate = Gate::new(replacement.entity.clone());
-        let (frame, _, _) = fresh(
-            &mut replacement,
-            &capture,
-            &mut replacement_gate,
-            &clock,
-            |_| true,
-            || repaint_fixture(replacement_window),
-        )?;
-        let mut original = Gate::new(world.entity.clone());
-        let now = clock.now()?;
-        if original.observe(&replacement.entity, true, frame, now) != FrameState::Missing
-            || gate.observe(&replacement.entity, true, frame, now) != FrameState::Missing
-        {
-            return Err("Replacement frame was accepted for the original source".into());
-        }
+        require_replacement_refusal(foreground, &original_title, &world.entity, &mut gate, &clock)?;
         true
     } else {
         false
@@ -480,6 +465,38 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
             "refresh_us":refresh_us,"baseline_world_sequence":baseline_sequence,"world_refresh":report
         })
     );
+    Ok(())
+}
+
+fn require_replacement_refusal(
+    foreground: super::Hwnd,
+    original_title: &str,
+    original_source: &Entity,
+    retired: &mut Gate,
+    clock: &Clock,
+) -> Result<()> {
+    let mut replacement = open(true, foreground, Some(original_title), wpf::Mode::Geometry)?;
+    let replacement_window = HWND(replacement.hwnd);
+    let capture = Capture::start(&replacement, false)?;
+    let mut replacement_gate = Gate::new(replacement.entity.clone());
+    let (frame, _, _) = fresh(
+        &mut replacement,
+        &capture,
+        &mut replacement_gate,
+        clock,
+        |_| true,
+        || repaint_fixture(replacement_window),
+    )?;
+    let mut original = Gate::new(original_source.clone());
+    let now = clock.now()?;
+    if original.observe(&replacement.entity, true, frame, now) != FrameState::Missing
+        || retired.observe(&replacement.entity, true, frame, now) != FrameState::Missing
+    {
+        return Err("Replacement frame was accepted for the original source".into());
+    }
+    if observer::foreground_window() != foreground {
+        return Err("Foreground changed during replacement verification".into());
+    }
     Ok(())
 }
 
@@ -524,7 +541,7 @@ pub(super) fn run_status() -> Result<()> {
     task_integrity::check_cancel()?;
     let _lock = FlowLock::acquire()?;
     let foreground = observer::foreground_window();
-    let mut fixture = open(true, foreground, None, true)?;
+    let mut fixture = open(true, foreground, None, wpf::Mode::Status)?;
     let mut world = Stream::new(fixture.entity.clone(), Freshness::default())?;
     let clock = Clock::start()?;
     let window = HWND(fixture.hwnd);

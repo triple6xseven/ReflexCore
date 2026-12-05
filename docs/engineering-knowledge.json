@@ -419,10 +419,12 @@
       "keys": [
         "window capture",
         "tools/ReflexCore-ReflexVision.ps1",
-        "occlusion"
+        "occlusion",
+        "rendered-state discrepancy"
       ],
       "record_ids": [
-        "reflexvision-wgc-fixture-01"
+        "reflexvision-wgc-fixture-01",
+        "reflexvision-rendered-discrepancy-01"
       ]
     },
     {

@@ -1099,6 +1099,33 @@ rendered. The direct native interface remains sufficient for logical status.
 Five pairs do not establish tail latency or general detection quality.
 Notepad and Chrome ownership refusals are separate from this panel.
 
+### WPF rendered-state discrepancy
+
+The Windows x64 release build passed all nine owned-window trials. The blue
+Waiting cover produced a verified discrepancy in 3/3 `obscured-ready` trials.
+Neither `present-ready` nor `present-waiting` produced a discrepancy in three
+trials each. Every result matched the independent WPF rendering and the
+separate native UI Automation value. Each received one World State refresh
+and verified real-age stale rejection, source closure, and refusal of a
+same-title replacement. Two trials refused one earlier frame and recovered
+within the existing deadline. Separate geometry and status regressions
+passed once each.
+
+| Case | Pairs | Accepted WGC age | Native verification | Independent visual verification |
+|---|---:|---:|---:|---:|
+| `obscured-ready` | 3 | 34.150 ms | 93.294 ms | 153.934 ms |
+| `present-ready` | 3 | 29.004 ms | 96.400 ms | 157.981 ms |
+| `present-waiting` | 3 | 26.511 ms | 108.000 ms | 158.722 ms |
+
+The table gives medians. Age starts at capture and the two verification
+columns start at the shared fixture stimulus. The independently verified
+visual result includes the second rendering, native readback, and World
+State verification. UI Automation returned Ready in both the covered and
+visible Ready cases. Capture supplied the presentation difference that the
+native observation could not witness. The native path remains sufficient for
+logical status, and these trials qualify only the experimental owned fixture.
+See the [case definitions](REFLEXVISION.md#rendered-state-discrepancy-qualification).
+
 ## Bounded desktop witness selection with a local model
 
 On eight frozen synthetic cases, choose one read-only probe to corroborate a
