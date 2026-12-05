@@ -45,7 +45,10 @@ function Start-Lobby {
     [IO.File]::WriteAllText((Join-Path $Base 'owned.pid'),"$($mock.Id) $($lobbyWitness.server_created)")
     return $mock
 }
-function Open-LobbyClient { [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join') }
+function Open-LobbyClient {
+    [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join')
+    'Fixture join status.'
+}
 function Get-LobbyLanAddress { throw 'No trusted LAN address in this fixture.' }
 # The fixture has a real Windows UDP endpoint and no game window. Only the
 # initiating PowerShell process stands in for the ordinary game window.
@@ -117,6 +120,10 @@ try{
     if($first -eq $second -or @($first,$second) -notcontains 'follow' -or
        @($first,$second) -notcontains 'precision'){throw 'Unexpected request enum or missing command.'}
     Wait-Result { Test-Path -LiteralPath (Join-Path $fixture 'join.observed') } 'Join was not passed to the owned service.'
+    Wait-Result {
+        $reported=Read-State $live
+        $reported.join_detail -ceq 'Fixture join status.' -and $reported.detail -like 'Requested teammate order:*'
+    } 'Teammate order status and client join feedback were not kept separate.'
 
     $identity=Split-Path $live -Leaf
     $addon=Join-Path $fixture 'cstrike/addons/reflex-lobby'

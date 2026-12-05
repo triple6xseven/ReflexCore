@@ -16,11 +16,12 @@ main() {
     g_practice_fire_life=5;
     g_practice_fire_until=12.0;
     if (practice_fire_allowed(4,10.0) || practice_fire_allowed(3,12.0)) return __LINE__;
-    if (!practice_fire_allowed(3,11.0) || !consume_practice_trigger(11.0)) return __LINE__;
-    if (practice_fire_allowed(3,11.0) || consume_practice_trigger(11.0)) return __LINE__;
+    if (consume_practice_trigger(11.0,12,12) || consume_practice_trigger(11.0,12,-1)) return __LINE__;
+    if (!practice_fire_allowed(3,11.0) || !consume_practice_trigger(11.0,12,11)) return __LINE__;
+    if (practice_fire_allowed(3,11.0) || consume_practice_trigger(11.0,12,11)) return __LINE__;
     g_practice_fire_until=20.0;
     g_player_life[g_reflex]++;
-    if (practice_fire_allowed(3,11.0)) return __LINE__;
+    if (practice_fire_allowed(3,11.0) || consume_practice_trigger(11.0,12,11)) return __LINE__;
     g_practice_auto_fire=true;
     g_practice_fast_turn=true;
     if (!practice_fire_allowed(3,11.0) || !practice_quick_turn(3) || practice_quick_turn(4)) return __LINE__;

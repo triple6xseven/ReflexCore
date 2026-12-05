@@ -271,9 +271,14 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
     new Float:first=999999.0,Float:second=999999.0;
     new zone_goal=equal(g_goal,"objective") && equal(g_reason,"approach_site") && g_site_choice>=0 ? 1+g_site_choice : 0;
     for(new n=0;n<g_nav_count;n++){
-        if(cost[n]>=999999.0 || (now<g_nav_block_until && g_nav_block_from==NAV_NONE && n==g_nav_block_to) ||
-            nav_plane_distance(from,g_nav_node[n])<2.0 || !nav_walk(from,g_nav_node[n],trace)) continue;
-        new Float:score=cost[n]+get_distance_f(from,g_nav_node[n]);
+        if(cost[n]>=999999.0 || (now<g_nav_block_until && g_nav_block_from==NAV_NONE && n==g_nav_block_to)) continue;
+        new Float:attach=get_distance_f(from,g_nav_node[n]);
+        if(nav_plane_distance(from,g_nav_node[n])<2.0){
+            // A start already on a waypoint can depart along its graph edge.
+            // A waypoint above/below the actor or without a successor cannot.
+            if(attach>=2.0 || parents[n]==NAV_NONE) continue;
+        }else if(!nav_walk(from,g_nav_node[n],trace)) continue;
+        new Float:score=cost[n]+attach;
         if(score<first){
             second=first;alternate=primary;
             first=score;primary=n;
@@ -391,6 +396,12 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
         if(nav_plan(origin,goal,now,trace)){
             copy_point(point,g_nav_node[g_nav_path[g_nav_cursor-1]]);
             g_nav_result=nav_moving;
+            if(get_distance_f(origin,point)<2.0){
+                // Advance the already reached node on the next tactical tick,
+                // where the outgoing edge (including a rail jump) is checked.
+                free_tr2(trace);
+                return true;
+            }
         }else g_nav_result=nav_unavailable;
     }
     free_tr2(trace);

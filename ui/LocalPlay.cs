@@ -105,13 +105,22 @@ public sealed partial class StudioWindow
             Process.Start(new ProcessStartInfo("ms-settings:network-status") { UseShellExecute = true })));
         var clients = new WrapPanel();
         Space(play, clients, 8);
-        var join = Add(clients, "Join Studio server", () => PlayAction(() =>
+        var joinFeedback = Detail("");
+        AutomationProperties.SetLiveSetting(joinFeedback, AutomationLiveSetting.Polite);
+        string lastJoinDetail = "";
+        double lastJoinRevision = 0;
+        void RequestJoin(string kind)
         {
-            csLobby.Request("join", csLobby.JoinOffer.Length > 0 ? "confirm" : "primary");
-            commandFeedback.Text = "";
-        }));
+            csLobby.Request("join", kind);
+            lastJoinDetail = csLobby.JoinDetail;
+            lastJoinRevision = csLobby.JoinRevision;
+            if (csLobby.ReportsJoinDetail)
+                joinFeedback.Text = kind == "spectator" ? "Requesting the spectator client…" : "Requesting the game client…";
+        }
+        var join = Add(clients, "Join Studio server", () => PlayAction(() =>
+            RequestJoin(csLobby.JoinOffer.Length > 0 ? "confirm" : "primary")));
         join.ToolTip = "Join with the ordinary game client. An open game stays in its current match until you choose to leave.";
-        var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => csLobby.Request("join", "spectator")));
+        var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => RequestJoin("spectator")));
         string copySession = "";
         void CopyLiveCommand()
         {
@@ -162,6 +171,7 @@ public sealed partial class StudioWindow
             });
         }));
 
+        Space(play, joinFeedback, 3);
         var actor = Detail("");
         Space(play, actor, 10);
         var commands = new WrapPanel();
@@ -196,7 +206,15 @@ public sealed partial class StudioWindow
             join.Content = csLobby.RestartingClient ? "Waiting for CS to restart…" : csLobby.JoinOffer == "restart" ?
                 "Restart CS and join" : csLobby.JoinOffer.Length > 0 ? "Leave current match and join" : "Join Studio server";
             AutomationProperties.SetName(join, (string)join.Content);
-            spectator.IsEnabled = csLobby.Ready;
+            spectator.IsEnabled = csLobby.Ready && !csLobby.RestartingClient;
+            var joinDetail = csLobby.JoinDetail;
+            var joinRevision = csLobby.JoinRevision;
+            if (!csLobby.Ready || joinDetail != lastJoinDetail || joinRevision != lastJoinRevision)
+            {
+                lastJoinDetail = joinDetail;
+                lastJoinRevision = joinRevision;
+                joinFeedback.Text = joinDetail;
+            }
             if (copySession.Length > 0 && (csLobby.WorkerSession != copySession || csLobby.State != "starting"))
             {
                 bool ready = csLobby.Ready && csLobby.WorkerSession == copySession;

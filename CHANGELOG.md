@@ -1,5 +1,7 @@
 ## Unreleased - Local lobby feedback
 
+- Keep the client join result visible when issuing a separate teammate command. Report the join request as soon as the operator clicks.
+- Allow the route executor to leave a waypoint it already occupies. Confirm the manual practice shot through an observed magazine decrease before consuming the request.
 - Explain trusted LAN admission in the server panel, keep Copy join command accessible, and report a join only after the selected client matches the live server's player record.
 - Disable idle kicks in Studio's dedicated lobby and refill grenades for its teammate owner and Reflex. Add a direct round restart, readable H menu styles, a manual practice trigger, a practice turn rate and opt-in teammate bunny hop.
 - Add a surveyed Dust II catwalk connector and use reachable route costs, observed bomb timing and verified Use positions for local objective play.

@@ -93,16 +93,16 @@ bool:practice_fire_allowed(contact,Float:now) {
         (g_practice_fire_until>now && g_practice_fire_life==g_player_life[g_reflex]));
 }
 
-bool:consume_practice_trigger(Float:now) {
-    if (!active_aim_drill() || g_practice_auto_fire || g_practice_fire_until<=now) return false;
+bool:consume_practice_trigger(Float:now,clipBefore,clipAfter) {
+    if (!active_aim_drill() || g_practice_auto_fire || g_practice_fire_until<=now ||
+        g_practice_fire_life!=g_player_life[g_reflex] || clipAfter<0 || clipAfter>=clipBefore) return false;
     g_practice_fire_until=0.0;
     return true;
 }
 
-report_practice_trigger(bool:discharged) {
+report_practice_trigger() {
     if (g_practice_owner && is_user_connected(g_practice_owner) && get_user_userid(g_practice_owner)==g_practice_userid)
-        client_print(g_practice_owner,print_chat,discharged ? "[ReflexCore] Shot confirmed (magazine decreased)." :
-            "[ReflexCore] Trigger sent. No magazine decrease observed in that move.");
+        client_print(g_practice_owner,print_chat,"[ReflexCore] Shot confirmed (magazine decreased).");
 }
 
 bool:practice_quick_turn(contact) {
@@ -277,7 +277,7 @@ service_aim_practice() {
     }
     if (g_practice_owner && g_practice_fire_until>0.0 && get_gametime()>=g_practice_fire_until) {
         g_practice_fire_until=0.0;
-        client_print(g_practice_owner,print_chat,"[ReflexCore] Shot request expired. No eligible trigger.");
+        client_print(g_practice_owner,print_chat,"[ReflexCore] Shot request expired. No discharge confirmed.");
     }
     if (g_practice_owner && !g_practice_pending) refill_practice_grenades(g_practice_owner);
 }

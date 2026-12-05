@@ -1131,13 +1131,12 @@ public lobby_tick()
     // correction before submitting the first view managed by this controller.
     if(g_round_ready>0.0 && speed>0.0 && g_first_move==0.0) g_first_move=now;
     if(pev(g_reflex,pev_fixangle)==1) set_pev(g_reflex,pev_fixangle,0);
-    new bool:practice_trigger=(buttons&IN_ATTACK) && weapon!=CSW_C4 && consume_practice_trigger(now);
     engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,
         -floatsin(delta,degrees)*speed,0.0,buttons,0,clamp(floatround(dt*1000.0),1,50));
     if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){
         if(g_probe) g_probe_fire_requests++;
         new after=pev_valid(active_item)==2 && cs_get_weapon_id(active_item)==weapon ? cs_get_weapon_ammo(active_item) : -1;
-        if(practice_trigger) report_practice_trigger(after>=0 && clip>after);
+        if(consume_practice_trigger(now,clip,after)) report_practice_trigger();
         if(after>=0 && clip>after){
             g_clip_decrements+=clip-after;
             if(g_contact_at>0.0 && g_first_discharge==0.0) g_first_discharge=now;

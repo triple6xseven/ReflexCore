@@ -177,7 +177,7 @@ function Set-InlineLearningMode([string]$Mode,[string]$RequestId=[Guid]::NewGuid
 function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
         state=$State;detail=$Detail;failure=$failure;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId
-        selected_player=$selectedPlayer
+        selected_player=$selectedPlayer;join_detail=$joinDetail;join_revision=$joinRevision
         join_offer=$(if($script:joinOffer -and $script:joinOffer.until -gt [DateTime]::UtcNow){$script:joinOffer.action}else{''})
         join_restarting=[bool]$script:joinRestart}
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
@@ -239,6 +239,8 @@ function Invoke-InlineLobby {
     $learningRequest=$null
     $learningRequestId=$null
     $selectedPlayer=$null
+    $joinDetail=''
+    $joinRevision=0
     $failure=$null
     $inlineStarted=[DateTime]::UtcNow
     if(Test-InlineLobbyCancelled){
@@ -286,16 +288,17 @@ function Invoke-InlineLobby {
             $now=[DateTime]::UtcNow
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm')
             if($join -and !$script:joinRestart){
+                $joinRevision++
                 if($now -ge $joinAllowed -or ($join -eq 'confirm' -and $script:joinOffer)){
                     $joinAllowed=$now.AddSeconds(5)
                     $kind=if($join -eq 'join'){'auto'}else{$join}
                     try{
                         $feedback=Open-LobbyClient -Kind $kind
-                        $detail=if($feedback -is [string]){$feedback}elseif($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
+                        $joinDetail=if($feedback -is [string]){$feedback}elseif($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
                             else{'Client launch requested. Join T or CT. F9 toggles control of your player. H opens teammate orders.'}
                     }
-                    catch{$detail=$_.Exception.Message}
-                }
+                    catch{$joinDetail=$_.Exception.Message}
+                }elseif(!$joinDetail){$joinDetail='A join was recently requested. Wait a few seconds before trying again.'}
             }
             if(![IO.File]::Exists($orderFile)){
                 $slot=@('goal','aim')[$nextSlot]
@@ -327,9 +330,9 @@ function Invoke-InlineLobby {
                 $learningRequest=Set-InlineLearningMode $mode $learningRequestId
             }
             $actor=Read-InlineActor $script:lobbyAddonRoot $identity
-            try{$joinResult=Update-InlineLobbyJoin $actor $identity;if($joinResult){$detail=$joinResult}}
-            catch{$detail='Could not finish joining the selected client. Check the game window and choose Join Studio server again.'}
-            $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest,$learningRequestId,$selectedPlayer) -Compress -Depth 3
+            try{$joinResult=Update-InlineLobbyJoin $actor $identity;if($joinResult){$joinDetail=$joinResult}}
+            catch{$joinDetail='Could not finish joining the selected client. Check the game window and choose Join Studio server again.'}
+            $key=ConvertTo-Json -InputObject @($detail,$joinDetail,$joinRevision,$actor,$learningRequest,$learningRequestId,$selectedPlayer) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){
                 Write-InlineLobbyState 'running' $detail $actor $script:lobbyWitness
                 $packetKey=$key

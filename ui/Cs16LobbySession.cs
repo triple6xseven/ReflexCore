@@ -39,6 +39,9 @@ internal sealed class Cs16LobbySession : IDisposable
     internal string WorkerSession => Active ? Path.GetFileName(session) : "";
     internal string Identity => Ready ? WorkerSession : "";
     internal string JoinOffer => Ready ? WidgetSettings.String(packet, "join_offer") : "";
+    internal string JoinDetail => Ready ? WidgetSettings.String(packet, "join_detail") : "";
+    internal double JoinRevision => Ready ? WidgetSettings.Number(packet, "join_revision", 0) : 0;
+    internal bool ReportsJoinDetail => Ready && packet.ContainsKey("join_revision");
     internal bool RestartingClient => Ready && WidgetSettings.Bool(packet, "join_restarting");
     internal string JoinCommand
     {
