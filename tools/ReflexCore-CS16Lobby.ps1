@@ -56,7 +56,7 @@ function Read-LobbyStartupLog([string]$Path,[long]$Offset){
 
 function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
     $failure=if($Recent -match 'Unable to initialize Steam|Failed to initialize authentication interface'){
-        'HLDS could not initialize Steam. Open the Steam desktop app under this Windows account, sign in, and retry. If it still fails, repair CS 1.6 Integration.'
+        'HLDS could not initialize Steam. Try again with the Steam desktop app open. If it still fails, repair the CS 1.6 Add-on.'
     }elseif($Recent -match 'FATAL ERROR|!m_bMounted|Assertion failed'){
         'HLDS reported a fatal engine error. Review the server log or repair CS 1.6 Integration before retrying.'
     }
@@ -115,29 +115,12 @@ function Assert-LobbyServerHealthy($Server,$Evidence){
     }
 }
 
-function Assert-LobbySteamRunning {
-    $steam=Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction SilentlyContinue
-    $image=if($steam.SteamPath){Join-Path $steam.SteamPath 'Steam.exe'}
-    $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
-    $running=$false
-    foreach($process in (Get-Process steam -ErrorAction SilentlyContinue)){
-        try {
-            if($image -and $process.SessionId -eq $session -and
-                $process.Path -ieq [IO.Path]::GetFullPath($image)){$running=$true}
-        }finally{$process.Dispose()}
-    }
-    if(!$running){
-        throw 'Open the Steam desktop app in this Windows session and sign in, then try starting the CS 1.6 lobby again.'
-    }
-}
-
 function Start-Lobby {
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     $bind=if($lanAddress){$lanAddress}else{"127.0.0.1"}
     $ErrorActionPreference='Stop'
     $env:SteamAppId="10";$env:SteamGameId="10"
     $profile=Get-LobbyConfiguration $root -Verify
-    if($profile.Manifest){Assert-LobbySteamRunning}
     $settings=$profile.Settings
     $server=(Resolve-Path -LiteralPath $settings.server_exe).ProviderPath
     $lab=Split-Path $server -Parent

@@ -5,7 +5,7 @@ $tokens=$null
 $errors=$null
 $source=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1'),[ref]$tokens,[ref]$errors)
 if($errors){throw $errors[0]}
-foreach($name in 'Get-LobbyStartupEvidence','Assert-LobbyServerHealthy','Test-LobbyFailureDialog','Assert-LobbySteamRunning'){
+foreach($name in 'Get-LobbyStartupEvidence','Assert-LobbyServerHealthy','Test-LobbyFailureDialog'){
     $node=$source.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
     if(!$node){throw "Missing startup function $name"}
     . ([scriptblock]::Create($node.Extent.Text))
@@ -33,17 +33,4 @@ if(Test-LobbyFailureDialog 0){throw 'The dialog check accepted an unowned window
 function Test-LobbyFailureDialog([int]$ProcessId){return $ProcessId -eq 1}
 Refuses ([pscustomobject]@{HasExited=$false;Id=1}) $healthy '*error dialog*'
 Assert-LobbyServerHealthy ([pscustomobject]@{HasExited=$false;Id=2}) $healthy
-$steamSession=[Diagnostics.Process]::GetCurrentProcess().SessionId
-function Get-ItemProperty { param($LiteralPath,$Name,$ErrorAction) @{SteamPath='C:\FixtureSteam'} }
-function Get-Process { param($Name,$ErrorAction) $script:steamFixture }
-$script:steamFixture=[pscustomobject]@{SessionId=$steamSession;Path='C:\Other\Steam.exe'}
-Add-Member -InputObject $steamFixture -MemberType ScriptMethod -Name Dispose -Value {}
-try{Assert-LobbySteamRunning;throw 'Unregistered Steam image was accepted'}
-catch{if($_.Exception.Message -notlike 'Open the Steam desktop app*'){throw}}
-$steamFixture.Path='C:\FixtureSteam\Steam.exe'
-$steamFixture.SessionId=$steamSession+1
-try{Assert-LobbySteamRunning;throw 'Steam in another session was accepted'}
-catch{if($_.Exception.Message -notlike 'Open the Steam desktop app*'){throw}}
-$steamFixture.SessionId=$steamSession
-Assert-LobbySteamRunning
-'PASS: scoped readiness, fatal precedence, owned exit, dialog refusal and Steam session verification.'
+'PASS: scoped startup evidence, independent round gate, fatal precedence, owned exit and dialog refusal.'

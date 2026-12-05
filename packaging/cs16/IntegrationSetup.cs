@@ -10,11 +10,12 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 internal static class IntegrationSetup
 {
-    internal const string Title = "ReflexCore CS 1.6 Integration";
+    internal const string Title = "ReflexCore CS 1.6 Add-on";
 
     [STAThread]
     private static int Main(string[] args)
@@ -122,6 +123,8 @@ internal static class IntegrationSetup
 
     internal static string DetectStudio()
     {
+        string current = CanonicalStudio();
+        if (current.Length != 0) return current;
         using (var uninstall = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall"))
         {
             if (uninstall == null) return "";
@@ -137,24 +140,40 @@ internal static class IntegrationSetup
         return "";
     }
 
-    internal static string DetectClient()
+    private static string CanonicalStudioDirectory()
     {
-        string steam = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", "") as string;
-        if (String.IsNullOrWhiteSpace(steam)) return "";
-        var libraries = new List<string> { steam };
-        string vdf = Path.Combine(steam, @"steamapps\libraryfolders.vdf");
-        if (File.Exists(vdf) && new FileInfo(vdf).Length <= 1024 * 1024)
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"ReflexCore\studio");
+    }
+
+    private static string CanonicalStudio()
+    {
+        string folder = CanonicalStudioDirectory();
+        var path = new FileInfo(Path.Combine(folder, "current.json"));
+        try
         {
-            foreach (Match match in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"\\r\\n]+)\""))
-                libraries.Add(match.Groups[1].Value.Replace(@"\\", @"\"));
+            if (!path.Exists || path.Length > 16384) return "";
+            var selection = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(path.FullName));
+            object value;
+            if (selection == null || !selection.TryGetValue("RuntimeRoot", out value)) return "";
+            string runtime = value as string;
+            if (!String.IsNullOrWhiteSpace(runtime) &&
+                Path.GetFullPath(runtime).StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(Path.Combine(runtime, "ReflexCore.exe"))) return runtime;
         }
-        foreach (var library in libraries)
-        {
-            if (!Path.IsPathRooted(library) || library.StartsWith(@"\\", StringComparison.Ordinal)) continue;
-            var client = Path.Combine(library, @"steamapps\common\Half-Life\hl.exe");
-            if (File.Exists(Path.Combine(library, @"steamapps\appmanifest_10.acf")) &&
-                File.Exists(client) && File.Exists(Path.Combine(Path.GetDirectoryName(client), @"cstrike\dlls\mp.dll"))) return client;
-        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
+        catch (InvalidOperationException) { }
+        catch (NotSupportedException) { }
         return "";
+    }
+
+    internal static void OpenStudio(string root)
+    {
+        string launcher = Path.Combine(CanonicalStudioDirectory(), "Launch-Current.vbs");
+        if (String.Equals(root, CanonicalStudio(), StringComparison.OrdinalIgnoreCase) && File.Exists(launcher))
+            Process.Start(Path.Combine(Environment.SystemDirectory, "wscript.exe"), Quote(launcher));
+        else
+            Process.Start(Path.Combine(root, "ReflexCore.exe"));
     }
 }

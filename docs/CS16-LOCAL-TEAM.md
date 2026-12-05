@@ -129,10 +129,10 @@ Both changes passed the AMX Mod X 1.10.0.5488 compiler. Their effect on ordinary
 
 The separate integration installer creates a managed practice copy of Valve HLDS. The current public Windows Preview 3 still uses the previous workflow below. The new installer and **Start Dev test** are under qualification.
 
-1. Install the matching ReflexCore Windows package. Install and launch Counter-Strike 1.6 through Steam at least once.
-2. Open **ReflexCore CS 1.6 Integration Setup**. Choose the ReflexCore folder and your Counter-Strike 1.6 `hl.exe`. Leave **Recommended · Download the official server** selected. Setup downloads the server from Valve and checks its engine files and Dust II.
-3. Keep the default practice destination or choose a separate empty folder. If you already have a compatible dedicated server, choose **Advanced · Use an existing HLDS folder**.
-4. Open Steam and sign in under the same Windows account as Studio. In **CS 1.6 & Control**, select **Check integration**, **Start local teammate**, then **Join Studio server**. Use that Join button if your game's main menu ignores F8. Your current match stays open until you confirm any required restart.
+1. Install the matching ReflexCore Windows package and have Counter-Strike 1.6 installed on this PC.
+2. Open **CS 1.6 Add-on Setup**, choose the Counter-Strike 1.6 folder, and click **Install add-on**. Setup finds ReflexCore and prepares the practice server automatically.
+3. Use **Advanced options** to select a portable Studio folder, change the practice destination, or reuse an existing compatible HLDS server.
+4. Open Studio → **CS 1.6 & Control** → **Start local teammate** → **Join Studio server**. Use that Join button if your game's main menu ignores F8. Your current match stays open until you confirm any required restart.
 5. To observe, select **Start Dev test** beside **Start local teammate**. It starts or reuses the private Studio server, launches the Sandboxie spectator, and opens detached ReflexVision once the server confirms the spectator is watching ReflexCore. Join a team in the ordinary client in this match. Studio connects player control for that client without changing its key bindings. Use your existing F9 binding to start or stop autopilot. Studio remembers the positions of the verified windows, including the Sandboxie spectator and detached preview.
 
 <details>
