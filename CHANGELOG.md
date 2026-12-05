@@ -20,6 +20,10 @@
 - Add an opt-in asynchronous Focused fixture. The controller checks registered saved-text evidence while a local provider returns one bounded intent.
 - Reject changed fixture evidence while a request is pending and report observed controller check timing.
 
+## Unreleased - ReflexVision desktop observation
+
+- Add an owned Windows fixture where a fresh geometry change from the capture helper requests a new read-only World State observation. Verify the geometry independently and retire capture when the source closes.
+
 ## 0.7.1-alpha.2-windows.4 - Windows Preview 4
 
 - Add a separate setup for a managed Valve HLDS copy, checked upstream server extensions, prebuilt ReflexCore modules and the supported Dust II routes.
