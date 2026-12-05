@@ -1530,7 +1530,7 @@
       "severity": "Low",
       "component": "ReflexVision desktop refresh fixture availability",
       "classification": "Confirmed intermittent fixture failure",
-      "verification_status": "One release trial refused a frame. Subsequent instrumented release trials did not reproduce the event.",
+      "verification_status": "One original release failure. Five release runs then passed with one bounded fresh-sample recovery in two runs.",
       "confidence": "high",
       "source": [
         {
@@ -1546,7 +1546,7 @@
       ],
       "observed_behavior": "A released-profile isolated fixture stopped at the capture ordering or timestamp refusal during the combined acceptance run.",
       "expected_behavior": "A malformed, replayed or foreign observation never refreshes World State. A valid fresh successor can still be considered inside the original deadline.",
-      "evidence": "The combined build passed its decoder and existing artifact tests and then returned the visual frame refusal on a live run. Five instrumented release runs passed with independent geometry and source-closure evidence. The first refusal did not retain the individual packet counters, so its upstream cause is unresolved.",
+      "evidence": "The combined build passed its decoder and existing artifact tests and then returned the visual frame refusal on a live run. Five instrumented release runs passed. Five runs of the corrected release also passed, including two that refused one sample before accepting fresh corroborated geometry. The first refusal did not retain the individual packet counters, so the upstream cause is unresolved.",
       "user_consequence": "The explicit desktop geometry diagnostic may reject an isolated sample and fail to finish that trial.",
       "reproduction": "Retain failed live command output while repeatedly running the owned Windows release fixture. A deterministic negative control supplies a timestamp from the future and then a fresh observation in the current generation.",
       "smallest_repair": "Keep invalid frames outside the generation watermark and permit one fixture repaint inside the existing deadline. Retain the timing and generation gate and refuse repeated invalid packets.",

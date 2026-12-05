@@ -1058,6 +1058,14 @@ These are three debug-build measurements, not display FPS, detector or tail
 latency estimates. A prior prototype produced geometry reset and no fresh
 frame until the owned fixture repainted. That reset was not counted as evidence.
 
+A combined release trial then stopped after refusing an invalid capture
+sample. The corrected release completed five further trials, including two
+that refused one frame and recovered within the same deadline. Median
+capture-to-consumer age was 11.016 ms and median World State read was
+101.845 ms. Both recovery trials checked actual client geometry, a single
+refresh and source closure. The timestamp or ordering cause of the original
+refusal remains open as RC-AUD-043.
+
 The unit tests cover replay, wrong generation, stale or future timestamps,
 foreign scope, incomplete payloads and invalid dimensions.
 
