@@ -563,7 +563,10 @@ fn discovery_trial<'a>(
 enum FixtureCleanup {
     ByPath,
     Preserve,
-    Witnessed(Option<crate::local_files::FileIdentity>),
+    Witnessed {
+        directory: crate::local_files::Directory,
+        source: Option<crate::local_files::FileIdentity>,
+    },
 }
 
 struct FixtureArtifact(PathBuf, FixtureCleanup);
@@ -575,6 +578,30 @@ impl FixtureArtifact {
         Ok(Self(dir, FixtureCleanup::ByPath))
     }
 
+    fn new_witnessed(run: &str, parent: crate::local_files::Directory) -> Result<Self> {
+        let path = crate::skill_registry::saved_text::winforms_folder(run)?;
+        let name = path.file_name().and_then(std::ffi::OsStr::to_str)
+            .ok_or("Owned fixture directory name is invalid")?;
+        let directory = parent.create_child(name)?;
+        Ok(Self(directory.path.clone(), FixtureCleanup::Witnessed { directory, source: None }))
+    }
+
+    fn finish_setup(&mut self) -> Result<()> {
+        let FixtureCleanup::Witnessed { directory, .. } = &mut self.1 else {
+            return Err("Missing witnessed fixture directory".into());
+        };
+        directory.finish_child_setup()?;
+        Ok(())
+    }
+
+    fn record_source(&mut self, file: &std::fs::File) -> Result<()> {
+        let FixtureCleanup::Witnessed { source, .. } = &mut self.1 else {
+            return Err("Missing witnessed fixture directory".into());
+        };
+        *source = Some(crate::local_files::file_identity(file)?);
+        Ok(())
+    }
+
     fn path(&self) -> PathBuf {
         self.0.join("saved.txt")
     }
@@ -582,19 +609,22 @@ impl FixtureArtifact {
 
 impl Drop for FixtureArtifact {
     fn drop(&mut self) {
-        match self.1 {
+        let path = self.path();
+        match &mut self.1 {
             FixtureCleanup::ByPath => {
-                let _ = fs::remove_file(self.path());
+                let _ = fs::remove_file(path);
+                let _ = fs::remove_dir(&self.0);
             }
-            FixtureCleanup::Preserve => return,
-            FixtureCleanup::Witnessed(None) => {}
-            FixtureCleanup::Witnessed(Some(identity)) => {
-                if crate::local_files::remove_witnessed_file(&self.path(), identity).is_err() {
+            FixtureCleanup::Preserve => {}
+            FixtureCleanup::Witnessed { directory, source } => {
+                if source.is_some_and(|identity| {
+                    crate::local_files::remove_witnessed_file(&path, identity).is_err()
+                }) {
                     return;
                 }
+                let _ = directory.remove_created_child();
             }
         }
-        let _ = fs::remove_dir(&self.0);
     }
 }
 
@@ -912,6 +942,47 @@ mod tests {
         let mut confirmed = PendingEffect::None;
         confirmed.observe(0, "set-value", "verified", false);
         assert_eq!(confirmed, PendingEffect::None);
+    }
+
+    #[test]
+    fn witnessed_fixture_owns_directory_at_creation_and_cleans_only_witnessed_contents() {
+        let run = task_integrity::run_id();
+        let temp = std::env::temp_dir();
+        let artifact = FixtureArtifact::new_witnessed(
+            &run,
+            crate::local_files::Directory::owned_parent(&temp).unwrap(),
+        ).unwrap();
+        let original = artifact.0.clone();
+        let moved = original.with_extension("moved");
+        assert!(fs::rename(&original, &moved).is_err());
+        assert!(!moved.exists());
+        assert!(FixtureArtifact::new_witnessed(
+            &run,
+            crate::local_files::Directory::owned_parent(&temp).unwrap(),
+        ).is_err());
+        drop(artifact);
+        assert!(!original.exists());
+        assert!(!moved.exists());
+
+        let mut artifact = FixtureArtifact::new_witnessed(
+            &run,
+            crate::local_files::Directory::owned_parent(&temp).unwrap(),
+        ).unwrap();
+        let mut source = fs::OpenOptions::new().write(true).create_new(true)
+            .open(artifact.path()).unwrap();
+        artifact.record_source(&source).unwrap();
+        std::io::Write::write_all(&mut source, b"owned marker").unwrap();
+        drop(source);
+        artifact.finish_setup().unwrap();
+        assert!(fs::rename(&original, &moved).is_err());
+        assert_eq!(fs::read(artifact.path()).unwrap(), b"owned marker");
+        let other = original.join("independent.txt");
+        fs::write(&other, b"independent marker").unwrap();
+        drop(artifact);
+        assert!(!original.join("saved.txt").exists());
+        assert_eq!(fs::read(&other).unwrap(), b"independent marker");
+        fs::remove_file(other).unwrap();
+        fs::remove_dir(original).unwrap();
     }
 
     fn fixture() -> Flow { parse_flow(include_str!("../examples/smoke_flow.json")).unwrap() }

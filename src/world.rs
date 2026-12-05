@@ -362,7 +362,6 @@ struct OwnedFixture {
     artifact: FixtureArtifact,
     artifact_run: String,
     setup: Setup,
-    _temp: local_files::Directory,
 }
 
 impl OwnedFixture {
@@ -379,11 +378,10 @@ impl OwnedFixture {
     fn prepare_entity(setup: Setup, entity: Entity) -> Result<Self> {
         // Use the same source-pinned fixture as native admission.
         let _script = skill_registry::admission::trusted_fixture()?;
-        let temp = local_files::Directory::local(&std::env::temp_dir())?;
+        let temp = local_files::Directory::owned_parent(&std::env::temp_dir())?;
         temp.require_ntfs()?;
         let artifact_run = task_integrity::run_id();
-        let mut artifact = FixtureArtifact::new(&artifact_run)?;
-        artifact.1 = FixtureCleanup::Witnessed(None);
+        let mut artifact = FixtureArtifact::new_witnessed(&artifact_run, temp)?;
         let fixture_bytes = match setup {
             Setup::Empty => None,
             Setup::Matching | Setup::Unreadable => Some(EXPECTED),
@@ -391,13 +389,16 @@ impl OwnedFixture {
             Setup::Unrecognized => Some(UNRECOGNIZED),
         };
         if let Some(value) = fixture_bytes {
+            use std::os::windows::fs::OpenOptionsExt;
             let mut file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
+                .share_mode(1)
                 .open(artifact.path())?;
-            artifact.1 = FixtureCleanup::Witnessed(Some(local_files::file_identity(&file)?));
+            artifact.record_source(&file)?;
             file.write_all(value.as_bytes())?;
         }
+        artifact.finish_setup()?;
         let exclusive_artifact = if setup == Setup::Unreadable {
             use std::os::windows::fs::OpenOptionsExt;
             Some(
@@ -438,7 +439,6 @@ impl OwnedFixture {
             artifact,
             artifact_run,
             setup,
-            _temp: temp,
         };
         if !matches!(result.identity().1, Fact::Known { .. }) {
             return Err("Owned fixture changed while establishing its generation".into());
@@ -606,7 +606,7 @@ impl OwnedFixture {
 
     fn expected_artifact_identity(&self) -> Option<local_files::FileIdentity> {
         match self.artifact.1 {
-            FixtureCleanup::Witnessed(identity) => identity,
+            FixtureCleanup::Witnessed { source, .. } => source,
             _ => None,
         }
     }

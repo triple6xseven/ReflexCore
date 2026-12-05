@@ -1,3 +1,7 @@
+## Unreleased - World State fixture ownership
+
+- Keep the newly created World State scratch directory bound through setup and cleanup. Independently witnessed files and directories scope deletion. Preserve normal owned copy publication.
+
 ## Unreleased - Focused provider completion evidence
 
 - Retain the exact complete provider witness on cancellation while refusing its semantic result. Keep an unresolved reservation when the complete response is unproved.

@@ -1490,6 +1490,40 @@
       ],
       "repair_status": "fixed",
       "audited_revision": "eed945f4a2984e00e515853153697799be775404"
+    },
+    {
+      "id": "RC-AUD-042",
+      "severity": "Medium",
+      "component": "World State synthetic fixture directory lifetime",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows scoped directory ownership and live artifact regression.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world.rs",
+          "start": 379,
+          "end": 409
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 563,
+          "end": 607
+        }
+      ],
+      "observed_behavior": "The scratch directory was created by path. Retaining a metadata handle to its parent did not retain the identity or location of the child before first write.",
+      "expected_behavior": "Keep the creation handle for the owned directory and witness the first source file before writing. Teardown must preserve independently owned objects.",
+      "evidence": "An ordinary empty directory under an owned test parent could be renamed before its first write. The initial candidate also allowed a rename with a metadata-only child handle. The final candidate refuses the rename and a directory collision, preserves an independent file, passes the RC-AUD-041 live equal-byte replacement test, and publishes one independently reopened copy through the normal Focused path.",
+      "user_consequence": "The synthetic setup could lose the directory to which its first write and later readback were attributed.",
+      "reproduction": "Check rename permission on an empty owned temporary child while holding only parent metadata. Use the same Windows fixture with a creation handle that requests list access and denies delete sharing.",
+      "smallest_repair": "Create the owned child with exclusive creation, retain ancestor and child handles, deny writes to the child during bootstrap, and relax ordinary sibling writes once the creation source is witnessed. Match directory and file identities at teardown.",
+      "required_regression_test": "witnessed_fixture_owns_directory_at_creation_and_cleans_only_witnessed_contents; live_focused_refuses_byte_identical_replacement_and_preserves_it; verify the ordinary owned copy.",
+      "dependencies": [
+        "Win32 local NTFS fixture",
+        "World State owned artifact",
+        "Existing saved-text verifier"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "2c8c82a6f694beca2565fa407b3983a7dbcd62f5"
     }
   ]
 }
