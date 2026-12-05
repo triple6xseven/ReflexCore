@@ -73,7 +73,7 @@ function Get-Cs16IntegrationProfile([string]$StudioRoot,[switch]$Verify) {
     $slot=Join-Path $record.location $record.slot
     $manifestPath=Join-Path $slot 'integration.json'
     Assert-Cs16IntegrationHash $manifestPath $record.manifest_sha256
-    $manifest=Read-Cs16IntegrationJson $manifestPath
+    $manifest=Read-Cs16IntegrationJson $manifestPath 524288
     if($manifest.schema -cne 'reflexcore.cs16.integration.v1' -or $manifest.build.schema -cne 'reflexcore.cs16.lobby-build.v1' -or
         $manifest.version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+-windows\.[0-9]+$' -or
         $manifest.revision -cnotmatch '^[a-f0-9]{40}$'){

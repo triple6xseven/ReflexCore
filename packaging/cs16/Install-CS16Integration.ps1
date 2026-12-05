@@ -155,7 +155,7 @@ try {
             $previous.slot -cnotmatch '^[a-f0-9]{32}$' -or $previous.slot -ceq $old.slot){throw 'No matching previous integration is available.'}
         $previousSlot=Join-Path (LocalPath $previous.location) $previous.slot
         Assert-Cs16IntegrationHash (Join-Path $previousSlot 'integration.json') $previous.manifest_sha256
-        $manifest=Read-Cs16IntegrationJson (Join-Path $previousSlot 'integration.json')
+        $manifest=Read-Cs16IntegrationJson (Join-Path $previousSlot 'integration.json') 524288
         if($manifest.version -cne ([IO.File]::ReadAllText($versionFile)).Trim()){throw 'The previous integration requires its matching Studio version.'}
         foreach($file in $manifest.critical.PSObject.Properties){
             Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild (Join-Path $previousSlot 'server') $file.Name) $file.Value
