@@ -1189,3 +1189,19 @@ Two read-only host acceptance turns used the configured Codex account with one e
 A single supervised CPU sanity fit used six fixed training rows across all language/class cells. Exact choices regressed from 3/6 to 2/6 as target-token loss fell from 1.475870 to 0.399705 nats. The run completed 24 updates, 24 microbatches, 184 supervised tokens and 3,768 full-sequence tokens. The ledger charged 12 generations, 12 standalone forwards and 250 seconds. The owned tree used 370.453 CPU seconds, with a 1,322,520,576-byte peak commit and 1,914,408,960 bytes minimum available physical RAM. It exited with zero active descendants. These measurements do not measure held-out accuracy and covered no substantive 240-row epoch.
 
 The study closed at its negative sanity gate with zero final attempts. The source and measured receipts are reported in [the isolated study](https://github.com/triple6xseven/ReflexCore/blob/639b17db33e346fa952865e354333fcc5f9d0920/docs/NEURAL-REPAIR-3.md). The [model-free scorer](NEURAL-EVALUATION.md) qualifies the evidence contract independently of this outcome.
+
+## Read-only Focused contention
+
+A loopback provider held its response after request admission while a separate
+nonactivating WinForms composition independently verified its final file. The
+baseline Windows binary (SHA-256 `153e2ba40286c3abab7aeddb44b9738c160da7e3cb84e3ecd3ffd58a40cf2b27`)
+refused all three concurrent compositions. The candidate verified all three
+before the provider barrier was released, with durations of 1,293, 1,363 and
+1,517 ms. Uncontended compositions also passed (median 1,333 ms on baseline and
+1,536 ms on candidate). Requests for the same discovery fixture were refused
+3/3 in each arm. Each inspection submitted one request and returned a proposal
+after the barrier was released. These three samples establish the contention
+behavior. They do not establish an effect on inference latency or tail performance.
+
+Reproduce with `python tests/focused_flow_isolation.py target/release/reflexcore.exe candidate`
+on an unlocked Windows desktop. Pass `baseline` for the frozen reference binary.
