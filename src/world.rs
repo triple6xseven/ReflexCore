@@ -788,6 +788,9 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             ["visual-fixture"] => return visual::run(false),
             ["visual-fixture", "wpf"] => return visual::run(true),
             ["visual-fixture", "wpf-status"] => return visual::run_status(),
+            ["visual-fixture", "wpf-discrepancy", case] => {
+                return visual::discrepancy::run(case)
+            }
             ["track"] => return tracking::run(),
             ["plan", rest @ ..] => return tracking::reconcile::planning::run(rest),
             ["reconcile", rest @ ..] => return tracking::reconcile::run(rest),
@@ -795,7 +798,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             ["observe", "matching"] => Setup::Matching,
             ["observe", "mismatching"] => Setup::Mismatching,
             _ => return Err(
-                "Usage: world visual-fixture [wpf|wpf-status] | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
+                "Usage: world visual-fixture [wpf|wpf-status|wpf-discrepancy CASE] | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
                     .into(),
             ),
         };

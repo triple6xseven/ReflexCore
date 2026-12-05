@@ -171,6 +171,44 @@ classifier applies only to the fixture's defined marker and does not store
 frames, give actions authority or affect the spectator, actor perception or
 YOLOX contracts. See the [paired measurements](BENCHMARKS.md#reflexvision-desktop-refresh-fixture).
 
+### Rendered-state discrepancy qualification
+
+The owned fixture starts with a native Ready value and a visible green Ready
+marker. Three fixed cases compare the same native interface with the same
+capture path:
+
+| Case | Native value | Rendered marker | Expected discrepancy |
+|---|---|---|---|
+| `obscured-ready` | Ready | Blue Waiting surface covers Ready | Yes |
+| `present-ready` | Ready | Green Ready | No |
+| `present-waiting` | Waiting | Blue Waiting | No |
+
+Run each case explicitly from a Windows source build:
+
+~~~powershell
+.\target\release\reflexcore.exe world visual-fixture wpf-discrepancy obscured-ready
+.\target\release\reflexcore.exe world visual-fixture wpf-discrepancy present-ready
+.\target\release\reflexcore.exe world visual-fixture wpf-discrepancy present-waiting
+~~~
+
+UI Automation reads the logical value. A separate WPF RenderTargetBitmap pass
+draws the live visual tree off-screen and classifies a 7 × 7 sample. WGC
+independently samples the selected on-screen source. The off-screen witness
+releases only the class and saves no image. A missing class or disagreement
+refuses the result. The selected frame must correspond to the current source
+and geometry and stay fresh through independent verification. Each trial also
+requires age rejection against a fresh gate, actual source closure, and refusal
+of a same-title replacement.
+
+The unchanged control preserves the status marker. An unrelated corner pulse
+requests a repaint in all three cases. The capture samples the marker, so the
+unchanged control establishes consistency of the marker and logical state.
+The native-only comparison reports the logical value and leaves presentation
+unknown. Each combined result reports
+capture age and time to complete independent verification separately. This
+fixture grants no action authority and does not select production perception
+or model routing.
+
 ### Capture timestamps and freshness
 
 The helper carries the compositor's QPC timestamp from
@@ -193,3 +231,8 @@ and every trial finished without a consumer refusal. This establishes that
 the sampled leads already existed upstream of the pipe. The reason WGC
 reported those timestamps remains open. The freshness gate continues to
 refuse future frames.
+
+The strict Rust refresh gate is called by the explicit `world visual-fixture`
+diagnostics. The exact-head WinForms control later retained the repeated
+ordering-or-timestamp refusal. Studio preview uses the same WGC producer and
+its own consumer. The diagnostic refusal does not execute in Studio preview.

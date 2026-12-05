@@ -12,10 +12,16 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 const FIXTURE: &str = "tools/ReflexCore-WpfVisualFixture.ps1";
 const SOURCE: &[u8] = include_bytes!("../../../tools/ReflexCore-WpfVisualFixture.ps1");
 
+pub(super) enum Mode {
+    Geometry,
+    Status,
+    Discrepancy,
+}
+
 pub(super) fn start(
     title: &str,
     foreground: Hwnd,
-    status: bool,
+    mode: Mode,
 ) -> Result<(FixtureProcess, String)> {
     if observer::find_window_handle(title, None).is_some() {
         return Err("The WPF fixture title is already occupied".into());
@@ -44,7 +50,11 @@ pub(super) fn start(
         .env("REFLEXCORE_WPF_VISUAL_TITLE", title)
         .env(
             "REFLEXCORE_WPF_VISUAL_STATUS",
-            if status { "1" } else { "0" },
+            match mode {
+                Mode::Geometry => "0",
+                Mode::Status => "1",
+                Mode::Discrepancy => "discrepancy",
+            },
         )
         .creation_flags(CREATE_NO_WINDOW.0)
         .stdin(Stdio::null())
