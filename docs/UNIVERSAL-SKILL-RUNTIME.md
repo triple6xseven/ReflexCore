@@ -474,3 +474,13 @@ identity. The declared provenance is retained for review. Git commit hashes
 that describe the running executable are captured separately from effect
 implementation identity. Use the [developer guide](SKILL-SDK.md) for schema,
 example packages, CLI, isolation and rollback.
+
+### Read-only adapter evidence
+
+An isolated Windows run verified a real WinForms save through
+`artifact.verify_saved_text@1`. The Notepad adapter reopened an independently
+prepared UTF-16 fixture under the same registered skill and verifier versions.
+The incompatible Notepad background binding was refused. The real Notepad
+editor attempt stopped at the foreground guard, so this run does not qualify
+live saving through that editor. No experience was promoted. The geometry
+refresh fixture still has one captured desktop adapter.

@@ -2,6 +2,38 @@
   "schema": 1,
   "records": [
     {
+      "id": "focused-terminal-02",
+      "component": "universal",
+      "topic": "focused-terminal-and-usefulness-evidence",
+      "kind": "contract",
+      "statement": "Record the exact complete Focused provider witness before applying cancellation to proposal admission.",
+      "rationale": "A trustworthy terminal reply may release only its own reservation. Cancellation still suppresses the proposal. Missing or ambiguous evidence remains unresolved.",
+      "reference": "docs/NEURAL-MANAGED-EXECUTION.md",
+      "commit": "68776492e20e98ecefe5fe44b313b790de73f48c",
+      "dependencies": [
+        "src/neural_runtime/ollama.rs",
+        "src/world/tracking/reconcile/planning/focused.rs"
+      ],
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
+      "id": "desktop-witness-selection-01",
+      "component": "universal",
+      "topic": "focused-terminal-and-usefulness-evidence",
+      "kind": "experiment",
+      "statement": "On eight frozen read-only synthetic witness decisions, the native ranking passed all cases. Qwen added no verified outcomes. Compact context saved tokens and missed one priority.",
+      "rationale": "When typed ownership, freshness and ranking suffice, the model consumes extra time without improving the independent readback. The fixture provides no case for changing production routing.",
+      "reference": "docs/BENCHMARKS.md",
+      "commit": "7deebb8f2104194f4f4358bed655bf7c70413b2f",
+      "dependencies": [
+        "docs/BENCHMARKS.md",
+        "src/neural_runtime/campaign.rs"
+      ],
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
       "id": "engineering-hypotheses-01",
       "component": "universal",
       "topic": "engineering-evidence",

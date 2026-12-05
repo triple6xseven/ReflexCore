@@ -341,9 +341,19 @@ pub(super) fn run() -> Result<()> {
     let refresh_sequence = fixture.capture(&mut world)?;
     let refresh_us = elapsed_us(requested.elapsed());
     let independent = client_geometry(window)?;
+    let (process, current_window) = fixture.identity();
+    let present = Fact::known(Presence::Present);
+    let readback = world.last.as_ref().is_some_and(|frame| {
+        frame.facts.owned_process == present
+            && frame.facts.owned_window == present
+            && frame.facts.output_value == Fact::known(super::ValueFinding::Expected)
+    });
     if independent == before
         || independent != changed.size
         || refresh_sequence != baseline_sequence + 1
+        || !readback
+        || process != present
+        || current_window != present
     {
         return Err("World refresh did not match the independent geometry witness".into());
     }
