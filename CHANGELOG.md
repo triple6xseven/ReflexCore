@@ -1,3 +1,7 @@
+## Unreleased - Concurrent read-only Focused inspection
+
+- Allow an independent deterministic flow while the read-only Focused fixture awaits inference. Keep exclusive ownership for the discovery window and effect-authorized operations.
+
 ## Unreleased - Focused provider completion evidence
 
 - Retain the exact complete provider witness on cancellation while refusing its semantic result. Keep an unresolved reservation when the complete response is unproved.

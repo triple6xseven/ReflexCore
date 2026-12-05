@@ -646,8 +646,11 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         report.semantic_choice = Some(Selection::Unsupported);
         report.provider.generation_requested = Some(false);
     } else {
-        let _lock = FlowLock::acquire()?;
+        let fixture_lock = FlowLock::acquire()?;
         if let Some((index, slot, fixture, startup)) = open_fixture(setup)? {
+            // Launch and bind the unique discovery window under the same lock as
+            // other callers. Inspection can then coexist with an unrelated flow.
+            let _execution_lock = execute.then_some(fixture_lock);
             let mut session = Session {
                 index,
                 fixture,
