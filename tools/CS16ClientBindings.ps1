@@ -62,6 +62,46 @@ function Write-LobbyConfig([string]$Path,[byte[]]$Bytes,[string]$Expected){
         [IO.File]::Replace($temp,$Path,[NullString]::Value)
     }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
 }
+function Get-LobbyQuickJoinPath([string]$Exe){
+    Assert-LobbyClientPath $Exe
+    if((Split-Path $Exe -Leaf) -ine 'hl.exe'){throw 'Choose the ordinary Counter-Strike client.'}
+    $game=Join-Path (Split-Path $Exe -Parent) 'cstrike'
+    $path=Join-Path $game 'reflexcore-join.cfg'
+    Assert-LobbyClientPath $path
+    return $path
+}
+function Get-LobbyQuickJoinUnavailable {
+    'echo "No ReflexCore Studio server is ready. Open Studio and choose Join Studio server."'
+}
+function Set-LobbyQuickJoinTarget([string]$Exe,[string]$Endpoint){
+    $parts=$Endpoint.Split(':')
+    [Net.IPAddress]$address=$null
+    [int]$portNumber=0
+    if($parts.Length -ne 2 -or ![Net.IPAddress]::TryParse($parts[0],[ref]$address) -or
+        $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or $address.ToString() -cne $parts[0] -or
+        $parts[0] -cnotmatch '^(127\.0\.0\.1$|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' -or
+        $parts[1] -cnotmatch '^[1-9][0-9]{0,4}$' -or ![int]::TryParse($parts[1],[ref]$portNumber) -or $portNumber -gt 65535){
+        throw 'Studio does not have a verified local join address.'
+    }
+
+    $path=Get-LobbyQuickJoinPath $Exe
+    # Native client commands are available before a connection. The server
+    # plugins are never involved in dispatching this attempt.
+    $content="echo `"ReflexCore Quick Join: $Endpoint`"`r`nsetinfo _rcspec 0`r`nconnect $Endpoint`r`n"
+    $bytes=[Text.Encoding]::ASCII.GetBytes($content)
+    Write-LobbyConfig $path $bytes
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { $expected=[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','') }
+    finally { $sha.Dispose() }
+    return @{path=$path;digest=$expected}
+}
+function Clear-LobbyQuickJoinTarget($Target){
+    $path=$Target.path
+    Assert-LobbyClientPath $path
+    if(![IO.File]::Exists($path) -or (Get-Item -LiteralPath $path).Length -gt 1024 -or
+        (Get-FileHash -LiteralPath $path).Hash -cne $Target.digest){return}
+    Write-LobbyConfig $path ([Text.Encoding]::ASCII.GetBytes((Get-LobbyQuickJoinUnavailable)+"`r`n")) $Target.digest
+}
 function Set-LobbyKeys([string]$Exe,[string]$AssetsRoot){
     Assert-LobbyClientPath $Exe
     if(!(Test-Path -LiteralPath $Exe -PathType Leaf) -or (Split-Path $Exe -Leaf) -ine 'hl.exe'){throw 'Choose hl.exe from Counter-Strike 1.6.'}
@@ -74,6 +114,10 @@ function Set-LobbyKeys([string]$Exe,[string]$AssetsRoot){
     # GoldSrc splits +exec arguments at hyphens before its config parser runs.
     # Keep the canonical cfg for existing userconfig and manual callers.
     Write-LobbyConfig (Join-Path $game 'reflexcore_lobby.cfg') ([Text.Encoding]::ASCII.GetBytes("exec reflexcore-lobby.cfg`r`n"))
+    $join=Get-LobbyQuickJoinPath $Exe
+    if(![IO.File]::Exists($join)){
+        Write-LobbyConfig $join ([Text.Encoding]::ASCII.GetBytes((Get-LobbyQuickJoinUnavailable)+"`r`n")) 'absent'
+    }
     $cfg=Join-Path $game 'userconfig.cfg'
     Assert-LobbyClientPath $cfg
     [byte[]]$prefix=@()

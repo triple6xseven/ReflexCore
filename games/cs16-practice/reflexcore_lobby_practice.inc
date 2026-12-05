@@ -93,17 +93,29 @@ bool:practice_position(const Float:center[3],index,Float:position[3],trace) {
     return !get_tr2(trace,TR_StartSolid) && !get_tr2(trace,TR_AllSolid) && fraction>=1.0;
 }
 
-refill_practice_grenades(id) {
-    if (!is_user_alive(id)) return;
+bool:studio_practice_supplies() {
+    return get_cvar_num("rc_lobby_studio") != 0 && get_cvar_num("rc_lobby_supplies") != 0;
+}
+
+fill_lobby_grenades(id) {
     for (new k=0;k<sizeof(PRACTICE_WEAPONS);k++) {
         new weapon=PRACTICE_WEAPONS[k];
-        if (g_practice_inventory_life!=g_player_life[id])
-            g_practice_inventory[k]=user_has_weapon(id,weapon) ? cs_get_user_bpammo(id,weapon) : 0;
         if (!user_has_weapon(id,weapon) && give_item(id,PRACTICE_NAMES[k])<=0) continue;
         new limit=weapon==CSW_FLASHBANG ? 2 : 1;
         if (cs_get_user_bpammo(id,weapon)<limit) cs_set_user_bpammo(id,weapon,limit);
     }
+}
+
+refill_practice_grenades(id) {
+    if (!is_user_alive(id) || studio_practice_supplies()) return;
+    if (g_practice_inventory_life!=g_player_life[id]) {
+        for (new k=0;k<sizeof(PRACTICE_WEAPONS);k++) {
+            new weapon=PRACTICE_WEAPONS[k];
+            g_practice_inventory[k]=user_has_weapon(id,weapon) ? cs_get_user_bpammo(id,weapon) : 0;
+        }
+    }
     g_practice_inventory_life=g_player_life[id];
+    fill_lobby_grenades(id);
 }
 
 restore_practice_inventory(id,userid) {

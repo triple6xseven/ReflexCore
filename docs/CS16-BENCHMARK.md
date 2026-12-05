@@ -52,7 +52,9 @@ The local Rust adapter waits for a live Terrorist carrying C4, reads the current
 The CLI equivalent, from the project root with the same isolated practice plugin enabled:
 
 ```powershell
-.	argeteleaseeflexcore.exe cs16 practice <mailbox> auto --allow-offline --stationary-opponent
+.	arget
+elease
+eflexcore.exe cs16 practice <mailbox> auto --allow-offline --stationary-opponent
 ```
 
 Automatic mode currently covers the plant objective on supported GoldSrc BSP v30 demolition maps. Ladders, jumps, crouching passages, moving geometry, point-only bombsites, hostage/assassination objectives and full adversarial matches across arbitrary maps require additional adapters or movement skills. The existing `de_reflex_lab` match remains the verified win baseline. Separate a successful route plan, a verified plant and a verified match win in all measurements.
@@ -104,3 +106,9 @@ The harness temporarily loads the explicitly supplied plugin and restores the pr
 -Remember records only corroborated discharge samples and correct friendly or occluded rejections in the existing SQLite database. The fixture uses a separate bounded table and honors Learning Off. Timeout, cancellation and no-discharge timer failures remain in benchmark data. No recorded sample activates a policy or trains weights.
 
 For interactive play with a human and an independent bot on Dust II, use the [local team lobby](CS16-LOCAL-TEAM.md).
+
+## Practice configuration qualification
+
+The owned Windows GoldSrc fixture checks a verified server and fresh player on loopback. A separate observer reads both inventories after round start, depletes the grenade supply, and observes refill for the same player and teammate in the same round. The observer reads the 540-second timer message separately from the configuration requests. This measures stock and replenishment under engine inventory limits. It does not measure grenade aim, technique, late purchasing, or a full spectator session.
+
+A separate real Studio service run started from the disconnected main menu. The explicit Join restart offer, normal exit, replacement process, matching UDP endpoint and fresh server player record all agreed. The F8 target file lifecycle passed in that run. Windows withheld foreground from the fixture, so physical F8 dispatch remains open. See [local team controls](CS16-LOCAL-TEAM.md) for the supported path.
