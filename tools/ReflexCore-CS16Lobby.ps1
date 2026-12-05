@@ -153,7 +153,7 @@ function Start-Lobby {
     [IO.File]::WriteAllText((Join-Path $lobby 'plugins.ini'),"reflexcore_lobby.amxx`r`n")
     $commands=@('hostname "ReflexCore | Local team play"','sv_lan 1','rc_practice_enabled 0','mp_autoteambalance 0','mp_limitteams 0','mp_freezetime 1','mp_startmoney 16000','mp_logdetail 3','yb_quota 0','log on','meta list','amxx plugins')
     if($ServiceRoot){
-        $commands+=@('rc_lobby_studio 1','mp_autokick 0','mp_buytime 99','mp_roundtime 9')
+        $commands+=@('rc_lobby_studio 1','rc_lobby_supplies 1','mp_autokick 0','mp_buytime 99','mp_roundtime 9')
     }
     if($lanAddress){$commands+="rc_lobby_host $lanAddress"}
     if($ProbeRound){$commands+='mp_roundtime 1';$commands+='mp_c4timer 15'}
@@ -229,8 +229,28 @@ function Get-LobbyClientPath([switch]$OwnedProbe) {
     Resolve-LobbyClient $private $configured -OwnedProbe:$OwnedProbe
 }
 function Start-PrimaryLobbyClient([string]$Image,[string]$Address,[int]$Port) {
+    if($ServiceRoot){[void](Publish-StudioQuickJoin $Image)}
     $argsLine="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $($Port+1) +exec reflexcore_lobby.cfg +setinfo _rcspec 0 +connect " + $Address + ':' + $Port
     Start-Process -FilePath $Image -WorkingDirectory (Split-Path $Image) -ArgumentList $argsLine -PassThru
+}
+function Publish-StudioQuickJoin([string]$Image,[switch]$AlreadyConfigured) {
+    if(!$script:lobbyWitness.endpoint -or (Test-InlineLobbyCancelled)){return $false}
+    try {
+        if($AlreadyConfigured){
+            $binding=Join-Path (Split-Path $Image -Parent) 'cstrike/reflexcore-lobby.cfg'
+            Assert-LobbyClientPath $binding
+            if(![IO.File]::Exists($binding) -or (Get-Item -LiteralPath $binding).Length -gt 16384 -or
+                (Get-FileHash -LiteralPath $binding).Hash -cne (Get-FileHash -LiteralPath (Join-Path $assets 'reflexcore-lobby.cfg')).Hash){
+                return $false
+            }
+        }
+        $target=Set-LobbyQuickJoinTarget $Image $script:lobbyWitness.endpoint
+        $script:quickJoinTargets[$target.path]=$target
+        return $true
+    }catch{
+        # A read-only or user-modified cfg must not prevent ordinary Join.
+        return $false
+    }
 }
 function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][string]$Kind='auto',[switch]$OwnedProbe) {
     if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
@@ -249,7 +269,6 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
         if($client.ProcessName -ne 'hl' -or !(Test-Path -LiteralPath (Join-Path (Split-Path $client.Path) 'cstrike/liblist.gam'))){
             throw 'The open client is not a supported Counter-Strike 1.6 installation.'
         }
-        $game=Join-Path (Split-Path $client.Path) 'cstrike'
         $player=if($ServiceRoot){Get-ConnectedLobbyPlayer $client $script:lobbyAddonRoot (Split-Path $ServiceRoot -Leaf)}
         if($Kind -eq 'confirm'){
             $offer=$script:joinOffer
@@ -260,11 +279,11 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
             }
         }else{$script:joinOffer=$null}
         $restartKeys=Set-LobbyKeysForRunningClient $client.Path $client.StartTime.ToUniversalTime() $assets
+        $quickJoin=if($ServiceRoot){Publish-StudioQuickJoin $client.Path}else{$false}
         if($player){
             if($restartKeys){return "Connected to player #$player. New F9 keys are saved. Restart the client once and reconnect to load them."}
             return "Connected to player #$player at ${address}:$port. Join T or CT, then press F9."
         }
-        Write-LobbyConfig (Join-Path $game 'reflexcore-join.cfg') ([Text.Encoding]::ASCII.GetBytes("exec reflexcore-lobby.cfg`r`nsetinfo _rcspec 0`r`nconnect ${address}:$port`r`n"))
         if($ServiceRoot){Watch-InlineLobbyJoin $client}
         $steam=$client.Path -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'
         if($Kind -ne 'confirm'){
@@ -272,7 +291,10 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
                 path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45);action=$(if($steam){'steam'}else{'restart'})}
             if($steam){return "Open Steam client found. Choose Leave current match and join to play on ${address}:$port."}
             if($restartKeys){return "Keys saved. Choose Restart CS and join to load them and join ${address}:$port. Your current match stays open until you confirm."}
-            return "Press F8 in the game to join ${address}:$port now, or choose Restart CS and join. Your current match stays open until you choose."
+            if($quickJoin){
+                return "F8 connects to ${address}:$port when the game accepts the bind. If the main menu ignores F8, choose Restart CS and join."
+            }
+            return "Quick join is unavailable. Choose Restart CS and join to use the verified server address."
         }
         if($steam){
             Start-Process "steam://connect/${address}:$port" -ErrorAction Stop

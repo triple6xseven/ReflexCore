@@ -204,6 +204,7 @@ public sealed partial class StudioWindow
         Space(play, profiles, 4);
         Add(profiles, "Aim profile: Normal", () => PlayAction(() => csLobby.Request("aim", "normal")));
         Add(profiles, "Aim profile: Precision", () => PlayAction(() => csLobby.Request("aim", "precision")));
+        Add(profiles, "Aim profile: Fast", () => PlayAction(() => csLobby.Request("aim", "fast")));
 
         var lastRound = "";
         var lastRunning = false;
@@ -263,11 +264,12 @@ public sealed partial class StudioWindow
             if (goal.Length > 0)
             {
                 var camera = csLobby.Actor("camera");
+                var bombSeconds = csLobby.Actor("bomb_seconds");
                 actor.Text = "Team " + Display(csLobby.Actor("team")) + "  ·  Round " + Display(csLobby.Actor("round")) +
                     "  ·  Bomb " + Display(csLobby.Actor("bomb")) +
-                    "\nGoal " + Display(goal) +
+                    (bombSeconds.Length == 0 ? "" : " (" + bombSeconds + " s)") + "\nGoal " + Display(goal) +
                     "  ·  " + Display(csLobby.Actor("reason")) + "  ·  Active aim profile: " +
-                    (csLobby.Actor("aim") == "precision" ? "Precision" : csLobby.Actor("aim") == "normal" ? "Normal" : "Unavailable") +
+                    (csLobby.Actor("aim") switch { "normal" => "Normal", "precision" => "Precision", "fast" => "Fast", _ => "Unavailable" }) +
                     (camera.Length == 0 ? "" : "  ·  Camera " + Display(camera)) +
                     "\nLast verified event  " + Display(csLobby.Actor("last"));
             }

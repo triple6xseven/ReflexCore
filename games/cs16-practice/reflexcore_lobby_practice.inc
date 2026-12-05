@@ -3,13 +3,17 @@
 #define PRACTICE_RING_TARGETS 7
 new g_practice_owner, g_practice_userid, g_practice_reflex, g_practice_target[33];
 new bool:g_practice_pending;
+new bool:g_practice_auto_fire, bool:g_practice_fast_turn;
+new Float:g_practice_fire_until, g_practice_fire_life;
+new g_hop_actor, g_hop_owner, g_hop_round=-1, Float:g_hop_ready;
 new g_practice_round=-1, g_practice_inventory_life=-1, g_practice_inventory[3];
 new const PRACTICE_WEAPONS[]={CSW_HEGRENADE, CSW_FLASHBANG, CSW_SMOKEGRENADE};
 new const PRACTICE_NAMES[][]={"weapon_hegrenade", "weapon_flashbang", "weapon_smokegrenade"};
 
 bool:practice_round() {
     // Keep diagnostic play out of the samples even after the operator stops the drill.
-    return g_round == g_practice_round || (g_practice_owner>0 && !g_practice_pending);
+    return g_round==g_practice_round || (g_practice_owner>0 && !g_practice_pending) ||
+        g_hop_actor>0 || g_round==g_hop_round;
 }
 
 bool:lobby_operator(id) {
@@ -53,14 +57,81 @@ practice_targets() {
     return count;
 }
 
-add_practice_item(menu) {
-    if (!g_practice_owner) menu_additem(menu,"Start aim practice (up to 7 targets)","15");
-    else {
-        new label[64];
-        if (g_practice_pending) copy(label,charsmax(label),"Cancel aim practice (waiting for spawn)");
-        else formatex(label,charsmax(label),"Stop aim practice (%d targets alive)",practice_targets());
-        menu_additem(menu,label,"16");
+practice_menu_label(label[],size) {
+    if (!g_practice_owner) copy(label,size,"Start aim practice (up to 7)");
+    else if (g_practice_pending) copy(label,size,"Cancel practice (waiting for spawn)");
+    else formatex(label,size,"Stop aim practice (%d targets)",practice_targets());
+}
+
+bool:active_aim_drill() {
+    return g_practice_owner>0 && !g_practice_pending && g_reflex_userid==g_practice_reflex &&
+        g_practice_round==g_round;
+}
+
+change_practice_control(id,item) {
+    if (get_user_userid(id)!=g_practice_userid) {
+        client_print(id,print_chat,"[ReflexCore] Start your aim practice first.");
+    } else if (item==2) {
+        g_practice_auto_fire=!g_practice_auto_fire;
+        g_practice_fire_until=0.0;
+    } else if (item==4) {
+        g_practice_fast_turn=!g_practice_fast_turn;
+        g_yaw_velocity=g_pitch_velocity=0.0;
+    } else if (g_practice_auto_fire || !active_aim_drill() || !practice_targets()) {
+        client_print(id,print_chat,"[ReflexCore] Single shots need live targets and Practice fire: Manual.");
+    } else {
+        g_practice_fire_until=get_gametime()+2.0;
+        g_practice_fire_life=g_player_life[g_reflex];
+        client_print(id,print_chat,"[ReflexCore] One eligible shot requested. Expires in two seconds.");
     }
+    return bot_menu(id);
+}
+
+bool:practice_fire_allowed(contact,Float:now) {
+    if (!active_aim_drill()) return true;
+    return practice_owned_target(contact) && (g_practice_auto_fire ||
+        (g_practice_fire_until>now && g_practice_fire_life==g_player_life[g_reflex]));
+}
+
+bool:consume_practice_trigger(Float:now,clipBefore,clipAfter) {
+    if (!active_aim_drill() || g_practice_auto_fire || g_practice_fire_until<=now ||
+        g_practice_fire_life!=g_player_life[g_reflex] || clipAfter<0 || clipAfter>=clipBefore) return false;
+    g_practice_fire_until=0.0;
+    return true;
+}
+
+report_practice_trigger() {
+    if (g_practice_owner && is_user_connected(g_practice_owner) && get_user_userid(g_practice_owner)==g_practice_userid)
+        client_print(g_practice_owner,print_chat,"[ReflexCore] Shot confirmed (magazine decreased).");
+}
+
+bool:practice_quick_turn(contact) {
+    return g_practice_fast_turn && active_aim_drill() && practice_owned_target(contact);
+}
+
+reset_actor_hop() {
+    if (g_hop_actor) g_hop_round=g_round;
+    g_hop_owner=g_hop_actor=0;
+    g_hop_ready=0.0;
+}
+
+toggle_actor_hop(id) {
+    if (g_hop_actor) reset_actor_hop();
+    else if (owned_reflex() && get_cvar_num("rc_lobby_studio")) {
+        g_hop_actor=g_reflex_userid;
+        g_hop_owner=get_user_userid(id);
+        cancel_approach(lr_goal_changed);
+        g_hop_round=g_round;
+    } else client_print(id,print_chat,"[ReflexCore] Start your Studio teammate first.");
+    return bot_menu(id);
+}
+
+bool:practice_hop(Float:now,Float:speed,bool:combat) {
+    if (!g_hop_actor || g_hop_actor!=g_reflex_userid || combat || g_hold || speed<130.0 ||
+        now<g_hop_ready || now<g_jump_until || g_look_fixed || !(pev(g_reflex,pev_flags)&FL_ONGROUND) ||
+        pev(g_reflex,pev_waterlevel)>1 || pev(g_reflex,pev_movetype)!=MOVETYPE_WALK) return false;
+    g_hop_ready=now+0.25;
+    return true;
 }
 
 bool:near_practice_spawn(const Float:center[3],CsTeams:team) {
@@ -93,17 +164,29 @@ bool:practice_position(const Float:center[3],index,Float:position[3],trace) {
     return !get_tr2(trace,TR_StartSolid) && !get_tr2(trace,TR_AllSolid) && fraction>=1.0;
 }
 
-refill_practice_grenades(id) {
-    if (!is_user_alive(id)) return;
+bool:studio_practice_supplies() {
+    return get_cvar_num("rc_lobby_studio") != 0 && get_cvar_num("rc_lobby_supplies") != 0;
+}
+
+fill_lobby_grenades(id) {
     for (new k=0;k<sizeof(PRACTICE_WEAPONS);k++) {
         new weapon=PRACTICE_WEAPONS[k];
-        if (g_practice_inventory_life!=g_player_life[id])
-            g_practice_inventory[k]=user_has_weapon(id,weapon) ? cs_get_user_bpammo(id,weapon) : 0;
         if (!user_has_weapon(id,weapon) && give_item(id,PRACTICE_NAMES[k])<=0) continue;
         new limit=weapon==CSW_FLASHBANG ? 2 : 1;
         if (cs_get_user_bpammo(id,weapon)<limit) cs_set_user_bpammo(id,weapon,limit);
     }
+}
+
+refill_practice_grenades(id) {
+    if (!is_user_alive(id) || studio_practice_supplies()) return;
+    if (g_practice_inventory_life!=g_player_life[id]) {
+        for (new k=0;k<sizeof(PRACTICE_WEAPONS);k++) {
+            new weapon=PRACTICE_WEAPONS[k];
+            g_practice_inventory[k]=user_has_weapon(id,weapon) ? cs_get_user_bpammo(id,weapon) : 0;
+        }
+    }
     g_practice_inventory_life=g_player_life[id];
+    fill_lobby_grenades(id);
 }
 
 restore_practice_inventory(id,userid) {
@@ -129,6 +212,9 @@ stop_aim_practice() {
     new owner=g_practice_owner,userid=g_practice_userid;
     g_practice_owner=g_practice_userid=g_practice_reflex=0;
     g_practice_pending=false;
+    g_practice_auto_fire=g_practice_fast_turn=false;
+    g_practice_fire_until=0.0;
+    g_yaw_velocity=g_pitch_velocity=0.0;
     restore_practice_inventory(owner,userid);
     g_practice_inventory_life=-1;
     for (new id=1;id<=get_maxplayers();id++) {
@@ -189,16 +275,20 @@ service_aim_practice() {
         if ((team==CS_TEAM_T || team==CS_TEAM_CT) && near_practice_spawn(center,team))
             start_aim_practice(center,team);
     }
+    if (g_practice_owner && g_practice_fire_until>0.0 && get_gametime()>=g_practice_fire_until) {
+        g_practice_fire_until=0.0;
+        client_print(g_practice_owner,print_chat,"[ReflexCore] Shot request expired. No discharge confirmed.");
+    }
     if (g_practice_owner && !g_practice_pending) refill_practice_grenades(g_practice_owner);
 }
 
-set_aim_practice(id,bool:enable) {
+set_aim_practice(id,bool:enable,bool:from_bot_menu=false) {
     if (!lobby_operator(id)) return PLUGIN_HANDLED;
     if (!enable) {
         if (get_user_userid(id)==g_practice_userid) stop_aim_practice();
-        return show_lobby(id);
+        return from_bot_menu ? bot_menu(id) : show_lobby(id);
     }
-    if (g_practice_owner) return show_lobby(id);
+    if (g_practice_owner) return from_bot_menu ? bot_menu(id) : show_lobby(id);
     if (!get_cvar_num("rc_lobby_studio") || !owned_reflex() ||
         get_user_userid(id)!=g_leader_userid || get_playersnum(1)>=get_maxplayers()) {
         client_print(id,print_chat,"[ReflexCore] Practice needs your Studio teammate and at least one free slot.");
@@ -210,6 +300,6 @@ set_aim_practice(id,bool:enable) {
     g_practice_pending=true;
     service_aim_practice();
     if (g_practice_pending)
-        client_print(id,print_chat,"[ReflexCore] Armed. Targets appear when Reflex returns to a team spawn. Cancel with H.");
-    return show_lobby(id);
+        client_print(id,print_chat,"[ReflexCore] Armed. Targets appear when Reflex returns to a team spawn. Cancel from J.");
+    return from_bot_menu ? bot_menu(id) : show_lobby(id);
 }

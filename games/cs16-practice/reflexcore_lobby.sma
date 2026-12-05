@@ -5,6 +5,7 @@
 #include "reflexcore_lobby_actor.inc"
 #include "reflexcore_lobby_pilot.inc"
 #include "reflexcore_lobby_practice.inc"
+#include "reflexcore_lobby_menu.inc"
 
 new g_ammo[33], g_bhop[33];
 new g_watch[33], g_watch_life[33];
@@ -13,6 +14,7 @@ public plugin_init()
 {
     register_plugin("ReflexCore Local Lobby", LOBBY_VERSION, "ReflexCore");
     register_clcmd("rc_lobby", "show_lobby");
+    register_team_menu();
     // Older open clients still have rc_lobby_enable bound to F9.
     register_clcmd("rc_lobby_enable", "toggle_pilot");
     register_clcmd("rc_pilot", "toggle_pilot");
@@ -27,6 +29,7 @@ public plugin_init()
     set_pcvar_num(g_pilot_api,0);
     set_pcvar_num(g_pilot_ack,0);
     register_cvar("rc_lobby_studio","0");
+    register_cvar("rc_lobby_supplies","0");
     register_clcmd("rc_lobby_bhop", "toggle_bhop");
     register_forward(FM_PlayerPreThink, "held_jump");
     register_clcmd("rc_bot_menu","bot_menu");
@@ -100,40 +103,15 @@ bool:spectator_client(id)
 public show_lobby(id)
 {
     if (!local_player(id)) return PLUGIN_HANDLED;
-    new title[120], occupied=get_playersnum(1);
-    formatex(title,charsmax(title),"ReflexCore | Aim profile: %s^nSlots: %d/%d (%d free)",
-        g_precision ? "Precision" : "Normal",occupied,get_maxplayers(),get_maxplayers()-occupied);
-    new menu = menu_create(title, "choose");
-    menu_additem(menu,g_precision ? "Aim profile: Normal" : "Aim profile: Normal (active)","12");
-    menu_additem(menu,g_precision ? "Aim profile: Precision (active)" : "Aim profile: Precision","13");
-    menu_additem(menu,"Follow me","5");
-    menu_additem(menu,"Play Objective","8");
-    menu_additem(menu,"Hold / Cover","6");
-    menu_additem(menu,"Spectate ReflexCore / stop watching","9");
-    menu_additem(menu,"Play on my team","0");
-    menu_additem(menu,"Play against me","1");
-    menu_additem(menu,"Add T bot","14");
-    menu_additem(menu,"Add CT bot","2");
-    add_practice_item(menu);
-    menu_additem(menu,"Bot settings (J)","10");
-    menu_additem(menu,"Restart round","4");
-    menu_additem(menu,"Regroup","11");
-    menu_display(id, menu);
+    open_team_menu(id,0);
     return PLUGIN_HANDLED;
 }
 
-public choose(id, menu, item)
+team_action(id,item)
 {
-    new info[8], access, callback, name[64];
-    if (item >= 0) {
-        menu_item_getinfo(menu,item,access,info,charsmax(info),name,charsmax(name),callback);
-        item=str_to_num(info);
-    }
-    menu_destroy(menu);
-    if (item == MENU_EXIT || !local_player(id)) return PLUGIN_HANDLED;
+    if (!local_player(id)) return PLUGIN_HANDLED;
     if (item == 10) return bot_menu(id);
     if (item == 14) return add_t(id);
-    if (item == 15 || item == 16) return set_aim_practice(id,item == 15);
     if (item == 2) return add_ct(id);
     if (item == 3) return clear_bots(id);
     if (item == 4) return restart_round(id);
@@ -162,11 +140,7 @@ public choose(id, menu, item)
         client_print(id,print_chat,"[ReflexCore] Playing the current objective.");
         return PLUGIN_HANDLED;
     }
-    if (item == 12 || item == 13) {
-        actor_order(item == 13 ? "precision" : "normal");
-        client_print(id,print_chat,"[ReflexCore] Aim profile: %s",g_precision ? "Precision" : "Normal");
-        return show_lobby(id);
-    }
+    if (item == 18) return open_aim_profile_menu(id);
     new CsTeams:team = cs_get_user_team(id);
     if (team != CS_TEAM_T && team != CS_TEAM_CT) {
         client_print(id, print_chat, "[ReflexCore] Join T or CT first.");
@@ -234,8 +208,12 @@ public toggle_ammo(id) {
 public refill_wallets() {
     service_aim_practice();
     if (!lobby_is_local()) return;
+    new bool:supplies=studio_practice_supplies();
+    if (supplies && owned_reflex() && is_user_alive(g_reflex)) fill_lobby_grenades(g_reflex);
     for (new id = 1; id <= get_maxplayers(); id++) {
         if (!local_player(id)) continue;
+        if (supplies && !spectator_client(id) && is_user_alive(id) && get_user_userid(id)==g_leader_userid)
+            fill_lobby_grenades(id);
         new addr[32], host[24], port[8], path[80];
         get_user_ip(id, addr, charsmax(addr));
         strtok(addr, host, charsmax(host), port, charsmax(port), ':');
@@ -264,6 +242,8 @@ public held_jump(id) {
         set_pev(id, pev_oldbuttons, pev(id, pev_oldbuttons) & ~IN_JUMP);
 }
 public client_putinserver(id) {
+    g_team_menu_theme[id]=0;
+    g_team_menu_open[id]=false;
     if (g_pilot_id == id) release_pilot("client_changed", false);
     g_watch[id]=0;
     g_watch_life[id]=-1;
@@ -284,6 +264,8 @@ public client_putinserver(id) {
     }
 }
 public client_disconnected(id) {
+    g_team_menu_open[id]=false;
+    if (get_user_userid(id)==g_hop_owner || id==g_reflex) reset_actor_hop();
     if (g_practice_owner == id || id == g_reflex) stop_aim_practice();
     g_practice_target[id]=0;
     g_watch[id]=0;
@@ -351,10 +333,11 @@ public lobby_round_end(){
 }
 
 actor_order(const order[]){
-    if(equal(order,"precision") || equal(order,"normal")){
-        new bool:precision=bool:equal(order,"precision");
-        if(g_precision==precision) return;
-        g_precision=precision;
+    new AimProfile:profile;
+    if(equal(order,"normal") || equal(order,"precision") || equal(order,"fast")){
+        profile=equal(order,"fast") ? aim_fast : (equal(order,"precision") ? aim_precision : aim_normal);
+        if(g_aim_profile==profile || (profile==aim_fast && !fast_scope())) return;
+        g_aim_profile=profile;
         g_yaw_velocity=g_pitch_velocity=0.0;
         g_precision_lost_at=0.0;
         g_burst=0;
@@ -365,6 +348,7 @@ actor_order(const order[]){
         g_hold=bool:equal(order,"hold");
         g_roam=bool:equal(order,"objective");
         g_manual_follow=bool:(equal(order,"follow") || equal(order,"regroup"));
+        if(g_manual_follow) share_rally_point();
         g_following=bool:equal(order,"regroup");
         g_site_choice=-1;
         g_site_failed[0]=g_site_failed[1]=g_site_route_failures=0;
@@ -391,7 +375,7 @@ public lobby_state(){
             if(delete_file(path)){
                 trim(line);
                 if(equal(line,"hold")||equal(line,"follow")||equal(line,"regroup")||
-                   equal(line,"objective")||equal(line,"normal")||equal(line,"precision")) actor_order(line);
+                   equal(line,"objective")||equal(line,"normal")||equal(line,"precision")||equal(line,"fast")) actor_order(line);
             }
         }
     }
@@ -403,12 +387,13 @@ public lobby_state(){
     copy(bomb,charsmax(bomb),g_bomb);
     if(!g_plant_observed && owned_reflex() && user_has_weapon(g_reflex,CSW_C4)) copy(bomb,charsmax(bomb),"carried");
     fprintf(status,"schema=reflexcore.cs16.actor.v1^nversion=%s^ngoal=%s^naim=%s^nreason=%s^nteam=%s^nround=%d^nlife=%d^nbomb=%s^nlast=%s^nlearning_samples=%d^n",
-        LOBBY_VERSION,g_goal,g_precision ? "precision" : "normal",g_reason,team==CS_TEAM_T ? "t" : (team==CS_TEAM_CT ? "ct" : "none"),
+        LOBBY_VERSION,g_goal,AIM_PROFILE_KEYS[_:g_aim_profile],g_reason,team==CS_TEAM_T ? "t" : (team==CS_TEAM_CT ? "ct" : "none"),
         g_round,g_reflex ? g_player_life[g_reflex] : 0,bomb,g_last,g_lr_seq);
     if(g_lr_session[0]) fprintf(status,"actor_session=%s^n",g_lr_session);
     write_pilot_fields(status);
+    if(g_plant_observed) fprintf(status,"bomb_seconds=%d^n",max(0,floatround(g_bomb_deadline-get_gametime(),floatround_ceil)));
     fprintf(status,"practice=%s^npractice_targets=%d^n",g_practice_owner ?
-        (g_practice_pending ? "armed" : "active") : (practice_round() ? "finished" : "off"),
+        (g_practice_pending ? "armed" : "active") : (g_round==g_practice_round ? "finished" : "off"),
         g_practice_owner ? practice_targets() : 0);
     write_actor_observations(status);
     fprintf(status,"camera=%s^nmove_start_ms=%d^nshot_ms=%d^ndamage_reaction_ms=%d^n",
@@ -440,6 +425,7 @@ release_watch_target(id) {
 
 public update_watchers() {
     for (new id=1;id<=get_maxplayers();id++) {
+        refresh_team_hud(id);
         if (!g_watch[id]) continue;
         if (!local_player(id) || cs_get_user_team(id)!=CS_TEAM_SPECTATOR ||
             !owned_reflex() || g_watch[id]!=g_reflex_userid) {g_watch[id]=0;continue;}
@@ -485,53 +471,66 @@ public probe_menu(data[],task){
     new id=task-11000;
     if(!local_player(id) || get_user_userid(id)!=data[0]) return;
     amxclient_cmd(id,"rc_lobby");
-    new old, menu, page;
-    player_menu_info(id,old,menu,page);
-    if(menu<0) return;
+    new menu,keys;get_user_menu(id,menu,keys);
+    if(menu!=g_team_menu_id) return;
     server_print("Lobby H command opened the team menu");
-    choose(id, menu, 4);
+    amxclient_cmd(id,"menuselect","3");
     if (!g_hold) return;
     show_lobby(id);
-    player_menu_info(id,old,menu,page);
-    if (menu < 0) return;
-    choose(id, menu, 2);
+    amxclient_cmd(id,"menuselect","1");
     if (g_hold || g_leader_userid != get_user_userid(id)) return;
     show_lobby(id);
-    player_menu_info(id,old,menu,page);
-    if (menu < 0) return;
-    choose(id, menu, 3);
+    amxclient_cmd(id,"menuselect","2");
     if (!g_roam) return;
     server_print("Lobby probe confirmed hold, follow and FreeRoam");
     show_lobby(id);
-    player_menu_info(id,old,menu,page);
-    if (menu < 0) return;
-    // Exercise the real menu callback for the opposing-team item.
-    choose(id, menu, 7);
+    amxclient_cmd(id,"menuselect","9");
+    amxclient_cmd(id,"menuselect","1");
 }
 
 
 
 public bot_menu(id) {
     if (!lobby_operator(id)) return PLUGIN_HANDLED;
-    new title[80], occupied=get_playersnum(1);
-    formatex(title,charsmax(title),"Bot settings | %d/%d slots (%d free)",occupied,get_maxplayers(),get_maxplayers()-occupied);
-    new m=menu_create(title,"bot_choice");
-    menu_additem(m,"Easy opponents");
-    menu_additem(m,"Normal opponents");
-    menu_additem(m,"Hard opponents");
-    menu_additem(m,"Add CT bot");
-    menu_additem(m,"Add T bot");
-    menu_additem(m,"Remove all bots");
-    menu_display(id,m);
+    new title[110],occupied=get_playersnum(1),label[72];
+    formatex(title,charsmax(title),"Reflex practice  |  %d/%d slots^nH: Team controls",occupied,get_maxplayers());
+    new menu=menu_create(title,"bot_choice");
+    practice_menu_label(label,charsmax(label));
+    menu_additem(menu,label,"drill");
+    menu_additem(menu,g_practice_auto_fire ? "Practice fire: Automatic" : "Practice fire: Manual","trigger");
+    menu_additem(menu,"Request one eligible shot","shot");
+    menu_additem(menu,g_practice_fast_turn ? "Quick turn: On" : "Quick turn: Off","turn");
+    menu_additem(menu,g_hop_actor ? "Teammate bunny hop: On" : "Teammate bunny hop: Off","hop");
+    menu_additem(menu,"Add T bot","t");
+    menu_additem(menu,"Add CT bot","ct");
+    menu_additem(menu,"Remove all bots","clear");
+    menu_additem(menu,"Easy opponents","easy");
+    menu_additem(menu,"Normal opponents","medium");
+    menu_additem(menu,"Hard opponents","hard");
+    menu_additem(menu,"Restore classic H text","classic");
+    menu_display(id,menu);
     return PLUGIN_HANDLED;
 }
-public bot_choice(id,m,item) {
-    menu_destroy(m);
-    if (!lobby_operator(id) || item<0) return PLUGIN_HANDLED;
-    if (item==3) return add_ct(id);
-    if (item==4) return add_t(id);
-    if (item==5) return clear_bots(id);
-    set_cvar_num("yb_difficulty",item*2);
-    client_print(id,print_chat,"[ReflexCore] New bot difficulty: %d. Existing players retained.",get_cvar_num("yb_difficulty"));
-    return PLUGIN_HANDLED;
+
+public bot_choice(id,menu,item) {
+    new command[12],access,callback;
+    if(item>=0) menu_item_getinfo(menu,item,access,command,charsmax(command),_,_,callback);
+    menu_destroy(menu);
+    if(!lobby_operator(id) || item<0) return PLUGIN_HANDLED;
+    if(equal(command,"drill")) return set_aim_practice(id,!g_practice_owner,true);
+    if(equal(command,"trigger")) return change_practice_control(id,2);
+    if(equal(command,"shot")) return change_practice_control(id,3);
+    if(equal(command,"turn")) return change_practice_control(id,4);
+    if(equal(command,"hop")) return toggle_actor_hop(id);
+    if(equal(command,"t")) return add_t(id);
+    if(equal(command,"ct")) return add_ct(id);
+    if(equal(command,"clear")) return clear_bots(id);
+    if(equal(command,"classic")){
+        g_team_menu_theme[id]=sizeof(TEAM_THEMES)-1;
+        return show_lobby(id);
+    }
+    new difficulty=equal(command,"easy") ? 0 : (equal(command,"medium") ? 2 : 4);
+    set_cvar_num("yb_difficulty",difficulty);
+    client_print(id,print_chat,"[ReflexCore] New bot difficulty: %d. Existing players retained.",difficulty);
+    return bot_menu(id);
 }

@@ -1,12 +1,20 @@
 #include <fakemeta>
 #include <csx>
 
-#define LOBBY_VERSION "1.4"
+#define LOBBY_VERSION "1.6"
 #define PLAYER_LIMIT 32
 
 new g_reflex, g_reflex_userid, g_leader_userid;
 new g_player_life[PLAYER_LIMIT+1], g_round, bool:g_frozen=true;
-new bool:g_hold, bool:g_roam, bool:g_precision, bool:g_manual_follow;
+enum AimProfile { aim_normal, aim_precision, aim_fast };
+new AimProfile:g_aim_profile=aim_normal;
+new const AIM_PROFILE_KEYS[][]={"normal","precision","fast"};
+new const AIM_PROFILE_LABELS[][]={"Normal","Precision","Fast"};
+new bool:g_hold, bool:g_roam, bool:g_manual_follow;
+
+bool:fast_scope() {
+    return is_dedicated_server() && get_cvar_num("rc_lobby_studio") && get_cvar_num("sv_lan");
+}
 new Float:g_perception_at, Float:g_contact_at, Float:g_damage_at, Float:g_scan_until, Float:g_scan_yaw;
 new Float:g_leader_idle, Float:g_leader_sample[3], Float:g_trail[16][3];
 new g_trail_next, g_trail_count, g_trail_userid, g_trail_life;
@@ -27,7 +35,7 @@ new bool:g_following, bool:g_anchor_valid, Float:g_anchor[3], Float:g_anchor_at;
 new g_goal[20]="follow",g_reason[36]="waiting_for_actor",g_last[32]="none";
 new bool:g_probe, g_site_choice = -1;
 new bool:g_look_fixed, Float:g_look_point[3];
-new g_bomb[14]="unknown", bool:g_plant_observed, Float:g_planted_at;
+new g_bomb[14]="unknown", bool:g_plant_observed, Float:g_planted_at, Float:g_bomb_deadline;
 new g_bomb_ent, g_defuser, g_defuser_life;
 new Float:g_last_detection[3], Float:g_detection_at;
 new Float:g_defense_position[3], Float:g_defense_lane[3], Float:g_defense_until;
@@ -210,10 +218,10 @@ Float:angle_delta(Float:value,Float:current)
     return delta;
 }
 
-Float:turn_axis(Float:current,Float:desired,&Float:velocity,Float:dt,Float:limit)
+Float:turn_axis(Float:current,Float:desired,&Float:velocity,Float:dt,Float:limit,Float:acceleration=1100.0,Float:gain=10.0)
 {
     new Float:delta=angle_delta(desired,current);
-    new Float:goal=floatclamp(delta*10.0,-limit,limit),Float:step=1100.0*dt;
+    new Float:goal=floatclamp(delta*gain,-limit,limit),Float:step=acceleration*dt;
     velocity+=floatclamp(goal-velocity,-step,step);
     if(floatabs(delta)<=floatabs(velocity*dt) && delta*velocity>0.0){
         velocity=0.0;
@@ -312,7 +320,7 @@ select_contact(CsTeams:team,const Float:eye[3])
             new Float:now=get_gametime();
             g_contact_at=now;
             g_first_discharge=0.0;
-            g_shot_at=floatmax(g_shot_at,now+(g_precision ? 0.075 : 0.035));
+            g_shot_at=floatmax(g_shot_at,now+((g_aim_profile == aim_precision) ? 0.075 : 0.035));
             g_tactical_at=0.0;
             if(g_probe) server_print("Lobby actor acquired visible contact round=%d life=%d",g_round,g_player_life[g_reflex]);
         } else {
@@ -350,6 +358,37 @@ bool:known_bomb(const Float:eye[3],Float:point[3])
     return false;
 }
 
+bool:leader_support(id,Float:point[3])
+{
+    if(pev(id,pev_flags)&FL_ONGROUND) return true;
+    new trace=create_tr2(), Float:floor[3],Float:normal[3],Float:f;
+    copy_point(floor,point);floor[2]-=104.0;
+    engfunc(EngFunc_TraceHull,point,floor,IGNORE_MONSTERS,HULL_HUMAN,id,trace);
+    get_tr2(trace,TR_flFraction,f);get_tr2(trace,TR_vecPlaneNormal,normal);
+    new bool:supported=f<1.0 && !get_tr2(trace,TR_StartSolid) && !get_tr2(trace,TR_AllSolid) && normal[2]>=0.7;
+    if(supported){get_tr2(trace,TR_vecEndPos,point);point[2]+=0.5;}
+    free_tr2(trace);
+    return supported;
+}
+
+// An explicit follow/regroup order shares one rendezvous point. Subsequent
+// movement updates require sight of the same living teammate.
+share_rally_point()
+{
+    if(!owned_reflex() || !g_leader_userid) return;
+    new CsTeams:team=cs_get_user_team(g_reflex);
+    for(new id=1;id<=get_maxplayers();id++){
+        if(!is_user_alive(id) || get_user_userid(id)!=g_leader_userid || cs_get_user_team(id)!=team ||
+            !local_player(id) || spectator_client(id) || pev(id,pev_movetype)!=MOVETYPE_WALK) continue;
+        new Float:point[3];pev(id,pev_origin,point);
+        if(!leader_support(id,point)) return;
+        if(g_trail_userid!=g_leader_userid || g_trail_life!=g_player_life[id]) g_trail_next=g_trail_count=0;
+        g_trail_userid=g_leader_userid;g_trail_life=g_player_life[id];
+        copy_point(g_anchor,point);g_anchor_at=get_gametime();g_anchor_valid=true;
+        return;
+    }
+}
+
 bool:leader_point(CsTeams:team,Float:now,Float:goal[3])
 {
     for(new id=1;id<=get_maxplayers();id++){
@@ -361,16 +400,7 @@ bool:leader_point(CsTeams:team,Float:now,Float:goal[3])
         }
         new Float:point[3],Float:eye[3];pev(id,pev_origin,point);eye_position(g_reflex,eye);
         new bool:seen=line_to(point,eye,g_reflex) && get_distance_f(point,eye)<=1600.0;
-        if(seen && !(pev(id,pev_flags)&FL_ONGROUND)){
-            // Project a visible jumping leader onto real standing support.
-            new trace=create_tr2(), Float:floor[3],Float:normal[3],Float:f;
-            copy_point(floor,point);floor[2]-=104.0;
-            engfunc(EngFunc_TraceHull,point,floor,IGNORE_MONSTERS,HULL_HUMAN,id,trace);
-            get_tr2(trace,TR_flFraction,f);get_tr2(trace,TR_vecPlaneNormal,normal);
-            seen=f<1.0 && !get_tr2(trace,TR_StartSolid) && !get_tr2(trace,TR_AllSolid) && normal[2]>=0.7;
-            if(seen){get_tr2(trace,TR_vecEndPos,point);point[2]+=0.5;}
-            free_tr2(trace);
-        }
+        if(seen) seen=leader_support(id,point);
         if(seen){
             remember_cue(cue_ally,bearing(eye,point),now);
             if(g_anchor_valid && get_distance_f(point,g_anchor)>512.0) nav_reset();
@@ -394,7 +424,7 @@ bool:leader_point(CsTeams:team,Float:now,Float:goal[3])
             copy_point(g_anchor,point);
             g_anchor_at=now;g_anchor_valid=true;
         }
-        if(!g_anchor_valid || now-g_anchor_at>6.0) return false;
+        if(!g_anchor_valid || (!g_manual_follow && now-g_anchor_at>6.0)) return false;
         copy_point(goal,g_anchor);
         return true;
     }
@@ -638,7 +668,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
             g_look_fixed=true;copy_point(g_look_point,goal);
             return;
         }
-        new Float:remaining=get_cvar_float("mp_c4timer")-(now-g_planted_at);
+        new Float:remaining=g_bomb_deadline-now;
         if(remaining < (cs_get_user_defuse(g_reflex) ? 5.2 : 10.2)){
             actor_reason("cover","insufficient_defuse_time");
             return;
@@ -790,20 +820,24 @@ public lobby_tick()
     new active_item=get_ent_data_entity(g_reflex,"CBasePlayer","m_pActiveItem");
     if(pev_valid(active_item)==2 && cs_get_weapon_id(active_item)==weapon) clip=cs_get_weapon_ammo(active_item);
     else active_item=0;
-    if(weapon!=g_last_weapon){g_last_weapon=weapon;g_burst=0;g_shot_at=now+0.16;}
-    new bool:combat=false, bool:aim_eligible=false;
+    if(weapon!=g_last_weapon){g_last_weapon=weapon;g_burst=0;g_shot_at=now+(g_aim_profile==aim_fast && fast_scope() ? 0.08 : 0.16);}
+    new bool:combat=false, bool:aim_eligible=false, bool:head_required=false, bool:fast_target=false;
     new trace=create_tr2();
     if(known_enemy(g_contact,team) && get_user_userid(g_contact)==g_contact_userid
         && g_player_life[g_contact]==g_contact_life && now-g_detection_at<0.26){
         combat=visible_body(g_contact,eye,target,trace);
         aim_eligible=combat;
-        if(combat && g_precision){
+        fast_target=combat && g_aim_profile==aim_fast && is_user_bot(g_contact) && fast_scope();
+        head_required=g_aim_profile==aim_precision;
+        if(combat && (head_required || fast_target)){
             new Float:head[3];
-            aim_eligible=visible_head(g_contact,eye,head,trace);
-            if(aim_eligible) copy_point(target,head);
+            if(visible_head(g_contact,eye,head,trace)){
+                copy_point(target,head);
+                head_required=true;
+            }else if(head_required) aim_eligible=false;
         }
     }
-    if(combat && g_precision && !aim_eligible){
+    if(combat && g_aim_profile==aim_precision && !aim_eligible){
         if(g_precision_lost_at==0.0) g_precision_lost_at=now;
     }else g_precision_lost_at=0.0;
     if(g_probe && g_contact){
@@ -845,9 +879,12 @@ public lobby_tick()
             }
         }
     }
-    g_yaw=turn_axis(g_yaw,desired_yaw,g_yaw_velocity,dt,combat && !g_precision ? 595.0 : 360.0);
+    new bool:fast_turn=fast_target || (combat && practice_quick_turn(g_contact));
+    new Float:yaw_limit=fast_turn ? 1440.0 : (combat && !(g_aim_profile == aim_precision) ? 595.0 : 360.0);
+    g_yaw=turn_axis(g_yaw,desired_yaw,g_yaw_velocity,dt,yaw_limit,fast_turn ? 7000.0 : 1100.0,fast_turn ? 22.0 : 10.0);
     g_yaw=angle_delta(g_yaw,0.0);
-    g_pitch=floatclamp(turn_axis(g_pitch,desired_pitch,g_pitch_velocity,dt,250.0),-72.0,72.0);
+    g_pitch=floatclamp(turn_axis(g_pitch,desired_pitch,g_pitch_velocity,dt,fast_turn ? 720.0 : 250.0,
+        fast_turn ? 7000.0 : 1100.0,fast_turn ? 22.0 : 10.0),-72.0,72.0);
     angles[0]=g_pitch;angles[1]=g_yaw;
     if(equal(g_goal,"plant") && !combat){
         if(weapon==CSW_C4) buttons|=IN_ATTACK;
@@ -863,14 +900,16 @@ public lobby_tick()
     }else if(combat && active_item && clip>0 && weapon!=CSW_KNIFE && now>=g_shot_at){
         if(g_probe) g_probe_ready_ticks++;
         pev(g_reflex,pev_velocity,velocity);
-        if(aim_eligible && vector_length(velocity)<(g_precision ? 32.0 : 84.0)
-            && floatabs(angle_delta(g_yaw,desired_yaw))<(g_precision ? 1.8 : 4.5)
-            && floatabs(angle_delta(g_pitch,desired_pitch))<(g_precision ? 1.8 : 4.5)){
+        new Float:speed_limit=g_aim_profile==aim_precision ? 32.0 : 84.0;
+        new Float:aim_limit=head_required ? 1.8 : (fast_target ? 3.2 : 4.5);
+        if(aim_eligible && vector_length(velocity)<speed_limit
+            && floatabs(angle_delta(g_yaw,desired_yaw))<aim_limit
+            && floatabs(angle_delta(g_pitch,desired_pitch))<aim_limit){
             new Float:actual[3],Float:direction[3],Float:line[3];
             actual[0]=angles[0]+punch[0];actual[1]=angles[1]+punch[1];
             engfunc(EngFunc_MakeVectors,actual);global_get(glb_v_forward,direction);
             for(new k=0;k<3;k++) line[k]=eye[k]+direction[k]*2300.0;
-            if(visible_hit(g_contact,eye,line,trace,g_precision)) buttons|=IN_ATTACK;
+            if(practice_fire_allowed(g_contact,now) && visible_hit(g_contact,eye,line,trace,head_required)) buttons|=IN_ATTACK;
         }
         if(g_probe && !(buttons&IN_ATTACK)) g_probe_aim_refused++;
     }
@@ -899,6 +938,7 @@ public lobby_tick()
     }
     free_tr2(trace);
     new Float:delta=angle_delta(motor_heading,g_yaw);
+    if(practice_hop(now,speed,combat)) buttons|=IN_JUMP;
     // Both paths use the owned fake client. Release GoldSrc's spawn-angle
     // correction before submitting the first view managed by this controller.
     if(g_round_ready>0.0 && speed>0.0 && g_first_move==0.0) g_first_move=now;
@@ -908,14 +948,15 @@ public lobby_tick()
     if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){
         if(g_probe) g_probe_fire_requests++;
         new after=pev_valid(active_item)==2 && cs_get_weapon_id(active_item)==weapon ? cs_get_weapon_ammo(active_item) : -1;
+        if(consume_practice_trigger(now,clip,after)) report_practice_trigger();
         if(after>=0 && clip>after){
             g_clip_decrements+=clip-after;
             if(g_contact_at>0.0 && g_first_discharge==0.0) g_first_discharge=now;
             g_burst++;
             new bool:rifle=weapon==CSW_AK47 || weapon==CSW_M4A1;
             new Float:distance=get_distance_f(eye,target);
-            if(g_precision || !rifle || distance>450.0 || g_burst>=2){
-                g_shot_at=now+(g_precision ? 0.30 : 0.21);g_burst=0;
+            if((g_aim_profile == aim_precision) || !rifle || distance>450.0 || g_burst>=2){
+                g_shot_at=now+((g_aim_profile == aim_precision) ? 0.30 : 0.21);g_burst=0;
             }else g_shot_at=now+0.105;
         }
     }
@@ -979,6 +1020,7 @@ public bomb_planting(planter)
 public bomb_planted(planter)
 {
     g_plant_observed=true;g_planted_at=get_gametime();
+    g_bomb_deadline=g_planted_at+get_cvar_float("mp_c4timer");
     g_bomb_ent=0;g_site_choice=-1;
     copy(g_bomb,charsmax(g_bomb),"planted");
     if(owned_reflex() && is_user_alive(g_reflex)) remember_cue(cue_plant,-1,get_gametime());
