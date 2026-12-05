@@ -1,9 +1,9 @@
-## Unreleased - CS 1.6 Integration Setup candidate
+## 0.7.1-alpha.2-windows.4 - Windows Preview 4
 
 - Add a separate setup for a managed Valve HLDS copy, checked upstream server extensions, prebuilt ReflexCore modules and the supported Dust II routes.
 - Add file verification and repair actions to Studio. Keep live server and player readiness separate.
 - Add **Start Dev test** for the owned Sandboxie spectator, detached ReflexVision and the ordinary player's scoped F9 connection. Preserve client bindings and remember the verified game and Studio window positions.
-- Add automatic official HLDS acquisition to CS 1.6 Integration Setup. Existing compatible server folders remain available in Advanced setup.
+- Select the installed CS 1.6 folder to install the Add-on. Setup finds ReflexCore and automatically acquires the official HLDS files. Existing compatible server folders remain available in Advanced options.
 - Include the Windows ReflexVision capture helper in Setup and Portable.
 
 ## Unreleased - Owned Studio practice supplies
