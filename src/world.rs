@@ -736,6 +736,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             .collect::<Vec<_>>()
             .as_slice()
         {
+            ["visual-fixture"] => return visual::run(),
             ["track"] => return tracking::run(),
             ["plan", rest @ ..] => return tracking::reconcile::planning::run(rest),
             ["reconcile", rest @ ..] => return tracking::reconcile::run(rest),
@@ -743,7 +744,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             ["observe", "matching"] => Setup::Matching,
             ["observe", "mismatching"] => Setup::Mismatching,
             _ => return Err(
-                "Usage: world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
+                "Usage: world visual-fixture | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
                     .into(),
             ),
         };
@@ -772,6 +773,9 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 #[path = "world/tests.rs"]
 mod tests;
+
+#[path = "world/visual.rs"]
+mod visual;
 
 #[path = "world/tracking.rs"]
 mod tracking;

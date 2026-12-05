@@ -54,6 +54,11 @@ no evidence that an action caused a save. An unrecognized readable file produces
 `unknown` without exposing bytes. The CLI emits a bounded JSON batch to stdout
 and stores no observation history.
 
+The explicit `world visual-fixture` diagnostic uses the same World State
+stream. A fresh change in the owned window's captured client area requests
+one new observation, with independent window geometry and source-closure
+readback. See [the ReflexVision fixture](REFLEXVISION.md#read-only-world-state-refresh-fixture).
+
 ## Contract
 
 `reflexcore.world.observation.v1` identifies the schema. The envelope includes

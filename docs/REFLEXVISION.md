@@ -126,3 +126,32 @@ Use a new output filename for each evaluation. The existing default evaluator us
 The [YOLOX postprocessor](https://github.com/Megvii-BaseDetection/YOLOX/blob/main/yolox/utils/boxes.py) combines objectness and class confidence before suppression. ReflexVision retains that person detector independently of scene classification. [Microsoft UFO](https://github.com/microsoft/UFO) separates responsibilities across specialized agents. Here the scene observer proposes a bounded label and independent replay annotations evaluate its usefulness.
 
 The stock opaque VGUI console has a fast negative scene check before Ollama. It checks the fill and header geometry on a subsampled image and abstains on other layouts. On a manually reviewed Dust II HLTV replay, the three sampled images showed spectator, console and menu. The stock-console check matched only the console. Raw YOLOX returned zero boxes on those three negative frames. There were no labeled visible players in them, so player recall is undefined. With those images and the two prior annotated frames, the in-memory console check took 0.210 ms median and 0.228 ms p95 (50 warm calls). This excludes capture, decoding, model loading and inference.
+
+## Read-only World State refresh fixture
+
+Build the Windows runtime and capture helper in the same output directory.
+From the source root on an unlocked desktop, run:
+
+~~~powershell
+cargo build --locked --release --bin reflexcore --bin reflex-vision-capture
+.\target\release\reflexcore.exe world visual-fixture
+~~~
+
+The diagnostic creates the existing nonactivating WinForms fixture and selects
+only its process instance and witnessed window. Windows Graphics Capture
+reports the sampled client geometry. A fresh change requests one new read of
+the existing World State stream. A separate Win32 client-area read verifies the
+transition, and the fixture closure retires the source. The command keeps no
+pixels or private window labels and sends no operator input. The fixture
+generates its own resize and repaint. A capture reset alone cannot authorize a
+refresh or prove current geometry.
+
+Reports carry the exact opaque fixture generation, capture generation, sequence,
+desktop perspective, provenance, corroboration and age. Status-only, missing,
+stale, invalid and replaced samples supply no usable geometry. One refused
+ordering or timestamp sample can trigger one repaint of the synthetic fixture
+within the original deadline. A refused frame does not advance the capture
+watermark. Repeated invalid samples end the trial. The test only
+provides a read-only geometry observation. The spectator view, actor perception,
+and YOLOX person outputs retain their existing separate contracts. See the
+[measured fixture](BENCHMARKS.md#reflexvision-desktop-refresh-fixture).

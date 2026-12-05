@@ -3,6 +3,13 @@
   "routes": [
     {
       "component": "universal",
+      "topic": "focused-terminal-and-usefulness-evidence",
+      "shard": "universal-01",
+      "keys": ["RC-AUD-006", "RC-AUD-026", "Focused completion", "desktop witness selection"],
+      "record_ids": ["focused-terminal-02", "desktop-witness-selection-01"]
+    },
+    {
+      "component": "universal",
       "topic": "engineering-evidence",
       "shard": "universal-01",
       "keys": [
