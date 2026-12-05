@@ -5,7 +5,7 @@ function Read-Cs16IntegrationJson([string]$Path, [long]$Limit=65536) {
     Assert-LobbyClientPath $Path
     $file=Get-Item -LiteralPath $Path -ErrorAction Stop
     if($file.PSIsContainer -or $file.Length -gt $Limit){throw 'Invalid CS 1.6 integration record.'}
-    Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
 function Get-Cs16IntegrationPointer([string]$StudioRoot) {
