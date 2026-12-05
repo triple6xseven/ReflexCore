@@ -420,11 +420,13 @@
         "window capture",
         "tools/ReflexCore-ReflexVision.ps1",
         "occlusion",
-        "rendered-state discrepancy"
+        "rendered-state discrepancy",
+        "Dev test preview readiness"
       ],
       "record_ids": [
         "reflexvision-wgc-fixture-01",
-        "reflexvision-rendered-discrepancy-01"
+        "reflexvision-rendered-discrepancy-01",
+        "reflexvision-dev-preview-readback-01"
       ]
     },
     {

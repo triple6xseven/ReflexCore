@@ -448,6 +448,19 @@
       "validated": "2026-12-06"
     },
     {
+      "id": "reflexvision-dev-preview-readback-01",
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "kind": "experiment",
+      "statement": "A detached-window attachment and native UI Automation cannot establish current preview content. The Dev test status checks the exact camera, generation, fresh frame and current render binding on its existing poll.",
+      "rationale": "An independent WGC read showed a blank viewport when the native control was still present and verified actual source or stream closure. The scoped evidence supports withholding preview readiness, without changing F9 or admitting a training outcome.",
+      "reference": "docs/BENCHMARKS.md",
+      "commit": "e5d9411bf6bac715144f9533e72fd07f93094d82",
+      "dependencies": ["ui/LocalPlay.cs", "ui/LocalPlayVision.cs", "tools/ReflexVision-WindowSession.cs", "docs/BENCHMARKS.md"],
+      "created": "2026-12-06",
+      "validated": "2026-12-06"
+    },
+    {
       "id": "owned-lobby-policy-01",
       "component": "bridge",
       "topic": "owned-lobby-policy",
