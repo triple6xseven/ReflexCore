@@ -1,3 +1,7 @@
+## Unreleased - Local quick join
+
+- Prepare the selected client's F8 destination when the owned Studio server is ready. Clear the matching destination on stop and retain the verified Studio Join path on clients whose main menu ignores F8.
+
 ## Unreleased - Studio lobby connection
 
 - Show join progress and server errors on the server card. Copy the running lobby's address for Favorites or copy its console join command.
