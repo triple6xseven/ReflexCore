@@ -1,11 +1,11 @@
 // ShowMenu owns numeric input. Stock CS 1.6 menu text has a fixed palette,
 // so the four RGB themes draw the same keys on the local player's HUD.
 new const TEAM_MENU_TITLE[]="ReflexCore team controls";
-new const TEAM_THEMES[][]={"Pink","Violet","Gradient","Glitter","Classic"};
-new const TEAM_ACTIONS[]={12,13,5,8,6,9,0,1,14,2,15,4,11,17};
-new const TEAM_LABELS[][]={"Normal aim","Precision aim","Follow me","Play objective",
-    "Hold / Cover","Watch Reflex / stop watching","Play on my team","Play against me",
-    "Add T bot","Add CT bot","Start aim practice","Restart round","Regroup","Menu style"};
+new const TEAM_THEMES[][]={"Pink","Purple","Gradient","Glitter","Classic"};
+new const TEAM_ACTIONS[2][7]={{5,8,6,11,18,9,17},{0,1,-1,-1,-1,-1,-1}};
+new const TEAM_LABELS[2][7][]={{"Follow me","Play objective","Hold / Cover","Regroup",
+    "Aim profile","Watch Reflex / stop watching","Menu style"},
+    {"Play on my team","Play against me","","","","",""}};
 new g_team_menu_id, g_team_hud, g_team_shadow;
 new g_team_menu_theme[33], g_team_menu_page[33], bool:g_team_menu_open[33];
 
@@ -19,20 +19,20 @@ register_team_menu() {
 team_menu_text(id,text[],size) {
     new page=g_team_menu_page[id],occupied=get_playersnum(1);
     new len=formatex(text,size,"REFLEXCORE   |   %s aim^n%d/%d slots (%d free)   |   J Practice^n^n",
-        g_precision ? "Precision" : "Normal",occupied,get_maxplayers(),get_maxplayers()-occupied);
+        AIM_PROFILE_LABELS[_:g_aim_profile],occupied,get_maxplayers(),get_maxplayers()-occupied);
     for (new k=0;k<7;k++) {
-        new index=page*7+k,action=TEAM_ACTIONS[index],label[66];
-        if (action==17) formatex(label,charsmax(label),"Menu style: %s",TEAM_THEMES[g_team_menu_theme[id]]);
-        else if (action==15) practice_menu_label(label,charsmax(label));
-        else formatex(label,charsmax(label),"%s%s",TEAM_LABELS[index],
-            (action==12 && !g_precision) || (action==13 && g_precision) ? "  [active]" : "");
+        new action=TEAM_ACTIONS[page][k],label[66];
+        if(action<0) continue;
+        if(action==17) formatex(label,charsmax(label),"Menu style: %s",TEAM_THEMES[g_team_menu_theme[id]]);
+        else if(action==18) formatex(label,charsmax(label),"Aim profile: %s",AIM_PROFILE_LABELS[_:g_aim_profile]);
+        else copy(label,charsmax(label),TEAM_LABELS[page][k]);
         len+=formatex(text[len],size-len,"%d   %s^n",k+1,label);
     }
     formatex(text[len],size-len,"^n%s     0   Close",page ? "8   Back" : "9   More");
 }
 
 open_team_menu(id,page) {
-    new keys=127|MENU_KEY_0|(page ? MENU_KEY_8 : MENU_KEY_9);
+    new keys=MENU_KEY_0|(page ? (MENU_KEY_1|MENU_KEY_2|MENU_KEY_8) : (127|MENU_KEY_9));
     g_team_menu_page[id]=page;
     g_team_menu_open[id]=true;
     if (g_team_menu_theme[id]==4) {
@@ -81,12 +81,32 @@ public team_menu_key(id,key) {
     close_team_hud(id);
     if (key==7 || key==8) open_team_menu(id,key==8);
     else if (key>=0 && key<7) {
-        new action=TEAM_ACTIONS[page*7+key];
+        new action=TEAM_ACTIONS[page][key];
+        if(action<0) return PLUGIN_HANDLED;
         if (action==17) {
             g_team_menu_theme[id]=(g_team_menu_theme[id]+1)%sizeof(TEAM_THEMES);
             open_team_menu(id,page);
         }
-        else return team_action(id,action==15 && g_practice_owner ? 16 : action);
+        else return team_action(id,action);
     }
     return PLUGIN_HANDLED;
+}
+
+open_aim_profile_menu(id) {
+    new menu=menu_create("ReflexCore aim profile","choose_aim_profile");
+    new count=fast_scope() ? sizeof(AIM_PROFILE_LABELS) : sizeof(AIM_PROFILE_LABELS)-1;
+    for(new i=0;i<count;i++){
+        new label[42];
+        formatex(label,charsmax(label),"%s%s",AIM_PROFILE_LABELS[i],i==_:g_aim_profile ? "  [active]" : "");
+        menu_additem(menu,label);
+    }
+    menu_display(id,menu);
+    return PLUGIN_HANDLED;
+}
+
+public choose_aim_profile(id,menu,item) {
+    menu_destroy(menu);
+    if(!lobby_operator(id)) return PLUGIN_HANDLED;
+    if(item>=0 && item<sizeof(AIM_PROFILE_KEYS)) actor_order(AIM_PROFILE_KEYS[item]);
+    return show_lobby(id);
 }

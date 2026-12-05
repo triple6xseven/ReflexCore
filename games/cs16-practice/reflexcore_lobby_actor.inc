@@ -1,12 +1,20 @@
 #include <fakemeta>
 #include <csx>
 
-#define LOBBY_VERSION "1.5"
+#define LOBBY_VERSION "1.6"
 #define PLAYER_LIMIT 32
 
 new g_reflex, g_reflex_userid, g_leader_userid;
 new g_player_life[PLAYER_LIMIT+1], g_round, bool:g_frozen=true;
-new bool:g_hold, bool:g_roam, bool:g_precision, bool:g_manual_follow;
+enum AimProfile { aim_normal, aim_precision, aim_fast };
+new AimProfile:g_aim_profile=aim_normal;
+new const AIM_PROFILE_KEYS[][]={"normal","precision","fast"};
+new const AIM_PROFILE_LABELS[][]={"Normal","Precision","Fast"};
+new bool:g_hold, bool:g_roam, bool:g_manual_follow;
+
+bool:fast_scope() {
+    return is_dedicated_server() && get_cvar_num("rc_lobby_studio") && get_cvar_num("sv_lan");
+}
 new Float:g_perception_at, Float:g_contact_at, Float:g_damage_at, Float:g_scan_until, Float:g_scan_yaw;
 new Float:g_leader_idle, Float:g_leader_sample[3], Float:g_trail[16][3];
 new g_trail_next, g_trail_count, g_trail_userid, g_trail_life;
@@ -312,7 +320,7 @@ select_contact(CsTeams:team,const Float:eye[3])
             new Float:now=get_gametime();
             g_contact_at=now;
             g_first_discharge=0.0;
-            g_shot_at=floatmax(g_shot_at,now+(g_precision ? 0.075 : 0.035));
+            g_shot_at=floatmax(g_shot_at,now+((g_aim_profile == aim_precision) ? 0.075 : 0.035));
             g_tactical_at=0.0;
             if(g_probe) server_print("Lobby actor acquired visible contact round=%d life=%d",g_round,g_player_life[g_reflex]);
         } else {
@@ -812,20 +820,24 @@ public lobby_tick()
     new active_item=get_ent_data_entity(g_reflex,"CBasePlayer","m_pActiveItem");
     if(pev_valid(active_item)==2 && cs_get_weapon_id(active_item)==weapon) clip=cs_get_weapon_ammo(active_item);
     else active_item=0;
-    if(weapon!=g_last_weapon){g_last_weapon=weapon;g_burst=0;g_shot_at=now+0.16;}
-    new bool:combat=false, bool:aim_eligible=false;
+    if(weapon!=g_last_weapon){g_last_weapon=weapon;g_burst=0;g_shot_at=now+(g_aim_profile==aim_fast && fast_scope() ? 0.08 : 0.16);}
+    new bool:combat=false, bool:aim_eligible=false, bool:head_required=false, bool:fast_target=false;
     new trace=create_tr2();
     if(known_enemy(g_contact,team) && get_user_userid(g_contact)==g_contact_userid
         && g_player_life[g_contact]==g_contact_life && now-g_detection_at<0.26){
         combat=visible_body(g_contact,eye,target,trace);
         aim_eligible=combat;
-        if(combat && g_precision){
+        fast_target=combat && g_aim_profile==aim_fast && is_user_bot(g_contact) && fast_scope();
+        head_required=g_aim_profile==aim_precision;
+        if(combat && (head_required || fast_target)){
             new Float:head[3];
-            aim_eligible=visible_head(g_contact,eye,head,trace);
-            if(aim_eligible) copy_point(target,head);
+            if(visible_head(g_contact,eye,head,trace)){
+                copy_point(target,head);
+                head_required=true;
+            }else if(head_required) aim_eligible=false;
         }
     }
-    if(combat && g_precision && !aim_eligible){
+    if(combat && g_aim_profile==aim_precision && !aim_eligible){
         if(g_precision_lost_at==0.0) g_precision_lost_at=now;
     }else g_precision_lost_at=0.0;
     if(g_probe && g_contact){
@@ -867,8 +879,8 @@ public lobby_tick()
             }
         }
     }
-    new bool:fast_turn=combat && practice_quick_turn(g_contact);
-    new Float:yaw_limit=fast_turn ? 1440.0 : (combat && !g_precision ? 595.0 : 360.0);
+    new bool:fast_turn=fast_target || (combat && practice_quick_turn(g_contact));
+    new Float:yaw_limit=fast_turn ? 1440.0 : (combat && !(g_aim_profile == aim_precision) ? 595.0 : 360.0);
     g_yaw=turn_axis(g_yaw,desired_yaw,g_yaw_velocity,dt,yaw_limit,fast_turn ? 7000.0 : 1100.0,fast_turn ? 22.0 : 10.0);
     g_yaw=angle_delta(g_yaw,0.0);
     g_pitch=floatclamp(turn_axis(g_pitch,desired_pitch,g_pitch_velocity,dt,fast_turn ? 720.0 : 250.0,
@@ -888,14 +900,16 @@ public lobby_tick()
     }else if(combat && active_item && clip>0 && weapon!=CSW_KNIFE && now>=g_shot_at){
         if(g_probe) g_probe_ready_ticks++;
         pev(g_reflex,pev_velocity,velocity);
-        if(aim_eligible && vector_length(velocity)<(g_precision ? 32.0 : 84.0)
-            && floatabs(angle_delta(g_yaw,desired_yaw))<(g_precision ? 1.8 : 4.5)
-            && floatabs(angle_delta(g_pitch,desired_pitch))<(g_precision ? 1.8 : 4.5)){
+        new Float:speed_limit=g_aim_profile==aim_precision ? 32.0 : 84.0;
+        new Float:aim_limit=head_required ? 1.8 : (fast_target ? 3.2 : 4.5);
+        if(aim_eligible && vector_length(velocity)<speed_limit
+            && floatabs(angle_delta(g_yaw,desired_yaw))<aim_limit
+            && floatabs(angle_delta(g_pitch,desired_pitch))<aim_limit){
             new Float:actual[3],Float:direction[3],Float:line[3];
             actual[0]=angles[0]+punch[0];actual[1]=angles[1]+punch[1];
             engfunc(EngFunc_MakeVectors,actual);global_get(glb_v_forward,direction);
             for(new k=0;k<3;k++) line[k]=eye[k]+direction[k]*2300.0;
-            if(practice_fire_allowed(g_contact,now) && visible_hit(g_contact,eye,line,trace,g_precision)) buttons|=IN_ATTACK;
+            if(practice_fire_allowed(g_contact,now) && visible_hit(g_contact,eye,line,trace,head_required)) buttons|=IN_ATTACK;
         }
         if(g_probe && !(buttons&IN_ATTACK)) g_probe_aim_refused++;
     }
@@ -941,8 +955,8 @@ public lobby_tick()
             g_burst++;
             new bool:rifle=weapon==CSW_AK47 || weapon==CSW_M4A1;
             new Float:distance=get_distance_f(eye,target);
-            if(g_precision || !rifle || distance>450.0 || g_burst>=2){
-                g_shot_at=now+(g_precision ? 0.30 : 0.21);g_burst=0;
+            if((g_aim_profile == aim_precision) || !rifle || distance>450.0 || g_burst>=2){
+                g_shot_at=now+((g_aim_profile == aim_precision) ? 0.30 : 0.21);g_burst=0;
             }else g_shot_at=now+0.105;
         }
     }

@@ -78,7 +78,7 @@ change_practice_control(id,item) {
         g_practice_fast_turn=!g_practice_fast_turn;
         g_yaw_velocity=g_pitch_velocity=0.0;
     } else if (g_practice_auto_fire || !active_aim_drill() || !practice_targets()) {
-        client_print(id,print_chat,"[ReflexCore] Single shots need live targets and Practice fire: Hold.");
+        client_print(id,print_chat,"[ReflexCore] Single shots need live targets and Practice fire: Manual.");
     } else {
         g_practice_fire_until=get_gametime()+2.0;
         g_practice_fire_life=g_player_life[g_reflex];

@@ -305,7 +305,7 @@ function Invoke-InlineLobby {
             }
             if(![IO.File]::Exists($orderFile)){
                 $slot=@('goal','aim')[$nextSlot]
-                $choices=if($slot -ceq 'goal'){@('follow','hold','regroup','objective')}else{@('normal','precision')}
+                $choices=if($slot -ceq 'goal'){@('follow','hold','regroup','objective')}else{@('normal','precision','fast')}
                 $value=Read-InlineLobbyRequest $slot $choices
                 $nextSlot=1-$nextSlot
                 if($value){
