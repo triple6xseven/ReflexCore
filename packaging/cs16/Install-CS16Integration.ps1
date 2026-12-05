@@ -4,13 +4,24 @@ param(
     [Parameter(Mandatory)][string]$Studio,
     [string]$Client,
     [string]$ServerSource,
-    [string]$Destination
+    [string]$Destination,
+    [switch]$AcquireServer,
+    [switch]$AllowCancel
 )
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 . (Join-Path $PSScriptRoot 'CS16IntegrationProfile.ps1')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $utf8=[Text.UTF8Encoding]::new($false)
+$cancelFile=Join-Path $PSScriptRoot 'cancel.signal'
+
+function Assert-SetupRunning {
+    if($AllowCancel -and [IO.File]::Exists($cancelFile)){throw 'Installation cancelled. Your active integration was preserved.'}
+}
+
+function Report-SetupProgress([string]$Message) {
+    [Console]::WriteLine("progress: $Message")
+}
 
 function LocalPath([string]$Path) {
     if($Path -notmatch '^[A-Za-z]:[\\/]'){throw 'Choose an absolute folder on a local drive.'}
@@ -40,10 +51,21 @@ function Write-Json([string]$Path,$Value,[string]$Backup) {
 }
 
 function Copy-Plain([string]$From,[string]$To) {
+    Assert-SetupRunning
     Assert-LobbyClientPath $From
     Assert-LobbyClientPath $To
     [void][IO.Directory]::CreateDirectory((Split-Path $To -Parent))
     [IO.File]::Copy($From,$To,$false)
+}
+
+function Install-ServerFile([string]$From,[string]$To) {
+    if(!$AcquireServer){Copy-Plain $From $To;return}
+    Assert-SetupRunning
+    Assert-LobbyClientPath $From
+    Assert-LobbyClientPath $To
+    [void][IO.Directory]::CreateDirectory((Split-Path $To -Parent))
+    # Valve's temporary source and the managed slot are on the same volume.
+    [IO.File]::Move($From,$To)
 }
 
 function PlainFiles([string]$Path) {
@@ -55,16 +77,107 @@ function PlainFiles([string]$Path) {
     }
 }
 
-function Download-Archive($Dependency,[string]$Directory) {
-    if($Dependency.url -notmatch '^https://github\.com/(alliedmodders/amxmodx|Bots-United/metamod-p|yapb/yapb)/releases/download/' -or
-        $Dependency.file -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{1,120}$'){throw 'Invalid upstream dependency.'}
-    $path=Join-Path $Directory $Dependency.file
-    [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+function Invoke-SetupProcess([string]$Image,[string]$Arguments,[string]$Folder,[int]$TimeoutSeconds,[switch]$SteamProgress) {
+    Assert-SetupRunning
+    $start=[Diagnostics.ProcessStartInfo]::new($Image,$Arguments)
+    $start.WorkingDirectory=$Folder
+    $start.CreateNoWindow=$true
+    $start.UseShellExecute=$false
+    $start.RedirectStandardOutput=[bool]$SteamProgress
+    $worker=[Diagnostics.Process]::Start($start)
+    if(!$worker){throw 'Setup could not start the download worker.'}
+    try {
+        # Keep a process handle until cleanup so its ID cannot be reused.
+        [void]$worker.Handle
+        $deadline=[DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+        $line=if($SteamProgress){$worker.StandardOutput.ReadLineAsync()}
+        $lastProgress=[DateTime]::MinValue
+        $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($Folder))
+        while(!$worker.HasExited){
+            Assert-SetupRunning
+            if([DateTime]::UtcNow -ge $deadline){throw 'The download timed out. Check your connection and retry.'}
+            if($drive.AvailableFreeSpace -lt 192MB){throw 'The practice drive is running out of space. Free space or choose another drive.'}
+            if(!$SteamProgress -or !$line.Wait(200)){if(!$SteamProgress){[void]$worker.WaitForExit(200)};continue}
+            $value=$line.Result
+            $line=if($null -ne $value){$worker.StandardOutput.ReadLineAsync()}else{$null}
+            if($null -eq $line){
+                # SteamCMD can close stdout before its final process exit.
+                while(!$worker.WaitForExit(200)){
+                    Assert-SetupRunning
+                    if([DateTime]::UtcNow -ge $deadline){throw 'SteamCMD did not exit. Retry the download.'}
+                }
+                break
+            }
+            if(([DateTime]::UtcNow-$lastProgress).TotalSeconds -ge 1 -and $value -match 'progress:\s*(\d{1,3}(?:\.\d+)?)'){
+                $lastProgress=[DateTime]::UtcNow
+                Report-SetupProgress "Valve server download: $($matches[1])%"
+            }
+        }
+        return $worker.ExitCode
+    } finally {
+        try {
+            if(!$worker.HasExited){
+                # SteamCMD launches additional copies of itself while updating.
+                if($SteamProgress){
+                    & (Join-Path $env:SystemRoot 'System32/taskkill.exe') /PID $worker.Id /T /F | Out-Null
+                }
+                if(!$worker.HasExited){$worker.Kill()}
+                if(!$worker.WaitForExit(8000)){throw 'The download worker did not stop.'}
+            }
+        } finally {$worker.Dispose()}
+    }
+}
+
+function Receive-SetupArchive([string]$Url,[string]$File,[string]$Folder,[string]$Name) {
+    Report-SetupProgress "Downloading $Name..."
     $curl=Join-Path $env:SystemRoot 'System32/curl.exe'
-    & $curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 67108864 --output $path $Dependency.url
-    if($LASTEXITCODE){throw ('Could not download '+$Dependency.name+'. Retry when its upstream release is available.')}
+    $argsLine="--fail --silent --location --proto =https --proto-redir =https --retry 2 --retry-max-time 120 --connect-timeout 15 --max-time 60 --max-filesize 67108864 --output $File $Url"
+    if((Invoke-SetupProcess $curl $argsLine $Folder 150) -ne 0){
+        throw "Could not download $Name. Check the connection and try again."
+    }
+    Join-Path $Folder $File
+}
+
+function Download-Archive($Dependency,[string]$Directory) {
+    if($Dependency.url -cnotmatch '^https://github\.com/(alliedmodders/amxmodx|Bots-United/metamod-p|yapb/yapb)/releases/download/[A-Za-z0-9._/-]+$' -or
+        $Dependency.file -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{1,120}$'){throw 'Invalid upstream dependency.'}
+    $path=Receive-SetupArchive $Dependency.url $Dependency.file $Directory $Dependency.name
     Assert-Cs16IntegrationHash $path $Dependency.sha256
     $path
+}
+
+function Assert-ValveServer([string]$Source) {
+    foreach($check in $payload.valve.PSObject.Properties){
+        Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild $Source $check.Name) $check.Value
+    }
+    Assert-Cs16IntegrationX86 (Join-Path $Source 'hlds.exe')
+    Assert-Cs16IntegrationX86 (Join-Path $Source 'cstrike/dlls/mp.dll') -Dll
+}
+
+function Get-ValveServer([string]$Acquisition) {
+    $steam=Join-Path $Acquisition 'steamcmd'
+    $source=Join-Path $Acquisition 'valve-server'
+    [void][IO.Directory]::CreateDirectory($steam)
+    $archive=Receive-SetupArchive 'https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip' 'steamcmd.zip' $steam 'Valve SteamCMD'
+    Expand-RuntimeZip $archive $steam '^steamcmd\.exe$'
+    $exe=Join-Path $steam 'steamcmd.exe'
+    Assert-Cs16IntegrationX86 $exe
+    $signature=Get-AuthenticodeSignature -LiteralPath $exe
+    if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName',$false) -cnotmatch '^Valve( Corp\.| Corporation)?$'){
+        throw 'The downloaded SteamCMD executable does not have a valid Valve signature.'
+    }
+    $lastFailure=''
+    for($attempt=1;$attempt -le 3;$attempt++){
+        Report-SetupProgress "Preparing the Valve CS 1.6 server (attempt $attempt of 3)..."
+        $command='+force_install_dir ../valve-server +login anonymous +app_set_config 90 mod cstrike +app_update 90 validate +quit'
+        $exit=Invoke-SetupProcess $exe $command $steam 900 -SteamProgress
+        if($exit -eq 0){
+            try{Assert-ValveServer $source;return $source}
+            catch{$lastFailure=$_.Exception.Message}
+        }else{$lastFailure="SteamCMD exited with code $exit."}
+        Assert-SetupRunning
+    }
+    throw "Valve did not provide the supported CS 1.6 server build. Check the connection and retry, or choose Advanced with a compatible HLDS folder. $lastFailure"
 }
 
 function Expand-RuntimeZip([string]$Zip,[string]$Root,[string]$Pattern) {
@@ -189,7 +302,9 @@ try {
         return
     }
 
-    $ServerSource=LocalPath $ServerSource
+    if($AcquireServer -and $ServerSource){throw 'Choose either the automatic download or an existing HLDS source.'}
+    if($AcquireServer -and !$Client){throw 'Choose hl.exe from your installed Counter-Strike 1.6 game.'}
+    if(!$AcquireServer){$ServerSource=LocalPath $ServerSource}
     $Destination=LocalPath $Destination
     if($Client){$Client=LocalPath $Client; Assert-Cs16IntegrationX86 $Client
         if([IO.Path]::GetFileName($Client) -ine 'hl.exe'){throw 'Choose the Counter-Strike hl.exe file.'}
@@ -197,7 +312,7 @@ try {
         Assert-Cs16IntegrationX86 (Join-Path $clientRoot 'cstrike/dlls/mp.dll') -Dll
         Assert-Cs16IntegrationHash (Join-Path $clientRoot 'cstrike/maps/de_dust2.bsp') $payload.valve.'cstrike/maps/de_dust2.bsp'
     }
-    if((Overlaps $Destination $ServerSource) -or (Overlaps $Destination $Studio) -or
+    if((!$AcquireServer -and (Overlaps $Destination $ServerSource)) -or (Overlaps $Destination $Studio) -or
         ($Client -and (Overlaps $Destination $clientRoot))){
         throw 'Choose a separate managed practice folder outside the game and Studio folders.'
     }
@@ -206,11 +321,13 @@ try {
         ([IO.Directory]::EnumerateFileSystemEntries($Destination)|Select-Object -First 1)){
         throw 'Choose a new or empty dedicated practice folder.'
     }
-    foreach($check in $payload.valve.PSObject.Properties){
-        Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild $ServerSource $check.Name) $check.Value
+    if(!$AcquireServer){Assert-ValveServer $ServerSource}
+    $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($Destination))
+    $required=if($AcquireServer){1350MB}else{1050MB}
+    if($drive.AvailableFreeSpace -lt $required){
+        throw "The practice drive needs at least $([math]::Ceiling($required / 1MB)) MB of free space. Existing rollback copies are kept."
     }
-    Assert-Cs16IntegrationX86 (Join-Path $ServerSource 'hlds.exe')
-    Assert-Cs16IntegrationX86 (Join-Path $ServerSource 'cstrike/dlls/mp.dll') -Dll
+    Assert-SetupRunning
 
     [void][IO.Directory]::CreateDirectory($Destination)
     $id=[guid]::NewGuid().ToString('N')
@@ -219,20 +336,27 @@ try {
     $server=Join-Path $stage 'server'
     $game=Join-Path $server 'cstrike'
     $downloads=Join-Path $stage 'downloads'
+    $acquisition=Join-Path $stage 'valve-acquisition'
     [void][IO.Directory]::CreateDirectory($downloads)
     try{
+        if($AcquireServer){$ServerSource=Get-ValveServer $acquisition}
+        Report-SetupProgress 'Preparing the managed practice files...'
         foreach($dll in [IO.Directory]::EnumerateFiles($ServerSource,'*.dll')){
-            Copy-Plain $dll (Join-Path $server ([IO.Path]::GetFileName($dll)))
+            Install-ServerFile $dll (Join-Path $server ([IO.Path]::GetFileName($dll)))
         }
-        Copy-Plain (Join-Path $ServerSource 'hlds.exe') (Join-Path $server 'hlds.exe')
+        Install-ServerFile (Join-Path $ServerSource 'hlds.exe') (Join-Path $server 'hlds.exe')
         foreach($sub in 'valve','platform','cstrike'){
             $origin=Join-Path $ServerSource $sub
             foreach($file in (PlainFiles $origin)){
                 $relative=$file.Substring($ServerSource.Length+1)
                 if($relative -match '^[^\\]+\\(addons|logs|download|downloads|save)\\' -or
                     $relative -match '(?i)\.(exe|bat|cmd|ps1|lnk|url)$'){continue}
-                Copy-Plain $file (Join-Path $server $relative)
+                Install-ServerFile $file (Join-Path $server $relative)
             }
+        }
+        if($AcquireServer){
+            foreach($file in (PlainFiles $acquisition)){ }
+            [IO.Directory]::Delete($acquisition,$true)
         }
         foreach($d in $payload.dependencies){
             $archive=Download-Archive $d $downloads
@@ -265,6 +389,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $game 'rc-practice.cfg'),'// Managed ReflexCore practice server.',$utf8)
         foreach($file in (PlainFiles $downloads)){[IO.File]::Delete($file)}
         [IO.Directory]::Delete($downloads,$false)
+        Report-SetupProgress 'Verifying the server, map and integration files...'
         foreach($file in $payload.valve.PSObject.Properties){
             Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild $server $file.Name) $file.Value
         }
@@ -290,9 +415,11 @@ try {
         }
         Write-Json (Join-Path $stage 'ownership.json') $inventory $null
         $owner=if($old){$old.owner}else{[guid]::NewGuid().ToString('N')}
-        $next=[ordered]@{schema='reflexcore.cs16.integration-selection.v1';owner=$owner;location=$Destination;slot=$id;client=$Client;server_source=$ServerSource;
+        $recordedSource=if(!$AcquireServer){$ServerSource}
+        $next=[ordered]@{schema='reflexcore.cs16.integration-selection.v1';owner=$owner;location=$Destination;slot=$id;client=$Client;server_source=$recordedSource;
             manifest_sha256=(Get-FileHash -LiteralPath (Join-Path $stage 'integration.json')).Hash;
             ownership_sha256=(Get-FileHash -LiteralPath (Join-Path $stage 'ownership.json')).Hash}
+        Assert-SetupRunning
         [IO.Directory]::Move($stage,$slot)
         Write-Json $pointer $next $previousFile
         Write-Output 'Integration installed and file identities verified. Start the server from Studio for live verification.'

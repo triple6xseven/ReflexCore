@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows.Forms;
 
 internal sealed class IntegrationWizard : Form
@@ -13,15 +14,17 @@ internal sealed class IntegrationWizard : Form
     private readonly Button close = new Button { Width = 96, Text = "Cancel" };
     private readonly TextBox studio = new TextBox(), client = new TextBox(), server = new TextBox(), destination = new TextBox();
     private readonly ComboBox action = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly ComboBox serverMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Label heading = new Label { Font = new Font("Segoe UI", 17, FontStyle.Bold), ForeColor = InstallerStyle.Green, AutoSize = true };
     private string result = "";
     private int step;
     private bool busy;
+    private CancellationTokenSource cancellation;
 
     internal IntegrationWizard()
     {
         InstallerStyle.Configure(this, IntegrationSetup.Title);
-        ClientSize = new Size(630, 460);
+        ClientSize = new Size(630, 480);
         var banner = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = Color.FromArgb(235, 246, 239) };
         heading.Location = new Point(27, 16);
         banner.Controls.Add(heading);
@@ -36,18 +39,37 @@ internal sealed class IntegrationWizard : Form
         client.Text = IntegrationSetup.DetectClient();
         action.Items.AddRange(new object[] { "Install or repair", "Check existing installation", "Restore previous version", "Uninstall integration" });
         action.SelectedIndex = 0;
+        serverMode.Items.AddRange(new object[] { "Recommended · Download the official server", "Advanced · Use an existing HLDS folder" });
+        serverMode.SelectedIndex = 0;
+        action.SelectionChangeCommitted += delegate { Render(); };
+        serverMode.SelectionChangeCommitted += delegate { Render(); };
         next.Click += Advance;
         back.Click += delegate { step--; Render(); };
-        close.Click += delegate { DialogResult = step == 3 ? DialogResult.OK : DialogResult.Cancel; Close(); };
+        close.Click += delegate {
+            if (busy)
+            {
+                if (cancellation != null)
+                {
+                    close.Enabled = false;
+                    heading.Text = "Cancelling setup…";
+                    cancellation.Cancel();
+                }
+                return;
+            }
+            DialogResult = step == 3 ? DialogResult.OK : DialogResult.Cancel;
+            Close();
+        };
         FormClosing += delegate(object sender, FormClosingEventArgs args) { if (busy) args.Cancel = true; };
         AcceptButton = next;
         CancelButton = close;
         Render();
     }
 
-    private void LabelAt(string text, int top, int height = 28)
+    private Label LabelAt(string text, int top, int height = 28)
     {
-        content.Controls.Add(new Label { Text = text, Left = 28, Top = top, Width = 568, Height = height });
+        var label = new Label { Text = text, Left = 28, Top = top, Width = 568, Height = height };
+        content.Controls.Add(label);
+        return label;
     }
 
     private void Browse(TextBox box, string label, int top, bool exe)
@@ -76,7 +98,7 @@ internal sealed class IntegrationWizard : Form
         foreach (Control control in content.Controls.Cast<Control>().ToArray())
         {
             content.Controls.Remove(control);
-            if (control != studio && control != client && control != server && control != destination && control != action) control.Dispose();
+            if (control != studio && control != client && control != server && control != destination && control != action && control != serverMode) control.Dispose();
         }
         next.Visible = step != 3;
         back.Enabled = step > 0 && step < 3;
@@ -89,10 +111,10 @@ internal sealed class IntegrationWizard : Form
         {
             heading.Text = "Set up local CS 1.6 practice";
             LabelAt("Play an owned local Dust II match with a Reflex teammate and YaPB opponents. Studio controls the private server.", 25, 55);
-            LabelAt("You need the matching ReflexCore package and Counter-Strike 1.6. Use Valve SteamCMD to prepare an official Counter-Strike dedicated server folder. The integration uses a separate copy.", 100, 79);
-            LabelAt("Setup downloads pinned AMX Mod X, Metamod and YaPB files from their official releases. It keeps existing game files, binds and addons in place.", 187, 62);
+            LabelAt("Install the matching ReflexCore for Windows package and Counter-Strike 1.6 first. Setup can download the official Valve server and prepare it in a separate folder.", 100, 79);
+            LabelAt("Setup adds the Reflex teammate and local opponents. Your existing game files, key bindings and addons stay in place.", 187, 62);
             var help = new LinkLabel { Left = 28, Top = 266, Width = 440, Text = "Open preparation and compatibility guide" };
-            help.LinkClicked += delegate { Process.Start("https://github.com/triple6xseven/ReflexCore/blob/main/docs/CS16-LOCAL-TEAM.md"); };
+            help.LinkClicked += delegate { Process.Start("https://github.com/triple6xseven/ReflexCore/blob/main/docs/CS16-QUICK-START.md"); };
             content.Controls.Add(help);
         }
         else if (step == 1)
@@ -101,10 +123,18 @@ internal sealed class IntegrationWizard : Form
             LabelAt("Operation", 3);
             action.SetBounds(28, 25, 288, 28);
             content.Controls.Add(action);
-            Browse(studio, "ReflexCore Studio folder", 59, false);
-            Browse(client, "Counter-Strike 1.6 client · hl.exe (optional for server setup)", 120, true);
-            Browse(server, "Valve dedicated server source · folder containing hlds.exe", 181, false);
-            Browse(destination, "Managed practice destination", 242, false);
+            Browse(studio, "ReflexCore Studio folder", 58, false);
+            if (action.SelectedIndex == 0)
+            {
+                Browse(client, serverMode.SelectedIndex == 0 ? "Counter-Strike 1.6 · select hl.exe" :
+                    "Counter-Strike 1.6 · select hl.exe (optional for server-only setup)", 111, true);
+                LabelAt("Dedicated server", 164);
+                serverMode.SetBounds(28, 186, 360, 28);
+                content.Controls.Add(serverMode);
+                if (serverMode.SelectedIndex == 1) Browse(server, "Existing HLDS folder with hlds.exe", 216, false);
+                else LabelAt("Setup signs in anonymously to Valve to get the server. Keep an internet connection during setup.", 221, 45);
+                Browse(destination, "Managed practice destination", 268, false);
+            }
         }
         else if (step == 2)
         {
@@ -112,9 +142,10 @@ internal sealed class IntegrationWizard : Form
             LabelAt(action.Text + "\r\nStudio · " + studio.Text, 14, 63);
             if (action.SelectedIndex == 0)
             {
-                LabelAt("Client · " + (client.TextLength == 0 ? "Choose later in Studio" : client.Text) + "\r\nServer source · " + server.Text, 86, 65);
+                string source = serverMode.SelectedIndex == 0 ? "Official Valve download" : server.Text;
+                LabelAt("Client · " + (client.TextLength == 0 ? "Choose later in Studio" : client.Text) + "\r\nServer source · " + source, 86, 65);
                 LabelAt("Practice destination · " + destination.Text, 159, 49);
-                LabelAt("Allow about 1.5 GB for a fresh practice copy plus a second copy for rollback. Setup checks the engine, GameDLL, Dust II and installed module files.", 217, 83);
+                LabelAt("Allow at least 1.5 GB of free space. Setup checks the engine, Dust II and installed modules. Previous versions kept for rollback use additional space.", 217, 83);
             }
             else LabelAt("Stop the ReflexCore local server before applying a change. Uninstall preserves modified and newly created files.", 104, 79);
         }
@@ -130,18 +161,43 @@ internal sealed class IntegrationWizard : Form
 
     private async void Advance(object sender, EventArgs args)
     {
+        if (step == 1 && action.SelectedIndex == 0)
+        {
+            if (serverMode.SelectedIndex == 0 && String.IsNullOrWhiteSpace(client.Text))
+            {
+                MessageBox.Show(this, "Select hl.exe from your installed Counter-Strike 1.6 game.", IntegrationSetup.Title);
+                client.Focus();
+                return;
+            }
+            if (serverMode.SelectedIndex == 1 && String.IsNullOrWhiteSpace(server.Text))
+            {
+                MessageBox.Show(this, "Select the folder containing hlds.exe.", IntegrationSetup.Title);
+                server.Focus();
+                return;
+            }
+        }
         if (step < 2) { step++; Render(); return; }
         busy = true;
         back.Enabled = next.Enabled = close.Enabled = false;
         heading.Text = "Applying integration";
         Cursor = Cursors.WaitCursor;
+        var progressLabel = LabelAt("Preparing setup…", 286, 45);
+        var progress = new Progress<string>(message => { if (!progressLabel.IsDisposed) progressLabel.Text = message; });
         try
         {
             var operation = new[] { "Install", "Inspect", "Rollback", "Uninstall" }[action.SelectedIndex];
-            var completed = await IntegrationSetup.Apply(operation, studio.Text.Trim(), client.Text.Trim(), server.Text.Trim(), destination.Text.Trim());
+            if (operation == "Install") cancellation = new CancellationTokenSource();
+            close.Enabled = cancellation != null;
+            var completed = await IntegrationSetup.Apply(operation, studio.Text.Trim(), client.Text.Trim(),
+                serverMode.SelectedIndex == 1 ? server.Text.Trim() : "", destination.Text.Trim(), progress,
+                cancellation == null ? CancellationToken.None : cancellation.Token);
             if (completed.Item1 != 0) throw new IOException(completed.Item2);
             result = completed.Item2;
             step = 3;
+        }
+        catch (OperationCanceledException)
+        {
+            result = "Setup cancelled. Your active integration was preserved.";
         }
         catch (Exception error)
         {
@@ -150,8 +206,10 @@ internal sealed class IntegrationWizard : Form
         finally
         {
             busy = false;
+            if (cancellation != null) { cancellation.Dispose(); cancellation = null; }
             Cursor = Cursors.Default;
             Render();
+            if (step == 2 && result.Length != 0) LabelAt(result, 286, 45);
         }
     }
 }

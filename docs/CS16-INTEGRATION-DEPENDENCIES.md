@@ -1,12 +1,13 @@
 # CS 1.6 Integration dependencies
 
-The Windows Integration Setup targets a free, owned local GoldSrc practice match. It requires the matching ReflexCore Windows package and a supported official Windows HLDS source. The client comes from the user's Counter-Strike 1.6 installation. The setup downloads third-party server extensions from their official release URLs and verifies each archive against `packaging/cs16/upstream.json`.
+The Windows Integration Setup targets a free, owned local GoldSrc practice match. It requires the matching ReflexCore Windows package and a compatible client from the user's Counter-Strike 1.6 installation. Setup can obtain the dedicated server automatically, or reuse a compatible HLDS folder in Advanced mode. It downloads third-party server extensions from their official release URLs and verifies each archive against `packaging/cs16/upstream.json`.
 
 ## Runtime inventory
 
 | Component | Origin and verification |
 | --- | --- |
-| Valve HLDS and CS GameDLL | Valve SteamCMD app 90 with the `cstrike` mod, build 15961496. The lock lists the verified engine, GameDLL, DLLs and `liblist.gam`. Files are copied locally from the selected directory. |
+| Valve SteamCMD | [Official Windows bootstrap](https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip). Setup checks Valve's Authenticode signature and uses an anonymous session in temporary installation staging. Valve maintains its own updater. |
+| Valve HLDS and CS GameDLL | SteamCMD app 90 with the `cstrike` mod, build 15961496. The lock lists the verified engine, GameDLL, DLLs and `liblist.gam`. Automatic and Advanced setup accept the same file identities. |
 | Counter-Strike 1.6 client | User-supplied Steam client or explicitly qualified local installation. The setup checks `hl.exe`, the x86 GameDLL and the exact supported Dust II BSP. Steam requires a license for app 10. |
 | Dust II | Locally supplied Valve BSP SHA-256 `15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286`. |
 | ReflexCore Lobby and movement adapter | Built from the release source. The installer records the Pawn module digest, x86 movement adapter digest and protocol version. |

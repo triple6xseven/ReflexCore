@@ -128,14 +128,21 @@ Both changes passed the AMX Mod X 1.10.0.5488 compiler. Their effect on ordinary
 The separate integration installer creates a managed practice copy of Valve HLDS. The current public Windows Preview 3 still uses the previous workflow below. The new installer and **Start Dev test** are under qualification.
 
 1. Install the matching ReflexCore Windows package. Install and launch Counter-Strike 1.6 through Steam at least once.
-2. Obtain [Valve SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD). Extract it to a new folder. From that folder run the command below, selecting a new folder you own. App 90 can require a second pass to fetch the shared game depots. Check that the selected folder contains `hlds.exe`, `cstrike/dlls/mp.dll` and `cstrike/maps/de_dust2.bsp`.
-3. Open `ReflexCore-CS16-Integration-Setup-win-x64.exe`. Select the Studio folder, the Counter-Strike `hl.exe`, the Valve server folder and a different empty practice destination. Setup downloads pinned server extensions and verifies the installed files.
+2. Open **ReflexCore CS 1.6 Integration Setup**. Choose the ReflexCore folder and your Counter-Strike 1.6 `hl.exe`. Leave **Recommended · Download the official server** selected. Setup downloads the server from Valve and checks its engine files and Dust II.
+3. Keep the default practice destination or choose a separate empty folder. If you already have a compatible dedicated server, choose **Advanced · Use an existing HLDS folder**.
 4. Open **CS 1.6 & Control** and select **Check integration**. For a regular session, use **Start local teammate** and **Join Studio server**. Use that Join button if your game's main menu ignores F8. Your current match stays open until you confirm any required restart.
 5. To observe, select **Start Dev test** beside **Start local teammate**. It starts or reuses the private Studio server, launches the Sandboxie spectator, and opens detached ReflexVision once the server confirms the spectator is watching ReflexCore. Join a team in the ordinary client in this match. Studio connects player control for that client without changing its key bindings. Use your existing F9 binding to start or stop autopilot. Studio remembers the positions of the verified windows, including the Sandboxie spectator and detached preview.
+
+<details>
+<summary>Prepare an HLDS folder manually for Advanced setup</summary>
+
+Download [Valve SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD) and extract it to a new folder. Run this command from that folder. App 90 can require a second pass to fetch the shared depots. The resulting server folder should contain `hlds.exe`, `cstrike/dlls/mp.dll` and `cstrike/maps/de_dust2.bsp`.
 
 ```powershell
 .\steamcmd.exe +force_install_dir "C:\Games\Reflex Valve HLDS" +login anonymous +app_set_config 90 mod cstrike +app_update 90 validate +quit
 ```
+
+</details>
 
 Keep the setup EXE for inspection, repair, rollback and uninstall. Use the same managed destination for repair. Setup keeps original files in the Valve source and client folders. It removes its unchanged files on uninstall and preserves generated or changed files. **Choose client and install keys** is a separate action with its existing backup flow. [Dependency inventory](CS16-INTEGRATION-DEPENDENCIES.md).
 

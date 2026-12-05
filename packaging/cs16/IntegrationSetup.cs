@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -46,7 +47,24 @@ internal static class IntegrationSetup
             (match.Groups[2].Value.Length == 0 ? "" : "\\\"")) + "\"";
     }
 
-    internal static async Task<Tuple<int, string>> Apply(string action, string studio, string client, string server, string destination)
+    private static async Task<string> ReadOutput(StreamReader reader, IProgress<string> progress)
+    {
+        var result = new StringBuilder();
+        const string prefix = "progress: ";
+        string line;
+        while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+        {
+            if (line.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                if (progress != null) progress.Report(line.Substring(prefix.Length));
+            }
+            else result.AppendLine(line);
+        }
+        return result.ToString();
+    }
+
+    internal static async Task<Tuple<int, string>> Apply(string action, string studio, string client, string server, string destination,
+        IProgress<string> progress = null, CancellationToken cancellation = default(CancellationToken))
     {
         if (!new[] { "Install", "Inspect", "Rollback", "Uninstall" }.Contains(action))
             throw new ArgumentException("Choose a supported integration operation.");
@@ -60,6 +78,7 @@ internal static class IntegrationSetup
             {
                 foreach (var entry in zip.Entries)
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     if (entry.Name.Length == 0) continue;
                     string path = InstallPath.Child(stage, entry.FullName);
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -76,16 +95,20 @@ internal static class IntegrationSetup
             {
                 if (!String.IsNullOrWhiteSpace(arg.Item2)) { parts.Add(arg.Item1); parts.Add(Quote(arg.Item2)); }
             }
+            if (action == "Install" && String.IsNullOrWhiteSpace(server)) parts.Add("-AcquireServer");
+            if (cancellation.CanBeCanceled) parts.Add("-AllowCancel");
             string host = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+            using (cancellation.Register(() => File.WriteAllText(Path.Combine(stage, "cancel.signal"), "")))
             using (var worker = Process.Start(new ProcessStartInfo(host, String.Join(" ", parts)) {
                 WorkingDirectory = stage, CreateNoWindow = true, UseShellExecute = false,
                 RedirectStandardOutput = true, RedirectStandardError = true
             }))
             {
-                var output = worker.StandardOutput.ReadToEndAsync();
+                var output = ReadOutput(worker.StandardOutput, progress);
                 var errors = worker.StandardError.ReadToEndAsync();
                 await Task.WhenAll(output, errors).ConfigureAwait(false);
                 worker.WaitForExit();
+                if (worker.ExitCode != 0) cancellation.ThrowIfCancellationRequested();
                 return Tuple.Create(worker.ExitCode, (worker.ExitCode == 0 || errors.Result.Trim().Length == 0 ? output.Result : errors.Result).Trim());
             }
         }
