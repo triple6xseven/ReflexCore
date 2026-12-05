@@ -149,6 +149,7 @@
         "Directed route graph",
         "Adapt draft #60"
       ],
+      "candidate_readback": "The short-side candidate crossed rail and crate and received a same-actor engine defuse; the matched installed baseline exploded. Reverse and active-opponent coverage remain open. See CS16-BENCHMARK.md.",
       "repair_status": "open",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
@@ -193,6 +194,7 @@
         "Camera ownership",
         "Visibility"
       ],
+      "candidate_readback": "The candidate scores observable lanes and remembers failed positions. The controlled active-opponent B setup ended before a verified plant, so the tactical outcome remains open. See CS16-BENCHMARK.md.",
       "repair_status": "open",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
@@ -290,6 +292,7 @@
         "Navigation policy",
         "Opening fixture"
       ],
+      "candidate_readback": "The short-side pair verifies one executed corridor and one failure. Route diversity and active-opponent performance remain open. See CS16-BENCHMARK.md.",
       "repair_status": "open",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
@@ -552,6 +555,7 @@
         "Launcher",
         "Product acceptance"
       ],
+      "candidate_readback": "Owned Windows trials independently recorded one B defuse chain and one raised-C4 pickup. The ordinary A/B active-opponent and input coverage remain open. See CS16-BENCHMARK.md.",
       "repair_status": "open",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
