@@ -1,7 +1,9 @@
 using Microsoft.Win32;
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -49,8 +51,14 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(access, "Lobby visibility");
         Space(play, access, 8);
         var accessHint = Detail("");
-        access.SelectionChanged += (_, _) => accessHint.Text = access.SelectedIndex == 1
-            ? "Other players on your private network can join. Start only on a trusted network." : "";
+        void RefreshAccessHint(bool lan)
+        {
+            accessHint.Text = lan
+                ? "In CS 1.6, refresh Find Servers → LAN. If the lobby is missing, use Join Studio server or Copy join command."
+                : !csLobby.Active && csLobby.State != "failed" && access.SelectedIndex == 1
+                    ? "Other players on your private network can join. Start only on a trusted network." : "";
+        }
+        access.SelectionChanged += (_, _) => RefreshAccessHint(csLobby.HasLanEndpoint);
         Space(play, accessHint, 2);
         Space(play, rows, 10);
 
@@ -58,7 +66,7 @@ public sealed partial class StudioWindow
         {
             try { callback(); }
             catch (Exception ex) when (ex is IOException || ex is Win32Exception ||
-                ex is InvalidOperationException || ex is UnauthorizedAccessException)
+                ex is InvalidOperationException || ex is UnauthorizedAccessException || ex is ExternalException)
             {
                 commandFeedback.Text = ex.Message;
             }
@@ -99,22 +107,53 @@ public sealed partial class StudioWindow
             access.SelectedIndex = 0;
             StartSelectedServer();
         }));
+        var networkSettings = Add(rows, "Windows network settings", () => PlayAction(() =>
+            Process.Start(new ProcessStartInfo("ms-settings:network-status") { UseShellExecute = true })));
         var clients = new WrapPanel();
         Space(play, clients, 8);
+        var joinFeedback = Detail("");
+        AutomationProperties.SetLiveSetting(joinFeedback, AutomationLiveSetting.Polite);
+        string lastJoinDetail = "";
+        double lastJoinRevision = 0;
+        void RequestJoin(string kind)
+        {
+            csLobby.Request("join", kind);
+            lastJoinDetail = csLobby.JoinDetail;
+            lastJoinRevision = csLobby.JoinRevision;
+            if (csLobby.ReportsJoinDetail)
+                joinFeedback.Text = kind == "spectator" ? "Requesting the spectator client…" : "Requesting the game client…";
+        }
         var join = Add(clients, "Join Studio server", () => PlayAction(() =>
+            RequestJoin(csLobby.JoinOffer.Length > 0 ? "confirm" : "primary")));
+        join.ToolTip = "Join with the ordinary game client. An open game stays in its current match until you choose to leave.";
+        var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => RequestJoin("spectator")));
+        string copySession = "";
+        void CopyLiveCommand()
         {
-            csLobby.Request("join", csLobby.HasJoinOffer ? "confirm" : "primary");
-            commandFeedback.Text = "";
-        }));
-        join.ToolTip = "Connect the ordinary game client to this Studio server. Moving an open Steam game requires confirmation.";
-        var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => csLobby.Request("join", "spectator")));
-        var copy = Add(clients, "Copy join command", () => PlayAction(() =>
+            var command = csLobby.JoinCommand;
+            if (command.Length == 0) throw new InvalidOperationException("The server has not confirmed a usable address yet. Try again when it is running.");
+            Clipboard.SetText(command);
+            commandFeedback.Text = "Copied " + csLobby.Server("endpoint") + ". Paste the command in the CS console.";
+        }
+        Add(clients, "Copy join command", () => PlayAction(() =>
         {
-            if (csLobby.Port < 1 || csLobby.Port > 65535) return;
-            var endpoint = csLobby.Server("endpoint");
-            if (endpoint.Length == 0) return;
-            Clipboard.SetText("exec reflexcore-lobby.cfg; connect " + endpoint);
-            commandFeedback.Text = "Paste the command into the console of your open Counter-Strike client.";
+            csLobby.Refresh();
+            if (csLobby.Ready) { CopyLiveCommand(); return; }
+            if (!csLobby.Active)
+            {
+                bool usePrivate = csLobby.PrivateRetryAvailable || access.SelectedIndex == 0;
+                string visibility = usePrivate ? "a private server on this PC" : "a server on the trusted LAN";
+                if (MessageBox.Show(this, "There is no running Studio server. Start " + visibility + " and copy its join command when ready?",
+                    "Copy join command", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                if (usePrivate) access.SelectedIndex = 0;
+                StartSelectedServer();
+            }
+            if (csLobby.State == "starting")
+            {
+                copySession = csLobby.WorkerSession;
+                commandFeedback.Text = "Waiting to copy this server’s verified address…";
+            }
+            else commandFeedback.Text = "No current join address. Wait for Server running and try again.";
         }));
         Button configureClient = null;
         configureClient = Add(clients, "Choose client and install keys…", () => PlayAction(() =>
@@ -138,6 +177,7 @@ public sealed partial class StudioWindow
             });
         }));
 
+        Space(play, joinFeedback, 3);
         var actor = Detail("");
         Space(play, actor, 10);
         var commands = new WrapPanel();
@@ -166,11 +206,30 @@ public sealed partial class StudioWindow
             }
             RefreshServerActions();
             retryPrivate.Visibility = csLobby.PrivateRetryAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            networkSettings.Visibility = csLobby.LanNetworkSettingsAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+            var lan = csLobby.HasLanEndpoint;
+            RefreshAccessHint(lan);
             access.IsEnabled = !csLobby.Active;
-            join.IsEnabled = csLobby.Ready;
-            join.Content = csLobby.HasJoinOffer ? "Leave current match and join" : "Join Studio server";
+            join.IsEnabled = csLobby.Ready && !csLobby.RestartingClient;
+            join.Content = csLobby.RestartingClient ? "Waiting for CS to restart…" : csLobby.JoinOffer == "restart" ?
+                "Restart CS and join" : csLobby.JoinOffer.Length > 0 ? "Leave current match and join" : "Join Studio server";
             AutomationProperties.SetName(join, (string)join.Content);
-            spectator.IsEnabled = copy.IsEnabled = csLobby.Ready;
+            spectator.IsEnabled = csLobby.Ready && !csLobby.RestartingClient;
+            var joinDetail = csLobby.JoinDetail;
+            var joinRevision = csLobby.JoinRevision;
+            if (!csLobby.Ready || joinDetail != lastJoinDetail || joinRevision != lastJoinRevision)
+            {
+                lastJoinDetail = joinDetail;
+                lastJoinRevision = joinRevision;
+                joinFeedback.Text = joinDetail;
+            }
+            if (copySession.Length > 0 && (csLobby.WorkerSession != copySession || csLobby.State != "starting"))
+            {
+                bool ready = csLobby.Ready && csLobby.WorkerSession == copySession;
+                copySession = "";
+                if (ready) PlayAction(CopyLiveCommand);
+                else commandFeedback.Text = "No join command copied. This server did not become ready.";
+            }
             commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
                 (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
             state.Text = csLobby.State switch
@@ -182,14 +241,18 @@ public sealed partial class StudioWindow
                 "failed" => "Server unavailable",
                 _ => "Server stopped"
             };
-            notice.Text = csLobby.Ready ? "Studio lobby  ·  " + csLobby.Server("endpoint") + "\n" + csLobby.Detail : csLobby.Detail;
+            notice.Text = csLobby.Ready
+                ? (lan ? "LAN server" : "Studio lobby") + "  ·  " + csLobby.Server("endpoint") + "\n" + csLobby.Detail
+                : csLobby.Detail;
             bool live = csLobby.FreshActorPacket;
             var goal = live ? csLobby.Actor("goal") : "";
             if (goal.Length > 0)
             {
                 var camera = csLobby.Actor("camera");
+                var bombSeconds = csLobby.Actor("bomb_seconds");
                 actor.Text = "Team " + Display(csLobby.Actor("team")) + "  ·  Round " + Display(csLobby.Actor("round")) +
-                    "  ·  Bomb " + Display(csLobby.Actor("bomb")) + "\nGoal " + Display(goal) +
+                    "  ·  Bomb " + Display(csLobby.Actor("bomb")) +
+                    (bombSeconds.Length == 0 ? "" : " (" + bombSeconds + " s)") + "\nGoal " + Display(goal) +
                     "  ·  " + Display(csLobby.Actor("reason")) + "  ·  Active aim profile: " +
                     (csLobby.Actor("aim") == "precision" ? "Precision" : csLobby.Actor("aim") == "normal" ? "Normal" : "Unavailable") +
                     (camera.Length == 0 ? "" : "  ·  Camera " + Display(camera)) +
@@ -246,7 +309,7 @@ public sealed partial class StudioWindow
         }
         return user == "" || user == "0" ? "Waiting for a local player" :
             "Manual  ·  player #" + user + "  ·  " + Display(csLobby.Actor("host_team")) +
-            (reason == "manual" ? "" : "  ·  " + Display(reason));
+            (reason == "manual" || (reason == "studio_disconnected" && csLobby.Actor("pilot_link") == "connected") ? "" : "  ·  " + Display(reason));
     }
 
     static string Display(string value) => value.Length == 0 ? "Unknown" : value.Replace('_', ' ').Replace('-', ' ');

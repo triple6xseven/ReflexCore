@@ -22,11 +22,26 @@ if($InstallKeys){
 }
 
 function Get-LobbyLanAddress {
-    $interfaces=@(Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -in 'Private','DomainAuthenticated' } | ForEach-Object InterfaceIndex)
+    $profiles=@(Get-NetConnectionProfile)
+    $interfaces=@($profiles | Where-Object { $_.NetworkCategory -in 'Private','DomainAuthenticated' } | ForEach-Object InterfaceIndex)
+    if(!$interfaces.Count){
+        if($profiles.NetworkCategory -contains 'Public'){
+            throw 'Windows marks your network Public. On a trusted network, open Windows network settings, choose Private for this connection, then start LAN again. For this PC only, start privately.'
+        }
+        throw 'Windows has no active trusted network profile. Connect Wi-Fi or Ethernet and check its network settings, or start privately on this PC.'
+    }
     $addresses=@(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceIndex -in $interfaces -and
-        $_.AddressState -eq 'Preferred' -and $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' })
-    if($addresses.Count -ne 1){throw 'LAN mode requires one active private IPv4 interface on a trusted network. Use Private on this PC for local play.'}
-    return $addresses[0].IPAddress
+        !$_.SkipAsSource -and $_.AddressState -eq 'Preferred' -and $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' })
+    if(!$addresses.Count){throw 'The trusted network has no usable private IPv4 address. Check the adapter IPv4 settings or start privately on this PC.'}
+    if($addresses.Count -gt 1){
+        # Ignore disconnected / local-only adapters when exactly one eligible
+        # address is on a trusted network with the active default route.
+        $routes=@(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -PolicyStore ActiveStore -ErrorAction SilentlyContinue)
+        $routed=@($addresses | Where-Object { $_.InterfaceIndex -in $routes.InterfaceIndex })
+        if($routed.Count -ne 1){throw 'Several trusted IPv4 addresses are available. Choose Private on this PC, or leave one trusted LAN adapter active and retry.'}
+        $addresses=$routed
+    }
+    return [string]$addresses[0].IPAddress
 }
 function Start-Lobby {
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
@@ -137,7 +152,11 @@ function Start-Lobby {
     [IO.File]::WriteAllText((Join-Path $lobby 'core.ini'),"amxx_plugins addons/reflex-lobby/plugins.ini`r`n")
     [IO.File]::WriteAllText((Join-Path $lobby 'plugins.ini'),"reflexcore_lobby.amxx`r`n")
     $commands=@('hostname "ReflexCore | Local team play"','sv_lan 1','rc_practice_enabled 0','mp_autoteambalance 0','mp_limitteams 0','mp_freezetime 1','mp_startmoney 16000','mp_logdetail 3','yb_quota 0','log on','meta list','amxx plugins')
-    if($ServiceRoot){$commands+='rc_lobby_studio 1'}
+    if($ServiceRoot){
+        # Studio owns this dedicated practice session. Let the installed GameDLL
+        # clamp round length while retaining ordinary objective and win conditions.
+        $commands+=@('rc_lobby_studio 1','rc_lobby_supplies 1','mp_autokick 0','mp_buytime 99','mp_roundtime 99')
+    }
     if($lanAddress){$commands+="rc_lobby_host $lanAddress"}
     if($ProbeRound){$commands+='mp_roundtime 1';$commands+='mp_c4timer 15'}
     if($ProbeNormalRound){$commands+='mp_roundtime';$commands+='mp_c4timer'}
@@ -211,6 +230,10 @@ function Get-LobbyClientPath([switch]$OwnedProbe) {
     }
     Resolve-LobbyClient $private $configured -OwnedProbe:$OwnedProbe
 }
+function Start-PrimaryLobbyClient([string]$Image,[string]$Address,[int]$Port) {
+    $argsLine="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $($Port+1) +exec reflexcore_lobby.cfg +setinfo _rcspec 0 +connect " + $Address + ':' + $Port
+    Start-Process -FilePath $Image -WorkingDirectory (Split-Path $Image) -ArgumentList $argsLine -PassThru
+}
 function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][string]$Kind='auto',[switch]$OwnedProbe) {
     if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
     $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
@@ -244,23 +267,35 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
             return "Connected to player #$player at ${address}:$port. Join T or CT, then press F9."
         }
         Write-LobbyConfig (Join-Path $game 'reflexcore-join.cfg') ([Text.Encoding]::ASCII.GetBytes("exec reflexcore-lobby.cfg`r`nsetinfo _rcspec 0`r`nconnect ${address}:$port`r`n"))
-        if($client.Path -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'){
-            if($Kind -ne 'confirm'){
-                $script:joinOffer=@{pid=$client.Id;created=$client.StartTime.ToUniversalTime().ToFileTimeUtc()
-                    path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45)}
-                return "Open Steam client found. Choose Leave current match and join to play on ${address}:$port."
-            }
+        if($ServiceRoot){Watch-InlineLobbyJoin $client}
+        $steam=$client.Path -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'
+        if($Kind -ne 'confirm'){
+            $script:joinOffer=@{pid=$client.Id;created=$client.StartTime.ToUniversalTime().ToFileTimeUtc()
+                path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45);action=$(if($steam){'steam'}else{'restart'})}
+            if($steam){return "Open Steam client found. Choose Leave current match and join to play on ${address}:$port."}
+            if($restartKeys){return "Keys saved. Choose Restart CS and join to load them and join ${address}:$port. Your current match stays open until you confirm."}
+            return "Press F8 in the game to join ${address}:$port now, or choose Restart CS and join. Your current match stays open until you choose."
+        }
+        if($steam){
             Start-Process "steam://connect/${address}:$port" -ErrorAction Stop
             if($restartKeys){return 'Join requested through Steam. Restart the client once to load the new F9 key.'}
             return 'Join requested through Steam. The player status confirms the connection.'
         }
-        if($restartKeys){return "Keys saved. Restart this client once, then press F8 in the game to join ${address}:$port."}
-        return "Game ready. Press F8 in the selected CS window to join ${address}:$port. Your current match stays open until then."
+        if(!$ServiceRoot -or !(Get-OrdinaryPlayerImage $client) -or !$client.CloseMainWindow()){
+            throw 'The selected client could not accept a normal close request. Close it yourself, then choose Join Studio server.'
+        }
+        $script:joinRestart=@{process=$client;image=$offer.path;address=$address;port=$port;until=[DateTime]::UtcNow.AddSeconds(30)}
+        return 'Confirm Quit in the selected game if prompted. Studio will reopen that client and join this server after it exits.'
     }
     $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
     $sandbox=($Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
     if($sandbox -and $clients.Count -gt $primary.Count){throw 'The Sandboxie game is already open.'}
     Set-LobbyKeys $second $assets
+    if(!$sandbox -and !$OwnedProbe){
+        $started=Start-PrimaryLobbyClient $second $address $port
+        try{if($ServiceRoot){Watch-InlineLobbyJoin $started}}finally{$started.Dispose()}
+        return
+    }
     $clientPort=[int]$port+$(if($sandbox){2}else{1})
     $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort +exec reflexcore_lobby.cfg +connect ${address}:$port"
     $roleArgs=if($sandbox){'+setinfo _rcspec 1 +unbind F8'}else{'+setinfo _rcspec 0'}
@@ -269,10 +304,8 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
         if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
         Start-Process $launcher -WorkingDirectory (Split-Path $second) -ArgumentList ('/box:DefaultBox "'+$second+'" '+$gameArgs)
-    }elseif($OwnedProbe){
-        Start-OwnedLobbyProbeProcess $second $gameArgs -Visible
     }else{
-        Start-Process $second -WorkingDirectory (Split-Path $second) -ArgumentList $gameArgs
+        Start-OwnedLobbyProbeProcess $second $gameArgs -Visible
     }
 }
 if($ServiceRoot){

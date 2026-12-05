@@ -1,3 +1,13 @@
+## Unreleased - Local lobby feedback
+
+- Keep the active LAN address and direct-join options visible. Distinguish a network profile refusal from occupied or unavailable UDP port information.
+- Prefer the shorter estimated route when a CT searches for planted C4. Retain the C4 position the current life saw and use reachable, visible local sectors as a T post-plant fallback.
+- Keep the client join result visible when issuing a separate teammate command. Report the join request as soon as the operator clicks.
+- Allow the route executor to leave a waypoint it already occupies. Confirm the manual practice shot through an observed magazine decrease before consuming the request.
+- Explain trusted LAN admission in the server panel, keep Copy join command accessible, and report a join only after the selected client matches the live server's player record.
+- Disable idle kicks in Studio's dedicated lobby and refill grenades for its teammate owner and Reflex. Add a direct round restart, readable H menu styles, a manual practice trigger, a practice turn rate and opt-in teammate bunny hop.
+- Add a surveyed Dust II catwalk connector and use reachable route costs, observed bomb timing and verified Use positions for local objective play.
+
 ## Unreleased - Local player control candidate
 
 - Add a consent-based F9 toggle for the local human player and a separate prepared Dust II listen profile. Report the player's server userid, life and current control mode.

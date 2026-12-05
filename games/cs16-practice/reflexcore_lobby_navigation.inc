@@ -3,7 +3,7 @@
 #define NAV_LIMIT 256
 #define NAV_NONE -1
 
-new Float:g_nav_node[NAV_LIMIT][3], g_nav_count, g_nav_site[2];
+new Float:g_nav_node[NAV_LIMIT][3], g_nav_count, g_nav_site[2], g_nav_ct_site[2];
 new bool:g_nav_links[NAV_LIMIT][NAV_LIMIT];
 new g_nav_path[NAV_LIMIT], g_nav_count_path, g_nav_cursor, g_nav_last_node = NAV_NONE;
 new g_nav_block_from = NAV_NONE, g_nav_block_to = NAV_NONE;
@@ -12,6 +12,8 @@ new Float:g_nav_dest[3], Float:g_nav_target[3], Float:g_nav_best, Float:g_nav_la
 new bool:g_nav_watch;
 new bool:g_nav_active, bool:g_nav_direct;
 new g_nav_result;
+new g_short_takeoff=NAV_NONE, g_short_rail=NAV_NONE;
+new bool:g_nav_jump_requested;
 enum { nav_unavailable, nav_moving, nav_arrived, nav_retrying };
 
 copy_point(Float:dest[3],const Float:source[3])
@@ -65,20 +67,34 @@ bool:nav_walk(const Float:from[3],const Float:to[3],trace,actor=0)
     if(!actor) actor=g_reflex;
     new Float:distance=nav_plane_distance(from,to);
     if(distance>352.0 || floatabs(from[2]-to[2])>100.0) return false;
-    if(nav_straight(from,to,trace,actor)) return true;
+    // Waypoint and trace end positions can differ by one unit of floor clearance.
+    new bool:descent=from[2]-to[2]>18.0 && from[2]-to[2]<=97.0;
+    if(!descent && nav_straight(from,to,trace,actor)) return true;
     new steps=max(1,floatround(distance/20.0,floatround_ceil));
     new Float:prior[3], Float:sample[3], Float:drop[3], Float:raised[3], Float:fraction;
     copy_point(prior,from);
     for(new i=1;i<=steps;i++){
         for(new k=0;k<2;k++) sample[k]=from[k]+(to[k]-from[k])*float(i)/float(steps);
         sample[2]=prior[2]+18.0;
-        copy_point(drop,sample);drop[2]-=52.0;
+        // A downhill shortcut needs standing support all the way to its
+        // landing. Reject pits continuing below that landing and overhangs.
+        copy_point(drop,sample);drop[2]-=descent ? 116.0 : 52.0;
         engfunc(EngFunc_TraceHull,sample,drop,IGNORE_MONSTERS,HULL_HUMAN,actor,trace);
         get_tr2(trace,TR_flFraction,fraction);
         if(get_tr2(trace,TR_StartSolid) || get_tr2(trace,TR_AllSolid) || fraction>=1.0) return false;
         get_tr2(trace,TR_vecEndPos,sample);
+        if(descent){
+            new Float:normal[3];get_tr2(trace,TR_vecPlaneNormal,normal);
+            if(normal[2]<0.7 || sample[2]<to[2]-12.0 || prior[2]-sample[2]>97.0) return false;
+        }
         sample[2]+=0.5;
         if(!nav_hull(prior,sample,trace,actor)){
+            if(descent && prior[2]-sample[2]>18.0){
+                copy_point(raised,sample);raised[2]=prior[2];
+                if(!nav_hull(prior,raised,trace,actor) || !nav_hull(raised,sample,trace,actor)) return false;
+                copy_point(prior,sample);
+                continue;
+            }
             copy_point(raised,prior);raised[2]+=18.0;
             if(!nav_hull(prior,raised,trace,actor)) return false;
             drop[0]=sample[0];drop[1]=sample[1];drop[2]=raised[2];
@@ -97,9 +113,65 @@ nav_add(const Float:point[3])
     return g_nav_count++;
 }
 
+// Surveyed standing-hull coordinates for the catwalk railing, crate and lower
+// tunnel stairs. They extend the graph; goal selection still prices all routes.
+new const Float:SHORT_TUNNEL[][3]={
+    {-196.0,1424.0,36.05}, {-252.0,1424.0,68.05}, {-320.0,1424.0,4.05},
+    {-440.0,1424.0,-91.95}, {-656.0,1400.0,-75.95}, {-872.0,1400.0,-75.95},
+    {-944.0,1400.0,-75.95}, {-1040.0,1304.0,-75.95}, {-1064.0,1280.0,-75.95},
+    {-1112.0,1208.0,-43.95}, {-1136.0,1184.0,-27.95}, {-1136.0,1160.0,-11.95},
+    {-1136.0,1136.0,4.05}, {-1160.0,1112.0,20.05}, {-1376.0,1112.0,68.05},
+    {-1592.0,1112.0,68.05}, {-1744.0,1192.0,68.05}
+};
+
+bool:nav_rail_clear(const Float:from[3],trace)
+{
+    new Float:rise=SHORT_TUNNEL[1][2]-from[2];
+    if(rise>35.0 || rise< -16.0 || nav_plane_distance(from,SHORT_TUNNEL[1])>84.0) return false;
+    new Float:up[3], Float:over[3], Float:below[3], Float:f, Float:land[3], Float:normal[3];
+    copy_point(up,from);
+    up[2]=floatmax(from[2],SHORT_TUNNEL[0][2]+43.0);
+    copy_point(over,SHORT_TUNNEL[1]);over[2]=up[2];
+    if(!nav_hull(from,up,trace) || !nav_hull(up,over,trace)) return false;
+    copy_point(below,SHORT_TUNNEL[1]);below[2]-=4.0;
+    engfunc(EngFunc_TraceHull,over,below,IGNORE_MONSTERS,HULL_HUMAN,g_reflex,trace);
+    get_tr2(trace,TR_flFraction,f);get_tr2(trace,TR_vecEndPos,land);get_tr2(trace,TR_vecPlaneNormal,normal);
+    return !get_tr2(trace,TR_StartSolid) && !get_tr2(trace,TR_AllSolid) && f<1.0 &&
+        normal[2]>=0.7 && floatabs(land[2]-SHORT_TUNNEL[1][2])<2.0;
+}
+
+nav_add_short_tunnel(trace)
+{
+    new map[32],digest[65];
+    get_mapname(map,charsmax(map));
+    if(!is_dedicated_server() || !equal(map,"de_dust2") || !g_nav_count ||
+        g_nav_count+sizeof SHORT_TUNNEL>NAV_LIMIT) return;
+    hash_file("maps/de_dust2.bsp",Hash_Sha256,digest,charsmax(digest));
+    if(!equali(digest,"15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286")) return;
+    new previous=NAV_NONE;
+    for(new i=0;i<sizeof SHORT_TUNNEL;i++){
+        new node=nav_add(SHORT_TUNNEL[i]);
+        if(i==0) g_short_takeoff=node;
+        if(i==1){
+            g_short_rail=node;
+            g_nav_links[previous][node]=nav_rail_clear(g_nav_node[previous],trace);
+        }else if(previous!=NAV_NONE){
+            g_nav_links[previous][node]=nav_walk(g_nav_node[previous],g_nav_node[node],trace);
+            g_nav_links[node][previous]=nav_walk(g_nav_node[node],g_nav_node[previous],trace);
+        }
+        previous=node;
+    }
+}
+
+bool:nav_is_rail_leg(from,to){
+    return g_short_takeoff!=NAV_NONE && from==g_short_takeoff && to==g_short_rail;
+}
+
 load_navigation(const routeRoot[]="addons/reflex-lobby")
 {
     g_nav_site[0]=g_nav_site[1]=NAV_NONE;
+    g_nav_ct_site[0]=g_nav_ct_site[1]=NAV_NONE;
+    new trace=create_tr2();
     for(new corridor=0;corridor<4;corridor++){
         new path[124];
         formatex(path,charsmax(path),"%s/route%d.txt",routeRoot,corridor);
@@ -113,23 +185,40 @@ load_navigation(const routeRoot[]="addons/reflex-lobby")
             if(node==NAV_NONE) break;
             if(prior!=NAV_NONE && node!=prior){
                 g_nav_links[prior][node]=true;
-                g_nav_links[node][prior]=true;
+                // A corridor recorded forwards may contain a step down.
+                // Do not infer the reverse climb from its forward record.
+                if(g_nav_node[prior][2]-point[2]<=18.0 || nav_walk(point,g_nav_node[prior],trace))
+                    g_nav_links[node][prior]=true;
             }
             prior=node;
         }
         fclose(file);
         if(corridor<2) g_nav_site[corridor]=prior;
+        else g_nav_ct_site[corridor-2]=prior;
     }
-    new trace=create_tr2();
+    nav_add_short_tunnel(trace);
     for(new a=0;a<g_nav_count;a++){
         for(new b=a+1;b<g_nav_count;b++){
-            if(g_nav_links[a][b] || get_distance_f(g_nav_node[a],g_nav_node[b])>=120.0) continue;
-            g_nav_links[a][b]=nav_walk(g_nav_node[a],g_nav_node[b],trace);
-            g_nav_links[b][a]=nav_walk(g_nav_node[b],g_nav_node[a],trace);
+            if(g_nav_links[a][b] && g_nav_links[b][a]) continue;
+            if(get_distance_f(g_nav_node[a],g_nav_node[b])<120.0){
+                if(!g_nav_links[a][b]) g_nav_links[a][b]=nav_walk(g_nav_node[a],g_nav_node[b],trace);
+                if(!g_nav_links[b][a]) g_nav_links[b][a]=nav_walk(g_nav_node[b],g_nav_node[a],trace);
+            }else{
+                new high=g_nav_node[a][2]>g_nav_node[b][2] ? a : b, low=high==a ? b : a;
+                new Float:drop=g_nav_node[high][2]-g_nav_node[low][2];
+                if(!g_nav_links[high][low] && drop>18.0 && drop<=97.0 && nav_plane_distance(g_nav_node[high],g_nav_node[low])<=192.0)
+                    g_nav_links[high][low]=nav_walk(g_nav_node[high],g_nav_node[low],trace);
+            }
         }
     }
     free_tr2(trace);
     server_print("Lobby navigation vertices=%d",g_nav_count);
+}
+
+nav_team_site(CsTeams:team,site)
+{
+    if(team==CS_TEAM_CT && g_nav_ct_site[site]!=NAV_NONE) return g_nav_ct_site[site];
+    return g_nav_site[site];
 }
 
 nav_reset()
@@ -158,6 +247,7 @@ nav_goal_costs(const Float:goal[3],trace,Float:cost[NAV_LIMIT],parents[NAV_LIMIT
         visited[best]=true;
         for(new n=0;n<g_nav_count;n++){
             if(visited[n] || !g_nav_links[n][best]) continue;
+            if(actor!=g_reflex && nav_is_rail_leg(n,best)) continue;
             if(n==blocked_from && best==blocked_to) continue;
             new Float:link=bestCost+get_distance_f(g_nav_node[best],g_nav_node[n]);
             if(link<cost[n]){cost[n]=link;parents[n]=best;}
@@ -181,18 +271,25 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
     new Float:first=999999.0,Float:second=999999.0;
     new zone_goal=equal(g_goal,"objective") && equal(g_reason,"approach_site") && g_site_choice>=0 ? 1+g_site_choice : 0;
     for(new n=0;n<g_nav_count;n++){
-        if(cost[n]>=999999.0 || (now<g_nav_block_until && g_nav_block_from==NAV_NONE && n==g_nav_block_to) ||
-            nav_plane_distance(from,g_nav_node[n])<2.0 || !nav_walk(from,g_nav_node[n],trace)) continue;
-        new Float:score=cost[n]+get_distance_f(from,g_nav_node[n]);
+        if(cost[n]>=999999.0 || (now<g_nav_block_until && g_nav_block_from==NAV_NONE && n==g_nav_block_to)) continue;
+        new Float:attach=get_distance_f(from,g_nav_node[n]);
+        if(nav_plane_distance(from,g_nav_node[n])<2.0){
+            // A start already on a waypoint can depart along its graph edge.
+            // A waypoint above/below the actor or without a successor cannot.
+            if(attach>=2.0 || parents[n]==NAV_NONE) continue;
+        }else if(!nav_walk(from,g_nav_node[n],trace)) continue;
+        new Float:score=cost[n]+attach;
         if(score<first){
             second=first;alternate=primary;
             first=score;primary=n;
         }else if(score<second){second=score;alternate=n;}
     }
     if(primary==NAV_NONE){
+        if(equal(g_reason,"searching_sites")) trace_retake("no_attachment",from);
         if(!g_probe && zone_goal && learning_mode()!=LEARN_OFF) learning_count(lr_no_route);
         return false;
     }
+    if(equal(g_reason,"searching_sites")) trace_retake("attachment",from,-1.0,-1.0,primary,parents[primary]);
     if(g_lr_in_flight && (!zone_goal || g_lr_primary!=primary+1 || g_lr_goal!=zone_goal ||
         get_distance_f(goal,g_episode_goal)>35.0)) finish_approach(lr_replanned,from,now);
     if(zone_goal){
@@ -244,9 +341,16 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
     // Keep an active graph segment until its successor is physically reachable.
     while(g_nav_cursor){
         new node=g_nav_path[g_nav_cursor-1];
-        if(!nav_at(origin,g_nav_node[node],26.0)) break;
+        new bool:rail=nav_is_rail_leg(g_nav_last_node,node);
+        if(!nav_at(origin,g_nav_node[node],rail ? 8.0 : (node==g_short_takeoff ? 12.0 : 26.0))) break;
+        // Confirm a grounded landing on the narrow rail before issuing the drop.
+        if(rail && (!(pev(g_reflex,pev_flags)&FL_ONGROUND) ||
+            floatabs(origin[2]-g_nav_node[node][2])>3.0)) break;
         if(g_nav_cursor>1){
-            if(!nav_walk(origin,g_nav_node[g_nav_path[g_nav_cursor-2]],trace)) break;
+            new next=g_nav_path[g_nav_cursor-2];
+            if(nav_is_rail_leg(node,next)){
+                if(!nav_rail_clear(origin,trace)) break;
+            }else if(!nav_walk(origin,g_nav_node[next],trace)) break;
         }else if(!nav_walk(origin,goal,trace)) break;
         g_nav_cursor--;
         g_nav_last_node=node;
@@ -256,6 +360,7 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
 
     if(g_nav_direct || !g_nav_cursor){
         if(now-g_nav_progress<=1.35 && nav_plane_distance(origin,goal)>=2.0 && nav_walk(origin,goal,trace)){
+            if(!g_nav_direct && equal(g_reason,"searching_sites")) trace_retake("direct_leg",origin);
             if(!g_nav_direct && !g_probe && equal(g_goal,"objective") && equal(g_reason,"approach_site") &&
                 g_site_choice>=0 && !g_lr_in_flight && now>=g_episode_retry && get_distance_f(origin,goal)>=80.0)
                 start_approach(origin,goal,now,1+g_site_choice,0,-1,floatround(get_distance_f(origin,goal)),-1);
@@ -263,6 +368,21 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
             copy_point(point,goal);
             g_nav_result=nav_moving;
         }else g_nav_direct=false;
+    }
+    if(g_nav_cursor && now-g_nav_progress<=1.35 && nav_is_rail_leg(g_nav_last_node,g_nav_path[g_nav_cursor-1]) &&
+        nav_rail_clear(origin,trace)){
+        copy_point(point,g_nav_node[g_short_rail]);
+        g_nav_result=nav_moving;
+        g_nav_jump_requested=origin[2]<point[2]-3.0;
+    }
+    if(g_nav_cursor && nav_is_rail_leg(g_nav_last_node,g_nav_path[g_nav_cursor-1]) &&
+        !(pev(g_reflex,pev_flags)&FL_ONGROUND) && now-g_nav_progress<=0.75 &&
+        nav_plane_distance(origin,g_nav_node[g_short_rail])<=14.0){
+        // Wait for the motor to land instead of abandoning the graph leg at
+        // its airborne apex. Never issue the next descent while in the air.
+        free_tr2(trace);
+        g_nav_result=nav_moving;
+        return true;
     }
     if(g_nav_result!=nav_moving && g_nav_cursor && now-g_nav_progress<=1.35 &&
         nav_plane_distance(origin,g_nav_node[g_nav_path[g_nav_cursor-1]])>=2.0 &&
@@ -279,6 +399,12 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
         if(nav_plan(origin,goal,now,trace)){
             copy_point(point,g_nav_node[g_nav_path[g_nav_cursor-1]]);
             g_nav_result=nav_moving;
+            if(get_distance_f(origin,point)<2.0){
+                // Advance the already reached node on the next tactical tick,
+                // where the outgoing edge (including a rail jump) is checked.
+                free_tr2(trace);
+                return true;
+            }
         }else g_nav_result=nav_unavailable;
     }
     free_tr2(trace);
