@@ -71,13 +71,23 @@ function New-Session([switch]$AlreadyCancelled,[switch]$Lan){
 function Wait-Result([scriptblock]$Condition,[string]$Reason){
     $clock=[Diagnostics.Stopwatch]::StartNew()
     do{
-        if(& $Condition){return}
+        try{if(& $Condition){return}}
+        catch [IO.IOException]{if(($_.Exception.GetBaseException().HResult -band 0xffff) -notin 32,33){throw}}
         Start-Sleep -Milliseconds 50
     }while($clock.Elapsed.TotalSeconds -lt 8)
     throw $Reason
 }
+function Read-PublishedFile([string]$Path){
+    # Match the Studio reader: allow the writer to atomically replace a receipt
+    # while we hold an open handle to its previous generation.
+    $stream=[IO.File]::Open($Path,'Open','Read',([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try{
+        $reader=[IO.StreamReader]::new($stream)
+        try{return $reader.ReadToEnd()}finally{$reader.Dispose()}
+    }finally{$stream.Dispose()}
+}
 function Read-State([string]$Session){
-    try{[IO.File]::ReadAllText((Join-Path $Session 'status.json')) | ConvertFrom-Json}
+    try{(Read-PublishedFile (Join-Path $Session 'status.json')) | ConvertFrom-Json}
     catch{return $null}
 }
 try{
@@ -114,7 +124,7 @@ try{
     [IO.File]::WriteAllText((Join-Path $addon 'learning-hotkey.request'),$identity)
     foreach($mode in 'disconnected','connected'){
         [IO.File]::WriteAllText((Join-Path $live 'pilot-link.request'),$mode)
-        Wait-Result { [IO.File]::Exists($link) -and [IO.File]::ReadAllText($link) -ceq "$identity $mode" } 'Pilot request did not reach the exact server session.'
+        Wait-Result { [IO.File]::Exists($link) -and (Read-PublishedFile $link) -ceq "$identity $mode" } 'Pilot request did not reach the exact server session.'
         $s=Read-State $live
         if($s.state -cne 'running' -or $s.actor.pilot_link -or $s.learning_request_id){throw 'Pilot dispatch implied acknowledgement, stopped the match or also changed Learning.'}
     }

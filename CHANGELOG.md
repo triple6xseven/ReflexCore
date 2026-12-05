@@ -1,3 +1,9 @@
+## Unreleased - Local lobby feedback
+
+- Explain trusted LAN admission in the server panel, keep Copy join command accessible, and report a join only after the selected client matches the live server's player record.
+- Disable idle kicks in Studio's dedicated lobby and refill grenades for its teammate owner and Reflex. Add a direct round restart, readable H menu styles, a manual practice trigger, a practice turn rate and opt-in teammate bunny hop.
+- Add a surveyed Dust II catwalk connector and use reachable route costs, observed bomb timing and verified Use positions for local objective play.
+
 ## Unreleased - Local player control candidate
 
 - Add a consent-based F9 toggle for the local human player and a separate prepared Dust II listen profile. Report the player's server userid, life and current control mode.

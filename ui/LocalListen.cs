@@ -27,9 +27,11 @@ public sealed partial class StudioWindow
             Padding = new Thickness(12, 6, 12, 6), HorizontalAlignment = HorizontalAlignment.Left
         };
         badge.SetResourceReference(Border.BackgroundProperty, "Card");
+        var guide = Detail("");
         void ShowConnection(string label, string tone = "PanelOutline")
         {
             if (connection.Text != label) connection.Text = label;
+            guide.Visibility = label == "Not connected" ? Visibility.Visible : Visibility.Collapsed;
             badge.SetResourceReference(Border.BorderBrushProperty, tone);
             connection.SetResourceReference(TextBlock.ForegroundProperty, tone == "PanelOutline" ? "Sub" : tone);
         }
@@ -41,7 +43,6 @@ public sealed partial class StudioWindow
         choice.SelectedIndex = 0;
         AutomationProperties.SetName(choice, "Match to connect");
         Space(panel, choice, 6);
-        var guide = Detail("");
         void ShowGuide()
         {
             guide.Text = choice.SelectedIndex == 1

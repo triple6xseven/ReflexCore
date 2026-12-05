@@ -8,9 +8,19 @@ Reflex runs as a server-side fake client. Its native game adapter uses the local
 
 ## Manual aim practice
 
+Press **J** for practice controls. **1** restarts the round and **2** starts or stops aim practice. With the drill running, **3** switches between **Hold** (the default) and **Automatic**. In Hold, **4** requests one trigger within the next two seconds. A current visible practice target must meet the selected profile's normal firing rules. The game reports whether the magazine decreased on that move. **5** changes the turn rate for visible drill targets only. These overrides end with the drill.
+
+**Normal** turns faster toward a visible target and can fire at an exposed body. It permits up to 4.5 degrees of angular error and requires speed below 84 game units per second. At short range it can fire a two-shot rifle burst. **Precision** waits for a visible head, speed below 32 units per second and less than 1.8 degrees of error. It spaces shots at least 0.30 seconds apart. A partially covered target can therefore remain tracked without a Precision shot.
+
+**J → Teammate bunny hop** opts the separate teammate into ground jumps during travel. It starts off and pauses during combat, holds and objective interactions. The normal player Space/Insert controls are independent. Practice and hop rounds are excluded from approach collection.
+
+**H → 9 → 7** cycles the team menu through Pink, Violet, Gradient, Glitter and the native Classic presentation. The choice keeps the same page open and applies to this client until it disconnects. The RGB styles use a shadowed HUD with the same numbered keys. Gradient changes hue over time. **0** closes the menu. If a custom HUD hides the text, open **J → More → Use classic H menu**.
+
 In the private Studio lobby, the teammate owner selects **H → More → Start aim practice**. At a T or CT spawn the drill places up to seven stationary opponents around the live Reflex actor. Away from spawn the menu displays a pending request that can be cancelled. Actual capacity and current player-hull clearance can reduce the count. The in-game message reports how many targets were placed. Normal weapon, health, damage and kill events apply to these targets.
 
-An alive operator receives the game's HE, flash and smoke grenades with replenishment during this preset. Select **Stop aim practice** to release the practice slots and end the refill. The active drill also ends at round end or when its operator or actor disconnects. Approach collection resumes in the next ordinary round. Use free-moving opponents separately to assess decisions during normal play.
+The Studio server gives its living teammate owner and Reflex one HE grenade, two flashbangs and one smoke grenade, with a refill on the one-second supply tick. Stock spectator auto-kick is disabled on this server. Buying is requested for 99 minutes in normal buy zones. The server requests 99-minute rounds, which the installed GameDLL can clamp. Plants, defusals and team wins can end a round earlier.
+
+Select **Stop aim practice** to release the practice slots. The active drill also ends at round end or when its operator or actor disconnects. Approach collection resumes in the next ordinary round. Use free-moving opponents separately to assess decisions during normal play.
 
 To check the installed build, start the preset once with Reflex on each side. Compare the menu count against the connected players. Throw each grenade and check the actual inventory. Switch aim profiles from Spectator, observe one target death, stop the drill, then confirm ordinary players and pre-existing bots are still present. Record the module identity and the result of each action. Compilation covers the Pawn interfaces; this manual check requires the owned game.
 
@@ -40,7 +50,9 @@ The actor attempts a team rifle purchase in a buy zone and checks the inventory 
 
 **Choose client and install keys…** accepts the primary client's `hl.exe`. The launcher installs `reflexcore-lobby.cfg` and adds one line to `userconfig.cfg`. Close CS before restoring controls. The original copies are beside the affected files as `<name>.reflex-<SHA256>.bak`. Restore the copies from the installation you want to undo, including `config.cfg`. For a newly created `userconfig.cfg`, remove the `exec reflexcore-lobby.cfg` line.
 
-**Connect Reflex to CS 1.6** identifies an ordinary client that was already open. When its UDP port matches the current server's fresh player record, Studio reports the connected userid. An open Steam client in another match receives an explicit **Join this Studio server** choice. Other clients use **F8** to join the displayed endpoint. Restart the client once if Studio has just installed its bindings.
+**Join Studio server** launches the configured client or offers a choice for the ordinary game already open. For Steam, choose **Leave current match and join** when ready. An open custom client with the keys already installed can join immediately by pressing **F8**. Choose **Restart CS and join** to relaunch that same client with the server address instead, including when its keys were just installed. Confirm Quit in CS if prompted. Studio checks the client's UDP port against the fresh server player record before reporting a verified join. **Connect Reflex to CS 1.6** then enables F9 for that player.
+
+**Copy join command** copies the current session's confirmed address, including the actual LAN port. During startup it waits for that session. When stopped it offers to start a server first. If Windows classifies the connection as Public, Studio shows the reason under **Studio local server**. Use **Windows network settings** to review the profile of a network you trust, or choose **Start privately on this PC**. The private server uses loopback. LAN uses one trusted private IPv4 address and the first free UDP port from 27015 through 27019. Check browser visibility separately with **Find Servers → LAN → Refresh**; the server's own startup receipt only confirms its listener.
 
 For a match created with **New Game**, expand **My match · New Game**, select **Use current CS client**, then **Launch or reconnect**. Studio selects the open primary client or its configured executable. **Prepare my client…** lets you choose another installation. The first launch of the profile loads its local server dependencies. If CS is already running without them, close it when ready and launch the profile. With CS closed, Launch or reconnect starts the private Dust II match directly. A running client stays in its current match. Where the installed Dust II differs, the profile uses a separate map named `de_reflex_dust2`. Join T or CT, press **F9** and check the player ID and applied mode in Studio. **Disconnect profile** releases the Studio lease. The next ordinary CS launch uses its original game module. The profile keeps original binding files under `%LOCALAPPDATA%\ReflexCore\backups\cs16-listen-bindings\<SHA256>` for manual restoration with CS closed.
 
@@ -50,7 +62,15 @@ For a match created with **New Game**, expand **My match · New Game**, select *
 - Insert toggles assisted jumping while Space is held. Gun binds also buy reserve ammunition.
 - Z buys a Desert Eagle, X buys an HE grenade, C buys armor and helmet, F buys an AWP, N buys a Scout, and V buys the team's AK-47 or M4A1.
 - Keypad 1 enables local server cheats, 2 toggles reserve ammunition refill, 3 toggles personal noclip, 4 disables team balancing and 5 removes the team limit.
-- Keypad 6 removes bots, 7 adds a CT bot, 8 sets a nine-minute round, and 9 restarts the round. Buy commands follow the game's normal purchase rules.
+- Keypad 6 removes bots, 7 adds a CT bot, 8 requests a 99-minute round within the GameDLL limit, and 9 restarts the round. Buy commands follow the game's normal purchase zones.
+
+## Dust II rotations and bomb interaction
+
+Reflex prices reachable routes when choosing its initial site. An explicit Follow or Regroup order shares a grounded rendezvous point and then updates it from visible teammate observations. The surveyed catwalk connector is available only on the matching Dust II BSP. The teammate jumps onto the short railing, checks landing, and descends onto the crate and toward lower tunnels. The path remains subject to live standing-hull checks and ordinary movement.
+
+A plant event starts a timer and invalidates the opening route. Once Reflex sees C4, it reads the engine deadline, computes the time needed to reach a Use position, and waits for an engine acknowledgement before reporting a defuse. It attempts to leave the blast area when it lacks time. Studio shows the available countdown and the most recent verified event. A defending Terrorist selects visible lanes from reachable positions and can check a secondary lane.
+
+The catwalk geometry can be checked without running a match using `py -3 tests/cs16_short_tunnel.py <path-to-owned-de_dust2.bsp>`. A moving CT, a successful engine defuse and ordinary LAN discovery require live verification on the installed client.
 
 ## Reproduce
 

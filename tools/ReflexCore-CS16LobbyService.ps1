@@ -57,7 +57,7 @@ function Read-InlineActor([string]$Addons,[string]$SessionId){
                    $line -cmatch '^(pilot_mode)=(manual|pending|active)$' -or
                    $line -cmatch '^(pilot_link)=(connected|disconnected)$' -or
                    $line -cmatch '^(pilot_reason)=([a-z0-9_]{1,48})$' -or
-                   $line -cmatch '^(pilot_userid|pilot_life|pilot_applied|host_userid|host_life|host_port|practice_targets|teammate_userid)=([0-9]{1,10})$' -or
+                   $line -cmatch '^(pilot_userid|pilot_life|pilot_applied|host_userid|host_life|host_port|practice_targets|teammate_userid|bomb_seconds)=([0-9]{1,10})$' -or
                    $line -cmatch '^(host_team)=(t|ct|spectator|none)$' -or
                    $line -cmatch '^(practice)=(armed|active|finished|off)$' -or
                    $line -cmatch '^(learning_policy|learning_experience)=([a-f0-9]{64})$'){
@@ -178,8 +178,51 @@ function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
         state=$State;detail=$Detail;failure=$failure;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId
         selected_player=$selectedPlayer
-        join_offer=$(if($script:joinOffer -and $script:joinOffer.until -gt [DateTime]::UtcNow){'confirm'}else{''})}
+        join_offer=$(if($script:joinOffer -and $script:joinOffer.until -gt [DateTime]::UtcNow){$script:joinOffer.action}else{''})
+        join_restarting=[bool]$script:joinRestart}
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
+}
+
+function Watch-InlineLobbyJoin($Client) {
+    $script:joinWatch=@{pid=$Client.Id;created=$Client.StartTime.ToUniversalTime().ToFileTimeUtc()
+        next=[DateTime]::UtcNow;until=[DateTime]::UtcNow.AddSeconds(45)}
+}
+
+function Update-InlineLobbyJoin($Actor,[string]$SessionId) {
+    $now=[DateTime]::UtcNow
+    if($script:joinRestart){
+        $restart=$script:joinRestart
+        if($now -lt $restart.until -and !$restart.process.HasExited){return}
+        $script:joinRestart=$null
+        $script:joinWatch=$null
+        $restart.process.Dispose()
+        if($now -ge $restart.until){return 'Restart timed out. Your game was not forcibly closed. Choose Join Studio server to try again.'}
+        $games=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
+        try{
+            if(@($games | Where-Object {Get-OrdinaryPlayerImage $_}).Count){return 'Another ordinary CS window opened. Choose Join Studio server to select the current game.'}
+            Assert-LobbyClientPath $restart.image
+            $started=Start-PrimaryLobbyClient $restart.image $restart.address $restart.port
+            try{Watch-InlineLobbyJoin $started}finally{$started.Dispose()}
+            return 'CS reopened. Waiting for the server to confirm your player.'
+        }finally{foreach($game in $games){$game.Dispose()}}
+    }
+    if(!$script:joinWatch){return}
+    if($now -ge $script:joinWatch.until){
+        $script:joinWatch=$null
+        return 'Join has not been confirmed. Check the game window or use Copy join command.'
+    }
+    if(!$Actor -or !$Actor.host_userid -or $Actor.host_userid -ceq '0' -or $now -lt $script:joinWatch.next){return}
+    $script:joinWatch.next=$now.AddSeconds(1)
+    $client=Get-Process -Id $script:joinWatch.pid -ErrorAction SilentlyContinue
+    if(!$client){return}
+    try{
+        if($client.StartTime.ToUniversalTime().ToFileTimeUtc() -ne $script:joinWatch.created){return}
+        $player=Get-ConnectedLobbyPlayer $client $script:lobbyAddonRoot $SessionId
+        if($player){
+            $script:joinWatch=$script:joinOffer=$null
+            return "Joined this Studio server as player #$player. Choose Connect Reflex to CS 1.6 to enable F9."
+        }
+    }finally{$client.Dispose()}
 }
 
 function Invoke-InlineLobby {
@@ -242,7 +285,7 @@ function Invoke-InlineLobby {
         while(!$owned.HasExited -and !(Test-InlineLobbyCancelled)){
             $now=[DateTime]::UtcNow
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm')
-            if($join){
+            if($join -and !$script:joinRestart){
                 if($now -ge $joinAllowed -or ($join -eq 'confirm' -and $script:joinOffer)){
                     $joinAllowed=$now.AddSeconds(5)
                     $kind=if($join -eq 'join'){'auto'}else{$join}
@@ -252,7 +295,7 @@ function Invoke-InlineLobby {
                             else{'Client launch requested. Join T or CT. F9 toggles control of your player. H opens teammate orders.'}
                     }
                     catch{$detail=$_.Exception.Message}
-                }else{$detail='A client request was just sent. Check the game window or try again in a few seconds.'}
+                }
             }
             if(![IO.File]::Exists($orderFile)){
                 $slot=@('goal','aim')[$nextSlot]
@@ -284,6 +327,8 @@ function Invoke-InlineLobby {
                 $learningRequest=Set-InlineLearningMode $mode $learningRequestId
             }
             $actor=Read-InlineActor $script:lobbyAddonRoot $identity
+            try{$joinResult=Update-InlineLobbyJoin $actor $identity;if($joinResult){$detail=$joinResult}}
+            catch{$detail='Could not finish joining the selected client. Check the game window and choose Join Studio server again.'}
             $key=ConvertTo-Json -InputObject @($detail,$actor,$learningRequest,$learningRequestId,$selectedPlayer) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){
                 Write-InlineLobbyState 'running' $detail $actor $script:lobbyWitness
@@ -299,6 +344,7 @@ function Invoke-InlineLobby {
         else{$detail=$_.Exception.Message}
     }finally{
         try{
+            if($script:joinRestart){$script:joinRestart.process.Dispose();$script:joinRestart=$null}
             if($owned){
                 try{if(!$owned.HasExited){$owned.Kill();if(!$owned.WaitForExit(3000)){throw 'Server exit is unconfirmed.'}}}
                 catch{$state='failed';$detail=$_.Exception.Message}

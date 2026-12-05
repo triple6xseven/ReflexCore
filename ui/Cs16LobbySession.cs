@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
 
 namespace ReflexCore.Studio;
 
@@ -35,9 +36,27 @@ internal sealed class Cs16LobbySession : IDisposable
     internal bool FreshLearningPacket => FreshActorPacket && Actor("learning_session") == Identity;
     internal bool Active => worker != null;
     internal bool Ready => Active && State == "running";
-    internal string Identity => Ready ? Path.GetFileName(session) : "";
-    internal int Port => Ready ? (int)WidgetSettings.Number(packet, "port", 0) : 0;
-    internal bool HasJoinOffer => Ready && WidgetSettings.String(packet, "join_offer") == "confirm";
+    internal string WorkerSession => Active ? Path.GetFileName(session) : "";
+    internal string Identity => Ready ? WorkerSession : "";
+    internal string JoinOffer => Ready ? WidgetSettings.String(packet, "join_offer") : "";
+    internal bool RestartingClient => Ready && WidgetSettings.Bool(packet, "join_restarting");
+    internal string JoinCommand
+    {
+        get
+        {
+            if (!Ready) return "";
+            var endpoint = Server("endpoint");
+            var parts = endpoint.Split(':');
+            if (parts.Length != 2 || !IPAddress.TryParse(parts[0], out var address) ||
+                address.ToString() != parts[0] || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+                !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
+                port < 1 || port > 65535 || port != WidgetSettings.Number(packet, "port", 0)) return "";
+            var bytes = address.GetAddressBytes();
+            if (!(address.Equals(IPAddress.Loopback) || bytes[0] == 10 ||
+                (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) || (bytes[0] == 192 && bytes[1] == 168))) return "";
+            return "exec reflexcore-lobby.cfg; connect " + endpoint;
+        }
+    }
     internal bool PrivateRetryAvailable => !Active && State == "failed" &&
         WidgetSettings.String(packet, "failure") == "lan_unavailable";
     internal string Actor(string key) =>
