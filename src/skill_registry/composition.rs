@@ -221,15 +221,7 @@ impl Plan {
     }
     fn check(&self, index: usize) -> Result<()> {
         task_integrity::check_cancel()?;
-        match std::fs::metadata(&self.stop_path) {
-            Ok(meta) if meta.modified()? >= self.started => {
-                return Err(task_integrity::Fault::Cancelled.into())
-            }
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err("Stop state unavailable".into())
-            }
-            _ => {}
-        }
+        check_stop_since(&self.stop_path, self.started)?;
         if Instant::now() >= self.deadline
             || self.grants & self.graph[index].permissions != self.graph[index].permissions
         {
@@ -242,6 +234,15 @@ impl Plan {
         if self.manual_benchmark() {
             return self.finish_manually(run, text);
         }
+        self.finish_guarded(run, text, || Ok(()))
+    }
+
+    fn finish_guarded<'a>(
+        &self,
+        run: &'a str,
+        text: &str,
+        mut before_publish: impl FnMut() -> Result<()>,
+    ) -> Result<Evidence<'a>> {
         enum Value<'a> {
             Document,
             Live(saved_text::VerifiedArtifact<'a>),
@@ -278,7 +279,8 @@ impl Plan {
                     Value::Derived(proof, writer, identity, expected)
                 }
                 (Port::Checked, Value::Derived(proof, writer, identity, expected)) => {
-                    let snapshot = self.publish_checked(index, dest, writer, identity, &expected)?;
+                    let snapshot =
+                        self.publish_checked(index, dest, writer, identity, &expected, &mut before_publish)?;
                     Value::Checked(proof, snapshot)
                 }
                 _ => return Err("Invalid skill input".into()),
@@ -296,8 +298,10 @@ impl Plan {
         mut writer: Staging,
         identity: (u32, u32, u32),
         expected: &str,
+        before_publish: impl FnOnce() -> Result<()>,
     ) -> Result<String> {
         self.verify_output(index, &writer.path, identity, expected)?;
+        before_publish()?;
         self.boundary(Boundary::Publish, index)?;
         writer.publish(destination).map_err(|_| "Exclusive publication failed")?;
         self.published.set(self.published.get() + 1);
@@ -329,12 +333,13 @@ impl Plan {
         self.check(2)?;
         let (first_stage, first_id) = self.create(2, &first)?;
         self.check(3)?;
-        let intermediate = self.publish_checked(3, &self.output, first_stage, first_id, &first)?;
+        let intermediate =
+            self.publish_checked(3, &self.output, first_stage, first_id, &first, || Ok(()))?;
         let second = format!("{intermediate}{second_suffix}");
         self.check(4)?;
         let (second_stage, second_id) = self.create(4, &second)?;
         self.check(5)?;
-        self.publish_checked(5, second_path, second_stage, second_id, &second)?;
+        self.publish_checked(5, second_path, second_stage, second_id, &second, || Ok(()))?;
         Ok(proof)
     }
 
@@ -386,6 +391,117 @@ impl Plan {
         Ok(String::from_utf8(observed).map_err(|_| "Invalid derived encoding")?)
     }
 }
+const OWNED_COPY_NAME: &str = "focused-copy.txt";
+const OWNED_COPY_SUFFIX: &str = "\nIndependent copy";
+
+fn check_stop_since(path: &Path, started: std::time::SystemTime) -> Result<()> {
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.modified()? >= started => Err(task_integrity::Fault::Cancelled.into()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err("Stop state unavailable".into()),
+        _ => Ok(()),
+    }
+}
+
+pub(crate) fn check_owned_copy_stop(started: std::time::SystemTime) -> Result<()> {
+    check_stop_since(Path::new("data/bridge/global-stop.signal"), started)
+}
+
+#[derive(Default, serde::Serialize)]
+pub(crate) struct OwnedCopyReceipt {
+    published_outputs: u8,
+    verified: bool,
+    completed_steps: u8,
+    fixture_run: Option<String>,
+    elapsed_us: u64,
+}
+
+pub(crate) fn execute_owned_copy(
+    run: &str,
+    expected: &str,
+    started: std::time::SystemTime,
+    deadline: Instant,
+    receipt: &mut OwnedCopyReceipt,
+    before_publish: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let at = Instant::now();
+    if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
+        return Err("Direct owned fixture required".into());
+    }
+    let adapter = Adapter::Winforms;
+    let grants = CopyCapabilities::OWNED_WINFORMS_PREVIEW.0;
+    preflight(&GRAPH, grants)?;
+    let source = saved_text::winforms_folder(run)?.join("saved.txt");
+    let (scope, output) = local_files::target(&source.with_file_name(OWNED_COPY_NAME))?;
+    scope.require_ntfs()?;
+    // Deny replacement or writes until the composed effect and final source
+    // readback are complete. The model never supplies a path or text.
+    let _source_pin = local_files::open(&source, true, 1)?;
+    if output.try_exists()? {
+        return Err("Owned copy already exists".into());
+    }
+    let binding = saved_text::bind(saved_text::ID, 1, adapter, true)?;
+    let plan = Plan {
+        progress: None,
+        graph: &GRAPH,
+        second: None,
+        stop_path: "data/bridge/global-stop.signal".into(),
+        published: 0.into(),
+        #[cfg(test)]
+        probe: None,
+        binding,
+        adapter,
+        grants,
+        deadline,
+        started,
+        _scope: scope,
+        output,
+        suffix: OWNED_COPY_SUFFIX.into(),
+    };
+    receipt.fixture_run = Some(run.into());
+    let mut before_publish = Some(before_publish);
+    let result = plan.finish_guarded(run, expected, || {
+        before_publish.take().ok_or("Owned effect already attempted")?()
+    });
+    receipt.published_outputs = plan.published.get();
+    receipt.elapsed_us = at.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+    result?;
+    binding.verify_winforms(run, expected)?;
+    receipt.verified = true;
+    receipt.completed_steps = COPY_STEP_COUNT as u8;
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn guarded_owned_copy_keeps_source_and_refuses_publication() {
+    let run = task_integrity::run_id();
+    let folder = saved_text::winforms_folder(&run).unwrap();
+    let source = folder.join("saved.txt");
+    let output = folder.join(OWNED_COPY_NAME);
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(&source, "Owned text").unwrap();
+    let mut receipt = OwnedCopyReceipt::default();
+    let refused = execute_owned_copy(
+        &run,
+        "Owned text",
+        std::time::SystemTime::now(),
+        Instant::now() + Duration::from_secs(5),
+        &mut receipt,
+        || Err(task_integrity::Fault::Cancelled.into()),
+    );
+    let wrote = output.exists();
+    let original = std::fs::read_to_string(&source).unwrap();
+    std::fs::remove_file(source).unwrap();
+    std::fs::remove_dir(&folder).unwrap();
+    assert!(matches!(
+        refused.unwrap_err().downcast_ref::<task_integrity::Fault>(),
+        Some(task_integrity::Fault::Cancelled)
+    ));
+    assert!(!wrote);
+    assert_eq!(receipt.published_outputs, 0);
+    assert_eq!(original, "Owned text");
+}
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Claim {

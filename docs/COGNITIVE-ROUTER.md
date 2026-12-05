@@ -172,6 +172,24 @@ under inspection authority. The installed 2B model completed this one case
 after a separately confirmed preload. Broader model qualification still uses
 the held-out cases described above. See [the measured pass](BENCHMARKS.md#asynchronous-focused-controller-pilot).
 
+### Owned copy execution pilot
+
+~~~powershell
+$env:REFLEXCORE_FOCUSED_TRANSPORT = 'native'
+reflexcore cognitive focused example-copy --model qwen3-vl:2b-instruct --execute-owned-copy
+reflexcore cognitive focused example-copy --deterministic-copy
+~~~
+
+Both commands admit one fixed copy in a new WinForms fixture under the current user's temporary directory. The explicit test command grants that effect. The provider receives only a closed semantic choice. The background owner maintains verified disk reads while the provider runs. Existing controller and provider admission allow one request, and the per-fixture budget requires zero calls on the typed baseline, missing prerequisites or a conflicting observation. Refresh never submits a second request.
+
+One fresh observation and the existing Goal route must agree with the original session, generation, verifier and facts. The registered composition verifies and pins its source, stages a fixed text copy, and checks current evidence and Stop before exclusive publication. It reopens the stage and output independently and verifies the source again. A transient provider failure may fall back to a newly validated inspection. Cancellation or changed evidence denies the effect. The report retains the publication count even if verification later fails.
+
+A verified run records a fixture nonce. The exact result is under
+\`%TEMP%/ReflexCore-save-<fixture_run>/focused-copy.txt\` for direct comparison.
+The source fixture exits at the end of the command. The run leaves this single
+disposable output for independent checks. The regular Focused commands
+retain inspection authority. Studio approval continues to govern user files.
+
 ### Local provider and budget
 
 The Windows adapter uses the existing Ollama HTTP contract and the Windows

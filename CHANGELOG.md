@@ -1,3 +1,7 @@
+## Unreleased - Focused owned copy pilot
+
+- Execute one explicitly authorized disposable WinForms copy through the existing skill executor. Report independently verified publication, progress during inference, and the zero-model baseline.
+
 ## Unreleased - Focused controller verification
 
 - Add an opt-in asynchronous Focused fixture. The controller checks registered saved-text evidence while a local provider returns one bounded intent.

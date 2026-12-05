@@ -166,7 +166,7 @@
       "topic": "game-ai-engine-sources",
       "kind": "contract",
       "statement": "The pinned gameplay registry records separate visibility, native weapon execution and game effects.",
-      "rationale": "Aura and Recast are design references. YaPB remains the comparator and AMX Mod X supplies the existing API. The matched GoldSrc exposure and the ordinary round verify scoped engine outcomes.",
+      "rationale": "Aura option scheduling and Recast are design references. Delayed local-model advice is bound to the current owner and independently checked effect in the desktop fixture. YaPB remains the comparator and AMX Mod X supplies the existing API for separately verified GoldSrc outcomes.",
       "reference": "docs/GAME-AI-REFERENCES.md",
       "commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
       "dependencies": [
