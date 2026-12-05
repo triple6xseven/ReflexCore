@@ -1,8 +1,10 @@
-## Unreleased - Local practice controls
+## Unreleased - Local practice and quick join
 
-- Refill grenades for the teammate owner and Reflex. Extend the round clock on supported GameDLL builds.
-- Add readable H menu styles, a direct J round restart, a manual practice trigger, a practice turn rate and opt-in teammate bunny hop.
-- Accept an explicit Follow order from a distant teammate using one shared rendezvous. Display the current bomb countdown.
+- Separate teammate commands in H from practice and opponent controls in J. Cycle HUD styles while H stays open.
+- Add an optional local Fast aim profile, manual and automatic practice fire, quick turn and opt-in teammate bunnyhop.
+- Refill the supported grenades for the teammate owner and Reflex. Keep the nine-minute round clock on the supported Windows GameDLL.
+- Accept distant Follow through a shared rendezvous. Show the observed C4 countdown.
+- Prepare the selected client's F8 destination for the running owned Studio server and clear it on stop.
 
 ## Unreleased - Studio lobby connection
 

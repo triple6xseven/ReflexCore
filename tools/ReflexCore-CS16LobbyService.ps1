@@ -252,6 +252,7 @@ function Invoke-InlineLobby {
     $detail='Lobby startup failed.'
     $script:lobbyWitness=$null
     $script:lobbyAddonRoot=$null
+    $script:quickJoinTargets=@{}
     $script:lanAddress=$null
     $script:port=27164
     $first=$false
@@ -282,6 +283,16 @@ function Invoke-InlineLobby {
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
         $detail='Choose Join Studio server to play.'
+        if($script:lobbyWitness.endpoint){
+            try{
+                $clientImage=Get-LobbyClientPath
+                if(Publish-StudioQuickJoin $clientImage -AlreadyConfigured){
+                    $detail='Studio prepared F8 for the selected CS client. If the main menu ignores F8, choose Join Studio server.'
+                }
+            }catch{
+                # The server can run before an ordinary client is selected.
+            }
+        }
         $identity=Split-Path $inlineSession -Leaf
         $orderFile=Join-Path $script:lobbyAddonRoot 'order.txt'
         $packetKey=''
@@ -351,6 +362,9 @@ function Invoke-InlineLobby {
     }finally{
         try{
             if($script:joinRestart){$script:joinRestart.process.Dispose();$script:joinRestart=$null}
+            foreach($target in $script:quickJoinTargets.Values){
+                try{Clear-LobbyQuickJoinTarget $target}catch{$detail+=' Quick join could not be reset. Check the game configuration.'}
+            }
             if($owned){
                 try{if(!$owned.HasExited){$owned.Kill();if(!$owned.WaitForExit(3000)){throw 'Server exit is unconfirmed.'}}}
                 catch{$state='failed';$detail=$_.Exception.Message}
