@@ -2,17 +2,20 @@
 // and hull-checked links. Nodes describe traversal geometry, not bomb identity.
 #define NAV_LIMIT 256
 #define NAV_NONE -1
+#define NAV_RECENT_FAILURES 4
 
 new Float:g_nav_node[NAV_LIMIT][3], g_nav_count, g_nav_site[2], g_nav_ct_site[2];
 new bool:g_nav_links[NAV_LIMIT][NAV_LIMIT];
 new g_nav_path[NAV_LIMIT], g_nav_count_path, g_nav_cursor, g_nav_last_node = NAV_NONE;
-new g_nav_block_from = NAV_NONE, g_nav_block_to = NAV_NONE;
-new Float:g_nav_block_until, Float:g_nav_retry, Float:g_nav_progress;
+new g_nav_block_from[NAV_RECENT_FAILURES], g_nav_block_to[NAV_RECENT_FAILURES], g_nav_block_next;
+new Float:g_nav_block_until[NAV_RECENT_FAILURES], Float:g_nav_retry, Float:g_nav_progress;
 new Float:g_nav_dest[3], Float:g_nav_target[3], Float:g_nav_best, Float:g_nav_last_tick;
 new bool:g_nav_watch;
 new bool:g_nav_active, bool:g_nav_direct;
 new g_nav_result;
 new g_short_takeoff=NAV_NONE, g_short_rail=NAV_NONE;
+new g_short_crate=NAV_NONE, g_short_floor=NAV_NONE;
+new Float:g_nav_jump_air_until;
 new bool:g_nav_jump_requested;
 enum { nav_unavailable, nav_moving, nav_arrived, nav_retrying };
 
@@ -105,9 +108,9 @@ bool:nav_walk(const Float:from[3],const Float:to[3],trace,actor=0)
     return floatabs(prior[2]-to[2])<=28.0;
 }
 
-nav_add(const Float:point[3])
+nav_add(const Float:point[3],Float:tolerance=12.0)
 {
-    for(new n=0;n<g_nav_count;n++) if(get_distance_f(point,g_nav_node[n])<=12.0) return n;
+    for(new n=0;n<g_nav_count;n++) if(get_distance_f(point,g_nav_node[n])<=tolerance) return n;
     if(g_nav_count>=NAV_LIMIT) return NAV_NONE;
     copy_point(g_nav_node[g_nav_count],point);
     return g_nav_count++;
@@ -150,14 +153,18 @@ nav_add_short_tunnel(trace)
     if(!equali(digest,"15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286")) return;
     new previous=NAV_NONE;
     for(new i=0;i<sizeof SHORT_TUNNEL;i++){
-        new node=nav_add(SHORT_TUNNEL[i]);
+        // Preserve the measured landing centers on the narrow parts of
+        // this connector even if a nearby route node is already present.
+        new node=nav_add(SHORT_TUNNEL[i],i<=3 ? 0.5 : 12.0);
         if(i==0) g_short_takeoff=node;
+        if(i==2) g_short_crate=node;
+        if(i==3) g_short_floor=node;
         if(i==1){
             g_short_rail=node;
             g_nav_links[previous][node]=nav_rail_clear(g_nav_node[previous],trace);
         }else if(previous!=NAV_NONE){
             g_nav_links[previous][node]=nav_walk(g_nav_node[previous],g_nav_node[node],trace);
-            g_nav_links[node][previous]=nav_walk(g_nav_node[node],g_nav_node[previous],trace);
+            g_nav_links[node][previous]=i>3 && nav_walk(g_nav_node[node],g_nav_node[previous],trace);
         }
         previous=node;
     }
@@ -165,6 +172,20 @@ nav_add_short_tunnel(trace)
 
 bool:nav_is_rail_leg(from,to){
     return g_short_takeoff!=NAV_NONE && from==g_short_takeoff && to==g_short_rail;
+}
+
+bool:nav_is_one_way_reverse(from,to)
+{
+    if(g_short_crate==NAV_NONE || g_short_floor==NAV_NONE) return false;
+    return (from==g_short_crate && to==g_short_rail) ||
+        (from==g_short_floor && to==g_short_crate);
+}
+
+bool:nav_is_short_drop(from,to)
+{
+    if(g_short_crate==NAV_NONE || g_short_floor==NAV_NONE) return false;
+    return (from==g_short_rail && to==g_short_crate) ||
+        (from==g_short_crate && to==g_short_floor);
 }
 
 load_navigation(const routeRoot[]="addons/reflex-lobby")
@@ -201,8 +222,10 @@ load_navigation(const routeRoot[]="addons/reflex-lobby")
         for(new b=a+1;b<g_nav_count;b++){
             if(g_nav_links[a][b] && g_nav_links[b][a]) continue;
             if(get_distance_f(g_nav_node[a],g_nav_node[b])<120.0){
-                if(!g_nav_links[a][b]) g_nav_links[a][b]=nav_walk(g_nav_node[a],g_nav_node[b],trace);
-                if(!g_nav_links[b][a]) g_nav_links[b][a]=nav_walk(g_nav_node[b],g_nav_node[a],trace);
+                if(!g_nav_links[a][b] && !nav_is_one_way_reverse(a,b))
+                    g_nav_links[a][b]=nav_walk(g_nav_node[a],g_nav_node[b],trace);
+                if(!g_nav_links[b][a] && !nav_is_one_way_reverse(b,a))
+                    g_nav_links[b][a]=nav_walk(g_nav_node[b],g_nav_node[a],trace);
             }else{
                 new high=g_nav_node[a][2]>g_nav_node[b][2] ? a : b, low=high==a ? b : a;
                 new Float:drop=g_nav_node[high][2]-g_nav_node[low][2];
@@ -221,16 +244,45 @@ nav_team_site(CsTeams:team,site)
     return g_nav_site[site];
 }
 
-nav_reset()
+nav_clear_path()
 {
     g_nav_count_path=g_nav_cursor=0;
-    g_nav_last_node=g_nav_block_from=g_nav_block_to=NAV_NONE;
-    g_nav_retry=g_nav_progress=g_nav_block_until=0.0;
-    g_nav_active=g_nav_direct=g_nav_watch=false;
+    g_nav_last_node=NAV_NONE;
+    g_nav_retry=g_nav_progress=g_nav_jump_air_until=0.0;
+    g_nav_active=g_nav_direct=g_nav_watch=g_nav_jump_requested=false;
     g_nav_result=nav_unavailable;
 }
 
-nav_goal_costs(const Float:goal[3],trace,Float:cost[NAV_LIMIT],parents[NAV_LIMIT],actor,blocked_from,blocked_to)
+nav_reset()
+{
+    nav_clear_path();
+    g_nav_block_next=0;
+    for(new n=0;n<NAV_RECENT_FAILURES;n++) g_nav_block_until[n]=0.0;
+}
+
+bool:nav_recent_failure(from,to,Float:now)
+{
+    for(new n=0;n<NAV_RECENT_FAILURES;n++)
+        if(now<g_nav_block_until[n] && from==g_nav_block_from[n] && to==g_nav_block_to[n]) return true;
+    return false;
+}
+
+nav_remember_failure(from,to,Float:now)
+{
+    new slot=g_nav_block_next;
+    for(new n=0;n<NAV_RECENT_FAILURES;n++){
+        if(now<g_nav_block_until[n] && from==g_nav_block_from[n] && to==g_nav_block_to[n]){
+            slot=n;
+            break;
+        }
+    }
+    g_nav_block_from[slot]=from;
+    g_nav_block_to[slot]=to;
+    g_nav_block_until[slot]=now+4.0;
+    if(slot==g_nav_block_next) g_nav_block_next=(slot+1)%NAV_RECENT_FAILURES;
+}
+
+nav_goal_costs(const Float:goal[3],trace,Float:cost[NAV_LIMIT],parents[NAV_LIMIT],actor,blocked_from,blocked_to,Float:now=0.0)
 {
     static bool:visited[NAV_LIMIT];
     for(new n=0;n<g_nav_count;n++){
@@ -248,7 +300,7 @@ nav_goal_costs(const Float:goal[3],trace,Float:cost[NAV_LIMIT],parents[NAV_LIMIT
         for(new n=0;n<g_nav_count;n++){
             if(visited[n] || !g_nav_links[n][best]) continue;
             if(actor!=g_reflex && nav_is_rail_leg(n,best)) continue;
-            if(n==blocked_from && best==blocked_to) continue;
+            if((n==blocked_from && best==blocked_to) || (now>0.0 && nav_recent_failure(n,best,now))) continue;
             new Float:link=bestCost+get_distance_f(g_nav_node[best],g_nav_node[n]);
             if(link<cost[n]){cost[n]=link;parents[n]=best;}
         }
@@ -265,13 +317,12 @@ bool:nav_plan(const Float:from[3],const Float:goal[3],Float:now,trace)
     g_nav_retry=now+0.65;
     copy_point(g_nav_dest,goal);
     // Price attachments by searching backwards from the goal.
-    nav_goal_costs(goal,trace,cost,parents,g_reflex,
-        now<g_nav_block_until ? g_nav_block_from : NAV_NONE,g_nav_block_to);
+    nav_goal_costs(goal,trace,cost,parents,g_reflex,NAV_NONE,NAV_NONE,now);
     new primary=NAV_NONE,alternate=NAV_NONE;
     new Float:first=999999.0,Float:second=999999.0;
     new zone_goal=equal(g_goal,"objective") && equal(g_reason,"approach_site") && g_site_choice>=0 ? 1+g_site_choice : 0;
     for(new n=0;n<g_nav_count;n++){
-        if(cost[n]>=999999.0 || (now<g_nav_block_until && g_nav_block_from==NAV_NONE && n==g_nav_block_to)) continue;
+        if(cost[n]>=999999.0 || nav_recent_failure(NAV_NONE,n,now)) continue;
         new Float:attach=get_distance_f(from,g_nav_node[n]);
         if(nav_plane_distance(from,g_nav_node[n])<2.0){
             // A start already on a waypoint can depart along its graph edge.
@@ -322,7 +373,7 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
 
     new bool:changed=!g_nav_active || get_distance_f(goal,g_nav_dest)>72.0;
     if(changed){
-        nav_reset();
+        nav_clear_path();
         copy_point(g_nav_dest,goal);
         g_nav_active=true;
         g_nav_progress=now;
@@ -342,18 +393,22 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
     while(g_nav_cursor){
         new node=g_nav_path[g_nav_cursor-1];
         new bool:rail=nav_is_rail_leg(g_nav_last_node,node);
-        if(!nav_at(origin,g_nav_node[node],rail ? 8.0 : (node==g_short_takeoff ? 12.0 : 26.0))) break;
-        // Confirm a grounded landing on the narrow rail before issuing the drop.
-        if(rail && (!(pev(g_reflex,pev_flags)&FL_ONGROUND) ||
-            floatabs(origin[2]-g_nav_node[node][2])>3.0)) break;
+        new bool:drop=nav_is_short_drop(g_nav_last_node,node);
+        new Float:reach=rail ? 11.0 : (node==g_short_takeoff ? 12.0 : (drop ? 16.0 : 26.0));
+        if(!nav_at(origin,g_nav_node[node],reach)) break;
+        // Confirm the landing before chaining another downhill leg.
+        if((rail || drop) && (!(pev(g_reflex,pev_flags)&FL_ONGROUND) ||
+            floatabs(origin[2]-g_nav_node[node][2])>4.0)) break;
         if(g_nav_cursor>1){
             new next=g_nav_path[g_nav_cursor-2];
             if(nav_is_rail_leg(node,next)){
                 if(!nav_rail_clear(origin,trace)) break;
             }else if(!nav_walk(origin,g_nav_node[next],trace)) break;
         }else if(!nav_walk(origin,goal,trace)) break;
+        trace_tactic(rail ? "rail_landing" : (drop ? "drop_landing" : "route_segment"),origin,g_nav_node[node]);
         g_nav_cursor--;
         g_nav_last_node=node;
+        g_nav_jump_air_until=0.0;
         g_nav_progress=now;
         g_nav_watch=false;
     }
@@ -369,20 +424,23 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
             g_nav_result=nav_moving;
         }else g_nav_direct=false;
     }
-    if(g_nav_cursor && now-g_nav_progress<=1.35 && nav_is_rail_leg(g_nav_last_node,g_nav_path[g_nav_cursor-1]) &&
-        nav_rail_clear(origin,trace)){
-        copy_point(point,g_nav_node[g_short_rail]);
-        g_nav_result=nav_moving;
-        g_nav_jump_requested=origin[2]<point[2]-3.0;
-    }
-    if(g_nav_cursor && nav_is_rail_leg(g_nav_last_node,g_nav_path[g_nav_cursor-1]) &&
-        !(pev(g_reflex,pev_flags)&FL_ONGROUND) && now-g_nav_progress<=0.75 &&
-        nav_plane_distance(origin,g_nav_node[g_short_rail])<=14.0){
-        // Wait for the motor to land instead of abandoning the graph leg at
-        // its airborne apex. Never issue the next descent while in the air.
-        free_tr2(trace);
-        g_nav_result=nav_moving;
-        return true;
+    new bool:rail_leg=g_nav_cursor>0 && nav_is_rail_leg(g_nav_last_node,g_nav_path[g_nav_cursor-1]);
+    if(rail_leg && now-g_nav_progress<=1.35){
+        new bool:grounded=(pev(g_reflex,pev_flags)&FL_ONGROUND)!=0;
+        if(grounded && nav_rail_clear(origin,trace)){
+            copy_point(point,g_nav_node[g_short_rail]);
+            g_nav_result=nav_moving;
+            g_nav_jump_requested=origin[2]<point[2]-3.0;
+        }else if(!grounded && now<g_nav_jump_air_until){
+            // After a verified takeoff preserve the same landing target
+            // while airborne, even when the standing trace no longer fits.
+            copy_point(point,g_nav_node[g_short_rail]);
+            g_nav_result=nav_moving;
+        }
+        if(g_nav_result==nav_moving && !grounded && nav_plane_distance(origin,point)<=8.0){
+            free_tr2(trace);
+            return true;
+        }
     }
     if(g_nav_result!=nav_moving && g_nav_cursor && now-g_nav_progress<=1.35 &&
         nav_plane_distance(origin,g_nav_node[g_nav_path[g_nav_cursor-1]])>=2.0 &&
@@ -392,9 +450,9 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
     }
     if(g_nav_result!=nav_moving && now>=g_nav_retry){
         if(g_nav_cursor){
-            g_nav_block_from=g_nav_last_node;
-            g_nav_block_to=g_nav_path[g_nav_cursor-1];
-            g_nav_block_until=now+4.0;
+            new blocked=g_nav_path[g_nav_cursor-1];
+            nav_remember_failure(g_nav_last_node,blocked,now);
+            trace_tactic("directed_leg_failed",origin,g_nav_node[blocked]);
         }
         if(nav_plan(origin,goal,now,trace)){
             copy_point(point,g_nav_node[g_nav_path[g_nav_cursor-1]]);
@@ -419,6 +477,6 @@ bool:nav_motion(const Float:origin[3],const Float:goal[3],Float:now, &Float:yaw,
         g_nav_watch=true;
     }
     yaw=floatatan2(point[1]-origin[1],point[0]-origin[0],degrees);
-    speed=floatclamp(xy*6.0,65.0,225.0);
+    speed=rail_leg ? floatclamp(xy*4.0,48.0,155.0) : floatclamp(xy*6.0,65.0,225.0);
     return true;
 }

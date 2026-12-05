@@ -15,5 +15,14 @@ main()
 
     new bool:open[8];
     if(defense_local_sectors(open,primary,secondary)!=0 || primary!=0 || secondary!=4) return __LINE__;
+    new Float:hold[3]={24.0,12.0,36.0},Float:safe[3]={102.0,12.0,36.0};
+    reset_defense();
+    if(defense_failure_cost(hold,10.0)!=0.0) return __LINE__;
+    remember_defense_failure(hold,10.0);
+    if(defense_failure_cost(hold,11.0)<180.0 || defense_failure_cost(safe,11.0)!=0.0) return __LINE__;
+    if(defense_failure_cost(hold,22.0)!=0.0) return __LINE__;
+    remember_defense_failure(hold,26.0);
+    reset_defense();
+    if(defense_failure_cost(hold,27.0)!=0.0) return __LINE__;
     return 0;
 }
