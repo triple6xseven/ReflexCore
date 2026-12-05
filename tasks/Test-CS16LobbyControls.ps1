@@ -44,6 +44,7 @@ try{
             @{state='running';endpoint='127.0.0.1:27164';port=27164;valid=$true},
             @{state='failed';endpoint='192.168.1.5:27016';port=27016;valid=$false},
             @{state='running';endpoint='192.168.1.5:27015';port=27016;valid=$false},
+            @{state='running';endpoint='127.0.0.1:027164';port=27164;valid=$false},
             @{state='running';endpoint='1.1.1.1:27016';port=27016;valid=$false},
             @{state='running';endpoint='127.0.0.1:27164;quit';port=27164;valid=$false})){
             $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=$id;state=$case.state;port=$case.port;server=@{endpoint=$case.endpoint}}
@@ -51,6 +52,9 @@ try{
             $type.GetField('lastRead',$flags).SetValue($control,[DateTime]::MinValue)
             [void]$type.GetMethod('Refresh',$flags).Invoke($control,$null)
             $actual=$type.GetProperty('JoinCommand',$flags).GetValue($control)
+            $address=$type.GetProperty('JoinAddress',$flags).GetValue($control)
+            $expectedAddress=if($case.valid){$case.endpoint}else{''}
+            if($address -cne $expectedAddress){throw "Incorrect Favorites address for $($case.state) $($case.endpoint)"}
             $expected=if($case.valid){'exec reflexcore-lobby.cfg; connect '+$case.endpoint}else{''}
             if($actual -cne $expected){throw "Incorrect join command for $($case.state) $($case.endpoint)"}
             $hasLan=$type.GetProperty('HasLanEndpoint',$flags).GetValue($control)

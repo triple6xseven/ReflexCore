@@ -1,6 +1,6 @@
 ## Unreleased - Local lobby feedback
 
-- Keep the active LAN address and direct-join options visible. Distinguish a network profile refusal from occupied or unavailable UDP port information.
+- Keep the active LAN address and direct-join options visible. Copy the current address for the game's Favorites list in either visibility mode. Distinguish a network profile refusal from occupied or unavailable UDP port information.
 - Prefer the shorter estimated route when a CT searches for planted C4. Retain the C4 position the current life saw and use reachable, visible local sectors as a T post-plant fallback.
 - Keep the client join result visible when issuing a separate teammate command. Report the join request as soon as the operator clicks.
 - Allow the route executor to leave a waypoint it already occupies. Confirm the manual practice shot through an observed magazine decrease before consuming the request.

@@ -53,9 +53,12 @@ public sealed partial class StudioWindow
         var accessHint = Detail("");
         void RefreshAccessHint(bool lan)
         {
-            accessHint.Text = lan
-                ? "In CS 1.6, refresh Find Servers → LAN. If the lobby is missing, use Join Studio server or Copy join command."
-                : !csLobby.Active && csLobby.State != "failed" && access.SelectedIndex == 1
+            if (lan)
+                accessHint.Text = "Refresh Find Servers → LAN in CS. If the lobby is missing, use Join Studio server or Copy server address for Favorites.";
+            else if (csLobby.JoinAddress.Length > 0)
+                accessHint.Text = "Private servers stay off the LAN list. Use Join Studio server or Copy server address for Favorites.";
+            else
+                accessHint.Text = !csLobby.Active && csLobby.State != "failed" && access.SelectedIndex == 1
                     ? "Other players on your private network can join. Start only on a trusted network." : "";
         }
         access.SelectionChanged += (_, _) => RefreshAccessHint(csLobby.HasLanEndpoint);
@@ -109,6 +112,17 @@ public sealed partial class StudioWindow
         }));
         var networkSettings = Add(rows, "Windows network settings", () => PlayAction(() =>
             Process.Start(new ProcessStartInfo("ms-settings:network-status") { UseShellExecute = true })));
+        string copySession = "";
+        var copyAddress = Add(rows, "Copy server address", () => PlayAction(() =>
+        {
+            csLobby.Refresh();
+            var address = csLobby.JoinAddress;
+            if (address.Length == 0) throw new InvalidOperationException("No current server address. Wait for Server running and try again.");
+            Clipboard.SetText(address);
+            copySession = "";
+            commandFeedback.Text = "Copied " + address + ". In CS, open Find Servers → Favorites → Add a server. Paste, save and connect.";
+        }));
+        copyAddress.ToolTip = "Copy the address for the game’s Favorites list.";
         var clients = new WrapPanel();
         Space(play, clients, 8);
         var joinFeedback = Detail("");
@@ -127,7 +141,6 @@ public sealed partial class StudioWindow
             RequestJoin(csLobby.JoinOffer.Length > 0 ? "confirm" : "primary")));
         join.ToolTip = "Join with the ordinary game client. An open game stays in its current match until you choose to leave.";
         var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => RequestJoin("spectator")));
-        string copySession = "";
         void CopyLiveCommand()
         {
             var command = csLobby.JoinCommand;
@@ -205,6 +218,7 @@ public sealed partial class StudioWindow
                 refreshCs16Learning?.Invoke();
             }
             RefreshServerActions();
+            copyAddress.Visibility = csLobby.JoinAddress.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
             retryPrivate.Visibility = csLobby.PrivateRetryAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             networkSettings.Visibility = csLobby.LanNetworkSettingsAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             var lan = csLobby.HasLanEndpoint;

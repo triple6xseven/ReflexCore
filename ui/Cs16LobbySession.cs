@@ -43,7 +43,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal double JoinRevision => Ready ? WidgetSettings.Number(packet, "join_revision", 0) : 0;
     internal bool ReportsJoinDetail => Ready && packet.ContainsKey("join_revision");
     internal bool RestartingClient => Ready && WidgetSettings.Bool(packet, "join_restarting");
-    internal string JoinCommand
+    internal string JoinAddress
     {
         get
         {
@@ -53,14 +53,16 @@ internal sealed class Cs16LobbySession : IDisposable
             if (parts.Length != 2 || !IPAddress.TryParse(parts[0], out var address) ||
                 address.ToString() != parts[0] || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
                 !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
-                port < 1 || port > 65535 || port != WidgetSettings.Number(packet, "port", 0)) return "";
+                port < 1 || port > 65535 || port.ToString(CultureInfo.InvariantCulture) != parts[1] ||
+                port != WidgetSettings.Number(packet, "port", 0)) return "";
             var bytes = address.GetAddressBytes();
             if (!(address.Equals(IPAddress.Loopback) || bytes[0] == 10 ||
                 (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) || (bytes[0] == 192 && bytes[1] == 168))) return "";
-            return "exec reflexcore-lobby.cfg; connect " + endpoint;
+            return endpoint;
         }
     }
-    internal bool HasLanEndpoint => JoinCommand.Length != 0 && !Server("endpoint").StartsWith("127.0.0.1:", StringComparison.Ordinal);
+    internal string JoinCommand => JoinAddress is { Length: > 0 } address ? "exec reflexcore-lobby.cfg; connect " + address : "";
+    internal bool HasLanEndpoint => JoinAddress is { Length: > 0 } address && !address.StartsWith("127.0.0.1:", StringComparison.Ordinal);
     internal bool LanNetworkSettingsAvailable => !Active && State == "failed" &&
         WidgetSettings.String(packet, "failure") == "lan_unavailable";
     internal bool PrivateRetryAvailable => !Active && State == "failed" &&
