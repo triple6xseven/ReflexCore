@@ -2,13 +2,7 @@
 
 The add-on runs a private practice match with a Reflex teammate. You need your own copy of Counter-Strike 1.6.
 
-## What you can download today
-
-**[Download ReflexCore for Windows][studio]** to install Studio. The separate **CS 1.6 Integration Setup** is still in testing. A fresh copy of Windows Preview 3 needs a prepared ReflexCore practice server before it can start a match.
-
-If you already have a prepared server, open **CS 1.6 & Control**, click **Start local teammate**, and wait for **Running**. Click **Launch and join local game**, then choose a team in CS. See [local lobby controls](CS16-LOCAL-TEAM.md) for more options.
-
-## When the add-on installer is available
+**[Download ReflexCore for Windows][studio]** · **[Download CS 1.6 Add-on][addon]**
 
 1. Install **ReflexCore for Windows**. Have Counter-Strike 1.6 installed on this PC.
 2. Run **CS 1.6 Add-on Setup**, choose your Counter-Strike 1.6 folder, and click **Install add-on**. Setup prepares the practice server automatically.
@@ -27,9 +21,7 @@ In the add-on wizard, select **ReflexCore Valve Server** under your Windows Loca
 
 </details>
 
-[Follow the add-on installer’s progress][installer-pr].
-
-[studio]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.3/ReflexCore-Setup-win-x64.exe
+[studio]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Setup-win-x64.exe
+[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe
 [steamcmd]: https://developer.valvesoftware.com/wiki/SteamCMD
 [steamcmd-zip]: https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip
-[installer-pr]: https://github.com/triple6xseven/ReflexCore/pull/84
