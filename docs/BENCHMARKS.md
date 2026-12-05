@@ -1126,6 +1126,39 @@ native observation could not witness. The native path remains sufficient for
 logical status, and these trials qualify only the experimental owned fixture.
 See the [case definitions](REFLEXVISION.md#rendered-state-discrepancy-qualification).
 
+### Detached Studio preview readiness
+
+Three baseline and three candidate runs used the real Studio detached
+viewport and Windows Graphics Capture helper with a disposable local
+document window. The native-only check verified the preview window and
+its PID-bound **Stop Capture** UI Automation control. A separate WGC
+capture sampled the actual stream surface. The qualification stores
+bounded observations and timings without retaining images.
+
+On the baseline, the delivery counter reset while the document was still
+rendered. During an injected image-binding loss, UI Automation continued
+to find the detached control while the independently captured viewport
+was blank. The original attach latch also remained true after a real
+**Stop Capture** or source exit. The candidate reported `Presented`
+through all three steady-state controls, `Conflicting` in all three blank
+surface cases, and `Unavailable` in all three stop or source-closure cases.
+The conflict was injected inside the owned view. The window and capture
+cleanup were actual Windows effects.
+
+| Median across three runs | Baseline | Candidate |
+|---|---:|---:|
+| Presented-frame age at independent capture | 16.37 ms | 19.00 ms |
+| Direct native UI Automation read | 90.67 ms | 92.20 ms |
+| Conflict frame age at independent capture | 17.45 ms | 16.19 ms |
+| From binding loss to independently confirmed blank surface | 50.39 ms | 48.31 ms |
+
+These are qualification measurements, with different timing origins for
+frame age and event completion. They do not measure production poll
+latency or establish a speedup. Runtime readiness uses the current
+bound image and source state without requiring a second screen capture.
+The evidence covers the presentation decision, without starting a game
+or exercising player control. See [the owning workflow](REFLEXVISION.md#selected-window-capture).
+
 ## Bounded desktop witness selection with a local model
 
 On eight frozen synthetic cases, choose one read-only probe to corroborate a

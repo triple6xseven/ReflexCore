@@ -15,9 +15,13 @@ namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
-    Func<int, long, bool> BuildPlayVision(StackPanel pane, Cs16DevWindowLayout devLayout, out Action stopDevVision)
+    enum DevVisionPresentation { Unavailable, Conflicting, Presented }
+
+    Func<int, long, bool> BuildPlayVision(StackPanel pane, Cs16DevWindowLayout devLayout,
+        out Action stopDevVision, out Func<int, long, DevVisionPresentation> readDevVision)
     {
         const string preferences = "studio-cs16-vision.json";
+        const int frameLifetimeMilliseconds = 700;
         var saved = WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, preferences));
         var state = Detail("Select a running GoldSrc window to begin a window-only preview.");
         Space(pane, state, 8);
@@ -75,6 +79,7 @@ public sealed partial class StudioWindow
         Image streamImage = null;
         Canvas streamBoxes = null;
         WriteableBitmap frame = null;
+        VisionFrameInfo presented = null;
         Button start = null;
         Button stopPreview = null;
         Button detach = null;
@@ -161,6 +166,7 @@ public sealed partial class StudioWindow
         void ClearFrame(string message)
         {
             frame = null;
+            presented = null;
             ClearCandidates();
             picture.Source = null;
             if (streamImage != null) streamImage.Source = null;
@@ -313,7 +319,7 @@ public sealed partial class StudioWindow
             if (frame != null && capture.Generation != generation) ClearFrame(capture.Status);
             capture.WithLatest(sequence, (data, pixels) =>
             {
-                if (data.AgeMilliseconds > 700) return;
+                if (data.AgeMilliseconds > frameLifetimeMilliseconds) return;
                 if (frame == null || generation != data.Generation ||
                     frame.PixelWidth != data.Width || frame.PixelHeight != data.Height)
                 {
@@ -322,6 +328,7 @@ public sealed partial class StudioWindow
                     if (streamImage != null) streamImage.Source = frame;
                 }
                 frame.WritePixels(new Int32Rect(0, 0, data.Width, data.Height), pixels, data.Stride, 0);
+                presented = data;
                 if (generation == data.Generation && sequence > 0) superseded += Math.Max(0, data.Sequence - sequence - 1);
                 sequence = data.Sequence;
                 generation = data.Generation;
@@ -343,7 +350,7 @@ public sealed partial class StudioWindow
                 DrawCandidates(boxes);
                 DrawCandidates(streamBoxes);
             }
-            if (now - lastDelivery >= 700 && frame != null) ClearFrame(capture.Status);
+            if (now - lastDelivery >= frameLifetimeMilliseconds && frame != null) ClearFrame(capture.Status);
             if (now - lastUpdate < 1000) return;
             var actual = delivered * 1000.0 / (now - lastUpdate);
             var ageText = "";
@@ -421,6 +428,21 @@ public sealed partial class StudioWindow
         {
             if (devStream) StopPreview("Dev test capture stopped.");
         };
+        readDevVision = (pid, created) =>
+        {
+            if (!devStream || stream == null || !stream.IsVisible || stream.WindowState == WindowState.Minimized ||
+                capture == null || captureSource == null || frame == null || presented == null)
+                return DevVisionPresentation.Unavailable;
+            if (captureSource.Pid != pid || captureSource.CreationFileTime != created ||
+                source.SelectedItem is not VisionWindowSource selected ||
+                selected.Pid != pid || selected.CreationFileTime != created || selected.Window != captureSource.Window)
+                return DevVisionPresentation.Conflicting;
+            if (!capture.IsCurrentFrame(presented, frameLifetimeMilliseconds))
+                return DevVisionPresentation.Unavailable;
+            return streamImage != null && streamImage.IsVisible && streamImage.ActualWidth > 0 &&
+                streamImage.ActualHeight > 0 && ReferenceEquals(streamImage.Source, frame)
+                ? DevVisionPresentation.Presented : DevVisionPresentation.Conflicting;
+        };
         return (pid, created) =>
         {
             RefreshSources();
@@ -442,7 +464,7 @@ public sealed partial class StudioWindow
                 devLayout.Track("vision", new System.Windows.Interop.WindowInteropHelper(stream).Handle, owner.Id,
                     owner.StartTime.ToUniversalTime().ToFileTimeUtc());
             }
-            return stream != null && delivered > 0;
+            return stream != null;
         };
     }
 }

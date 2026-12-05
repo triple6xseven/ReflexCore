@@ -1558,6 +1558,40 @@
       ],
       "repair_status": "open",
       "audited_revision": "e7496b7a7a24a0e05eef89e86ebf10bf928dcc39"
+    },
+    {
+      "id": "RC-AUD-044",
+      "severity": "Low",
+      "component": "Studio Dev test detached preview readiness",
+      "classification": "Confirmed presentation discrepancy",
+      "verification_status": "Reproduced on the installed baseline and checked with a real detached preview, separate capture witness and scoped Windows source.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "ui/LocalPlay.cs",
+          "start": 374,
+          "end": 418
+        },
+        {
+          "file": "ui/LocalPlayVision.cs",
+          "start": 431,
+          "end": 474
+        }
+      ],
+      "observed_behavior": "Attachment used a telemetry count as a readiness signal. A historical attachment could continue to report watching after the detached preview became blank or closed.",
+      "expected_behavior": "An exact current source and fresh frame on the detached surface are required for current preview readiness. Preserve the separately verified player control state.",
+      "evidence": "At the frozen installed baseline, independent WGC showed a document through a telemetry reset and a blank renderer under scoped image disconnection while native UIA still found the stream control. Actual Stop Capture closed the detached source while historical readiness remained true.",
+      "user_consequence": "Start Dev test can report a working preview when no current source image is being presented.",
+      "reproduction": "Use the owned Windows Studio detached preview and a bound non-game document window. Compare native UI Automation and actual window pixels during presentation, the statistics reset, scoped bitmap disconnection, and Stop Capture or source closure.",
+      "smallest_repair": "Separate the opening lifecycle from current read-only presentation evidence. Reuse the status poll, exact camera binding and existing frame lifetime.",
+      "required_regression_test": "Owned detached Studio preview with independent WGC for positive, unchanged, conflicting and unavailable presentation states.",
+      "dependencies": [
+        "Studio Dev test poll",
+        "Detached WPF surface",
+        "Selected-window identity and WGC freshness"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "1a914160abfc70f411267e662fe71b7697184f3e"
     }
   ]
 }

@@ -43,8 +43,16 @@ namespace ReflexCore.Vision
         {
             get
             {
+                return Math.Max(0, PresentationAgeMilliseconds);
+            }
+        }
+
+        internal double PresentationAgeMilliseconds
+        {
+            get
+            {
                 double now = (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
-                return Math.Max(0, now * 1000 - Captured100ns * 0.0001);
+                return now * 1000 - Captured100ns * 0.0001;
             }
         }
     }
@@ -62,6 +70,7 @@ namespace ReflexCore.Vision
         private const uint Magic = 0x31465652; // RVF1
         private const int MaxWidth = 1280, MaxHeight = 2160;
         private readonly object gate = new object();
+        private readonly VisionWindowSource source;
         private readonly Process child;
         private readonly Task receive;
         private byte[] latest, spare;
@@ -113,6 +122,8 @@ namespace ReflexCore.Vision
         }
 
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsIconic(IntPtr window);
 
         public static VisionWindowSource[] Enumerate()
         {
@@ -157,6 +168,7 @@ namespace ReflexCore.Vision
             if (source == null) throw new ArgumentNullException("source");
             if (fps < 1 || fps > 60) throw new ArgumentOutOfRangeException("fps");
             if (width < 160 || width > MaxWidth) throw new ArgumentOutOfRangeException("width");
+            this.source = source;
             RequestedFps = fps;
             string tool = Path.GetFullPath(Path.Combine(project, "target", "release", "reflex-vision-capture.exe"));
             if (!File.Exists(tool)) throw new FileNotFoundException("Build the ReflexVision window-capture helper before starting capture.");
@@ -185,6 +197,32 @@ namespace ReflexCore.Vision
                     return false;
                 copy(info, latest);
                 return true;
+            }
+        }
+
+        // A displayed frame can be one of several from this generation, but a
+        // frame from a previous generation cannot witness current presentation.
+        internal bool IsCurrentFrame(VisionFrameInfo displayed, double maximumAgeMilliseconds)
+        {
+            uint pid;
+            if (GetWindowThreadProcessId(source.Window, out pid) == 0 || pid != (uint)source.Pid || IsIconic(source.Window))
+                return false;
+            try
+            {
+                using (var process = Process.GetProcessById(source.Pid))
+                    if (process.StartTime.ToUniversalTime().ToFileTimeUtc() != source.CreationFileTime)
+                        return false;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch (Win32Exception) { return false; }
+            lock (gate)
+            {
+                var age = displayed.PresentationAgeMilliseconds;
+                return !disposed && info != null &&
+                    (state == VisionCaptureState.Live || state == VisionCaptureState.NoNewFrame) &&
+                    displayed.Generation == generation && displayed.Sequence <= info.Sequence &&
+                    age >= 0 && age <= maximumAgeMilliseconds;
             }
         }
 

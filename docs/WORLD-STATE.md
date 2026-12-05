@@ -61,6 +61,13 @@ pixel sample to trigger the same read and corroborates the logical state with
 UI Automation. The visual sample carries its own source and frame identities.
 See [the ReflexVision fixture](REFLEXVISION.md#read-only-world-state-refresh-fixture).
 
+Studio uses the same source, generation and age boundaries when it
+rechecks the current Dev test preview. The selected camera's logical
+identity and the detached surface's current frame remain separate
+observations. Its presentation verdict is local to the status view. It
+has no admission or replay path into the saved-text World State index or
+the Skill Runtime outcome store. See [the practical capture workflow](REFLEXVISION.md#selected-window-capture).
+
 ## Contract
 
 `reflexcore.world.observation.v1` identifies the schema. The envelope includes

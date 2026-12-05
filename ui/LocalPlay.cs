@@ -199,10 +199,11 @@ public sealed partial class StudioWindow
         var devLayout = new Cs16DevWindowLayout();
         var devStatus = Detail("");
         Func<int, long, bool> attachDevVision = null;
+        Func<int, long, DevVisionPresentation> readDevVision = null;
         Action stopDevVision = null;
         DateTime devDeadline = DateTime.MinValue, nextLayoutSave = DateTime.MinValue;
         string devSession = "";
-        bool devRequested = false, devAttached = false, devPlayerRequested = false;
+        bool devRequested = false, devStreamOpened = false, devPlayerRequested = false;
         bool devOwnsServer = false, devWaitingToStop = false;
         var dev = Add(rows, "Start Dev test", () => PlayAction(() =>
         {
@@ -219,7 +220,7 @@ public sealed partial class StudioWindow
             }
             devSession = csLobby.WorkerSession;
             devDeadline = DateTime.UtcNow.AddSeconds(65);
-            devRequested = devAttached = devPlayerRequested = false;
+            devRequested = devStreamOpened = devPlayerRequested = false;
             using var studio = Process.GetCurrentProcess();
             devLayout.Track("studio", new System.Windows.Interop.WindowInteropHelper(this).Handle, studio.Id,
                 studio.StartTime.ToUniversalTime().ToFileTimeUtc());
@@ -358,7 +359,7 @@ public sealed partial class StudioWindow
                     devStatus.Text = "The Dev test server ended. " + csLobby.Detail;
                     devSession = "";
                 }
-                else if (!devAttached && DateTime.UtcNow >= devDeadline)
+                else if (!devStreamOpened && DateTime.UtcNow >= devDeadline)
                 {
                     devStatus.Text = csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected"
                         ? "Player control connected. The Sandboxie spectator camera is still unavailable."
@@ -373,12 +374,14 @@ public sealed partial class StudioWindow
                         if (csLobby.DevCamera("pid").Length == 0) csLobby.Request("join", "devtest");
                         devStatus.Text = "Waiting for the ReflexCore spectator camera. Join a team in your ordinary CS client.";
                     }
-                    if (!devAttached && int.TryParse(csLobby.DevCamera("pid"), out var cameraPid) &&
-                        long.TryParse(csLobby.DevCamera("created"), out var cameraCreated))
+                    int.TryParse(csLobby.DevCamera("pid"), out var cameraPid);
+                    long.TryParse(csLobby.DevCamera("created"), out var cameraCreated);
+                    bool cameraKnown = cameraPid > 0 && cameraCreated > 0;
+                    if (!devStreamOpened && cameraKnown)
                     {
-                        devAttached = attachDevVision?.Invoke(cameraPid, cameraCreated) == true;
-                        devStatus.Text = devAttached ? "ReflexVision is watching ReflexCore." :
-                            "The spectator camera is ready. Waiting for ReflexVision to open its window.";
+                        devStreamOpened = attachDevVision?.Invoke(cameraPid, cameraCreated) == true;
+                        if (!devStreamOpened)
+                            devStatus.Text = "The spectator camera is ready. Waiting for ReflexVision to open its window.";
                     }
                     if (!devPlayerRequested && int.TryParse(csLobby.DevCamera("player_pid"), out var playerPid) &&
                         long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated) &&
@@ -393,15 +396,25 @@ public sealed partial class StudioWindow
                                 devPlayerRequested = connectDevPlayer?.Invoke(playerPid, playerCreated) == true;
                         }
                     }
-                    if (devAttached && csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected")
+                    bool playerConnected = csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected";
+                    const string playerReady = "Player control connected. Use your existing F9 binding in CS.";
+                    if (devStreamOpened)
                     {
-                        devStatus.Text = "ReflexVision is watching ReflexCore. Player control connected. Use your existing F9 binding in CS.";
+                        var presentation = cameraKnown ? readDevVision(cameraPid, cameraCreated) : DevVisionPresentation.Unavailable;
+                        string preview = presentation switch
+                        {
+                            DevVisionPresentation.Presented => "ReflexVision is watching ReflexCore.",
+                            DevVisionPresentation.Conflicting => "ReflexVision preview does not match the current spectator. Check the stream.",
+                            _ => "ReflexVision preview unavailable. Restore its windows or restart Dev test."
+                        };
+                        devStatus.Text = playerConnected ? preview + " " + playerReady : preview;
                     }
-                    else if (!devAttached && csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected")
+                    else if (playerConnected)
                     {
-                        devStatus.Text = "Player control connected. Use your existing F9 binding in CS. See the server status for Sandboxie.";
+                        devStatus.Text = playerReady + " See the server status for Sandboxie.";
                     }
                 }
+                else if (devStreamOpened) devStatus.Text = "Waiting for current server and spectator status.";
             }
             if (DateTime.UtcNow >= nextLayoutSave)
             {
@@ -457,7 +470,7 @@ public sealed partial class StudioWindow
         }
 
         BuildPlayLearning(Group("Learning", "\uE81C"));
-        attachDevVision = BuildPlayVision(Group("Vision", "\uE890"), devLayout, out stopDevVision);
+        attachDevVision = BuildPlayVision(Group("Vision", "\uE890"), devLayout, out stopDevVision, out readDevVision);
         var diagnostics = Group("Diagnostics & Replays", "\uE9D9");
         BuildPlayReplays(diagnostics);
         var advanced = new Expander { Header = "Advanced fixtures and Shared Control" };
