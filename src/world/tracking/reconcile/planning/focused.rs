@@ -1,10 +1,12 @@
 //! Focused semantic advice. The provider only returns a closed intent enum.
 use super::*;
+use crate::flow::world::DiskFinding;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const SCHEMA: &str = "reflexcore.cognitive.focused.v1";
 const DEADLINE: u64 = 50_000;
@@ -233,10 +235,19 @@ struct FocusedReport {
     usage: Usage,
     provider_limits: ProviderLimits,
     provider: ProviderMeasurements,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    controller: Option<ControllerProgress>,
     validation_us: u64,
     reacquisition_us: u64,
     timings: RoutingTimes,
     foreground_preserved: bool,
+}
+
+#[derive(Default, Serialize)]
+struct ControllerProgress {
+    verified_reads_while_pending: u32,
+    max_tick_us: u64,
+    max_tick_gap_us: u64,
 }
 
 impl Budget {
@@ -545,7 +556,7 @@ fn explicitly_unsupported(preference: &str) -> bool {
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
-    const USAGE: &str = "Usage: cognitive focused <case> --model <local-model> [--refresh] [--profile matching|conflict|capability]";
+    const USAGE: &str = "Usage: cognitive focused <case> --model <local-model> [--refresh] [--async-controller] [--profile matching|conflict|capability]";
     let mut args = args.iter().map(String::as_str);
     let (case, preference) = args.next().and_then(sentence).ok_or(USAGE)?;
     if args.next() != Some("--model") {
@@ -556,10 +567,12 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         .filter(|name| identify_model(name))
         .ok_or(USAGE)?;
     let mut refresh = false;
+    let mut async_controller = false;
     let mut profile = None;
     while let Some(flag) = args.next() {
         match flag {
             "--refresh" if !refresh => refresh = true,
+            "--async-controller" if !async_controller => async_controller = true,
             "--profile" if profile.is_none() => profile = Some(args.next().ok_or(USAGE)?),
             _ => return Err(USAGE.into()),
         }
@@ -587,6 +600,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         usage: Usage::default(),
         provider_limits: PROVIDER_LIMITS,
         provider: ProviderMeasurements::default(),
+        controller: async_controller.then(ControllerProgress::default),
         validation_us: 0,
         reacquisition_us: 0,
         timings: RoutingTimes::default(),
@@ -671,18 +685,17 @@ fn reason(
     let deadline = session
         .budget
         .reserve_generation(Instant::now(), task_integrity::cancelled())?;
-    let start = Instant::now();
-    let admission = crate::neural_runtime::campaign::SharedRequest::begin("focused", model)
-        .map_err(|_| Status::Unavailable)?;
-    let wire = transport_with_evidence(
-        &request, PORT, deadline, task_integrity::cancelled,
-        &mut report.provider.generation_submission,
-    );
-    // A generation can have ended even when its semantic answer is invalid.
-    // The full non-stream response must confirm completion for this model.
-    admission.close(terminal_or_unsubmitted(&wire,model,report.provider.generation_submission))
-        .map_err(|_|Status::Unavailable)?;
-    report.provider.client_us = elapsed_us(start.elapsed());
+    let wire = match &mut report.controller {
+        Some(progress) => generate_with_controller(
+            session,
+            &original.revision,
+            progress,
+            |cancel| generate(&request, model, deadline, &mut report.provider, || {
+                cancel.load(Ordering::Relaxed) || task_integrity::cancelled()
+            }),
+        ),
+        None => generate(&request, model, deadline, &mut report.provider, task_integrity::cancelled),
+    };
     let checked = Instant::now();
     let result = (|| {
         session
@@ -711,6 +724,80 @@ fn reason(
     // Retain the original inference revision separately for audit.
     report.revision_used_for_inference = Some(original.revision);
     result
+}
+
+fn generate(
+    request: &str,
+    model: &str,
+    deadline: Instant,
+    provider: &mut ProviderMeasurements,
+    cancelled: impl Fn() -> bool,
+) -> std::result::Result<Wire, Status> {
+    let start = Instant::now();
+    let admission = crate::neural_runtime::campaign::SharedRequest::begin("focused", model)
+        .map_err(|_| Status::Unavailable)?;
+    let wire = transport_with_evidence(
+        request, PORT, deadline, cancelled, &mut provider.generation_submission,
+    );
+    // Transport terminal evidence, not model output semantics, releases admission.
+    admission
+        .close(terminal_or_unsubmitted(&wire, model, provider.generation_submission))
+        .map_err(|_| Status::Unavailable)?;
+    provider.client_us = elapsed_us(start.elapsed());
+    wire
+}
+
+fn verify_pending_input(
+    session: &mut Session,
+    revision: &Revision,
+) -> std::result::Result<(), Status> {
+    session.budget.check(Instant::now(), task_integrity::cancelled()).map_err(status_from_decision)?;
+    session.ownership(revision).map_err(|decision| match decision.reason {
+        Why::GenerationReplaced | Why::Superseded => Status::EvidenceChanged,
+        _ => status_from_decision(decision),
+    })?;
+    // This uses the registered saved-text adapter's independent file readback.
+    // It does not replace the World State frame or grant an execution request.
+    if matches!(session.fixture.disk(), Ok((_, Fact::Known { value: DiskFinding::Match }))) {
+        Ok(())
+    } else {
+        Err(Status::EvidenceChanged)
+    }
+}
+
+fn generate_with_controller(
+    session: &mut Session,
+    revision: &Revision,
+    progress: &mut ControllerProgress,
+    request: impl FnOnce(&AtomicBool) -> std::result::Result<Wire, Status> + Send,
+) -> std::result::Result<Wire, Status> {
+    let cancel = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .spawn_scoped(scope, || request(&cancel))
+            .map_err(|_| Status::Unavailable)?;
+        let mut last_tick = None;
+        let mut controller = Ok(());
+        while !worker.is_finished() {
+            let tick = Instant::now();
+            if let Some(previous) = last_tick {
+                progress.max_tick_gap_us = progress.max_tick_gap_us.max(elapsed_us(tick - previous));
+            }
+            last_tick = Some(tick);
+            controller = verify_pending_input(session, revision);
+            progress.max_tick_us = progress.max_tick_us.max(elapsed_us(tick.elapsed()));
+            if controller.is_err() {
+                cancel.store(true, Ordering::Relaxed);
+                break;
+            }
+            progress.verified_reads_while_pending += 1;
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let result = worker.join().map_err(|_| Status::Unavailable)?;
+        controller?;
+        verify_pending_input(session, revision)?;
+        result
+    })
 }
 
 fn validate_current(
@@ -1102,6 +1189,43 @@ mod tests {
 #[cfg(test)]
 mod focused_revalidation_tests {
     use super::*;
+    use crate::flow::world::CONTROL;
+
+    #[test]
+    #[ignore = "requires an unlocked Windows desktop"]
+    fn live_controller_rejects_changed_disk_evidence_while_advice_is_pending() {
+        let _lock = FlowLock::acquire().unwrap();
+        let (index, slot, fixture, _) = open_fixture(Setup::Matching).unwrap().unwrap();
+        let mut session = Session {
+            index,
+            fixture,
+            slot,
+            goal: Goal::DeriveCopy,
+            budget: Budget::focused(Instant::now(), true),
+            times: RoutingTimes::default(),
+        };
+        session.capture(false).unwrap();
+        let (_, initial) = session.assess(0, CopyCapabilities::OWNED_WINFORMS_PREVIEW).unwrap();
+        assert_eq!(verify_pending_input(&mut session, &initial.revision), Ok(()));
+        let artifact = session.fixture.artifact.path().to_owned();
+        let cancelled = AtomicBool::new(false);
+        let mut progress = ControllerProgress::default();
+        let result = generate_with_controller(&mut session, &initial.revision, &mut progress, |cancel| {
+            std::fs::write(artifact, CONTROL).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline {
+                if cancel.load(Ordering::Relaxed) {
+                    cancelled.store(true, Ordering::Relaxed);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(Status::Unavailable)
+        });
+        assert_eq!(result.err(), Some(Status::EvidenceChanged));
+        assert!(cancelled.load(Ordering::Relaxed));
+        assert_eq!(session.budget.used.refreshes_started, 0);
+    }
 
     #[test]
     #[ignore = "requires an unlocked Windows desktop"]

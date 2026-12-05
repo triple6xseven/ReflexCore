@@ -1,6 +1,6 @@
 # ReflexVision
 
-ReflexVision provides a live preview for windowed Counter-Strike 1.6 and publishes small typed observations to the existing Rust CS16 command. The separately supervised Plant Drill controls a player in an isolated GoldSrc server.
+ReflexVision provides a live preview for windowed Counter-Strike 1.6. The separately supervised Plant Drill controls a player in an isolated GoldSrc server.
 
 ## Selected-window capture
 
@@ -57,6 +57,12 @@ The relay replaces data/bridge/reflexvision.json with the latest live observatio
 Live capture offers optional visual person candidates alongside the existing heuristic regions. Select **Enable person detection** in Studio or **Detection** in the standalone preview. The configured detection rate is independent of the preview FPS cap. The detector only accepts fresh captured frames, so unique frame availability and inference cost limit the achieved rate. Candidate output is sampled between new frames and removed when stale. It is kept out of the Rust relay. General scene recognition remains unverified for the live worker.
 
 Place the official YOLOX-Tiny ONNX export at `%LOCALAPPDATA%/ReflexCore/vision/yolox_tiny.onnx`. Install the worker dependency with `py -3 -m pip install --target "%LOCALAPPDATA%/ReflexCore/vision/python" opencv-python-headless` from Command Prompt, or use the equivalent expanded path in PowerShell. The worker validates the release file SHA-256. The worker remains available for development. Its input masks the radar and lower HUD while preserving frame coordinates. [YOLOX official ONNX exports](https://github.com/Megvii-BaseDetection/YOLOX/tree/main/demo/ONNXRuntime)
+
+### Current observation consumers
+
+- Studio and its detached preview draw sampled YOLOX person candidates from the selected capture generation. The same drawing path can display an actor window or a spectator window.
+- The standalone desktop-compatibility preview can publish the legacy color and HUD snapshot outside a fixture or managed lobby lease. `reflexcore cs16 vision` reads that snapshot. Its accepted categories are red cue, health, armor, clock and ammo, with a 650 ms freshness bound.
+- Studio capture frames and person candidates have no World State or game-controller consumer in this revision. A spectator box carries only the spectator view, region and detector confidence. It supplies neither actor-local perception nor verified team identity.
 
 ## Repeat a measurement
 

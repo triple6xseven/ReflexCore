@@ -74,6 +74,89 @@ fn learns_real_weights_and_reloads_same_bounded_ranking() {
 }
 
 #[test]
+fn fitted_route_weights_improve_unseen_separable_approaches() {
+    let training = episodes();
+    let candidate = fit_rows(&training, || false).unwrap();
+    let initial = Scorer::seeded();
+    let outcomes = [
+        Effect {
+            elapsed_ms: 7500,
+            progress_bp: 3500,
+            stall_ms: 5800,
+            damage: 35,
+            reached: false,
+            engaged: true,
+        },
+        Effect {
+            elapsed_ms: 5700,
+            progress_bp: 9500,
+            stall_ms: 400,
+            damage: 0,
+            reached: true,
+            engaged: true,
+        },
+    ];
+    let mut baseline_correct = 0;
+    let mut fitted_correct = 0;
+    let mut initial_loss = 0.0;
+    let mut fitted_loss = 0.0;
+    let offsets = [0, 100, 200];
+    for offset in offsets {
+        // The cheaper option stalls. The route encoder distinguishes these
+        // unseen approaches without depending on an option-ID penalty.
+        let options = [
+            Candidate {
+                option: 3,
+                features: [1700 + offset, 2000, 5000, 1000, 2400],
+            },
+            Candidate {
+                option: 4,
+                features: [3120 + offset, 1600, 2400, 0, 2150],
+            },
+        ];
+        for (option, outcome) in options.iter().zip(outcomes) {
+            assert!(outcome.valid());
+            assert!(training
+                .iter()
+                .all(|row| row.chosen().unwrap().inputs() != option.inputs()));
+            let target = outcome.utility();
+            initial_loss += (initial.forward(option.inputs()).1 - target).powi(2);
+            fitted_loss += (candidate.scorer.forward(option.inputs()).1 - target).powi(2);
+        }
+        let expected = options[1].option;
+        baseline_correct +=
+            usize::from(rank(&options, 1, 1, &[], None).unwrap().0.option == expected);
+        fitted_correct += usize::from(
+            rank(&options, 1, 1, &[], Some(&candidate.scorer))
+                .unwrap()
+                .0
+                .option
+                == expected,
+        );
+    }
+    let final_weights_sha = hash(&candidate.scorer).unwrap();
+    assert_ne!(candidate.initial_weights_sha, final_weights_sha);
+    println!(
+        "{}",
+        serde_json::json!({
+            "training_episodes": training.len(),
+            "held_out_pairs": offsets.len(),
+            "dataset_sha": candidate.data_sha,
+            "initial_weights_sha": candidate.initial_weights_sha,
+            "final_weights_sha": final_weights_sha,
+            "updates": candidate.updates,
+            "initial_mse": initial_loss / (outcomes.len() * offsets.len()) as f32,
+            "fitted_mse": fitted_loss / (outcomes.len() * offsets.len()) as f32,
+            "baseline_correct": baseline_correct,
+            "fitted_correct": fitted_correct,
+        })
+    );
+    assert!(fitted_loss < initial_loss);
+    assert_eq!(fitted_correct, offsets.len());
+    assert!(fitted_correct > baseline_correct);
+}
+
+#[test]
 fn selected_experience_changes_a_cost_and_unselected_outcome_is_unknown() {
     let mut row = episodes()[0].clone();
     row.first.features = [1000, 0, 0, 0, 0];

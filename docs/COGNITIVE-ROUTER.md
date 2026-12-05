@@ -148,6 +148,30 @@ cargo test --locked live_focused_refuses_replaced_evidence_without_a_second_call
 python tasks/Test-FocusedReasoning.py --model qwen3-vl:4b-instruct
 ```
 
+### Asynchronous controller verification
+
+```powershell
+$env:REFLEXCORE_FOCUSED_TRANSPORT = 'native'
+reflexcore cognitive focused example-inspect --model qwen3-vl:2b-instruct --refresh --async-controller
+```
+
+This opt-in path runs one admitted provider request on a worker while the
+owned fixture controller continues to verify the current window generation,
+observation sequence and saved artifact. Its loop targets a 25 ms pause between
+checks. Readback uses the registered `artifact.verify_saved_text@1` skill
+through the WinForms adapter. A replacement or mismatched readback cancels the
+client and discards the reply. Existing provider-terminal accounting applies
+if the server cannot confirm completion.
+
+The closed intent still passes through the current evidence and Goal planner.
+With `--refresh`, that planner may reacquire the same owned evidence once if
+the observation expired during inference. The optional report records verified
+reads while the worker was pending, maximum check time and maximum interval
+between check starts. This path reads the owned fixture and returns a report
+under inspection authority. The installed 2B model completed this one case
+after a separately confirmed preload. Broader model qualification still uses
+the held-out cases described above. See [the measured pass](BENCHMARKS.md#asynchronous-focused-controller-pilot).
+
 ### Local provider and budget
 
 The Windows adapter uses the existing Ollama HTTP contract and the Windows
