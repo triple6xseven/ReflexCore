@@ -101,9 +101,9 @@ public sealed partial class StudioWindow
             status.Text = message;
         }
 
-        void ChangeDedicatedLink(string mode)
+        void ChangeDedicatedLink(string mode, bool preserveBindings = false)
         {
-            playerRequest = csLobby.RequestSelectedPlayer(selected, mode, studioUser);
+            playerRequest = csLobby.RequestSelectedPlayer(selected, mode, studioUser, preserveBindings);
             playerMode = mode;
             playerDeadline = DateTime.UtcNow.AddSeconds(10);
             disconnect.IsEnabled = mode == "connected";
@@ -373,7 +373,7 @@ public sealed partial class StudioWindow
                 studioSession = csLobby.Identity;
                 connected = DateTime.UtcNow;
                 current.IsEnabled = prepare.IsEnabled = false;
-                ChangeDedicatedLink("connected");
+                ChangeDedicatedLink("connected", preserveBindings: true);
                 timer.Start();
                 return true;
             }

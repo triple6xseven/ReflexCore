@@ -8,7 +8,6 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Input;
 
 namespace ReflexCore.Studio;
 
@@ -142,17 +141,17 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(stopServer, stopLabel);
         }
 
-        void StartSelectedServer()
+        void StartSelectedServer(bool devTest = false)
         {
             if (csLobby.Active) return;
             commandFeedback.Text = "";
-            csLobby.Start(projectRoot, access.SelectedIndex == 1);
+            csLobby.Start(projectRoot, access.SelectedIndex == 1, devTest);
             state.Text = "Server starting…";
             notice.Text = csLobby.Detail;
             RefreshServerActions();
         }
 
-        startServer = Add(rows, "Start local teammate", () => PlayAction(StartSelectedServer), true);
+        startServer = Add(rows, "Start local teammate", () => PlayAction(() => StartSelectedServer()), true);
         stopServer = Add(rows, "Stop local server", () => PlayAction(() =>
         {
             if (!stopServer.IsEnabled) return;
@@ -197,13 +196,6 @@ public sealed partial class StudioWindow
             RequestJoin(csLobby.JoinOffer.Length > 0 ? "confirm" : "primary")));
         join.ToolTip = "Join with the ordinary game client. An open game stays in its current match until you choose to leave.";
         var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => RequestJoin("spectator")));
-        Space(play, Detail("From the CS main menu, use Join Studio server or press F8 here in Studio."), 4);
-        PreviewKeyDown += (_, args) =>
-        {
-            if (args.Key != Key.F8 || args.IsRepeat || !localPlay.IsVisible || !join.IsEnabled) return;
-            args.Handled = true;
-            PlayAction(() => RequestJoin("join"));
-        };
         var devLayout = new Cs16DevWindowLayout();
         var devStatus = Detail("");
         Func<int, long, bool> attachDevVision = null;
@@ -212,7 +204,7 @@ public sealed partial class StudioWindow
         string devSession = "";
         bool devRequested = false, devAttached = false, devPlayerRequested = false;
         bool devOwnsServer = false, devWaitingToStop = false;
-        var dev = Add(clients, "Start Dev test", () => PlayAction(() =>
+        var dev = Add(rows, "Start Dev test", () => PlayAction(() =>
         {
             if (csLobby.HasLanEndpoint || (csLobby.Active && !csLobby.Ready))
             {
@@ -223,7 +215,7 @@ public sealed partial class StudioWindow
             if (devOwnsServer)
             {
                 access.SelectedIndex = 0;
-                StartSelectedServer();
+                StartSelectedServer(devTest: true);
             }
             devSession = csLobby.WorkerSession;
             devDeadline = DateTime.UtcNow.AddSeconds(65);
@@ -232,8 +224,9 @@ public sealed partial class StudioWindow
             devLayout.Track("studio", new System.Windows.Interop.WindowInteropHelper(this).Handle, studio.Id,
                 studio.StartTime.ToUniversalTime().ToFileTimeUtc());
             devStatus.Text = "Preparing the private server and the Sandboxie camera.";
-        }));
-        var stopDev = Add(clients, "Stop Dev test", () => PlayAction(() =>
+        }), true);
+        dev.ToolTip = "Open the Sandboxie spectator and ReflexVision, then connect player control for the ordinary client in this match.";
+        var stopDev = Add(rows, "Stop Dev test", () => PlayAction(() =>
         {
             if (devSession.Length == 0 || devWaitingToStop) return;
             stopDevVision?.Invoke();
@@ -400,7 +393,7 @@ public sealed partial class StudioWindow
                     }
                     if (devAttached && csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected")
                     {
-                        devStatus.Text = "ReflexVision is watching ReflexCore. F9 is connected for your player.";
+                        devStatus.Text = "ReflexVision is watching ReflexCore. Player control connected. Use your existing F9 binding in CS.";
                     }
                 }
             }

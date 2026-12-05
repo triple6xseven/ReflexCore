@@ -221,7 +221,7 @@ try{
         $expectedHash=(Get-FileHash -LiteralPath (Join-Path $assets 'reflexcore-lobby.cfg')).Hash
         # Warm the Windows networking provider before publishing the fresh actor packet.
         if((Get-NetUDPEndpoint -LocalPort $port).OwningProcess -ne $owner.Id){throw 'Fixture endpoint owner mismatch.'}
-        foreach($case in 'changed_user','reused_pid','foreign','stale','disconnected','restart_keys','connected','keys_unavailable'){
+        foreach($case in 'changed_user','reused_pid','foreign','stale','disconnected','preserve_bindings','restart_keys','connected','keys_unavailable'){
             if($case -eq 'connected'){
                 # The next client launch reads the previously saved files at startup.
                 foreach($name in 'userconfig.cfg','reflexcore-lobby.cfg'){
@@ -241,10 +241,11 @@ try{
             $user=if($case -eq 'changed_user'){18}elseif($case -eq 'connected'){0}else{17}
             $generation=if($case -eq 'reused_pid'){$created+1}else{$created}
             $before=[IO.File]::ReadAllText($link)
-            [IO.File]::WriteAllText($playerFile,"$request $mode $($owner.Id) $generation $user")
+            $policy=if($case -ceq 'preserve_bindings'){' preserve_bindings'}else{''}
+            [IO.File]::WriteAllText($playerFile,"$request $mode $($owner.Id) $generation $user$policy")
             Wait-Result { (Read-State $live).selected_player.id -ceq $request } "Missing player reply: $case"
             $observed=Read-State $live
-            if($case -in 'connected','disconnected'){
+            if($case -in 'connected','disconnected','preserve_bindings'){
                 if($observed.selected_player.state -cne 'sent' -or $observed.selected_player.userid -cne '17' -or
                     [IO.File]::ReadAllText($link) -cne "$identity $mode" -or $observed.actor.pilot_mode -cne 'manual'){
                     throw "Selected UDP player resolution or manual control changed: $case"
@@ -260,8 +261,8 @@ try{
                 throw "A stale or substituted player changed F9 permission: $case"
             }
             if($case -notin 'restart_keys','connected','keys_unavailable' -and
-                ((Get-FileHash $binding).Hash -cne $originalHash -or [IO.File]::Exists((Join-Path $game 'userconfig.cfg')))){
-                throw "A refused request or Disconnect modified client settings: $case"
+                ((Get-FileHash $binding).Hash -cne $originalHash -or @(Get-ChildItem -LiteralPath $game -File).Count -ne 1)){
+                throw "A request that should preserve bindings modified client settings: $case"
             }
         }
     }finally{$udp.Dispose()}

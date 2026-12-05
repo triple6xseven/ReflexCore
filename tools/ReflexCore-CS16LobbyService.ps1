@@ -25,11 +25,12 @@ function Read-InlineLobbyRequest([string]$Name,[string[]]$Allowed,[string]$Direc
     try{
         [IO.File]::Move($path,$taken)
         $item=Get-Item -LiteralPath $taken
-        $limit=if($Name -ceq 'player'){95}elseif($Name -ceq 'learning'){40}else{32}
+        $limit=if($Name -ceq 'player'){110}elseif($Name -ceq 'learning'){40}else{32}
         if(!($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Length -le $limit){
             $value=[IO.File]::ReadAllText($taken).Trim()
             if($Allowed -ccontains $value){return $value}
-            if($Name -ceq 'player' -and $value -cmatch '^([a-f0-9]{32}) (connected|disconnected) ([1-9][0-9]{0,9}) ([1-9][0-9]{14,18}) ([0-9]{1,10})$'){
+            if($Name -ceq 'player' -and $value -cmatch '^[a-f0-9]{32} (connected|disconnected) [1-9][0-9]{0,9} [1-9][0-9]{14,18} [0-9]{1,10}( preserve_bindings)?$' -and
+                !($matches[1] -ceq 'disconnected' -and $matches[2])){
                 $age=([DateTime]::UtcNow-$item.LastWriteTimeUtc).TotalSeconds
                 if($age -ge 0 -and $age -le 5){return $value}
             }
@@ -103,7 +104,7 @@ function Get-OrdinaryPlayerImage($ClientProcess){
 # The client is already running. Changing its F9 permission must never join
 # another server, spawn a teammate or write controls into a foreign game.
 function Set-SelectedPlayerLink([string]$Request,[string]$Addons,[string]$SessionId){
-    $id,$mode,$processId,$created,$expectedUser=$Request.Split(' ')
+    $id,$mode,$processId,$created,$expectedUser,$keyPolicy=$Request.Split(' ')
     $reply=@{id=$id;state='unverified';userid='';written=''}
     $client=$null
     try{
@@ -119,12 +120,14 @@ function Set-SelectedPlayerLink([string]$Request,[string]$Addons,[string]$Sessio
            (Test-InlineLobbyCancelled)){return $reply}
         $reply.userid=[string]$user
         if($mode -ceq 'connected'){
-            try{
-                if(Set-LobbyKeysForRunningClient $image $started $assets){
-                    $reply.state='restart_keys'
-                    return $reply
-                }
-            }catch{$reply.state='keys_unavailable';return $reply}
+            if($keyPolicy -cne 'preserve_bindings'){
+                try{
+                    if(Set-LobbyKeysForRunningClient $image $started $assets){
+                        $reply.state='restart_keys'
+                        return $reply
+                    }
+                }catch{$reply.state='keys_unavailable';return $reply}
+            }
             if((Get-ConnectedLobbyPlayer $client $Addons $SessionId) -ne $user -or (Test-InlineLobbyCancelled)){return $reply}
         }
         $reply.written=[DateTime]::UtcNow.ToString('o')
@@ -362,7 +365,7 @@ function Invoke-InlineLobby {
         $ready=[DateTime]::UtcNow
         $joinAllowed=$ready
         $detail='Choose Join Studio server to play.'
-        if($script:lobbyWitness.endpoint){
+        if($script:lobbyWitness.endpoint -and !$DevTest){
             try{
                 $clientImage=Get-LobbyClientPath
                 if(Publish-StudioQuickJoin $clientImage -AlreadyConfigured){

@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
-    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan)
+    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
@@ -229,9 +229,10 @@ function Get-LobbyClientPath([switch]$OwnedProbe) {
     }
     Resolve-LobbyClient $private $configured -OwnedProbe:$OwnedProbe
 }
-function Start-PrimaryLobbyClient([string]$Image,[string]$Address,[int]$Port) {
-    if($ServiceRoot){[void](Publish-StudioQuickJoin $Image)}
-    $argsLine="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $($Port+1) +exec reflexcore_lobby.cfg +setinfo _rcspec 0 +connect " + $Address + ':' + $Port
+function Start-PrimaryLobbyClient([string]$Image,[string]$Address,[int]$Port,[switch]$PreserveBindings) {
+    if($ServiceRoot -and !$PreserveBindings){[void](Publish-StudioQuickJoin $Image)}
+    $keys=if(!$PreserveBindings){' +exec reflexcore_lobby.cfg'}
+    $argsLine="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $($Port+1)$keys +setinfo _rcspec 0 +connect ${Address}:$Port"
     Start-Process -FilePath $Image -WorkingDirectory (Split-Path $Image) -ArgumentList $argsLine -PassThru
 }
 function Publish-StudioQuickJoin([string]$Image,[switch]$AlreadyConfigured) {
@@ -320,8 +321,9 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
         return
     }
     $clientPort=[int]$port+$(if($sandbox){2}else{1})
-    $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort +exec reflexcore_lobby.cfg +connect ${address}:$port"
-    $roleArgs=if($sandbox){'+setinfo _rcspec 1 +unbind F8'}else{'+setinfo _rcspec 0'}
+    $keys=if(!$devTest){' +exec reflexcore_lobby.cfg'}
+    $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort$keys +connect ${address}:$port"
+    $roleArgs=if($devTest){'+setinfo _rcspec 1'}elseif($sandbox){'+setinfo _rcspec 1 +unbind F8'}else{'+setinfo _rcspec 0'}
     $gameArgs=$gameArgs.Replace('+connect ',"$roleArgs +connect ")
     if($sandbox){
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
@@ -333,8 +335,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
             if(Get-NetUDPEndpoint -LocalPort $clientPort -ErrorAction SilentlyContinue){throw 'The spectator UDP port is busy.'}
             if($primary.Count -eq 0){
                 if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
-                Set-LobbyKeys $second $assets
-                $ordinary=Start-PrimaryLobbyClient $second $address $port
+                $ordinary=Start-PrimaryLobbyClient $second $address $port -PreserveBindings
                 try {
                     $script:devPrimary=@{pid=$ordinary.Id;created=$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc();image=$second}
                     Watch-InlineLobbyJoin $ordinary
