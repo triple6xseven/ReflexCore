@@ -6,7 +6,7 @@ $tokens=$null
 $parseErrors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1'),[ref]$tokens,[ref]$parseErrors)
 if($parseErrors){throw $parseErrors[0]}
-foreach($name in 'Get-LobbyLanAddress','Open-LobbyClient'){
+foreach($name in 'Get-LobbyLanAddress','Open-LobbyClient','Publish-StudioQuickJoin'){
     $definition=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
     . ([scriptblock]::Create($definition.Extent.Text))
 }
@@ -42,9 +42,12 @@ $ordinary|Add-Member ScriptMethod CloseMainWindow {$this.CloseCalls++;return $tr
 $ordinary|Add-Member ScriptMethod Dispose {}
 $script:processes=@($ordinary)
 $script:launches=0
+$script:lobbyWitness=@{endpoint='127.0.0.1:27164'}
+$script:quickJoinTargets=@{}
 function Get-Process {$script:processes}
 function Get-LobbyModulePaths {}
 function Get-ConnectedLobbyPlayer {}
+function Test-InlineLobbyCancelled {return $false}
 function Get-OrdinaryPlayerImage($ClientProcess){$ClientProcess.Path}
 function Set-LobbyKeysForRunningClient {return $false}
 function Start-PrimaryLobbyClient($Image,$Address,$Port){
@@ -54,6 +57,8 @@ function Start-PrimaryLobbyClient($Image,$Address,$Port){
 }
 $offered=Open-LobbyClient primary
 if($joinOffer.action -cne 'restart' -or $offered -notlike '*F8*' -or $ordinary.CloseCalls -or $launches){throw 'An unconfirmed offer switched or closed an open game.'}
+$target=Join-Path (Split-Path $image) 'cstrike/reflexcore-join.cfg'
+if((Get-Content -LiteralPath $target -Tail 1) -cne 'connect 127.0.0.1:27164'){throw 'Join did not offer the exact verified destination.'}
 $joinOffer.created++
 $message=try{Open-LobbyClient confirm}catch{$_.Exception.Message}
 if($message -notlike '*offer changed*' -or $ordinary.CloseCalls){throw 'A substituted client accepted a previous offer.'}

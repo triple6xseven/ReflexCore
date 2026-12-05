@@ -77,6 +77,10 @@ try{
         Assert-KeyTest ($registered.Count -eq 1 -and $registered[0].Groups[1].Value -ceq 'toggle_pilot') ('Unexpected current or legacy F9 handler: '+$command)
     }
     Assert-KeyTest ([IO.File]::ReadAllText((Join-Path $game 'reflexcore_lobby.cfg')).Trim() -ceq 'exec reflexcore-lobby.cfg') 'GoldSrc startup did not get a compatible cfg entry point.'
+    $f8=@(Get-Content -LiteralPath (Join-Path $game 'reflexcore-lobby.cfg') | Where-Object {$_ -match '^\s*bind\s+"?F8"?\s'})
+    Assert-KeyTest ($f8.Count -eq 1 -and $f8[0] -cmatch '^bind "F8" "exec reflexcore-join.cfg"\s*$') 'The quick-join binding must dispatch a local client config.'
+    $quickJoin=Join-Path $game 'reflexcore-join.cfg'
+    Assert-KeyTest ([IO.File]::ReadAllText($quickJoin).Trim() -ceq (Get-LobbyQuickJoinUnavailable)) 'A fresh client did not get an unavailable-server message.'
     Assert-KeyTest ((Get-FileHash -LiteralPath (Join-Path $game 'config.cfg')).Hash -ceq $before['config.cfg']) 'Current config changed.'
     & $launcher -InstallKeys -Client $client
     Assert-KeyTest (@(Get-ChildItem -LiteralPath $game -Filter '*.bak').Count -eq $names.Count) 'Reinstall produced duplicate backups.'
@@ -86,6 +90,23 @@ try{
     $blocked=$false
     try{& $launcher -InstallKeys -Client $client}catch{$blocked=$_.Exception.Message -like '*saved client backup differs*'}
     Assert-KeyTest $blocked 'Install accepted a corrupted backup.'
+    foreach($invalid in '8.8.8.8:27164','127.0.0.2:27164','127.1:27164','127.0.0.1:027164','127.0.0.1:0','127.0.0.1:65536','127.0.0.1:27164;quit'){
+        $blocked=$false
+        try{[void](Set-LobbyQuickJoinTarget $client $invalid)}catch{$blocked=$_.Exception.Message -like '*verified local join address*'}
+        Assert-KeyTest $blocked ('Unsafe quick-join address accepted: '+$invalid)
+    }
+    Assert-KeyTest ([IO.File]::ReadAllText($quickJoin).Trim() -ceq (Get-LobbyQuickJoinUnavailable)) 'Rejected endpoint changed the client config.'
+    $old=Set-LobbyQuickJoinTarget $client '127.0.0.1:27164'
+    Assert-KeyTest (([IO.File]::ReadAllLines($quickJoin) -join '|') -ceq 'echo "ReflexCore Quick Join: 127.0.0.1:27164"|setinfo _rcspec 0|connect 127.0.0.1:27164') 'F8 did not use only the verified endpoint and ordinary client role.'
+    $active=Set-LobbyQuickJoinTarget $client '192.168.3.4:27015'
+    Clear-LobbyQuickJoinTarget $old
+    Assert-KeyTest ((Get-FileHash -LiteralPath $quickJoin).Hash -ceq $active.digest) 'An earlier stop replaced the current join target.'
+    Clear-LobbyQuickJoinTarget $active
+    Assert-KeyTest ([IO.File]::ReadAllText($quickJoin).Trim() -ceq (Get-LobbyQuickJoinUnavailable)) 'Stopping the owning lobby kept a stale address.'
+    [IO.File]::WriteAllText($quickJoin,'echo User replacement')
+    Clear-LobbyQuickJoinTarget $active
+    Assert-KeyTest ([IO.File]::ReadAllText($quickJoin) -ceq 'echo User replacement') 'Stopping the lobby overwrote later user content.'
+    Assert-KeyTest ([IO.File]::Exists($quickJoin+'.reflex-'+$old.digest+'.bak')) 'The replaced join configuration was not backed up.'
     . (Join-Path $runtime 'tools/ReflexCore-CS16LobbyService.ps1')
     $udp=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,0))
     $process=[Diagnostics.Process]::GetCurrentProcess()
@@ -99,7 +120,7 @@ try{
         [IO.File]::SetLastWriteTimeUtc($packet,[DateTime]::UtcNow.AddSeconds(-10))
         Assert-KeyTest ($null -eq (Get-ConnectedLobbyPlayer $process $fixture $token)) 'Accepted an expired server observation.'
     }finally{$udp.Dispose();$process.Dispose()}
-    'PASS: config recovery, idempotent install, corrupt backup refusal, exact player UDP ownership and stale or foreign session refusal.'
+    'PASS: config recovery, idempotent install, quick-join endpoint ownership and cleanup, exact player UDP ownership, and stale or foreign session refusal.'
 }finally{
     $env:LOCALAPPDATA=$originalLocal
     if([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($fixture)) -ieq $temp -and
