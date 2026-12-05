@@ -36,7 +36,9 @@ try{
     & (Join-Path $scripting 'amxxpc.exe') (Join-Path $src 'reflexcore_lobby.sma') "-i$scripting/include" "-i$src" "-o$plugin"
     if($LASTEXITCODE -ne 0 -or ![IO.File]::Exists($plugin)){throw 'AMX Mod X lobby build failed.'}
 }finally{Pop-Location}
-& (Join-Path $root 'tasks/Build-CS16PilotMove.ps1') -HLSDK $HLSDK -MetamodSDK $MetamodSDK -OutputDirectory (Join-Path $scratch 'adapter')
+& (Join-Path $PSHOME 'powershell.exe') -NoProfile -File (Join-Path $root 'tasks/Build-CS16PilotMove.ps1') `
+    -HLSDK $HLSDK -MetamodSDK $MetamodSDK -OutputDirectory (Join-Path $scratch 'adapter')
+if($LASTEXITCODE -ne 0){throw 'The isolated movement adapter build failed.'}
 $movement=Join-Path $pkg 'addons/reflex-lobby/reflexcore_pilot_mm.dll'
 [void][IO.Directory]::CreateDirectory((Split-Path $movement -Parent))
 Copy-Item -LiteralPath (Join-Path $scratch 'adapter/reflexcore_pilot_mm.dll') -Destination $movement
