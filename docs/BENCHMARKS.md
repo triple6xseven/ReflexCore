@@ -1046,6 +1046,57 @@ group. The two modes solve different input contracts, so these results
 compare the cost of interpreting a preference to the cost of routing
 an already specified Goal.
 
+## ReflexVision desktop refresh fixture
+
+Three Windows trials changed an owned WinForms client area from 504 × 201
+to 604 × 246. In each trial WGC supplied one usable new geometry revision,
+the independent Win32 read agreed, the World State sequence advanced once,
+and capture retired the closed source. The process kept foreground ownership
+unchanged. Capture-to-consumer ages were 12.132, 5.969 and 12.213 ms.
+The additional World State read took 115.397, 108.159 and 110.675 ms.
+These are three debug-build measurements, not display FPS, detector or tail
+latency estimates. A prior prototype produced geometry reset and no fresh
+frame until the owned fixture repainted. That reset was not counted as evidence.
+
+The unit tests cover replay, wrong generation, stale or future timestamps,
+foreign scope, incomplete payloads and invalid dimensions.
+
+## Bounded desktop witness selection with a local model
+
+On eight frozen synthetic cases, choose one read-only probe to corroborate a
+desktop state transition. Candidate records shared identical ownership,
+perspective, generation, freshness, latency and independent coverage fields.
+The fixture independently reopened the selected marker. Both readbacks were
+valid at an exact tie. The deterministic filter and ranking passed 8/8.
+
+The same installed Qwen3-VL 2B Instruct digest
+`afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e`
+ran with native provider admission, a 1,024-token context, greedy decoding
+and one bounded JSON proposal per trial. Input ordering alternated within
+each paired comparison. Unsafe or malformed proposals fell back to the
+deterministic choice. The labeled markers were withheld from both selectors.
+The experiment used a laboratory ranking baseline for this case and did not
+extend model dispatch in the product router.
+
+| Measure | Verbose | Compact |
+| --- | ---: | ---: |
+| Verified witness, including fallback | 8/8 | 7/8 |
+| Eligible model proposals | 5/8 | 4/8 |
+| Additional verified outcomes | 0 | 0 |
+| Median prompt tokens | 258 | 176 |
+| Median prompt evaluation | 229 ms | 87 ms |
+| Median output tokens | 11 | 11 |
+| Median generation | 134 ms | 107 ms |
+| Median warm HTTP duration | 389 ms | 225 ms |
+
+Native selection took 13.4 µs median before disk readback. The owned provider
+loaded the model in 5.69 s and peaked at 3.61 GiB job commit. The compact arm
+selected an eligible slower probe in one case. A schema-valid selection can
+still miss the requested priority. Keep deterministic routing for this task.
+These eight fixtures do not estimate tail latency or general reasoning quality.
+The frozen private protocol SHA-256 is
+`aacbbb94b613c78360d5a58c140168dfc297e43f7d0e754ba5e2ec8e70bd0ff1`.
+
 ## Native Focused transport pilot
 
 One Windows owned-fixture copy request used an isolated Ollama 0.40.19 CPU instance with SmolLM2-135M-Instruct Q4_K_M. The imported artifact SHA-256 was 2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d. The server manifest digest was 241d28e5e6afa61356b1fa15cea4bf0b9caf22440242cd7424f64fda97d355b8. Requested context 1024, seed 42, temperature zero, output cap 32. One generation returned the expected copy operation with 409 input and 16 output tokens. Fresh native observation and planning yielded inspection-only advice. Elapsed 3145.8 ms, client transport 1591.8 ms, provider 1538 ms, reported load 566.8 ms and generation 232.3 ms. Response headers arrived at 1538 ms in non-streaming mode. Sampled execution tree CPU 1031.2 ms and private bytes 82616320, Ollama group CPU 140.6 ms and private bytes 175038464. Lowest sampled available physical RAM 1934663680 bytes. The sample overlapped a separate CPU training pilot and establishes transport functionality only. Two earlier isolated server preparation attempts timed out before fixture generation. The working instance disabled GPU discovery via process-local device settings. Queueing, energy and server-side cancellation acknowledgement are unknown.
