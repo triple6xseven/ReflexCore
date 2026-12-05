@@ -227,7 +227,7 @@
       ],
       "observed_behavior": "An uncertain provider submission may retain a non-ended shared reservation. Supported recovery handles a separate owned-process case.",
       "expected_behavior": "An uncertain provider effect stays blocked until supported evidence resolves that specific provider attempt.",
-      "evidence": "The conservative hold protects resource admission but lacks an ordinary recovery path for an unknown provider result.",
+      "evidence": "The conservative hold protects resource admission but lacks an ordinary recovery path for an unknown provider result. Focused may also discard a completed reply when cancellation wins at its final boundary. Preserve proven provider termination separately from semantic acceptance. The conservative hold still applies if completion cannot be proved.",
       "user_consequence": "One interrupted provider call can indefinitely block cooperating local model features.",
       "reproduction": "Use a disposable local provider that acknowledges receipt and drops the result.",
       "smallest_repair": "Expose the affected request and allow narrowly scoped recovery after definitive provider-terminal evidence; preserve charged operations.",
@@ -1034,7 +1034,7 @@
       ],
       "observed_behavior": "A diagnostic Focused call holds the global Flow lock during model latency.",
       "expected_behavior": "Measure contention and narrow the lock only where fixture identity and freshness remain valid.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path. The typed owned copy now skips model latency. The read-only diagnostic still holds the fixture lock. Compatible concurrent ownership remains unqualified.",
       "user_consequence": "Even unrelated deterministic owned work can be refused for the duration of a model query.",
       "reproduction": "Hold an isolated provider response at a barrier and test a separate deterministic fixture.",
       "smallest_repair": "Measure contention and narrow the lock only where fixture identity and freshness remain valid.",
@@ -1446,6 +1446,50 @@
       "dependencies": ["Installed Ollama", "Focused native loopback transport", "Shared model reservation"],
       "repair_status": "open",
       "audited_revision": "58d03af329b3fd482b5bcd98c7460a45b29eaafd"
+    },
+    {
+      "id": "RC-AUD-041",
+      "severity": "High",
+      "component": "World State owned fixture artifact identity",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows scoped regression for evidence, publication and teardown.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world.rs",
+          "start": 385,
+          "end": 403
+        },
+        {
+          "file": "src/world.rs",
+          "start": 605,
+          "end": 673
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 563,
+          "end": 600
+        },
+        {
+          "file": "src/skill_registry/composition.rs",
+          "start": 418,
+          "end": 478
+        }
+      ],
+      "observed_behavior": "The disposable source was accepted by path and contents. An equal-byte replacement could satisfy the old disk predicate. Fixture teardown removed the current leaf by path.",
+      "expected_behavior": "Bind the owned source to the file identity witnessed at creation. Recheck it using a pinned handle and leave any replacement untouched.",
+      "evidence": "At eed945f, the verifier pinned whichever leaf the pathname resolved to and never compared its identity with the original. The focused Windows regression replaces the leaf with separately created equal bytes. It checks refusal, zero publication, and survival of the replacement after teardown.",
+      "user_consequence": "A proof could describe a different file than the one the attempt created. Cleanup could delete a foreign replacement in the temporary fixture.",
+      "reproduction": "Capture the owned fixture, rename the original out of the way, and create equal bytes at saved.txt. Check file applicability, publication count and the original and replacement independently after teardown.",
+      "smallest_repair": "Keep the creation-time identity in the existing fixture, match it on independent reads and composition admission, and remove only the witnessed leaf by handle.",
+      "required_regression_test": "live_focused_refuses_byte_identical_replacement_and_preserves_it",
+      "dependencies": [
+        "World State fixture",
+        "NTFS file identity and local file staging",
+        "Registered saved-text verifier"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "eed945f4a2984e00e515853153697799be775404"
     }
   ]
 }

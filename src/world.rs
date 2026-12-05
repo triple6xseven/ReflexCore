@@ -1,5 +1,5 @@
 //! Process-local read-only observations of the owned discovery fixture.
-use super::{start_fixture_profile, FixtureArtifact, FixtureProcess, FlowLock, DISCOVERY_TITLE};
+use super::{start_fixture_profile, FixtureArtifact, FixtureCleanup, FixtureProcess, FlowLock, DISCOVERY_TITLE};
 use crate::{local_files, observer, skill_registry, task_integrity, uia_actions, Result};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -382,7 +382,8 @@ impl OwnedFixture {
         let temp = local_files::Directory::local(&std::env::temp_dir())?;
         temp.require_ntfs()?;
         let artifact_run = task_integrity::run_id();
-        let artifact = FixtureArtifact::new(&artifact_run)?;
+        let mut artifact = FixtureArtifact::new(&artifact_run)?;
+        artifact.1 = FixtureCleanup::Witnessed(None);
         let fixture_bytes = match setup {
             Setup::Empty => None,
             Setup::Matching | Setup::Unreadable => Some(EXPECTED),
@@ -394,6 +395,7 @@ impl OwnedFixture {
                 .write(true)
                 .create_new(true)
                 .open(artifact.path())?;
+            artifact.1 = FixtureCleanup::Witnessed(Some(local_files::file_identity(&file)?));
             file.write_all(value.as_bytes())?;
         }
         let exclusive_artifact = if setup == Setup::Unreadable {
@@ -602,6 +604,13 @@ impl OwnedFixture {
         })
     }
 
+    fn expected_artifact_identity(&self) -> Option<local_files::FileIdentity> {
+        match self.artifact.1 {
+            FixtureCleanup::Witnessed(identity) => identity,
+            _ => None,
+        }
+    }
+
     fn disk(&self) -> Result<(Fact<Presence>, Fact<DiskFinding>)> {
         let path = self.artifact.path();
         let (_directory, path) = local_files::target(&path)?;
@@ -628,6 +637,14 @@ impl OwnedFixture {
                 ));
             }
         };
+        if !self.expected_artifact_identity().is_some_and(|expected| {
+            local_files::file_identity(&_pin).is_ok_and(|observed| observed == expected)
+        }) {
+            return Ok((
+                Fact::Unknown { reason: Reason::OwnershipLost },
+                Fact::Unknown { reason: Reason::OwnershipLost },
+            ));
+        }
         let binding = skill_registry::saved_text::bind(
             skill_registry::saved_text::ID,
             1,

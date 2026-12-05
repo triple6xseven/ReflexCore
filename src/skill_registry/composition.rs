@@ -418,6 +418,7 @@ pub(crate) struct OwnedCopyReceipt {
 pub(crate) fn execute_owned_copy(
     run: &str,
     expected: &str,
+    source_identity: local_files::FileIdentity,
     started: std::time::SystemTime,
     deadline: Instant,
     receipt: &mut OwnedCopyReceipt,
@@ -435,7 +436,10 @@ pub(crate) fn execute_owned_copy(
     scope.require_ntfs()?;
     // Deny replacement or writes until the composed effect and final source
     // readback are complete. The model never supplies a path or text.
-    let _source_pin = local_files::open(&source, true, 1)?;
+    let source_pin = local_files::open(&source, true, 1)?;
+    if local_files::file_identity(&source_pin)? != source_identity {
+        return Err(task_integrity::Fault::PreconditionFailed.into());
+    }
     if output.try_exists()? {
         return Err("Owned copy already exists".into());
     }
@@ -484,6 +488,7 @@ fn guarded_owned_copy_keeps_source_and_refuses_publication() {
     let refused = execute_owned_copy(
         &run,
         "Owned text",
+        local_files::file_identity(&std::fs::File::open(&source).unwrap()).unwrap(),
         std::time::SystemTime::now(),
         Instant::now() + Duration::from_secs(5),
         &mut receipt,

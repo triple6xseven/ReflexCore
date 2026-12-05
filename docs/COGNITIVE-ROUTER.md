@@ -166,7 +166,7 @@ if the server cannot confirm completion.
 The closed intent still passes through the current evidence and Goal planner.
 With `--refresh`, that planner may reacquire the same owned evidence once if
 the observation expired during inference. The optional report records verified
-reads while the worker was pending, maximum check time and maximum interval
+reads while the worker was pending, cumulative verification time, maximum check time and maximum interval
 between check starts. This path reads the owned fixture and returns a report
 under inspection authority. The installed 2B model completed this one case
 after a separately confirmed preload. Broader model qualification still uses
@@ -175,20 +175,35 @@ the held-out cases described above. See [the measured pass](BENCHMARKS.md#asynch
 ### Owned copy execution pilot
 
 ~~~powershell
-$env:REFLEXCORE_FOCUSED_TRANSPORT = 'native'
-reflexcore cognitive focused example-copy --model qwen3-vl:2b-instruct --execute-owned-copy
 reflexcore cognitive focused example-copy --deterministic-copy
 ~~~
 
-Both commands admit one fixed copy in a new WinForms fixture under the current user's temporary directory. The explicit test command grants that effect. The provider receives only a closed semantic choice. The background owner maintains verified disk reads while the provider runs. Existing controller and provider admission allow one request, and the per-fixture budget requires zero calls on the typed baseline, missing prerequisites or a conflicting observation. Refresh never submits a second request.
+Both the explicit deterministic command and the earlier
+`--model <id> --execute-owned-copy` spelling now select the same typed
+copy goal. The explicitly authorized case already determines the desired
+effect. The latter spelling retains the requested model name for diagnosis
+and reports zero model calls. Semantic Focused commands without the effect
+flag retain their existing read-only proposal and provider accounting.
 
-One fresh observation and the existing Goal route must agree with the original session, generation, verifier and facts. The registered composition verifies and pins its source, stages a fixed text copy, and checks current evidence and Stop before exclusive publication. It reopens the stage and output independently and verifies the source again. A transient provider failure may fall back to a newly validated inspection. Cancellation or changed evidence denies the effect. The report retains the publication count even if verification later fails.
+One fresh observation and the existing Goal route must agree with the
+original session, generation, verifier and facts. World State also binds the
+source to the NTFS file identity witnessed at exclusive creation. Equal bytes
+at the same path cannot restore authority after replacement. The registered
+composition pins the same identity, stages a fixed text copy, and checks
+current evidence and the working root's Stop signal before exclusive
+publication. It reopens stage and output independently and verifies the
+source again. The report retains the publication count if verification
+subsequently fails. A hard exit before stdout can interrupt receipt delivery,
+so the absence of a terminal report cannot prove no file was published.
+The direct fixture has a working-directory-scoped Stop signal. Studio
+approval remains the entry point for user files.
 
 A verified run records a fixture nonce. The exact result is under
-\`%TEMP%/ReflexCore-save-<fixture_run>/focused-copy.txt\` for direct comparison.
-The source fixture exits at the end of the command. The run leaves this single
-disposable output for independent checks. The regular Focused commands
-retain inspection authority. Studio approval continues to govern user files.
+`%TEMP%/ReflexCore-save-<fixture_run>/focused-copy.txt` for direct comparison.
+Cleanup removes the original only by its witnessed handle and preserves a
+foreign replacement. The run leaves the disposable output for independent checks.
+See the historical model-selected experiment and the typed comparison in
+[Benchmarks](BENCHMARKS.md#focused-owned-copy-and-independent-effect).
 
 ### Local provider and budget
 
