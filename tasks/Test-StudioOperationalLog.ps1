@@ -1,0 +1,133 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$SettingsDir,
+    [string]$Project,
+    [switch]$VerifyClipboard
+)
+$ErrorActionPreference='Stop'
+if(!$Project){$Project=Split-Path -Parent $MyInvocation.MyCommand.Path | Split-Path -Parent}
+$SettingsDir=[IO.Path]::GetFullPath($SettingsDir)
+if(Test-Path -LiteralPath $SettingsDir){throw 'Use a new private settings folder for this fixture.'}
+[IO.Directory]::CreateDirectory($SettingsDir)|Out-Null
+$env:REFLEXCORE_COMPANION_DIRECTORY=$SettingsDir
+Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework,System.Xaml,System.Windows.Forms,WindowsFormsIntegration
+$asm=[Reflection.Assembly]::LoadFrom((Join-Path $Project 'ui/bin/Release/net48/ReflexCore.Studio.dll'))
+$app=[Windows.Application]::new()
+$app.ShutdownMode=[Windows.ShutdownMode]::OnExplicitShutdown
+$native=[Windows.Forms.TabControl]::new()
+$native.TabPages.Add([Windows.Forms.TabPage]::new('Agent'))
+$w=[ReflexCore.Studio.StudioWindow]::new($native,'', [Action[string]]{param($s)},[Action]{},[Func[string]]{'Fixture'},$Project)
+$flags=[Reflection.BindingFlags]'Instance,NonPublic'
+function Field([string]$Name){return $w.GetType().GetField($Name,$flags).GetValue($w)}
+$log=Field logs
+$eventType=$asm.GetType('ReflexCore.Studio.OperationalEvent')
+$record=$log.GetType().GetMethod('Record',$flags)
+function Emit([string]$Name){$record.Invoke($log,@([Enum]::Parse($eventType,$Name),$null,$null))}
+function Press($control){$control.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))}
+$w.SelectPage(11)
+$actions=(Field logsWorkspace).Children[0].Children[0]
+if((Field logList).Items.Count -ne 1 -or (Field logList).Items[0].Component -cne 'Studio'){throw 'Studio launch record missing'}
+Emit LobbyStarting
+Emit LobbyWorkerFailed
+$w.GetType().GetMethod('RefreshLogs',$flags).Invoke($w,@())
+if((Field logList).Items.Count -ne 3){throw 'Live sources did not reach Logs'}
+(Field logSeverity).SelectedItem='ERROR'
+if((Field logList).Items.Count -ne 1 -or (Field logList).Items[0].Severity -cne 'ERROR'){throw 'Severity filter failed'}
+(Field logSearch).Text='missing'
+if((Field logList).Items.Count){throw 'Search rejected no records'}
+(Field logSearch).Text='reported failure'
+if((Field logList).Items.Count -ne 1){throw 'Search did not return worker error'}
+(Field logComponent).SelectedItem='Studio'
+if((Field logList).Items.Count){throw 'Component filter returned wrong producer'}
+(Field logComponent).SelectedIndex=0
+(Field logSearch).Text=''
+(Field logSeverity).SelectedIndex=0
+if($VerifyClipboard){
+ Add-Type -TypeDefinition @"
+using System.Runtime.InteropServices;
+public static class LogClipboardFixture
+{
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+}
+"@
+ $before=[LogClipboardFixture]::GetClipboardSequenceNumber()
+ $current=[Windows.Clipboard]::GetDataObject()
+ if($current -and @($current.GetFormats($false)|Where-Object {$_ -notin 'Text','UnicodeText','System.String','Locale','OEMText'}).Count){
+     throw 'Clipboard fixture requires an empty clipboard or plain text so the existing content can be restored.'
+ }
+ $oldText=if([Windows.Clipboard]::ContainsText()){[Windows.Clipboard]::GetText()}
+ $lastWrite=$null
+ try{
+     if([LogClipboardFixture]::GetClipboardSequenceNumber() -ne $before){throw 'Clipboard changed before the fixture write.'}
+     (Field logSeverity).SelectedItem='ERROR'
+     (Field logList).SelectedIndex=0
+     Press $actions.Children[4]
+     $lastWrite=[LogClipboardFixture]::GetClipboardSequenceNumber()
+     $selected=[Windows.Clipboard]::GetText()
+     if($before -eq $lastWrite -or $selected -notmatch 'LobbyWorkerFailed' -or
+        $selected -match 'StudioStarted'){throw 'Copy selected did not write the one filtered entry.'}
+     Press $actions.Children[5]
+     $lastWrite=[LogClipboardFixture]::GetClipboardSequenceNumber()
+     $all=[Windows.Clipboard]::GetText()
+     if($all -notmatch 'StudioStarted' -or $all -notmatch 'LobbyStarting' -or
+        $all -notmatch 'LobbyWorkerFailed'){throw 'Copy all used active filters.'}
+ }finally{
+     if($null -ne $lastWrite -and [LogClipboardFixture]::GetClipboardSequenceNumber() -eq $lastWrite){
+         if($oldText){[Windows.Clipboard]::SetText($oldText)}else{[Windows.Clipboard]::Clear()}
+     }
+     (Field logSeverity).SelectedIndex=0
+ }
+}
+$actions.Children[1].IsChecked=$true
+Emit LobbyWorkerLost
+$w.GetType().GetMethod('RefreshLogs',$flags).Invoke($w,@())
+if((Field logList).Items.Count -ne 3){throw 'Pause admitted new displayed events'}
+$actions.Children[1].IsChecked=$false
+if((Field logList).Items.Count -ne 4){throw 'Refresh missed events collected while paused'}
+Press $actions.Children[3]
+if((Field logList).Items.Count){throw 'Clear view did not clear displayed events'}
+$snapshot=$log.GetType().GetMethod('Snapshot',$flags)
+if(@($snapshot.Invoke($log,@())).Count -ne 4){throw 'Clear view erased retained evidence'}
+$actions.Children[0].IsChecked=$false
+Emit LobbyHeartbeatLost
+if(@($snapshot.Invoke($log,@())).Count -ne 4){throw 'Disabled logging retained a message'}
+$prefs=Get-Content -Raw -LiteralPath (Join-Path $SettingsDir 'studio-logging.json')|ConvertFrom-Json
+if($prefs.enabled){throw 'Enable preference did not persist'}
+$actions.Children[0].IsChecked=$true
+for($i=0;$i -lt 600;$i++){Emit LobbyHeartbeatLost}
+if(@($snapshot.Invoke($log,@())).Count -ne 512){throw 'Log exceeded bounded buffer'}
+if($log.GetType().GetProperty('Dropped',$flags).GetValue($log) -ne 92){throw 'Dropped events were not counted'}
+# Use an owned in-process handle and status file to exercise the exact Studio
+# reader without launching HLDS or reading any real game logs.
+$lobby=Field csLobby
+$lobbyType=$lobby.GetType()
+$session=Join-Path $SettingsDir 'fixture-session'
+[IO.Directory]::CreateDirectory($session)|Out-Null
+$status=Join-Path $session 'status.json'
+$workerField=$lobbyType.GetField('worker',$flags)
+$worker=[Diagnostics.Process]::GetCurrentProcess()
+$workerField.SetValue($lobby,$worker)
+$lobbyType.GetField('session',$flags).SetValue($lobby,$session)
+$refresh=$lobbyType.GetMethod('Refresh',$flags)
+try{
+ $packet=@{schema='reflexcore.cs16.lobby-status.v1';session='wrong-session';state='failed';detail='private-fixture-sentinel'}
+ $packet|ConvertTo-Json -Compress|Set-Content -LiteralPath $status -Encoding UTF8
+ $refresh.Invoke($lobby,@())
+ if($log.GetType().GetProperty('Dropped',$flags).GetValue($log) -ne 92){throw 'Foreign worker event admitted'}
+ $packet.session='fixture-session'
+ $packet.diagnostic_id='filesystem_mount_assertion'
+ $packet|ConvertTo-Json -Compress|Set-Content -LiteralPath $status -Encoding UTF8
+ $refresh.Invoke($lobby,@())
+ $recent=@($snapshot.Invoke($log,@()))[-1]
+ if($recent.Line -notmatch 'filesystem_stdio.dll assertion' -or $recent.Line -match 'private-fixture-sentinel'){
+     throw 'Expected bounded diagnostic or raw worker text was handled incorrectly.'
+ }
+ $refresh.Invoke($lobby,@())
+ if($log.GetType().GetProperty('Dropped',$flags).GetValue($log) -ne 93){throw 'Repeated packet duplicated event'}
+}finally{
+ $workerField.SetValue($lobby,$null)
+ $worker.Dispose()
+ $w.Close()
+ $app.Shutdown()
+}
+'PASS: WPF Logs filters, pause, clear, persisted preference, disabled logging, bounded retention, and session-bound diagnostic redaction.'
