@@ -27,6 +27,8 @@ ReflexCore does not check game purchases or inspect Steam credentials, tokens, c
 
 Keep Valve authentication, DRM, VAC and anti-cheat unchanged. Automated clients are confined to authorized isolated fixtures and do not join VAC-protected or unrelated public servers. Server administrators retain their own authority and policies. Compatibility evidence applies to the tested environment only.
 
+The community target is a visibly identified server-side bot installed through compatible AMX Mod X and Metamod on a server the administrator controls. Internet visibility, local network placement, VAC state and administrator authority are separate properties. A compatible owner-managed or community server may be Internet-accessible. Its server-side bot does not require player autoplay, special practice rules or a continuously running Studio. Manual remote installation must use the administrator's existing authenticated access. F9 remains a separate capability for explicitly authorized practice with informed participants.
+
 ## Notices and source
 
 - [ReflexCore source and MIT license](https://github.com/triple6xseven/ReflexCore) cover first-party source. The build inventory identifies the exact commit for the shipped binaries.
