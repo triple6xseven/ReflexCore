@@ -46,3 +46,13 @@ Protected GitHub main is authoritative. Commit and push completed changes, valid
 Preserve settings, local models, Companion customization, game settings, learning data, Bridge checkpoints and window layouts. Verify both existing desktop entry points, live Studio and runtime identities, tray ownership, MCP connection and compatible CS 1.6 integration after deployment. Retain a verified private rollback to the preceding qualified installation. Restore and verify it after an unsuccessful deployment. Retire obsolete registrations after successful migration.
 
 Versioned staging, isolated qualification fixtures and private rollback must stay outside active Desktop, Start, startup and MCP registrations. Any additional user-facing installation, public installer, portable archive, release asset or GitHub Release requires an explicit operator request.
+
+## Gaming account protection
+
+Qualify game dependencies, process identity, server ownership and permissions independently of purchase. Do not implement purchase or license-ownership checks or treat a SteamID as proof of purchase or server authority. Routine development uses explicitly authorized isolated local fixtures and never requires a personal Steam account.
+
+Keep personal Steam credentials, authentication tokens, cookies, account sessions and private account data outside ReflexCore and its development tools. Never automatically launch, authenticate, configure or modify a personal Steam account. Preserve the engine's authentication, DRM, VAC and anti-cheat requirements. Never spoof identities, evade anti-cheat, bypass authentication or connect automated test clients to VAC-protected or unrelated public servers.
+
+Use an existing compatible client only through supported, independently qualified local operation. If that path needs unavailable authentication, record the affected graphical acceptance case and continue independent server, bot and runtime work. Report the scope of the evidence without claiming universal VAC safety.
+
+Visible server-side AI bots are a distinct capability for consenting administrators of local, dedicated and community servers, including Internet-accessible hosts. Qualify AMX Mod X, Metamod, technical dependencies and administrator authority independently of server address, visibility or VAC status. Preserve normal engine rules and keep human-player F9 separate, limited to explicit practice with informed participants.
