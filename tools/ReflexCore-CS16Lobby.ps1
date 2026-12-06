@@ -60,14 +60,45 @@ function Get-LobbySteamFailure([string]$Kind){
         'authentication' {'Failed to initialize authentication interface.'}
         default {return}
     }
-    "HLDS: $reason Try again with the Steam desktop app open. If it still fails, repair the CS 1.6 Add-on."
+    "HLDS: $reason"
+}
+
+function Get-LobbySteamRegistrationHint([string]$ClientPath){
+    $retry='Open the official Steam desktop app and retry.'
+    try {
+        $library=Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Valve\Steam\ActiveProcess' -Name SteamClientDll -ErrorAction Stop
+        if($library -isnot [string] -or $library -notmatch '^[A-Za-z]:[\\/]'){
+            return "Windows reports no usable Steam library path. $retry"
+        }
+        $library=[IO.Path]::GetFullPath($library)
+        $steam=Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -Name InstallPath -ErrorAction SilentlyContinue
+        if(!$steam){
+            $steam=Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Valve\Steam' -Name InstallPath -ErrorAction SilentlyContinue
+        }
+        if($steam -is [string] -and $steam -match '^[A-Za-z]:[\\/]' -and
+            $library -ieq [IO.Path]::GetFullPath([IO.Path]::Combine($steam,'steamclient.dll'))){
+            return 'Windows points to the installed Steam desktop library. Review the server log.'
+        }
+        if($ClientPath -match '^[A-Za-z]:[\\/]'){
+            $client=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ClientPath))
+            if($client -and $library.StartsWith($client.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){
+                return 'Windows points to the selected CS folder for Steam. Open official Steam and select a supported Steam CS client.'
+            }
+        }
+        return $retry
+    }catch{
+        return "Steam registration could not be read. $retry"
+    }
 }
 
 function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
-    $failure=if($Recent -match '(?im)^\s*(?:FATAL ERROR(?: \(shutting down\))?:\s*)?Unable to initialize Steam\b'){
-        Get-LobbySteamFailure 'steam'
+    $steamFailure=if($Recent -match '(?im)^\s*(?:FATAL ERROR(?: \(shutting down\))?:\s*)?Unable to initialize Steam\b'){
+        'steam'
     }elseif($Recent -match '(?im)^\s*(?:FATAL ERROR(?: \(shutting down\))?:\s*)?Failed to initialize authentication interface\b'){
-        Get-LobbySteamFailure 'authentication'
+        'authentication'
+    }
+    $failure=if($steamFailure){
+        Get-LobbySteamFailure $steamFailure
     }elseif($Recent -match 'FATAL ERROR|!m_bMounted|Assertion failed'){
         'HLDS reported a fatal engine error. Review the server log or repair CS 1.6 Integration before retrying.'
     }
@@ -76,6 +107,7 @@ function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
     $afterConfig=if($configured){$Recent.Substring($Recent.LastIndexOf($marker,[StringComparison]::Ordinal))}
     [pscustomobject]@{
         failure=$failure
+        steamFailure=[bool]$steamFailure
         configured=$configured
         yapb=$Recent -match 'YaPB\s+RUN'
         actor=$Recent -match 'ReflexCore Local Lobby[^\r\n]*running'
@@ -143,15 +175,28 @@ namespace ReflexCore {
     [ReflexCore.LobbyStartupWindows]::ReadDialog([uint32]$ProcessId)
 }
 
-function Assert-LobbyServerHealthy($Server,$Evidence){
-    if($Evidence.failure){throw $Evidence.failure}
-    if($Server.WaitForExit(0)){throw "HLDS exited (code $($Server.ExitCode)). Review its server log and repair the integration if the error recurs."}
-    $dialog=Get-LobbyFailureDialog $Server.Id
-    if($dialog){
-        $reason=Get-LobbySteamFailure $dialog
-        if($reason){throw $reason}
-        throw 'HLDS opened an error dialog. Studio will stop the failed server. Review the server log or repair CS 1.6 Integration.'
+function Assert-LobbyServerHealthy($Server,$Evidence,[switch]$Starting,[string]$ClientPath){
+    if($Evidence.failure){
+        $failure=$Evidence.failure
+        $checkSteam=$Evidence.steamFailure
+    }elseif($Server.WaitForExit(0)){
+        $code=$Server.ExitCode
+        $failure="HLDS exited (code $code)."
+        $checkSteam=$Starting -and $code -eq -1
+        if(!$checkSteam){$failure+=' Review its server log and repair the integration if the error recurs.'}
+    }else{
+        $dialog=Get-LobbyFailureDialog $Server.Id
+        if(!$dialog){return}
+        $failure=Get-LobbySteamFailure $dialog
+        $checkSteam=[bool]$failure
+        if(!$failure){
+            $failure='HLDS opened an error dialog. Studio will stop the failed server. Review the server log or repair CS 1.6 Integration.'
+        }
     }
+    if($checkSteam){
+        $failure+=' '+$(if($Starting){Get-LobbySteamRegistrationHint $ClientPath}else{'Open the official Steam desktop app and retry.'})
+    }
+    throw $failure
 }
 
 function Stop-LobbyServer([Diagnostics.Process]$Server,[int]$Port){
@@ -306,7 +351,7 @@ function Start-Lobby {
         while($startup.Elapsed.TotalSeconds -lt 40){
             if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
             $evidence=Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession
-            Assert-LobbyServerHealthy $proc $evidence
+            Assert-LobbyServerHealthy $proc $evidence -Starting -ClientPath $settings.client_exe
             if(!$endpointSeen -and (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
                 $endpointSeen=$true
             }
@@ -322,7 +367,8 @@ function Start-Lobby {
                             throw 'The server did not load the matching host movement adapter.'
                         }
                     }
-                    Assert-LobbyServerHealthy $proc (Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession)
+                    Assert-LobbyServerHealthy $proc (Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession) `
+                        -Starting -ClientPath $settings.client_exe
                     $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;endpoint="${bind}:$port";
                         server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant();
                         startup_stage='ready'}
