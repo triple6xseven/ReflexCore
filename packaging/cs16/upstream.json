@@ -24,6 +24,16 @@
     "cstrike/addons/amxmodx/modules/fun_amxx.dll": "2749395693107382e7fe6a36a8d1cdbe56572cf70329074d4bb7c4ad200d9be9",
     "cstrike/addons/amxmodx/modules/hamsandwich_amxx.dll": "162a61f5046b845063aed77188675c37a43a3a7722296862a1e8653dc3648570"
   },
+  "owner_bots": {
+    "source": "2d2b3c9371bd2f7824d59cc38f1af13e3af22c61",
+    "module_sha256": "ca5a5421d1d3d5eaf386f408a2b176a706d977ea2cca598844629c05bfb1d7e1",
+    "route_sha256": [
+      "35b8b255984c971ed43ebae1eecb08dbb9ea6c9d6d1237e7cb1de80855291770",
+      "c4c4f425deea6f4746bc3c3ed969fb62f63e9d751c8eefe26a8486e48d60a1af",
+      "dde105e5347360cad4d6c2751ef563e83391964a87521e275419071fb9983368",
+      "d0aa2be7178af3bb1b9bc3b337924907ffda2c4be84f01fc9ef90980c58f1901"
+    ]
+  },
   "dependencies": [
     {
       "id": "amxx-base",
