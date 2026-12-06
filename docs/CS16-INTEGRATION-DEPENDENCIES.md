@@ -8,7 +8,7 @@ The Windows Integration Setup targets a free, owned local GoldSrc practice match
 | --- | --- |
 | Valve SteamCMD | [Official Windows bootstrap](https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip). Setup checks Valve's Authenticode signature and uses an anonymous session in temporary installation staging. Valve maintains its own updater. |
 | Valve HLDS and CS GameDLL | SteamCMD app 90 with the `cstrike` mod, build 15961496. The lock lists the verified engine, GameDLL, DLLs and `liblist.gam`. Automatic and Advanced setup accept the same file identities. |
-| Counter-Strike 1.6 client | User-supplied Steam client or explicitly qualified local installation. Setup checks the x86 executables and the exact supported BSP as `de_dust2` or an existing `de_reflex_dust2`. For the latter, the managed server uses the same alias and a copy of the pinned YaPB graph. Setup leaves client files intact. Steam requires a license for app 10. |
+| Counter-Strike 1.6 client | User-supplied compatible local installation. Setup checks the x86 executables and the exact supported BSP as `de_dust2` or an existing `de_reflex_dust2`. For the latter, the managed server uses the same alias and a copy of the pinned YaPB graph. Setup leaves client files intact. ReflexCore does not verify game purchases or access Steam account data. |
 | Dust II | Locally supplied Valve BSP SHA-256 `15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286`. |
 | ReflexCore Lobby and movement adapter | Built from the release source. The installer records the Pawn module digest, x86 movement adapter digest and protocol version. Managed servers use sealed default Metamod and AMX Mod X plugin lists so the engine can load the modules during initial startup. |
 | Four ReflexCore routes | Generated at build time with `examples/plan_cs16_bsp_route.py` from the exact Valve BSP. The setup embeds only the numeric route files and their SHA-256 digests. |
@@ -27,9 +27,19 @@ From a ReflexCore checkout, run this read-only inspection on the computer with t
 powershell.exe -NoProfile -File .\tools\Get-CS16ServerPlan.ps1 -ServerFolder "C:\Games\My CS Server"
 ```
 
-The JSON report checks the supported Valve HLDS executable, engine libraries, CS GameDLL, Dust II BSP, Metamod-P and six AMX Mod X runtime DLLs against the reviewed SHA-256 lock. The extension digests come directly from the pinned AMX Mod X and Metamod-P archives. The inspection also confirms the expected Windows x86 executable or DLL format for the server, GameDLL and extensions. `pinned-files-verified` means these files match. The plan lists the existing configuration and Reflex-owned paths a future installer would review.
+The JSON report checks the supported Valve HLDS executable, engine libraries, CS GameDLL, Dust II BSP, Metamod-P and six AMX Mod X runtime DLLs against the reviewed SHA-256 lock. The extension digests come directly from the pinned AMX Mod X and Metamod-P archives. The inspection also confirms the expected Windows x86 executable or DLL format for the server, GameDLL and extensions. `pinned-files-verified` means these files match. The plan lists the existing configuration and Reflex-owned paths reviewed by the owner installer.
 
 Existing loader registration, plugin activation, normal server settings, administrator permissions and live modules require separate verification. Linux, ReHLDS, alternative maps and different extension builds remain outside this lock. The current Pawn lobby, its practice commands and the native player movement adapter retain their local practice authorization. The owner-managed transaction is a separate source candidate and the server-folder report grants no command authority. [Owner-managed installation and recovery](CS16-OWNER-SERVER.md)
+
+## Account and server authority
+
+Routine development uses isolated, explicitly authorized local fixtures without a personal Steam account. The server-side bot can be qualified with supported dedicated server files and no graphical client. A graphical test requires a compatible client that can complete the ordinary engine handshake in the fixture. Record an unavailable handshake as a limitation of that test and continue independent work.
+
+ReflexCore does not check game purchases or inspect Steam credentials, tokens, cookies, sessions or private account data. Studio offers manual joining for a Steam-library client the operator opens independently. Technical file checks, process ownership and server authorization remain mandatory. A SteamID is an identity field.
+
+Keep Valve authentication, DRM, VAC and anti-cheat unchanged. Automated clients are confined to authorized isolated fixtures and do not join VAC-protected or unrelated public servers. Server administrators retain their own authority and policies. Compatibility evidence applies to the tested environment only.
+
+The community target is a visibly identified server-side bot installed through compatible AMX Mod X and Metamod on a server the administrator controls. Internet visibility, local network placement, VAC state and administrator authority are separate properties. A compatible owner-managed or community server may be Internet-accessible. Its server-side bot does not require player autoplay, special practice rules or a continuously running Studio. Manual remote installation must use the administrator's existing authenticated access. F9 remains a separate capability for explicitly authorized practice with informed participants.
 
 ## Notices and source
 
