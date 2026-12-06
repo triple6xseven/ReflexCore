@@ -212,13 +212,20 @@ function Get-InlineDevSpectator($Launch){
 function Request-InlineDevClose([string]$SessionId){
     $script:devRunning=$false
     $waiting=0
+    $unverifiedSpectator=$false
     if($script:devSpectator){
         $launch=$script:devSpectator
         try{[IO.File]::Delete($launch.ticket)}catch [IO.IOException]{}catch [UnauthorizedAccessException]{}
         $client=Get-InlineDevSpectator $launch
         if($client){
-            try {if($client.CloseMainWindow()){$waiting++}}finally{$client.Dispose()}
-        }
+            try {
+                $actor=Read-InlineActor $script:lobbyAddonRoot $SessionId
+                if(($actor.actor_session -ceq $SessionId -or $actor.learning_session -ceq $SessionId) -and
+                   $actor.dev_spectator_port -ceq [string]$launch.port){
+                    if($client.CloseMainWindow()){$waiting++}
+                }else{$unverifiedSpectator=$true}
+            }finally{$client.Dispose()}
+        }elseif($launch.pid){$unverifiedSpectator=$true}
         # A normal close can be refused or wait for Quit confirmation. Keep its exact identity for a later Dev start.
         if(!$launch.pid){$script:devSpectator=$null}
     }
@@ -237,6 +244,7 @@ function Request-InlineDevClose([string]$SessionId){
         }
     }
     $script:devPrimary=$null
+    if($unverifiedSpectator){return 'Capture stopped. Check the Sandboxie window and close it yourself if it is still open.'}
     if($waiting){return 'Close requested for the owned game windows. Confirm Quit if the game asks.'}
     'No owned game window could be verified for closing.'
 }
@@ -506,7 +514,7 @@ function Invoke-InlineLobby {
                 }elseif($devFailure){
                     $devCamera.detail=$devFailure
                 }elseif(!$devCamera.player_pid){
-                    $devCamera.detail='Waiting for the ordinary client. Use Join Studio server if needed, then choose T or CT.'
+                    $devCamera.detail='Waiting for the ordinary client. Use Join Studio server or Copy join command, then choose T or CT.'
                 }elseif($actor.host_team -cnotin 't','ct'){
                     $devCamera.detail='Ordinary client verified. Choose T or CT in that window.'
                 }elseif(!$actor.teammate_userid -or $actor.teammate_userid -ceq '0'){

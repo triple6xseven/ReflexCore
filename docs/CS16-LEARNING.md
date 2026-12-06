@@ -18,6 +18,8 @@ The v1 receipts, SQLite allocations and frozen comparison remain unchanged. The 
 
 The row records interruption reason, elapsed time, progress toward the selected site, sampled stall time, net health lost and the health loss applied to visible opponents during the approach. Combat avoids erasing an in-flight attempt. A route change closes the earlier attempt explicitly. Interruption rates and missing routes are reported separately from successful completion. The inspect-v2 command checks distinct in-scope rows against the actual engine log by session, round, life, userid and sequence. A useful damage witness requires positive post-damage health loss and an engine-attributed damaging attack between matching markers. Missing evidence remains unmatched. A HUD detection or damage trace alone cannot be counted as verified engagement.
 
+A repeated engine terminal marker disqualifies damage corroboration and practice eligibility for its exact attempt, even if the outcome fields agree. A replay for an earlier userid leaves a later actor's independent attempt intact. The v2 producer and inspector retain the serial approach contract. Simultaneous actor episodes require separate acquisition and qualification evidence.
+
 Run the bounded acquisition-only practice driver with a prepared, inactive loopback server and a new private evidence directory:
 
 ~~~powershell
@@ -46,6 +48,8 @@ practice and approach terminal evidence agree. The number can be
 nonzero even when the campaign is incomplete. See the [repaired-route
 acquisition result](BENCHMARKS.md#owned-cs-16-v2-acquisition-on-repaired-routes)
 for a real example.
+
+Final v2 health and position samples come from the owned actor with the recorded userid, life generation and round. An interruption after replacement or respawn uses the last health sample and stored approach position from the recorded life. The interruption reason still follows the lifecycle event. An owned Valve HLDS 10210 fixture observed one tracked bot across a real respawn. The old attempt retained 36 HP of damage and its old position while the new life started at full health. The first fixture startup reached an engine round before any bots joined and could not establish the required AMX Mod X round generation. The corrected fixture established both round witnesses after bot admission. These tests cover terminal attribution for the tracked actor. They do not establish training eligibility or multi-agent behavior.
 
 ## Operating modes
 
