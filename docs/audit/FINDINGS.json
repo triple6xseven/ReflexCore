@@ -1654,6 +1654,40 @@
       ],
       "repair_status": "open",
       "audited_revision": "b383fd52204208cf31d6500876cd018990a87f27"
+    },
+    {
+      "id": "RC-AUD-047",
+      "severity": "Medium",
+      "component": "Owner-managed CS server installation rollback",
+      "classification": "Confirmed candidate defect",
+      "verification_status": "Reproduced at the file-removal boundary and corrected in the Windows PowerShell transaction fixture. The successful normal GoldSrc install and uninstall used the prior candidate before this recovery-only correction.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/Set-CS16OwnerBots.ps1",
+          "start": 153,
+          "end": 169
+        },
+        {
+          "file": "tools/Set-CS16OwnerBots.ps1",
+          "start": 266,
+          "end": 285
+        }
+      ],
+      "observed_behavior": "After moving the owned original aside, a new file at the target blocked restoration. The failed removal was absent from the applied list, so the transaction reported that its prior state was restored.",
+      "expected_behavior": "Keep the new target and original recovery file intact. Require independent readback of all prior target states before confirming rollback. Report incomplete recovery with the retained original path.",
+      "evidence": "The original Windows function and transaction catch reported successful restoration with the original retained in the journal and another file at the destination. The corrected test exercised both different and identical replacement bytes at this boundary.",
+      "user_consequence": "An administrator can believe rollback succeeded while the selected server uses a different set of files.",
+      "reproduction": "Use the owned disposable fixture in Test-CS16ServerPlan to replace the target after its original moves into the journal and before the removed file is verified.",
+      "smallest_repair": "Retain the original when restoration fails and verify the full preoperation snapshot before claiming recovery.",
+      "required_regression_test": "Run the actual transaction recovery through Windows PowerShell with a concurrent target and independently read back the retained and replacement contents. Preserve the normal locked-file reversal test.",
+      "dependencies": [
+        "Owner transaction receipt",
+        "Windows atomic file move",
+        "Independent prior-state readback"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "b49bd7a2b6748d6ae6540d401f0eabe625d00277"
     }
   ]
 }
