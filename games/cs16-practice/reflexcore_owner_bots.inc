@@ -1,6 +1,6 @@
 // This build uses the server console's existing authority. It does not
 // register player commands or delegate console execution to player flags.
-#define OWNER_BOT_LIMIT 6
+#define OWNER_BOT_LIMIT 10
 new bool:g_owner_bots_busy;
 
 bool:owner_bots_routes_ready()
