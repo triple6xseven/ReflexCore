@@ -1,5 +1,5 @@
 #define PLUGIN_HANDLED 1
-#define PLAYER_LIMIT 4
+#define PLAYER_LIMIT 6
 #define FIRST_SLOT 3
 #define SECOND_SLOT 4
 #define REFLEXCORE_OWNER_BOTS_BUILD
@@ -14,7 +14,7 @@ native floatcmp(Float:a,Float:b);
 new bool:g_owner_bots_enabled, bool:g_frozen, bool:g_dedicated=true, bool:g_correct_map=true;
 new g_player_life[PLAYER_LIMIT+1], g_nav_count=4, g_nav_site[2]={2,3};
 new bool:g_owner_removing[PLAYER_LIMIT+1];
-new g_argc=2, g_action[12], g_argument[12], g_occupied, g_create_calls, g_kick_calls, g_put_calls, g_order_calls;
+new g_maxplayers=4, g_argc=2, g_action[12], g_argument[12], g_occupied, g_create_calls, g_kick_calls, g_put_calls, g_order_calls;
 new g_live_userid[PLAYER_LIMIT+1], g_live_serial[PLAYER_LIMIT+1], g_team[PLAYER_LIMIT+1];
 new g_joining_state[PLAYER_LIMIT+1], g_allocating, g_next_userid=17, g_queued_userid;
 new g_ordered[PLAYER_LIMIT+1], bool:g_no_control_before_kick;
@@ -40,11 +40,11 @@ stock read_argv(index,arg[],limit){assign_text(arg,index==1 ? g_action : g_argum
 stock server_print(const format[],any:...){return format[0];}
 stock get_playersnum(connecting){
     new count=g_occupied;
-    for(new slot=FIRST_SLOT;slot<=SECOND_SLOT;slot++)
+    for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++)
         if(connecting ? g_slot_busy[slot] : g_connected[slot]) count++;
     return count;
 }
-stock get_maxplayers(){return PLAYER_LIMIT;}
+stock get_maxplayers(){return g_maxplayers;}
 stock is_user_connected(id){return g_connected[id];}
 stock is_user_connecting(id){return !g_connected[id] && g_slot_busy[id] && g_live_userid[id]>0;}
 stock is_user_bot(id){return g_live_bot[id];}
@@ -74,7 +74,7 @@ stock engfunc(op,any:...){
     if(op!=EngFunc_CreateFakeClient) return 1;
     g_create_calls++;
     if(!g_create_works) return 0;
-    for(new slot=FIRST_SLOT;slot<=SECOND_SLOT;slot++){
+    for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++){
         if(g_slot_busy[slot]) continue;
         g_allocating=slot;
         g_slot_busy[slot]=g_live_bot[slot]=g_fake_flag[slot]=true;
@@ -134,7 +134,7 @@ stock server_cmd(const format[],userid){
 
 stock server_exec(){
     if(g_reenter_console) manage_owner_bots();
-    for(new slot=FIRST_SLOT;slot<=SECOND_SLOT;slot++){
+    for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++){
         if(g_queued_userid<=0 || g_queued_userid!=g_live_userid[slot]) continue;
         g_no_control_before_kick=!owned_actor(slot);
         if(g_remove_works){
@@ -285,7 +285,7 @@ main()
     g_connect_works=true;
     g_join_works=true;
     g_next_userid=101;
-    g_occupied=0;
+    g_occupied=1; // Reserve a human seat while the fixture exposes four engine slots.
     new create_before=g_create_calls,kick_before=g_kick_calls,order_before=g_order_calls;
     exercise("add_ct");
     g_next_userid=102;
@@ -318,6 +318,33 @@ main()
         g_live_userid[SECOND_SLOT]!=102 || g_live_serial[SECOND_SLOT]!=second_serial) return __LINE__;
     exercise("disable");
     if(g_owner_bots_enabled || owned_actor(SECOND_SLOT) || g_kick_calls!=kick_before+3) return __LINE__;
+    // With six engine seats, four Reflex bots fit while preserving human capacity.
+    g_maxplayers=6;
+    g_occupied=0;
+    exercise("enable");
+    create_before=g_create_calls;
+    kick_before=g_kick_calls;
+    order_before=g_order_calls;
+    new lives[PLAYER_LIMIT+1],serials[PLAYER_LIMIT+1];
+    for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++){
+        g_next_userid=201+slot-FIRST_SLOT;
+        exercise(slot%2 ? "add_ct" : "add_t");
+        if(!owned_actor(slot) || owner_bots_actor_userid(slot)!=g_next_userid ||
+            g_team[slot]!=_:(slot%2 ? CS_TEAM_CT : CS_TEAM_T)) return __LINE__;
+        lives[slot]=g_player_life[slot];
+        serials[slot]=g_live_serial[slot];
+    }
+    exercise("add_ct");
+    if(g_create_calls!=create_before+4 || g_order_calls!=order_before+4 || g_kick_calls!=kick_before) return __LINE__;
+    exercise("remove","203");
+    if(g_kick_calls!=kick_before+1 || !g_no_control_before_kick || g_slot_busy[5] || owner_bots_actor_userid(5)) return __LINE__;
+    for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++){
+        if(slot==5) continue;
+        if(!owned_actor(slot) || owner_bots_actor_userid(slot)!=201+slot-FIRST_SLOT ||
+            g_player_life[slot]!=lives[slot] || g_live_serial[slot]!=serials[slot]) return __LINE__;
+    }
+    exercise("disable");
+    if(g_owner_bots_enabled || g_kick_calls!=kick_before+4 || get_playersnum(1)) return __LINE__;
     owner_bots_round_end();
     return g_frozen ? 0 : __LINE__;
 }
