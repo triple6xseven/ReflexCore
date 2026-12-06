@@ -37,58 +37,6 @@ public sealed partial class StudioWindow
         }
         void Tool(string id) => Dispatch(() => actions.GameTool(id));
 
-        var integration = Group("CS 1.6 Integration", "\uE7FC");
-        var integrationState = Heading("Checking integration…", 16);
-        var integrationDetail = Detail("");
-        Space(integration, integrationState, 6);
-        Space(integration, integrationDetail, 8);
-        var integrationActions = new WrapPanel();
-        Space(integration, integrationActions, 2);
-        var download = Add(integrationActions, "Download Integration", () =>
-            Process.Start(new ProcessStartInfo("https://github.com/triple6xseven/ReflexCore/releases")
-                { UseShellExecute = true }));
-        var install = Add(integrationActions, "Open Integration Setup…", () =>
-        {
-            var picker = new OpenFileDialog
-            {
-                Title = "Open the downloaded ReflexCore CS 1.6 Integration Setup",
-                Filter = "ReflexCore Integration Setup|ReflexCore-CS16-Integration-Setup-win-x64.exe",
-                CheckFileExists = true
-            };
-            if (picker.ShowDialog(this) != true) return;
-            if (!String.Equals(Path.GetFileName(picker.FileName), "ReflexCore-CS16-Integration-Setup-win-x64.exe",
-                StringComparison.OrdinalIgnoreCase)) return;
-            try { Process.Start(new ProcessStartInfo(picker.FileName) { UseShellExecute = true }); }
-            catch (Exception ex) when (ex is IOException || ex is Win32Exception ||
-                ex is InvalidOperationException || ex is UnauthorizedAccessException)
-            { integrationDetail.Text = "Could not open Setup. " + ex.Message; }
-        });
-        Button checkIntegration = null;
-        void CheckIntegration()
-        {
-            if (!checkIntegration.IsEnabled) return;
-            checkIntegration.IsEnabled = false;
-            integrationState.Text = "Checking integration…";
-            var script = Path.Combine(projectRoot, "tools", "Get-CS16IntegrationStatus.ps1");
-            RunLocalPlayCommand(Cs16LobbySession.PowerShell,
-                "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File " + Cs16LobbySession.Quote(script),
-                TimeSpan.FromSeconds(18), result =>
-                {
-                    var fields = result.Object();
-                    var status = fields.TryGetValue("state", out var stateValue) ? stateValue as string : null;
-                    integrationState.Text = status == "verified" ? "Integration installed · files verified" :
-                        status == "legacy" ? "Prepared local server" : status == "repair" ? "Integration needs repair" :
-                        status == "missing" ? "Integration missing" : "Integration check unavailable";
-                    integrationDetail.Text = fields.TryGetValue("detail", out var detailValue)
-                        ? detailValue as string ?? "" : "Run the matching Integration Setup and check again.";
-                    download.Visibility = status == "verified" ? Visibility.Collapsed : Visibility.Visible;
-                    install.Content = status == "repair" || status == "verified" ? "Repair Integration…" : "Open Integration Setup…";
-                    checkIntegration.IsEnabled = true;
-                });
-        }
-        checkIntegration = Add(integrationActions, "Check integration", CheckIntegration);
-        integration.Loaded += (_, _) => CheckIntegration();
-
         BuildLocalListen(Group("Connect CS 1.6 · Player control", "\uE7FC"));
         var play = Group("Studio local server", "\uE7FC");
         var state = Heading("Server stopped", 17);
@@ -482,6 +430,7 @@ public sealed partial class StudioWindow
         fixture.Children.Add(fixtureButtons);
         advanced.Content = fixture;
         Space(diagnostics, advanced, 12);
+        Space(page, LivingCard(BuildPlayIntegration()), 10);
         var poll = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         poll.Tick += (_, _) => Refresh();
         localPlay.IsVisibleChanged += (_, _) =>

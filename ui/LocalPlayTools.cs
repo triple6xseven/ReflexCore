@@ -18,7 +18,13 @@ public sealed partial class StudioWindow
     {
         internal readonly int ExitCode;
         internal readonly string Output;
-        internal LocalPlayResult(int exitCode, string output) { ExitCode = exitCode; Output = output; }
+        internal readonly string FailureDetail;
+        internal LocalPlayResult(int exitCode, string output, string failureDetail = "")
+        {
+            ExitCode = exitCode;
+            Output = output;
+            FailureDetail = failureDetail;
+        }
 
         internal Dictionary<string, object> Object()
         {
@@ -33,44 +39,70 @@ public sealed partial class StudioWindow
         }
     }
 
+    static void StopLocalPlayProcess(Process process)
+    {
+        try { if (!process.HasExited) process.Kill(); }
+        catch (InvalidOperationException) { }
+        catch (Win32Exception) { }
+    }
+
+    static LocalPlayResult InvokeLocalPlayProcess(string directory, string file, string arguments, TimeSpan timeout,
+        CancellationToken cancel)
+    {
+        var cancelled = new LocalPlayResult(-2, "", "The check was cancelled. Select Check integration to run it again.");
+        try
+        {
+            cancel.ThrowIfCancellationRequested();
+            using var process = Process.Start(new ProcessStartInfo(file, arguments)
+            {
+                WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            });
+            if (process == null)
+                return new LocalPlayResult(-1, "", "The check process could not start. Reopen Studio and retry.");
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            using var stopProcess = cancel.Register(() => StopLocalPlayProcess(process));
+            if (!process.WaitForExit((int)timeout.TotalMilliseconds))
+            {
+                StopLocalPlayProcess(process);
+                if (!process.WaitForExit(1000))
+                    return new LocalPlayResult(-3, "", "The check reached its time limit and Windows could not confirm process exit. Wait for it to close before retrying.");
+                if (cancel.IsCancellationRequested) return cancelled;
+                return new LocalPlayResult(-3, "",
+                    "The check reached its time limit. Finish any game or Setup update in progress, then retry.");
+            }
+            if (cancel.IsCancellationRequested) return cancelled;
+            if (!Task.WaitAll(new Task[] { output, error }, 600))
+                return new LocalPlayResult(-1, "", "The check ended before its output was ready. Reopen Studio and retry.");
+            if (cancel.IsCancellationRequested) return cancelled;
+            var code = process.ExitCode;
+            if (code == 0) return new LocalPlayResult(0, output.Result);
+            // PowerShell can put file paths in stderr. Keep its known error category instead of displaying private paths.
+            var stderr = error.Result;
+            var detail = stderr.IndexOf("PSSecurityException", StringComparison.OrdinalIgnoreCase) >= 0
+                ? "Windows blocked the verification script. Check PowerShell script policy for this Studio installation."
+                : stderr.IndexOf("UnauthorizedAccess", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? "The check was denied access. Check Studio's file permissions and retry."
+                    : stderr.IndexOf("PathNotFound", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? "A check dependency is missing. Verify the current Studio installation and try again."
+                        : $"The check process returned exit code {code}. Reopen Studio from its active installation and retry.";
+            return new LocalPlayResult(code, output.Result, detail);
+        }
+        catch (OperationCanceledException) { return cancelled; }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 2 || ex.NativeErrorCode == 3)
+        { return new LocalPlayResult(-1, "", "The check program is missing. Verify Studio and Windows PowerShell, then retry."); }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 5)
+        { return new LocalPlayResult(-1, "", "Windows denied access to the check program. Check file permissions and retry."); }
+        catch (Exception ex) when (ex is IOException || ex is Win32Exception ||
+            ex is InvalidOperationException || ex is UnauthorizedAccessException || ex is AggregateException)
+        { return new LocalPlayResult(-1, "", "Studio could not read the check result. Reopen Studio and retry."); }
+    }
+
     async void RunLocalPlayCommand(string file, string arguments, TimeSpan timeout, Action<LocalPlayResult> complete,
         CancellationToken cancel = default)
     {
-        LocalPlayResult result;
-        try
-        {
-            result = await Task.Run(() =>
-            {
-                cancel.ThrowIfCancellationRequested();
-                using var process = Process.Start(new ProcessStartInfo(file, arguments)
-                {
-                    WorkingDirectory = projectRoot, UseShellExecute = false, CreateNoWindow = true,
-                    RedirectStandardOutput = true, RedirectStandardError = true
-                });
-                if (process == null) return new LocalPlayResult(-1, "");
-                var output = process.StandardOutput.ReadToEndAsync();
-                var error = process.StandardError.ReadToEndAsync();
-                using var stopProcess = cancel.Register(() =>
-                {
-                    try { if (!process.HasExited) process.Kill(); }
-                    catch (InvalidOperationException) { }
-                    catch (Win32Exception) { }
-                });
-                if (!process.WaitForExit((int)timeout.TotalMilliseconds))
-                {
-                    try { process.Kill(); } catch (InvalidOperationException) { }
-                    return new LocalPlayResult(-1, "");
-                }
-                cancel.ThrowIfCancellationRequested();
-                return output.Wait(300) && error.Wait(300)
-                    ? new LocalPlayResult(process.ExitCode, output.Result)
-                    : new LocalPlayResult(-1, "");
-            });
-        }
-        catch (OperationCanceledException) { result = new LocalPlayResult(-2, ""); }
-        catch (Exception ex) when (ex is IOException || ex is Win32Exception ||
-            ex is InvalidOperationException || ex is UnauthorizedAccessException || ex is AggregateException)
-        { result = new LocalPlayResult(-1, ""); }
+        var result = await Task.Run(() => InvokeLocalPlayProcess(projectRoot, file, arguments, timeout, cancel));
         if (IsLoaded) complete(result);
     }
 
