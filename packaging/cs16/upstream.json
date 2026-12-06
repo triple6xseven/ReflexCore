@@ -15,6 +15,15 @@
     "cstrike/liblist.gam": "0dc83870fe4685bf409c3ba630a946da4e5fee6b782f9870242fcdaa6e2c3514",
     "cstrike/maps/de_dust2.bsp": "15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286"
   },
+  "server_modules": {
+    "cstrike/addons/metamod/dlls/metamod.dll": "447057236792283633154adcb70a140332925b30ed65e04682c698999ce3726d",
+    "cstrike/addons/amxmodx/dlls/amxmodx_mm.dll": "c62cc2eea3f8f209e666ccb19adcee64a99897c10ce5f0781bb754b6999a6f7e",
+    "cstrike/addons/amxmodx/modules/cstrike_amxx.dll": "6bf129ce2b0da662fc3c6205f38fff077a03aee1433ca57bb61a6490b3e35daa",
+    "cstrike/addons/amxmodx/modules/csx_amxx.dll": "3c255d8e0acd1973f183eb1c30e3018089f64b2909ed8adfaa480eb40761eaf1",
+    "cstrike/addons/amxmodx/modules/fakemeta_amxx.dll": "2edd73c1118f63af6fe45d2a43a87c180df796339909ef06a4d7d38318e4c52c",
+    "cstrike/addons/amxmodx/modules/fun_amxx.dll": "2749395693107382e7fe6a36a8d1cdbe56572cf70329074d4bb7c4ad200d9be9",
+    "cstrike/addons/amxmodx/modules/hamsandwich_amxx.dll": "162a61f5046b845063aed77188675c37a43a3a7722296862a1e8653dc3648570"
+  },
   "dependencies": [
     {
       "id": "amxx-base",
