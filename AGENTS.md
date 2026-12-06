@@ -47,6 +47,8 @@ Preserve settings, local models, Companion customization, game settings, learnin
 
 Versioned staging, isolated qualification fixtures and private rollback must stay outside active Desktop, Start, startup and MCP registrations. Any additional user-facing installation, public installer, portable archive, release asset or GitHub Release requires an explicit operator request.
 
+Check free space on the target volume before expensive builds and deployment staging. Budget space for staging and a verified rollback. Reuse qualified artifacts whose source, configuration and checksum match, and prefer updating only the affected components. After successful delivery, retire obsolete project-owned staging and reproducible caches only after confirming that active work, the canonical installation, rollback and qualification evidence no longer need them. Preserve worktrees with unpublished work, user data, local models and private evidence. Leave denied or uncertain paths untouched.
+
 ## Gaming account protection
 
 Qualify game dependencies, process identity, server ownership and permissions independently of purchase. Do not implement purchase or license-ownership checks or treat a SteamID as proof of purchase or server authority. Routine development uses explicitly authorized isolated local fixtures and never requires a personal Steam account.
