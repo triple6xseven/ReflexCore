@@ -1,6 +1,40 @@
 #if defined REFLEXCORE_OWNER_BOTS_BUILD
 new g_owner_slot, g_owner_userid, g_owner_slot_serial;
 new bool:g_owner_disconnected;
+new g_owner_active[PLAYER_LIMIT+1], g_owner_active_serial[PLAYER_LIMIT+1];
+
+owner_bots_actor_userid(slot)
+{
+    return g_owner_active[slot];
+}
+
+bool:owner_bots_current(slot)
+{
+    new userid=g_owner_active[slot];
+    return userid>0 && is_user_connected(slot) && is_user_bot(slot) &&
+        get_user_userid(slot)==userid && pev_valid(slot) && pev_serial(slot)==g_owner_active_serial[slot];
+}
+
+bool:owner_bots_active_reserved(slot)
+{
+    new userid=g_owner_active[slot];
+    if(!userid) return false;
+    new observed=get_user_userid(slot);
+    if(observed>0) return observed==userid && (!pev_valid(slot) || pev_serial(slot)==g_owner_active_serial[slot]);
+    return (is_user_connected(slot) || is_user_connecting(slot) ||
+        (pev_valid(slot) && (pev(slot,pev_flags)&FL_FAKECLIENT))) &&
+        (!pev_valid(slot) || pev_serial(slot)==g_owner_active_serial[slot]);
+}
+
+owner_bots_commit_slot(slot)
+{
+    g_owner_removing[slot]=false;
+    g_owner_active[slot]=g_owner_userid;
+    g_owner_active_serial[slot]=g_owner_slot_serial;
+    g_owner_slot=g_owner_userid=g_owner_slot_serial=0;
+    g_owner_disconnected=false;
+}
+
 
 owner_bots_observe_disconnect(id)
 {
