@@ -126,6 +126,14 @@ struct Engine {
     campaign_completed: bool,
 }
 
+fn discard_attempt(engine: &mut Engine, practice: &mut Practice, attempt: Attempt) {
+    engine.hits.remove(&attempt);
+    engine.trials.remove(&attempt);
+    if practice.first == Some(attempt) {
+        practice.first_ended = None;
+    }
+}
+
 fn observed_attack(payload: &str, userid: u32) -> bool {
     if !payload.starts_with("\"ReflexCore<") {
         return false;
@@ -145,6 +153,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
     let mut engine = Engine::default();
     let mut practice = Practice::default();
     let mut started = BTreeSet::new();
+    let mut ended = BTreeSet::new();
     let mut open: Option<(Attempt, bool)> = None;
     for_line(reader, 4096, |line| {
         let Some((_, payload)) = line.strip_prefix("L ").and_then(|s| s.split_once(": ")) else {
@@ -195,11 +204,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                     // A missing terminal witness cannot be joined over the next attempt.
                     open = None;
                     if !started.insert(attempt) {
-                        engine.hits.remove(&attempt);
-                        engine.trials.remove(&attempt);
-                        if practice.first == Some(attempt) {
-                            practice.first_ended = None;
-                        }
+                        discard_attempt(&mut engine, &mut practice, attempt);
                     } else {
                         if practice.first.is_none()
                             && practice.active.is_some_and(|(_, round, life)| {
@@ -215,9 +220,15 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
             ["RC_APPROACH_END", id, round, life, actor, sequence, reason, total]
                 if *id == session =>
             {
-                if let (Some((attempt, hit)), Some(end)) =
-                    (open.take(), Attempt::parse(&[round, life, actor, sequence]))
-                {
+                let end = Attempt::parse(&[round, life, actor, sequence]);
+                if let Some(end) = end {
+                    // Track only known starts. A replay must not consume another actor's open attempt.
+                    if started.contains(&end) && !ended.insert(end) {
+                        discard_attempt(&mut engine, &mut practice, end);
+                        return Ok(());
+                    }
+                }
+                if let (Some((attempt, hit)), Some(end)) = (open.take(), end) {
                     if attempt == end {
                         if let (Some(reason), Some(total)) = (
                             reason.strip_prefix("reason=").and_then(|n| n.parse().ok()),
@@ -469,5 +480,51 @@ mod tests {
         let (duplicate, _) = summarize(Cursor::new(row.repeat(2)), &scope, &engine).unwrap();
         assert_eq!(duplicate.retained, 0);
         assert_eq!(duplicate.duplicate_or_invalid, 1);
+    }
+
+    #[test]
+    fn repeated_engine_terminal_quarantines_only_its_exact_actor_attempt() {
+        let session = "1".repeat(32);
+        let scope = ["map", "routes", "behavior", session.as_str()];
+        let start = |userid| format!("L t: RC_APPROACH_START {session} 1 1 {userid} 1\n");
+        let end = |userid, damage| {
+            format!("L t: RC_APPROACH_END {session} 1 1 {userid} 1 reason=4 damage_out={damage}\n")
+        };
+        let hit = |userid| {
+            format!("L t: \"ReflexCore<{userid}><BOT><TERRORIST>\" attacked \"Fixture<4><BOT><CT>\" with \"ak47\" (damage \"21\")\n")
+        };
+        let row = |userid| {
+            format!("rc_approach_v2 map routes behavior {session} 1 1 {userid} 1 1 1 3 5 400 450 4 8000 6000 300 0 21\n")
+        };
+        let rows = row(3) + &row(7);
+        for duplicate in [None, Some(21), Some(22)] {
+            let trace = format!(
+                "L t: RC_PRACTICE_START 1 1 1\n{}{}{}L t: RC_PRACTICE_TERMINAL 1 placed=1\nL t: RC_PRACTICE_START 2 1 1\n{}{}{}{}L t: RC_PRACTICE_TERMINAL 2 placed=1\n",
+                start(3), hit(3), end(3, 21), start(7),
+                duplicate.map(|damage| end(3, damage)).unwrap_or_default(),
+                hit(7), end(7, 21)
+            );
+            let engine = scan_engine(Cursor::new(trace.as_bytes()), &session).unwrap();
+            let (summary, eligible) =
+                summarize(Cursor::new(rows.as_bytes()), &scope, &engine).unwrap();
+            assert_eq!(summary.retained, 2);
+            assert_eq!(
+                summary.corroborated_damage,
+                if duplicate.is_some() { 1 } else { 2 }
+            );
+            assert_eq!(summary.unmatched_damage, u32::from(duplicate.is_some()));
+            let users: Vec<_> = eligible
+                .iter()
+                .map(|sample| sample.row.attempt.userid)
+                .collect();
+            assert_eq!(
+                users,
+                if duplicate.is_some() {
+                    vec![7]
+                } else {
+                    vec![3, 7]
+                }
+            );
+        }
     }
 }

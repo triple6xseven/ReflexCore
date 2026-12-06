@@ -267,19 +267,11 @@ bool:pilot_waypoint(id,const Float:origin[3],Float:point[3],trace)
 
 pilot_intent(id)
 {
-    new Float:origin[3],Float:eye[3],Float:point[3],Float:target[3],Float:best=2048.0;
-    new trace=create_tr2(), contact;
+    new Float:origin[3],Float:eye[3],Float:point[3],Float:target[3];
+    new trace=create_tr2(),bool:retained;
     pev(id,pev_origin,origin);
     eye_position(id,eye);
-    for(new other=1;other<=get_maxplayers();other++){
-        if(!known_enemy(other,g_pilot_team,id)) continue;
-        pev(other,pev_origin,point);
-        new Float:distance=get_distance_f(eye,point);
-        if(distance>=best || floatabs(angle_delta(floatatan2(point[1]-eye[1],point[0]-eye[0],degrees),
-            g_pilot_angles[1]))>80.0 || !visible_body(other,eye,point,trace,id)) continue;
-        best=distance;contact=other;
-        copy_point(target,point);
-    }
+    new contact=select_visible_contact(id,g_pilot_team,eye,g_pilot_angles[1],trace,target,retained,false);
     g_pilot_buttons=0;g_pilot_speed=0.0;
     new clip,reserve,weapon=get_user_weapon(id,clip,reserve);
     if(contact){

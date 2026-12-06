@@ -45,14 +45,22 @@ new bool:g_episode_contact;
 #include "reflexcore_lobby_navigation.inc"
 #include "reflexcore_lobby_senses.inc"
 
+bool:approach_life_matches()
+{
+    return g_reflex>0 && g_reflex_userid==g_lr_actor
+        && g_player_life[g_reflex]==g_lr_life && g_round==g_lr_round;
+}
+
 finish_approach(reason, const Float:origin[3], Float:now)
 {
     if(!g_lr_in_flight) return;
     if(learning_mode()==LEARN_OFF) reason=lr_mode_disabled;
     new elapsed=clamp(floatround((now-g_episode_start)*1000.0),1,LEARN_HORIZON);
-    new Float:distance=get_distance_f(origin,g_episode_goal);
+    new bool:current_life=approach_life_matches() && owned_reflex();
+    new Float:distance=current_life ? get_distance_f(origin,g_episode_goal) :
+        get_distance_f(g_episode_origin,g_episode_goal);
     new progress=clamp(floatround((g_episode_distance-distance)/g_episode_distance*10000.0),0,10000);
-    if(owned_reflex()) g_episode_last_hp=max(0,get_user_health(g_reflex));
+    if(current_life) g_episode_last_hp=max(0,get_user_health(g_reflex));
     learning_end_v2(reason,elapsed,progress,min(elapsed,g_episode_stall),
         clamp(g_episode_hp-g_episode_last_hp,0,100),g_episode_out);
     // Keep repeated plans for the same location from turning a stall into a sample stream.
@@ -81,6 +89,10 @@ start_approach(const Float:origin[3], const Float:goal[3], Float:now,
 update_approach(const Float:origin[3],Float:now)
 {
     if(!g_lr_in_flight) return;
+    if(!approach_life_matches()){
+        finish_approach(lr_life_ended,g_episode_origin,now);
+        return;
+    }
     if(g_contact) g_episode_contact=true;
     g_episode_last_hp=max(0,get_user_health(g_reflex));
     if(g_frozen || (!equal(g_goal,"objective") && !g_episode_contact && !equal(g_goal,"plant"))){
@@ -102,7 +114,7 @@ cancel_approach(reason)
     if(!g_lr_in_flight) return;
     new Float:origin[3];
     copy_point(origin,g_episode_origin);
-    if(owned_reflex()) pev(g_reflex,pev_origin,origin);
+    if(approach_life_matches() && owned_reflex()) pev(g_reflex,pev_origin,origin);
     finish_approach(reason,origin,get_gametime());
 }
 
@@ -274,26 +286,13 @@ bool:known_enemy(id,CsTeams:team,actor=0)
     return (other==CS_TEAM_T || other==CS_TEAM_CT) && other!=team;
 }
 
+#include "reflexcore_lobby_contact.inc"
+
 select_contact(CsTeams:team,const Float:eye[3])
 {
-    new trace=create_tr2(), Float:point[3], Float:best=99999.0, selected;
-    new bool:retained=false;
-    for(new id=1;id<=get_maxplayers();id++){
-        if(!known_enemy(id,team)) continue;
-        pev(id,pev_origin,point);
-        new Float:dist=get_distance_f(eye,point);
-        new bool:previous=id==g_contact && get_user_userid(id)==g_contact_userid && g_player_life[id]==g_contact_life;
-        if(dist>2048.0) continue;
-        new Float:yaw=floatatan2(point[1]-eye[1],point[0]-eye[0],degrees);
-        if(floatabs(angle_delta(yaw,g_yaw))>(previous ? 105.0 : 80.0)) continue;
-        if(!visible_body(id,eye,point,trace)) continue;
-        new Float:score=dist*(previous ? 0.60 : 1.0);
-        if(score<best){
-            best=score;selected=id;
-            retained=previous;
-            copy_point(g_last_detection,point);
-        }
-    }
+    new trace=create_tr2(),bool:retained;
+    new selected=select_visible_contact(g_reflex,team,eye,g_yaw,trace,g_last_detection,retained,true,
+        g_contact,g_contact_userid,g_contact_life);
     free_tr2(trace);
     if(selected){
         g_contact_userid=get_user_userid(selected);

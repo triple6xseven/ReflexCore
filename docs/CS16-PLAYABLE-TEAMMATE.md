@@ -158,6 +158,23 @@ teammate's eight-unit boundary and pitch saturation. Run its main entry in
 the 32-bit Pawn VM with the usual floating-point natives. Live aim, target
 selection and movement parity require separate engine observations.
 
+## Shared visible contact selection
+
+The teammate and the opted-in F9 player choose a current visible opponent
+through the same selector, using their own eye, view direction, team and
+engine trace. Losing line of sight removes the target from consideration.
+Only the teammate can prefer a previously observed opponent, and that
+preference requires the same userid and life in the same slot. A failed
+selection does not update the teammate's last-seen position. F9 chooses the
+nearest eligible visible opponent on each refresh. Permission, firing,
+movement recovery and last-seen behavior remain with their current callers.
+
+The [offline Pawn fixture](../games/cs16-practice/fixtures/test_lobby_contact.sma)
+exercises the production selector with independent observer traces. It covers
+occlusion, contact loss, stale userid and life, retention, targets behind the
+fresh acquisition cone and the existing range boundaries. Live F9 and bot
+combat comparisons remain separate engine qualification.
+
 ## Historical teammate hotkey check
 
 In a Windows loopback check with the normal launcher and an ordinary game

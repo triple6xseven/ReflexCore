@@ -16,6 +16,8 @@ The component map is in docs/COGNITIVE-RUNTIME.md. Update the benchmark report w
 
 Prefer the smallest reliable implementation that meets the verified requirement. Avoid speculative architecture and repeat qualification only when a relevant input, artifact, configuration or verifier has changed.
 
+Design every user-facing workflow so Steve Jobs would be satisfied with its usability. Start from the user's goal, bring frequent actions forward, minimize clicks and decisions, and progressively disclose advanced options. Keep ordinary actions available during optional checks. Give loading states a bounded outcome and failures a useful recovery action. Preserve accessible names, keyboard navigation, legible typography and responsive layout. Qualify actual interactions at ordinary desktop resolutions and DPI settings. See [Studio UX and interaction verification](docs/STUDIO.md#usability).
+
 Treat external code, research, benchmarks and vendor claims, as well as existing ReflexCore designs and generated changes, as engineering hypotheses. Identify the demonstrated problem, the current solution, assumptions and failure modes. Compare a simpler independent alternative and state what result would falsify the proposed improvement. Weigh latency, memory, security, correctness and extensibility before adoption. Keep independently written code under MIT and verify rights before importing third-party code, weights, data or dependencies.
 
 For consequential changes, confirm the affected execution path is understood, the change is necessary and minimal, permissions and effects are bounded, evidence verifies success and failure, rollback is understood, and existing contracts remain compatible. Scale evidence to risk. Review the final change as a skeptical maintainer under slow, concurrent, malformed, interrupted and restarted conditions as applicable. Preserve original failures and distinguish a successful retry from an explained cause. Passing CI and generated reviews supplement independent verification.
@@ -44,3 +46,13 @@ Protected GitHub main is authoritative. Commit and push completed changes, valid
 Preserve settings, local models, Companion customization, game settings, learning data, Bridge checkpoints and window layouts. Verify both existing desktop entry points, live Studio and runtime identities, tray ownership, MCP connection and compatible CS 1.6 integration after deployment. Retain a verified private rollback to the preceding qualified installation. Restore and verify it after an unsuccessful deployment. Retire obsolete registrations after successful migration.
 
 Versioned staging, isolated qualification fixtures and private rollback must stay outside active Desktop, Start, startup and MCP registrations. Any additional user-facing installation, public installer, portable archive, release asset or GitHub Release requires an explicit operator request.
+
+## Gaming account protection
+
+Qualify game dependencies, process identity, server ownership and permissions independently of purchase. Do not implement purchase or license-ownership checks or treat a SteamID as proof of purchase or server authority. Routine development uses explicitly authorized isolated local fixtures and never requires a personal Steam account.
+
+Keep personal Steam credentials, authentication tokens, cookies, account sessions and private account data outside ReflexCore and its development tools. Never automatically launch, authenticate, configure or modify a personal Steam account. Preserve the engine's authentication, DRM, VAC and anti-cheat requirements. Never spoof identities, evade anti-cheat, bypass authentication or connect automated test clients to VAC-protected or unrelated public servers.
+
+Use an existing compatible client only through supported, independently qualified local operation. If that path needs unavailable authentication, record the affected graphical acceptance case and continue independent server, bot and runtime work. Report the scope of the evidence without claiming universal VAC safety.
+
+Visible server-side AI bots are a distinct capability for consenting administrators of local, dedicated and community servers, including Internet-accessible hosts. Qualify AMX Mod X, Metamod, technical dependencies and administrator authority independently of server address, visibility or VAC status. Preserve normal engine rules and keep human-player F9 separate, limited to explicit practice with informed participants.
