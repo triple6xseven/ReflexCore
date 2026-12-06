@@ -25,8 +25,8 @@
     "cstrike/addons/amxmodx/modules/hamsandwich_amxx.dll": "162a61f5046b845063aed77188675c37a43a3a7722296862a1e8653dc3648570"
   },
   "owner_bots": {
-    "source": "2d2b3c9371bd2f7824d59cc38f1af13e3af22c61",
-    "module_sha256": "ca5a5421d1d3d5eaf386f408a2b176a706d977ea2cca598844629c05bfb1d7e1",
+    "source": "c3d45fce3a20fbe9c5c44a5039d52ef0417a844e",
+    "module_sha256": "f35d8b21a1bfbf423ce2ea30998e75c50ddfc7d8b3f89539747b8d58f7e0a2a6",
     "route_sha256": [
       "35b8b255984c971ed43ebae1eecb08dbb9ea6c9d6d1237e7cb1de80855291770",
       "c4c4f425deea6f4746bc3c3ed969fb62f63e9d751c8eefe26a8486e48d60a1af",
