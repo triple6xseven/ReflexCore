@@ -14,6 +14,9 @@ internal sealed class Cs16LobbySession : IDisposable
     string session;
     bool stopRequested;
     DateTime lastRead;
+    Guid logSession;
+    long logStartedAt;
+    internal OperationalLog Log { get; set; }
     Dictionary<string, object> packet = new();
 
     internal string State { get; private set; } = "idle";
@@ -104,13 +107,16 @@ internal sealed class Cs16LobbySession : IDisposable
         if (!File.Exists(script)) throw new IOException("The local lobby launcher is unavailable.");
         var parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ReflexCore", "runtime", "cs16-lobby");
-        session = Path.Combine(parent, Guid.NewGuid().ToString("N"));
+        logSession = Guid.NewGuid();
+        session = Path.Combine(parent, logSession.ToString("N"));
         Directory.CreateDirectory(session);
         stopRequested = false;
         lastRead = DateTime.MinValue;
         packet.Clear();
         State = "starting";
         Detail = "Starting the owned local lobby.";
+        logStartedAt = Log?.Enabled == true ? Stopwatch.GetTimestamp() : 0;
+        Record(OperationalEvent.LobbyStarting);
         using var owner = Process.GetCurrentProcess();
         string arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
             " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
@@ -132,6 +138,7 @@ internal sealed class Cs16LobbySession : IDisposable
         {
             State = "failed";
             Detail = ex.Message;
+            Record(OperationalEvent.LobbyLaunchFailed);
             throw;
         }
     }
@@ -165,6 +172,7 @@ internal sealed class Cs16LobbySession : IDisposable
         stopRequested = true;
         State = "stopping";
         Detail = "Stopping the owned local lobby.";
+        Record(OperationalEvent.LobbyStopRequested);
     }
 
     internal void Refresh()
@@ -186,8 +194,10 @@ internal sealed class Cs16LobbySession : IDisposable
                 var state = WidgetSettings.String(next, "state");
                 if (!stopRequested || state == "stopped" || state == "failed")
                 {
+                    string previous = State;
                     State = state == "running" || state == "starting" || state == "stopped" || state == "failed" ? state : "failed";
                     Detail = WidgetSettings.String(next, "detail", "Lobby status unavailable.");
+                    if (State != previous) RecordWorkerState();
                 }
             }
         }
@@ -197,6 +207,7 @@ internal sealed class Cs16LobbySession : IDisposable
             {
                 State = "unresponsive";
                 Detail = "No recent status from the server worker. Wait for a fresh status or stop this server.";
+                Record(OperationalEvent.LobbyHeartbeatLost);
             }
             return;
         }
@@ -206,7 +217,41 @@ internal sealed class Cs16LobbySession : IDisposable
         {
             State = "failed";
             Detail = "The local lobby worker ended without reporting a terminal result.";
+            Record(OperationalEvent.LobbyWorkerLost);
         }
+    }
+
+    void RecordWorkerState()
+    {
+        if (Log?.Enabled != true) return;
+        switch (State)
+        {
+            case "running": Record(OperationalEvent.LobbyReady); break;
+            case "stopped": Record(OperationalEvent.LobbyStopped); break;
+            case "failed":
+                if (WidgetSettings.String(packet, "diagnostic_id") == "filesystem_mount_assertion" ||
+                    Detail == "HLDS stopped during startup on a filesystem_stdio.dll assertion (line 84, !m_bMounted).")
+                {
+                    Record(OperationalEvent.LobbyFilesystemMountAssertion);
+                    break;
+                }
+                Record(WidgetSettings.String(packet, "failure") switch
+                {
+                    "lan_unavailable" => OperationalEvent.LobbyLanUnavailable,
+                    "lan_ports_busy" => OperationalEvent.LobbyLanPortsBusy,
+                    "lan_ports_unknown" => OperationalEvent.LobbyLanPortsUnknown,
+                    _ => OperationalEvent.LobbyWorkerFailed
+                });
+                break;
+        }
+    }
+
+    void Record(OperationalEvent evt)
+    {
+        if (Log?.Enabled != true) return;
+        long? duration = logStartedAt > 0 && evt != OperationalEvent.LobbyStarting
+            ? (Stopwatch.GetTimestamp() - logStartedAt) * 1000 / Stopwatch.Frequency : (long?)null;
+        Log.Record(evt, logSession, duration);
     }
 
     public void Dispose()
