@@ -388,7 +388,7 @@ function Publish-StudioQuickJoin([string]$Image,[switch]$AlreadyConfigured) {
         return $false
     }
 }
-function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','devtest')][string]$Kind='auto',[switch]$OwnedProbe) {
+function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','devtest')][string]$Kind='auto',[switch]$OwnedProbe,$DevPlayer) {
     if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
     $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
     $address=if($lanAddress){$lanAddress}else{'127.0.0.1'}
@@ -396,6 +396,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
         $primary=@($clients | Where-Object { !$_.MainWindowTitle.StartsWith('[#]') -and
             !(Get-LobbyModulePaths $_ | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }) })
     }catch{throw 'Studio could not identify the open game. Run Studio and the ordinary CS client as the same Windows user.'}
+    $preserveBindings=[bool]$script:devRunning
     if($Kind -eq 'confirm' -and !$primary.Count){throw 'The selected game closed. Choose Join Studio server again.'}
     if($Kind -in 'primary','confirm' -and $primary.Count){
         if($primary.Count -ne 1 -or $primary[0].MainWindowHandle -eq 0 -or !$primary[0].Path){
@@ -413,9 +414,10 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
                $offer.created -ne $client.StartTime.ToUniversalTime().ToFileTimeUtc() -or $offer.path -ine $client.Path){
                 throw 'The game or join offer changed. Choose Join Studio server again.'
             }
+            $preserveBindings=$preserveBindings -or $offer.preserve_bindings
         }else{$script:joinOffer=$null}
-        $restartKeys=Set-LobbyKeysForRunningClient $client.Path $client.StartTime.ToUniversalTime() $assets
-        $quickJoin=if($ServiceRoot){Publish-StudioQuickJoin $client.Path}else{$false}
+        $restartKeys=if(!$preserveBindings){Set-LobbyKeysForRunningClient $client.Path $client.StartTime.ToUniversalTime() $assets}
+        $quickJoin=if($ServiceRoot -and !$preserveBindings){Publish-StudioQuickJoin $client.Path}
         if($player){
             if($restartKeys){return "Connected to player #$player. New F9 keys are saved. Restart the client once and reconnect to load them."}
             return "Connected to player #$player at ${address}:$port. Join T or CT, then press F9."
@@ -424,7 +426,8 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
         $steam=$client.Path -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'
         if($Kind -ne 'confirm'){
             $script:joinOffer=@{pid=$client.Id;created=$client.StartTime.ToUniversalTime().ToFileTimeUtc()
-                path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45);action=$(if($steam){'steam'}else{'restart'})}
+                path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45);action=$(if($steam){'steam'}else{'restart'})
+                preserve_bindings=$preserveBindings}
             if($steam){return "Open Steam client found. Choose Leave current match and join to play on ${address}:$port."}
             if($restartKeys){return "Keys saved. Choose Restart CS and join to load them and join ${address}:$port. Your current match stays open until you confirm."}
             if($quickJoin){
@@ -440,44 +443,64 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
         if(!$ServiceRoot -or !(Get-OrdinaryPlayerImage $client) -or !$client.CloseMainWindow()){
             throw 'The selected client could not accept a normal close request. Close it yourself, then choose Join Studio server.'
         }
-        $script:joinRestart=@{process=$client;image=$offer.path;address=$address;port=$port;until=[DateTime]::UtcNow.AddSeconds(30)}
+        $script:joinRestart=@{process=$client;image=$offer.path;address=$address;port=$port;until=[DateTime]::UtcNow.AddSeconds(30)
+            preserve_bindings=$preserveBindings}
         return 'Confirm Quit in the selected game if prompted. Studio will reopen that client and join this server after it exits.'
     }
-    $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
     $devTest=$Kind -ceq 'devtest'
-    if($devTest -and $script:devSpectator){return 'Waiting for the existing Dev test spectator.'}
+    if($devTest -and $script:devSpectator){
+        if(!$ServiceRoot -or $address -cne '127.0.0.1' -or (Test-InlineLobbyCancelled)){return}
+        $script:devRunning=$true
+        $script:devSpectator.until=[DateTime]::UtcNow.AddSeconds(50)
+        $script:devSpectator.timedOut=$false
+        return 'Waiting for the existing Dev test spectator.'
+    }
+    $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
     $sandbox=($devTest -or $Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
-    if($sandbox -and $clients.Count -gt $primary.Count){throw 'The Sandboxie game is already open.'}
-    if(!$devTest){Set-LobbyKeys $second $assets}
+    if($sandbox -and $clients.Count -gt $primary.Count){throw 'Another Sandboxie game is already open. Close it before starting a new spectator.'}
+    if(!$devTest -and !$preserveBindings){Set-LobbyKeys $second $assets}
     if(!$sandbox -and !$OwnedProbe){
-        $started=Start-PrimaryLobbyClient $second $address $port
+        $started=Start-PrimaryLobbyClient $second $address $port -PreserveBindings:$preserveBindings
         try{if($ServiceRoot){Watch-InlineLobbyJoin $started}}finally{$started.Dispose()}
         return
     }
     $clientPort=[int]$port+$(if($sandbox){2}else{1})
-    $keys=if(!$devTest){' +exec reflexcore_lobby.cfg'}
+    $keys=if(!$devTest -and !$preserveBindings){' +exec reflexcore_lobby.cfg'}
     $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort$keys +connect ${address}:$port"
-    $roleArgs=if($devTest){'+setinfo _rcspec 1'}elseif($sandbox){'+setinfo _rcspec 1 +unbind F8'}else{'+setinfo _rcspec 0'}
+    $roleArgs=if($devTest -or ($sandbox -and $preserveBindings)){'+setinfo _rcspec 1'}elseif($sandbox){'+setinfo _rcspec 1 +unbind F8'}else{'+setinfo _rcspec 0'}
     $gameArgs=$gameArgs.Replace('+connect ',"$roleArgs +connect ")
     if($sandbox){
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
+        if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
         if($devTest){
             if(!$ServiceRoot -or $address -cne '127.0.0.1' -or (Test-InlineLobbyCancelled)){
                 throw 'Start Dev test requires a private Studio server.'
             }
-            $script:devRunning=$true
-            if($primary.Count -eq 0){
-                if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
-                $ordinary=Start-PrimaryLobbyClient $second $address $port -PreserveBindings
-                try {
-                    $script:devPrimary=@{pid=$ordinary.Id;created=$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc();image=$second}
-                    Watch-InlineLobbyJoin $ordinary
-                }finally{$ordinary.Dispose()}
+            if(!$DevPlayer){
+                if($primary.Count -gt 1){throw 'Use one ordinary CS window before starting Dev test.'}
+                if($primary.Count -eq 0){
+                    if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
+                    $ordinary=Start-PrimaryLobbyClient $second $address $port -PreserveBindings
+                    try {
+                        $script:devPrimary=@{pid=$ordinary.Id;created=$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc();image=$second}
+                        Watch-InlineLobbyJoin $ordinary
+                    }finally{$ordinary.Dispose()}
+                }
+                $script:devRunning=$true
+                return 'Join this lobby with the ordinary CS client, then choose T or CT.'
             }
-        }
-        if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
-        if($devTest){
+            $identity=Split-Path $ServiceRoot -Leaf
+            if($primary.Count -ne 1 -or [string]$primary[0].Id -cne $DevPlayer.player_pid -or
+               [string]$primary[0].StartTime.ToUniversalTime().ToFileTimeUtc() -cne $DevPlayer.player_created -or
+               !(Get-ConnectedLobbyPlayer $primary[0] $script:lobbyAddonRoot $identity)){
+                return 'Join this lobby with the ordinary CS client, then choose T or CT.'
+            }
+            $actor=Read-InlineActor $script:lobbyAddonRoot $identity
+            if($actor.host_team -cnotin 't','ct' -or !$actor.teammate_userid -or $actor.teammate_userid -ceq '0'){
+                return 'Waiting for the ordinary player and ReflexCore teammate.'
+            }
             if(Get-NetUDPEndpoint -LocalPort $clientPort -ErrorAction SilentlyContinue){throw 'The spectator UDP port is busy.'}
+            if(Test-InlineLobbyCancelled){return}
             $ticket=Join-Path $script:lobbyAddonRoot 'dev-spectator.txt'
             $script:devSpectator=@{image=$second;port=$clientPort;ticket=$ticket;
                 started=[DateTime]::UtcNow;until=[DateTime]::UtcNow.AddSeconds(50);nextTicket=[DateTime]::MinValue}

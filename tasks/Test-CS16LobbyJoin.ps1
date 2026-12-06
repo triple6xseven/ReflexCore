@@ -65,9 +65,10 @@ function Get-ConnectedLobbyPlayer {}
 function Test-InlineLobbyCancelled {return $false}
 function Get-OrdinaryPlayerImage($ClientProcess){$ClientProcess.Path}
 function Set-LobbyKeysForRunningClient {return $false}
-function Start-PrimaryLobbyClient($Image,$Address,$Port){
+function Start-PrimaryLobbyClient($Image,$Address,$Port,[switch]$PreserveBindings){
     if($Image -cne $ordinary.Path -or $Address -cne '127.0.0.1' -or $Port -ne 27164){throw 'Relaunch changed the selected client or destination.'}
     $script:launches++
+    $script:primaryPreservedBindings=$PreserveBindings.IsPresent
     return $ordinary
 }
 $offered=Open-LobbyClient primary
@@ -87,4 +88,98 @@ $message=Update-InlineLobbyJoin $null 'session'
 if($message -notlike '*Waiting for the server*' -or $launches -ne 1 -or $joinRestart){throw 'A requested launch was lost or reported as a verified join.'}
 [void](Update-InlineLobbyJoin $null 'session')
 if($launches -ne 1){throw 'The same client was launched twice.'}
-'PASS: trusted IPv4 admission, Public/ambiguous refusal, exact-client offer, normal exit and single relaunch.'
+
+$script:lobbyAddonRoot=$Fixture
+$ordinary.HasExited=$false
+$script:processes=@($ordinary)
+$script:sandboxLaunches=0
+$script:connected=$false
+$script:hostTeam='none'
+$script:teammateUser=''
+function Get-LobbyClientPath {return $image}
+function Get-NetUDPEndpoint {}
+function Get-ConnectedLobbyPlayer {if($script:connected){return 17}}
+function Read-InlineActor {return @{host_team=$script:hostTeam;teammate_userid=$script:teammateUser}}
+function Test-Path($LiteralPath){
+    if($LiteralPath -like '*Sandboxie-Plus*Start.exe'){return $true}
+    Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath
+}
+function Start-Process($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru){
+    if($ArgumentList -notlike '*+setinfo _rcspec 1 +connect 127.0.0.1:27164*' -or
+       $ArgumentList -match '\+(exec|unbind)' -or !$PassThru){throw 'The Dev spectator launch altered bindings or used the wrong destination.'}
+    $script:sandboxLaunches++
+    return $ordinary
+}
+[void](Open-LobbyClient devtest)
+if(!$script:devRunning -or $script:sandboxLaunches -or $ordinary.CloseCalls -ne 1 -or $launches -ne 1){
+    throw 'Dev test redirected an existing ordinary client or launched its spectator before joining.'
+}
+$player=@{player_pid=[string]$ordinary.Id;player_created=[string]$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc()}
+[void](Open-LobbyClient devtest -DevPlayer $player)
+$script:connected=$true
+[void](Open-LobbyClient devtest -DevPlayer $player)
+$script:hostTeam='ct'
+$script:teammateUser='0'
+[void](Open-LobbyClient devtest -DevPlayer $player)
+$script:teammateUser='18'
+$stale=@{player_pid=$player.player_pid;player_created=[string]([long]$player.player_created-1)}
+[void](Open-LobbyClient devtest -DevPlayer $stale)
+if($script:sandboxLaunches){throw 'Dev test admitted an unjoined player, unselected team, or replaced client.'}
+[void](Open-LobbyClient devtest -DevPlayer $player)
+[void](Open-LobbyClient devtest -DevPlayer $player)
+if($script:sandboxLaunches -ne 1 -or !$script:devSpectator -or $script:devSpectator.port -ne ($port+2)){
+    throw 'Dev test did not launch exactly one scoped spectator for the verified ordinary player.'
+}
+function Set-LobbyKeysForRunningClient {throw 'Joining in Dev test tried to change existing bindings.'}
+function Set-LobbyKeys {throw 'Joining in Dev test tried to install keys.'}
+function Publish-StudioQuickJoin {throw 'Joining in Dev test tried to publish a quick join target.'}
+$script:connected=$false
+$ordinary.HasExited=$false
+[void](Open-LobbyClient primary)
+if(!$script:joinOffer.preserve_bindings -or $ordinary.CloseCalls -ne 1){
+    throw 'Dev Join did not preserve bindings and wait for confirmation.'
+}
+[void](Open-LobbyClient confirm)
+$ordinary.HasExited=$true
+$script:processes=@()
+[void](Update-InlineLobbyJoin $null 'session')
+if(!$script:primaryPreservedBindings -or $launches -ne 2){
+    throw 'Dev Join restart lost its preserve-bindings policy.'
+}
+$script:devSpectator=$null
+$script:processes=@()
+[void](Open-LobbyClient devtest)
+if($launches -ne 3 -or !$script:primaryPreservedBindings -or $script:sandboxLaunches -ne 1){
+    throw 'Dev test did not launch the absent ordinary client separately while preserving its bindings.'
+}
+
+$scope=Split-Path $ServiceRoot -Leaf
+$spectator=[pscustomobject]@{Id=612;MainWindowHandle=51;MainWindowTitle='[#] Counter-Strike [#]';Path=$image;
+    StartTime=[DateTime]::UtcNow.AddSeconds(-1);CloseCalls=0}
+$spectator|Add-Member ScriptMethod CloseMainWindow {$this.CloseCalls++;return $true}
+$spectator|Add-Member ScriptMethod Dispose {}
+$script:processes=@($spectator)
+$script:devPrimary=$null
+$script:devSpectator=@{image=$image;port=($port+2);ticket=(Join-Path $Fixture 'dev-spectator.txt');
+    started=$spectator.StartTime.AddSeconds(-1);until=[DateTime]::UtcNow.AddSeconds(50)}
+function Get-NetUDPEndpoint { [pscustomobject]@{OwningProcess=$spectator.Id} }
+function Get-LobbyModulePaths { 'SbieDll.dll' }
+$witness=Join-Path $Fixture "client-$($script:devSpectator.port).live"
+try{
+    $snapshot=@{actor_session=$scope;dev_spectator_port=[string]$script:devSpectator.port}
+    if((Read-InlineDevState $snapshot $scope).pid){throw 'Camera evidence admitted a process without its current client witness.'}
+    [IO.File]::WriteAllText($witness,'local-client')
+    if((Read-InlineDevState $snapshot 'different').pid){throw 'Camera crossed the worker session.'}
+    if((Read-InlineDevState $snapshot $scope).pid -cne [string]$spectator.Id){throw 'Current verified spectator camera was lost.'}
+    [void](Request-InlineDevClose $scope)
+    if($spectator.CloseCalls -ne 1 -or $script:devRunning -or $script:devSpectator.pid -ne $spectator.Id){
+        throw 'Normal close discarded the live spectator identity.'
+    }
+    [void](Open-LobbyClient devtest)
+    if(!$script:devRunning -or $script:sandboxLaunches -ne 1){throw 'Dev retry started a second spectator.'}
+    $spectator.StartTime=$spectator.StartTime.AddMilliseconds(10)
+    if((Read-InlineDevState $snapshot $scope).pid){throw 'A replacement process was admitted as the old spectator.'}
+    [void](Request-InlineDevClose $scope)
+    if($spectator.CloseCalls -ne 1){throw 'The replacement process was asked to close.'}
+}finally{[IO.File]::Delete($witness)}
+'PASS: trusted IPv4 admission, guarded ordinary join, Dev binding preservation, team and actor admission, and scoped spectator restart.'

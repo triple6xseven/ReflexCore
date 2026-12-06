@@ -139,7 +139,8 @@ internal sealed class Cs16LobbySession : IDisposable
     internal void Request(string kind, string value)
     {
         if (!Ready) throw new InvalidOperationException("The Studio server is not ready.");
-        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link" && kind != "dev-stop")
+        if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link" &&
+            kind != "dev-start" && kind != "dev-stop")
             throw new ArgumentOutOfRangeException(nameof(kind));
         WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
     }
