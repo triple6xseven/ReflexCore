@@ -1,3 +1,7 @@
+## Unreleased - CS account protection
+
+- Offer manual joining from the already open Steam-library CS client and leave the player's game and Steam session alone. Qualify server-side development in isolated fixtures without personal account access.
+
 ## Unreleased - Optional CS 1.6 integration checks
 
 - Move Integration & Setup below the CS play controls. Keep automatic file audits off by default and show the last completed check time separately from live server readiness.
