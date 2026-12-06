@@ -54,9 +54,20 @@ function Read-LobbyStartupLog([string]$Path,[long]$Offset){
     }catch [IO.IOException]{return ''}
 }
 
+function Get-LobbySteamFailure([string]$Kind){
+    $reason=switch($Kind){
+        'steam' {'Unable to initialize Steam.'}
+        'authentication' {'Failed to initialize authentication interface.'}
+        default {return}
+    }
+    "HLDS: $reason Try again with the Steam desktop app open. If it still fails, repair the CS 1.6 Add-on."
+}
+
 function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
-    $failure=if($Recent -match 'Unable to initialize Steam|Failed to initialize authentication interface'){
-        'HLDS could not initialize Steam. Try again with the Steam desktop app open. If it still fails, repair the CS 1.6 Add-on.'
+    $failure=if($Recent -match '(?im)^\s*(?:FATAL ERROR(?: \(shutting down\))?:\s*)?Unable to initialize Steam\b'){
+        Get-LobbySteamFailure 'steam'
+    }elseif($Recent -match '(?im)^\s*(?:FATAL ERROR(?: \(shutting down\))?:\s*)?Failed to initialize authentication interface\b'){
+        Get-LobbySteamFailure 'authentication'
     }elseif($Recent -match 'FATAL ERROR|!m_bMounted|Assertion failed'){
         'HLDS reported a fatal engine error. Review the server log or repair CS 1.6 Integration before retrying.'
     }
@@ -73,7 +84,8 @@ function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
     }
 }
 
-function Test-LobbyFailureDialog([int]$ProcessId){
+function Get-LobbyFailureDialog([int]$ProcessId){
+    if($ProcessId -le 0){return}
     if(!('ReflexCore.LobbyStartupWindows' -as [type])){
         Add-Type -TypeDefinition @'
 using System;
@@ -83,35 +95,77 @@ namespace ReflexCore {
     public static class LobbyStartupWindows {
         private delegate bool Visitor(IntPtr window, IntPtr state);
         [DllImport("user32.dll")] private static extern bool EnumWindows(Visitor visitor, IntPtr state);
+        [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, Visitor visitor, IntPtr state);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
-        public static bool HasDialog(uint process) {
-            bool found = false;
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr capacity,
+            StringBuilder text, uint flags, uint timeout, out UIntPtr result);
+
+        private static bool IsOwnedClass(IntPtr window, uint process, string expected) {
+            uint owner;
+            if (GetWindowThreadProcessId(window, out owner) == 0 || owner != process) return false;
+            var name = new StringBuilder(32);
+            return GetClassName(window, name, name.Capacity) != 0 && name.ToString() == expected;
+        }
+
+        public static string ReadDialog(uint process) {
+            string kind = null;
+            int remaining = 8;
             EnumWindows(delegate(IntPtr window, IntPtr state) {
-                uint owner;
-                GetWindowThreadProcessId(window, out owner);
-                if (owner != process || !IsWindowVisible(window)) return true;
-                var name = new StringBuilder(32);
-                GetClassName(window, name, name.Capacity);
-                found = name.ToString() == "#32770";
-                return !found;
+                if (!IsOwnedClass(window, process, "#32770") || !IsWindowVisible(window)) return true;
+                kind = "unknown";
+                EnumChildWindows(window, delegate(IntPtr child, IntPtr childState) {
+                    if (!IsOwnedClass(child, process, "Static")) return true;
+                    --remaining;
+                    var text = new StringBuilder(512);
+                    UIntPtr size;
+                    const uint GetText = 0x000D, AbortIfHungOrExiting = 0x22;
+                    if (SendMessageTimeout(child, GetText, (UIntPtr)text.Capacity, text, AbortIfHungOrExiting, 25, out size) != IntPtr.Zero) {
+                        var message = text.ToString();
+                        if (message.IndexOf("Unable to initialize Steam", StringComparison.OrdinalIgnoreCase) >= 0)
+                            kind = "steam";
+                        else if (message.IndexOf("Failed to initialize authentication interface", StringComparison.OrdinalIgnoreCase) >= 0)
+                            kind = "authentication";
+                    }
+                    return remaining > 0 && kind == "unknown";
+                }, IntPtr.Zero);
+                return remaining > 0 && kind == "unknown";
             }, IntPtr.Zero);
-            return found;
+            return kind;
         }
     }
 }
 '@
     }
-    [ReflexCore.LobbyStartupWindows]::HasDialog([uint32]$ProcessId)
+    [ReflexCore.LobbyStartupWindows]::ReadDialog([uint32]$ProcessId)
 }
 
 function Assert-LobbyServerHealthy($Server,$Evidence){
     if($Evidence.failure){throw $Evidence.failure}
-    if($Server.HasExited){throw "HLDS exited (code $($Server.ExitCode)). Review its server log and repair the integration if the error recurs."}
-    if((Test-LobbyFailureDialog $Server.Id)){
+    if($Server.WaitForExit(0)){throw "HLDS exited (code $($Server.ExitCode)). Review its server log and repair the integration if the error recurs."}
+    $dialog=Get-LobbyFailureDialog $Server.Id
+    if($dialog){
+        $reason=Get-LobbySteamFailure $dialog
+        if($reason){throw $reason}
         throw 'HLDS opened an error dialog. Studio will stop the failed server. Review the server log or repair CS 1.6 Integration.'
+    }
+}
+
+function Stop-LobbyServer([Diagnostics.Process]$Server,[int]$Port){
+    $serverId=$Server.Id
+    if(!$Server.WaitForExit(0)){
+        try{$Server.Kill()}catch{if(!$Server.WaitForExit(0)){throw}}
+    }
+    if(!$Server.WaitForExit(3000)){throw 'Owned HLDS process exit is unconfirmed.'}
+    # Check the prior owner as well as the process handle. Never close or kill
+    # another process which happens to bind the same port.
+    if(Get-NetUDPEndpoint -ErrorAction Stop | Where-Object {
+        $_.LocalPort -eq $Port -and $_.OwningProcess -eq $serverId
+    } | Select-Object -First 1){
+        throw 'The owned HLDS UDP endpoint is still present.'
     }
 }
 
@@ -245,6 +299,7 @@ function Start-Lobby {
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     $proc=Start-Process -FilePath $server -ArgumentList $argsLine -WorkingDirectory $lab -WindowStyle Hidden -PassThru
     try{
+        [void]$proc.Handle
         $startup=[Diagnostics.Stopwatch]::StartNew()
         $endpointSeen=$false
         $readySince=$null
@@ -283,10 +338,16 @@ function Start-Lobby {
         if(!$evidence.yapb -or !$evidence.actor){throw 'HLDS opened its port but the required game modules did not report running. Repair CS 1.6 Integration.'}
         throw 'The server modules loaded but GoldSrc did not confirm engine initialization and round start. Check the server log before retrying.'
     }catch{
+        $startupError=$_
         try{
-            if(!$proc.HasExited){$proc.Kill();if(!$proc.WaitForExit(3000)){throw 'Startup failed and the owned server exit is unconfirmed.'}}
+            Stop-LobbyServer $proc $port
+        }catch{
+            $failure=[InvalidOperationException]::new(
+                "$($startupError.Exception.Message) Owned HLDS cleanup is unconfirmed.",$_.Exception)
+            $failure.Data['LobbyCleanupUnconfirmed']=$true
+            throw $failure
         }finally{$proc.Dispose()}
-        throw
+        throw $startupError
     }
 }
 
