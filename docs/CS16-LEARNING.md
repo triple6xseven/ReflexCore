@@ -47,6 +47,8 @@ nonzero even when the campaign is incomplete. See the [repaired-route
 acquisition result](BENCHMARKS.md#owned-cs-16-v2-acquisition-on-repaired-routes)
 for a real example.
 
+Final v2 health and position samples come from the owned actor with the recorded userid, life generation and round. An interruption after replacement or respawn uses the last health sample and stored approach position from the recorded life. The interruption reason still follows the lifecycle event.
+
 ## Operating modes
 
 In the player-control candidate, start the owned lobby in Studio and join T
