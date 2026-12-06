@@ -168,18 +168,23 @@ preference requires the same userid and life in the same slot. A failed
 selection does not update the teammate's last-seen position. F9 chooses the
 nearest eligible visible opponent on each refresh. Between refreshes, F9
 clears a cached combat attack if the target has expired, changed identity or
-lost line of sight. It considers another attack at the next normal refresh.
-Planting and reload requests keep their existing behavior. Permission,
-movement recovery and last-seen behavior remain with their current callers.
-The cache check verifies the contact. Firing angles, weapon state and shot
-results require separate engine verification.
+lost line of sight. An eligible cached attack projects its view from the
+current player eye to the point just traced. The attack is revoked if the
+selected weapon changed or its combat clip is empty. A cached C4 plant
+keeps its existing behavior while C4 stays selected. Reload requests keep
+their existing behavior. Revoked attacks can resume at the next normal
+refresh after a new observation. Permission, movement recovery and last-seen
+behavior remain with their current callers.
 
 The [offline Pawn fixture](../games/cs16-practice/fixtures/test_lobby_contact.sma)
 exercises the production selector with independent observer traces. It covers
 occlusion, contact loss, stale userid and life, retention, targets behind the
 fresh acquisition cone and the existing range boundaries. It also checks the
 expiry boundary, future timestamps and a slot replacement during a trace.
-Live F9 and bot combat comparisons remain separate engine qualification.
+An isolated Pawn check exercised the production cached-command function
+with changed eye and target positions, weapon changes, empty clips and a C4
+switch. Actual view delivery, weapon discharge and manual override still
+require separate engine qualification with an opted-in practice client.
 
 ## Historical teammate hotkey check
 

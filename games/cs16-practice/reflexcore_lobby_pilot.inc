@@ -8,7 +8,7 @@ new g_pilot_contact, g_pilot_contact_userid, g_pilot_contact_life;
 new Float:g_pilot_contact_at;
 new Float:g_pilot_waypoint[3];
 new bool:g_pilot_waypoint_valid;
-new g_pilot_buttons, g_pilot_site=NAV_NONE;
+new g_pilot_buttons, g_pilot_attack_weapon, g_pilot_site=NAV_NONE;
 new g_pilot_reason[32]="manual", g_pilot_lease[33];
 new g_listen_root[100], g_listen_map[32];
 new g_pilot_commands, g_pilot_motor_commands, g_pilot_post_commands, g_pilot_stage[16];
@@ -96,7 +96,7 @@ release_pilot(const reason[], bool:notify=true)
     g_pilot_expected=0;
     set_pcvar_num(g_pilot_stamp,0);
     g_pilot_speed=g_pilot_refresh=0.0;
-    g_pilot_buttons=g_pilot_contact=0;
+    g_pilot_buttons=g_pilot_contact=g_pilot_attack_weapon=0;
     g_pilot_site=NAV_NONE;
     g_pilot_waypoint_valid=false;
     g_pilot_lease[0]=0;
@@ -302,19 +302,31 @@ pilot_intent(id,Float:now)
         g_pilot_speed=180.0;
     }else copy(g_pilot_stage,charsmax(g_pilot_stage),g_pilot_site!=NAV_NONE &&
         nav_at(origin,g_nav_node[g_pilot_site],22.0) ? "at_site" : "no_route");
+    g_pilot_attack_weapon=(g_pilot_buttons&IN_ATTACK) ? weapon : 0;
     free_tr2(trace);
 }
 
 pilot_cached_buttons(id,Float:now)
 {
-    // Planting has no contact. A lost combat contact only clears the cached
-    // automatic attack, leaving a fresh target selection to the normal refresh.
-    if(!g_pilot_contact || !(g_pilot_buttons&IN_ATTACK)) return g_pilot_buttons;
-    new Float:eye[3],Float:point[3],trace=create_tr2();
-    eye_position(id,eye);
-    if(!revalidate_visible_contact(id,g_pilot_team,g_pilot_contact,g_pilot_contact_userid,g_pilot_contact_life,
-        eye,point,trace,g_pilot_contact_at,now,PILOT_REFRESH_SECONDS)) g_pilot_buttons&=~IN_ATTACK;
-    free_tr2(trace);
+    if(!(g_pilot_buttons&IN_ATTACK)) return g_pilot_buttons;
+    new Float:eye[3],Float:point[3];
+    if(g_pilot_contact){
+        new trace=create_tr2();
+        eye_position(id,eye);
+        new bool:visible=revalidate_visible_contact(id,g_pilot_team,g_pilot_contact,g_pilot_contact_userid,
+            g_pilot_contact_life,eye,point,trace,g_pilot_contact_at,now,PILOT_REFRESH_SECONDS);
+        free_tr2(trace);
+        if(!visible){
+            g_pilot_buttons&=~IN_ATTACK;
+            return g_pilot_buttons;
+        }
+    }
+
+    // Both shots and C4 use IN_ATTACK. A cached intent belongs to the weapon
+    // that produced it. A combat command also uses the position just traced.
+    new clip,reserve,weapon=get_user_weapon(id,clip,reserve);
+    if(weapon!=g_pilot_attack_weapon || (g_pilot_contact && clip<=0)) g_pilot_buttons&=~IN_ATTACK;
+    else if(g_pilot_contact) lobby_target_view(eye,point,g_pilot_angles[0],g_pilot_angles[1],false);
     return g_pilot_buttons;
 }
 
