@@ -46,6 +46,7 @@ jobs:
           ./tasks/Test-CS16ClientKeys.ps1
           ./tasks/Test-CS16LobbyJoin.ps1
           ./tasks/Test-CS16LobbyService.ps1
+          ./tasks/Test-CS16ServerPlan.ps1
 
       - name: Check owned lobby Learning acknowledgements
         shell: powershell
