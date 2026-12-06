@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -20,6 +21,7 @@ public sealed partial class StudioWindow
     const string LoggingSetting = "enabled";
     readonly OperationalLog logs = new();
     readonly DockPanel logsWorkspace = new() { Margin = new Thickness(22, 6, 22, 20) };
+    readonly ObservableCollection<LogEntry> logRows = new();
     readonly ListBox logList = new() { SelectionMode = SelectionMode.Extended };
     readonly TextBlock logCount = new(), logFeedback = new();
     readonly ComboBox logComponent = new(), logSeverity = new();
@@ -86,7 +88,7 @@ public sealed partial class StudioWindow
         }));
         AddAction(LivingButton("Copy selected", () => CopyLogEntries(logList.SelectedItems.Cast<LogEntry>().OrderBy(entry => entry.Id))));
         AddAction(LivingButton("Copy all", () => CopyLogEntries(logs.Snapshot())));
-        AddAction(LivingButton("Save log…", SaveOperationalLog));
+        AddAction(LivingButton("Save logâ€¦", SaveOperationalLog));
         controls.Children.Add(actions);
 
         var filters = new WrapPanel();
@@ -118,7 +120,8 @@ public sealed partial class StudioWindow
         logList.Margin = new Thickness(0, 8, 0, 0);
         AutomationProperties.SetName(logList, "Log entries");
         logList.SetResourceReference(StyleProperty, "LivingQueueList");
-        var text = new FrameworkElementFactory(typeof(TextBlock));
+        logList.ItemsSource = logRows;
+        var text = new FrameworkElementFactory(typeof(TextBlock), "LogLine");
         text.SetBinding(TextBlock.TextProperty, new Binding(nameof(LogEntry.Line)));
         text.SetValue(TextBlock.FontFamilyProperty, new FontFamily("Consolas"));
         text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
@@ -127,8 +130,8 @@ public sealed partial class StudioWindow
         foreach (var severity in new[] { "ERROR", "FATAL" })
         {
             var emphasis = new DataTrigger { Binding = new Binding(nameof(LogEntry.Severity)), Value = severity };
-            emphasis.Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.Bold));
-            emphasis.Setters.Add(new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension("Accent2")));
+            emphasis.Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.Bold, "LogLine"));
+            emphasis.Setters.Add(new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension("Accent2"), "LogLine"));
             template.Triggers.Add(emphasis);
         }
         logList.ItemTemplate = template;
@@ -149,16 +152,22 @@ public sealed partial class StudioWindow
         string component = logComponent.SelectedItem as string ?? "All components";
         string severity = logSeverity.SelectedItem as string ?? "All severities";
         string query = logSearch.Text.Trim();
-        var selected = new HashSet<long>(logList.SelectedItems.Cast<LogEntry>().Select(entry => entry.Id));
         var entries = displayedLog.Where(entry => entry.Id > clearedLogThrough &&
             (component == "All components" || entry.Component == component) &&
             (severity == "All severities" || entry.Severity == severity) &&
             entry.Line.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
-        logList.ItemsSource = entries;
+        // Entries are ordered by sequence. Keep matching rows attached so
+        // new events do not reset selection or the viewport.
+        int index = 0;
         foreach (var entry in entries)
-            if (selected.Contains(entry.Id)) logList.SelectedItems.Add(entry);
-        logCount.Text = entries.Length + " shown · " + displayedLog.Length + " retained" +
-            (logs.Dropped > 0 ? " · " + logs.Dropped + " older entries dropped" : "");
+        {
+            while (index < logRows.Count && logRows[index].Id < entry.Id) logRows.RemoveAt(index);
+            if (index == logRows.Count || logRows[index].Id != entry.Id) logRows.Insert(index, entry);
+            index++;
+        }
+        while (logRows.Count > index) logRows.RemoveAt(logRows.Count - 1);
+        logCount.Text = entries.Length + " shown Â· " + displayedLog.Length + " retained" +
+            (logs.Dropped > 0 ? " Â· " + logs.Dropped + " older entries dropped" : "");
         ScrollToLatestLog();
     }
 

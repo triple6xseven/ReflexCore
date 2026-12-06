@@ -78,12 +78,16 @@ public static class LogClipboardFixture
      (Field logSeverity).SelectedIndex=0
  }
 }
+(Field logList).SelectedIndex=1
+$previousSelection=(Field logList).SelectedItem
+$actions.Children[2].IsChecked=$false
 $actions.Children[1].IsChecked=$true
 Emit LobbyWorkerLost
 $w.GetType().GetMethod('RefreshLogs',$flags).Invoke($w,@())
 if((Field logList).Items.Count -ne 3){throw 'Pause admitted new displayed events'}
 $actions.Children[1].IsChecked=$false
 if((Field logList).Items.Count -ne 4){throw 'Refresh missed events collected while paused'}
+if((Field logList).SelectedItem -ne $previousSelection){throw 'Live append reset selection'}
 Press $actions.Children[3]
 if((Field logList).Items.Count){throw 'Clear view did not clear displayed events'}
 $snapshot=$log.GetType().GetMethod('Snapshot',$flags)
