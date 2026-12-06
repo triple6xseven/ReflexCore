@@ -70,6 +70,8 @@ if($LanTestMode -eq 'busy'){
     function Get-NetUDPEndpoint { 27015..27019 | ForEach-Object {[pscustomobject]@{LocalPort=$_}} }
 }elseif($LanTestMode -eq 'unknown'){
     function Get-NetUDPEndpoint { throw 'Simulated UDP inventory failure.' }
+}elseif($LanTestMode -eq 'selected'){
+    function Get-NetUDPEndpoint { [pscustomobject]@{LocalPort=27015} }
 }
 # The fixture has a real Windows UDP endpoint and no game window. Only the
 # initiating PowerShell process stands in for the ordinary game window.
@@ -79,7 +81,7 @@ Invoke-InlineLobby
 $workers=@()
 $sessions=@()
 $owner=[Diagnostics.Process]::GetCurrentProcess()
-function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy','unknown')][string]$LanTestMode,[switch]$CleanupUnconfirmed,[switch]$TicketBusy){
+function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy','unknown','selected')][string]$LanTestMode,[switch]$CleanupUnconfirmed,[switch]$TicketBusy){
     $session=Join-Path $fixture ('runtime/cs16-lobby/'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($session)
     if($AlreadyCancelled){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}
@@ -165,6 +167,12 @@ try{
     $unknownLan=New-Session -Lan -LanTestMode unknown
     Wait-Result { $s=Read-State $unknownLan; $s.state -ceq 'failed' -and $s.failure -ceq 'lan_ports_unknown' } 'Unavailable UDP inventory was reported as free ports.'
     if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'LAN refusal silently started a private server.'}
+    $selectedLan=New-Session -Lan -LanTestMode selected -CleanupUnconfirmed
+    Wait-Result {
+        $s=Read-State $selectedLan
+        $s.state -ceq 'failed' -and $s.configured_endpoint -ceq '192.168.3.4:27016' -and !$s.server
+    } 'The LAN selection was lost after startup failed before a readiness witness.'
+
 
     $ticket=[IO.File]::Open((Join-Path $fixture 'locked.ticket'),'CreateNew','Write','None')
     $live=New-Session -TicketBusy
