@@ -30,6 +30,14 @@ See [Studio design and qualification](STUDIO-LIVING.md) for the earlier rollout 
 
 Selecting a theme updates both WPF resources and the hosted page colors. Only an allowlisted theme name is written to the existing per-user theme setting. Other appearance adjustments currently last for the session. Artwork decodes at bounded widths. Opening the agent page does not construct the theme gallery. The WPF host retains the original action handlers and authorization checks. The network test engine, capture drivers and packet-editing pages belong to the other product.
 
+## Usability
+
+Design every user-facing workflow so Steve Jobs would be satisfied with its usability.
+
+Start from the user's goal. Put routine actions first, then progressively disclose configuration. Consolidate overlapping actions and reduce clicks, scrolling and decisions. Optional background work should leave routine controls available. Every loading state needs a bounded conclusion, and each user-facing error needs an actionable recovery. Preserve keyboard access, accessible state, readable typography and responsive layout. Verify the actual interaction at ordinary resolutions and display scaling, including failure and cancellation.
+
+In **CS 1.6 & Control**, expand **Integration & Setup** at the bottom of the page and select **Check integration** to audit the installed files. **Automatically check integration** defaults to off and stays saved. When enabled, Studio can audit once per session on the visible CS page if there is no usable previous result for the current selection and build. Opening the page again does not repeat an audit. Select **Check integration** to audit on demand. A saved result shows its previous check time. Server startup performs its own integrity and compatibility checks.
+
 ### Verification
 
 The **Companion & Widgets** page includes Character, Editor, Movement, Classic, and Advanced sections. Edits save automatically and apply to the running overlay. In Editor, choose parts from the wardrobe and use Apply to save them as a Custom character. The themed title bar and theme animations stay saved across Studio sessions. Drag Classic from its background or text when it is unlocked. See [runtime setup and model requirements](REFLEXCOMPANION.md).
