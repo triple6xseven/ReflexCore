@@ -142,6 +142,22 @@ It returns zero on success or the source line of the failed check. The
 fixture uses controlled timestamps. A four-minute game observation and
 a matched audible/silent pair remain separate live checks.
 
+## Shared view-angle projection
+
+The teammate and the opted-in F9 player derive pitch and yaw from their own
+already selected target and eye position. Their shared calculation clamps pitch
+to ±67 degrees. The teammate keeps its previous view within eight horizontal
+units of the target and applies its existing recoil and turn update after the
+projection. F9 projects nearby targets and sends the selected intent through
+its existing authorized player-command path.
+
+The [offline Pawn fixture](../games/cs16-practice/fixtures/test_lobby_view.sma)
+compares both call-site behaviors to their earlier formulas at eight input
+positions. It exercises angle quadrants, overlapping coordinates, the
+teammate's eight-unit boundary and pitch saturation. Run its main entry in
+the 32-bit Pawn VM with the usual floating-point natives. Live aim, target
+selection and movement parity require separate engine observations.
+
 ## Historical teammate hotkey check
 
 In a Windows loopback check with the normal launcher and an ordinary game

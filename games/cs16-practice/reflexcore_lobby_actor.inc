@@ -833,16 +833,10 @@ public lobby_tick()
     }else copy(g_camera_intent,charsmax(g_camera_intent),"idle");
     if(!combat && watch_point) copy_point(target,g_look_point);
     if(combat || watch_point){
-        new Float:dx=target[0]-eye[0],Float:dy=target[1]-eye[1];
-        new Float:horizontal=floatsqroot(dx*dx+dy*dy);
-        if(horizontal>=8.0){
-            desired_yaw=floatatan2(dy,dx,degrees);
-            desired_pitch=floatclamp(-floatatan2(target[2]-eye[2],horizontal,degrees),-67.0,67.0);
-            if(combat){
-                pev(g_reflex,pev_punchangle,punch);
-                desired_pitch-=punch[0];
-                desired_yaw-=punch[1];
-            }
+        if(lobby_target_view(eye,target,desired_pitch,desired_yaw,true) && combat){
+            pev(g_reflex,pev_punchangle,punch);
+            desired_pitch-=punch[0];
+            desired_yaw-=punch[1];
         }
     }
     g_yaw=turn_axis(g_yaw,desired_yaw,g_yaw_velocity,dt,combat && !g_precision ? 595.0 : 360.0);

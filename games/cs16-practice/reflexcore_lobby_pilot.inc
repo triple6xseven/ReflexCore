@@ -284,9 +284,7 @@ pilot_intent(id)
     new clip,reserve,weapon=get_user_weapon(id,clip,reserve);
     if(contact){
         copy(g_pilot_stage,charsmax(g_pilot_stage),"contact");
-        new Float:dx=target[0]-eye[0],Float:dy=target[1]-eye[1];
-        g_pilot_angles[0]=floatclamp(-floatatan2(target[2]-eye[2],floatsqroot(dx*dx+dy*dy),degrees),-67.0,67.0);
-        g_pilot_angles[1]=floatatan2(dy,dx,degrees);
+        lobby_target_view(eye,target,g_pilot_angles[0],g_pilot_angles[1],false);
         if(clip>0 && weapon!=CSW_C4 && weapon!=CSW_KNIFE) g_pilot_buttons=IN_ATTACK;
         else if(clip==0 && reserve>0) g_pilot_buttons=IN_RELOAD;
     }else if(g_pilot_team==CS_TEAM_T && user_has_weapon(id,CSW_C4) && (cs_get_user_mapzones(id)&CS_MAPZONE_BOMBTARGET)){

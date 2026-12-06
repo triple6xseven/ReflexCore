@@ -2,6 +2,7 @@
 #include <cstrike>
 #include <fun>
 #include <hamsandwich>
+#include "reflexcore_lobby_view.inc"
 #include "reflexcore_lobby_actor.inc"
 #include "reflexcore_lobby_pilot.inc"
 #include "reflexcore_lobby_practice.inc"
