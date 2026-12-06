@@ -201,7 +201,9 @@ public sealed partial class StudioWindow
         Func<int, long, bool> attachDevVision = null;
         Func<int, long, DevVisionPresentation> readDevVision = null;
         Action stopDevVision = null;
-        DateTime devDeadline = DateTime.MinValue, nextLayoutSave = DateTime.MinValue;
+        DateTime devDeadline = DateTime.MinValue, devPreviewDeadline = DateTime.MinValue, nextLayoutSave = DateTime.MinValue;
+        int devCameraPid = 0;
+        long devCameraCreated = 0;
         string devSession = "";
         bool devRequested = false, devStreamOpened = false, devPlayerRequested = false;
         bool devOwnsServer = false, devWaitingToStop = false;
@@ -219,8 +221,10 @@ public sealed partial class StudioWindow
                 StartSelectedServer(devTest: true);
             }
             devSession = csLobby.WorkerSession;
-            devDeadline = DateTime.UtcNow.AddSeconds(65);
             devRequested = devStreamOpened = devPlayerRequested = false;
+            devCameraPid = 0;
+            devCameraCreated = 0;
+            devPreviewDeadline = DateTime.MinValue;
             using var studio = Process.GetCurrentProcess();
             devLayout.Track("studio", new System.Windows.Interop.WindowInteropHelper(this).Handle, studio.Id,
                 studio.StartTime.ToUniversalTime().ToFileTimeUtc());
@@ -337,7 +341,7 @@ public sealed partial class StudioWindow
             join.Content = csLobby.RestartingClient ? "Waiting for CS to restart…" : csLobby.JoinOffer == "restart" ?
                 "Restart CS and join" : csLobby.JoinOffer.Length > 0 ? "Leave current match and join" : "Join Studio server";
             AutomationProperties.SetName(join, (string)join.Content);
-            spectator.IsEnabled = csLobby.Ready && !csLobby.RestartingClient;
+            spectator.IsEnabled = csLobby.Ready && !csLobby.RestartingClient && devSession.Length == 0;
             dev.IsEnabled = devSession.Length == 0;
             stopDev.IsEnabled = devSession.Length != 0 && !devWaitingToStop;
             if (devSession.Length != 0)
@@ -359,33 +363,31 @@ public sealed partial class StudioWindow
                     devStatus.Text = "The Dev test server ended. " + csLobby.Detail;
                     devSession = "";
                 }
-                else if (!devStreamOpened && DateTime.UtcNow >= devDeadline)
-                {
-                    devStatus.Text = csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected"
-                        ? "Player control connected. The Sandboxie spectator camera is still unavailable."
-                        : "No verified spectator camera yet. Join a team in the ordinary client, or check the server status and try again.";
-                    devDeadline = DateTime.UtcNow.AddSeconds(30);
-                }
                 else if (csLobby.Ready)
                 {
                     if (!devRequested)
                     {
+                        csLobby.Request("dev-start", "start");
                         devRequested = true;
-                        if (csLobby.DevCamera("pid").Length == 0) csLobby.Request("join", "devtest");
-                        devStatus.Text = "Waiting for the ReflexCore spectator camera. Join a team in your ordinary CS client.";
                     }
                     int.TryParse(csLobby.DevCamera("pid"), out var cameraPid);
                     long.TryParse(csLobby.DevCamera("created"), out var cameraCreated);
                     bool cameraKnown = cameraPid > 0 && cameraCreated > 0;
-                    if (!devStreamOpened && cameraKnown)
+                    if (cameraKnown && (devCameraPid != cameraPid || devCameraCreated != cameraCreated))
                     {
-                        devStreamOpened = attachDevVision?.Invoke(cameraPid, cameraCreated) == true;
-                        if (!devStreamOpened)
-                            devStatus.Text = "The spectator camera is ready. Waiting for ReflexVision to open its window.";
+                        if (devStreamOpened) stopDevVision?.Invoke();
+                        devStreamOpened = false;
+                        devCameraPid = cameraPid;
+                        devCameraCreated = cameraCreated;
+                        devPreviewDeadline = DateTime.UtcNow.AddSeconds(15);
                     }
-                    if (!devPlayerRequested && int.TryParse(csLobby.DevCamera("player_pid"), out var playerPid) &&
-                        long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated) &&
-                        csLobby.FreshActorPacket && csLobby.Actor("host_team") is "t" or "ct")
+                    if (!devStreamOpened && cameraKnown && DateTime.UtcNow < devPreviewDeadline)
+                        devStreamOpened = attachDevVision?.Invoke(cameraPid, cameraCreated) == true;
+                    int.TryParse(csLobby.DevCamera("player_pid"), out var playerPid);
+                    long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated);
+                    bool playerKnown = playerPid > 0 && playerCreated > 0 && csLobby.FreshActorPacket &&
+                        csLobby.Actor("host_team") is "t" or "ct";
+                    if (!devPlayerRequested && playerKnown)
                     {
                         var player = Array.Find(VisionFrameSession.Enumerate(), item => item.Pid == playerPid &&
                             item.CreationFileTime == playerCreated);
@@ -396,7 +398,7 @@ public sealed partial class StudioWindow
                                 devPlayerRequested = connectDevPlayer?.Invoke(playerPid, playerCreated) == true;
                         }
                     }
-                    bool playerConnected = csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected";
+                    bool playerConnected = playerKnown && csLobby.Actor("pilot_link") == "connected";
                     const string playerReady = "Player control connected. Use your existing F9 binding in CS.";
                     if (devStreamOpened)
                     {
@@ -409,9 +411,16 @@ public sealed partial class StudioWindow
                         };
                         devStatus.Text = playerConnected ? preview + " " + playerReady : preview;
                     }
-                    else if (playerConnected)
+                    else
                     {
-                        devStatus.Text = playerReady + " See the server status for Sandboxie.";
+                        string status = csLobby.DevCamera("detail");
+                        if (cameraKnown)
+                            status = DateTime.UtcNow < devPreviewDeadline
+                                ? "The spectator camera is ready. Opening ReflexVision."
+                                : "ReflexVision could not open the verified spectator window. Check Vision or restart Dev test.";
+                        else if (status.Length == 0)
+                            status = "Waiting for the ordinary client. Use Join Studio server if needed, then choose T or CT.";
+                        devStatus.Text = playerConnected ? status + " " + playerReady : status;
                     }
                 }
                 else if (devStreamOpened) devStatus.Text = "Waiting for current server and spectator status.";

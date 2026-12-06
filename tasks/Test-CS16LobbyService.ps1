@@ -58,7 +58,11 @@ function Start-Lobby {
     [IO.File]::WriteAllText((Join-Path $Base 'owned.pid'),"$($mock.Id) $($lobbyWitness.server_created)")
     return $mock
 }
-function Open-LobbyClient {
+function Open-LobbyClient($Kind) {
+    if($Kind -ceq 'devtest'){
+        [IO.File]::WriteAllText((Join-Path $Base 'dev-start.observed'),'devtest')
+        return
+    }
     [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join')
     'Fixture join status.'
 }
@@ -155,6 +159,8 @@ try{
     if($first -eq $second -or @($first,$second) -notcontains 'follow' -or
        @($first,$second) -notcontains 'precision'){throw 'Unexpected request enum or missing command.'}
     Wait-Result { Test-Path -LiteralPath (Join-Path $fixture 'join.observed') } 'Join was not passed to the owned service.'
+    [IO.File]::WriteAllText((Join-Path $live 'dev-start.request'),'start')
+    Wait-Result { Test-Path -LiteralPath (Join-Path $fixture 'dev-start.observed') } 'The ordinary Join cooldown discarded Dev start.'
     Wait-Result {
         $reported=Read-State $live
         $reported.join_detail -ceq 'Fixture join status.' -and $reported.detail -like 'Requested teammate order:*'

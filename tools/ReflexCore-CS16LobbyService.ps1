@@ -186,25 +186,41 @@ function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
 }
 
+function Get-InlineDevSpectator($Launch){
+    if(!$Launch){return}
+    $ids=@(Get-NetUDPEndpoint -LocalPort $Launch.port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+    if($ids.Count -ne 1 -or ($Launch.pid -and $ids[0] -ne $Launch.pid)){return}
+    $client=Get-Process -Id $ids[0] -ErrorAction SilentlyContinue
+    if(!$client){return}
+    $verified=$false
+    try{
+        $created=$client.StartTime.ToUniversalTime()
+        if($client.Path -ine $Launch.image -or $created -lt $Launch.started -or $client.MainWindowHandle -eq 0 -or
+           ($Launch.created -and $Launch.created -ne $created.ToFileTimeUtc()) -or
+           !@(Get-LobbyModulePaths $client | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){return}
+        $live=Get-Item -LiteralPath (Join-Path $script:lobbyAddonRoot "client-$($Launch.port).live") -ErrorAction SilentlyContinue
+        if(!$live -or ($live.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+           $live.LastWriteTimeUtc -lt $created -or $live.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddSeconds(-4)){return}
+        $Launch.pid=$client.Id
+        $Launch.created=$created.ToFileTimeUtc()
+        $verified=$true
+        return $client
+    }catch [System.InvalidOperationException]{}catch [System.ComponentModel.Win32Exception]{}
+    finally{if(!$verified){$client.Dispose()}}
+}
+
 function Request-InlineDevClose([string]$SessionId){
     $script:devRunning=$false
     $waiting=0
     if($script:devSpectator){
         $launch=$script:devSpectator
-        [IO.File]::Delete($launch.ticket)
-        $ids=@(Get-NetUDPEndpoint -LocalPort $launch.port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
-        if($ids.Count -eq 1){
-            $client=Get-Process -Id $ids[0] -ErrorAction SilentlyContinue
-            if($client){
-                try {
-                    if($client.Path -ieq $launch.image -and $client.StartTime.ToUniversalTime() -ge $launch.started -and
-                        @(Get-LobbyModulePaths $client | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){
-                        [void]$client.CloseMainWindow()
-                        $waiting++
-                    }
-                }finally{$client.Dispose()}
-            }
+        try{[IO.File]::Delete($launch.ticket)}catch [IO.IOException]{}catch [UnauthorizedAccessException]{}
+        $client=Get-InlineDevSpectator $launch
+        if($client){
+            try {if($client.CloseMainWindow()){$waiting++}}finally{$client.Dispose()}
         }
+        # A normal close can be refused or wait for Quit confirmation. Keep its exact identity for a later Dev start.
+        if(!$launch.pid){$script:devSpectator=$null}
     }
     if($script:devPrimary){
         $identity=$script:devPrimary
@@ -221,7 +237,6 @@ function Request-InlineDevClose([string]$SessionId){
         }
     }
     $script:devPrimary=$null
-    $script:devSpectator=$null
     if($waiting){return 'Close requested for the owned game windows. Confirm Quit if the game asks.'}
     'No owned game window could be verified for closing.'
 }
@@ -248,26 +263,17 @@ function Read-InlineDevState($Actor,[string]$SessionId){
 
     $launch=$script:devSpectator
     if(!$launch){return $result}
-    $ids=@(Get-NetUDPEndpoint -LocalPort $launch.port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
-    if($ids.Count -ne 1){return $result}
-    $spectator=Get-Process -Id $ids[0] -ErrorAction SilentlyContinue
+    $spectator=Get-InlineDevSpectator $launch
     if(!$spectator){return $result}
     try {
-        $created=$spectator.StartTime.ToUniversalTime()
-        if($spectator.Path -ine $launch.image -or $created -lt $launch.started -or $spectator.MainWindowHandle -eq 0 -or
-           !@(Get-LobbyModulePaths $spectator | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){return $result}
         if([string]$launch.port -ceq $Actor.dev_spectator_port){
             $result.pid=[string]$spectator.Id
-            $result.created=[string]$created.ToFileTimeUtc()
+            $result.created=[string]$launch.created
         }else{
             $now=[DateTime]::UtcNow
             if($now -le $launch.until -and $now -ge $launch.nextTicket){
-                $live=Get-Item -LiteralPath (Join-Path $script:lobbyAddonRoot "client-$($launch.port).live") -ErrorAction SilentlyContinue
-                if($live -and !($live.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
-                    $live.LastWriteTimeUtc -ge $created -and $live.LastWriteTimeUtc -ge $now.AddSeconds(-4)){
-                    Write-InlineLobbyFile $launch.ticket "$SessionId 127.0.0.1:$($launch.port)"
-                    $launch.nextTicket=$now.AddSeconds(3)
-                }
+                Write-InlineLobbyFile $launch.ticket "$SessionId 127.0.0.1:$($launch.port)"
+                $launch.nextTicket=$now.AddSeconds(3)
             }
         }
     }catch [IO.IOException]{}catch [System.InvalidOperationException]{}catch [System.ComponentModel.Win32Exception]{}
@@ -293,7 +299,7 @@ function Update-InlineLobbyJoin($Actor,[string]$SessionId) {
         try{
             if(@($games | Where-Object {Get-OrdinaryPlayerImage $_}).Count){return 'Another ordinary CS window opened. Choose Join Studio server to select the current game.'}
             Assert-LobbyClientPath $restart.image
-            $started=Start-PrimaryLobbyClient $restart.image $restart.address $restart.port
+            $started=Start-PrimaryLobbyClient $restart.image $restart.address $restart.port -PreserveBindings:([bool]$restart.preserve_bindings)
             try{Watch-InlineLobbyJoin $started}finally{$started.Dispose()}
             return 'CS reopened. Waiting for the server to confirm your player.'
         }finally{foreach($game in $games){$game.Dispose()}}
@@ -332,6 +338,7 @@ function Invoke-InlineLobby {
     $learningRequestId=$null
     $selectedPlayer=$null
     $devCamera=$null
+    $devFailure=''
     $script:devRunning=$false
     $devStop=''
     $devCameraRead=[DateTime]::MinValue
@@ -406,11 +413,33 @@ function Invoke-InlineLobby {
                 Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
             }
             $devRequest=Read-InlineLobbyRequest 'dev-stop' @('stop')
+            $devStart=Read-InlineLobbyRequest 'dev-start' @('start')
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
+            if($join -ceq 'devtest'){$devStart='start';$join=$null}
             if($devRequest){
                 $devCamera=$null
+                $devFailure=''
                 $devStop=Request-InlineDevClose $identity
-                if($join -ceq 'devtest'){$join=$null}
+                $devStart=$null
+            }
+            if($devStart){
+                $devStop=''
+                $devFailure=''
+                if($script:devSpectator.pid){
+                    $existing=Get-Process -Id $script:devSpectator.pid -ErrorAction SilentlyContinue
+                    try{
+                        if(!$existing -or $existing.HasExited -or
+                           $existing.StartTime.ToUniversalTime().ToFileTimeUtc() -ne $script:devSpectator.created){
+                            $script:devSpectator=$null
+                        }
+                    }catch [System.InvalidOperationException]{$script:devSpectator=$null}
+                    finally{if($existing){$existing.Dispose()}}
+                }
+                try{[void](Open-LobbyClient -Kind devtest)}
+                catch{
+                    $devFailure=$_.Exception.Message
+                    $devCamera=@{detail=$devFailure}
+                }
             }
             if($join -and !$script:joinRestart){
                 $joinRevision++
@@ -418,7 +447,6 @@ function Invoke-InlineLobby {
                     $joinAllowed=$now.AddSeconds(5)
                     $kind=if($join -eq 'join'){'auto'}else{$join}
                     try{
-                        if($kind -ceq 'devtest'){$devStop=''}
                         $feedback=Open-LobbyClient -Kind $kind
                         $joinDetail=if($feedback -is [string]){$feedback}elseif($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
                             else{'Client launch requested. Join T or CT. F9 toggles control of your player. H opens teammate orders.'}
@@ -461,11 +489,35 @@ function Invoke-InlineLobby {
             if($script:devRunning -and ($now-$devCameraRead).TotalSeconds -ge 0.8){
                 $devCameraRead=$now
                 $devCamera=Read-InlineDevState $actor $identity
+                if(!$devCamera){$devCamera=@{}}
+                if(!$script:devSpectator -and !$devFailure -and $devCamera.player_pid -and $actor.host_team -cin 't','ct' -and
+                    $actor.teammate_userid -and $actor.teammate_userid -cne '0'){
+                    # The bot cannot be a spectator target before a verified ordinary player joins a team.
+                    try{[void](Open-LobbyClient -Kind devtest -DevPlayer $devCamera)}
+                    catch{$devFailure=$_.Exception.Message}
+                }
                 if($script:devSpectator -and !$devCamera.pid -and $now -gt $script:devSpectator.until -and !$script:devSpectator.timedOut){
                     [IO.File]::Delete($script:devSpectator.ticket)
-                    $joinDetail='Sandboxie camera could not be verified. Join a team in the ordinary client and check the spectator window.'
                     $script:devSpectator.timedOut=$true
-                }elseif($devCamera.pid){$script:devSpectator.until=$now.AddSeconds(50)}
+                }
+                if($devCamera.pid){
+                    $script:devSpectator.until=$now.AddSeconds(50)
+                    $script:devSpectator.timedOut=$false
+                }elseif($devFailure){
+                    $devCamera.detail=$devFailure
+                }elseif(!$devCamera.player_pid){
+                    $devCamera.detail='Waiting for the ordinary client. Use Join Studio server if needed, then choose T or CT.'
+                }elseif($actor.host_team -cnotin 't','ct'){
+                    $devCamera.detail='Ordinary client verified. Choose T or CT in that window.'
+                }elseif(!$actor.teammate_userid -or $actor.teammate_userid -ceq '0'){
+                    $devCamera.detail='Waiting for the local match to create the ReflexCore teammate.'
+                }elseif(!$script:devSpectator){
+                    $devCamera.detail='Waiting to verify the ordinary player before opening Sandboxie.'
+                }elseif($script:devSpectator.timedOut){
+                    $devCamera.detail='No verified ReflexCore camera from Sandboxie. Check the spectator window, then stop and start Dev test to retry.'
+                }else{
+                    $devCamera.detail='Sandboxie launched. Waiting for its ReflexCore camera.'
+                }
             }
             $key=ConvertTo-Json -InputObject @($detail,$joinDetail,$joinRevision,$actor,$learningRequest,$learningRequestId,$selectedPlayer,$devCamera,$devStop) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){
