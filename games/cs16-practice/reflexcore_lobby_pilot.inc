@@ -3,6 +3,9 @@
 new g_pilot_id, g_pilot_userid, g_pilot_life;
 new CsTeams:g_pilot_team;
 new Float:g_pilot_angles[3], Float:g_pilot_speed, Float:g_pilot_refresh;
+#define PILOT_REFRESH_SECONDS 0.15
+new g_pilot_contact, g_pilot_contact_userid, g_pilot_contact_life;
+new Float:g_pilot_contact_at;
 new Float:g_pilot_waypoint[3];
 new bool:g_pilot_waypoint_valid;
 new g_pilot_buttons, g_pilot_site=NAV_NONE;
@@ -12,6 +15,7 @@ new g_pilot_commands, g_pilot_motor_commands, g_pilot_post_commands, g_pilot_sta
 new Float:g_pilot_requested_forward, Float:g_pilot_actual_speed;
 new g_pilot_stamp, g_pilot_serial, g_pilot_api, g_pilot_ack, g_pilot_expected, g_pilot_applied;
 
+#if !defined REFLEXCORE_OWNER_BOTS_BUILD
 configure_listen_pilot()
 {
     if(is_dedicated_server()) return;
@@ -28,6 +32,7 @@ configure_listen_pilot()
     }
     set_cvar_num("rc_lobby_listen",1);
 }
+#endif
 
 bool:pilot_map_ready()
 {
@@ -59,6 +64,9 @@ bool:read_listen_lease(session[33])
 
 bool:pilot_host(id)
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    if(!lobby_is_local()) return false;
+#endif
     if(id<1 || id>get_maxplayers() || !get_cvar_num("sv_lan") ||
        !is_user_connected(id) || is_user_bot(id) || is_user_hltv(id) || spectator_client(id)) return false;
     if(is_dedicated_server())
@@ -88,7 +96,7 @@ release_pilot(const reason[], bool:notify=true)
     g_pilot_expected=0;
     set_pcvar_num(g_pilot_stamp,0);
     g_pilot_speed=g_pilot_refresh=0.0;
-    g_pilot_buttons=0;
+    g_pilot_buttons=g_pilot_contact=0;
     g_pilot_site=NAV_NONE;
     g_pilot_waypoint_valid=false;
     g_pilot_lease[0]=0;
@@ -265,16 +273,20 @@ bool:pilot_waypoint(id,const Float:origin[3],Float:point[3],trace)
     return true;
 }
 
-pilot_intent(id)
+pilot_intent(id,Float:now)
 {
     new Float:origin[3],Float:eye[3],Float:point[3],Float:target[3];
     new trace=create_tr2(),bool:retained;
     pev(id,pev_origin,origin);
     eye_position(id,eye);
     new contact=select_visible_contact(id,g_pilot_team,eye,g_pilot_angles[1],trace,target,retained,false);
+    g_pilot_contact=contact;
     g_pilot_buttons=0;g_pilot_speed=0.0;
     new clip,reserve,weapon=get_user_weapon(id,clip,reserve);
     if(contact){
+        g_pilot_contact_userid=get_user_userid(contact);
+        g_pilot_contact_life=g_player_life[contact];
+        g_pilot_contact_at=now;
         copy(g_pilot_stage,charsmax(g_pilot_stage),"contact");
         lobby_target_view(eye,target,g_pilot_angles[0],g_pilot_angles[1],false);
         if(clip>0 && weapon!=CSW_C4 && weapon!=CSW_KNIFE) g_pilot_buttons=IN_ATTACK;
@@ -291,6 +303,19 @@ pilot_intent(id)
     }else copy(g_pilot_stage,charsmax(g_pilot_stage),g_pilot_site!=NAV_NONE &&
         nav_at(origin,g_nav_node[g_pilot_site],22.0) ? "at_site" : "no_route");
     free_tr2(trace);
+}
+
+pilot_cached_buttons(id,Float:now)
+{
+    // Planting has no contact. A lost combat contact only clears the cached
+    // automatic attack, leaving a fresh target selection to the normal refresh.
+    if(!g_pilot_contact || !(g_pilot_buttons&IN_ATTACK)) return g_pilot_buttons;
+    new Float:eye[3],Float:point[3],trace=create_tr2();
+    eye_position(id,eye);
+    if(!revalidate_visible_contact(id,g_pilot_team,g_pilot_contact,g_pilot_contact_userid,g_pilot_contact_life,
+        eye,point,trace,g_pilot_contact_at,now,PILOT_REFRESH_SECONDS)) g_pilot_buttons&=~IN_ATTACK;
+    free_tr2(trace);
+    return g_pilot_buttons;
 }
 
 public pilot_command(id,cmd,seed)
@@ -318,15 +343,17 @@ public pilot_command(id,cmd,seed)
         return FMRES_IGNORED;
     }
     new Float:now=get_gametime();
+    new buttons;
     if(now>=g_pilot_refresh){
-        pilot_intent(id);
-        g_pilot_refresh=now+0.15;
-    }
+        pilot_intent(id,now);
+        g_pilot_refresh=now+PILOT_REFRESH_SECONDS;
+        buttons=g_pilot_buttons;
+    }else buttons=pilot_cached_buttons(id,now);
     set_uc(cmd,UC_ViewAngles,g_pilot_angles);
     set_uc(cmd,UC_ForwardMove,g_pilot_speed);
     get_uc(cmd,UC_ForwardMove,g_pilot_requested_forward);
     if(g_pilot_requested_forward>0.0 && g_pilot_motor_commands<1000000) g_pilot_motor_commands++;
-    set_uc(cmd,UC_Buttons,get_uc(cmd,UC_Buttons)|g_pilot_buttons);
+    set_uc(cmd,UC_Buttons,get_uc(cmd,UC_Buttons)|buttons);
     set_pev(id,pev_angles,g_pilot_angles);
     set_pev(id,pev_fixangle,1);
     // One exactly representable stamp binds the PM_Move handoff to this

@@ -6,7 +6,7 @@ enum CsTeams { CS_TEAM_T=1, CS_TEAM_CT=2 };
 new g_userid[PLAYER_COUNT+1],g_player_life[PLAYER_COUNT+1];
 new CsTeams:g_team[PLAYER_COUNT+1],bool:g_alive[PLAYER_COUNT+1];
 new Float:g_origin[PLAYER_COUNT+1][3],bool:g_visible[3][PLAYER_COUNT+1];
-new g_invalid_trace;
+new g_invalid_trace,g_trace_count,g_replace_during_trace,g_change_team_during_trace;
 
 get_maxplayers() {return PLAYER_COUNT;}
 get_user_userid(id) {return g_userid[id];}
@@ -32,13 +32,17 @@ Float:angle_delta(Float:value,Float:current) {
     return delta;
 }
 bool:known_enemy(id,CsTeams:team,observer) {
-    return id!=observer && g_alive[id] && g_team[id]!=team;
+    return id>=1 && id<=PLAYER_COUNT && id!=observer && g_alive[id] && g_team[id]!=team;
 }
 bool:visible_body(id,const Float:eye[3],Float:point[3],trace,observer) {
     if(observer<1 || observer>2 || trace!=observer+10 || eye[0]!=g_origin[observer][0]){
         g_invalid_trace++;
         return false;
     }
+    g_trace_count++;
+    if(id==g_replace_during_trace) g_userid[id]++;
+    if(id==g_change_team_during_trace) g_team[id]=g_team[observer];
+    copy_point(point,g_origin[id]);
     point[2]+=12.0;
     return g_visible[observer][id];
 }
@@ -50,6 +54,11 @@ Float:fixture_abs(Float:value) {return value<0.0 ? 0.0-value : value;}
 contact_for(observer,Float:target[3],&bool:retained,bool:tracking,prior=0,userid=0,life=0) {
     return select_visible_contact(observer,g_team[observer],g_origin[observer],0.0,observer+10,
         target,retained,tracking,prior,userid,life);
+}
+
+bool:validate_for(observer,Float:target[3],userid,life,Float:seen,Float:now) {
+    return revalidate_visible_contact(observer,g_team[observer],3,userid,life,g_origin[observer],
+        target,observer+10,seen,now,0.15);
 }
 
 main()
@@ -98,5 +107,26 @@ main()
     if(contact_for(1,target,retained,true)!=3 || contact_for(2,target,retained,false)!=0) return __LINE__;
     g_origin[3][0]+=1.0;
     if(contact_for(1,target,retained,true)!=0 || contact_for(2,target,retained,false)!=0) return __LINE__;
+
+    g_origin[3][0]=200.0;
+    g_visible[1][3]=true;g_visible[2][3]=false;
+    if(!validate_for(1,target,13,2,10.0,10.1) || target[0]!=200.0 || target[2]!=12.0) return __LINE__;
+    if(validate_for(2,target,13,2,10.0,10.1) || target[0]!=200.0) return __LINE__;
+    new traces=g_trace_count;
+    if(validate_for(1,target,13,2,1.0,0.95) || validate_for(1,target,13,2,0.0,0.15) ||
+        validate_for(1,target,13,2,0.0,0.16) || validate_for(1,target,14,2,10.0,10.1) ||
+        validate_for(1,target,13,3,10.0,10.1) || validate_for(1,target,0,2,10.0,10.1) ||
+        g_trace_count!=traces || target[0]!=200.0) return __LINE__;
+    g_origin[3][0]=250.0;g_replace_during_trace=3;
+    if(validate_for(1,target,13,2,10.0,10.1) || target[0]!=200.0 || g_userid[3]!=14) return __LINE__;
+    if(contact_for(1,target,retained,true,3,14,2)!=0 || target[0]!=200.0 || g_userid[3]!=15) return __LINE__;
+    g_replace_during_trace=0;
+    g_change_team_during_trace=3;
+    if(validate_for(1,target,15,2,10.0,10.0) || target[0]!=200.0 || g_team[3]!=CS_TEAM_T) return __LINE__;
+    g_team[3]=CS_TEAM_CT;
+    if(contact_for(1,target,retained,true,3,15,2)!=0 || target[0]!=200.0 || g_team[3]!=CS_TEAM_T) return __LINE__;
+    g_change_team_during_trace=0;
+    g_team[3]=CS_TEAM_CT;
+    if(!validate_for(1,target,15,2,10.0,10.0) || target[0]!=250.0) return __LINE__;
     return g_invalid_trace ? __LINE__ : 0;
 }

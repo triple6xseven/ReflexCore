@@ -166,14 +166,20 @@ engine trace. Losing line of sight removes the target from consideration.
 Only the teammate can prefer a previously observed opponent, and that
 preference requires the same userid and life in the same slot. A failed
 selection does not update the teammate's last-seen position. F9 chooses the
-nearest eligible visible opponent on each refresh. Permission, firing,
+nearest eligible visible opponent on each refresh. Between refreshes, F9
+clears a cached combat attack if the target has expired, changed identity or
+lost line of sight. It considers another attack at the next normal refresh.
+Planting and reload requests keep their existing behavior. Permission,
 movement recovery and last-seen behavior remain with their current callers.
+The cache check verifies the contact. Firing angles, weapon state and shot
+results require separate engine verification.
 
 The [offline Pawn fixture](../games/cs16-practice/fixtures/test_lobby_contact.sma)
 exercises the production selector with independent observer traces. It covers
 occlusion, contact loss, stale userid and life, retention, targets behind the
-fresh acquisition cone and the existing range boundaries. Live F9 and bot
-combat comparisons remain separate engine qualification.
+fresh acquisition cone and the existing range boundaries. It also checks the
+expiry boundary, future timestamps and a slot replacement during a trace.
+Live F9 and bot combat comparisons remain separate engine qualification.
 
 ## Historical teammate hotkey check
 

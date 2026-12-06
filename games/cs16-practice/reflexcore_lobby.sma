@@ -3,6 +3,9 @@
 #include <fun>
 #include <hamsandwich>
 #include "reflexcore_lobby_view.inc"
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    new bool:g_owner_bots_enabled;
+#endif
 #include "reflexcore_lobby_actor.inc"
 #include "reflexcore_lobby_pilot.inc"
 #include "reflexcore_lobby_practice.inc"
@@ -11,8 +14,28 @@ new g_ammo[33], g_bhop[33];
 new g_watch[33], g_watch_life[33];
 #include "reflexcore_lobby_dev_spectator.inc"
 new Float:g_lastChange;
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    #include "reflexcore_owner_bots.inc"
+#endif
 public plugin_init()
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    register_plugin("ReflexCore Owner Bots", LOBBY_VERSION, "ReflexCore");
+    if(!is_dedicated_server()) return;
+    register_srvcmd("rc_reflex_owner_bots","manage_owner_bots");
+    load_navigation();
+    register_actor_senses();
+    register_event("HLTV","actor_new_round","a","1=0","2=0");
+    register_logevent("actor_live_round",2,"1=Round_Start");
+    register_logevent("owner_bots_round_end",2,"1=Round_End");
+    register_logevent("actor_bomb_drop",3,"2=Dropped_The_Bomb");
+    register_logevent("actor_bomb_pickup",3,"2=Got_The_Bomb");
+    register_forward(FM_StartFrame,"lobby_tick");
+    RegisterHam(Ham_Spawn,"player","lobby_spawn",1);
+    RegisterHam(Ham_Killed,"player","actor_death",1);
+    RegisterHam(Ham_TraceAttack,"player","actor_hit",1);
+    RegisterHam(Ham_TakeDamage,"player","actor_under_fire",1);
+#else
     register_plugin("ReflexCore Local Lobby", LOBBY_VERSION, "ReflexCore");
     register_clcmd("rc_lobby", "show_lobby");
     // Older open clients still have rc_lobby_enable bound to F9.
@@ -69,10 +92,14 @@ public plugin_init()
     register_logevent("lobby_round_end",2,"1=Round_End");
     register_event("TeamInfo","team_changed","a");
     register_event("CurWeapon", "supply_ammo", "be", "1=1");
+#endif
 }
 
 bool:lobby_is_local()
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    return false;
+#else
     if (!is_dedicated_server() || !get_cvar_num("sv_lan"))
         return false;
     new bindip[32];
@@ -80,6 +107,7 @@ bool:lobby_is_local()
     new host[32];
     get_cvar_string("rc_lobby_host", host, charsmax(host));
     return equal(bindip, "127.0.0.1") || (host[0] && (equal(bindip, host) || equal(bindip, "0.0.0.0")));
+#endif
 }
 
 bool:local_player(id)
@@ -293,6 +321,9 @@ public client_putinserver(id) {
     }
 }
 public client_disconnected(id) {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    owner_bots_observe_disconnect(id);
+#else
     if (g_practice_owner == id || id == g_reflex) stop_aim_practice();
     g_practice_target[id]=0;
     g_watch[id]=0;
@@ -300,6 +331,7 @@ public client_disconnected(id) {
     remove_task(13000+id);
     if (get_user_userid(id) == g_leader_userid) g_leader_userid=0;
     if (g_pilot_id == id) release_pilot("disconnected", false);
+#endif
 }
 public team_changed(){
     new id=read_data(1);
