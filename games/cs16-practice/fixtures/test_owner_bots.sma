@@ -21,7 +21,9 @@ new g_ordered[PLAYER_LIMIT+1], bool:g_no_control_before_kick;
 new bool:g_slot_busy[PLAYER_LIMIT+1], bool:g_connected[PLAYER_LIMIT+1];
 new bool:g_live_bot[PLAYER_LIMIT+1], bool:g_fake_flag[PLAYER_LIMIT+1], bool:g_remove_works=true;
 new bool:g_connect_works=true, bool:g_join_works=true, bool:g_create_works=true;
-new bool:g_replace_during_connect, bool:g_reenter_console;
+new bool:g_replace_during_connect, bool:g_reenter_console, bool:g_allocate_distinct_userids;
+new g_fail_create_call, g_fail_team_call, g_failed_kick_userid, g_flip_team_call;
+new g_preset_admitted, g_preset_rolled_back, g_preset_rollback_incomplete;
 
 stock equal(const a[],const b[]){
     new i;
@@ -37,7 +39,13 @@ stock is_dedicated_server(){return g_dedicated;}
 stock get_mapname(name[],limit){assign_text(name,g_correct_map ? "de_dust2" : "other",limit);}
 stock read_argc(){return g_argc;}
 stock read_argv(index,arg[],limit){assign_text(arg,index==1 ? g_action : g_argument,limit);}
-stock server_print(const format[],any:...){return format[0];}
+stock server_print(const format[],any:...){
+    if(equal(format,"[ReflexCore] Preset admitted: %d T and %d CT Reflex bots.")) g_preset_admitted++;
+    if(equal(format,"[ReflexCore] Preset refused. Its admissions were rolled back.")) g_preset_rolled_back++;
+    if(equal(format,"[ReflexCore] Preset refused. Rollback incomplete; check status and retry remove."))
+        g_preset_rollback_incomplete++;
+    return format[0];
+}
 stock get_playersnum(connecting){
     new count=g_occupied;
     for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++)
@@ -73,7 +81,7 @@ stock clear_client(slot){
 stock engfunc(op,any:...){
     if(op!=EngFunc_CreateFakeClient) return 1;
     g_create_calls++;
-    if(!g_create_works) return 0;
+    if(!g_create_works || g_create_calls==g_fail_create_call) return 0;
     for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++){
         if(g_slot_busy[slot]) continue;
         g_allocating=slot;
@@ -94,7 +102,10 @@ stock dllfunc(op,any:...){
             g_live_userid[slot]=93;
             g_connected[slot]=true;
             g_live_bot[slot]=false;
-        }else g_live_userid[slot]=g_next_userid;
+        }else{
+            g_live_userid[slot]=g_next_userid;
+            if(g_allocate_distinct_userids) g_next_userid++;
+        }
         return g_connect_works;
     }
     if(op==DLLFunc_ClientPutInServer){
@@ -121,9 +132,13 @@ stock num_to_str(value,text[],limit){
     text[written]=0;
 }
 stock engclient_cmd(id,const command[],const value[]){
-    if(g_join_works){
+    if(g_join_works && g_create_calls!=g_fail_team_call){
         if(equal(command,"jointeam")) g_team[id]=value[0]-'0';
-        if(equal(command,"joinclass")){g_joining_state[id]=0;g_fake_flag[id]=false;}
+        if(equal(command,"joinclass")){
+            g_joining_state[id]=0;
+            g_fake_flag[id]=false;
+            if(g_create_calls==g_flip_team_call) g_team[FIRST_SLOT]=_:CS_TEAM_CT;
+        }
     }
 }
 stock CsTeams:cs_get_user_team(id){return CsTeams:g_team[id];}
@@ -137,7 +152,7 @@ stock server_exec(){
     for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++){
         if(g_queued_userid<=0 || g_queued_userid!=g_live_userid[slot]) continue;
         g_no_control_before_kick=!owned_actor(slot);
-        if(g_remove_works){
+        if(g_remove_works && g_queued_userid!=g_failed_kick_userid){
             owner_bots_observe_disconnect(slot);
             // Model the production disconnect callback's exact active identity check.
             if(g_owner_active[slot]==g_live_userid[slot] && g_owner_active_serial[slot]==g_live_serial[slot])
@@ -345,6 +360,71 @@ main()
     }
     exercise("disable");
     if(g_owner_bots_enabled || g_kick_calls!=kick_before+4 || get_playersnum(1)) return __LINE__;
+    // Presets leave unrelated engine clients in place and use the same authority.
+    g_occupied=1;
+    g_allocate_distinct_userids=true;
+    g_next_userid=301;
+    create_before=g_create_calls;
+    kick_before=g_kick_calls;
+    order_before=g_order_calls;
+    exercise("preset","duel"); // Disabled.
+    exercise("enable");
+    exercise("preset","4v4");
+    g_correct_map=false;
+    exercise("preset","duel");
+    g_correct_map=true;
+    g_occupied=2;
+    exercise("preset","2v2"); // Would consume the human seat.
+    if(g_create_calls!=create_before || g_kick_calls!=kick_before || g_order_calls!=order_before) return __LINE__;
+    g_occupied=1;
+    exercise("preset","duel");
+    if(g_preset_admitted!=1 || !owned_actor(FIRST_SLOT) || !owned_actor(SECOND_SLOT) ||
+        owner_bots_actor_userid(FIRST_SLOT)!=301 || owner_bots_actor_userid(SECOND_SLOT)!=302 ||
+        g_team[FIRST_SLOT]!=_:CS_TEAM_T || g_team[SECOND_SLOT]!=_:CS_TEAM_CT) return __LINE__;
+    exercise("preset","2v2");
+    if(g_create_calls!=create_before+2 || g_kick_calls!=kick_before || g_order_calls!=order_before+2) return __LINE__;
+    exercise("remove");
+
+    exercise("preset","2v2");
+    if(g_preset_admitted!=2 || g_create_calls!=create_before+6 || get_playersnum(1)!=5) return __LINE__;
+    for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++){
+        if(!owned_actor(slot) || owner_bots_actor_userid(slot)!=303+slot-FIRST_SLOT ||
+            g_team[slot]!=_:(slot%2 ? CS_TEAM_T : CS_TEAM_CT)) return __LINE__;
+    }
+    exercise("remove");
+
+    // Do not publish success or apply orders if the engine does not finish the roster.
+    kick_before=g_kick_calls;
+    order_before=g_order_calls;
+    g_fail_create_call=g_create_calls+3;
+    exercise("preset","2v2");
+    if(g_preset_rolled_back!=1 || g_kick_calls!=kick_before+2 || g_order_calls!=order_before ||
+        get_playersnum(1)!=1 || owner_bots_slot_reserved()) return __LINE__;
+    g_fail_create_call=0;
+
+    // A later team move invalidates the first bot's team before success.
+    kick_before=g_kick_calls;
+    g_flip_team_call=g_create_calls+4;
+    exercise("preset","2v2");
+    if(g_preset_rolled_back!=2 || g_preset_admitted!=2 || g_kick_calls!=kick_before+4 ||
+        g_order_calls!=order_before || get_playersnum(1)!=1) return __LINE__;
+    g_flip_team_call=0;
+
+    // A failed rollback of the pending seat leaves it quarantined and announced.
+    g_fail_team_call=g_create_calls+3;
+    g_failed_kick_userid=g_next_userid+2;
+    kick_before=g_kick_calls;
+    exercise("preset","2v2");
+    if(g_preset_rollback_incomplete!=1 || g_kick_calls!=kick_before+3 || g_order_calls!=order_before ||
+        owned_actor(FIRST_SLOT) || owned_actor(SECOND_SLOT) || owned_actor(5) ||
+        !owner_bots_slot_reserved() || g_owner_userid!=g_failed_kick_userid || get_playersnum(1)!=2) return __LINE__;
+    create_before=g_create_calls;
+    exercise("preset","duel");
+    if(g_create_calls!=create_before) return __LINE__;
+    g_failed_kick_userid=0;
+    exercise("remove");
+    if(owner_bots_slot_reserved() || get_playersnum(1)!=1) return __LINE__;
+
     owner_bots_round_end();
     return g_frozen ? 0 : __LINE__;
 }
