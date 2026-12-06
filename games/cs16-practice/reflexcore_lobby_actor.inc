@@ -120,8 +120,13 @@ cancel_approach(reason)
 
 bool:owned_reflex()
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    return owner_bots_matches_slot(g_reflex,g_reflex_userid) &&
+        is_user_connected(g_reflex) && is_user_bot(g_reflex);
+#else
     return g_reflex>0 && is_user_connected(g_reflex) && is_user_bot(g_reflex)
         && get_user_userid(g_reflex)==g_reflex_userid;
+#endif
 }
 
 actor_reason(const goal[],const reason[])
@@ -175,36 +180,15 @@ remove_reflex()
     reset_actor_life();
 }
 
-create_lobby_player(const name[],team)
-{
-    if (get_playersnum(1) >= get_maxplayers()) return 0;
-    new reject[128],bot=engfunc(EngFunc_CreateFakeClient,name);
-    if(bot<=0) return 0;
-    engfunc(EngFunc_FreeEntPrivateData,bot);
-    dllfunc(MetaFunc_CallGameEntity,"player",bot);
-    if(!dllfunc(DLLFunc_ClientConnect,bot,name,"127.0.0.1",reject)){
-        new userid=get_user_userid(bot);
-        if(userid>0) server_cmd("kick #%d",userid);
-        return 0;
-    }
-    dllfunc(DLLFunc_ClientPutInServer,bot);
-    set_pev(bot,pev_flags,pev(bot,pev_flags)|FL_FAKECLIENT|FL_CLIENT);
-    new Float:angles[3],value[2];
-    num_to_str(team,value,charsmax(value));
-    for(new i=0;i<4 && get_ent_data(bot,"CBasePlayer","m_iJoiningState")!=4;i++)
-        engfunc(EngFunc_RunPlayerMove,bot,angles,0.0,0.0,0.0,0,0,1);
-    engclient_cmd(bot,"jointeam",value);
-    engclient_cmd(bot,"joinclass","1");
-    for(new i=0;i<4 && get_ent_data(bot,"CBasePlayer","m_iJoiningState")!=0;i++)
-        engfunc(EngFunc_RunPlayerMove,bot,angles,0.0,0.0,0.0,0,0,1);
-    if(_:cs_get_user_team(bot)==team) return bot;
-    if(get_user_userid(bot)>0) server_cmd("kick #%d",get_user_userid(bot));
-    return 0;
-}
+#include "reflexcore_lobby_fakeclient.inc"
 
 bool:join_reflex(team,leader)
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    new bot=create_lobby_player("ReflexCore [BOT]",team);
+#else
     new bot=create_lobby_player("ReflexCore",team);
+#endif
     if (!bot) return false;
     g_reflex=bot;
     g_reflex_userid=get_user_userid(bot);
@@ -770,6 +754,9 @@ switch_combat_weapon()
 
 public lobby_tick()
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    if(!g_owner_bots_enabled) return;
+#endif
     if(!owned_reflex() || !is_user_alive(g_reflex)) return;
     new CsTeams:team=cs_get_user_team(g_reflex);
     if(team!=CS_TEAM_CT && team!=CS_TEAM_T) return;
@@ -781,7 +768,11 @@ public lobby_tick()
     new Float:tick_interval=dt;
     dt=floatmin(dt,0.05);
     buy_actor(team,now);
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    if(g_frozen) return;
+#else
     if(g_frozen || !lobby_is_local()) return;
+#endif
     new Float:origin[3],Float:eye[3],Float:target[3],Float:punch[3],Float:velocity[3],Float:angles[3];
     pev(g_reflex,pev_origin,origin);eye_position(g_reflex,eye);
     sample_actor_motion(origin,tick_interval,now);

@@ -104,6 +104,19 @@ function Wait-Result([scriptblock]$Condition,[string]$Reason){
     }while($clock.Elapsed.TotalSeconds -lt 8)
     throw $Reason
 }
+function Update-ActorFixture([scriptblock]$Write){
+    # The service opens status.txt with read sharing while parsing its lines.
+    # Retry only sharing collisions and keep all freshness checks intact.
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        try{& $Write;return}
+        catch [IO.IOException]{
+            if(($_.Exception.GetBaseException().HResult -band 0xffff) -notin 32,33 -or
+                $clock.ElapsedMilliseconds -ge 500){throw}
+        }
+        Start-Sleep -Milliseconds 20
+    }while($true)
+}
 function Read-PublishedFile([string]$Path){
     # Match the Studio reader: allow the writer to atomically replace a receipt
     # while we hold an open handle to its previous generation.
@@ -119,6 +132,24 @@ function Read-State([string]$Session){
 }
 $ticket=$null
 try{
+    $lockFixture=Join-Path $fixture 'actor-lock-fixture.txt'
+    [IO.File]::WriteAllLines($lockFixture,@('learning_mode=off','learning_memory_rejected=0'))
+    $reader=[IO.File]::ReadLines($lockFixture).GetEnumerator()
+    try{
+        if(!$reader.MoveNext()){throw 'The fixture could not hold the same read handle as the service.'}
+        $attempts=[int[]]@(0)
+        $stamp=[DateTime]::UtcNow.AddSeconds(-10)
+        Update-ActorFixture {
+            $attempts[0]++
+            if($attempts[0] -eq 2){$reader.Dispose()}
+            [IO.File]::SetLastWriteTimeUtc($lockFixture,$stamp)
+        }
+    }finally{$reader.Dispose()}
+    if($attempts[0] -ne 2 -or [IO.File]::GetLastWriteTimeUtc($lockFixture) -ne $stamp -or
+        [IO.File]::ReadAllLines($lockFixture)[0] -cne 'learning_mode=off'){
+        throw 'A read sharing collision did not retry the exact fixture update.'
+    }
+
     $cancelled=New-Session -AlreadyCancelled
     Wait-Result {(Read-State $cancelled).state -eq 'stopped'} 'Pre-start cancellation did not yield stopped.'
     if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'Pre-start cancellation created an owned child.'}
@@ -177,7 +208,7 @@ try{
     $secondId=[guid]::NewGuid().ToString('N')
     $learningPath=Join-Path $live 'learning.request'
     $actorFile=Join-Path $fixture 'cstrike/addons/reflex-lobby/status.txt'
-    [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow)
+    Update-ActorFixture { [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow) }
     [IO.File]::WriteAllText($learningPath,"$firstId learn")
     Wait-Result { (Read-State $live).learning_request_id -ceq $firstId } 'First Learning dispatch was lost.'
     [IO.File]::WriteAllText($learningPath,"$secondId observe")
@@ -185,7 +216,7 @@ try{
     # while the two real runtime requests run, then assert against one packet.
     $dispatchWatch=[Diagnostics.Stopwatch]::StartNew()
     do{
-        [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow)
+        Update-ActorFixture { [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow) }
         $pending=Read-State $live
         if($pending.learning_request_id -ceq $secondId -and $pending.actor){break}
         Start-Sleep -Milliseconds 50
@@ -205,27 +236,27 @@ try{
     $identity=Split-Path $live -Leaf
     $actorLines=@('schema=reflexcore.cs16.actor.v1',"actor_session=$identity","learning_session=$identity",
         'learning_memory_rejected=0')
-    [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=learn',"learning_request=$firstId")))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=learn',"learning_request=$firstId"))) }
     Wait-Result { (Read-State $live).actor.learning_request -ceq $firstId } 'Delayed actor observation not received.'
     if((Read-State $live).learning_request_id -cne $secondId){throw 'A delayed actor report replaced the latest dispatch.'}
-    [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId",'learning_admitted=1')))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId",'learning_admitted=1'))) }
     Wait-Result { $a=(Read-State $live).actor; $a.learning_mode -ceq 'observe' -and
         $a.learning_request -ceq $secondId -and $a.learning_session -ceq $identity -and $a.learning_admitted -ceq '1' } 'Exact actor acknowledgement and counter were lost.'
     $foreign=[guid]::NewGuid().ToString('N')
-    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"learning_session=$foreign",
-        "learning_request=$secondId",'learning_mode=observe','learning_memory_rejected=0'))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"learning_session=$foreign",
+        "learning_request=$secondId",'learning_mode=observe','learning_memory_rejected=0')) }
     Wait-Result { $state=Read-State $live; $state.state -ceq 'running' -and !$state.actor } 'A foreign session supplied an acknowledgement for this request.'
-    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"actor_session=$identity",
-        'learning_mode=off','pilot_mode=manual','learning_memory_rejected=0'))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"actor_session=$identity",
+        'learning_mode=off','pilot_mode=manual','learning_memory_rejected=0')) }
     Wait-Result { $a=(Read-State $live).actor; $a.actor_session -ceq $identity -and
         $a.learning_mode -ceq 'off' -and $a.pilot_mode -ceq 'manual' -and !$a.learning_session -and !$a.learning_request } 'Player control depended on an available Learning dataset.'
-    [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId")))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId"))) }
     Wait-Result { (Read-State $live).actor.learning_session -ceq $identity } 'The current actor did not recover after the foreign report.'
-    [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-10))
+    Update-ActorFixture { [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-10)) }
     Wait-Result { $state=Read-State $live; $state.state -ceq 'running' -and !$state.actor } 'An expired observation remained live.'
 
-    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"learning_session=$identity",
-        "learning_request=$secondId",'learning_mode=observe'))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"learning_session=$identity",
+        "learning_request=$secondId",'learning_mode=observe')) }
     Start-Sleep -Milliseconds 400
     if((Read-State $live).actor){throw 'An incomplete actor write acknowledged the mode.'}
 
@@ -256,9 +287,9 @@ try{
                 [IO.File]::WriteAllText($binding,'bind "F9" "old_action"')
                 [IO.File]::WriteAllText(($binding+'.reflex-'+$originalHash+'.bak'),'damaged backup')
             }
-            [IO.File]::WriteAllLines($actorFile,$gameStatus)
-            if($case -eq 'foreign'){[IO.File]::WriteAllLines($actorFile,($gameStatus -replace $identity,$foreign))}
-            if($case -eq 'stale'){[IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-12))}
+            Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,$gameStatus) }
+            if($case -eq 'foreign'){Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,($gameStatus -replace $identity,$foreign)) }}
+            if($case -eq 'stale'){Update-ActorFixture { [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-12)) }}
             $request=[guid]::NewGuid().ToString('N')
             $mode=if($case -eq 'disconnected'){'disconnected'}else{'connected'}
             $user=if($case -eq 'changed_user'){18}elseif($case -eq 'connected'){0}else{17}
@@ -289,7 +320,7 @@ try{
             }
         }
     }finally{$udp.Dispose()}
-    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1','team=ct','goal=regroup','learning_mode=off'))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1','team=ct','goal=regroup','learning_mode=off')) }
     Wait-Result { $a=(Read-State $live).actor; $a.team -ceq 'ct' -and !$a.learning_session -and !$a.learning_request } 'Legacy actor diagnostics disappeared.'
     [IO.File]::WriteAllText($learningPath,'off')
     Wait-Result { $id=(Read-State $live).learning_request_id; $id -cmatch '^[0-9a-f]{32}$' -and $id -cne $secondId } 'Legacy requests were not accepted.'
@@ -303,7 +334,7 @@ try{
         throw 'The worker hid the locked-ticket cleanup error.'
     }
     $liveProcess.Dispose()
-    'PASS: inline lobby ownership, LAN refusal without fallback, pre-start cancellation, pending orders, isolated F9 disconnect/reconnect, ignored legacy hotkey, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
+    'PASS: inline lobby ownership, LAN refusal without fallback, pre-start cancellation, pending orders, actor publication sharing recovery, isolated F9 disconnect/reconnect, ignored legacy hotkey, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
 }finally{
     if($ticket){$ticket.Dispose()}
     try{
