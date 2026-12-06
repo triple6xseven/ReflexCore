@@ -47,7 +47,9 @@ bool:owner_bots_matches_slot(slot,userid)
 {
     return slot>0 && slot==g_owner_slot && userid>0 && userid==g_owner_userid &&
         !g_owner_disconnected && get_user_userid(slot)==userid && pev_valid(slot) &&
-        pev_serial(slot)==g_owner_slot_serial && (pev(slot,pev_flags)&FL_FAKECLIENT);
+        pev_serial(slot)==g_owner_slot_serial &&
+        // The GameDLL can clear the edict flag while a connected bot joins.
+        (is_user_connected(slot) ? is_user_bot(slot)!=0 : (pev(slot,pev_flags)&FL_FAKECLIENT)!=0);
 }
 #endif
 

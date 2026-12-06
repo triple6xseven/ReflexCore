@@ -12,7 +12,7 @@ new bool:g_owner_bots_enabled, bool:g_frozen, bool:g_dedicated=true, bool:g_corr
 new g_reflex, g_reflex_userid, g_leader_userid, g_nav_count=4, g_nav_site[2]={2,3};
 new g_argc=2, g_action[12], g_occupied, g_create_calls, g_kick_calls, g_put_calls, g_order_calls;
 new g_live_userid, g_live_serial, g_next_userid=17, g_joining_state, g_team, g_queued_userid;
-new bool:g_slot_busy, bool:g_connected, bool:g_live_bot, bool:g_remove_works=true;
+new bool:g_slot_busy, bool:g_connected, bool:g_live_bot, bool:g_fake_flag, bool:g_remove_works=true;
 new bool:g_connect_works=true, bool:g_join_works=true, bool:g_create_works=true;
 new bool:g_replace_during_connect, bool:g_reenter_console;
 
@@ -39,8 +39,8 @@ stock is_user_bot(id){return id==3 && g_live_bot;}
 stock get_user_userid(id){return id==3 ? g_live_userid : 0;}
 stock pev_serial(id){return id==3 ? g_live_serial : 0;}
 stock pev_valid(id){return id==3 && g_slot_busy;}
-stock pev(id,field){return field==pev_flags && is_user_bot(id) ? FL_FAKECLIENT : 0;}
-stock set_pev(id,field,flags){if(id==3 && field==pev_flags) g_live_bot=bool:(flags&FL_FAKECLIENT);}
+stock pev(id,field){return field==pev_flags && id==3 && g_fake_flag ? FL_FAKECLIENT : 0;}
+stock set_pev(id,field,flags){if(id==3 && field==pev_flags) g_fake_flag=bool:(flags&FL_FAKECLIENT);}
 stock bool:owned_reflex(){return owner_bots_matches_slot(g_reflex,g_reflex_userid) &&
     is_user_connected(g_reflex) && is_user_bot(g_reflex);}
 stock reset_actor_life(){}
@@ -48,7 +48,7 @@ stock engfunc(op,any:...){
     if(op!=EngFunc_CreateFakeClient) return 1;
     g_create_calls++;
     if(!g_create_works || g_slot_busy) return 0;
-    g_slot_busy=g_live_bot=true;
+    g_slot_busy=g_live_bot=g_fake_flag=true;
     g_live_userid=0; // AMXX has not registered this client before ClientConnect.
     g_live_serial++;
     g_joining_state=4;
@@ -78,7 +78,7 @@ stock num_to_str(value,text[],limit){if(limit>=1){text[0]='0'+value;text[1]=0;}}
 stock engclient_cmd(id,const command[],const value[]){
     if(id==3 && g_join_works){
         if(equal(command,"jointeam")) g_team=value[0]-'0';
-        if(equal(command,"joinclass")) g_joining_state=0;
+        if(equal(command,"joinclass")){g_joining_state=0;g_fake_flag=false;}
     }
 }
 stock CsTeams:cs_get_user_team(id){return CsTeams:(id==3 ? g_team : 0);}
@@ -141,7 +141,13 @@ main()
     g_occupied=2;
     exercise("add_ct");
     exercise("add_t");
-    if(g_create_calls!=1 || g_team!=_:CS_TEAM_CT || g_order_calls!=1 || !owned_reflex()) return __LINE__;
+    if(g_create_calls!=1 || g_team!=_:CS_TEAM_CT || g_order_calls!=1 || g_fake_flag || !owned_reflex()) return __LINE__;
+    g_live_bot=false;
+    g_fake_flag=true;
+    // A connected player needs the AMXX bot witness even if the raw flag is set.
+    if(owned_reflex() || owner_bots_matches_slot(3,g_live_userid) || !owner_bots_slot_reserved()) return __LINE__;
+    g_live_bot=true;
+    g_fake_flag=false;
     g_live_serial++;
     // Neither actor control nor cleanup owns a different edict with the same numeric userid.
     if(owned_reflex() || owner_bots_matches_slot(3,g_live_userid) || !owner_bots_slot_reserved()) return __LINE__;
