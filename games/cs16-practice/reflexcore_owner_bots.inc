@@ -71,11 +71,13 @@ public manage_owner_bots()
             server_print("[ReflexCore] Owner bot commands enabled.");
         }
     }else if(equal(action,"remove") || (argc==2 && equal(action,"disable"))){
-        new text[12],userid;
+        new text[12], userid;
         if(argc==3){
             read_argv(2,text,charsmax(text));
-            userid=str_to_num(text);
-            if(userid<=0 || !is_str_num(text)){
+            new canonical[12];
+            if(strlen(text)<=10 && is_str_num(text)) userid=str_to_num(text);
+            num_to_str(userid,canonical,charsmax(canonical));
+            if(userid<=0 || !equal(text,canonical)){
                 server_print("[ReflexCore] Supply a positive userid to remove one bot.");
                 g_owner_bots_busy=false;
                 return PLUGIN_HANDLED;
