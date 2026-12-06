@@ -430,6 +430,7 @@ public sealed partial class StudioWindow
         fixture.Children.Add(fixtureButtons);
         advanced.Content = fixture;
         Space(diagnostics, advanced, 12);
+        BuildOwnerServers(Group("Servers", "\uE968"));
         Space(page, LivingCard(BuildPlayIntegration()), 10);
         var poll = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         poll.Tick += (_, _) => Refresh();

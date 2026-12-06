@@ -12,6 +12,7 @@ new g_pilot_commands, g_pilot_motor_commands, g_pilot_post_commands, g_pilot_sta
 new Float:g_pilot_requested_forward, Float:g_pilot_actual_speed;
 new g_pilot_stamp, g_pilot_serial, g_pilot_api, g_pilot_ack, g_pilot_expected, g_pilot_applied;
 
+#if !defined REFLEXCORE_OWNER_BOTS_BUILD
 configure_listen_pilot()
 {
     if(is_dedicated_server()) return;
@@ -28,6 +29,7 @@ configure_listen_pilot()
     }
     set_cvar_num("rc_lobby_listen",1);
 }
+#endif
 
 bool:pilot_map_ready()
 {
@@ -59,6 +61,9 @@ bool:read_listen_lease(session[33])
 
 bool:pilot_host(id)
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    if(!lobby_is_local()) return false;
+#endif
     if(id<1 || id>get_maxplayers() || !get_cvar_num("sv_lan") ||
        !is_user_connected(id) || is_user_bot(id) || is_user_hltv(id) || spectator_client(id)) return false;
     if(is_dedicated_server())

@@ -41,14 +41,22 @@ new bool:g_episode_contact;
 #include "reflexcore_lobby_navigation.inc"
 #include "reflexcore_lobby_senses.inc"
 
+bool:approach_life_matches()
+{
+    return g_reflex>0 && g_reflex_userid==g_lr_actor
+        && g_player_life[g_reflex]==g_lr_life && g_round==g_lr_round;
+}
+
 finish_approach(reason, const Float:origin[3], Float:now)
 {
     if(!g_lr_in_flight) return;
     if(learning_mode()==LEARN_OFF) reason=lr_mode_disabled;
     new elapsed=clamp(floatround((now-g_episode_start)*1000.0),1,LEARN_HORIZON);
-    new Float:distance=get_distance_f(origin,g_episode_goal);
+    new bool:current_life=approach_life_matches() && owned_reflex();
+    new Float:distance=current_life ? get_distance_f(origin,g_episode_goal) :
+        get_distance_f(g_episode_origin,g_episode_goal);
     new progress=clamp(floatround((g_episode_distance-distance)/g_episode_distance*10000.0),0,10000);
-    if(owned_reflex()) g_episode_last_hp=max(0,get_user_health(g_reflex));
+    if(current_life) g_episode_last_hp=max(0,get_user_health(g_reflex));
     learning_end_v2(reason,elapsed,progress,min(elapsed,g_episode_stall),
         clamp(g_episode_hp-g_episode_last_hp,0,100),g_episode_out);
     // Keep repeated plans for the same location from turning a stall into a sample stream.
@@ -77,6 +85,10 @@ start_approach(const Float:origin[3], const Float:goal[3], Float:now,
 update_approach(const Float:origin[3],Float:now,contact)
 {
     if(!g_lr_in_flight) return;
+    if(!approach_life_matches()){
+        finish_approach(lr_life_ended,g_episode_origin,now);
+        return;
+    }
     if(contact) g_episode_contact=true;
     g_episode_last_hp=max(0,get_user_health(g_reflex));
     if(g_frozen || (!equal(g_goal,"objective") && !g_episode_contact && !equal(g_goal,"plant"))){
@@ -98,14 +110,19 @@ cancel_approach(reason)
     if(!g_lr_in_flight) return;
     new Float:origin[3];
     copy_point(origin,g_episode_origin);
-    if(owned_reflex()) pev(g_reflex,pev_origin,origin);
+    if(approach_life_matches() && owned_reflex()) pev(g_reflex,pev_origin,origin);
     finish_approach(reason,origin,get_gametime());
 }
 
 bool:owned_reflex()
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    return owner_bots_matches_slot(g_reflex,g_reflex_userid) &&
+        is_user_connected(g_reflex) && is_user_bot(g_reflex);
+#else
     return g_reflex>0 && is_user_connected(g_reflex) && is_user_bot(g_reflex)
         && get_user_userid(g_reflex)==g_reflex_userid;
+#endif
 }
 
 reset_reflex_route()
@@ -174,36 +191,15 @@ remove_reflex()
     reset_actor_life();
 }
 
-create_lobby_player(const name[],team)
-{
-    if (get_playersnum(1) >= get_maxplayers()) return 0;
-    new reject[128],bot=engfunc(EngFunc_CreateFakeClient,name);
-    if(bot<=0) return 0;
-    engfunc(EngFunc_FreeEntPrivateData,bot);
-    dllfunc(MetaFunc_CallGameEntity,"player",bot);
-    if(!dllfunc(DLLFunc_ClientConnect,bot,name,"127.0.0.1",reject)){
-        new userid=get_user_userid(bot);
-        if(userid>0) server_cmd("kick #%d",userid);
-        return 0;
-    }
-    dllfunc(DLLFunc_ClientPutInServer,bot);
-    set_pev(bot,pev_flags,pev(bot,pev_flags)|FL_FAKECLIENT|FL_CLIENT);
-    new Float:angles[3],value[2];
-    num_to_str(team,value,charsmax(value));
-    for(new i=0;i<4 && get_ent_data(bot,"CBasePlayer","m_iJoiningState")!=4;i++)
-        engfunc(EngFunc_RunPlayerMove,bot,angles,0.0,0.0,0.0,0,0,1);
-    engclient_cmd(bot,"jointeam",value);
-    engclient_cmd(bot,"joinclass","1");
-    for(new i=0;i<4 && get_ent_data(bot,"CBasePlayer","m_iJoiningState")!=0;i++)
-        engfunc(EngFunc_RunPlayerMove,bot,angles,0.0,0.0,0.0,0,0,1);
-    if(_:cs_get_user_team(bot)==team) return bot;
-    if(get_user_userid(bot)>0) server_cmd("kick #%d",get_user_userid(bot));
-    return 0;
-}
+#include "reflexcore_lobby_fakeclient.inc"
 
 bool:join_reflex(team,leader)
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    new bot=create_lobby_player("ReflexCore [BOT]",team);
+#else
     new bot=create_lobby_player("ReflexCore",team);
+#endif
     if (!bot) return false;
     g_reflex=bot;
     g_reflex_userid=get_user_userid(bot);
@@ -739,6 +735,9 @@ switch_combat_weapon()
 
 public lobby_tick()
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    if(!g_owner_bots_enabled) return;
+#endif
     if(!owned_reflex() || !is_user_alive(g_reflex)) return;
     new CsTeams:team=cs_get_user_team(g_reflex);
     if(team!=CS_TEAM_CT && team!=CS_TEAM_T) return;
@@ -750,7 +749,11 @@ public lobby_tick()
     if(!begin_actor_tick(actor,userid,life,now,tick_interval)) return;
     new Float:dt=floatmin(tick_interval,0.05);
     buy_actor(team,now);
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    if(g_frozen) return;
+#else
     if(g_frozen || !lobby_is_local()) return;
+#endif
     new Float:origin[3],Float:eye[3],Float:target[3],Float:punch[3],Float:velocity[3],Float:angles[3];
     pev(g_reflex,pev_origin,origin);eye_position(g_reflex,eye);
     sample_actor_motion(origin,tick_interval,now);
