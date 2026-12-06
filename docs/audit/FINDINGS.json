@@ -1388,7 +1388,7 @@
       "severity": "Critical",
       "component": "Preview 4 managed GoldSrc startup",
       "classification": "Confirmed defect",
-      "verification_status": "Operator failure and stock filesystem assertion reproduced. Managed release acceptance is open.",
+      "verification_status": "The installed Studio reproduced the startup failure with both CS and Steam closed. The same setup started a live round and stopped cleanly with official desktop Steam running and CS closed. Startup with the ordinary client already running remains open.",
       "confidence": "high",
       "source": [
         {"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 46, "end": 236},
@@ -1397,7 +1397,7 @@
       ],
       "observed_behavior": "HLDS can create the listener and load the game modules before Steam initialization fails. A filesystem shutdown assertion may leave the server stopped at a dialog.",
       "expected_behavior": "Studio exposes Join and dependent development actions only after GoldSrc initializes and starts a round. A fatal owned process or dialog produces an actionable failure and scoped cleanup.",
-      "evidence": "Operator startup failed after map and navigation initialization. The pinned Steam libraries matched the official source. Stock Valve HLDS reproduced the shutdown assertion. With Steam running, the exact aeb13b2 managed build started from Studio, admitted the ordinary and Sandboxie clients, and logged a Reflex kill against an active YaPB opponent. Scoped Stop ended all three processes. A2S still timed out and the Sandboxie camera was never selected in that run.",
+      "evidence": "Operator startup failed after map and navigation initialization. The pinned Steam libraries matched the official source. Stock Valve HLDS reproduced the shutdown assertion. With Steam running, the exact aeb13b2 managed build started from Studio, admitted the ordinary and Sandboxie clients, and logged a Reflex kill against an active YaPB opponent. Scoped Stop ended all three processes. A2S still timed out and the Sandboxie camera was never selected in that run. On installed Studio b383fd5, with ordinary CS closed in both trials, HLDS failed without Steam and started a round with the official Steam provider registered. The CRC warnings appeared in both trials. The failed child still held the private port after Studio reported exit code -1. Its later exit was observed; the termination mechanism was not established.",
       "user_consequence": "Studio can offer a lobby which never admits the game client. The release is blocked until the full product path is qualified.",
       "reproduction": "Start the exact managed HLDS from Studio and compare cold starts with Steam running and closed. Keep A2S separate from actual admission.",
       "smallest_repair": "Seal the Valve server configuration and Steam runtime identities. Require fresh engine and round witnesses, detect fatal initialization and owned dialogs, and stop the failing server.",
@@ -1592,6 +1592,68 @@
       ],
       "repair_status": "fixed",
       "audited_revision": "1a914160abfc70f411267e662fe71b7697184f3e"
+    },
+    {
+      "id": "RC-AUD-045",
+      "severity": "Medium",
+      "component": "Studio Dev test spectator admission",
+      "classification": "Confirmed defect",
+      "verification_status": "Reproduced in the installed session before the detached preview callback. Candidate coordination requires real client acceptance.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-CS16Lobby.ps1",
+          "start": 444,
+          "end": 476
+        },
+        {
+          "file": "tools/ReflexCore-CS16LobbyService.ps1",
+          "start": 420,
+          "end": 493
+        }
+      ],
+      "observed_behavior": "The Sandboxie client joined Spectator before the ordinary player entered the owned match. The engine had no ReflexCore teammate to observe and the service published no camera identity. A recently consumed Join request could also suppress a Dev test request.",
+      "expected_behavior": "Wait for an independently identified ordinary player on a playing team before launching the spectator. Open capture only after the same owned match confirms the ReflexCore spectator camera.",
+      "evidence": "The installed session recorded a private round and a client on spectator port 27166 with no ordinary player on port 27165, no ReflexCore actor, and a null Dev camera. A previously completed session showed both roles, an active team and the detached preview.",
+      "user_consequence": "Start Dev test can time out before opening ReflexVision and leave the user without instructions for joining the match.",
+      "reproduction": "Start Dev test with ordinary CS open outside the Studio match, then with the ordinary client already on T or CT. Observe primary, spectator, camera and preview readiness independently.",
+      "smallest_repair": "Stage spectator launch after the ordinary player is independently verified. Provide a Join and team prompt while waiting, and keep the Dev request separate from the ordinary Join cooldown.",
+      "required_regression_test": "Exercise unjoined, no-team and replaced ordinary identities, immediate Dev test after Join, successful native Sandboxie and camera admission, fresh detached frames and scoped stop.",
+      "dependencies": [
+        "Studio local lobby worker",
+        "AMXX actor and spectator status",
+        "Sandboxie window identity"
+      ],
+      "repair_status": "open",
+      "audited_revision": "b383fd52204208cf31d6500876cd018990a87f27"
+    },
+    {
+      "id": "RC-AUD-046",
+      "severity": "Medium",
+      "component": "Private HLDS Favorites query availability",
+      "classification": "Confirmed query failure",
+      "verification_status": "A running installed lobby timed out on both A2S_INFO and the legacy GoldSrc details query. Native Favorites display remains unverified.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-CS16Lobby.ps1",
+          "start": 267,
+          "end": 310
+        }
+      ],
+      "observed_behavior": "The current Favorites file already holds the intended private endpoint. The ready engine owns that endpoint but did not answer either query.",
+      "expected_behavior": "Keep the private endpoint stable and verify the persisted entry, native browser display and actual connection independently.",
+      "evidence": "Installed Studio reported a live round at 127.0.0.1:27164 with official Steam running. Windows confirmed ownership of the UDP listener. Both information queries timed out. An older private lobby answered A2S, while earlier managed HLDS receipts also recorded timeouts.",
+      "user_consequence": "A saved local server may be unavailable from Favorites even when Studio reports a live lobby.",
+      "reproduction": "Start the private lobby with official desktop Steam, read the matching Favorites entry, send standard information queries to the bound port, and check the native client Favorites list separately.",
+      "smallest_repair": "Establish which difference suppresses query replies on the managed build before changing addressing or launch configuration.",
+      "required_regression_test": "Verify real Favorites visibility, matching endpoint and direct admission on a supported ordinary client. Preserve the private bind and unrelated Favorites entries.",
+      "dependencies": [
+        "Valve HLDS information queries",
+        "GoldSrc server browser"
+      ],
+      "repair_status": "open",
+      "audited_revision": "b383fd52204208cf31d6500876cd018990a87f27"
     }
   ]
 }

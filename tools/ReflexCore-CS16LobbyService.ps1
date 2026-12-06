@@ -332,6 +332,7 @@ function Invoke-InlineLobby {
     $learningRequestId=$null
     $selectedPlayer=$null
     $devCamera=$null
+    $devFailure=''
     $script:devRunning=$false
     $devStop=''
     $devCameraRead=[DateTime]::MinValue
@@ -409,16 +410,24 @@ function Invoke-InlineLobby {
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
             if($devRequest){
                 $devCamera=$null
+                $devFailure=''
                 $devStop=Request-InlineDevClose $identity
                 if($join -ceq 'devtest'){$join=$null}
             }
-            if($join -and !$script:joinRestart){
+            if($join -ceq 'devtest'){
+                $devStop=''
+                $devFailure=''
+                try{[void](Open-LobbyClient -Kind devtest)}
+                catch{
+                    $devFailure=$_.Exception.Message
+                    $devCamera=@{detail=$devFailure}
+                }
+            }elseif($join -and !$script:joinRestart){
                 $joinRevision++
                 if($now -ge $joinAllowed -or ($join -eq 'confirm' -and $script:joinOffer)){
                     $joinAllowed=$now.AddSeconds(5)
                     $kind=if($join -eq 'join'){'auto'}else{$join}
                     try{
-                        if($kind -ceq 'devtest'){$devStop=''}
                         $feedback=Open-LobbyClient -Kind $kind
                         $joinDetail=if($feedback -is [string]){$feedback}elseif($kind -eq 'spectator'){'Sandboxie launch requested. Choose Spectate in the game.'}
                             else{'Client launch requested. Join T or CT. F9 toggles control of your player. H opens teammate orders.'}
@@ -461,11 +470,32 @@ function Invoke-InlineLobby {
             if($script:devRunning -and ($now-$devCameraRead).TotalSeconds -ge 0.8){
                 $devCameraRead=$now
                 $devCamera=Read-InlineDevState $actor $identity
+                if(!$devCamera){$devCamera=@{}}
+                if(!$script:devSpectator -and !$devFailure -and $devCamera.player_pid -and $actor.host_team -cin 't','ct'){
+                    # The bot cannot be a spectator target before a verified ordinary player joins a team.
+                    try{[void](Open-LobbyClient -Kind devtest -DevPlayer $devCamera)}
+                    catch{$devFailure=$_.Exception.Message}
+                }
                 if($script:devSpectator -and !$devCamera.pid -and $now -gt $script:devSpectator.until -and !$script:devSpectator.timedOut){
                     [IO.File]::Delete($script:devSpectator.ticket)
-                    $joinDetail='Sandboxie camera could not be verified. Join a team in the ordinary client and check the spectator window.'
                     $script:devSpectator.timedOut=$true
-                }elseif($devCamera.pid){$script:devSpectator.until=$now.AddSeconds(50)}
+                }
+                if($devCamera.pid){
+                    $script:devSpectator.until=$now.AddSeconds(50)
+                    $script:devSpectator.timedOut=$false
+                }elseif($devFailure){
+                    $devCamera.detail=$devFailure
+                }elseif(!$devCamera.player_pid){
+                    $devCamera.detail='Waiting for the ordinary client. Use Join Studio server if needed, then choose T or CT.'
+                }elseif($actor.host_team -cnotin 't','ct'){
+                    $devCamera.detail='Ordinary client verified. Choose T or CT in that window.'
+                }elseif(!$script:devSpectator){
+                    $devCamera.detail='Waiting to verify the ordinary player before opening Sandboxie.'
+                }elseif($script:devSpectator.timedOut){
+                    $devCamera.detail='No verified ReflexCore camera from Sandboxie. Check the spectator window, then stop and start Dev test to retry.'
+                }else{
+                    $devCamera.detail='Sandboxie launched. Waiting for its ReflexCore camera.'
+                }
             }
             $key=ConvertTo-Json -InputObject @($detail,$joinDetail,$joinRevision,$actor,$learningRequest,$learningRequestId,$selectedPlayer,$devCamera,$devStop) -Compress -Depth 3
             if($key -cne $packetKey -or ($now-$written).TotalSeconds -ge 1){

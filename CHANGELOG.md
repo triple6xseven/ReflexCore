@@ -1,3 +1,8 @@
+## Unreleased - Private CS 1.6 lobby recovery candidate
+
+- Preserve confirmed HLDS Steam initialization failures in Studio and keep the original diagnostic when server exit is unconfirmed.
+- Wait for a verified ordinary player on a playing team before launching the Dev test spectator. Show which stage is waiting and keep preview readiness separate from the F9 connection.
+
 ## Unreleased - Dev test preview readback
 
 - Check the current detached ReflexVision surface, source identity and frame freshness before reporting that Dev test is watching ReflexCore. Report an interrupted preview independently of the F9 connection.

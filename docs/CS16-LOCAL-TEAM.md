@@ -6,6 +6,8 @@ In **CS 1.6 & Control**, choose **Private on this PC** or opt into **Show in LAN
 
 To save a running server in the CS browser, use **Copy server address**. In CS, open **Find Servers > Favorites > Add a server**, paste the address and save it. A private address works on this PC.
 
+The default private address is `127.0.0.1:27164`. If Favorites already contains that address but does not show the running lobby, try **Join Studio server**. A managed HLDS build can reach a live round while its server-browser information queries time out.
+
 Join T or CT. The first local player to choose a team gets a ReflexCore teammate and, when the other team is empty and a slot is free, a YaPB opponent. Press **H** for **Follow me**, **Regroup**, **Hold / Cover**, **Play Objective**, team selection and spectator controls. The menu shows occupied and free slots. The active aim profile appears in the title and beside the selected item. The owner can change Normal or Precision while spectating. **J** opens bot settings with separate **Add T bot** and **Add CT bot** actions. Difficulty sets the default for new opponents and preserves the players already connected.
 
 Reflex runs as a server-side fake client. Its native game adapter uses the local Dust II routes and observable in-game evidence. See [playable teammate](CS16-PLAYABLE-TEAMMATE.md) for the independently exercised scenarios. YaPB supplies the separate comparison opponent. The prepared server binds the local map, module, routes and [YaPB release](https://github.com/yapb/yapb/releases/tag/4.4.957) to their deployment identities. Stop the session from Studio.
@@ -133,7 +135,7 @@ The separate add-on installer creates a managed practice copy of Valve HLDS for 
 2. Open **CS 1.6 Add-on Setup**, choose the Counter-Strike 1.6 folder, and click **Install add-on**. Setup finds ReflexCore and prepares the practice server automatically.
 3. Use **Advanced options** to select a portable Studio folder, change the practice destination, or reuse an existing compatible HLDS server.
 4. Open Studio → **CS 1.6 & Control** → **Start local teammate** → **Join Studio server**. Use that Join button if your game's main menu ignores F8. Your current match stays open until you confirm any required restart.
-5. To observe, select **Start Dev test** beside **Start local teammate**. It starts or reuses the private Studio server, launches the Sandboxie spectator, and opens detached ReflexVision once the server confirms the spectator is watching ReflexCore. Join a team in the ordinary client in this match. Studio connects player control for that client without changing its key bindings. Use your existing F9 binding to start or stop autopilot. Studio remembers the positions of the verified windows, including the Sandboxie spectator and detached preview.
+5. To observe, select **Start Dev test** beside **Start local teammate**. If your ordinary client is already open outside the Studio match, use **Join Studio server** when you are ready. Choose T or CT in that client. Dev test waits for the ordinary player before launching the Sandboxie spectator and opens detached ReflexVision once the owned match confirms its ReflexCore camera. Studio connects player control for the ordinary client without changing its key bindings. Use your existing F9 binding to start or stop autopilot. Studio remembers the positions of the verified windows, including the Sandboxie spectator and detached preview.
 
 <details>
 <summary>Prepare an HLDS folder manually for Advanced setup</summary>
