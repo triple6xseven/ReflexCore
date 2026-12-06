@@ -423,11 +423,14 @@ public lobby_state(){
         (g_practice_pending ? "armed" : "active") : (practice_round() ? "finished" : "off"),
         g_practice_owner ? practice_targets() : 0);
     write_actor_observations(status);
+    new scope[ActorCueScope],Float:contact_at;
+    actor_cue_scope(scope,team);
+    if(cue_scope_matches(scope)) contact_at=g_actor_contact[g_reflex][contact_acquired_at];
     fprintf(status,"camera=%s^nmove_start_ms=%d^nshot_ms=%d^ndamage_reaction_ms=%d^n",
         g_camera_intent,g_first_move>0.0 && g_round_ready>0.0 ? floatround((g_first_move-g_round_ready)*1000.0) : -1,
-        g_first_discharge>0.0 && g_contact_at>0.0 ? floatround((g_first_discharge-g_contact_at)*1000.0) : -1,
-        g_damage_at>0.0 && g_contact_at>=g_damage_at && g_contact_at-g_damage_at<=1.5 ?
-            floatround((g_contact_at-g_damage_at)*1000.0) : -1);
+        g_first_discharge>0.0 && contact_at>0.0 ? floatround((g_first_discharge-contact_at)*1000.0) : -1,
+        g_damage_at>0.0 && contact_at>=g_damage_at && contact_at-g_damage_at<=1.5 ?
+            floatround((contact_at-g_damage_at)*1000.0) : -1);
     fprintf(status,"learning_mode=%s^nlearning_policy=%s^nlearning_experience=%s^n",
         mode==LEARN_ADAPT ? "learn" : (mode==LEARN_OBSERVE ? "observe" : "off"),g_lr_behavior,g_lr_cost_id);
     if(g_lr_map[0]) fprintf(status,"learning_session=%s^nlearning_request=%s^n",g_lr_session,g_lr_request);

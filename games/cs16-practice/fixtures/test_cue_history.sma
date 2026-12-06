@@ -96,6 +96,42 @@ main()
     if(!set_cue_scope(listener) || use_heard_sector(listener,11.6,sector)!=-1 ||
         heard_motor_delay(listener)!=-1 || heard_motor_delay(neighbor)!=200) return __LINE__;
 
+    new prior_observer[ActorCueScope];
+    for(new ActorCueScope:field=cue_slot;field<ActorCueScope;field++) prior_observer[field]=listener[field];
+    if(update_visible_contact(listener,4,50,5,origin,20.0)!=contact_acquired ||
+        update_visible_contact(neighbor,9,92,3,other,20.0)!=contact_acquired ||
+        !contact_matches(listener,4,50,5) || !contact_matches(neighbor,9,92,3) ||
+        contact_matches(listener,9,92,3) || contact_matches(neighbor,4,50,5)) return __LINE__;
+    if(update_visible_contact(listener,4,50,5,other,21.0)!=contact_unchanged ||
+        g_actor_contact[1][contact_acquired_at]!=20.0 || g_actor_contact[1][contact_observed_at]!=21.0 ||
+        _:g_actor_contact[1][contact_point][0]!=_:other[0]) return __LINE__;
+    if(update_visible_contact(listener,0,0,0,origin,20.5)!=contact_rejected ||
+        update_visible_contact(listener,4,50,5,origin,21.0)!=contact_rejected ||
+        !contact_matches(listener,4,50,5)) return __LINE__;
+    if(update_visible_contact(listener,4,50,6,origin,22.0)!=contact_acquired ||
+        contact_matches(listener,4,50,5) || !contact_matches(listener,4,50,6) ||
+        g_actor_contact[1][contact_acquired_at]!=22.0) return __LINE__;
+    if(update_visible_contact(listener,4,51,6,other,23.0)!=contact_acquired ||
+        contact_matches(listener,4,50,6) || !contact_matches(listener,4,51,6) ||
+        g_actor_contact[1][contact_acquired_at]!=23.0) return __LINE__;
+    if(update_visible_contact(listener,0,0,0,origin,24.0)!=contact_lost ||
+        contact_matches(listener,4,51,6) || g_actor_contact[1][contact_acquired_at]!=0.0 ||
+        g_actor_contact[1][contact_observed_at]!=23.0 || _:g_actor_contact[1][contact_point][0]!=_:other[0] ||
+        update_visible_contact(listener,4,51,6,origin,23.5)!=contact_rejected) return __LINE__;
+    if(update_visible_contact(listener,0,0,0,origin,25.0)!=contact_unchanged ||
+        update_visible_contact(listener,4,51,6,origin,24.5)!=contact_rejected ||
+        update_visible_contact(listener,4,51,6,origin,26.0)!=contact_acquired) return __LINE__;
+    listener[cue_life]++;
+    reset_cue_life(listener);
+    if(contact_matches(listener,4,51,6) || g_actor_contact[1][contact_observed_at]!=0.0 ||
+        update_visible_contact(prior_observer,4,51,6,origin,27.0)!=contact_rejected ||
+        update_visible_contact(listener,5,42,1,origin,27.0)!=contact_acquired ||
+        update_visible_contact(prior_observer,0,0,0,origin,28.0)!=contact_rejected ||
+        !contact_matches(listener,5,42,1) || !contact_matches(neighbor,9,92,3)) return __LINE__;
+    retire_cue_owner(listener[cue_slot],listener[cue_userid]);
+    listener[cue_userid]++;
+    if(!set_cue_scope(listener) || contact_matches(listener,5,42,1) || !contact_matches(neighbor,9,92,3)) return __LINE__;
+
     new invalid[ActorCueScope]={33,15,1,2,1};
     if(set_cue_scope(invalid)) return __LINE__;
     invalid[cue_slot]=0;

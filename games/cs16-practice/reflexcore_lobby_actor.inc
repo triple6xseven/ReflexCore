@@ -7,7 +7,7 @@
 new g_reflex, g_reflex_userid, g_leader_userid;
 new g_player_life[PLAYER_LIMIT+1], g_round, bool:g_frozen=true;
 new bool:g_hold, bool:g_roam, bool:g_precision, bool:g_manual_follow;
-new Float:g_perception_at, Float:g_contact_at, Float:g_damage_at, Float:g_scan_until, Float:g_scan_yaw;
+new Float:g_perception_at, Float:g_damage_at, Float:g_scan_until, Float:g_scan_yaw;
 new Float:g_leader_idle, Float:g_leader_sample[3], Float:g_trail[16][3];
 new g_trail_next, g_trail_count, g_trail_userid, g_trail_life;
 new Float:g_round_ready, Float:g_first_move, Float:g_first_discharge;
@@ -16,7 +16,6 @@ new g_camera_intent[12]="idle";
 new Float:g_motor_at, Float:g_tactical_at, Float:g_shot_at, Float:g_reload_at;
 new Float:g_yaw, Float:g_pitch, Float:g_yaw_velocity, Float:g_pitch_velocity;
 new Float:g_move_yaw, Float:g_move_speed, Float:g_spawn_origin[3];
-new g_contact, g_contact_userid, g_contact_life;
 new g_last_weapon, g_buy_attempts, g_burst, g_visible_samples, g_clip_decrements;
 new g_probe_contact_ticks, g_probe_ready_ticks, g_probe_fire_requests;
 new g_probe_lost_contact, g_probe_aim_refused, g_probe_hits;
@@ -27,7 +26,6 @@ new bool:g_probe;
 new bool:g_look_fixed, Float:g_look_point[3];
 new g_bomb[14]="unknown", bool:g_plant_observed, Float:g_planted_at;
 new g_bomb_ent, g_defuser, g_defuser_life;
-new Float:g_last_detection[3], Float:g_detection_at;
 new Float:g_defense_position[3], Float:g_defense_lane[3], Float:g_defense_until;
 new bool:g_defense_seen_lane;
 new Float:g_next_jump, Float:g_jump_until, Float:g_jump_heading, Float:g_drop_retry;
@@ -76,10 +74,10 @@ start_approach(const Float:origin[3], const Float:goal[3], Float:now,
     copy_point(g_episode_origin,origin);
 }
 
-update_approach(const Float:origin[3],Float:now)
+update_approach(const Float:origin[3],Float:now,contact)
 {
     if(!g_lr_in_flight) return;
-    if(g_contact) g_episode_contact=true;
+    if(contact) g_episode_contact=true;
     g_episode_last_hp=max(0,get_user_health(g_reflex));
     if(g_frozen || (!equal(g_goal,"objective") && !g_episode_contact && !equal(g_goal,"plant"))){
         finish_approach(lr_goal_changed,origin,now);
@@ -138,18 +136,17 @@ reset_actor_life()
     g_episode_retry=0.0;
     if(owned_reflex()) bind_actor_route(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
     g_tactical_at=g_motor_at=g_shot_at=g_reload_at=g_next_buy=0.0;
-    g_perception_at=g_contact_at=g_damage_at=g_scan_until=0.0;
+    g_perception_at=g_damage_at=g_scan_until=0.0;
     g_first_move=g_first_discharge=g_precision_lost_at=0.0;
     g_leader_idle=0.0;
     g_trail_next=g_trail_count=g_trail_userid=g_trail_life=0;
     copy(g_camera_intent,charsmax(g_camera_intent),"idle");
     g_yaw_velocity=g_pitch_velocity=g_move_speed=g_anchor_at=0.0;
-    g_contact=g_contact_userid=g_contact_life=g_last_weapon=0;
+    g_last_weapon=0;
     g_buy_attempts=g_burst=g_visible_samples=g_clip_decrements=g_cell_transitions=0;
     g_probe_contact_ticks=g_probe_ready_ticks=g_probe_fire_requests=0;
     g_probe_lost_contact=g_probe_aim_refused=g_probe_hits=0;
     g_following=g_anchor_valid=g_travel_reported=g_look_fixed=false;
-    g_detection_at=0.0;
     copy(g_last,charsmax(g_last),"none");
     new Float:angle[3];
     if(owned_reflex()){
@@ -283,53 +280,45 @@ bool:known_enemy(id,CsTeams:team,actor=0)
     return (other==CS_TEAM_T || other==CS_TEAM_CT) && other!=team;
 }
 
-select_contact(CsTeams:team,const Float:eye[3])
+select_contact(const scope[ActorCueScope],CsTeams:team,const Float:eye[3],Float:now)
 {
-    new trace=create_tr2(), Float:point[3], Float:best=99999.0, selected;
-    new bool:retained=false;
+    new trace=create_tr2(), Float:point[3], Float:selected_point[3], Float:best=99999.0;
+    new selected, selected_userid, selected_life;
     for(new id=1;id<=get_maxplayers();id++){
         if(!known_enemy(id,team)) continue;
+        new userid=get_user_userid(id),life=g_player_life[id];
+        if(userid<=0) continue;
         pev(id,pev_origin,point);
         new Float:dist=get_distance_f(eye,point);
-        new bool:previous=id==g_contact && get_user_userid(id)==g_contact_userid && g_player_life[id]==g_contact_life;
+        new bool:previous=contact_matches(scope,id,userid,life);
         if(dist>2048.0) continue;
         new Float:yaw=floatatan2(point[1]-eye[1],point[0]-eye[0],degrees);
         if(floatabs(angle_delta(yaw,g_yaw))>(previous ? 105.0 : 80.0)) continue;
-        if(!visible_body(id,eye,point,trace)) continue;
+        if(!visible_body(id,eye,point,trace) || get_user_userid(id)!=userid || g_player_life[id]!=life) continue;
         new Float:score=dist*(previous ? 0.60 : 1.0);
         if(score<best){
             best=score;selected=id;
-            retained=previous;
-            copy_point(g_last_detection,point);
+            selected_userid=userid;selected_life=life;
+            copy_point(selected_point,point);
         }
     }
     free_tr2(trace);
+    new change=update_visible_contact(scope,selected,selected_userid,selected_life,selected_point,now);
+    if(change==contact_rejected) return;
     if(selected){
-        g_contact_userid=get_user_userid(selected);
-        g_contact_life=g_player_life[selected];
-        g_detection_at=get_gametime();
-        remember_cue(cue_seen,bearing(eye,g_last_detection),g_detection_at,eye);
+        remember_cue(cue_seen,bearing(eye,selected_point),now,eye);
         g_visible_samples++;
     }
-    // A surviving slot can belong to a different userid or a new life.
-    // Use the identity that won the visibility check before overwriting it.
-    if(selected ? !retained : g_contact!=0){
-        g_burst=0;
-        g_precision_lost_at=0.0;
-        if(selected){
-            new Float:now=get_gametime();
-            g_contact_at=now;
-            g_first_discharge=0.0;
-            g_shot_at=floatmax(g_shot_at,now+(g_precision ? 0.075 : 0.035));
-            g_tactical_at=0.0;
-            if(g_probe) server_print("Lobby actor acquired visible contact round=%d life=%d",g_round,g_player_life[g_reflex]);
-        } else {
-            g_contact_at=0.0;
-            g_tactical_at=0.0;
-            if(g_plant_observed) g_defense_until=0.0;
-        }
-    }
-    g_contact=selected;
+    if(change==contact_unchanged) return;
+
+    g_burst=0;
+    g_precision_lost_at=0.0;
+    g_tactical_at=0.0;
+    if(change==contact_acquired){
+        g_first_discharge=0.0;
+        g_shot_at=floatmax(g_shot_at,now+(g_precision ? 0.075 : 0.035));
+        if(g_probe) server_print("Lobby actor acquired visible contact round=%d life=%d",g_round,g_player_life[g_reflex]);
+    }else if(g_plant_observed) g_defense_until=0.0;
 }
 
 bool:line_to(const Float:point[3],const Float:eye[3],actor)
@@ -470,14 +459,14 @@ bool:known_drop(const Float:eye[3],Float:point[3])
     return false;
 }
 
-bool:nearby_cover(const Float:origin[3],const Float:threat[3],Float:result[3])
+bool:nearby_cover(const Float:origin[3],const Float:threat[3],contact,Float:result[3])
 {
     new trace=create_tr2(), Float:node_eye[3], Float:distance,Float:best=99999.0;
     for(new n=0;n<g_nav_count;n++){
         distance=get_distance_f(origin,g_nav_node[n]);
         if(distance<64.0 || distance>300.0 || distance>=best || !nav_walk(origin,g_nav_node[n],trace)) continue;
         copy_point(node_eye,g_nav_node[n]);node_eye[2]+=20.0;
-        if(!line_to(node_eye,threat,g_contact)){
+        if(!line_to(node_eye,threat,contact)){
             best=distance;copy_point(result,g_nav_node[n]);
         }
     }
@@ -487,11 +476,11 @@ bool:nearby_cover(const Float:origin[3],const Float:threat[3],Float:result[3])
 
 // Select an eye position with a view onto a mapped approach. Reuse it until
 // the decision expires. Cover for reloading still uses its separate predicate.
-defend_site(const Float:origin[3],const Float:objective[3],Float:now)
+defend_site(const Float:origin[3],const Float:objective[3],Float:now,const Float:last_seen[3],Float:seen_at)
 {
     if(now>=g_defense_until){
         new trace=create_tr2(), Float:eye[3], Float:point[3], Float:best=-99999.0;
-        new bool:recent=g_plant_observed && g_detection_at>0.0 && now-g_detection_at<1.2;
+        new bool:recent=g_plant_observed && seen_at>0.0 && now-seen_at<1.2;
         g_defense_seen_lane=false;
         // The current location and up to four nearby legal alternatives bound trace work.
         new positions[5], count=1;
@@ -507,7 +496,7 @@ defend_site(const Float:origin[3],const Float:objective[3],Float:now)
             if(positions[k]==NAV_NONE) copy_point(pos,origin);
             else copy_point(pos,g_nav_node[positions[k]]);
             copy_point(eye,pos);eye[2]+=18.0;
-            new Float:seenDistance=nav_plane_distance(pos,g_last_detection);
+            new Float:seenDistance=nav_plane_distance(pos,last_seen);
             for(new lane=0;lane<g_nav_count;lane++){
                 copy_point(point,g_nav_node[lane]);point[2]+=18.0;
                 new Float:span=nav_plane_distance(pos,point);
@@ -517,8 +506,8 @@ defend_site(const Float:origin[3],const Float:objective[3],Float:now)
                 if(recent && seenDistance>=8.0){
                     // A unit-vector dot product of cos(45 degrees) bounds the
                     // observed bearing. The remembered point cannot authorize a shot.
-                    new Float:alignment=((g_last_detection[0]-pos[0])*(point[0]-pos[0])+
-                        (g_last_detection[1]-pos[1])*(point[1]-pos[1]))/(seenDistance*span);
+                    new Float:alignment=((last_seen[0]-pos[0])*(point[0]-pos[0])+
+                        (last_seen[1]-pos[1])*(point[1]-pos[1]))/(seenDistance*span);
                     seenLane=alignment>=0.707107;
                 }
                 if((g_defense_seen_lane && !seenLane) ||
@@ -528,7 +517,7 @@ defend_site(const Float:origin[3],const Float:objective[3],Float:now)
             }
         }
         free_tr2(trace);
-        g_defense_until=recent ? g_detection_at+1.2 : now+3.0;
+        g_defense_until=recent ? seen_at+1.2 : now+3.0;
         if(best==-99999.0){
             // Uncovered graph area: retain the current heading and goal,
             // without treating the concealed objective as an observation lane.
@@ -614,19 +603,19 @@ bool:site_target(actor,userid,life,round,const Float:origin[3],Float:goal[3])
     return true;
 }
 
-tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
+tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now,contact)
 {
     g_move_speed=0.0;g_look_fixed=false;
     new actor=g_reflex,userid=g_reflex_userid,life=g_player_life[actor];
     if(!route_matches(actor,userid,life)) return;
     new Float:goal[3],clip,reserve;
     get_user_weapon(g_reflex,clip,reserve);
-    if(g_contact && clip==0 && reserve>0 && !g_hold && nearby_cover(origin,g_last_detection,goal)){
+    if(contact && clip==0 && reserve>0 && !g_hold && nearby_cover(origin,g_actor_contact[actor][contact_point],contact,goal)){
         actor_reason("reload","reachable_cover");
         move_reflex_toward(origin,goal,now);
         return;
     }
-    if(g_contact){actor_reason("engage","visible_enemy");return;}
+    if(contact){actor_reason("engage","visible_enemy");return;}
     if(now<g_scan_until){actor_reason("investigate","recent_damage");return;}
     if(g_hold){actor_reason("hold","operator_order");return;}
     if(g_plant_observed && team==CS_TEAM_CT && known_bomb(eye,goal)){
@@ -649,7 +638,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
         return;
     }
     if(g_plant_observed && team==CS_TEAM_T && known_bomb(eye,goal)){
-        defend_site(origin,goal,now);
+        defend_site(origin,goal,now,g_actor_contact[actor][contact_point],g_actor_contact[actor][contact_observed_at]);
         return;
     }
     if(team==CS_TEAM_T && !g_plant_observed && !user_has_weapon(g_reflex,CSW_C4) && known_drop(eye,goal)){
@@ -698,7 +687,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
             reset_reflex_route();
             return;
         }
-        defend_site(origin,goal,now);
+        defend_site(origin,goal,now,g_actor_contact[actor][contact_point],g_actor_contact[actor][contact_observed_at]);
         return;
     }
     if(move_reflex_toward(origin,goal,now)){
@@ -750,7 +739,7 @@ public lobby_tick()
     if(team!=CS_TEAM_CT && team!=CS_TEAM_T) return;
     new scope[ActorCueScope];
     actor_cue_scope(scope,team);
-    set_cue_scope(scope);
+    if(!set_cue_scope(scope)) return;
     new Float:now=get_gametime(),Float:dt=now-g_motor_at;
     if(g_motor_at==0.0 || dt<0.0){g_motor_at=now;return;}
     if(dt<0.010) return;
@@ -763,12 +752,15 @@ public lobby_tick()
     pev(g_reflex,pev_origin,origin);eye_position(g_reflex,eye);
     sample_actor_motion(origin,tick_interval,now);
     if(now>=g_perception_at){
-        select_contact(team,eye);
+        select_contact(scope,team,eye,now);
         g_perception_at=now+0.045;
     }
+    new actor=scope[cue_slot],contact=g_actor_contact[actor][contact_target];
+    new bool:current_contact=known_enemy(contact,team) &&
+        contact_matches(scope,contact,get_user_userid(contact),g_player_life[contact]);
     if(now>=g_tactical_at){
-        update_approach(origin,now);
-        tactical_goal(team,origin,eye,now);
+        update_approach(origin,now,current_contact ? contact : 0);
+        tactical_goal(team,origin,eye,now,current_contact ? contact : 0);
         g_tactical_at=now+0.13;
         if(!g_travel_reported && get_distance_f(origin,g_spawn_origin)>160.0){
             g_travel_reported=true;server_print("Lobby Reflex patrol displacement exceeded 160 units");
@@ -782,20 +774,20 @@ public lobby_tick()
     if(weapon!=g_last_weapon){g_last_weapon=weapon;g_burst=0;g_shot_at=now+0.16;}
     new bool:combat=false, bool:aim_eligible=false;
     new trace=create_tr2();
-    if(known_enemy(g_contact,team) && get_user_userid(g_contact)==g_contact_userid
-        && g_player_life[g_contact]==g_contact_life && now-g_detection_at<0.26){
-        combat=visible_body(g_contact,eye,target,trace);
+    new Float:seen_at=g_actor_contact[actor][contact_observed_at];
+    if(current_contact && now-seen_at<0.26){
+        combat=visible_body(contact,eye,target,trace);
         aim_eligible=combat;
         if(combat && g_precision){
             new Float:head[3];
-            aim_eligible=visible_head(g_contact,eye,head,trace);
+            aim_eligible=visible_head(contact,eye,head,trace);
             if(aim_eligible) copy_point(target,head);
         }
     }
     if(combat && g_precision && !aim_eligible){
         if(g_precision_lost_at==0.0) g_precision_lost_at=now;
     }else g_precision_lost_at=0.0;
-    if(g_probe && g_contact){
+    if(g_probe && contact){
         if(combat) g_probe_contact_ticks++;
         else g_probe_lost_contact++;
     }
@@ -812,8 +804,8 @@ public lobby_tick()
     else if(now<g_scan_until){
         desired_yaw=g_scan_yaw+(g_scan_until-now>0.40 ? 78.0 : -106.0);
         copy(g_camera_intent,charsmax(g_camera_intent),"investigate");
-    }else if(g_detection_at>0.0 && now-g_detection_at<1.2){
-        desired_yaw=floatatan2(g_last_detection[1]-eye[1],g_last_detection[0]-eye[0],degrees);
+    }else if(seen_at>0.0 && now-seen_at<1.2){
+        desired_yaw=floatatan2(g_actor_contact[actor][contact_point][1]-eye[1],g_actor_contact[actor][contact_point][0]-eye[0],degrees);
         copy(g_camera_intent,charsmax(g_camera_intent),"last_seen");
     }else if(g_move_speed>0.0){
         desired_yaw=g_move_yaw;
@@ -860,7 +852,7 @@ public lobby_tick()
             actual[0]=angles[0]+punch[0];actual[1]=angles[1]+punch[1];
             engfunc(EngFunc_MakeVectors,actual);global_get(glb_v_forward,direction);
             for(new k=0;k<3;k++) line[k]=eye[k]+direction[k]*2300.0;
-            if(visible_hit(g_contact,eye,line,trace,g_precision)) buttons|=IN_ATTACK;
+            if(visible_hit(contact,eye,line,trace,g_precision)) buttons|=IN_ATTACK;
         }
         if(g_probe && !(buttons&IN_ATTACK)) g_probe_aim_refused++;
     }
@@ -900,7 +892,7 @@ public lobby_tick()
         new after=pev_valid(active_item)==2 && cs_get_weapon_id(active_item)==weapon ? cs_get_weapon_ammo(active_item) : -1;
         if(after>=0 && clip>after){
             g_clip_decrements+=clip-after;
-            if(g_contact_at>0.0 && g_first_discharge==0.0) g_first_discharge=now;
+            if(g_actor_contact[actor][contact_acquired_at]>0.0 && g_first_discharge==0.0) g_first_discharge=now;
             g_burst++;
             new bool:rifle=weapon==CSW_AK47 || weapon==CSW_M4A1;
             new Float:distance=get_distance_f(eye,target);
@@ -921,7 +913,9 @@ public actor_under_fire(victim,inflictor,attacker,Float:damage,damageType)
     g_damage_at=now;
     remember_cue(cue_damage,-1,now);
     g_perception_at=g_tactical_at=0.0;
-    if(!g_contact && now>=g_scan_until){
+    new scope[ActorCueScope];
+    actor_cue_scope(scope,cs_get_user_team(victim));
+    if((!cue_scope_matches(scope) || !g_actor_contact[victim][contact_target]) && now>=g_scan_until){
         // Damage reveals that this actor was hit. It does not disclose where the attacker is.
         g_scan_yaw=g_yaw;
         g_scan_until=now+0.85;

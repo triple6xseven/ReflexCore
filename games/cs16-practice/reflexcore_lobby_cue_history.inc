@@ -18,11 +18,21 @@ new Float:g_glance_eye[PLAYER_LIMIT+1][3];
 enum ActorHeardCue { Float:heard_at, heard_kind, heard_sector, heard_motor_ms };
 new g_actor_heard_cue[PLAYER_LIMIT+1][ActorHeardCue];
 
+enum ActorContact {
+    contact_target, contact_target_userid, contact_target_life,
+    Float:contact_sampled_at, Float:contact_acquired_at, Float:contact_observed_at, Float:contact_point[3]
+};
+new g_actor_contact[PLAYER_LIMIT+1][ActorContact];
+enum { contact_rejected=-1, contact_unchanged, contact_acquired, contact_lost };
+
 reset_current_cues(slot)
 {
     g_glance_kind[slot]=-1;
     g_actor_heard_cue[slot][heard_at]=0.0;
     g_actor_heard_cue[slot][heard_motor_ms]=-1;
+    g_actor_contact[slot][contact_target]=g_actor_contact[slot][contact_target_userid]=g_actor_contact[slot][contact_target_life]=0;
+    g_actor_contact[slot][contact_sampled_at]=g_actor_contact[slot][contact_acquired_at]=g_actor_contact[slot][contact_observed_at]=0.0;
+    for(new axis=0;axis<3;axis++) g_actor_contact[slot][contact_point][axis]=0.0;
 }
 
 bool:valid_cue_scope(const scope[ActorCueScope])
@@ -143,4 +153,39 @@ use_heard_sector(const scope[ActorCueScope],Float:now,&sector)
 heard_motor_delay(const scope[ActorCueScope])
 {
     return cue_scope_matches(scope) ? g_actor_heard_cue[scope[cue_slot]][heard_motor_ms] : -1;
+}
+
+bool:contact_matches(const scope[ActorCueScope],target,userid,life)
+{
+    if(!cue_scope_matches(scope) || target<1 || target>PLAYER_LIMIT || target==scope[cue_slot] ||
+        userid<=0 || life<0) return false;
+    new slot=scope[cue_slot];
+    return g_actor_contact[slot][contact_target]==target &&
+        g_actor_contact[slot][contact_target_userid]==userid && g_actor_contact[slot][contact_target_life]==life;
+}
+
+// A fresh visual trace must establish the point before calling this function.
+update_visible_contact(const scope[ActorCueScope],target,userid,life,const Float:point[3],Float:now)
+{
+    if(!cue_scope_matches(scope) || now<=0.0) return contact_rejected;
+    new slot=scope[cue_slot];
+    if(now<=g_actor_contact[slot][contact_sampled_at] || target<0 || target>PLAYER_LIMIT ||
+        target==slot || (target && (userid<=0 || life<0))) return contact_rejected;
+    // A missed scan advances the sample clock without replacing the last seen point.
+    g_actor_contact[slot][contact_sampled_at]=now;
+    if(target==0){
+        if(!g_actor_contact[slot][contact_target]) return contact_unchanged;
+        g_actor_contact[slot][contact_target]=g_actor_contact[slot][contact_target_userid]=g_actor_contact[slot][contact_target_life]=0;
+        g_actor_contact[slot][contact_acquired_at]=0.0;
+        return contact_lost;
+    }
+    new bool:retained=contact_matches(scope,target,userid,life);
+    g_actor_contact[slot][contact_target]=target;
+    g_actor_contact[slot][contact_target_userid]=userid;
+    g_actor_contact[slot][contact_target_life]=life;
+    for(new axis=0;axis<3;axis++) g_actor_contact[slot][contact_point][axis]=point[axis];
+    g_actor_contact[slot][contact_observed_at]=now;
+    if(retained) return contact_unchanged;
+    g_actor_contact[slot][contact_acquired_at]=now;
+    return contact_acquired;
 }
