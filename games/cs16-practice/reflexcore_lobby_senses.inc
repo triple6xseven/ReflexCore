@@ -1,5 +1,4 @@
 #include "reflexcore_lobby_cue_history.inc"
-new Float:g_audio_at, Float:g_audio_yaw, g_audio_kind, g_audio_lag;
 new Float:g_first_displacement, Float:g_idle_time, Float:g_max_tick;
 new g_ticks, g_slow_ticks;
 new g_shot_events[7];
@@ -38,9 +37,8 @@ reset_actor_senses()
         actor_cue_scope(scope,cs_get_user_team(g_reflex));
         reset_cue_life(scope);
     }
-    g_audio_at=g_first_displacement=g_idle_time=g_max_tick=0.0;
+    g_first_displacement=g_idle_time=g_max_tick=0.0;
     g_ticks=g_slow_ticks=0;
-    g_audio_lag=-1;
 }
 
 remember_cue(kind,sector,Float:now,const Float:eye[3]={0.0,0.0,0.0})
@@ -88,12 +86,7 @@ hear_event(kind,source,Float:radius)
     actor_cue_scope(scope,cs_get_user_team(g_reflex));
     set_cue_scope(scope);
     record_cue_second(scope,kind,sector,floatround(now,floatround_floor),eye);
-    if(g_audio_at>0.0 && now-g_audio_at<0.55) return;
-    g_audio_at=now;
-    g_audio_kind=kind;
-    g_audio_yaw=45.0*float(sector);
-    g_audio_lag=-1;
-    g_perception_at=0.0;
+    if(record_heard_sector(scope,kind,sector,now)) g_perception_at=0.0;
 }
 
 public actor_playback(flags,source,index,Float:delay)
@@ -144,7 +137,7 @@ write_actor_observations(status)
     new scope[ActorCueScope];
     actor_cue_scope(scope,cs_get_user_team(g_reflex));
     fprintf(status,"seen_s=%d^nshot_cue_s=%d^nstep_cue_s=%d^naudio_motor_ms=%d^n",
-        cue_seconds(scope,cue_seen),cue_seconds(scope,cue_shot),cue_seconds(scope,cue_step),g_audio_lag);
+        cue_seconds(scope,cue_seen),cue_seconds(scope,cue_shot),cue_seconds(scope,cue_step),heard_motor_delay(scope));
     new second=floatround(get_gametime(),floatround_floor);
     fprintf(status,"seen_sector_240s_ago=%d^n",recall_cue(scope,cue_seen,second-240,second));
 }

@@ -15,6 +15,15 @@ new g_history[PLAYER_LIMIT+1][cue_count][HISTORY_SECONDS+1];
 new g_cues[PLAYER_LIMIT+1][cue_count];
 new g_glance_kind[PLAYER_LIMIT+1], g_glance_second[PLAYER_LIMIT+1];
 new Float:g_glance_eye[PLAYER_LIMIT+1][3];
+enum ActorHeardCue { Float:heard_at, heard_kind, heard_sector, heard_motor_ms };
+new g_actor_heard_cue[PLAYER_LIMIT+1][ActorHeardCue];
+
+reset_current_cues(slot)
+{
+    g_glance_kind[slot]=-1;
+    g_actor_heard_cue[slot][heard_at]=0.0;
+    g_actor_heard_cue[slot][heard_motor_ms]=-1;
+}
 
 bool:valid_cue_scope(const scope[ActorCueScope])
 {
@@ -48,20 +57,20 @@ bool:set_cue_scope(const scope[ActorCueScope])
         }
     }
     for(new ActorCueScope:field=cue_slot;field<ActorCueScope;field++) g_cue_scope[slot][field]=scope[field];
-    g_glance_kind[slot]=-1;
+    reset_current_cues(slot);
     return true;
 }
 
 reset_cue_life(const scope[ActorCueScope])
 {
-    if(set_cue_scope(scope)) g_glance_kind[scope[cue_slot]]=-1;
+    if(set_cue_scope(scope)) reset_current_cues(scope[cue_slot]);
 }
 
 retire_cue_owner(slot,userid)
 {
     if(slot>0 && slot<=PLAYER_LIMIT && g_cue_scope[slot][cue_userid]==userid){
         g_cue_scope[slot][cue_userid]=0;
-        g_glance_kind[slot]=-1;
+        reset_current_cues(slot);
     }
 }
 
@@ -103,4 +112,35 @@ idle_cue_sector(const scope[ActorCueScope],now,Float:eye[3])
         for(new axis=0;axis<3;axis++) eye[axis]=g_glance_eye[slot][axis];
     }
     return sector;
+}
+
+// The immediate camera cue is separate from the per-second archive.
+bool:record_heard_sector(const scope[ActorCueScope],kind,sector,Float:now)
+{
+    if(!cue_scope_matches(scope) || (kind!=cue_shot && kind!=cue_step) ||
+        sector<0 || sector>7 || now<0.0) return false;
+    new slot=scope[cue_slot],Float:previous=g_actor_heard_cue[slot][heard_at];
+    if(previous>0.0 && now-previous<0.55) return false;
+    g_actor_heard_cue[slot][heard_at]=now;
+    g_actor_heard_cue[slot][heard_kind]=kind;
+    g_actor_heard_cue[slot][heard_sector]=sector;
+    g_actor_heard_cue[slot][heard_motor_ms]=-1;
+    return true;
+}
+
+// The first use records latency. Later camera ticks keep the same readback.
+use_heard_sector(const scope[ActorCueScope],Float:now,&sector)
+{
+    if(!cue_scope_matches(scope)) return -1;
+    new slot=scope[cue_slot],Float:observed_at=g_actor_heard_cue[slot][heard_at];
+    new Float:age=now-observed_at;
+    if(observed_at<=0.0 || age<0.0 || age>0.9) return -1;
+    sector=g_actor_heard_cue[slot][heard_sector];
+    if(g_actor_heard_cue[slot][heard_motor_ms]<0) g_actor_heard_cue[slot][heard_motor_ms]=floatround(age*1000.0);
+    return g_actor_heard_cue[slot][heard_kind];
+}
+
+heard_motor_delay(const scope[ActorCueScope])
+{
+    return cue_scope_matches(scope) ? g_actor_heard_cue[scope[cue_slot]][heard_motor_ms] : -1;
 }

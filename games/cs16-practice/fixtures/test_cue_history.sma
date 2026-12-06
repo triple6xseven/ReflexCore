@@ -1,7 +1,7 @@
 // Standalone Pawn VM regression. main returns 0 on success or the failed line.
-// The only native used by the production archive is the standard arrayset.
+// The production cue archive uses standard float and arrayset natives.
+#include <float>
 native arrayset(array[],value,size);
-#pragma rational Float
 #define PLAYER_LIMIT 32
 #include "reflexcore_lobby_cue_history.inc"
 
@@ -64,6 +64,37 @@ main()
     record_cue_second(first,cue_seen,2,321,origin);
     if(recall_cue(first,cue_ally,320,321)!=-2 || idle_cue_sector(first,321,anchor)!=-1 ||
         recall_cue(second,cue_shot,10,12)!=3) return __LINE__;
+
+    new listener[ActorCueScope]={1,14,2,8,2}, neighbor[ActorCueScope]={32,21,3,1,2}, sector=-1;
+    reset_cue_life(listener);
+    if(heard_motor_delay(listener)!=-1 || use_heard_sector(listener,9.0,sector)!=-1 ||
+        record_heard_sector(listener,cue_seen,0,10.0) || record_heard_sector(listener,cue_step,8,10.0)) return __LINE__;
+    if(!record_heard_sector(listener,cue_shot,2,10.0) || !record_heard_sector(neighbor,cue_step,4,10.1) ||
+        record_heard_sector(listener,cue_step,7,10.25) || record_heard_sector(listener,cue_step,7,9.5)) return __LINE__;
+    if(use_heard_sector(listener,9.9,sector)!=-1 || use_heard_sector(listener,10.2,sector)!=cue_shot ||
+        sector!=2 || heard_motor_delay(listener)!=200 || heard_motor_delay(neighbor)!=-1) return __LINE__;
+    if(use_heard_sector(neighbor,10.3,sector)!=cue_step || sector!=4 || heard_motor_delay(neighbor)!=200 ||
+        use_heard_sector(listener,10.6,sector)!=cue_shot || heard_motor_delay(listener)!=200 ||
+        use_heard_sector(listener,10.91,sector)!=-1) return __LINE__;
+    if(!record_heard_sector(listener,cue_step,6,11.0) || heard_motor_delay(listener)!=-1 ||
+        use_heard_sector(listener,11.2,sector)!=cue_step || sector!=6) return __LINE__;
+    new prior_listener[ActorCueScope]={1,14,2,8,2};
+    listener[cue_life]++;
+    reset_cue_life(listener);
+    if(record_heard_sector(prior_listener,cue_shot,7,11.21) || use_heard_sector(prior_listener,11.3,sector)!=-1 ||
+        use_heard_sector(listener,11.3,sector)!=-1 || heard_motor_delay(listener)!=-1 ||
+        use_heard_sector(neighbor,10.7,sector)!=cue_step || sector!=4) return __LINE__;
+    if(!record_heard_sector(listener,cue_shot,3,11.3)) return __LINE__;
+    retire_cue_owner(listener[cue_slot],listener[cue_userid]);
+    listener[cue_userid]++;
+    if(!set_cue_scope(listener) || use_heard_sector(listener,11.4,sector)!=-1 || heard_motor_delay(listener)!=-1) return __LINE__;
+    if(!record_heard_sector(listener,cue_shot,1,11.4)) return __LINE__;
+    listener[cue_team]=1;
+    if(!set_cue_scope(listener) || use_heard_sector(listener,11.5,sector)!=-1 ||
+        !record_heard_sector(listener,cue_step,2,11.5)) return __LINE__;
+    listener[cue_round]++;
+    if(!set_cue_scope(listener) || use_heard_sector(listener,11.6,sector)!=-1 ||
+        heard_motor_delay(listener)!=-1 || heard_motor_delay(neighbor)!=200) return __LINE__;
 
     new invalid[ActorCueScope]={33,15,1,2,1};
     if(set_cue_scope(invalid)) return __LINE__;

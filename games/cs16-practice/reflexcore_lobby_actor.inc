@@ -800,12 +800,13 @@ public lobby_tick()
         else g_probe_lost_contact++;
     }
     new bool:watch_point=g_look_fixed;
+    new heard=-1, sound_sector;
+    if(!combat && !equal(g_goal,"defuse") && !equal(g_goal,"plant")) heard=use_heard_sector(scope,now,sound_sector);
     if(combat) copy(g_camera_intent,charsmax(g_camera_intent),"contact");
-    else if(!equal(g_goal,"defuse") && !equal(g_goal,"plant") && g_audio_at>0.0 && now-g_audio_at<=0.9){
+    else if(heard>=0){
         watch_point=false;
-        desired_yaw=g_audio_yaw;
-        if(g_audio_lag<0) g_audio_lag=floatround((now-g_audio_at)*1000.0);
-        copy(g_camera_intent,charsmax(g_camera_intent),g_audio_kind==cue_shot ? "heard_shot" : "heard_step");
+        desired_yaw=45.0*float(sound_sector);
+        copy(g_camera_intent,charsmax(g_camera_intent),heard==cue_shot ? "heard_shot" : "heard_step");
     }
     else if(watch_point) copy(g_camera_intent,charsmax(g_camera_intent),"objective");
     else if(now<g_scan_until){

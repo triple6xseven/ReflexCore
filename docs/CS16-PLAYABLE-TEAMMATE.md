@@ -140,8 +140,11 @@ The [offline Pawn fixture](../games/cs16-practice/fixtures/test_cue_history.sma)
 uses the production archive and checks retention at 240 and 300 seconds,
 expiry, ring reuse, two interleaved slots with distinct eye positions, scope
 changes, stale life rejection, owner retirement and the shorter idle-view window.
-Compile with the local AMXX compiler and the practice include directory.
-Execute its `main` in a 32-bit Pawn VM with the standard `arrayset` native.
+The immediate sound bearing, its expiry and first camera-use delay use the same
+actor scope. The fixture checks independent sound bearings and delays, stale
+writes and reset on life, team, round and owner changes. Compile with the local
+AMXX compiler and the practice include directory. Execute its `main` in a
+32-bit Pawn VM with the standard float and `arrayset` natives.
 It returns zero on success or the source line of the failed check. The
 fixture uses controlled timestamps. A four-minute game observation and
 a matched audible/silent pair remain separate live checks.
