@@ -8,7 +8,7 @@ The Windows Integration Setup targets a free, owned local GoldSrc practice match
 | --- | --- |
 | Valve SteamCMD | [Official Windows bootstrap](https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip). Setup checks Valve's Authenticode signature and uses an anonymous session in temporary installation staging. Valve maintains its own updater. |
 | Valve HLDS and CS GameDLL | SteamCMD app 90 with the `cstrike` mod, build 15961496. The lock lists the verified engine, GameDLL, DLLs and `liblist.gam`. Automatic and Advanced setup accept the same file identities. |
-| Counter-Strike 1.6 client | User-supplied Steam client or explicitly qualified local installation. Setup checks the x86 executables and the exact supported BSP as `de_dust2` or an existing `de_reflex_dust2`. For the latter, the managed server uses the same alias and a copy of the pinned YaPB graph. Setup leaves client files intact. Steam requires a license for app 10. |
+| Counter-Strike 1.6 client | User-supplied compatible local installation. Setup checks the x86 executables and the exact supported BSP as `de_dust2` or an existing `de_reflex_dust2`. For the latter, the managed server uses the same alias and a copy of the pinned YaPB graph. Setup leaves client files intact. ReflexCore does not verify game purchases or access Steam account data. |
 | Dust II | Locally supplied Valve BSP SHA-256 `15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286`. |
 | ReflexCore Lobby and movement adapter | Built from the release source. The installer records the Pawn module digest, x86 movement adapter digest and protocol version. Managed servers use sealed default Metamod and AMX Mod X plugin lists so the engine can load the modules during initial startup. |
 | Four ReflexCore routes | Generated at build time with `examples/plan_cs16_bsp_route.py` from the exact Valve BSP. The setup embeds only the numeric route files and their SHA-256 digests. |
@@ -18,6 +18,14 @@ The Windows Integration Setup targets a free, owned local GoldSrc practice match
 | Studio and setup | Windows x64, .NET Framework 4.8, Windows PowerShell, curl and tar. Engine plugins remain Windows x86. |
 
 The integration setup, the main ReflexCore installer, and the portable archive contain no Valve executables, maps, credentials or copyrighted game assets. A live server fixture still needs the original files supplied by the user or obtained from Valve.
+
+## Account and server authority
+
+Routine development uses isolated, explicitly authorized local fixtures without a personal Steam account. The server-side bot can be qualified with supported dedicated server files and no graphical client. A graphical test requires a compatible client that can complete the ordinary engine handshake in the fixture. Record an unavailable handshake as a limitation of that test and continue independent work.
+
+ReflexCore does not check game purchases or inspect Steam credentials, tokens, cookies, sessions or private account data. Studio offers manual joining for a Steam-library client the operator opens independently. Technical file checks, process ownership and server authorization remain mandatory. A SteamID is an identity field.
+
+Keep Valve authentication, DRM, VAC and anti-cheat unchanged. Automated clients are confined to authorized isolated fixtures and do not join VAC-protected or unrelated public servers. Server administrators retain their own authority and policies. Compatibility evidence applies to the tested environment only.
 
 ## Notices and source
 

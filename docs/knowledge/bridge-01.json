@@ -2,6 +2,19 @@
   "schema": 1,
   "records": [
     {
+      "id": "cs16-account-protection-01",
+      "component": "bridge",
+      "topic": "cs16-account-protection",
+      "kind": "contract",
+      "statement": "Routine CS development uses owned isolated fixtures with technical verification and server authorization. Personal Steam account sessions and purchase verification are outside ReflexCore.",
+      "rationale": "A dedicated Valve HLDS fixture can verify server-side bot behavior without a graphical client. An unavailable ordinary client handshake blocks only the dependent graphical gate. Preserve Valve authentication and anti-cheat.",
+      "reference": "docs/CS16-INTEGRATION-DEPENDENCIES.md",
+      "commit": "1d217f2445494d8af9c1a6864e8811043b2420d9",
+      "dependencies": ["AGENTS.md", "docs/CS16-INTEGRATION-DEPENDENCIES.md", "tools/ReflexCore-CS16Lobby.ps1"],
+      "created": "2026-12-06",
+      "validated": "2026-12-06"
+    },
+    {
       "id": "windows-single-active-installation-01",
       "component": "bridge",
       "topic": "windows-single-active-installation",

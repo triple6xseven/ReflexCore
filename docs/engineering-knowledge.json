@@ -2,6 +2,13 @@
   "schema": 2,
   "routes": [
     {
+      "component": "bridge",
+      "topic": "cs16-account-protection",
+      "shard": "bridge-01",
+      "keys": ["Steam account protection", "owned GoldSrc fixture", "client compatibility", "server authority"],
+      "record_ids": ["cs16-account-protection-01"]
+    },
+    {
       "component": "universal",
       "topic": "focused-terminal-and-usefulness-evidence",
       "shard": "universal-01",

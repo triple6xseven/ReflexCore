@@ -8,7 +8,22 @@ To save a running server in the CS browser, use **Copy server address**. In CS, 
 
 The default private address is `127.0.0.1:27164`. If Favorites already contains it and the running lobby is absent, use **Join Studio server**. An owned HLDS can reach a live round while its server-browser information queries time out.
 
+When playing through Steam, open CS yourself, select **Copy join command**, and paste the command into the CS console. Studio checks the chosen game's technical compatibility and the local server session. It does not open or inspect your Steam account. Automatic Dev test requires a separately qualified local spectator client. See the [account and server authority policy](CS16-INTEGRATION-DEPENDENCIES.md#account-and-server-authority).
+
 Use **Integration & Setup → Check integration** at the bottom of the CS page for a full file audit. The saved result shows the time of the last completed check. **Automatically check integration** is off by default. When on, it can run once per Studio session on that page if the selection or Studio build has changed since the saved result, or if a previous result is unavailable. Full checks can be cancelled. The server validates its required files and ownership at startup regardless of the preference.
+
+## Product qualification matrix
+
+| Requirement | Highest qualified stage | Remaining acceptance |
+| --- | --- | --- |
+| Local HLDS startup and Stop | Installed diagnostics and cleanup. Valve HLDS reached a round and stopped cleanly with CS closed in the recovered supported environment. | Retain RC-AUD-039 for failure details and startup beside an ordinary client. |
+| Private join, Favorites and Dev test | Stable private address installed. Dev admission candidate has fixture evidence. | Use an account-independent ordinary client through its supported engine handshake. Verify native browser display, direct admission, Sandboxie, fresh detached frames and real F9 separately. |
+| Manual server administration | Draft server file inspection; one owner-console bot joined and left a real isolated Valve HLDS round. | Qualify the reversible folder installation, authenticated administrator path, client denial, real load and rollback. |
+| Shared actor and F9 behavior | Draft deterministic view projection passed Pawn fixtures. | Prove shared goal, navigation and recovery behavior on matching actor inputs. Verify real F9 independently. |
+| Multi-Reflex | Single bot is the maximum qualified engine roster. | Qualify two independently stateful bots, then 2v2 and 5v5 while preserving human capacity. |
+| Experience and self-play | Terminal replay and life-isolation corrections have draft fixture evidence. | Qualify server-emitted evidence and the multi-actor producer before a bounded self-play arena. Fit and promotion remain gated. |
+| Studio workflows | Installed Play, Vision and default-off Integration & Setup. | Server management, team composition and self-play controls depend on independently qualified actions. |
+| Reusable cognitive runtime | Existing universal runtime and asynchronous optional reasoning remain available. | Reuse actor identity, verification and evidence only where the environment provides matching semantics. |
 
 Join T or CT. The first local player to choose a team gets a ReflexCore teammate and, when the other team is empty and a slot is free, a YaPB opponent. Press **H** for **Follow me**, **Regroup**, **Hold / Cover**, **Play Objective**, team selection and spectator controls. The menu shows occupied and free slots. The active aim profile appears in the title and beside the selected item. The owner can change Normal or Precision while spectating. **J** opens bot settings with separate **Add T bot** and **Add CT bot** actions. Difficulty sets the default for new opponents and preserves the players already connected.
 

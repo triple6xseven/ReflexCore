@@ -409,14 +409,21 @@ function Get-LobbyClientPath([switch]$OwnedProbe) {
     }
     Resolve-LobbyClient $private $configured -OwnedProbe:$OwnedProbe
 }
+function Test-LobbySteamLibraryClient([string]$Image) {
+    $Image -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'
+}
+
 function Start-PrimaryLobbyClient([string]$Image,[string]$Address,[int]$Port,[switch]$PreserveBindings) {
+    if(Test-LobbySteamLibraryClient $Image){
+        throw 'Open Counter-Strike yourself, then use Copy join command to join this server.'
+    }
     if($ServiceRoot -and !$PreserveBindings){[void](Publish-StudioQuickJoin $Image)}
     $keys=if(!$PreserveBindings){' +exec reflexcore_lobby.cfg'}
     $argsLine="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $($Port+1)$keys +setinfo _rcspec 0 +connect ${Address}:$Port"
     Start-Process -FilePath $Image -WorkingDirectory (Split-Path $Image) -ArgumentList $argsLine -PassThru
 }
 function Publish-StudioQuickJoin([string]$Image,[switch]$AlreadyConfigured) {
-    if(!$script:lobbyWitness.endpoint -or (Test-InlineLobbyCancelled)){return $false}
+    if(!$script:lobbyWitness.endpoint -or (Test-LobbySteamLibraryClient $Image) -or (Test-InlineLobbyCancelled)){return $false}
     try {
         if($AlreadyConfigured){
             $binding=Join-Path (Split-Path $Image -Parent) 'cstrike/reflexcore-lobby.cfg'
@@ -452,6 +459,12 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
             throw 'The open client is not a supported Counter-Strike 1.6 installation.'
         }
         $player=if($ServiceRoot){Get-ConnectedLobbyPlayer $client $script:lobbyAddonRoot (Split-Path $ServiceRoot -Leaf)}
+        if(Test-LobbySteamLibraryClient $client.Path){
+            $script:joinOffer=$null
+            if($player){return "Connected to player #$player at ${address}:$port. Choose T or CT."}
+            if($ServiceRoot){Watch-InlineLobbyJoin $client}
+            return "In your open CS window, paste the command from Copy join command to join ${address}:$port."
+        }
         if($Kind -eq 'confirm'){
             $offer=$script:joinOffer
             $script:joinOffer=$null
@@ -467,21 +480,14 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
             return "Connected to player #$player at ${address}:$port. Join T or CT, then press F9."
         }
         if($ServiceRoot){Watch-InlineLobbyJoin $client}
-        $steam=$client.Path -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'
         if($Kind -ne 'confirm'){
             $script:joinOffer=@{pid=$client.Id;created=$client.StartTime.ToUniversalTime().ToFileTimeUtc()
-                path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45);action=$(if($steam){'steam'}else{'restart'})}
-            if($steam){return "Open Steam client found. Choose Leave current match and join to play on ${address}:$port."}
+                path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45);action='restart'}
             if($restartKeys){return "Keys saved. Choose Restart CS and join to load them and join ${address}:$port. Your current match stays open until you confirm."}
             if($quickJoin){
                 return "F8 connects to ${address}:$port when the game accepts the bind. If the main menu ignores F8, choose Restart CS and join."
             }
             return "Quick join is unavailable. Choose Restart CS and join to use the verified server address."
-        }
-        if($steam){
-            Start-Process "steam://connect/${address}:$port" -ErrorAction Stop
-            if($restartKeys){return 'Join requested through Steam. Restart the client once to load the new F9 key.'}
-            return 'Join requested through Steam. The player status confirms the connection.'
         }
         if(!$ServiceRoot -or !(Get-OrdinaryPlayerImage $client) -or !$client.CloseMainWindow()){
             throw 'The selected client could not accept a normal close request. Close it yourself, then choose Join Studio server.'
@@ -491,6 +497,12 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
     }
     $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
     $devTest=$Kind -ceq 'devtest'
+    if(Test-LobbySteamLibraryClient $second){
+        if($OwnedProbe){throw 'The automated game probe requires an independently qualified local client.'}
+        if($devTest){throw 'Automatic Dev test needs an independently qualified local spectator. Use your open CS client and Copy join command for ordinary play.'}
+        if($Kind -ceq 'spectator'){throw 'Automatic spectator launch needs an independently qualified local client.'}
+        return "Open Counter-Strike yourself, then use Copy join command to join ${address}:$port."
+    }
     if($devTest -and $script:devSpectator){return 'Waiting for the existing Dev test spectator.'}
     $sandbox=($devTest -or $Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
     if($sandbox -and $clients.Count -gt $primary.Count){throw 'The Sandboxie game is already open.'}
