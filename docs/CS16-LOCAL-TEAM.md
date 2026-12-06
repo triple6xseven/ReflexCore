@@ -6,6 +6,8 @@ In **CS 1.6 & Control**, choose **Private on this PC** or opt into **Show in LAN
 
 To save a running server in the CS browser, use **Copy server address**. In CS, open **Find Servers > Favorites > Add a server**, paste the address and save it. A private address works on this PC.
 
+The default private address is `127.0.0.1:27164`. If Favorites already contains it and the running lobby is absent, use **Join Studio server**. An owned HLDS can reach a live round while its server-browser information queries time out.
+
 Join T or CT. The first local player to choose a team gets a ReflexCore teammate and, when the other team is empty and a slot is free, a YaPB opponent. Press **H** for **Follow me**, **Regroup**, **Hold / Cover**, **Play Objective**, team selection and spectator controls. The menu shows occupied and free slots. The active aim profile appears in the title and beside the selected item. The owner can change Normal or Precision while spectating. **J** opens bot settings with separate **Add T bot** and **Add CT bot** actions. Difficulty sets the default for new opponents and preserves the players already connected.
 
 Reflex runs as a server-side fake client. Its native game adapter uses the local Dust II routes and observable in-game evidence. See [playable teammate](CS16-PLAYABLE-TEAMMATE.md) for the independently exercised scenarios. YaPB supplies the separate comparison opponent. The prepared server binds the local map, module, routes and [YaPB release](https://github.com/yapb/yapb/releases/tag/4.4.957) to their deployment identities. Stop the session from Studio.

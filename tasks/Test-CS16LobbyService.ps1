@@ -22,9 +22,13 @@ $source=[IO.File]::ReadAllText((Join-Path $root 'tools/ReflexCore-CS16LobbyServi
 $original='Local\ReflexCoreTeamPlay'
 if(!$source.Contains($original)){throw 'Inline lobby mutex no longer found.'}
 [IO.File]::WriteAllText($engine,$source.Replace($original,('Local\ReflexCoreLobbyFixture-'+$token)))
+$launcher=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1'),[ref]$null,[ref]$null)
+$stopServer=$launcher.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Stop-LobbyServer'},$true)
+if(!$stopServer){throw 'Owned server stop function is missing.'}
+[IO.File]::WriteAllText((Join-Path $fixture 'Stop-LobbyServer.ps1'),$stopServer.Extent.Text)
 $helper=Join-Path $fixture 'Fixture.ps1'
 [IO.File]::WriteAllText($helper,@'
-param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[string]$LanTestMode)
+param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[string]$LanTestMode,[switch]$CleanupUnconfirmed)
 $ErrorActionPreference='Stop'
 $private=$Base
 $root=$Base
@@ -32,7 +36,14 @@ $port=27164
 $assets=Join-Path $Base 'assets'
 . (Join-Path $Base 'CS16IntegrationProfile.ps1')
 . (Join-Path $Base 'InlineLobbyService.ps1')
+. (Join-Path $Base 'Stop-LobbyServer.ps1')
 function Start-Lobby {
+    if($CleanupUnconfirmed){
+        Write-InlineLobbyFile (Join-Path $ServiceRoot 'stop.signal') 'stop'
+        $failure=[InvalidOperationException]::new('Fixture startup failure. Owned HLDS cleanup is unconfirmed.')
+        $failure.Data['LobbyCleanupUnconfirmed']=$true
+        throw $failure
+    }
     $script:lobbyAddonRoot=Join-Path $Base 'cstrike/addons/reflex-lobby'
     [void][IO.Directory]::CreateDirectory($lobbyAddonRoot)
     [IO.File]::WriteAllText((Join-Path $lobbyAddonRoot 'learning-map.txt'),('a'*64))
@@ -67,7 +78,7 @@ Invoke-InlineLobby
 $workers=@()
 $sessions=@()
 $owner=[Diagnostics.Process]::GetCurrentProcess()
-function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy','unknown')][string]$LanTestMode){
+function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy','unknown')][string]$LanTestMode,[switch]$CleanupUnconfirmed){
     $session=Join-Path $fixture ('runtime/cs16-lobby/'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($session)
     if($AlreadyCancelled){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}
@@ -76,6 +87,7 @@ function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy',
         ' -OwnerCreationFileTime '+$owner.StartTime.ToUniversalTime().ToFileTimeUtc()
     if($Lan){$cmd+=' -ShowLan'}
     if($LanTestMode){$cmd+=' -LanTestMode '+$LanTestMode}
+    if($CleanupUnconfirmed){$cmd+=' -CleanupUnconfirmed'}
     $proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $cmd -WindowStyle Hidden -PassThru
     $script:workers+=@($proc)
     $script:sessions+=@($session)
@@ -107,6 +119,11 @@ try{
     $cancelled=New-Session -AlreadyCancelled
     Wait-Result {(Read-State $cancelled).state -eq 'stopped'} 'Pre-start cancellation did not yield stopped.'
     if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'Pre-start cancellation created an owned child.'}
+    $cleanup=New-Session -CleanupUnconfirmed
+    Wait-Result {
+        $s=Read-State $cleanup
+        $s.state -ceq 'failed' -and $s.detail -ceq 'Fixture startup failure. Owned HLDS cleanup is unconfirmed.'
+    } 'Stop erased the startup failure and its unconfirmed cleanup.'
     $lan=New-Session -Lan
     Wait-Result { $s=Read-State $lan; $s.state -ceq 'failed' -and $s.failure -ceq 'lan_unavailable' } 'LAN refusal did not offer a private restart.'
     $busyLan=New-Session -Lan -LanTestMode busy

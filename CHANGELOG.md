@@ -1,3 +1,7 @@
+## Unreleased - Private HLDS failure reporting
+
+- Preserve confirmed Steam initialization errors from the owned HLDS log or dialog. Check process exit and release of its UDP listener before reporting a clean stop.
+
 ## Unreleased - Dev test preview readback
 
 - Check the current detached ReflexVision surface, source identity and frame freshness before reporting that Dev test is watching ReflexCore. Report an interrupted preview independently of the F9 connection.

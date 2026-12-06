@@ -399,7 +399,7 @@ function Invoke-InlineLobby {
         $written=[DateTime]::MinValue
         $nextSlot=0
         $nextHealthCheck=[DateTime]::MinValue
-        while(!$owned.HasExited -and !(Test-InlineLobbyCancelled)){
+        while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
             $now=[DateTime]::UtcNow
             if($script:lobbyWitness.startup_stage -eq 'ready' -and $now -ge $nextHealthCheck){
                 $nextHealthCheck=$now.AddSeconds(1)
@@ -483,7 +483,9 @@ function Invoke-InlineLobby {
             $detail='The owned server exited.'
         }
     }catch{
-        if(Test-InlineLobbyCancelled){$state='stopped';$detail='Lobby startup cancelled.'}
+        if(!$_.Exception.Data.Contains('LobbyCleanupUnconfirmed') -and (Test-InlineLobbyCancelled)){
+            $state='stopped';$detail='Lobby startup cancelled.'
+        }
         else{$detail=$_.Exception.Message}
     }finally{
         try{
@@ -494,8 +496,12 @@ function Invoke-InlineLobby {
                 try{Clear-LobbyQuickJoinTarget $target}catch{$detail+=' Quick join could not be reset. Check the game configuration.'}
             }
             if($owned){
-                try{if(!$owned.HasExited){$owned.Kill();if(!$owned.WaitForExit(3000)){throw 'Server exit is unconfirmed.'}}}
-                catch{$state='failed';$detail=$_.Exception.Message}
+                try{Stop-LobbyServer $owned $port}
+                catch{
+                    if($state -ceq 'stopped'){$detail='Stop requested.'}
+                    $state='failed'
+                    $detail+=' Owned HLDS cleanup is unconfirmed.'
+                }
                 finally{$owned.Dispose()}
             }
             $detail=($detail -replace '[\x00-\x1f]',' ').Trim()
