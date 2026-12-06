@@ -5,7 +5,8 @@ function Read-Cs16IntegrationJson([string]$Path, [long]$Limit=65536) {
     Assert-LobbyClientPath $Path
     $file=Get-Item -LiteralPath $Path -ErrorAction Stop
     if($file.PSIsContainer -or $file.Length -gt $Limit){throw 'Invalid CS 1.6 integration record.'}
-    Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    try { Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch [ArgumentException] { throw [IO.InvalidDataException]::new('The integration record contains invalid JSON.') }
 }
 
 function Get-Cs16IntegrationPointer([string]$StudioRoot) {
@@ -34,9 +35,22 @@ function Get-Cs16IntegrationChild([string]$Root,[string]$Relative) {
 
 function Assert-Cs16IntegrationHash([string]$Path, [string]$Digest) {
     Assert-LobbyClientPath $Path
-    if($Digest -notmatch '^[a-fA-F0-9]{64}$' -or ![IO.File]::Exists($Path) -or
-        (Get-FileHash -LiteralPath $Path).Hash -ine $Digest) {
-        throw ('Missing or changed integration file: '+[IO.Path]::GetFileName($Path))
+    $name=[IO.Path]::GetFileName($Path)
+    if($Digest -notmatch '^[a-fA-F0-9]{64}$'){throw "Invalid checksum in the integration record for $name."}
+    try {
+        $stream=[IO.File]::OpenRead($Path)
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+        throw "Missing integration file: $name. Check the selected server or restore its verified copy."
+    }
+    try {
+        $hash=[Security.Cryptography.SHA256]::Create()
+        try{$actual=([BitConverter]::ToString($hash.ComputeHash($stream))).Replace('-','')}
+        finally{$hash.Dispose()}
+    } finally {$stream.Dispose()}
+    if($actual -ine $Digest) {
+        $failure=[IO.InvalidDataException]::new("Integration file changed: $name. Restore the verified copy or open Setup to review repair.")
+        $failure.Data['Cs16IntegrationState']='changes'
+        throw $failure
     }
 }
 
@@ -97,7 +111,7 @@ function Get-Cs16IntegrationProfile([string]$StudioRoot,[switch]$Verify) {
     Assert-LobbyClientPath $revisionPath
     $studioVersion=([IO.File]::ReadAllText($versionPath)).Trim()
     if($manifest.version -cne $studioVersion -or $manifest.revision -cne ([IO.File]::ReadAllText($revisionPath)).Trim()){
-        throw 'Install the CS 1.6 Integration package for this build of Studio.'
+        throw 'The selected integration record and Studio build differ. Check the active Studio and its integration selection before repairing or replacing any files.'
     }
     $server=Join-Path $slot 'server'
     $exe=Join-Path $server 'hlds.exe'
