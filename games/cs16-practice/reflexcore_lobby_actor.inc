@@ -7,13 +7,13 @@
 new g_reflex, g_reflex_userid, g_leader_userid;
 new g_player_life[PLAYER_LIMIT+1], g_round, bool:g_frozen=true;
 new bool:g_hold, bool:g_roam, bool:g_precision, bool:g_manual_follow;
-new Float:g_perception_at, Float:g_damage_at, Float:g_scan_until, Float:g_scan_yaw;
+new Float:g_damage_at, Float:g_scan_until, Float:g_scan_yaw;
 new Float:g_leader_idle, Float:g_leader_sample[3], Float:g_trail[16][3];
 new g_trail_next, g_trail_count, g_trail_userid, g_trail_life;
 new Float:g_round_ready, Float:g_first_move, Float:g_first_discharge;
 new Float:g_precision_lost_at;
 new g_camera_intent[12]="idle";
-new Float:g_motor_at, Float:g_tactical_at, Float:g_shot_at, Float:g_reload_at;
+new Float:g_shot_at, Float:g_reload_at;
 new Float:g_yaw, Float:g_pitch, Float:g_yaw_velocity, Float:g_pitch_velocity;
 new Float:g_move_yaw, Float:g_move_speed, Float:g_spawn_origin[3];
 new g_last_weapon, g_buy_attempts, g_burst, g_visible_samples, g_clip_decrements;
@@ -113,6 +113,11 @@ reset_reflex_route()
     nav_reset(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
 }
 
+refresh_reflex_perception_and_tactics()
+{
+    if(owned_reflex()) refresh_actor_perception_and_tactics(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
+}
+
 bool:move_reflex_toward(const Float:origin[3],const Float:goal[3],Float:now,Float:radius=16.0)
 {
     new life=g_player_life[g_reflex], zone_goal;
@@ -135,8 +140,8 @@ reset_actor_life()
     cancel_approach(lr_life_ended);
     g_episode_retry=0.0;
     if(owned_reflex()) bind_actor_route(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
-    g_tactical_at=g_motor_at=g_shot_at=g_reload_at=g_next_buy=0.0;
-    g_perception_at=g_damage_at=g_scan_until=0.0;
+    g_shot_at=g_reload_at=g_next_buy=0.0;
+    g_damage_at=g_scan_until=0.0;
     g_first_move=g_first_discharge=g_precision_lost_at=0.0;
     g_leader_idle=0.0;
     g_trail_next=g_trail_count=g_trail_userid=g_trail_life=0;
@@ -313,7 +318,7 @@ select_contact(const scope[ActorCueScope],CsTeams:team,const Float:eye[3],Float:
 
     g_burst=0;
     g_precision_lost_at=0.0;
-    g_tactical_at=0.0;
+    set_actor_phase_deadline(scope[cue_slot],scope[cue_userid],scope[cue_life],actor_tactics,0.0);
     if(change==contact_acquired){
         g_first_discharge=0.0;
         g_shot_at=floatmax(g_shot_at,now+(g_precision ? 0.075 : 0.035));
@@ -740,28 +745,26 @@ public lobby_tick()
     new scope[ActorCueScope];
     actor_cue_scope(scope,team);
     if(!set_cue_scope(scope)) return;
-    new Float:now=get_gametime(),Float:dt=now-g_motor_at;
-    if(g_motor_at==0.0 || dt<0.0){g_motor_at=now;return;}
-    if(dt<0.010) return;
-    g_motor_at=now;
-    new Float:tick_interval=dt;
-    dt=floatmin(dt,0.05);
+    new actor=scope[cue_slot],userid=scope[cue_userid],life=scope[cue_life];
+    new Float:now=get_gametime(),Float:tick_interval;
+    if(!begin_actor_tick(actor,userid,life,now,tick_interval)) return;
+    new Float:dt=floatmin(tick_interval,0.05);
     buy_actor(team,now);
     if(g_frozen || !lobby_is_local()) return;
     new Float:origin[3],Float:eye[3],Float:target[3],Float:punch[3],Float:velocity[3],Float:angles[3];
     pev(g_reflex,pev_origin,origin);eye_position(g_reflex,eye);
     sample_actor_motion(origin,tick_interval,now);
-    if(now>=g_perception_at){
+    if(actor_phase_due(actor,userid,life,actor_perception,now)){
         select_contact(scope,team,eye,now);
-        g_perception_at=now+0.045;
+        set_actor_phase_deadline(actor,userid,life,actor_perception,now+0.045);
     }
-    new actor=scope[cue_slot],contact=g_actor_contact[actor][contact_target];
+    new contact=g_actor_contact[actor][contact_target];
     new bool:current_contact=known_enemy(contact,team) &&
         contact_matches(scope,contact,get_user_userid(contact),g_player_life[contact]);
-    if(now>=g_tactical_at){
+    if(actor_phase_due(actor,userid,life,actor_tactics,now)){
         update_approach(origin,now,current_contact ? contact : 0);
         tactical_goal(team,origin,eye,now,current_contact ? contact : 0);
-        g_tactical_at=now+0.13;
+        set_actor_phase_deadline(actor,userid,life,actor_tactics,now+0.13);
         if(!g_travel_reported && get_distance_f(origin,g_spawn_origin)>160.0){
             g_travel_reported=true;server_print("Lobby Reflex patrol displacement exceeded 160 units");
         }
@@ -912,7 +915,7 @@ public actor_under_fire(victim,inflictor,attacker,Float:damage,damageType)
     new Float:now=get_gametime();
     g_damage_at=now;
     remember_cue(cue_damage,-1,now);
-    g_perception_at=g_tactical_at=0.0;
+    refresh_reflex_perception_and_tactics();
     new scope[ActorCueScope];
     actor_cue_scope(scope,cs_get_user_team(victim));
     if((!cue_scope_matches(scope) || !g_actor_contact[victim][contact_target]) && now>=g_scan_until){
@@ -1001,7 +1004,7 @@ public actor_new_round()
     copy(g_bomb,charsmax(g_bomb),"unknown");
     reset_actor_life();
 }
-public actor_live_round(){g_round_ready=get_gametime();g_tactical_at=g_perception_at=0.0;g_frozen=false;}
+public actor_live_round(){g_round_ready=get_gametime();refresh_reflex_perception_and_tactics();g_frozen=false;}
 public actor_death(id)
 {
     pilot_death(id);

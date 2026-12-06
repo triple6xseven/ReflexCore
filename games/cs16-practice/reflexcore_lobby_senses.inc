@@ -86,7 +86,8 @@ hear_event(kind,source,Float:radius)
     actor_cue_scope(scope,cs_get_user_team(g_reflex));
     set_cue_scope(scope);
     record_cue_second(scope,kind,sector,floatround(now,floatround_floor),eye);
-    if(record_heard_sector(scope,kind,sector,now)) g_perception_at=0.0;
+    if(record_heard_sector(scope,kind,sector,now))
+        set_actor_phase_deadline(scope[cue_slot],scope[cue_userid],scope[cue_life],actor_perception,0.0);
 }
 
 public actor_playback(flags,source,index,Float:delay)

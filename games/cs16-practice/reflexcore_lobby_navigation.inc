@@ -6,6 +6,7 @@
 new Float:g_nav_node[NAV_LIMIT][3], g_nav_count, g_nav_site[2];
 new bool:g_nav_links[NAV_LIMIT][NAV_LIMIT];
 enum { nav_unavailable, nav_moving, nav_arrived, nav_retrying };
+enum ActorPhase { actor_perception, actor_tactics, actor_phase_count };
 enum ActorRoute {
     route_userid, route_life,
     route_count, route_cursor, route_last_node,
@@ -15,7 +16,8 @@ enum ActorRoute {
     bool:route_watch, bool:route_active, bool:route_direct, route_result,
     route_site, Float:route_site_since, Float:route_site_sample, Float:route_site_origin[3],
     route_objective_site, route_objective_failed[2], route_objective_failures,
-    Float:route_objective_retry, bool:route_objective_approaching
+    Float:route_objective_retry, bool:route_objective_approaching,
+    Float:route_motor_at, Float:route_phase_at[actor_phase_count]
 };
 new g_actor_route[PLAYER_LIMIT+1][ActorRoute];
 new g_actor_path[PLAYER_LIMIT+1][NAV_LIMIT];
@@ -193,9 +195,42 @@ bool:bind_actor_route(actor,userid,life)
     g_actor_route[actor][route_userid]=userid;
     g_actor_route[actor][route_life]=life;
     clear_route(actor);
+    g_actor_route[actor][route_motor_at]=0.0;
+    refresh_actor_perception_and_tactics(actor,userid,life);
     g_actor_route[actor][route_site]=NAV_NONE;
     reset_site_objective(actor,userid,life);
     return true;
+}
+
+// Motor samples below the minimum interval accumulate without moving the clock.
+bool:begin_actor_tick(actor,userid,life,Float:now,&Float:interval)
+{
+    if(!route_matches(actor,userid,life)) return false;
+    new Float:previous=g_actor_route[actor][route_motor_at];
+    if(previous==0.0 || now<previous){
+        g_actor_route[actor][route_motor_at]=now;
+        return false;
+    }
+    interval=now-previous;
+    if(interval<0.010) return false;
+    g_actor_route[actor][route_motor_at]=now;
+    return true;
+}
+
+bool:actor_phase_due(actor,userid,life,ActorPhase:phase,Float:now)
+{
+    return route_matches(actor,userid,life) && now>=g_actor_route[actor][route_phase_at][phase];
+}
+
+set_actor_phase_deadline(actor,userid,life,ActorPhase:phase,Float:deadline)
+{
+    if(route_matches(actor,userid,life)) g_actor_route[actor][route_phase_at][phase]=deadline;
+}
+
+refresh_actor_perception_and_tactics(actor,userid,life)
+{
+    set_actor_phase_deadline(actor,userid,life,actor_perception,0.0);
+    set_actor_phase_deadline(actor,userid,life,actor_tactics,0.0);
 }
 
 retire_actor_route(actor,userid,life)

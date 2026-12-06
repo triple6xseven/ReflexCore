@@ -160,11 +160,14 @@ Each actor owns its failed-site history and retry timer. Replanning retains
 that history. A new behavior order or actor life resets it, and disconnect
 retires the binding. The teammate and F9 share the navigation graph.
 
-The two-slot offline Pawn fixture exercised independent route progression,
-blocked-edge recovery, bombsite selection and retry, respawn, slot reuse and
-stale action rejection. The lobby schedules a single Reflex teammate. Live
-multi-actor scheduling and isolation of the remaining feedback, combat,
-movement and learning state require further qualification.
+The actor's motor clock and perception and tactics deadlines use the same
+route binding. A sound requests a perception refresh. Damage and behavior
+orders request both phases. Replanning retains the clocks, while respawn and
+round reset bind fresh clocks. The two-slot offline Pawn fixture exercised
+independent route progression, site recovery, interleaved timing, backward
+clock samples and refusal of stale updates. The lobby schedules a single
+Reflex teammate. Live multi-actor scheduling and isolation of the remaining
+feedback, combat, movement and learning state require further qualification.
 
 ## Historical teammate hotkey check
 

@@ -384,7 +384,7 @@ actor_order(const order[]){
         reset_reflex_route();
     }
     g_move_speed=0.0;
-    g_tactical_at=g_perception_at=0.0;
+    refresh_reflex_perception_and_tactics();
 }
 
 public lobby_state(){
