@@ -28,7 +28,7 @@ if(!$stopServer){throw 'Owned server stop function is missing.'}
 [IO.File]::WriteAllText((Join-Path $fixture 'Stop-LobbyServer.ps1'),$stopServer.Extent.Text)
 $helper=Join-Path $fixture 'Fixture.ps1'
 [IO.File]::WriteAllText($helper,@'
-param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[string]$LanTestMode,[switch]$CleanupUnconfirmed)
+param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[string]$LanTestMode,[switch]$CleanupUnconfirmed,[switch]$TicketBusy)
 $ErrorActionPreference='Stop'
 $private=$Base
 $root=$Base
@@ -54,6 +54,7 @@ function Start-Lobby {
     $mock=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @(
         '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 30') -WindowStyle Hidden -PassThru
     $script:lobbyWitness=@{server_pid=$mock.Id;server_created=$mock.StartTime.ToUniversalTime().ToFileTimeUtc()}
+    if($TicketBusy){$script:devSpectator=@{ticket=(Join-Path $Base 'locked.ticket')}}
     [IO.File]::WriteAllText((Join-Path $Base 'owned.pid'),"$($mock.Id) $($lobbyWitness.server_created)")
     return $mock
 }
@@ -78,7 +79,7 @@ Invoke-InlineLobby
 $workers=@()
 $sessions=@()
 $owner=[Diagnostics.Process]::GetCurrentProcess()
-function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy','unknown')][string]$LanTestMode,[switch]$CleanupUnconfirmed){
+function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy','unknown')][string]$LanTestMode,[switch]$CleanupUnconfirmed,[switch]$TicketBusy){
     $session=Join-Path $fixture ('runtime/cs16-lobby/'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($session)
     if($AlreadyCancelled){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}
@@ -88,6 +89,7 @@ function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy',
     if($Lan){$cmd+=' -ShowLan'}
     if($LanTestMode){$cmd+=' -LanTestMode '+$LanTestMode}
     if($CleanupUnconfirmed){$cmd+=' -CleanupUnconfirmed'}
+    if($TicketBusy){$cmd+=' -TicketBusy'}
     $proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $cmd -WindowStyle Hidden -PassThru
     $script:workers+=@($proc)
     $script:sessions+=@($session)
@@ -115,6 +117,7 @@ function Read-State([string]$Session){
     try{(Read-PublishedFile (Join-Path $Session 'status.json')) | ConvertFrom-Json}
     catch{return $null}
 }
+$ticket=$null
 try{
     $cancelled=New-Session -AlreadyCancelled
     Wait-Result {(Read-State $cancelled).state -eq 'stopped'} 'Pre-start cancellation did not yield stopped.'
@@ -132,7 +135,8 @@ try{
     Wait-Result { $s=Read-State $unknownLan; $s.state -ceq 'failed' -and $s.failure -ceq 'lan_ports_unknown' } 'Unavailable UDP inventory was reported as free ports.'
     if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'LAN refusal silently started a private server.'}
 
-    $live=New-Session
+    $ticket=[IO.File]::Open((Join-Path $fixture 'locked.ticket'),'CreateNew','Write','None')
+    $live=New-Session -TicketBusy
     Wait-Result { (Read-State $live).state -eq 'running' -and (Read-State $live).actor.goal -eq 'regroup' } 'The owned process and actor status were not published.'
     $liveProcess=[Diagnostics.Process]::GetProcessById((Read-State $live).server.server_pid)
     $other=New-Session
@@ -164,7 +168,9 @@ try{
         [IO.File]::WriteAllText((Join-Path $live 'pilot-link.request'),$mode)
         Wait-Result { [IO.File]::Exists($link) -and (Read-PublishedFile $link) -ceq "$identity $mode" } 'Pilot request did not reach the exact server session.'
         $s=Read-State $live
-        if($s.state -cne 'running' -or $s.actor.pilot_link -or $s.learning_request_id){throw 'Pilot dispatch implied acknowledgement, stopped the match or also changed Learning.'}
+        if($s.state -cne 'running' -or $s.actor.pilot_link -or $s.learning_request_id){
+            throw "Pilot dispatch did not preserve running state. Status='$($s.state)' pilot=$([bool]$s.actor.pilot_link) learning=$([bool]$s.learning_request_id)."
+        }
     }
 
     $firstId=[guid]::NewGuid().ToString('N')
@@ -293,9 +299,13 @@ try{
     [IO.File]::WriteAllText((Join-Path $bridge 'global-stop.signal'),'stop')
     Wait-Result { (Read-State $live).state -eq 'stopped' } 'The service did not acknowledge global stop.'
     if(!$liveProcess.HasExited){throw 'The owned child remained alive after terminal stop.'}
+    if((Read-State $live).detail -notlike '*spectator ticket could not be removed*'){
+        throw 'The worker hid the locked-ticket cleanup error.'
+    }
     $liveProcess.Dispose()
     'PASS: inline lobby ownership, LAN refusal without fallback, pre-start cancellation, pending orders, isolated F9 disconnect/reconnect, ignored legacy hotkey, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
 }finally{
+    if($ticket){$ticket.Dispose()}
     try{
         foreach($session in $sessions){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}
         foreach($worker in $workers){
