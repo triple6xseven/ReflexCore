@@ -39,9 +39,11 @@ AMX Mod X 1.10.0.5488 emits CRC mismatch warnings for several gamedata entries o
 
 The candidate starts with bot control disabled. The owner uses the server console's existing authority, including its authenticated remote console where the administrator has enabled it. The AMX Mod X callback is registered through [register_srvcmd](https://amxmodx.org/api/amxmodx/register_srvcmd). The single server command has these forms.
 
-- `rc_reflex_owner_bots status` reports current permission and actor presence.
+- `rc_reflex_owner_bots status` reports current permission, actor presence and pending cleanup.
 - `rc_reflex_owner_bots enable` checks the dedicated route environment.
 - `rc_reflex_owner_bots add_t` or `rc_reflex_owner_bots add_ct` requests one visibly named Reflex bot using ordinary game team admission. At least one slot stays free for a human.
-- `rc_reflex_owner_bots remove` removes only the owned fake client with the matching engine user ID. `disable` also revokes permission.
+- `rc_reflex_owner_bots remove` retries removal only for the matching fake client and positive engine user ID. `disable` also revokes permission.
+
+If admission fails after allocating a fake client, the module verifies cleanup before it permits another bot. If GoldSrc did not expose a positive user ID for that allocation, the module reports pending cleanup and refuses to guess the occupant. Check the server console and recover using the dedicated server's own controls before trying again.
 
 The owner build leaves player command registration, F9, the player movement adapter, practice settings, Learning and Studio control with the local-practice build. The candidate uses normal game rules for the bot's purchases and team admission. The offline Pawn fixture `games/cs16-practice/fixtures/test_owner_bots.sma` covers default off, reserve capacity, duplicate admission, removal retry and reused identity. A live owned dedicated-server acceptance test must confirm console-only routing, exact module and routes, capacity, ordinary game settings and cleanup before an installer can expose this mode.

@@ -320,6 +320,9 @@ public client_putinserver(id) {
     }
 }
 public client_disconnected(id) {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    owner_bots_observe_disconnect(id);
+#else
     if (g_practice_owner == id || id == g_reflex) stop_aim_practice();
     g_practice_target[id]=0;
     g_watch[id]=0;
@@ -327,6 +330,7 @@ public client_disconnected(id) {
     remove_task(13000+id);
     if (get_user_userid(id) == g_leader_userid) g_leader_userid=0;
     if (g_pilot_id == id) release_pilot("disconnected", false);
+#endif
 }
 public team_changed(){
     new id=read_data(1);
