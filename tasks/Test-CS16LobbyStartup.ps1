@@ -6,7 +6,7 @@ $tokens=$null
 $errors=$null
 $source=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1'),[ref]$tokens,[ref]$errors)
 if($errors){throw $errors[0]}
-foreach($name in 'Get-LobbySteamFailure','Get-LobbyStartupEvidence','Assert-LobbyServerHealthy','Get-LobbyFailureDialog','Stop-LobbyServer'){
+foreach($name in 'Get-LobbySteamFailure','Get-LobbySteamRegistrationHint','Get-LobbyStartupEvidence','Assert-LobbyServerHealthy','Get-LobbyFailureDialog','Stop-LobbyServer'){
     $node=$source.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
     if(!$node){throw "Missing startup function $name"}
     . ([scriptblock]::Create($node.Extent.Text))
@@ -27,13 +27,13 @@ $auth=Get-LobbyStartupEvidence ($modules+$config+"Failed to initialize authentic
 if($auth.failure -notlike '*Failed to initialize authentication interface.*'){throw 'The primary authentication error was lost'}
 $quoted=Get-LobbyStartupEvidence ($modules+$config+$round+'L 12/06/2026 - 01:10:00: "Player" say "Unable to initialize Steam."') $session
 if($quoted.failure){throw 'Player chat was mistaken for a Steam failure'}
-function Refuses($server,$evidence,[string]$message){
-    try {Assert-LobbyServerHealthy $server $evidence}
+function Refuses($server,$evidence,[string]$message,[switch]$Starting,[string]$ClientPath){
+    try {Assert-LobbyServerHealthy $server $evidence -Starting:$Starting -ClientPath $ClientPath}
     catch {if($_.Exception.Message -like $message){return};throw}
     throw 'The failed server was accepted'
 }
-function New-ProcessObservation([int]$Id,[switch]$Exited){
-    [pscustomobject]@{Id=$Id;Exited=[bool]$Exited;ExitCode=1} |
+function New-ProcessObservation([int]$Id,[switch]$Exited,[int]$ExitCode=1){
+    [pscustomobject]@{Id=$Id;Exited=[bool]$Exited;ExitCode=$ExitCode} |
         Add-Member ScriptMethod WaitForExit {param($Timeout) $this.Exited} -PassThru
 }
 Refuses ([pscustomobject]@{HasExited=$false}) $fatal '*Unable to initialize Steam.*'
@@ -47,6 +47,56 @@ if(Get-LobbyFailureDialog 0){throw 'The dialog check accepted an unowned window'
     Refuses (New-ProcessObservation 3) $healthy '*Unable to initialize Steam.*'
     Refuses (New-ProcessObservation 4) $healthy '*Failed to initialize authentication interface.*'
     Assert-LobbyServerHealthy (New-ProcessObservation 2) $healthy
+}
+& {
+    function Get-LobbyFailureDialog([int]$ProcessId){
+        switch($ProcessId){1 {'steam'} 3 {'unknown'}}
+    }
+    $script:registrationReads=0
+    $script:registeredLibrary='C:/Fixture/Chosen CS/steamclient.dll'
+    function Get-ItemPropertyValue($LiteralPath,$Name,$ErrorAction){
+        if($Name -ceq 'SteamClientDll' -and $LiteralPath -like '*\ActiveProcess'){
+            $script:registrationReads++
+            if($null -eq $script:registeredLibrary){throw 'Registration unavailable in fixture'}
+            return $script:registeredLibrary
+        }
+        if($Name -ceq 'InstallPath' -and $LiteralPath -like 'HKLM:*\Valve\Steam'){
+            return 'C:\Fixture\Official Steam'
+        }
+        throw 'Unexpected registry access in startup diagnostic'
+    }
+    $client='c:\fixture\Chosen CS\hl.exe'
+    Assert-LobbyServerHealthy (New-ProcessObservation 2) $healthy -Starting -ClientPath $client
+    Refuses (New-ProcessObservation 2 -Exited -ExitCode 1) $healthy '*HLDS exited (code 1)*' -Starting -ClientPath $client
+    Refuses (New-ProcessObservation 3) $healthy '*HLDS opened an error dialog*' -Starting -ClientPath $client
+    $generic=Get-LobbyStartupEvidence ($modules+$config+'FATAL ERROR: missing file') $session
+    Refuses (New-ProcessObservation 2) $generic '*fatal engine error*' -Starting -ClientPath $client
+    Refuses (New-ProcessObservation 2 -Exited -ExitCode -1) $healthy '*HLDS exited (code -1)*'
+    Refuses (New-ProcessObservation 1) $healthy '*Unable to initialize Steam.*'
+    if($script:registrationReads){throw 'Registry was read outside a qualifying startup failure'}
+
+    $hint='*Windows points to the selected CS folder for Steam. Open official Steam and select a supported Steam CS client.*'
+    Refuses (New-ProcessObservation 2 -Exited -ExitCode -1) $healthy ('*HLDS exited (code -1). '+$hint.TrimStart('*')) -Starting -ClientPath $client
+    Refuses (New-ProcessObservation 1) $healthy ('*Unable to initialize Steam. '+$hint.TrimStart('*')) -Starting -ClientPath $client
+    Refuses (New-ProcessObservation 2) $auth ('*Failed to initialize authentication interface. '+$hint.TrimStart('*')) -Starting -ClientPath $client
+    if($script:registrationReads -ne 3){throw 'Expected one registry read per qualifying startup failure'}
+
+    $script:registeredLibrary='c:/fixture/official steam/steamclient.dll'
+    if((Get-LobbySteamRegistrationHint $client) -notlike '*points to the installed Steam desktop library*'){
+        throw 'Official Steam path readback was misclassified'
+    }
+    $script:registeredLibrary='C:\Fixture\Chosen CS Backup\steamclient.dll'
+    if((Get-LobbySteamRegistrationHint $client) -like '*selected CS folder*'){
+        throw 'A similar directory name was mistaken for the configured client'
+    }
+    $script:registeredLibrary='..\Steam\steamclient.dll'
+    if((Get-LobbySteamRegistrationHint $client) -notlike '*no usable Steam library path*'){
+        throw 'A relative registration escaped path validation'
+    }
+    $script:registeredLibrary=$null
+    if((Get-LobbySteamRegistrationHint $client) -notlike '*could not be read*'){
+        throw 'The original startup diagnostic could be masked by a registry read error'
+    }
 }
 $readyPath=Join-Path ([IO.Path]::GetTempPath()) ('ReflexLobbyExit-'+[guid]::NewGuid().ToString('N')+'.txt')
 $command=@'
@@ -100,5 +150,5 @@ try{
     $child.Dispose()
     [IO.File]::Delete($readyPath)
 }
-'PASS: startup evidence, exact owned process stop, and independent loopback release.'
+'PASS: startup evidence, post-failure Steam registration guidance, exact owned process stop, and independent loopback release.'
 if($VerifyOwnedDialog){'PASS: a real owned native Steam failure dialog was classified and closed with its loopback process.'}
