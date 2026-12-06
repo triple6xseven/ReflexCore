@@ -19,6 +19,18 @@ The Windows Integration Setup targets a free, owned local GoldSrc practice match
 
 The integration setup, the main ReflexCore installer, and the portable archive contain no Valve executables, maps, credentials or copyrighted game assets. A live server fixture still needs the original files supplied by the user or obtained from Valve.
 
+## Inspect an owner-managed Windows server folder
+
+From a ReflexCore checkout, run this read-only inspection on the computer with the existing server files.
+
+```powershell
+powershell.exe -NoProfile -File .\tools\Get-CS16ServerPlan.ps1 -ServerFolder "C:\Games\My CS Server"
+```
+
+The JSON report checks the supported Valve HLDS executable, engine libraries, CS GameDLL, Dust II BSP, Metamod-P and six AMX Mod X runtime DLLs against the reviewed SHA-256 lock. The extension digests come directly from the pinned AMX Mod X and Metamod-P archives. The inspection also confirms the expected Windows x86 executable or DLL format for the server, GameDLL and extensions. `pinned-files-verified` means these files match. The plan lists the existing configuration and Reflex-owned paths a future installer would review.
+
+Existing loader registration, plugin activation, normal server settings, administrator permissions and live modules require separate verification. Linux, ReHLDS, alternative maps and different extension builds remain outside this lock. The current Pawn lobby, its practice commands and the native player movement adapter retain their local practice authorization. The owner-managed server installation must first qualify a separate bots-only mode with server-side administrator permissions, a preview, backed-up changes, rollback and live module readback. The server-folder report grants no command authority.
+
 ## Notices and source
 
 - [ReflexCore source and MIT license](https://github.com/triple6xseven/ReflexCore) cover first-party source. The build inventory identifies the exact commit for the shipped binaries.
