@@ -4,7 +4,17 @@ This source candidate prepares one owner-controlled Windows x86 Valve HLDS serve
 
 The server address, LAN setting and VAC setting are independent of file authority. Use the owner's authorized access to the server computer. This workflow reads game and plugin files and preserves the engine's existing authentication. Account purchase, credentials and a graphical Steam client are outside its scope.
 
-## Plan and install
+## Use Studio
+
+Open **CS 1.6 & Control**, then **Servers**.
+
+1. Select **Add server** and choose the existing server's `hlds.exe`. You can also enter the server folder and select **Check compatibility**.
+2. Review the file plan. Confirm that you administer the server and it is stopped. Select **Install Reflex** and choose the verified AMXX package. The package folder also needs the four pinned routes.
+3. Select **Verify files**. Start the server normally on Dust II and confirm **ReflexCore Owner Bots** with `amxx plugins` in the server console.
+
+A previous installation has a recovery receipt. Studio offers **Repair** or **Rollback** for that receipt and asks for fresh authorization for each change.
+
+## Use the command line
 
 1. Stop the selected server and keep it stopped while changing files. Run the compatibility plan and review its proposed paths.
 
@@ -30,4 +40,4 @@ The module starts disabled. The operator uses the engine's server console to run
 
 Use Reflex bots only with the server owner's permission and under the server's rules. Administration of a remote host belongs to the owner through authenticated host access. File installation, authenticated remote console routing and actual bot gameplay have separate acceptance checks.
 
-The previous debug build of the same source admitted and removed the same CT userid on an isolated Windows Valve HLDS 10210, with normal game settings verified. A separate trace established that final class admission can clear the raw fake-client entity flag while the engine still recognizes the same bot. The earlier module passed an end-to-end sidecar install, live load and uninstall. This CLI also has stopped-server transaction tests. Test the updated module through the full installer and sidecar on the target profile before enabling the candidate there. Studio integration, support for remote administration, Linux, ReHLDS, custom loader locations and compatibility with other maps or extension builds require separate qualification. Valve files and the qualified owner package remain separate from this source checkout.
+The exact reproducible owner package completed sidecar installation, actual AMX Mod X loading, one CT bot round with a YaPB opponent, same-userid removal, Repair, Uninstall and Rollback on isolated Windows Valve HLDS 10210. The bot travelled 916 units during the sampled interval. The test preserved seven configuration files, four shared routes and stock game rules. A separate Studio fixture verified the file plan, explicit authorization, installation, verification and rollback. Browser visibility, Internet-hosted operation, authenticated remote administration, Linux, ReHLDS, custom loader locations and other maps or extension builds require separate qualification. Valve files and the qualified owner package remain separate from this source checkout.
