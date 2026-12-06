@@ -122,9 +122,12 @@ manual movement. The previous qualification below applies to the older bind.
 
 The teammate stores up to 300 seconds of observations in seven channels.
 Each channel keeps its most recent bearing per second in eight directions.
-A damage or plant notification can have an unknown direction. History stays
-with the same round, player userid and team across a respawn. A change to
-any of those identities clears it.
+A damage or plant notification can have an unknown direction. Storage is
+indexed by engine slot. An observation or read must match the current userid,
+life generation, round and team. The round-local archive persists through a
+respawn of the same actor. A new userid, round or team starts an empty archive.
+Disconnect retires the actor's slot binding. A different actor's archive is
+independent. The lobby still schedules one Reflex teammate.
 
 An idle teammate can look toward a recently seen contact, heard step or
 heard shot from its current life. This requires an observation at most
@@ -135,7 +138,8 @@ only set view yaw. Shooting still requires current visibility.
 
 The [offline Pawn fixture](../games/cs16-practice/fixtures/test_cue_history.sma)
 uses the production archive and checks retention at 240 and 300 seconds,
-expiry, ring reuse, scope changes and the shorter idle-view window.
+expiry, ring reuse, two interleaved slots with distinct eye positions, scope
+changes, stale life rejection, owner retirement and the shorter idle-view window.
 Compile with the local AMXX compiler and the practice include directory.
 Execute its `main` in a 32-bit Pawn VM with the standard `arrayset` native.
 It returns zero on success or the source line of the failed check. The

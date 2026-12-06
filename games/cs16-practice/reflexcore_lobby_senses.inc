@@ -1,5 +1,4 @@
 #include "reflexcore_lobby_cue_history.inc"
-new Float:g_glance_eye[3];
 new Float:g_audio_at, Float:g_audio_yaw, g_audio_kind, g_audio_lag;
 new Float:g_first_displacement, Float:g_idle_time, Float:g_max_tick;
 new g_ticks, g_slow_ticks;
@@ -21,26 +20,42 @@ register_actor_senses()
     register_forward(FM_EmitSound,"actor_sound",1);
 }
 
+actor_cue_scope(scope[ActorCueScope],CsTeams:team)
+{
+    scope[cue_slot]=g_reflex;
+    scope[cue_userid]=g_reflex_userid;
+    scope[cue_life]=g_player_life[g_reflex];
+    scope[cue_round]=g_round;
+    scope[cue_team]=_:team;
+}
+
 reset_actor_senses()
 {
-    new team=owned_reflex() ? (_:cs_get_user_team(g_reflex)) : 0;
     // A respawn can relocate the observer. Keep the same round's archive,
     // but no observation from the previous life may steer the new one.
-    reset_cue_life(g_round,g_reflex_userid,team);
+    if(owned_reflex()){
+        new scope[ActorCueScope];
+        actor_cue_scope(scope,cs_get_user_team(g_reflex));
+        reset_cue_life(scope);
+    }
     g_audio_at=g_first_displacement=g_idle_time=g_max_tick=0.0;
     g_ticks=g_slow_ticks=0;
     g_audio_lag=-1;
 }
 
-remember_cue(kind,sector,Float:now)
+remember_cue(kind,sector,Float:now,const Float:eye[3]={0.0,0.0,0.0})
 {
-    record_cue_second(kind,sector,floatround(now,floatround_floor));
+    new scope[ActorCueScope];
+    actor_cue_scope(scope,cs_get_user_team(g_reflex));
+    record_cue_second(scope,kind,sector,floatround(now,floatround_floor),eye);
 }
 
 bool:idle_cue_yaw(const Float:eye[3],Float:now,&Float:yaw)
 {
-    new sector=idle_cue_sector(floatround(now,floatround_floor));
-    if(sector<0 || get_distance_f(eye,g_glance_eye)>64.0) return false;
+    new scope[ActorCueScope],Float:anchor[3];
+    actor_cue_scope(scope,cs_get_user_team(g_reflex));
+    new sector=idle_cue_sector(scope,floatround(now,floatround_floor),anchor);
+    if(sector<0 || get_distance_f(eye,anchor)>64.0) return false;
     yaw=float(sector)*45.0;
     return true;
 }
@@ -69,9 +84,10 @@ hear_event(kind,source,Float:radius)
     free_tr2(trace);
     if(!clear) return;
     new Float:now=get_gametime(), sector=bearing(eye,point);
-    set_cue_scope(g_round,g_reflex_userid,_:cs_get_user_team(g_reflex));
-    remember_cue(kind,sector,now);
-    copy_point(g_glance_eye,eye);
+    new scope[ActorCueScope];
+    actor_cue_scope(scope,cs_get_user_team(g_reflex));
+    set_cue_scope(scope);
+    record_cue_second(scope,kind,sector,floatround(now,floatround_floor),eye);
     if(g_audio_at>0.0 && now-g_audio_at<0.55) return;
     g_audio_at=now;
     g_audio_kind=kind;
@@ -125,8 +141,10 @@ write_actor_observations(status)
         g_ticks,g_slow_ticks,floatround(g_max_tick*1000.0),floatround(g_idle_time*1000.0),
         g_round_ready>0.0 && g_first_displacement>=g_round_ready ?
             floatround((g_first_displacement-g_round_ready)*1000.0) : -1);
+    new scope[ActorCueScope];
+    actor_cue_scope(scope,cs_get_user_team(g_reflex));
     fprintf(status,"seen_s=%d^nshot_cue_s=%d^nstep_cue_s=%d^naudio_motor_ms=%d^n",
-        g_cues[cue_seen],g_cues[cue_shot],g_cues[cue_step],g_audio_lag);
+        cue_seconds(scope,cue_seen),cue_seconds(scope,cue_shot),cue_seconds(scope,cue_step),g_audio_lag);
     new second=floatround(get_gametime(),floatround_floor);
-    fprintf(status,"seen_sector_240s_ago=%d^n",recall_cue(cue_seen,second-240,second));
+    fprintf(status,"seen_sector_240s_ago=%d^n",recall_cue(scope,cue_seen,second-240,second));
 }

@@ -292,6 +292,7 @@ public client_putinserver(id) {
     }
 }
 public client_disconnected(id) {
+    if (id == g_reflex) retire_cue_owner(id,g_reflex_userid);
     if (g_practice_owner == id || id == g_reflex) stop_aim_practice();
     g_practice_target[id]=0;
     g_watch[id]=0;

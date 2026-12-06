@@ -1,37 +1,75 @@
 // Standalone Pawn VM regression. main returns 0 on success or the failed line.
 // The only native used by the production archive is the standard arrayset.
 native arrayset(array[],value,size);
+#pragma rational Float
+#define PLAYER_LIMIT 32
 #include "reflexcore_lobby_cue_history.inc"
 
 main()
 {
-    reset_cue_life(1,12,1);
-    record_cue_second(cue_shot,2,10);
-    record_cue_second(cue_shot,5,10);
-    if(g_cues[cue_shot]!=1 || idle_cue_sector(10)!=5) return __LINE__;
-    if(idle_cue_sector(14)!=5 || idle_cue_sector(15)!=-1 || idle_cue_sector(9)!=-1) return __LINE__;
-    record_cue_second(cue_damage,-1,12);
-    if(recall_cue(cue_damage,12,12)!=-1 || idle_cue_sector(12)!=5) return __LINE__;
-    reset_cue_life(1,12,1);
-    if(idle_cue_sector(12)!=-1 || recall_cue(cue_shot,10,250)!=5) return __LINE__;
-    if(recall_cue(cue_shot,10,310)!=5 || recall_cue(cue_shot,10,311)!=-2) return __LINE__;
-    if(recall_cue(cue_shot,11,250)!=-2 || recall_cue(cue_shot,10,9)!=-2) return __LINE__;
-    record_cue_second(cue_step,1,308);
-    if(idle_cue_sector(309)!=1) return __LINE__;
-    record_cue_second(cue_shot,7,311);
-    if(recall_cue(cue_shot,10,250)!=-2 || idle_cue_sector(312)!=7) return __LINE__;
-    set_cue_scope(2,12,1);
-    if(recall_cue(cue_shot,311,312)!=-2 || idle_cue_sector(312)!=-1 || g_cues[cue_shot]) return __LINE__;
-    record_cue_second(cue_seen,3,314);
-    set_cue_scope(2,13,1);
-    if(recall_cue(cue_seen,314,315)!=-2) return __LINE__;
-    record_cue_second(cue_seen,6,317);
-    set_cue_scope(2,13,2);
-    if(recall_cue(cue_seen,317,318)!=-2) return __LINE__;
-    record_cue_second(cue_ally,5,320);
-    if(idle_cue_sector(320)!=-1) return __LINE__;
-    reset_cue_life(2,0,0);
-    record_cue_second(cue_seen,0,321);
-    if(recall_cue(cue_seen,321,321)!=-2) return __LINE__;
+    new first[ActorCueScope]={1,12,4,1,1},second[ActorCueScope]={32,21,3,1,2};
+    new Float:origin[3]={10.0,20.0,30.0},Float:other[3]={40.0,50.0,60.0},Float:anchor[3];
+    reset_cue_life(first);
+    record_cue_second(first,cue_shot,2,10,origin);
+    record_cue_second(first,cue_shot,5,10,origin);
+    if(cue_seconds(first,cue_shot)!=1 || idle_cue_sector(first,10,anchor)!=5) return __LINE__;
+    if(_:anchor[0]!=_:origin[0] || _:anchor[1]!=_:origin[1] || _:anchor[2]!=_:origin[2]) return __LINE__;
+    if(idle_cue_sector(first,14,anchor)!=5 || idle_cue_sector(first,15,anchor)!=-1 ||
+        idle_cue_sector(first,9,anchor)!=-1) return __LINE__;
+    record_cue_second(first,cue_damage,-1,12);
+    if(recall_cue(first,cue_damage,12,12)!=-1 || idle_cue_sector(first,12,anchor)!=5) return __LINE__;
+
+    reset_cue_life(second);
+    if(recall_cue(second,cue_shot,10,12)!=-2) return __LINE__;
+    record_cue_second(second,cue_shot,3,10,other);
+    if(idle_cue_sector(second,12,anchor)!=3 || _:anchor[0]!=_:other[0] || _:anchor[1]!=_:other[1] ||
+        _:anchor[2]!=_:other[2]) return __LINE__;
+    if(idle_cue_sector(first,12,anchor)!=5 || _:anchor[0]!=_:origin[0] ||
+        cue_seconds(second,cue_damage)!=0) return __LINE__;
+
+    new stale[ActorCueScope]={1,12,4,1,1};
+    first[cue_life]++;
+    reset_cue_life(first);
+    if(idle_cue_sector(first,12,anchor)!=-1 || recall_cue(first,cue_shot,10,250)!=5) return __LINE__;
+    record_cue_second(stale,cue_shot,1,13,other);
+    if(set_cue_scope(stale) || recall_cue(stale,cue_shot,10,250)!=-2 ||
+        recall_cue(first,cue_shot,13,13)!=-2 || idle_cue_sector(second,12,anchor)!=3) return __LINE__;
+    if(recall_cue(first,cue_shot,10,310)!=5 || recall_cue(first,cue_shot,10,311)!=-2) return __LINE__;
+    if(recall_cue(first,cue_shot,11,250)!=-2 || recall_cue(first,cue_shot,10,9)!=-2) return __LINE__;
+    record_cue_second(first,cue_step,1,308,origin);
+    if(idle_cue_sector(first,309,anchor)!=1) return __LINE__;
+    record_cue_second(first,cue_shot,7,311,origin);
+    if(recall_cue(first,cue_shot,10,250)!=-2 || idle_cue_sector(first,312,anchor)!=7) return __LINE__;
+    first[cue_round]++;
+    set_cue_scope(first);
+    if(recall_cue(first,cue_shot,311,312)!=-2 || idle_cue_sector(first,312,anchor)!=-1 ||
+        cue_seconds(first,cue_shot)) return __LINE__;
+
+    record_cue_second(first,cue_seen,3,314,origin);
+    first[cue_userid]=13;
+    first[cue_life]++;
+    set_cue_scope(first);
+    if(recall_cue(first,cue_seen,314,315)!=-2) return __LINE__;
+    record_cue_second(stale,cue_seen,6,317,other);
+    if(recall_cue(first,cue_seen,317,318)!=-2) return __LINE__;
+    record_cue_second(first,cue_seen,6,318,origin);
+    first[cue_team]=2;
+    set_cue_scope(first);
+    if(recall_cue(first,cue_seen,318,319)!=-2) return __LINE__;
+    record_cue_second(first,cue_ally,5,320);
+    if(idle_cue_sector(first,320,anchor)!=-1 || recall_cue(second,cue_shot,10,12)!=3) return __LINE__;
+    retire_cue_owner(first[cue_slot],12);
+    if(recall_cue(first,cue_ally,320,321)!=5) return __LINE__;
+    retire_cue_owner(first[cue_slot],first[cue_userid]);
+    record_cue_second(first,cue_seen,2,321,origin);
+    if(recall_cue(first,cue_ally,320,321)!=-2 || idle_cue_sector(first,321,anchor)!=-1 ||
+        recall_cue(second,cue_shot,10,12)!=3) return __LINE__;
+
+    new invalid[ActorCueScope]={33,15,1,2,1};
+    if(set_cue_scope(invalid)) return __LINE__;
+    invalid[cue_slot]=0;
+    reset_cue_life(invalid);
+    record_cue_second(invalid,cue_seen,0,321);
+    if(recall_cue(invalid,cue_seen,321,321)!=-2 || idle_cue_sector(invalid,321,anchor)!=-1) return __LINE__;
     return 0;
 }
