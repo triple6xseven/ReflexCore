@@ -164,7 +164,17 @@ function Remove-OwnerFile($file){
         }
         [IO.File]::Delete($retired)
     }catch{
-        if([IO.File]::Exists($retired)){[IO.File]::Move($retired,$path)}
+        $reason=$_.Exception.Message
+        try{
+            Assert-LobbyClientPath $retired
+            Assert-LobbyClientPath $path
+            if([IO.File]::Exists($retired)){[IO.File]::Move($retired,$path)}
+        }catch{
+            $retained='.reflexcore-owner-bots/'+[IO.Path]::GetFileName($retired)
+            $failure=[IO.IOException]::new("$reason Could not restore $($file.path). Recovery file path: $retained.",$_.Exception)
+            $failure.Data['Cs16OwnerRecoveryPending']=$true
+            throw $failure
+        }
         throw
     }
     $true
@@ -276,12 +286,23 @@ try{
             }
         }
     }catch{
-        $reason=$_.Exception.Message
+        $failure=$_.Exception
+        $reason=$failure.Message
         try{
             for($i=$applied.Count-1;$i -ge 0;$i--){
                 if($removal){[void](Publish-OwnerFile $applied[$i])}else{[void](Remove-OwnerFile $applied[$i])}
             }
-        }catch{throw "$reason Recovery was incomplete. Keep the receipt and reconcile the selected server before retrying."}
+            foreach($file in $files){
+                $expected=($before | Where-Object path -ceq $file.path).current
+                if((Get-FileState (Get-Cs16IntegrationChild $server $file.path) $file.hash) -cne $expected){
+                    throw "Prior file state was not confirmed: $($file.path)."
+                }
+            }
+            if($failure.Data['Cs16OwnerRecoveryPending']){throw $failure}
+        }catch{
+            if($_.Exception.Message -cne $reason){$reason+=" "+$_.Exception.Message}
+            throw "$reason Recovery was incomplete. Keep the receipt and reconcile the selected server before retrying."
+        }
         throw "$reason The transaction restored its prior file state."
     }
     [ordered]@{schema='reflexcore.cs16.owner-install-status.v1';state=$(if($removal){'removed'}else{'files-verified'});

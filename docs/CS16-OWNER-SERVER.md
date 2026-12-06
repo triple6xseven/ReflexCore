@@ -22,7 +22,7 @@ The server address, LAN setting and VAC setting are independent of file authorit
 
 The installer stores a private recovery receipt and exact payload backups under `.reflexcore-owner-bots`. It preserves the administrator's existing loaders and plugin registrations. A separate `plugins-reflexcore-owner.ini` registers the module after the payload is in place. Existing identical routes remain shared. Ambiguous or changed files require review before installation or removal. [Pinned AMX Mod X extra-list loader](https://github.com/alliedmodders/amxmodx/blob/1.10.0.5488/amxmodx/meta_api.cpp#L2484-L2526)
 
-On a stopped server, use `-Action Repair` with `-ConfirmServerOwner` to restore missing owned files from the verified receipt. `-Action Uninstall` or `-Action Rollback` removes the candidate's unchanged files, removes registration first and restores the original absence of those files. Shared routes, administrator settings and the recovery receipt stay in place. A failed operation reports whether rollback was confirmed. Retain the receipt if Windows interrupts the operation or reports incomplete recovery.
+On a stopped server, use `-Action Repair` with `-ConfirmServerOwner` to restore missing owned files from the verified receipt. `-Action Uninstall` or `-Action Rollback` removes the candidate's unchanged files, removes registration first and restores the original absence of those files. Shared routes, administrator settings and the recovery receipt stay in place. A failed operation reports whether rollback was confirmed. If Windows interrupts the operation or reports incomplete recovery, retain the receipt and any file at the reported recovery path before reconciling the server.
 
 ## Server authority and support
 

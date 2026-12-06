@@ -162,6 +162,38 @@ try{
     if((& $setup -ServerFolder $server -Action Verify|ConvertFrom-Json).state -cne 'files-verified'){
         throw 'A locked file left the rollback partially applied.'
     }
+    $originalRoute=[IO.File]::ReadAllText($repaired)
+    $repairedHash=$pins.owner_bots.route_sha256[1]
+    foreach($foreign in @('concurrent administrator replacement',$originalRoute)){
+        $expected='*Recovery file path: .reflexcore-owner-bots/.removed-*'
+        if($foreign -cne $originalRoute){
+            $expected+='Prior file state was not confirmed: cstrike/addons/reflex-lobby/route1.txt.*'
+        }
+        & {
+            function Get-FileHash {
+                param([string]$LiteralPath)
+                $actual=Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $LiteralPath
+                if([IO.Path]::GetFileName($LiteralPath).StartsWith('.removed-') -and $actual.Hash -ieq $repairedHash){
+                    # The exact original is already staged when an independent file claims its old path.
+                    [IO.File]::WriteAllText($repaired,$foreign)
+                    throw 'Fixture cannot verify the staged removal.'
+                }
+                $actual
+            }
+            Assert-Refused {& $setup -ServerFolder $server -Action Uninstall -ConfirmServerOwner} ($expected+'Recovery was incomplete*')
+        }
+        $retired=@(Get-ChildItem -LiteralPath $journal -Force -File -Filter '.removed-*')
+        if($retired.Count -ne 1 -or (Get-FileHash -LiteralPath $retired[0].FullName).Hash -ine $repairedHash -or
+            [IO.File]::ReadAllText($repaired) -cne $foreign -or ![IO.File]::Exists($registration)){
+            throw 'Failed recovery lost the original, modified the independent replacement or left registration absent.'
+        }
+        # Reconcile the test-owned files before continuing to exercise ordinary uninstall.
+        [IO.File]::Delete($repaired)
+        [IO.File]::Move($retired[0].FullName,$repaired)
+        if((& $setup -ServerFolder $server -Action Verify|ConvertFrom-Json).state -cne 'files-verified'){
+            throw 'The remaining changes from the incomplete operation were not restored.'
+        }
+    }
     [IO.File]::AppendAllText($repaired,'administrator correction')
     Assert-Refused {& $setup -ServerFolder $server -Action Uninstall -ConfirmServerOwner} '*recorded file changed*'
     if([IO.File]::ReadAllText($repaired) -cnotlike '*administrator correction' -or ![IO.File]::Exists($registration)){
@@ -182,7 +214,7 @@ try{
     foreach($saved in $configHashes){
         if((Get-FileHash -LiteralPath $saved.Path).Hash -cne $saved.Hash){throw 'An existing loader configuration changed.'}
     }
-    'PASS: owner consent, package integrity, foreign files, local install and repair, locked-file recovery, malformed receipt and rollback.'
+    'PASS: owner consent, package integrity, foreign files, local install and repair, locked-file recovery, interrupted restore, malformed receipt and rollback.'
 }finally{
     if([IO.Directory]::Exists($fixture) -and [IO.Path]::GetDirectoryName($fixture) -ieq $temp -and
         [IO.Path]::GetFileName($fixture) -ceq $leaf){[IO.Directory]::Delete($fixture,$true)}
