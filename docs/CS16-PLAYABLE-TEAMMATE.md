@@ -146,6 +146,17 @@ It returns zero on success or the source line of the failed check. The
 fixture uses controlled timestamps. A four-minute game observation and
 a matched audible/silent pair remain separate live checks.
 
+## Actor route ownership
+
+The actor's route cursor, blocked edge, progress and cross-replan site stall
+watch are bound to its engine slot, userid and life generation. The actor
+lifecycle resets that slot, and disconnect retires the binding. The shared
+navigation graph continues to provide map geometry for the teammate and F9.
+A two-slot offline Pawn fixture exercised independent route progression,
+blocked-edge recovery, respawn and rejection of stale slot actions. The lobby
+continues to schedule a single Reflex teammate. Two simultaneous engine actors
+and per-actor objective and learning state remain separate qualification work.
+
 ## Historical teammate hotkey check
 
 In a Windows loopback check with the normal launcher and an ordinary game

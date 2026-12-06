@@ -13,7 +13,6 @@ new g_trail_next, g_trail_count, g_trail_userid, g_trail_life;
 new Float:g_round_ready, Float:g_first_move, Float:g_first_discharge;
 new Float:g_site_retry, g_site_failed[2], g_site_route_failures, Float:g_precision_lost_at;
 new bool:g_site_in_progress;
-new g_site_watch_id=-1, Float:g_site_watch_at, Float:g_site_watch_sample, Float:g_site_watch_origin[3];
 new g_camera_intent[12]="idle";
 new Float:g_motor_at, Float:g_tactical_at, Float:g_shot_at, Float:g_reload_at;
 new Float:g_yaw, Float:g_pitch, Float:g_yaw_velocity, Float:g_pitch_velocity;
@@ -112,6 +111,18 @@ bool:owned_reflex()
         && get_user_userid(g_reflex)==g_reflex_userid;
 }
 
+reset_reflex_route()
+{
+    nav_reset(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
+}
+
+bool:move_reflex_toward(const Float:origin[3],const Float:goal[3],Float:now,Float:radius=16.0)
+{
+    new zone_goal=equal(g_goal,"objective") && equal(g_reason,"approach_site") && g_site_choice>=0 ? 1+g_site_choice : 0;
+    return nav_motion(g_reflex,g_reflex_userid,g_player_life[g_reflex],origin,goal,now,
+        g_move_yaw,g_move_speed,radius,zone_goal);
+}
+
 actor_reason(const goal[],const reason[])
 {
     copy(g_goal,charsmax(g_goal),goal);
@@ -124,13 +135,12 @@ reset_actor_life()
     g_defense_until=g_next_jump=g_jump_until=g_drop_retry=g_drop_start=0.0;
     cancel_approach(lr_life_ended);
     g_episode_retry=0.0;
-    nav_reset();
+    if(owned_reflex()) bind_actor_route(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
     g_tactical_at=g_motor_at=g_shot_at=g_reload_at=g_next_buy=0.0;
     g_perception_at=g_contact_at=g_damage_at=g_scan_until=0.0;
     g_first_move=g_first_discharge=g_site_retry=g_precision_lost_at=0.0;
     g_site_failed[0]=g_site_failed[1]=g_site_route_failures=0;
     g_site_in_progress=false;
-    g_site_watch_id=-1;
     g_leader_idle=0.0;
     g_trail_next=g_trail_count=g_trail_userid=g_trail_life=0;
     copy(g_camera_intent,charsmax(g_camera_intent),"idle");
@@ -156,6 +166,7 @@ reset_actor_life()
 remove_reflex()
 {
     if(owned_reflex()){
+        retire_actor_route(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
         server_cmd("kick #%d",g_reflex_userid);
         server_exec();
     }
@@ -372,7 +383,7 @@ bool:leader_point(CsTeams:team,Float:now,Float:goal[3])
         }
         if(seen){
             remember_cue(cue_ally,bearing(eye,point),now);
-            if(g_anchor_valid && get_distance_f(point,g_anchor)>512.0) nav_reset();
+            if(g_anchor_valid && get_distance_f(point,g_anchor)>512.0) reset_reflex_route();
             if(g_trail_userid!=g_leader_userid || g_trail_life!=g_player_life[id] ||
                 (g_anchor_valid && get_distance_f(point,g_anchor)>512.0)){
                 g_trail_next=g_trail_count=0;
@@ -532,7 +543,7 @@ defend_site(const Float:origin[3],const Float:objective[3],Float:now)
     }
     actor_reason("cover",g_defense_seen_lane ? "watch_last_seen_lane" : "watch_visible_lane");
     if(!nav_at(origin,g_defense_position,24.0)){
-        nav_motion(origin,g_defense_position,now,g_move_yaw,g_move_speed,24.0);
+        move_reflex_toward(origin,g_defense_position,now,24.0);
     }
     new Float:currentEye[3];eye_position(g_reflex,currentEye);
     if(line_to(g_defense_lane,currentEye,g_reflex)){
@@ -549,7 +560,7 @@ bool:pursue_drop(const Float:origin[3],const Float:item[3],Float:now)
     if(!g_drop_start || distance+7.0<g_drop_best){
         g_drop_start=now;g_drop_best=distance;
     }else if(now-g_drop_start>2.0){
-        g_drop_retry=now+4.0;g_drop_start=g_jump_until=0.0;nav_reset();
+        g_drop_retry=now+4.0;g_drop_start=g_jump_until=0.0;reset_reflex_route();
         return false;
     }
     new Float:rise=goal[2]-origin[2],Float:xy=nav_plane_distance(origin,goal);
@@ -580,7 +591,7 @@ bool:pursue_drop(const Float:origin[3],const Float:item[3],Float:now)
         actor_reason("objective","reachable_c4_ledge");return true;
     }
     actor_reason("objective","seen_dropped_c4");
-    nav_motion(origin,goal,now,g_move_yaw,g_move_speed);
+    move_reflex_toward(origin,goal,now);
     return true;
 }
 
@@ -603,20 +614,6 @@ bool:site_target(const Float:origin[3],Float:goal[3])
     return true;
 }
 
-// Waypoint replans may keep returning a motor command at a solid corner.
-// Measure the actor across replans, only while the same site owns movement.
-bool:site_motion_stalled(const Float:origin[3],Float:now)
-{
-    if(g_site_watch_id!=g_site_choice || now-g_site_watch_sample>0.35 ||
-        nav_plane_distance(g_site_watch_origin,origin)>=24.0){
-        g_site_watch_id=g_site_choice;
-        g_site_watch_at=now;
-        copy_point(g_site_watch_origin,origin);
-    }
-    g_site_watch_sample=now;
-    return now-g_site_watch_at>=4.0;
-}
-
 tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
 {
     g_move_speed=0.0;g_look_fixed=false;
@@ -624,7 +621,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
     get_user_weapon(g_reflex,clip,reserve);
     if(g_contact && clip==0 && reserve>0 && !g_hold && nearby_cover(origin,g_last_detection,goal)){
         actor_reason("reload","reachable_cover");
-        nav_motion(origin,goal,now,g_move_yaw,g_move_speed);
+        move_reflex_toward(origin,goal,now);
         return;
     }
     if(g_contact){actor_reason("engage","visible_enemy");return;}
@@ -645,7 +642,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
         actor_reason("defuse","located_bomb");
         if(get_distance_f(eye,goal)>64.0){
             goal[2]+=12.0;
-            if(!nav_motion(origin,goal,now,g_move_yaw,g_move_speed)) actor_reason("defuse","unreachable");
+            if(!move_reflex_toward(origin,goal,now)) actor_reason("defuse","unreachable");
         }else{g_look_fixed=true;copy_point(g_look_point,goal);}
         return;
     }
@@ -664,7 +661,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
         if(spacing>155.0) g_following=true;
         else if(spacing<100.0) g_following=false;
         actor_reason("objective","escort_visible_carrier");
-        if(g_following && !nav_motion(origin,goal,now,g_move_yaw,g_move_speed,95.0)) actor_reason("regroup","unreachable_carrier");
+        if(g_following && !move_reflex_toward(origin,goal,now,95.0)) actor_reason("regroup","unreachable_carrier");
         return;
     }
     if(team==CS_TEAM_T && !g_manual_follow && !g_plant_observed && user_has_weapon(g_reflex,CSW_C4)
@@ -676,7 +673,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
         if(distance<100.0) g_following=false;
         if(distance>155.0) g_following=true;
         if(g_following){
-            if(nav_motion(origin,goal,now,g_move_yaw,g_move_speed,95.0)){
+            if(move_reflex_toward(origin,goal,now,95.0)){
                 actor_reason("follow","reachable_anchor");return;
             }
             if(rejoin_trail(origin)){
@@ -702,23 +699,24 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
                 g_site_choice=alternate;
                 g_site_retry=now+0.75;
                 g_site_route_failures=0;
-                nav_reset();
+                reset_reflex_route();
                 return;
             }
         }
         defend_site(origin,goal,now);
         return;
     }
-    if(nav_motion(origin,goal,now,g_move_yaw,g_move_speed)){
-        if(g_move_speed<=0.0 || !site_motion_stalled(origin,now)){
+    if(move_reflex_toward(origin,goal,now)){
+        if(g_move_speed<=0.0 || !site_motion_stalled(g_reflex,g_reflex_userid,g_player_life[g_reflex],g_site_choice,origin,now)){
             g_site_route_failures=0;
             return;
         }
         actor_reason("objective","site_motion_stalled");
         g_move_speed=0.0;
     }else{
-        actor_reason("objective",g_nav_result==nav_unavailable ? "unreachable_site" : "route_recovery");
-        if(g_nav_result!=nav_unavailable || ++g_site_route_failures<3) return;
+        new result=nav_result(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
+        actor_reason("objective",result==nav_unavailable ? "unreachable_site" : "route_recovery");
+        if(result!=nav_unavailable || ++g_site_route_failures<3) return;
     }
     g_site_failed[g_site_choice]=1;
     new alternate=1-g_site_choice;
@@ -726,8 +724,8 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
     else {g_site_failed[0]=g_site_failed[1]=0;}
     g_site_retry=now+1.25;
     g_site_route_failures=0;
-    g_site_watch_id=-1;
-    nav_reset();
+    reset_site_watch(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
+    reset_reflex_route();
 }
 
 buy_actor(CsTeams:team,Float:now)

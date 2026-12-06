@@ -189,7 +189,7 @@ public choose(id, menu, item)
     g_hold = false;
     g_roam = false;
     g_manual_follow = false;
-    nav_reset();
+    reset_reflex_route();
     g_lastChange = get_gametime();
     new ally = _:team, enemy = 3 - ally;
     stop_aim_practice();
@@ -292,7 +292,10 @@ public client_putinserver(id) {
     }
 }
 public client_disconnected(id) {
-    if (id == g_reflex) retire_cue_owner(id,g_reflex_userid);
+    if (id == g_reflex) {
+        retire_cue_owner(id,g_reflex_userid);
+        retire_actor_route(id,g_reflex_userid,g_player_life[id]);
+    }
     if (g_practice_owner == id || id == g_reflex) stop_aim_practice();
     g_practice_target[id]=0;
     g_watch[id]=0;
@@ -381,7 +384,7 @@ actor_order(const order[]){
         g_site_failed[0]=g_site_failed[1]=g_site_route_failures=0;
         g_site_in_progress=false;
         g_site_retry=0.0;
-        nav_reset();
+        reset_reflex_route();
     }
     g_move_speed=0.0;
     g_tactical_at=g_perception_at=0.0;
