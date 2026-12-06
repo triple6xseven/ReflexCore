@@ -46,7 +46,19 @@ function Start-Lobby {
     [IO.File]::WriteAllText((Join-Path $Base 'owned.pid'),"$($mock.Id) $($lobbyWitness.server_created)")
     return $mock
 }
-function Open-LobbyClient {
+function Open-LobbyClient($Kind,$DevPlayer) {
+    if($Kind -ceq 'devtest'){
+        if(!$DevPlayer){
+            $script:devRunning=$true
+            return
+        }
+        $stamp=Join-Path $Base 'dev-spectator.dispatched'
+        if([IO.File]::Exists($stamp)){throw 'Duplicate Dev spectator dispatch.'}
+        [IO.File]::WriteAllText($stamp,$DevPlayer.player_pid)
+        $script:devSpectator=@{port=65535;image=(Join-Path $Base 'unused.exe');
+            ticket=(Join-Path $Base 'unused.ticket');until=[DateTime]::UtcNow.AddSeconds(50)}
+        return
+    }
     [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join')
     'Fixture join status.'
 }
@@ -134,6 +146,10 @@ try{
     if($first -eq $second -or @($first,$second) -notcontains 'follow' -or
        @($first,$second) -notcontains 'precision'){throw 'Unexpected request enum or missing command.'}
     Wait-Result { Test-Path -LiteralPath (Join-Path $fixture 'join.observed') } 'Join was not passed to the owned service.'
+    [IO.File]::WriteAllText((Join-Path $live 'join.request'),'devtest')
+    Wait-Result {(Read-State $live).dev_camera.detail -like 'Waiting for the ordinary client*'} 'Ordinary Join throttled Dev test.'
+    $devDispatch=Join-Path $fixture 'dev-spectator.dispatched'
+    if([IO.File]::Exists($devDispatch)){throw 'The spectator was started without an independently verified player.'}
     Wait-Result {
         $reported=Read-State $live
         $reported.join_detail -ceq 'Fixture join status.' -and $reported.detail -like 'Requested teammate order:*'
@@ -221,6 +237,16 @@ try{
         $expectedHash=(Get-FileHash -LiteralPath (Join-Path $assets 'reflexcore-lobby.cfg')).Hash
         # Warm the Windows networking provider before publishing the fresh actor packet.
         if((Get-NetUDPEndpoint -LocalPort $port).OwningProcess -ne $owner.Id){throw 'Fixture endpoint owner mismatch.'}
+        [IO.File]::WriteAllLines($actorFile,($gameStatus+@('host_team=none')))
+        Wait-Result {(Read-State $live).dev_camera.detail -like 'Ordinary client verified*'} 'Dev test did not distinguish an admitted player from a team member.'
+        if([IO.File]::Exists($devDispatch)){throw 'The spectator was launched before the player joined a team.'}
+        [IO.File]::WriteAllLines($actorFile,($gameStatus+@('host_team=ct')))
+        Wait-Result {
+            (Read-State $live).dev_camera.detail -like 'Sandboxie launched*' -and [IO.File]::Exists($devDispatch) -and
+                (Read-PublishedFile $devDispatch) -ceq [string]$owner.Id
+        } 'A freshly verified ordinary team member did not dispatch the spectator stage.'
+        [IO.File]::WriteAllText((Join-Path $live 'dev-stop.request'),'stop')
+        Wait-Result {!(Read-State $live).dev_camera -and (Read-State $live).dev_stop} 'Dev stop left the pending test active.'
         foreach($case in 'changed_user','reused_pid','foreign','stale','disconnected','preserve_bindings','restart_keys','connected','keys_unavailable'){
             if($case -eq 'connected'){
                 # The next client launch reads the previously saved files at startup.
@@ -277,7 +303,7 @@ try{
     Wait-Result { (Read-State $live).state -eq 'stopped' } 'The service did not acknowledge global stop.'
     if(!$liveProcess.HasExited){throw 'The owned child remained alive after terminal stop.'}
     $liveProcess.Dispose()
-    'PASS: inline lobby ownership, LAN refusal without fallback, pre-start cancellation, pending orders, isolated F9 disconnect/reconnect, ignored legacy hotkey, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
+    'PASS: inline lobby ownership, LAN refusal, pre-start cancellation, pending orders, Dev test team admission, isolated F9 disconnect/reconnect, correlated Learning requests, actor acknowledgement, expiry and global stop.'
 }finally{
     try{
         foreach($session in $sessions){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}
