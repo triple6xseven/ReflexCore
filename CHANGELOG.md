@@ -1,3 +1,8 @@
+## Unreleased - Optional CS 1.6 integration checks
+
+- Move Integration & Setup below the CS play controls. Keep automatic file audits off by default and show the last completed check time separately from live server readiness.
+- Make the on-demand audit cancellable and report the specific outcome when it completes.
+
 ## Unreleased - Private HLDS failure reporting
 
 - Preserve confirmed Steam initialization errors from the owned HLDS log or dialog. Check process exit and release of its UDP listener before reporting a clean stop.
