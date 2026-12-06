@@ -11,8 +11,7 @@ new Float:g_perception_at, Float:g_contact_at, Float:g_damage_at, Float:g_scan_u
 new Float:g_leader_idle, Float:g_leader_sample[3], Float:g_trail[16][3];
 new g_trail_next, g_trail_count, g_trail_userid, g_trail_life;
 new Float:g_round_ready, Float:g_first_move, Float:g_first_discharge;
-new Float:g_site_retry, g_site_failed[2], g_site_route_failures, Float:g_precision_lost_at;
-new bool:g_site_in_progress;
+new Float:g_precision_lost_at;
 new g_camera_intent[12]="idle";
 new Float:g_motor_at, Float:g_tactical_at, Float:g_shot_at, Float:g_reload_at;
 new Float:g_yaw, Float:g_pitch, Float:g_yaw_velocity, Float:g_pitch_velocity;
@@ -24,7 +23,7 @@ new g_probe_lost_contact, g_probe_aim_refused, g_probe_hits;
 new g_cell_transitions, bool:g_travel_reported, Float:g_next_buy;
 new bool:g_following, bool:g_anchor_valid, Float:g_anchor[3], Float:g_anchor_at;
 new g_goal[20]="follow",g_reason[36]="waiting_for_actor",g_last[32]="none";
-new bool:g_probe, g_site_choice = -1;
+new bool:g_probe;
 new bool:g_look_fixed, Float:g_look_point[3];
 new g_bomb[14]="unknown", bool:g_plant_observed, Float:g_planted_at;
 new g_bomb_ent, g_defuser, g_defuser_life;
@@ -118,8 +117,10 @@ reset_reflex_route()
 
 bool:move_reflex_toward(const Float:origin[3],const Float:goal[3],Float:now,Float:radius=16.0)
 {
-    new zone_goal=equal(g_goal,"objective") && equal(g_reason,"approach_site") && g_site_choice>=0 ? 1+g_site_choice : 0;
-    return nav_motion(g_reflex,g_reflex_userid,g_player_life[g_reflex],origin,goal,now,
+    new life=g_player_life[g_reflex], zone_goal;
+    if(route_matches(g_reflex,g_reflex_userid,life) && equal(g_goal,"objective") && equal(g_reason,"approach_site"))
+        zone_goal=1+g_actor_route[g_reflex][route_objective_site];
+    return nav_motion(g_reflex,g_reflex_userid,life,origin,goal,now,
         g_move_yaw,g_move_speed,radius,zone_goal);
 }
 
@@ -138,9 +139,7 @@ reset_actor_life()
     if(owned_reflex()) bind_actor_route(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
     g_tactical_at=g_motor_at=g_shot_at=g_reload_at=g_next_buy=0.0;
     g_perception_at=g_contact_at=g_damage_at=g_scan_until=0.0;
-    g_first_move=g_first_discharge=g_site_retry=g_precision_lost_at=0.0;
-    g_site_failed[0]=g_site_failed[1]=g_site_route_failures=0;
-    g_site_in_progress=false;
+    g_first_move=g_first_discharge=g_precision_lost_at=0.0;
     g_leader_idle=0.0;
     g_trail_next=g_trail_count=g_trail_userid=g_trail_life=0;
     copy(g_camera_intent,charsmax(g_camera_intent),"idle");
@@ -150,7 +149,6 @@ reset_actor_life()
     g_probe_contact_ticks=g_probe_ready_ticks=g_probe_fire_requests=0;
     g_probe_lost_contact=g_probe_aim_refused=g_probe_hits=0;
     g_following=g_anchor_valid=g_travel_reported=g_look_fixed=false;
-    g_site_choice=-1;
     g_detection_at=0.0;
     copy(g_last,charsmax(g_last),"none");
     new Float:angle[3];
@@ -595,28 +593,32 @@ bool:pursue_drop(const Float:origin[3],const Float:item[3],Float:now)
     return true;
 }
 
-bool:site_target(const Float:origin[3],Float:goal[3])
+bool:site_target(actor,userid,life,round,const Float:origin[3],Float:goal[3])
 {
-    new a=g_nav_site[0],b=g_nav_site[1];
+    if(!route_matches(actor,userid,life)) return false;
+    new a=g_nav_site[0],b=g_nav_site[1],site=g_actor_route[actor][route_objective_site];
     if(a<0 && b<0) return false;
-    if(g_site_choice<0){
-        if(a<0) g_site_choice=1;
-        else if(b<0) g_site_choice=0;
+    if(site==NAV_NONE){
+        if(a<0) site=1;
+        else if(b<0) site=0;
         else{
             new Float:da=get_distance_f(origin,g_nav_node[a]),Float:db=get_distance_f(origin,g_nav_node[b]);
             // Both corridors have comparable opening distances; alternate their load by round.
-            if(floatmax(da,db)<=1.25*floatmin(da,db)) g_site_choice=g_round%2;
-            else g_site_choice=db<da ? 1 : 0;
+            if(floatmax(da,db)<=1.25*floatmin(da,db)) site=round%2;
+            else site=db<da ? 1 : 0;
         }
+        set_site_objective(actor,userid,life,site);
     }
-    if(g_nav_site[g_site_choice]<0) return false;
-    copy_point(goal,g_nav_node[g_nav_site[g_site_choice]]);
+    if(g_nav_site[site]<0) return false;
+    copy_point(goal,g_nav_node[g_nav_site[site]]);
     return true;
 }
 
 tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
 {
     g_move_speed=0.0;g_look_fixed=false;
+    new actor=g_reflex,userid=g_reflex_userid,life=g_player_life[actor];
+    if(!route_matches(actor,userid,life)) return;
     new Float:goal[3],clip,reserve;
     get_user_weapon(g_reflex,clip,reserve);
     if(g_contact && clip==0 && reserve>0 && !g_hold && nearby_cover(origin,g_last_detection,goal)){
@@ -668,7 +670,7 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
         && (cs_get_user_mapzones(g_reflex)&CS_MAPZONE_BOMBTARGET)){
         actor_reason("plant","inside_plant_zone");return;
     }
-    if(!g_roam && leader_point(team,now,goal) && (!g_site_in_progress || g_manual_follow)){
+    if(!g_roam && leader_point(team,now,goal) && (!g_actor_route[actor][route_objective_approaching] || g_manual_follow)){
         new Float:distance=get_distance_f(origin,goal);
         if(distance<100.0) g_following=false;
         if(distance>155.0) g_following=true;
@@ -688,43 +690,31 @@ tactical_goal(CsTeams:team,const Float:origin[3],const Float:eye[3],Float:now)
         actor_reason("regroup","last_observed_trail");return;
     }
     actor_reason("objective",g_plant_observed ? "searching_sites" : "approach_site");
-    if(!site_target(origin,goal)){actor_reason("objective","map_route_unavailable");return;}
-    if(now<g_site_retry){actor_reason("objective","route_recovery");return;}
-    g_site_in_progress=true;
+    if(!site_target(actor,userid,life,g_round,origin,goal)){actor_reason("objective","map_route_unavailable");return;}
+    if(now<g_actor_route[actor][route_objective_retry]){actor_reason("objective","route_recovery");return;}
+    g_actor_route[actor][route_objective_approaching]=true;
     if(nav_at(origin,goal,22.0)){
-        if(g_plant_observed || team==CS_TEAM_T){
-            new alternate=1-g_site_choice;
-            if(g_nav_site[alternate]>=0 && !g_site_failed[alternate]){
-                g_site_failed[g_site_choice]=1;
-                g_site_choice=alternate;
-                g_site_retry=now+0.75;
-                g_site_route_failures=0;
-                reset_reflex_route();
-                return;
-            }
+        if((g_plant_observed || team==CS_TEAM_T) && retry_site_objective(actor,userid,life,now,true)){
+            reset_reflex_route();
+            return;
         }
         defend_site(origin,goal,now);
         return;
     }
     if(move_reflex_toward(origin,goal,now)){
-        if(g_move_speed<=0.0 || !site_motion_stalled(g_reflex,g_reflex_userid,g_player_life[g_reflex],g_site_choice,origin,now)){
-            g_site_route_failures=0;
+        if(g_move_speed<=0.0 || !site_motion_stalled(actor,userid,life,g_actor_route[actor][route_objective_site],origin,now)){
+            g_actor_route[actor][route_objective_failures]=0;
             return;
         }
         actor_reason("objective","site_motion_stalled");
         g_move_speed=0.0;
     }else{
-        new result=nav_result(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
+        new result=nav_result(actor,userid,life);
         actor_reason("objective",result==nav_unavailable ? "unreachable_site" : "route_recovery");
-        if(result!=nav_unavailable || ++g_site_route_failures<3) return;
+        if(result!=nav_unavailable || ++g_actor_route[actor][route_objective_failures]<3) return;
     }
-    g_site_failed[g_site_choice]=1;
-    new alternate=1-g_site_choice;
-    if(g_nav_site[alternate]>=0 && !g_site_failed[alternate]) g_site_choice=alternate;
-    else {g_site_failed[0]=g_site_failed[1]=0;}
-    g_site_retry=now+1.25;
-    g_site_route_failures=0;
-    reset_site_watch(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
+    retry_site_objective(actor,userid,life,now,false);
+    reset_site_watch(actor,userid,life);
     reset_reflex_route();
 }
 
@@ -978,7 +968,8 @@ public bomb_planting(planter)
 public bomb_planted(planter)
 {
     g_plant_observed=true;g_planted_at=get_gametime();
-    g_bomb_ent=0;g_site_choice=-1;
+    g_bomb_ent=0;
+    if(owned_reflex()) set_site_objective(g_reflex,g_reflex_userid,g_player_life[g_reflex],NAV_NONE);
     copy(g_bomb,charsmax(g_bomb),"planted");
     if(owned_reflex() && is_user_alive(g_reflex)) remember_cue(cue_plant,-1,get_gametime());
     if(planter==g_reflex && owned_reflex()){

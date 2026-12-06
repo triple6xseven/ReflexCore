@@ -13,7 +13,9 @@ enum ActorRoute {
     Float:route_retry, Float:route_progress,
     Float:route_destination[3], Float:route_target[3], Float:route_best, Float:route_last_tick,
     bool:route_watch, bool:route_active, bool:route_direct, route_result,
-    route_site, Float:route_site_since, Float:route_site_sample, Float:route_site_origin[3]
+    route_site, Float:route_site_since, Float:route_site_sample, Float:route_site_origin[3],
+    route_objective_site, route_objective_failed[2], route_objective_failures,
+    Float:route_objective_retry, bool:route_objective_approaching
 };
 new g_actor_route[PLAYER_LIMIT+1][ActorRoute];
 new g_actor_path[PLAYER_LIMIT+1][NAV_LIMIT];
@@ -151,6 +153,38 @@ clear_route(actor)
     g_actor_route[actor][route_result]=nav_unavailable;
 }
 
+bool:set_site_objective(actor,userid,life,site)
+{
+    if(!route_matches(actor,userid,life) || site<NAV_NONE || site>1) return false;
+    g_actor_route[actor][route_objective_site]=site;
+    return true;
+}
+
+reset_site_objective(actor,userid,life)
+{
+    if(!set_site_objective(actor,userid,life,NAV_NONE)) return;
+    g_actor_route[actor][route_objective_failed][0]=g_actor_route[actor][route_objective_failed][1]=0;
+    g_actor_route[actor][route_objective_failures]=0;
+    g_actor_route[actor][route_objective_retry]=0.0;
+    g_actor_route[actor][route_objective_approaching]=false;
+}
+
+bool:retry_site_objective(actor,userid,life,Float:now,bool:arrived)
+{
+    if(!route_matches(actor,userid,life)) return false;
+    new site=g_actor_route[actor][route_objective_site];
+    if(site==NAV_NONE) return false;
+    new alternate=1-site;
+    new bool:available=g_nav_site[alternate]>=0 && !g_actor_route[actor][route_objective_failed][alternate];
+    if(arrived && !available) return false;
+    g_actor_route[actor][route_objective_failed][site]=1;
+    if(available) g_actor_route[actor][route_objective_site]=alternate;
+    else g_actor_route[actor][route_objective_failed][0]=g_actor_route[actor][route_objective_failed][1]=0;
+    g_actor_route[actor][route_objective_retry]=now+(arrived ? 0.75 : 1.25);
+    g_actor_route[actor][route_objective_failures]=0;
+    return true;
+}
+
 // Binding is reserved for the checked actor lifecycle. Action paths must match it.
 bool:bind_actor_route(actor,userid,life)
 {
@@ -160,6 +194,7 @@ bool:bind_actor_route(actor,userid,life)
     g_actor_route[actor][route_life]=life;
     clear_route(actor);
     g_actor_route[actor][route_site]=NAV_NONE;
+    reset_site_objective(actor,userid,life);
     return true;
 }
 

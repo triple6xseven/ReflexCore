@@ -148,14 +148,17 @@ a matched audible/silent pair remain separate live checks.
 
 ## Actor route ownership
 
-The actor's route cursor, blocked edge, progress and cross-replan site stall
-watch are bound to its engine slot, userid and life generation. The actor
-lifecycle resets that slot, and disconnect retires the binding. The shared
-navigation graph continues to provide map geometry for the teammate and F9.
-A two-slot offline Pawn fixture exercised independent route progression,
-blocked-edge recovery, respawn and rejection of stale slot actions. The lobby
-continues to schedule a single Reflex teammate. Two simultaneous engine actors
-and per-actor objective and learning state remain separate qualification work.
+The actor's route cursor, blocked edge, progress, site stall watch and
+bombsite selection are bound to its engine slot, userid and life generation.
+Each actor owns its failed-site history and retry timer. Replanning retains
+that history. A new behavior order or actor life resets it, and disconnect
+retires the binding. The teammate and F9 share the navigation graph.
+
+The two-slot offline Pawn fixture exercised independent route progression,
+blocked-edge recovery, bombsite selection and retry, respawn, slot reuse and
+stale action rejection. The lobby schedules a single Reflex teammate. Live
+multi-actor scheduling and isolation of the remaining feedback, combat,
+movement and learning state require further qualification.
 
 ## Historical teammate hotkey check
 

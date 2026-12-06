@@ -380,10 +380,7 @@ actor_order(const order[]){
         g_roam=bool:equal(order,"objective");
         g_manual_follow=bool:(equal(order,"follow") || equal(order,"regroup"));
         g_following=bool:equal(order,"regroup");
-        g_site_choice=-1;
-        g_site_failed[0]=g_site_failed[1]=g_site_route_failures=0;
-        g_site_in_progress=false;
-        g_site_retry=0.0;
+        if(owned_reflex()) reset_site_objective(g_reflex,g_reflex_userid,g_player_life[g_reflex]);
         reset_reflex_route();
     }
     g_move_speed=0.0;
