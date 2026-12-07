@@ -74,6 +74,7 @@ public sealed partial class StudioWindow
         var sample = LivingButton("Try: Check README.md", () => { input.Text = "Check README.md."; input.Focus(); input.CaretIndex = input.Text.Length; });
         sample.HorizontalAlignment = HorizontalAlignment.Left;
         Space(content, sample, 10);
+        if(!compact) AddFolderInspection(content,input);
         return LivingCard(content);
     }
 

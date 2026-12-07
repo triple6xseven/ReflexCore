@@ -37,6 +37,7 @@ public sealed class StudioActions
     public Action<bool> SetBackground { get; set; }
     public Func<StudioSkillCatalog> Skills { get; set; }
     public Func<string,string,string,string> Handoff { get; set; }
+    public Func<string,string,System.Threading.CancellationToken,string> InspectFolder { get; set; }
 }
 
 public sealed partial class StudioWindow

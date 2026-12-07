@@ -1,3 +1,4 @@
+mod inspection;
 use super::*;
 use crate::neural_runtime::{campaign::SharedRequest, ollama};
 use std::{
@@ -183,9 +184,21 @@ fn choose(
         },
         "options":{"temperature":0,"num_ctx":1536,"num_predict":80,"num_batch":64}
     }).to_string();
-    let admission = SharedRequest::begin("owned-handoff", model)?;
+    let (selection, metrics) = model_reply("owned-handoff", model, &body, port, deadline, cancelled)?;
+    Ok((checked_ids(selection, candidates.len())?, metrics))
+}
+
+fn model_reply<T: serde::de::DeserializeOwned>(
+    client: &str,
+    model: &str,
+    body: &str,
+    port: u16,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> AgentResult<(T, RequestMetrics)> {
+    let admission = SharedRequest::begin(client, model)?;
     let mut submission = ollama::Submission::default();
-    let exchange = ollama::generate(&body, port, deadline, |_| cancelled(), &mut submission);
+    let exchange = ollama::generate(body, port, deadline, |_| cancelled(), &mut submission);
     admission.close(submission.release_proven())?;
     let wire = exchange.map_err(|interruption| match interruption {
         ollama::Interrupted::Cancelled => "local model request stopped",
@@ -200,9 +213,9 @@ fn choose(
     let identity = wire.metadata.ok_or("local model identity unavailable")?;
     let reply: Completion =
         serde_json::from_str(&wire.reply.ok_or("local model reply unavailable")?)?;
-    let ids = checked_ids(serde_json::from_str(&reply.response)?, candidates.len())?;
+    if cancelled() { return Err("local model request stopped".into()); }
     Ok((
-        ids,
+        serde_json::from_str(&reply.response)?,
         RequestMetrics {
             model_digest: identity.digest,
             quantization: identity.quantization,
@@ -261,7 +274,8 @@ fn draft_inventory(root: &Directory, boundary: &Path) -> AgentResult<Vec<Candida
 // Standard input is a single request line followed by an open pipe owned by Studio.
 // Closing it cancels inference and discards any result. This command never publishes
 // a checklist, starts a queue job, or claims to have interpreted the goal correctly.
-pub(super) fn suggest() -> AgentResult<()> {
+pub(super) fn studio_request(inspect: bool) -> AgentResult<()> {
+    let started = SystemTime::now();
     let mut wire = Vec::new();
     io::stdin()
         .lock()
@@ -281,12 +295,16 @@ pub(super) fn suggest() -> AgentResult<()> {
         let _ = io::stdin().read(&mut [0]);
         state.store(true, Ordering::Release);
     });
-    let cancelled = || stopped() || disconnected.load(Ordering::Acquire);
+    let cancelled = || stopped() || disconnected.load(Ordering::Acquire)
+        || (inspect && crate::skill_registry::composition::check_global_stop_since(started).is_err());
     let root = Directory::owned_parent(&request.folder)?;
     let boundary = root.physical()?;
     let port = 11434;
     let _lease = ollama::lease(port)?;
     let deadline = Instant::now() + Duration::from_secs(60);
+    if inspect {
+        return inspection::run(request, &root, &boundary, port, deadline, cancelled);
+    }
     let mut files = draft_inventory(&root, &boundary)?;
     let mut metrics = Vec::with_capacity(2);
     for attempt in 0..2 {
