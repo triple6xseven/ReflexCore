@@ -62,6 +62,12 @@ if(!$positive.engine_ready -or !$positive.round_ready -or $positive.roster.Count
    $positive.roster[0].userid -ne 1 -or $positive.roster[3].team -ne 2){
     throw 'The four distinct actors were not read back.'
 }
+$aliasTrace=$trace.Replace('de_dust2','de_reflex_dust2')
+if(!(Read-Cs16OwnerMatchProgress $aliasTrace $id 2 'de_reflex_dust2').roster -or
+    (Read-Cs16OwnerMatchProgress $trace $id 2 'de_reflex_dust2').roster -or
+    (Read-Cs16OwnerMatchProgress $trace $id 2 'de_nuke').roster){
+    throw 'The owner-match witness did not enforce the chosen supported map.'
+}
 $invalid=@(
     @{name='unverified plugin';trace=$trace.Replace('running','error');id=$id;teams=2},
     @{name='ordinary lobby';trace=$trace.Replace('ReflexCore Owner Bots','ReflexCore Local Lobby');id=$id;teams=2},

@@ -82,15 +82,15 @@ function New-Cs16OwnerMatchStatusCommand([string]$SessionId) {
     "echo REFLEX_OWNER_STATUS_$SessionId"
 }
 
-function Read-Cs16OwnerMatchProgress([string]$Recent,[string]$SessionId,[int]$PerTeam) {
+function Read-Cs16OwnerMatchProgress([string]$Recent,[string]$SessionId,[int]$PerTeam,[string]$Map='de_dust2') {
     $result=[pscustomobject]@{engine_ready=$false;round_ready=$false;roster=$null}
-    if($SessionId -cnotmatch '^[a-f0-9]{32}$' -or $PerTeam -notin 1,2){return}
+    if($SessionId -cnotmatch '^[a-f0-9]{32}$' -or $PerTeam -notin 1,2 -or $Map -cnotin 'de_dust2','de_reflex_dust2'){return $result}
     $config=[regex]::Matches($Recent,"(?m)^REFLEX_OWNER_CONFIG_$SessionId[ \t]*\r?$")
     if($config.Count -ne 1){return $result}
     $boot=$Recent.Substring(0,$config[0].Index)
     if($Recent -notmatch '(?im)^\s*\[\s*\d+\]\s+\d+\s+ReflexCore Owner Bots\s+[^\r\n]+\s+running\s*$' -or
        $Recent -match '(?im)^\s*\[\s*\d+\]\s+\d+\s+ReflexCore Local Lobby\s+' -or
-       $boot -notmatch '(?im)-{4,} Mapchange to de_dust2 -{4,}'){
+       $boot -notmatch "(?im)-{4,} Mapchange to $Map -{4,}"){
         return $result
     }
     $afterConfig=$Recent.Substring($config[0].Index+$config[0].Length)
@@ -142,15 +142,24 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
     $inventory=Read-Cs16IntegrationJson $ownership 4194304
     $upstream=Read-Cs16IntegrationJson (Join-Path $StudioRoot 'packaging/cs16/upstream.json')
     $pins=$upstream.owner_bots
-    $qualified=$pins.four_actor_package
+    $mapSha=$upstream.valve.'cstrike/maps/de_dust2.bsp'
+    $clientMap=$null
+    if($profile.Settings.client_exe){
+        try{$clientMap=Get-Cs16IntegrationClientMap $profile.Settings.client_exe $mapSha}catch{}
+    }
+    $privateAlias=$clientMap -ceq 'de_reflex_dust2'
+    $map=if($privateAlias){'de_reflex_dust2'}else{'de_dust2'}
+    $qualified=if($privateAlias){$pins.private_alias_package}else{$pins.four_actor_package}
     if($qualified.source -cnotmatch '^[a-f0-9]{40}$' -or $qualified.module_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
-       @($pins.route_sha256).Count -ne 4){throw 'The qualified four-actor Reflex package lock is unavailable.'}
-    $package=Join-Path $env:LOCALAPPDATA 'ReflexCore/packages/CS16 Owner Bots (2v2)'
+       @($pins.route_sha256).Count -ne 4){throw 'The pinned Reflex package for this private map is unavailable.'}
+    $packageName=if($privateAlias){'CS16 Private Match Alias'}else{'CS16 Owner Bots (2v2)'}
+    $package=Join-Path $env:LOCALAPPDATA "ReflexCore/packages/$packageName"
     $module=Join-Path $package 'reflexcore_owner_bots.amxx'
     Assert-Cs16IntegrationHash $module $qualified.module_sha256
     for($i=0;$i -lt 4;$i++){Assert-Cs16IntegrationHash (Join-Path $package "route$i.txt") $pins.route_sha256[$i]}
     $plan=(& (Join-Path $StudioRoot 'tools/Get-CS16ServerPlan.ps1') -ServerFolder $source) | ConvertFrom-Json
     if($plan.state -cne 'pinned-files-verified'){throw 'This practice slot lacks the qualified stock Windows HLDS files.'}
+    Assert-Cs16IntegrationHash (Get-Cs16IntegrationChild $source "cstrike/maps/$map.bsp") $mapSha
 
     # Copy only installed assets with sealed bytes. Never reuse runtime cfg, logs,
     # client files or add-ons registered for the ordinary practice server.
@@ -217,7 +226,12 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
                 }
                 $expected.Add($file.Name,$file.Value)
             }
-            if($expected.Count -lt $paths.Count -or $expected.Count -gt $paths.Count+32){
+            $generated=@('cstrike/addons/metamod/plugins.ini','cstrike/addons/amxmodx/configs/plugins.ini',
+                'cstrike/addons/amxmodx/configs/plugins-reflexcore-owner.ini',
+                'cstrike/addons/amxmodx/plugins/reflexcore_owner_bots.amxx',
+                '.reflexcore-owner-bots/install.json','.reflexcore-owner-bots/owner.amxx','.reflexcore-owner-bots/registration.ini')
+            foreach($i in 0..3){$generated+=@("cstrike/addons/reflex-lobby/route$i.txt",".reflexcore-owner-bots/route$i.txt")}
+            if($expected.Count -ne $paths.Count+$generated.Count -or @($generated|Where-Object {!$expected.ContainsKey($_)}).Count){
                 throw 'The prepared match inventory is invalid.'
             }
             for($i=0;$i -lt $paths.Count;$i++){
@@ -250,9 +264,9 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
         }
         $installer=Join-Path $StudioRoot 'tools/Set-CS16OwnerBots.ps1'
         $result=if($existing){
-            (& $installer -ServerFolder $destination -Action Verify) | ConvertFrom-Json
+            (& $installer -ServerFolder $destination -Action Verify -PrivateMatchAlias:$privateAlias) | ConvertFrom-Json
         }else{
-            (& $installer -ServerFolder $destination -Module $module -RoutesFolder $package -Action Install -ConfirmServerOwner) | ConvertFrom-Json
+            (& $installer -ServerFolder $destination -Module $module -RoutesFolder $package -Action Install -ConfirmServerOwner -PrivateMatchAlias:$privateAlias) | ConvertFrom-Json
         }
         if($result.state -cne 'files-verified' -or $result.source -cne $qualified.source){
             throw 'The verified four-actor Reflex package is unavailable in the match profile.'
@@ -273,19 +287,11 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
         Write-Cs16OwnerMatchFile $statusConfig ((@(New-Cs16OwnerMatchStatusCommand $sessionId) -join $newline)+$newline)
         $rosterConfigSha=(Get-FileHash -LiteralPath $rosterConfig).Hash
         $statusConfigSha=(Get-FileHash -LiteralPath $statusConfig).Hash
-        $clientStockCompatible=$false
-        if($profile.Settings.client_exe){
-            try{
-                $clientStock=(Get-Cs16IntegrationClientMap $profile.Settings.client_exe $upstream.valve.'cstrike/maps/de_dust2.bsp')
-                $clientStockCompatible=$clientStock -ceq 'de_dust2'
-            }catch{}
-        }
         $installed=Join-Path $game 'addons/amxmodx/plugins/reflexcore_owner_bots.amxx'
         $exe=Join-Path $destination 'hlds.exe'
-        $map='de_dust2'
         $success=$true
         [pscustomobject]@{directory=$destination;exe=$exe;plugin=$installed;pluginSha=$qualified.module_sha256
-            map=$map;mapSha=$upstream.valve.'cstrike/maps/de_dust2.bsp';clientStockCompatible=$clientStockCompatible
+            map=$map;mapSha=$mapSha;clientMapCompatible=($clientMap -ceq $map)
             rosterConfig=$rosterConfig;rosterConfigSha=$rosterConfigSha
             statusConfig=$statusConfig;statusConfigSha=$statusConfigSha;reusedProfile=$existing}
     }finally{
@@ -396,7 +402,7 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
             if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
             $recent=Read-LobbyStartupLog $script:logPath $script:offset
             Assert-LobbyServerHealthy $process (Get-LobbyStartupEvidence $recent $sessionId) -Starting -ClientPath ''
-            $observed=Read-Cs16OwnerMatchProgress $recent $sessionId $PerTeam
+            $observed=Read-Cs16OwnerMatchProgress $recent $sessionId $PerTeam $match.map
             $bound=$observed.engine_ready -and [bool](Get-NetUDPEndpoint -LocalAddress $bind -LocalPort $matchPort -OwningProcess $process.Id -ErrorAction SilentlyContinue)
             if($bound){
                 if($null -eq $engineSince){$engineSince=$clock.Elapsed.TotalSeconds}
@@ -422,7 +428,7 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
                     $script:lobbyWitness=@{mode='owner-match';plugin_sha256=$match.pluginSha;map_sha256=$match.mapSha
                         server_pid=$process.Id;server_created=$process.StartTime.ToUniversalTime().ToFileTimeUtc()
                         endpoint="$($bind):$matchPort";startup_stage='ready';roster=$observed.roster;reused_profile=$match.reusedProfile
-                        roster_t=$teamT;roster_ct=$teamCT;client_stock_compatible=$match.clientStockCompatible}
+                        roster_t=$teamT;roster_ct=$teamCT;map=$match.map;client_map_compatible=$match.clientMapCompatible}
                     return $process
                 }
             }else{$readySince=$null}
@@ -431,7 +437,7 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
         $failure=[InvalidOperationException]::new('HLDS did not confirm the requested Reflex roster and a live round within 40 seconds.')
         # Retain exact startup milestones before the owned profile is removed.
         $failure.Data['OwnerMatchStartup']=[ordered]@{
-            map=($recent -match '(?im)-{4,} Mapchange to de_dust2 -{4,}')
+            map=($recent -match "(?im)-{4,} Mapchange to $($match.map) -{4,}")
             plugin=($recent -match '(?im)^\s*\[\s*\d+\]\s+\d+\s+ReflexCore Owner Bots\s+[^\r\n]+\s+running\s*$')
             config=$recent.Contains("REFLEX_OWNER_CONFIG_$sessionId")
             roster_submitted=$rosterSubmitted

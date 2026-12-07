@@ -383,10 +383,10 @@ function Invoke-InlineLobby {
         if($OwnerMatchPerTeam){
             Write-InlineLobbyState 'starting' 'Preparing a private Reflex match.' $null $null
             $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchPerTeam $port
-            $detail=if($script:lobbyWitness.client_stock_compatible){
+            $detail=if($script:lobbyWitness.client_map_compatible){
                 'Join T or CT to play, or choose Spectate.'
             }else{
-                'Use a CS client with the matching stock Dust II map to join.'
+                'Use a CS client with the matching Dust II map to join.'
             }
             $identity=Split-Path $inlineSession -Leaf
             while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){

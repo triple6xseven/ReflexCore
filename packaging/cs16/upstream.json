@@ -31,6 +31,10 @@
       "source": "0ed37a4188875f69888ae8bbbbc75943feb3e5eb",
       "module_sha256": "8ef24c3c55ceeae54645fb945a0445c9bfbf62d86c16295cb5ba5d66728a31a4"
     },
+    "private_alias_package": {
+      "source": "b9c2ee99cb374f00f81dfe6fc43c434bb563a8c5",
+      "module_sha256": "bc39344b6021643a73974409a7aa62bacf727c5513247a7517117d2ca4e7b317"
+    },
     "route_sha256": [
       "35b8b255984c971ed43ebae1eecb08dbb9ea6c9d6d1237e7cb1de80855291770",
       "c4c4f425deea6f4746bc3c3ed969fb62f63e9d751c8eefe26a8486e48d60a1af",

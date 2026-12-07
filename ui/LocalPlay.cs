@@ -178,12 +178,18 @@ public sealed partial class StudioWindow
             if (csLobby.OwnerMatch)
             {
                 if (csLobby.JoinAddress.Length > 0 && CopyConfiguredEndpoint(true))
-                    joinFeedback.Text = "Paste the command into the CS console. Join T or CT, or choose Spectate.";
+                    joinFeedback.Text = "Paste the command into the CS console and select T or CT.";
                 return;
             }
             RequestJoin(csLobby.JoinOffer.Length > 0 ? "confirm" : "primary");
         }));
         join.ToolTip = "Join with the ordinary game client. An open game stays in its current match until you choose to leave.";
+        var watch = Add(clients, "Watch match", () => PlayAction(() =>
+        {
+            if (csLobby.OwnerMatch && csLobby.Ready && csLobby.JoinAddress.Length > 0 && CopyConfiguredEndpoint(true))
+                joinFeedback.Text = "Paste the command into the CS console, then select Spectate.";
+        }));
+        watch.Visibility = Visibility.Collapsed;
         var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => RequestJoin("spectator")));
         var devLayout = new Cs16DevWindowLayout();
         var devStatus = Detail("");
@@ -299,6 +305,8 @@ public sealed partial class StudioWindow
                 "Restart CS and join" : csLobby.JoinOffer.Length > 0 ? "Leave current match and join" :
                 csLobby.OwnerMatch ? "Join Reflex match" : "Join Studio server";
             AutomationProperties.SetName(join, (string)join.Content);
+            watch.Visibility = csLobby.OwnerMatch ? Visibility.Visible : Visibility.Collapsed;
+            watch.IsEnabled = csLobby.OwnerMatch && csLobby.Ready;
             spectator.IsEnabled = csLobby.Ready && !csLobby.OwnerMatch && !csLobby.RestartingClient;
             dev.IsEnabled = devSession.Length == 0 && preset.SelectedIndex == 0;
             stopDev.IsEnabled = devSession.Length != 0 && !devWaitingToStop;
