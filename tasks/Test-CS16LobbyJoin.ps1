@@ -1,15 +1,31 @@
 #requires -Version 5.1
 param([string]$Fixture)
 $ErrorActionPreference='Stop'
+function New-FixtureGame([string]$Image,[string]$Dll){
+    # Minimal x86 PE headers. The fixture never launches either file.
+    $pe=[byte[]]::new(128)
+    $pe[0]=0x4d; $pe[1]=0x5a; $pe[60]=64; $pe[64]=0x50; $pe[65]=0x45; $pe[68]=0x4c; $pe[69]=1; $pe[88]=0x0b; $pe[89]=1
+    [IO.File]::WriteAllBytes($Image,$pe)
+    $pe[87]=0x20
+    [IO.File]::WriteAllBytes($Dll,$pe)
+}
 if(!$Fixture){
     $testRoot=Join-Path ([IO.Path]::GetTempPath()) ('ReflexCore-LobbyJoin-'+[guid]::NewGuid().ToString('N'))
     $game=Join-Path $testRoot 'primary/cstrike'
-    [void][IO.Directory]::CreateDirectory($game)
+    [void][IO.Directory]::CreateDirectory((Join-Path $game 'dlls'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $game 'maps'))
     try{
         [IO.File]::WriteAllText((Join-Path $game 'liblist.gam'),'game "Counter-Strike"')
+        New-FixtureGame (Join-Path $testRoot 'primary/hl.exe') (Join-Path $game 'dlls/mp.dll')
+        [IO.File]::WriteAllText((Join-Path $game 'maps/de_reflex_dust2.bsp'),'expected-map')
         & $PSCommandPath -Fixture $testRoot
     }finally{
         foreach($file in 'liblist.gam','reflexcore-join.cfg'){[IO.File]::Delete((Join-Path $game $file))}
+        [IO.File]::Delete((Join-Path $testRoot 'primary/hl.exe'))
+        [IO.File]::Delete((Join-Path $game 'dlls/mp.dll'))
+        [IO.File]::Delete((Join-Path $game 'maps/de_reflex_dust2.bsp'))
+        [IO.Directory]::Delete((Join-Path $game 'dlls'))
+        [IO.Directory]::Delete((Join-Path $game 'maps'))
         [IO.Directory]::Delete($game)
         [IO.Directory]::Delete((Split-Path $game -Parent))
         [IO.Directory]::Delete($testRoot)
@@ -102,6 +118,14 @@ $script:teammateUser=''
 $script:sandboxAvailable=$true
 $script:sandboxProbes=0
 function Get-LobbyClientPath {return $image}
+$fallbackMap=Join-Path $Fixture 'primary/cstrike/maps/de_reflex_dust2.bsp'
+$script:lobbyWitness.map_name='de_reflex_dust2'
+$script:lobbyWitness.map_sha256=(Get-FileHash $fallbackMap).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText($fallbackMap,'other-map')
+$message=try{Get-LobbySpectatorPath}catch{$_.Exception.Message}
+if($message -notlike '*exact de_reflex_dust2 map*'){throw 'The fallback spectator accepted a different server map.'}
+[IO.File]::WriteAllText($fallbackMap,'expected-map')
+if((Get-LobbySpectatorPath) -ine $image){throw 'The compatible fallback spectator was lost.'}
 function Get-NetUDPEndpoint {}
 function Get-ConnectedLobbyPlayer {if($script:connected){return 17}}
 function Read-InlineActor {return @{host_team=$script:hostTeam;host_userid=$script:hostUser;teammate_userid=$script:teammateUser}}
@@ -322,12 +346,7 @@ try{
     [IO.File]::WriteAllText((Join-Path $spectatorGame 'liblist.gam'),'game "Counter-Strike"')
     $bindingBefore='bind F9 fixture_action'
     [IO.File]::WriteAllText($binding,$bindingBefore)
-    # Minimal x86 PE headers. The fixture never launches either file.
-    $pe=[byte[]]::new(128)
-    $pe[0]=0x4d; $pe[1]=0x5a; $pe[60]=64; $pe[64]=0x50; $pe[65]=0x45; $pe[68]=0x4c; $pe[69]=1; $pe[88]=0x0b; $pe[89]=1
-    [IO.File]::WriteAllBytes($spectatorImage,$pe)
-    $pe[87]=0x20
-    [IO.File]::WriteAllBytes($dll,$pe)
+    New-FixtureGame $spectatorImage $dll
     & (Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1') -SelectSpectator -Client $spectatorImage
     if((Resolve-LobbyClient $private) -ine $steamImage -or (Resolve-LobbyClient $private -Spectator) -ine $spectatorImage -or
        @(Get-ChildItem -LiteralPath $spectatorGame -Filter '*.cfg' -File).Count -ne 1 -or

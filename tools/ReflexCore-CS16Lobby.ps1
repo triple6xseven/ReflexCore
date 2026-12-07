@@ -470,11 +470,10 @@ function Assert-LobbySpectatorClient([string]$Image) {
 function Get-LobbySpectatorPath {
     $selected=Resolve-LobbyClient $private -Spectator
     if(!$selected){
-        $fallback=Get-LobbyClientPath
-        if(Test-LobbySteamLibraryClient $fallback){
+        $selected=Get-LobbyClientPath
+        if(Test-LobbySteamLibraryClient $selected){
             throw 'Select an independently qualified local client with Choose spectator client. Your ordinary session is still available.'
         }
-        return $fallback
     }
     Assert-LobbySpectatorClient $selected
     $map=$script:lobbyWitness.map_name
