@@ -15,8 +15,7 @@ public sealed partial class StudioWindow
 {
     readonly Cs16LobbySession csLobby = new();
     Action refreshCs16Learning;
-    Func<int, long, bool> connectDevPlayer;
-    Action disconnectDevPlayer;
+    Func<int, long, Action> connectDevPlayer;
 
     void BuildLocalPlay()
     {
@@ -37,7 +36,7 @@ public sealed partial class StudioWindow
         }
         void Tool(string id) => Dispatch(() => actions.GameTool(id));
 
-        BuildLocalListen(Group("Connect CS 1.6 · Player control", "\uE7FC"));
+        BuildLocalListen(Group("Autoplay · F9 player control", "\uE7FC"));
         var play = Group("Studio local server", "\uE7FC");
         var state = Heading("Server stopped", 17);
         var notice = Detail("Start a private Dust II lobby. Press H in the game to order your teammate.");
@@ -208,9 +207,13 @@ public sealed partial class StudioWindow
         Func<int, long, bool> attachDevVision = null;
         Func<int, long, DevVisionPresentation> readDevVision = null;
         Action stopDevVision = null;
-        DateTime devDeadline = DateTime.MinValue, nextLayoutSave = DateTime.MinValue;
+        DateTime devDeadline = DateTime.MinValue, devPreviewDeadline = DateTime.MinValue, nextLayoutSave = DateTime.MinValue;
+        int devCameraPid = 0;
+        long devCameraCreated = 0;
+        string devCameraActor = "";
         string devSession = "";
-        bool devRequested = false, devStreamOpened = false, devPlayerRequested = false;
+        bool devRequested = false, devStreamOpened = false;
+        Action releaseDevPlayer = null;
         bool devOwnsServer = false, devWaitingToStop = false;
         var dev = Add(rows, "Start Dev test", () => PlayAction(() =>
         {
@@ -226,8 +229,12 @@ public sealed partial class StudioWindow
                 StartSelectedServer(devTest: true);
             }
             devSession = csLobby.WorkerSession;
-            devDeadline = DateTime.UtcNow.AddSeconds(65);
-            devRequested = devStreamOpened = devPlayerRequested = false;
+            devRequested = devStreamOpened = false;
+            releaseDevPlayer = null;
+            devCameraPid = 0;
+            devCameraCreated = 0;
+            devCameraActor = "";
+            devPreviewDeadline = DateTime.MinValue;
             using var studio = Process.GetCurrentProcess();
             devLayout.Track("studio", new System.Windows.Interop.WindowInteropHelper(this).Handle, studio.Id,
                 studio.StartTime.ToUniversalTime().ToFileTimeUtc());
@@ -239,7 +246,14 @@ public sealed partial class StudioWindow
             if (devSession.Length == 0 || devWaitingToStop) return;
             stopDevVision?.Invoke();
             devLayout.Remember();
-            if (devPlayerRequested) disconnectDevPlayer?.Invoke();
+            releaseDevPlayer?.Invoke();
+            releaseDevPlayer = null;
+            if (csLobby.WorkerSession != devSession)
+            {
+                devStatus.Text = "The Dev test session ended. Capture stopped.";
+                devSession = "";
+                return;
+            }
             if (csLobby.Ready)
             {
                 csLobby.Request("dev-stop", "stop");
@@ -251,6 +265,32 @@ public sealed partial class StudioWindow
             if (devOwnsServer && csLobby.Active) csLobby.Stop();
             devSession = "";
         }));
+        var reopenDevPreview = Add(rows, "Reopen Dev preview", () => PlayAction(() =>
+        {
+            csLobby.Refresh();
+            if (devSession.Length == 0 || devWaitingToStop || devSession != csLobby.Identity ||
+                !csLobby.TryGetDevCamera(out var cameraPid, out var cameraCreated))
+            {
+                devStatus.Text = "Waiting for a verified ReflexCore spectator camera.";
+                return;
+            }
+            if (devCameraActor == csLobby.Actor("teammate_userid") &&
+                readDevVision(cameraPid, cameraCreated) == DevVisionPresentation.Presented) return;
+            stopDevVision();
+            devStreamOpened = false;
+            devPreviewDeadline = DateTime.UtcNow.AddSeconds(15);
+        }));
+        reopenDevPreview.Visibility = Visibility.Collapsed;
+        var retryDevCamera = Add(rows, "Retry spectator camera", () => PlayAction(() =>
+        {
+            csLobby.Refresh();
+            var actor = csLobby.DevCamera("retry_actor");
+            if (devSession.Length != 0 && !devWaitingToStop && devSession == csLobby.Identity &&
+                actor.Length != 0 && actor == csLobby.Actor("teammate_userid"))
+                csLobby.Request("dev-camera", actor);
+        }));
+        retryDevCamera.Visibility = Visibility.Collapsed;
+        reopenDevPreview.ToolTip = "Reopen the verified spectator preview while keeping the current game and player connection.";
         Space(play, devStatus, 3);
         var layoutActions = new WrapPanel();
         Space(play, layoutActions, 3);
@@ -258,6 +298,34 @@ public sealed partial class StudioWindow
         Add(layoutActions, "Restore layout", () => PlayAction(devLayout.Restore));
         Add(layoutActions, "Reset layout", () => PlayAction(devLayout.Reset));
         Add(clients, "Copy join command", () => CopyConfiguredEndpoint(true));
+        Button configureSpectator = null;
+        configureSpectator = Add(clients, "Choose spectator client…", () => PlayAction(() =>
+        {
+            var picker = new OpenFileDialog
+            {
+                Title = "Choose the local Counter-Strike spectator client",
+                Filter = "GoldSrc client (hl.exe)|hl.exe",
+                CheckFileExists = true
+            };
+            if (picker.ShowDialog(this) != true) return;
+            var script = Path.Combine(projectRoot, "tools", "ReflexCore-CS16Lobby.ps1");
+            var arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
+                Cs16LobbySession.Quote(script) + " -SelectSpectator -Client " + Cs16LobbySession.Quote(picker.FileName);
+            configureSpectator.IsEnabled = false;
+            RunLocalPlayCommand(Cs16LobbySession.PowerShell, arguments, TimeSpan.FromSeconds(15), result =>
+            {
+                configureSpectator.IsEnabled = true;
+                if (result.ExitCode != 0)
+                {
+                    commandFeedback.Text = "Spectator selection failed. Choose an existing Windows x86 CS 1.6 installation outside the Steam library.";
+                    return;
+                }
+                commandFeedback.Text = "Spectator client selected. Studio checks the map before launch.";
+                if (devSession.Length != 0 && !devWaitingToStop && csLobby.Ready && csLobby.WorkerSession == devSession)
+                    csLobby.Request("dev-start", "start");
+            });
+        }));
+        configureSpectator.ToolTip = "Only needed when the ordinary client cannot also run as a Sandboxie spectator.";
         Button configureClient = null;
         configureClient = Add(clients, "Choose client and install keys…", () => PlayAction(() =>
         {
@@ -319,9 +387,10 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(join, (string)join.Content);
             watch.Visibility = csLobby.OwnerMatch ? Visibility.Visible : Visibility.Collapsed;
             watch.IsEnabled = csLobby.OwnerMatch && csLobby.Ready;
-            spectator.IsEnabled = csLobby.Ready && !csLobby.OwnerMatch && !csLobby.RestartingClient;
-            dev.IsEnabled = devSession.Length == 0 && preset.SelectedIndex == 0;
+            spectator.IsEnabled = csLobby.Ready && !csLobby.OwnerMatch && !csLobby.RestartingClient && devSession.Length == 0;
+            dev.IsEnabled = devSession.Length == 0 && preset.SelectedIndex == 0 && !csLobby.OwnerMatch;
             stopDev.IsEnabled = devSession.Length != 0 && !devWaitingToStop;
+            bool canReopenDevPreview = false;
             if (devSession.Length != 0)
             {
                 if (devWaitingToStop)
@@ -341,33 +410,32 @@ public sealed partial class StudioWindow
                     devStatus.Text = "The Dev test server ended. " + csLobby.Detail;
                     devSession = "";
                 }
-                else if (!devStreamOpened && DateTime.UtcNow >= devDeadline)
-                {
-                    devStatus.Text = csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected"
-                        ? "Player control connected. The Sandboxie spectator camera is still unavailable."
-                        : "No verified spectator camera yet. Join a team in the ordinary client, or check the server status and try again.";
-                    devDeadline = DateTime.UtcNow.AddSeconds(30);
-                }
                 else if (csLobby.Ready)
                 {
                     if (!devRequested)
                     {
+                        csLobby.Request("dev-start", "start");
                         devRequested = true;
-                        if (csLobby.DevCamera("pid").Length == 0) csLobby.Request("join", "devtest");
-                        devStatus.Text = "Waiting for the ReflexCore spectator camera. Join a team in your ordinary CS client.";
                     }
-                    int.TryParse(csLobby.DevCamera("pid"), out var cameraPid);
-                    long.TryParse(csLobby.DevCamera("created"), out var cameraCreated);
-                    bool cameraKnown = cameraPid > 0 && cameraCreated > 0;
-                    if (!devStreamOpened && cameraKnown)
+                    bool cameraKnown = csLobby.TryGetDevCamera(out var cameraPid, out var cameraCreated);
+                    string cameraActor = csLobby.Actor("teammate_userid");
+                    if (cameraKnown && (devCameraPid != cameraPid || devCameraCreated != cameraCreated ||
+                        devCameraActor != cameraActor))
                     {
-                        devStreamOpened = attachDevVision?.Invoke(cameraPid, cameraCreated) == true;
-                        if (!devStreamOpened)
-                            devStatus.Text = "The spectator camera is ready. Waiting for ReflexVision to open its window.";
+                        if (devStreamOpened) stopDevVision?.Invoke();
+                        devStreamOpened = false;
+                        devCameraPid = cameraPid;
+                        devCameraCreated = cameraCreated;
+                        devCameraActor = cameraActor;
+                        devPreviewDeadline = DateTime.UtcNow.AddSeconds(15);
                     }
-                    if (!devPlayerRequested && int.TryParse(csLobby.DevCamera("player_pid"), out var playerPid) &&
-                        long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated) &&
-                        csLobby.FreshActorPacket && csLobby.Actor("host_team") is "t" or "ct")
+                    if (!devStreamOpened && cameraKnown && DateTime.UtcNow < devPreviewDeadline)
+                        devStreamOpened = attachDevVision?.Invoke(cameraPid, cameraCreated) == true;
+                    int.TryParse(csLobby.DevCamera("player_pid"), out var playerPid);
+                    long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated);
+                    bool playerKnown = playerPid > 0 && playerCreated > 0 && csLobby.FreshActorPacket &&
+                        csLobby.Actor("host_team") is "t" or "ct";
+                    if (releaseDevPlayer == null && playerKnown)
                     {
                         var player = Array.Find(VisionFrameSession.Enumerate(), item => item.Pid == playerPid &&
                             item.CreationFileTime == playerCreated);
@@ -375,29 +443,44 @@ public sealed partial class StudioWindow
                         {
                             devLayout.Track("player", player);
                             if (csLobby.Actor("pilot_link") != "connected")
-                                devPlayerRequested = connectDevPlayer?.Invoke(playerPid, playerCreated) == true;
+                                releaseDevPlayer = connectDevPlayer?.Invoke(playerPid, playerCreated);
                         }
                     }
-                    bool playerConnected = csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected";
+                    bool playerConnected = playerKnown && csLobby.Actor("pilot_link") == "connected";
                     const string playerReady = "Player control connected. Use your existing F9 binding in CS.";
                     if (devStreamOpened)
                     {
                         var presentation = cameraKnown ? readDevVision(cameraPid, cameraCreated) : DevVisionPresentation.Unavailable;
+                        canReopenDevPreview = cameraKnown && presentation != DevVisionPresentation.Presented;
                         string preview = presentation switch
                         {
                             DevVisionPresentation.Presented => "ReflexVision is watching ReflexCore.",
-                            DevVisionPresentation.Conflicting => "ReflexVision preview does not match the current spectator. Check the stream.",
-                            _ => "ReflexVision preview unavailable. Restore its windows or restart Dev test."
+                            DevVisionPresentation.Conflicting => "The preview does not match the current spectator. Use Reopen Dev preview.",
+                            _ => cameraKnown ? "Preview unavailable. Restore its windows or use Reopen Dev preview."
+                                : "Waiting for a verified ReflexCore spectator camera."
                         };
                         devStatus.Text = playerConnected ? preview + " " + playerReady : preview;
                     }
-                    else if (playerConnected)
+                    else
                     {
-                        devStatus.Text = playerReady + " See the server status for Sandboxie.";
+                        string status = csLobby.DevCamera("detail");
+                        if (cameraKnown)
+                        {
+                            canReopenDevPreview = DateTime.UtcNow >= devPreviewDeadline;
+                            status = canReopenDevPreview
+                                ? "Could not open the spectator preview. Close any other Vision preview, then use Reopen Dev preview."
+                                : "The spectator camera is ready. Opening ReflexVision.";
+                        }
+                        else if (status.Length == 0)
+                            status = "Waiting for the ordinary client. Use Join Studio server if needed, then choose T or CT.";
+                        devStatus.Text = playerConnected ? status + " " + playerReady : status;
                     }
                 }
                 else if (devStreamOpened) devStatus.Text = "Waiting for current server and spectator status.";
             }
+            reopenDevPreview.Visibility = canReopenDevPreview ? Visibility.Visible : Visibility.Collapsed;
+            retryDevCamera.Visibility = devSession.Length != 0 && !devWaitingToStop && devSession == csLobby.Identity &&
+                csLobby.DevCamera("retry_actor").Length != 0 ? Visibility.Visible : Visibility.Collapsed;
             if (DateTime.UtcNow >= nextLayoutSave)
             {
                 devLayout.Remember();
@@ -472,32 +555,6 @@ public sealed partial class StudioWindow
         ConfigureScroll(localPlay, page);
         Refresh();
         poll.IsEnabled = localPlay.IsVisible;
-    }
-
-    string StudioPlayerStatus()
-    {
-        if (!csLobby.Ready) return "";
-        if (!csLobby.FreshActorPacket) return "Waiting for the game module";
-        string mode = csLobby.Actor("pilot_mode");
-        string user = csLobby.Actor("host_userid");
-        string life = csLobby.Actor("host_life");
-        string reason = csLobby.Actor("pilot_reason");
-        if (mode.Length == 0) return "Update the server module for F9 player control.";
-        if (csLobby.Actor("pilot_link") == "disconnected" && mode == "manual")
-            return "Manual  ·  F9 disconnected for this Studio server";
-        if (reason == "adapter_missing") return "Manual  ·  Install the compatible server movement adapter.";
-        if (mode == "active" || mode == "pending")
-        {
-            if (user.Length == 0 || user == "0" || user != csLobby.Actor("pilot_userid") ||
-                life.Length == 0 || life != csLobby.Actor("pilot_life"))
-                return "Waiting for the game to confirm this player and life.";
-            if (mode != "active" || !int.TryParse(csLobby.Actor("pilot_applied"), out int applied) || applied <= 0)
-                return "Autopilot requested  ·  Waiting for the first game movement step.";
-            return "Autopilot active  ·  player #" + user + "  ·  F9 to release";
-        }
-        return user == "" || user == "0" ? "Waiting for a local player" :
-            "Manual  ·  player #" + user + "  ·  " + Display(csLobby.Actor("host_team")) +
-            (reason == "manual" || (reason == "studio_disconnected" && csLobby.Actor("pilot_link") == "connected") ? "" : "  ·  " + Display(reason));
     }
 
     static string Display(string value) => value.Length == 0 ? "Unknown" : value.Replace('_', ' ').Replace('-', ' ');

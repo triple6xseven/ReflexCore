@@ -1598,7 +1598,7 @@
       "severity": "Medium",
       "component": "Studio Dev test spectator admission",
       "classification": "Confirmed defect",
-      "verification_status": "Reproduced in the installed session before the detached preview callback. Candidate coordination requires real client acceptance. A close request may leave a running spectator after the service discards its ownership record.",
+      "verification_status": "Reproduced in the installed session before the detached preview callback. The staged candidate has deterministic coverage for ordinary-player identity, team and actor requirements, manual Steam join, scoped stop, and refusal of a stale or mismatched spectator record. Studio offers an independent preview retry that keeps the current match and player connection. An owned WPF fixture verified the Dev release request and manual replacement connection for the same process. Native client admission, detached frames, physical F9 and live recovery remain unqualified. A disconnected spectator can require manual closure, and server-worker shutdown still loses the same-session retry record.",
       "confidence": "high",
       "source": [
         {
@@ -1618,7 +1618,7 @@
       "user_consequence": "Start Dev test can time out before opening ReflexVision and leave the user without instructions for joining the match.",
       "reproduction": "Start Dev test with ordinary CS open outside the Studio match, then with the ordinary client already on T or CT. Observe primary, spectator, camera and preview readiness independently.",
       "smallest_repair": "Stage spectator launch after the ordinary player is independently verified. Provide a Join and team prompt while waiting, and keep the Dev request separate from the ordinary Join cooldown.",
-      "required_regression_test": "Exercise unjoined, no-team and replaced ordinary identities, immediate Dev test after Join, successful native Sandboxie and camera admission, fresh detached frames and scoped stop.",
+      "required_regression_test": "Exercise unjoined, no-team and replaced ordinary identities, immediate Dev test after Join, successful native Sandboxie and camera admission, fresh detached frames and scoped stop. Refuse automatic closure when a previously identified spectator loses current owned-match proof.",
       "dependencies": [
         "Studio local lobby worker",
         "AMXX actor and spectator status",

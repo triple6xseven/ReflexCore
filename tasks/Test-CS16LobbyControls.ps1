@@ -25,7 +25,7 @@ try{
     $refused=$false
     try{[void](Resolve-LobbyClient $directory $null)}catch{$refused=$true}
     if(!$refused){throw 'Missing primary client silently selected a different installation.'}
-    & (Join-Path $PSScriptRoot 'Test-CS16LobbyJoin.ps1') -Fixture $directory
+    & (Join-Path $PSScriptRoot 'Test-CS16LobbyJoin.ps1')
 
     # Reproduce the final write retaining the last polled file timestamp.
     $assembly=[Reflection.Assembly]::LoadFrom((Resolve-Path (Join-Path $root 'ui/bin/Release/net48/ReflexCore.Studio.dll')).Path)
@@ -85,6 +85,29 @@ try{
             [void]$type.GetMethod('Refresh',$flags).Invoke($control,$null)
             if($copyAddress.Invoke($control,@($true)) -ne ''){throw 'Wrong or foreign address entered the copy cache.'}
         }
+        $cameraCheck=$type.GetMethod('TryGetDevCamera',$flags)
+        foreach($case in @(
+            @{age=0;port='27166';user='18';valid=$true},
+            @{age=-5;port='27166';user='18'},
+            @{age=12;port='27166';user='18'},
+            @{age=0;port='27167';user='18'},
+            @{age=0;port='27166';user='19'},
+            @{age=0;port='27166';user='0'},
+            @{age=0;port='27166';user='18';foreign=$true})){
+            $actorScope=if($case.foreign){[Guid]::NewGuid().ToString('N')}else{$id}
+            $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=$id;state='running';
+                actor=@{actor_session=$actorScope;observed_utc=[DateTime]::UtcNow.AddSeconds(-$case.age).ToString('o');
+                    dev_spectator_port='27166';teammate_userid='18'};
+                dev_camera=@{pid='612';created='134000000000000000';spectator_port=$case.port;actor_userid=$case.user}}
+            [IO.File]::WriteAllText($status,($packet|ConvertTo-Json -Compress))
+            $type.GetField('lastRead',$flags).SetValue($control,[DateTime]::MinValue)
+            [void]$type.GetMethod('Refresh',$flags).Invoke($control,$null)
+            $arguments=[object[]]@([int]0,[long]0)
+            if($cameraCheck.Invoke($control,$arguments) -ne [bool]$case.valid -or
+               ($case.valid -and ($arguments[0] -ne 612 -or $arguments[1] -ne 134000000000000000))){
+                throw 'Dev camera admission lost a fresh witness or accepted a stale, foreign or mismatched one.'
+            }
+        }
         $settings=Join-Path $directory 'data/settings'
         [void][IO.Directory]::CreateDirectory($settings)
         $legacy=Join-Path $settings 'cs16-practice.json'
@@ -128,7 +151,7 @@ try{
         $control.Dispose()
         $worker=$null
     }
-    'Lobby controls passed: primary and fixture client selection, missing client refusal, final receipt, configured copy address and foreign-session rejection.'
+    'Lobby controls passed: client selection, final receipt, configured copy address, fresh spectator camera and mismatched or foreign witness rejection.'
 }finally{
     if($worker){$worker.Dispose()}
     $owned=[IO.Path]::GetFullPath($directory)

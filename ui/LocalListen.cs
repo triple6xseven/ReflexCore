@@ -20,6 +20,7 @@ public sealed partial class StudioWindow
     void BuildLocalListen(StackPanel panel)
     {
         var connection = Heading("Not connected", 17);
+        AutomationProperties.SetName(connection, "F9 connection status");
         AutomationProperties.SetLiveSetting(connection, AutomationLiveSetting.Polite);
         var badge = new Border
         {
@@ -53,6 +54,7 @@ public sealed partial class StudioWindow
         ShowGuide();
         Space(panel, guide, 6);
         var status = Detail("After Connected appears, press F9 in the game to play as your character. Press F9 again to play manually.");
+        AutomationProperties.SetName(status, "F9 player status");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         Space(panel, status, 6);
         var row = new WrapPanel();
@@ -111,10 +113,19 @@ public sealed partial class StudioWindow
             status.Text = mode == "connected" ? "Checking your player with the Studio server…" : "Waiting for the game to return your player to manual…";
         }
 
+        void DisconnectDedicatedLink()
+        {
+            try { ChangeDedicatedLink("disconnected"); }
+            catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
+                ex is Win32Exception || ex is UnauthorizedAccessException)
+            { Release(ex.Message); }
+        }
+
         void ReadDedicatedLink()
         {
             csLobby.Refresh();
-            if (studioSession != csLobby.Identity) { Release("The Studio server session ended. Connect again."); return; }
+            if (studioSession != csLobby.Identity)
+            { Release("The Studio lobby connection is unavailable. Check the lobby and reconnect."); return; }
             if (playerRequest.Length != 0)
             {
                 if (csLobby.PlayerReply("id") == playerRequest)
@@ -137,12 +148,14 @@ public sealed partial class StudioWindow
                         return;
                     }
                     if (csLobby.FreshActorPacket && csLobby.PlayerReply("userid") == csLobby.Actor("host_userid") &&
+                        int.TryParse(csLobby.PlayerReply("userid"), NumberStyles.None, CultureInfo.InvariantCulture,
+                            out int acknowledgedUser) && acknowledgedUser > 0 &&
                         string.CompareOrdinal(csLobby.Actor("observed_utc"), csLobby.PlayerReply("written")) >= 0 &&
                         csLobby.Actor("pilot_link") == playerMode &&
                         (playerMode != "disconnected" || csLobby.Actor("pilot_mode") == "manual"))
                     {
                         if (playerMode == "disconnected") { Release("Disconnected. The game confirmed manual control on the Studio server."); return; }
-                        studioUser = int.Parse(csLobby.PlayerReply("userid"), CultureInfo.InvariantCulture);
+                        studioUser = acknowledgedUser;
                         playerRequest = "";
                         disconnect.IsEnabled = true;
                     }
@@ -153,13 +166,58 @@ public sealed partial class StudioWindow
                     return;
                 }
             }
-            if (!csLobby.FreshActorPacket || csLobby.Actor("host_userid") != studioUser.ToString(CultureInfo.InvariantCulture) ||
+            if (!csLobby.FreshActorPacket)
+            { Release("A current player receipt is unavailable. Reconnect after the game reports its player again."); return; }
+            string user = studioUser.ToString(CultureInfo.InvariantCulture);
+            if (studioUser <= 0 || csLobby.Actor("host_userid") != user ||
                 csLobby.Actor("pilot_link") != "connected")
             { Release("The Studio server connection or player changed. Check the game and reconnect."); return; }
-            var playerStatus = StudioPlayerStatus();
-            ShowConnection(playerStatus.StartsWith("Autopilot active", StringComparison.Ordinal)
-                ? "Connected · Autopilot active" : "Connected", "Accent");
-            status.Text = "Studio server · " + playerStatus + ". Press F9 in the game to switch control.";
+
+            var mode = csLobby.Actor("pilot_mode");
+            var team = csLobby.Actor("host_team");
+            string player = "Player #" + user + (team is "t" or "ct" ? " · " + team.ToUpperInvariant() : "");
+            var address = csLobby.JoinAddress;
+            string scope = player + " · Studio lobby" + (address.Length != 0 ? " " + address : "");
+            var life = csLobby.Actor("host_life");
+            bool assigned = csLobby.Actor("pilot_userid") == user && csLobby.Actor("pilot_life") == life &&
+                uint.TryParse(life, NumberStyles.None, CultureInfo.InvariantCulture, out var playerLife) && playerLife > 0 &&
+                team is "t" or "ct";
+            if (mode is "active" or "pending")
+            {
+                if (!assigned)
+                {
+                    ShowConnection("Connected · Control unavailable", "Accent2");
+                    status.Text = scope + ". Waiting for the game to confirm this player and life.";
+                }
+                else if (mode == "active" && uint.TryParse(csLobby.Actor("pilot_applied"), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out var applied) && applied > 0)
+                {
+                    ShowConnection("Connected · Autopilot active", "Accent");
+                    status.Text = scope + ". Local game controller. Press F9 or move to return to manual control.";
+                }
+                else
+                {
+                    ShowConnection("Connected · Autopilot pending", "Accent2");
+                    status.Text = scope + ". Waiting for the first game movement step. F9 cancels.";
+                }
+                return;
+            }
+            if (mode != "manual")
+            {
+                ShowConnection("Connected · Control unavailable", "Accent2");
+                status.Text = scope + ". Current F9 mode is unavailable.";
+                return;
+            }
+            ShowConnection("Connected · Manual", "Accent");
+            var reason = csLobby.Actor("pilot_reason");
+            string instruction = reason switch
+            {
+                "adapter_missing" => "Install the compatible server movement adapter.",
+                "route_unavailable" => "The controller reported no usable F9 route.",
+                "manual_input" => "Your input returned control to you.",
+                _ => team is "t" or "ct" ? "Press F9 while alive to enable Autopilot." : "Choose T or CT to use F9."
+            };
+            status.Text = scope + ". " + instruction;
         }
 
         void Tick()
@@ -360,13 +418,13 @@ public sealed partial class StudioWindow
         current = LivingButton("Connect Reflex to CS 1.6", () => Connect(chosenImage), true);
         connectDevPlayer = (pid, created) =>
         {
-            if (selected != null || preparing || !csLobby.Ready) return false;
+            if (selected != null || preparing || !csLobby.Ready) return null;
             Process candidate = null;
             try
             {
                 candidate = Process.GetProcessById(pid);
                 if (candidate.HasExited || candidate.StartTime.ToUniversalTime().ToFileTimeUtc() != created ||
-                    !IsOrdinaryCs(candidate)) return false;
+                    !IsOrdinaryCs(candidate)) return null;
                 choice.SelectedIndex = 0;
                 choice.IsEnabled = false;
                 selected = candidate;
@@ -375,17 +433,18 @@ public sealed partial class StudioWindow
                 current.IsEnabled = prepare.IsEnabled = false;
                 ChangeDedicatedLink("connected", preserveBindings: true);
                 timer.Start();
-                return true;
+                string devOwner = studioSession;
+                return () =>
+                {
+                    if (ReferenceEquals(selected, candidate) && playerMode == "connected" &&
+                        studioSession == devOwner && csLobby.Identity == devOwner)
+                        DisconnectDedicatedLink();
+                };
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
                 ex is ArgumentException || ex is Win32Exception || ex is UnauthorizedAccessException)
-            { Release(ex.Message); return false; }
+            { Release(ex.Message); return null; }
             finally { if (candidate != selected) candidate?.Dispose(); }
-        };
-        disconnectDevPlayer = () =>
-        {
-            if (selected != null && studioSession.Length != 0 && studioSession == csLobby.Identity)
-                ChangeDedicatedLink("disconnected");
         };
         prepare = LivingButton("Choose CS client…", () =>
         {
@@ -442,12 +501,7 @@ public sealed partial class StudioWindow
         }
         disconnect = LivingButton("Disconnect Reflex", () =>
         {
-            if (studioSession.Length != 0)
-            {
-                try { ChangeDedicatedLink("disconnected"); }
-                catch (Exception ex) when (ex is IOException || ex is InvalidOperationException || ex is Win32Exception || ex is UnauthorizedAccessException)
-                { Release(ex.Message); }
-            }
+            if (studioSession.Length != 0) DisconnectDedicatedLink();
             else Release(preparing ? "Disconnecting. Finishing the current file check. No game connection will be opened."
                 : "Disconnected. The local game checks for manual release every half second.");
         });
