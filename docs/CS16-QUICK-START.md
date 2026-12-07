@@ -8,6 +8,23 @@ The add-on runs a private practice match with a Reflex teammate. You need your o
 2. Run **CS 1.6 Add-on Setup**, choose your Counter-Strike 1.6 folder, and click **Install add-on**. Setup prepares the practice server automatically.
 3. Open Studio → **CS 1.6 & Control** → **Start local teammate**. Click **Join Studio server**, then choose a team in the game to meet Reflex.
 
+## Join directly when Favorites does not list the match
+
+Wait for **Server running**. Open the console in your own CS client and enter the command shown by Studio. For the default private profile, enter this command.
+
+```text
+connect 127.0.0.1:27164
+```
+
+Choose T or CT to meet Reflex. A browser listing depends on server-query replies and the client browser. The direct connection uses the engine's ordinary client handshake.
+
+## Verify or repair the add-on
+
+1. Close the local match using **Stop local server**, then exit Studio and the game when you are ready.
+2. Run the same **CS 1.6 Add-on Setup**. Use **Check existing installation** to verify the managed files. Use **Install or repair** with the existing destination if Setup reports missing or changed components.
+3. Reopen Studio and start a private match. Wait for **Server running** and join before treating the repair as successful.
+
+If Setup rejects the client or server folder, check the selected folder and the supported Windows x86 game files. Advanced setup accepts the pinned Valve server build described in the dependency inventory. ReflexCore leaves your installed game and personal Steam account under your control. [Dependency inventory](CS16-INTEGRATION-DEPENDENCIES.md)
 <details>
 <summary>Advanced setup with an existing server folder</summary>
 
