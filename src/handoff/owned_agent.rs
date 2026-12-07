@@ -1,6 +1,13 @@
 use super::*;
 use crate::neural_runtime::{campaign::SharedRequest, ollama};
-use std::time::Duration;
+use std::{
+    io::BufRead,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 const MAX_FILES: usize = 16;
 const MAX_INPUT_BYTES: u64 = 1024 * 1024;
@@ -149,8 +156,11 @@ fn choose(
     model: &str,
     port: u16,
     deadline: Instant,
+    cancelled: impl Fn() -> bool,
 ) -> AgentResult<(Vec<usize>, RequestMetrics)> {
-    cancel()?;
+    if cancelled() {
+        return Err("local model request stopped".into());
+    }
     let choices: Vec<_> = candidates
         .iter()
         .enumerate()
@@ -175,7 +185,7 @@ fn choose(
     }).to_string();
     let admission = SharedRequest::begin("owned-handoff", model)?;
     let mut submission = ollama::Submission::default();
-    let exchange = ollama::generate(&body, port, deadline, |_| stopped(), &mut submission);
+    let exchange = ollama::generate(&body, port, deadline, |_| cancelled(), &mut submission);
     admission.close(submission.release_proven())?;
     let wire = exchange.map_err(|interruption| match interruption {
         ollama::Interrupted::Cancelled => "local model request stopped",
@@ -206,6 +216,112 @@ fn choose(
     ))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SuggestionRequest {
+    folder: PathBuf,
+    brief: String,
+    model: String,
+}
+
+fn draft_inventory(root: &Directory, boundary: &Path) -> AgentResult<Vec<Candidate>> {
+    let mut files = Vec::new();
+    for (index, entry) in std::fs::read_dir(&root.path)?.enumerate() {
+        cancel()?;
+        if index >= 128 {
+            return Err("select a smaller handoff folder".into());
+        }
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "invalid candidate name")?;
+        if files.len() == MAX_FILES || name.len() > 80 || scope::relative(&name).is_err() {
+            return Err("suggestions support up to sixteen files with short names".into());
+        }
+        let file = open_owned_input(boundary, &entry.path())?;
+        let metadata = file.metadata()?;
+        files.push(Candidate {
+            name,
+            identity: scope::file_identity(&file)?,
+            bytes: metadata.len(),
+            modified: metadata.modified()?,
+        });
+    }
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    if files.is_empty() {
+        return Err("no files to suggest".into());
+    }
+    Ok(files)
+}
+
+// Standard input is a single request line followed by an open pipe owned by Studio.
+// Closing it cancels inference and discards any result. This command never publishes
+// a checklist, starts a queue job, or claims to have interpreted the goal correctly.
+pub(super) fn suggest() -> AgentResult<()> {
+    let mut wire = Vec::new();
+    io::stdin()
+        .lock()
+        .take(16385)
+        .read_until(b'\n', &mut wire)?;
+    if wire.len() > 16384 || wire.last() != Some(&b'\n') {
+        return Err("invalid checklist suggestion request".into());
+    }
+    let request: SuggestionRequest = decode(&wire)?;
+    if request.brief.trim().is_empty() || request.brief.len() > 768 {
+        return Err("describe the handoff in at most 768 UTF-8 bytes".into());
+    }
+    // A disconnected parent cannot approve a suggestion, even if inference completes.
+    let disconnected = Arc::new(AtomicBool::new(false));
+    let state = Arc::clone(&disconnected);
+    std::thread::spawn(move || {
+        let _ = io::stdin().read(&mut [0]);
+        state.store(true, Ordering::Release);
+    });
+    let cancelled = || stopped() || disconnected.load(Ordering::Acquire);
+    let root = Directory::owned_parent(&request.folder)?;
+    let boundary = root.physical()?;
+    let port = 11434;
+    let _lease = ollama::lease(port)?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut files = draft_inventory(&root, &boundary)?;
+    let mut metrics = Vec::with_capacity(2);
+    for attempt in 0..2 {
+        let (ids, request_metrics) = choose(
+            &request.brief,
+            &files,
+            &request.model,
+            port,
+            deadline,
+            cancelled,
+        )?;
+        metrics.push(request_metrics);
+        let fresh = draft_inventory(&root, &boundary)?;
+        if cancelled() {
+            return Err("checklist suggestion cancelled".into());
+        }
+        if fresh == files {
+            let names: Vec<_> = ids.iter().map(|&i| files[i].name.as_str()).collect();
+            println!(
+                "{}",
+                json!({
+                    "schema": "reflexcore.handoff.suggestion.v1",
+                    "files": names,
+                    "model": request.model,
+                    "model_requests": metrics,
+                    "replanned": attempt == 1
+                })
+            );
+            return Ok(());
+        }
+        files = fresh;
+    }
+    Err("handoff folder changed again during replanning".into())
+}
+
 pub(super) fn run(folder: &Path, model: &str, clock: Instant) -> AgentResult<()> {
     if !owned_root(folder) {
         return Err(
@@ -231,12 +347,12 @@ pub(super) fn run(folder: &Path, model: &str, clock: Instant) -> AgentResult<()>
     let _lease = ollama::lease(port)?;
     let mut candidates = snapshot(&artifacts, &boundary)?;
     let deadline = Instant::now() + Duration::from_secs(100);
-    let (mut selected, request) = choose(&brief, &candidates, model, port, deadline)?;
+    let (mut selected, request) = choose(&brief, &candidates, model, port, deadline, stopped)?;
     let mut model_requests = vec![request];
     let latest = snapshot(&artifacts, &boundary)?;
     if latest != candidates {
         candidates = latest;
-        let (ids, request) = choose(&brief, &candidates, model, port, deadline)?;
+        let (ids, request) = choose(&brief, &candidates, model, port, deadline, stopped)?;
         selected = ids;
         model_requests.push(request);
         if snapshot(&artifacts, &boundary)? != candidates {

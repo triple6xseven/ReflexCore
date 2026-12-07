@@ -431,6 +431,12 @@ pub(crate) fn run(args: &[String]) -> std::result::Result<(), Box<dyn Error>> {
         };
         return owned_agent::run(Path::new(folder), model, clock);
     }
+    if args == ["--suggest-checklist"] {
+        if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
+            return Err(Fault::PreconditionFailed.into());
+        }
+        return owned_agent::suggest();
+    }
     let task = task_integrity::task_id();
     let id = task.clone().unwrap_or_else(task_integrity::run_id);
     let mut m = Metrics::default();

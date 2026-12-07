@@ -79,3 +79,9 @@ In **Agent**, enter one supported two-step request, such as `Check README.md, th
 Use **Stop task** or **Cancel selected** to stop the queue worker between moves. Studio shows the completed count. **Partial** indicates a run that stopped after some moves. After **Interrupted**, the result card shows the count durably recorded in the local journal when available. An interruption during a move can leave its outcome unknown. Inspect the folder before retrying.
 
 Run `tasks/Test-Handoff.ps1` for both language forms, the result gate, an independent check of a queued rename, and pending cancellation. Run `tasks/Test-ExtensionRename.ps1` for same-metadata replacement, late destination collision, cancellation after one file, and partial effects. Run `tasks/Test-Queue.ps1` for Stop accepted after a handoff or rename worker exits and before terminal publication.
+
+## Suggest a checklist with a local model
+
+Open **Agent > Verify a Handoff Folder > Create a checklist...**. Choose the folder and enter a new checklist filename. Describe which files are needed, then select **Suggest files with local model**. This optional mode asks Ollama on port 11434. It uses the model saved under **Models** or the default Qwen3-VL 2B. The request sends your description and up to 16 direct, regular filenames. Source contents stay local to the file checker. The model cannot select files in subdirectories or execute a command.
+
+Review or correct the selected names before saving. Choose a new report filename and approve the job in **Queue & History**. The existing native handoff checker verifies the reviewed checklist by disk readback. A suggestion can misinterpret a request, so the review is required. If Ollama is unavailable or refuses the request, enter the checklist manually. Cancel the suggestion before saving or close the editor to discard it.
