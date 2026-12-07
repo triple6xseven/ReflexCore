@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
-    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest)
+    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest,[switch]$SelectSpectator)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
@@ -14,6 +14,7 @@ if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke
 }
 . (Join-Path $PSScriptRoot 'CS16IntegrationProfile.ps1')
 . (Join-Path $PSScriptRoot 'CS16ProcessModules.ps1')
+if($SelectSpectator -and $InstallKeys){throw 'Choose the spectator client separately from player key setup.'}
 if($InstallKeys){
     Set-LobbyKeys $Client $assets
     [void][IO.Directory]::CreateDirectory($private)
@@ -392,7 +393,7 @@ function Start-Lobby {
                     Assert-LobbyServerHealthy $proc (Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession) `
                         -Starting -ClientPath $settings.client_exe
                     $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;endpoint="${bind}:$port";
-                        server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant();
+                        server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_name=$mapName;map_sha256=$mapSha.ToLowerInvariant();
                         startup_stage='ready'}
                     if($movement){$script:lobbyWitness.pilot_movement_sha256=$movement.Digest}
                     $script:lobbyAddonRoot=$lobby
@@ -433,6 +434,32 @@ function Get-LobbyClientPath([switch]$OwnedProbe) {
 }
 function Test-LobbySteamLibraryClient([string]$Image) {
     $Image -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'
+}
+
+function Assert-LobbySpectatorClient([string]$Image) {
+    if(Test-LobbySteamLibraryClient $Image){throw 'Choose a compatible local spectator client outside the Steam library.'}
+    Assert-Cs16IntegrationX86 $Image
+    Assert-Cs16IntegrationX86 (Join-Path (Split-Path $Image -Parent) 'cstrike/dlls/mp.dll') -Dll
+}
+
+function Get-LobbySpectatorPath {
+    $selected=Resolve-LobbyClient $private -Spectator
+    if(!$selected){
+        $fallback=Get-LobbyClientPath
+        if(Test-LobbySteamLibraryClient $fallback){
+            throw 'Select an independently qualified local client with Choose spectator client. Your ordinary session is still available.'
+        }
+        return $fallback
+    }
+    Assert-LobbySpectatorClient $selected
+    $map=$script:lobbyWitness.map_name
+    if($map -cnotin 'de_dust2','de_reflex_dust2' -or $script:lobbyWitness.map_sha256 -cnotmatch '^[a-f0-9]{64}$'){
+        throw 'Studio could not verify the map for the selected spectator client.'
+    }
+    $clientMap=Get-Cs16IntegrationChild (Split-Path $selected -Parent) "cstrike/maps/$map.bsp"
+    try { Assert-Cs16IntegrationHash $clientMap $script:lobbyWitness.map_sha256 }
+    catch { throw "The selected spectator client needs the exact $map map used by this server. Choose a compatible spectator client." }
+    return $selected
 }
 
 function Start-PrimaryLobbyClient([string]$Image,[string]$Address,[int]$Port,[switch]$PreserveBindings) {
@@ -554,25 +581,23 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
         $script:devRunning=$true
         return $instructions
     }
-    $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
-    if(Test-LobbySteamLibraryClient $second){
-        if($OwnedProbe){throw 'The automated game probe requires an independently qualified local client.'}
-        if($devTest){throw 'The Dev test spectator needs an independently qualified local client. Your ordinary session is still available.'}
-        if($Kind -ceq 'spectator'){throw 'Automatic spectator launch needs an independently qualified local client.'}
-        return "Open Counter-Strike yourself, then use Copy join command to join ${address}:$port."
-    }
     $sandbox=($devTest -or $Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
     if($sandbox -and $clients.Count -gt $primary.Count){throw 'Another Sandboxie game is already open. Close it before starting a new spectator.'}
-    if(!$devTest -and !$preserveBindings){Set-LobbyKeys $second $assets}
+    $second=if($sandbox){Get-LobbySpectatorPath}else{Get-LobbyClientPath -OwnedProbe:$OwnedProbe}
+    if(Test-LobbySteamLibraryClient $second){
+        if($OwnedProbe){throw 'The automated game probe requires an independently qualified local client.'}
+        return "Open Counter-Strike yourself, then use Copy join command to join ${address}:$port."
+    }
+    if(!$sandbox -and !$preserveBindings){Set-LobbyKeys $second $assets}
     if(!$sandbox -and !$OwnedProbe){
         $started=Start-PrimaryLobbyClient $second $address $port -PreserveBindings:$preserveBindings
         try{if($ServiceRoot){Watch-InlineLobbyJoin $started}}finally{$started.Dispose()}
         return
     }
     $clientPort=[int]$port+$(if($sandbox){2}else{1})
-    $keys=if(!$devTest -and !$preserveBindings){' +exec reflexcore_lobby.cfg'}
+    $keys=if(!$sandbox -and !$preserveBindings){' +exec reflexcore_lobby.cfg'}
     $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort$keys +connect ${address}:$port"
-    $roleArgs=if($devTest -or ($sandbox -and $preserveBindings)){'+setinfo _rcspec 1'}elseif($sandbox){'+setinfo _rcspec 1 +unbind F8'}else{'+setinfo _rcspec 0'}
+    $roleArgs=if($sandbox){'+setinfo _rcspec 1'}else{'+setinfo _rcspec 0'}
     $gameArgs=$gameArgs.Replace('+connect ',"$roleArgs +connect ")
     if($sandbox){
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
@@ -606,6 +631,14 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
     }else{
         Start-OwnedLobbyProbeProcess $second $gameArgs -Visible
     }
+}
+if($SelectSpectator){
+    if(!$Client){throw 'Choose the spectator hl.exe file.'}
+    $image=Resolve-LobbyClient $private $Client -Spectator
+    Assert-LobbySpectatorClient $image
+    [void][IO.Directory]::CreateDirectory($private)
+    Write-LobbyConfig (Join-Path $private 'cs16-lobby-spectator.txt') ([Text.Encoding]::UTF8.GetBytes($image))
+    return
 }
 if($ServiceRoot){
     if($Probe -or $ProbeClient -or $ProbeRound -or $UiSmoke){throw 'Choose either Studio service mode or a fixture mode.'}

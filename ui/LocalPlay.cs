@@ -244,6 +244,34 @@ public sealed partial class StudioWindow
         Add(layoutActions, "Restore layout", () => PlayAction(devLayout.Restore));
         Add(layoutActions, "Reset layout", () => PlayAction(devLayout.Reset));
         Add(clients, "Copy join command", () => CopyConfiguredEndpoint(true));
+        Button configureSpectator = null;
+        configureSpectator = Add(clients, "Choose spectator client…", () => PlayAction(() =>
+        {
+            var picker = new OpenFileDialog
+            {
+                Title = "Choose the local Counter-Strike spectator client",
+                Filter = "GoldSrc client (hl.exe)|hl.exe",
+                CheckFileExists = true
+            };
+            if (picker.ShowDialog(this) != true) return;
+            var script = Path.Combine(projectRoot, "tools", "ReflexCore-CS16Lobby.ps1");
+            var arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
+                Cs16LobbySession.Quote(script) + " -SelectSpectator -Client " + Cs16LobbySession.Quote(picker.FileName);
+            configureSpectator.IsEnabled = false;
+            RunLocalPlayCommand(Cs16LobbySession.PowerShell, arguments, TimeSpan.FromSeconds(15), result =>
+            {
+                configureSpectator.IsEnabled = true;
+                if (result.ExitCode != 0)
+                {
+                    commandFeedback.Text = "Spectator selection failed. Choose an existing Windows x86 CS 1.6 installation outside the Steam library.";
+                    return;
+                }
+                commandFeedback.Text = "Spectator client selected. Studio checks the map before launch.";
+                if (devSession.Length != 0 && !devWaitingToStop && csLobby.Ready && csLobby.WorkerSession == devSession)
+                    csLobby.Request("dev-start", "start");
+            });
+        }));
+        configureSpectator.ToolTip = "Only needed when the ordinary client cannot also run as a Sandboxie spectator.";
         Button configureClient = null;
         configureClient = Add(clients, "Choose client and install keys…", () => PlayAction(() =>
         {

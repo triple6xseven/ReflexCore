@@ -21,12 +21,13 @@ $tokens=$null
 $parseErrors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1'),[ref]$tokens,[ref]$parseErrors)
 if($parseErrors){throw $parseErrors[0]}
-foreach($name in 'Get-LobbyLanAddress','Open-LobbyClient','Publish-StudioQuickJoin','Test-LobbySteamLibraryClient'){
+foreach($name in 'Get-LobbyLanAddress','Open-LobbyClient','Publish-StudioQuickJoin','Test-LobbySteamLibraryClient',
+    'Assert-LobbySpectatorClient','Get-LobbySpectatorPath'){
     $definition=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 . (Join-Path $root 'tools/ReflexCore-CS16LobbyService.ps1')
-. (Join-Path $root 'tools/CS16ClientBindings.ps1')
+. (Join-Path $root 'tools/CS16IntegrationProfile.ps1')
 function Get-NetConnectionProfile {$script:profiles}
 function Get-NetIPAddress {$script:addresses}
 function Get-NetRoute {$script:routes}
@@ -47,6 +48,7 @@ $addresses[0].SkipAsSource=$true
 if((Get-LobbyLanAddress) -cne '10.1.1.4'){throw 'SkipAsSource address was admitted.'}
 
 $ServiceRoot=Join-Path $Fixture '0123456789abcdef0123456789abcdef'
+$private=Join-Path $Fixture 'ReflexCore'
 $image=Join-Path $Fixture 'primary/hl.exe'
 $port=27164
 $assets=Join-Path $root 'games/cs16-practice'
@@ -230,9 +232,18 @@ $script:devRunning=$false
 $steamRoot=Join-Path $Fixture 'steamapps/common/Half-Life'
 $steamGame=Join-Path $steamRoot 'cstrike'
 $steamImage=Join-Path $steamRoot 'hl.exe'
+$spectatorImage=Join-Path $Fixture 'spectator/hl.exe'
+$spectatorGame=Join-Path $Fixture 'spectator/cstrike'
+$spectatorChoice=Join-Path $private 'cs16-lobby-spectator.txt'
+$primaryChoice=Join-Path $private 'cs16-lobby-client.txt'
+$map=Join-Path $spectatorGame 'maps/de_reflex_dust2.bsp'
+$dll=Join-Path $spectatorGame 'dlls/mp.dll'
+$binding=Join-Path $spectatorGame 'userconfig.cfg'
+$originalLocal=$env:LOCALAPPDATA
 [void][IO.Directory]::CreateDirectory($steamGame)
 try{
     [IO.File]::WriteAllText((Join-Path $steamGame 'liblist.gam'),'game "Counter-Strike"')
+    [IO.File]::WriteAllText($steamImage,'fixture')
     $script:processes=@($ordinary)
     $ordinary.Path=$steamImage
     $ordinary.HasExited=$false
@@ -271,7 +282,7 @@ try{
     $script:processes=@($ordinary)
     $script:connected=$true
     $message=try{Open-LobbyClient devtest -DevPlayer $player}catch{$_.Exception.Message}
-    if($message -notlike '*independently qualified local client*ordinary session*' -or !$script:devRunning -or
+    if($message -notlike '*Choose spectator client*ordinary session*' -or !$script:devRunning -or
        $script:devSpectator -or $script:devPrimary -or $ordinary.CloseCalls -ne $closeCalls){
         throw 'An unsupported spectator was accepted or its refusal changed the ordinary session.'
     }
@@ -281,11 +292,67 @@ try{
     . ([scriptblock]::Create($launch.Extent.Text))
     $message=try{Start-PrimaryLobbyClient $steamImage '127.0.0.1' 27164}catch{$_.Exception.Message}
     if($message -notlike '*Open Counter-Strike yourself*'){throw 'Direct Steam launch guard did not apply'}
+
+    $env:LOCALAPPDATA=$Fixture
+    [void][IO.Directory]::CreateDirectory($private)
+    [IO.File]::WriteAllText($primaryChoice,$steamImage)
+    $message=try{& (Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1') -SelectSpectator -Client $steamImage}catch{$_.Exception.Message}
+    if($message -notlike '*outside the Steam library*' -or [IO.File]::Exists($spectatorChoice)){
+        throw 'Spectator selection accepted the ordinary Steam client.'
+    }
+    [void][IO.Directory]::CreateDirectory((Split-Path $dll -Parent))
+    [void][IO.Directory]::CreateDirectory((Split-Path $map -Parent))
+    [IO.File]::WriteAllText((Join-Path $spectatorGame 'liblist.gam'),'game "Counter-Strike"')
+    $bindingBefore='bind F9 fixture_action'
+    [IO.File]::WriteAllText($binding,$bindingBefore)
+    # Minimal x86 PE headers. The fixture never launches either file.
+    $pe=[byte[]]::new(128)
+    $pe[0]=0x4d; $pe[1]=0x5a; $pe[60]=64; $pe[64]=0x50; $pe[65]=0x45; $pe[68]=0x4c; $pe[69]=1; $pe[88]=0x0b; $pe[89]=1
+    [IO.File]::WriteAllBytes($spectatorImage,$pe)
+    $pe[87]=0x20
+    [IO.File]::WriteAllBytes($dll,$pe)
+    & (Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1') -SelectSpectator -Client $spectatorImage
+    if((Resolve-LobbyClient $private) -ine $steamImage -or (Resolve-LobbyClient $private -Spectator) -ine $spectatorImage -or
+       @(Get-ChildItem -LiteralPath $spectatorGame -Filter '*.cfg' -File).Count -ne 1 -or
+       [IO.File]::ReadAllText($binding) -cne $bindingBefore){
+        throw 'Saving the spectator changed the primary choice or wrote game bindings.'
+    }
+    [IO.File]::WriteAllText($map,'expected-map')
+    $script:lobbyWitness.map_name='de_reflex_dust2'
+    $script:lobbyWitness.map_sha256=(Get-FileHash -LiteralPath $map).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText($map,'changed-map')
+    $message=try{Get-LobbySpectatorPath}catch{$_.Exception.Message}
+    if($message -notlike '*exact de_reflex_dust2 map*'){throw 'Spectator selection ignored the active map identity.'}
+    [IO.File]::WriteAllText($map,'expected-map')
+    $script:devRunning=$true
+    $script:sandboxLaunches=0
+    function Get-NetUDPEndpoint {}
+    function Read-InlineActor {return @{host_team='ct';host_userid='17';teammate_userid='18'}}
+    function Start-Process($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru){
+        if($FilePath -notlike '*Sandboxie-Plus*Start.exe' -or $WorkingDirectory -ine (Split-Path $spectatorImage) -or
+           !$ArgumentList.StartsWith('/box:DefaultBox "'+$spectatorImage+'" ') -or
+           $ArgumentList -notlike '*+clientport 27166 +setinfo _rcspec 1 +connect 127.0.0.1:27164' -or
+           $ArgumentList -match '\+(exec|unbind)' -or !$PassThru){throw 'The spectator launch used the wrong identity or altered bindings.'}
+        $script:sandboxLaunches++
+        return $ordinary
+    }
+    [void](Open-LobbyClient devtest -DevPlayer $player)
+    [void](Open-LobbyClient devtest -DevPlayer $player)
+    if($script:sandboxLaunches -ne 1 -or $script:devSpectator.image -ine $spectatorImage -or
+       $script:devPrimary -or $ordinary.CloseCalls -ne $closeCalls -or [IO.File]::ReadAllText($binding) -cne $bindingBefore){
+        throw 'The separate spectator did not start once alongside the manually opened Steam client.'
+    }
 }finally{
+    $env:LOCALAPPDATA=$originalLocal
+    foreach($path in $spectatorChoice,$primaryChoice,$spectatorImage,$map,$dll,$binding,(Join-Path $spectatorGame 'liblist.gam')){[IO.File]::Delete($path)}
+    foreach($path in (Split-Path $map -Parent),(Split-Path $dll -Parent),$spectatorGame,(Split-Path $spectatorGame -Parent),$private){
+        if([IO.Directory]::Exists($path)){[IO.Directory]::Delete($path)}
+    }
     [IO.File]::Delete((Join-Path $steamGame 'liblist.gam'))
+    [IO.File]::Delete($steamImage)
     [IO.Directory]::Delete($steamGame)
     [IO.Directory]::Delete($steamRoot)
     [IO.Directory]::Delete((Split-Path $steamRoot -Parent))
     [IO.Directory]::Delete((Join-Path $Fixture 'steamapps'))
 }
-'PASS: trusted IPv4 admission, guarded custom join, manual Steam join, Dev player and actor admission, and scoped spectator restart.'
+'PASS: trusted IPv4 admission, guarded custom join, manual Steam join, Dev player and actor admission, separate spectator selection and scoped spectator restart.'
