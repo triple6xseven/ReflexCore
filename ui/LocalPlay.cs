@@ -203,6 +203,12 @@ public sealed partial class StudioWindow
             devLayout.Remember();
             releaseDevPlayer?.Invoke();
             releaseDevPlayer = null;
+            if (csLobby.WorkerSession != devSession)
+            {
+                devStatus.Text = "The Dev test session ended. Capture stopped.";
+                devSession = "";
+                return;
+            }
             if (csLobby.Ready)
             {
                 csLobby.Request("dev-stop", "stop");
