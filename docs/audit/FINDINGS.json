@@ -1598,7 +1598,7 @@
       "severity": "Medium",
       "component": "Studio Dev test spectator admission",
       "classification": "Confirmed defect",
-      "verification_status": "Reproduced in the installed session before the detached preview callback. The staged candidate has deterministic coverage for ordinary-player identity, team and actor requirements, manual Steam join, scoped stop, and refusal of a stale or mismatched spectator record. Studio offers an independent preview retry that keeps the current match and player connection. Native client admission, detached frames and the live retry remain unqualified. A disconnected spectator can require manual closure, and server-worker shutdown still loses the same-session retry record.",
+      "verification_status": "Reproduced in the installed session before the detached preview callback. The staged candidate has deterministic coverage for ordinary-player identity, team and actor requirements, manual Steam join, scoped stop, and refusal of a stale or mismatched spectator record. Studio offers an independent preview retry that keeps the current match and player connection. An owned WPF fixture verified the Dev release request and manual replacement connection for the same process. Native client admission, detached frames, physical F9 and live recovery remain unqualified. A disconnected spectator can require manual closure, and server-worker shutdown still loses the same-session retry record.",
       "confidence": "high",
       "source": [
         {

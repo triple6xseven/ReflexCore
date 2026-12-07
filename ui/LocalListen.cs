@@ -111,6 +111,14 @@ public sealed partial class StudioWindow
             status.Text = mode == "connected" ? "Checking your player with the Studio server…" : "Waiting for the game to return your player to manual…";
         }
 
+        void DisconnectDedicatedLink()
+        {
+            try { ChangeDedicatedLink("disconnected"); }
+            catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
+                ex is Win32Exception || ex is UnauthorizedAccessException)
+            { Release(ex.Message); }
+        }
+
         void ReadDedicatedLink()
         {
             csLobby.Refresh();
@@ -360,13 +368,13 @@ public sealed partial class StudioWindow
         current = LivingButton("Connect Reflex to CS 1.6", () => Connect(chosenImage), true);
         connectDevPlayer = (pid, created) =>
         {
-            if (selected != null || preparing || !csLobby.Ready) return false;
+            if (selected != null || preparing || !csLobby.Ready) return null;
             Process candidate = null;
             try
             {
                 candidate = Process.GetProcessById(pid);
                 if (candidate.HasExited || candidate.StartTime.ToUniversalTime().ToFileTimeUtc() != created ||
-                    !IsOrdinaryCs(candidate)) return false;
+                    !IsOrdinaryCs(candidate)) return null;
                 choice.SelectedIndex = 0;
                 choice.IsEnabled = false;
                 selected = candidate;
@@ -375,17 +383,18 @@ public sealed partial class StudioWindow
                 current.IsEnabled = prepare.IsEnabled = false;
                 ChangeDedicatedLink("connected", preserveBindings: true);
                 timer.Start();
-                return true;
+                string devOwner = studioSession;
+                return () =>
+                {
+                    if (ReferenceEquals(selected, candidate) && playerMode == "connected" &&
+                        studioSession == devOwner && csLobby.Identity == devOwner)
+                        DisconnectDedicatedLink();
+                };
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
                 ex is ArgumentException || ex is Win32Exception || ex is UnauthorizedAccessException)
-            { Release(ex.Message); return false; }
+            { Release(ex.Message); return null; }
             finally { if (candidate != selected) candidate?.Dispose(); }
-        };
-        disconnectDevPlayer = () =>
-        {
-            if (selected != null && studioSession.Length != 0 && studioSession == csLobby.Identity)
-                ChangeDedicatedLink("disconnected");
         };
         prepare = LivingButton("Choose CS client…", () =>
         {
@@ -442,12 +451,7 @@ public sealed partial class StudioWindow
         }
         disconnect = LivingButton("Disconnect Reflex", () =>
         {
-            if (studioSession.Length != 0)
-            {
-                try { ChangeDedicatedLink("disconnected"); }
-                catch (Exception ex) when (ex is IOException || ex is InvalidOperationException || ex is Win32Exception || ex is UnauthorizedAccessException)
-                { Release(ex.Message); }
-            }
+            if (studioSession.Length != 0) DisconnectDedicatedLink();
             else Release(preparing ? "Disconnecting. Finishing the current file check. No game connection will be opened."
                 : "Disconnected. The local game checks for manual release every half second.");
         });

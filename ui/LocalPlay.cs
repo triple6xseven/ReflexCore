@@ -15,8 +15,7 @@ public sealed partial class StudioWindow
 {
     readonly Cs16LobbySession csLobby = new();
     Action refreshCs16Learning;
-    Func<int, long, bool> connectDevPlayer;
-    Action disconnectDevPlayer;
+    Func<int, long, Action> connectDevPlayer;
 
     void BuildLocalPlay()
     {
@@ -168,7 +167,8 @@ public sealed partial class StudioWindow
         long devCameraCreated = 0;
         string devCameraActor = "";
         string devSession = "";
-        bool devRequested = false, devStreamOpened = false, devPlayerRequested = false;
+        bool devRequested = false, devStreamOpened = false;
+        Action releaseDevPlayer = null;
         bool devOwnsServer = false, devWaitingToStop = false;
         var dev = Add(rows, "Start Dev test", () => PlayAction(() =>
         {
@@ -184,7 +184,8 @@ public sealed partial class StudioWindow
                 StartSelectedServer(devTest: true);
             }
             devSession = csLobby.WorkerSession;
-            devRequested = devStreamOpened = devPlayerRequested = false;
+            devRequested = devStreamOpened = false;
+            releaseDevPlayer = null;
             devCameraPid = 0;
             devCameraCreated = 0;
             devCameraActor = "";
@@ -200,7 +201,8 @@ public sealed partial class StudioWindow
             if (devSession.Length == 0 || devWaitingToStop) return;
             stopDevVision?.Invoke();
             devLayout.Remember();
-            if (devPlayerRequested) disconnectDevPlayer?.Invoke();
+            releaseDevPlayer?.Invoke();
+            releaseDevPlayer = null;
             if (csLobby.Ready)
             {
                 csLobby.Request("dev-stop", "stop");
@@ -343,7 +345,7 @@ public sealed partial class StudioWindow
                     long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated);
                     bool playerKnown = playerPid > 0 && playerCreated > 0 && csLobby.FreshActorPacket &&
                         csLobby.Actor("host_team") is "t" or "ct";
-                    if (!devPlayerRequested && playerKnown)
+                    if (releaseDevPlayer == null && playerKnown)
                     {
                         var player = Array.Find(VisionFrameSession.Enumerate(), item => item.Pid == playerPid &&
                             item.CreationFileTime == playerCreated);
@@ -351,7 +353,7 @@ public sealed partial class StudioWindow
                         {
                             devLayout.Track("player", player);
                             if (csLobby.Actor("pilot_link") != "connected")
-                                devPlayerRequested = connectDevPlayer?.Invoke(playerPid, playerCreated) == true;
+                                releaseDevPlayer = connectDevPlayer?.Invoke(playerPid, playerCreated);
                         }
                     }
                     bool playerConnected = playerKnown && csLobby.Actor("pilot_link") == "connected";
