@@ -11,6 +11,9 @@ $private=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $port=27164
 if ($ProbeVision) { $ProbeClient = $true }
 if($OwnerMatchPerTeam){
+    # This worker deliberately detaches from its console to submit fixed HLDS
+    # commands. CIM progress rendering needs a console buffer on PowerShell 5.1.
+    $ProgressPreference='SilentlyContinue'
     if(!$ServiceRoot -or $ShowLan -or $DevTest -or $Client -or $UiSmoke -or $Probe -or
        $ProbeRound -or $ProbeNormalRound -or $ProbeClient -or $InstallKeys){
         throw 'Reflex match presets require a private Studio session.'
