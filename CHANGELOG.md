@@ -1,3 +1,7 @@
+## Unreleased - CS practice observation
+
+- Count the first issued graph movement and its measured change in distance in the existing v2 inspector. Only the opt-in practice observation path emits the additional witness.
+
 ## Unreleased - CS account protection
 
 - Offer manual joining from the already open Steam-library CS client and leave the player's game and Steam session alone. Qualify server-side development in isolated fixtures without personal account access.

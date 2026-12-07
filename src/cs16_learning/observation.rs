@@ -99,6 +99,8 @@ impl Row {
 #[derive(Default, Debug, Serialize)]
 struct Summary {
     owner_attacks_in_open_intervals: u32,
+    witnessed_route_steps: u32,
+    closer_after_route_step: u32,
     retained: u32,
     duplicate_or_invalid: u32,
     corroborated_damage: u32,
@@ -123,12 +125,14 @@ struct Practice {
 #[derive(Default)]
 struct Engine {
     owner_attacks_in_open_intervals: u32,
+    moves: BTreeMap<Attempt, (RouteStep, u32, u32)>,
     hits: BTreeMap<Attempt, (u32, u32)>,
     trials: BTreeMap<Attempt, (u32, u32, u32)>,
     campaign_completed: bool,
 }
 
 fn discard_attempt(engine: &mut Engine, practice: &mut Practice, attempt: Attempt) {
+    engine.moves.remove(&attempt);
     engine.hits.remove(&attempt);
     engine.trials.remove(&attempt);
     if practice.first == Some(attempt) {
@@ -166,10 +170,39 @@ fn observed_attack(payload: &str) -> Option<(&str, u32)> {
         .map(|_| (name, actor_id))
 }
 
+struct RouteStep {
+    selected: u16,
+    alternative: i32,
+    before: u32,
+    after: u32,
+}
+
+impl RouteStep {
+    fn parse(fields: &[&str]) -> Option<Self> {
+        let [selected, alternative, before, after] = fields else {
+            return None;
+        };
+        let step = Self {
+            selected: selected.parse().ok()?,
+            alternative: alternative.parse().ok()?,
+            before: before.parse().ok()?,
+            after: after.parse().ok()?,
+        };
+        ((1..=256).contains(&step.selected)
+            && (1..=256).contains(&step.alternative)
+            && i32::from(step.selected) != step.alternative
+            && step.before <= 1_000_000
+            && step.after <= 1_000_000)
+            .then_some(step)
+    }
+}
+
 struct Interval {
     attempt: Attempt,
     hit: bool,
     open: bool,
+    move_seen: bool,
+    step: Option<RouteStep>,
 }
 
 fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
@@ -183,7 +216,7 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
         let Some((_, payload)) = line.strip_prefix("L ").and_then(|s| s.split_once(": ")) else {
             return Ok(());
         };
-        let words: Vec<_> = payload.split_ascii_whitespace().take(9).collect();
+        let words: Vec<_> = payload.split_ascii_whitespace().take(11).collect();
         match words.as_slice() {
             ["RC_PRACTICE_START", index, round, life] => {
                 let (index, round, life) = (
@@ -261,9 +294,31 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                                 attempt,
                                 hit: false,
                                 open: true,
+                                move_seen: false,
+                                step: None,
                             },
                         );
                     }
+                }
+            }
+            ["RC_APPROACH_MOVE", id, round, life, actor, sequence, fields @ ..]
+                if *id == session =>
+            {
+                let Some(attempt) = Attempt::parse(&[round, life, actor, sequence]) else {
+                    return Ok(());
+                };
+                // Late or repeated receipt for an already closed attempt revokes its witness.
+                engine.moves.remove(&attempt);
+                let Some(interval) = intervals.get_mut(&attempt.userid) else {
+                    return Ok(());
+                };
+                if interval.attempt != attempt || !interval.open {
+                    return Ok(());
+                }
+                interval.step = None;
+                if !interval.move_seen {
+                    interval.move_seen = true;
+                    interval.step = RouteStep::parse(fields);
                 }
             }
             ["RC_APPROACH_END", id, round, life, actor, sequence, reason, total]
@@ -292,6 +347,9 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                 ) {
                     if interval.hit {
                         engine.hits.insert(attempt, (reason, total));
+                    }
+                    if let Some(step) = interval.step.take() {
+                        engine.moves.insert(attempt, (step, reason, total));
                     }
                     if practice.first == Some(attempt) && matches!(reason, 3..=5) {
                         practice.first_ended = Some((reason, total));
@@ -370,6 +428,14 @@ fn summarize(
             continue;
         }
         summary.retained += 1;
+        if let Some((step, reason, total)) = engine.moves.get(&attempt) {
+            if (step.selected, step.alternative, *reason, *total)
+                == (row.selected, row.alternative, row.reason, row.damage_out)
+            {
+                summary.witnessed_route_steps += 1;
+                summary.closer_after_route_step += u32::from(step.after < step.before);
+            }
+        }
         summary.legal_alternative += u32::from(row.alternative > 0);
         summary.interruption += u32::from(row.reason >= 6);
         summary.reached += u32::from(row.reason == 3);
@@ -475,6 +541,50 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn route_step_requires_one_matching_dispatch_inside_its_terminal_interval() {
+        let session = "1".repeat(32);
+        let scope = ["map", "routes", "policy", session.as_str()];
+        let start = format!("L t: RC_APPROACH_START {session} 1 4 3 2\n");
+        let step = format!("L t: RC_APPROACH_MOVE {session} 1 4 3 2 7 11 450 412\n");
+        let end = format!("L t: RC_APPROACH_END {session} 1 4 3 2 reason=5 damage_out=0\n");
+        let row = format!("rc_approach_v2 map routes policy {session} 1 4 3 2 1 1 7 11 400 450 5 7850 6000 300 0 0\n");
+        let verify = |trace: String, rows: &str| {
+            let engine = scan_engine(trace.as_bytes(), &session).unwrap();
+            let (summary, training) = summarize(rows.as_bytes(), &scope, &engine).unwrap();
+            assert!(training.is_empty());
+            (
+                summary.witnessed_route_steps,
+                summary.closer_after_route_step,
+            )
+        };
+        let good = format!("{start}{step}{end}");
+        assert_eq!(verify(good.clone(), &row), (1, 1));
+        for after in ["450", "460"] {
+            assert_eq!(verify(good.replace("412", after), &row), (1, 0));
+        }
+        for invalid in [
+            format!("{start}{end}"),
+            format!("{step}{start}{end}"),
+            format!("{start}{step}"),
+            format!("{start}{step}{step}{end}"),
+            format!("{good}{step}"),
+            format!("{good}{end}"),
+            good.replace("450 412", "450 412 extra"),
+            good.replace("450 412", "450 -3"),
+            good.replace("7 11 450", "11 7 450"),
+            good.replace("reason=5", "reason=6"),
+        ] {
+            assert_eq!(verify(invalid, &row), (0, 0));
+        }
+        for foreign_key in ["2 4 3 2", "1 5 3 2", "1 4 8 2", "1 4 3 1"] {
+            let foreign = step.replace("1 4 3 2", foreign_key);
+            assert_eq!(verify(format!("{start}{foreign}{end}"), &row), (0, 0));
+        }
+        assert_eq!(verify(good.clone(), &row.repeat(2)), (0, 0));
+        assert_eq!(verify(good, &row.replace("policy", "earlier")), (0, 0));
+    }
 
     #[test]
     fn practice_keeps_only_the_witnessed_first_selected_approach_per_start() {
