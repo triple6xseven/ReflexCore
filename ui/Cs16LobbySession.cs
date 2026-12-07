@@ -148,7 +148,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
     internal static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 
-    internal void Start(string root, bool advertise = false, bool devTest = false)
+    internal void Start(string root, bool advertise = false, bool devTest = false, bool isolateServer = false)
     {
         if (Active) return;
         lanRequested = advertise;
@@ -172,7 +172,7 @@ internal sealed class Cs16LobbySession : IDisposable
         string arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
             " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
             " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) +
-            (advertise ? " -ShowLan" : "") + (devTest ? " -DevTest" : "");
+            (advertise ? " -ShowLan" : "") + (devTest ? " -DevTest" : "") + (isolateServer ? " -IsolateServer" : "");
         try
         {
             worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
