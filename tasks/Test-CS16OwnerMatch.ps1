@@ -19,12 +19,14 @@ if(@($rosterConfig | Where-Object {$_ -ceq 'rc_reflex_owner_bots add_t'}).Count 
     throw 'The preset commands do not match the restricted 2v2 server.'
 }
 foreach($relative in 'cstrike/server.cfg','qconsole.log','cstrike/addons/yapb/bin/yapb.dll',
+                    'cstrike/valve.rc','valve/autoexec.cfg',
                     'cstrike/addons/metamod/plugins.ini','cstrike/addons/reflex-lobby/reflexcore_pilot_mm.dll',
                     'cstrike/addons/amxmodx/configs/maps/plugins-de_dust2.ini',
                     'cstrike/addons/amxmodx/plugins/reflexcore_lobby.amxx'){
     if(Test-Cs16OwnerMatchAsset $relative){throw "Practice-specific file $relative could be imported."}
 }
 foreach($relative in 'hlds.exe','cstrike/maps/de_dust2.bsp','cstrike/addons/amxmodx/configs/core.ini',
+                    'valve/valve.rc',
                     'cstrike/addons/metamod/dlls/metamod.dll','cstrike/addons/amxmodx/data/gamedata/common.games.txt'){
     if(!(Test-Cs16OwnerMatchAsset $relative)){throw "Required asset $relative could not be imported."}
 }

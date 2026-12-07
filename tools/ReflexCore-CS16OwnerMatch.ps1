@@ -35,6 +35,8 @@ function Write-Cs16OwnerMatchFile([string]$Path,[string]$Text) {
 
 function Test-Cs16OwnerMatchAsset([string]$Relative) {
     # Only stock server assets and the pinned loaders are used in this profile.
+    # Valve's sealed bootstrap executes command-line + commands via stuffcmds.
+    if($Relative -ceq 'valve/valve.rc'){return $true}
     if($Relative -match '(^|/)(logs|downloads?|save)(/|$)' -or
        $Relative -match '(?i)\.(cfg|log|sav|dem|rc|bat|cmd|ps1|lnk|url)$'){
         return $false
@@ -173,6 +175,9 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
                 $digests.Add($property.Value)
             }
         }
+    }
+    if(!$paths.Contains('valve/valve.rc')){
+        throw 'The verified Valve command-line bootstrap is missing from this integration.'
     }
     if(!('ReflexCore.CS16.OwnerMatchAssets' -as [type])){
         Add-Type -LiteralPath (Join-Path $StudioRoot 'tools/CS16OwnerMatchAssets.cs')
