@@ -33,6 +33,62 @@ function Write-Cs16OwnerMatchFile([string]$Path,[string]$Text) {
     }finally{$stream.Dispose()}
 }
 
+function Get-Cs16OwnerMatchSha256([byte[]]$Bytes) {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-','') }
+    finally { $sha.Dispose() }
+}
+
+function Read-Cs16OwnerMatchOwnership([string]$Path,[string]$OwnershipSha,[string]$ManifestSha) {
+    Assert-LobbyClientPath $Path
+    $stream=[IO.File]::OpenRead($Path)
+    try {
+        if($stream.Length -gt 4194304){throw 'Invalid CS 1.6 integration ownership receipt.'}
+        if((Get-FileHash -InputStream $stream).Hash -ine $OwnershipSha){
+            throw 'Integration file changed: ownership.json. Open Setup to review repair.'
+        }
+        $stream.Position=0
+        $reader=[IO.StreamReader]::new($stream,[Text.UTF8Encoding]::new($false,$true))
+        try { $inventory=$reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop }
+        finally { $reader.Dispose() }
+    }finally{$stream.Dispose()}
+    [string[]]$names=@($inventory.PSObject.Properties | Select-Object -ExpandProperty Name)
+    if($inventory -isnot [pscustomobject] -or $names -cnotcontains 'integration.json' -or
+       $inventory.'integration.json' -isnot [string] -or $ManifestSha -cnotmatch '^[A-Fa-f0-9]{64}$' -or
+       $inventory.'integration.json' -ine $ManifestSha){
+        throw 'The ownership receipt does not identify the selected integration manifest.'
+    }
+    # Integration Setup can regenerate the manifest when the Studio revision changes.
+    # All other receipt entries remain part of the private match source identity.
+    [Array]::Sort($names,[StringComparer]::Ordinal)
+    $entries=[ordered]@{}
+    foreach($name in $names){
+        if($name -ceq 'integration.json'){continue}
+        $digest=$inventory.PSObject.Properties[$name].Value
+        if($name -ieq 'integration.json' -or $digest -isnot [string] -or $digest -cnotmatch '^[A-Fa-f0-9]{64}$'){
+            throw 'Invalid asset entry in the CS 1.6 integration ownership receipt.'
+        }
+        $entries.Add($name,$digest.ToUpperInvariant())
+    }
+    if(!$entries.Count){throw 'The CS 1.6 integration ownership receipt has no assets.'}
+    $source=Get-Cs16OwnerMatchSha256 ([Text.Encoding]::UTF8.GetBytes(($entries | ConvertTo-Json -Compress)))
+    [pscustomobject]@{Inventory=$inventory;SourceSha=$source}
+}
+
+function Test-Cs16OwnerMatchSeal($Seal,[string]$OwnershipSha,[string]$SourceSha,[string]$Package,[string]$Recipe,[string]$Assets) {
+    if($Seal.schema -isnot [string] -or $Seal.integration -isnot [string] -or
+       $Seal.package -isnot [string] -or $Seal.recipe -isnot [string] -or $Seal.assets -isnot [string] -or
+       $Seal.package -ine $Package -or $Seal.recipe -ine $Recipe -or $Seal.assets -ine $Assets){return $false}
+    if($Seal.schema -ceq 'reflexcore.cs16.owner-match-profile.v1'){return $Seal.integration -ieq $OwnershipSha}
+    $Seal.schema -ceq 'reflexcore.cs16.owner-match-profile.v2' -and
+        $Seal.integration -cmatch '^[A-Fa-f0-9]{64}$' -and $Seal.source -is [string] -and $Seal.source -ceq $SourceSha
+}
+
+function Assert-Cs16OwnerMatchGeneratedFile([string]$Path,[string]$Text) {
+    $expected=Get-Cs16OwnerMatchSha256 ([Text.UTF8Encoding]::new($false).GetBytes($Text))
+    Assert-Cs16IntegrationHash $Path $expected
+}
+
 function Test-Cs16OwnerMatchAsset([string]$Relative) {
     # Only stock server assets and the pinned loaders are used in this profile.
     # Valve's sealed bootstrap executes command-line + commands via stuffcmds.
@@ -140,8 +196,7 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
     if(!$profile){throw 'Install CS 1.6 Integration before starting a Reflex match.'}
     $source=Join-Path $profile.Slot 'server'
     $ownership=Join-Path $profile.Slot 'ownership.json'
-    Assert-Cs16IntegrationHash $ownership $profile.Record.ownership_sha256
-    $inventory=Read-Cs16IntegrationJson $ownership 4194304
+    $receipt=Read-Cs16OwnerMatchOwnership $ownership $profile.Record.ownership_sha256 $profile.Record.manifest_sha256
     $upstream=Read-Cs16IntegrationJson (Join-Path $StudioRoot 'packaging/cs16/upstream.json')
     $pins=$upstream.owner_bots
     $mapSha=$upstream.valve.'cstrike/maps/de_dust2.bsp'
@@ -167,7 +222,7 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
     # client files or add-ons registered for the ordinary practice server.
     $paths=[Collections.Generic.List[string]]::new()
     $digests=[Collections.Generic.List[string]]::new()
-    foreach($property in $inventory.PSObject.Properties){
+    foreach($property in $receipt.Inventory.PSObject.Properties){
         if($property.Name -clike 'server/*'){
             $relative=$property.Name.Substring('server/'.Length)
             if(Test-Cs16OwnerMatchAsset $relative){
@@ -219,9 +274,7 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
         if($existing){
             $reuseRejected=$true
             $seal=Read-Cs16IntegrationJson $sealPath 4194304
-            if($seal.schema -cne 'reflexcore.cs16.owner-match-profile.v1' -or
-               $seal.integration -ine $profile.Record.ownership_sha256 -or
-               $seal.package -ine $qualified.module_sha256 -or $seal.recipe -ine $recipe -or $seal.assets -ine $assetReader){
+            if(!(Test-Cs16OwnerMatchSeal $seal $profile.Record.ownership_sha256 $receipt.SourceSha $qualified.module_sha256 $recipe $assetReader)){
                 throw 'The prepared match does not match the current integration or package. Keep it stopped for recovery.'
             }
             $expected=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -262,11 +315,9 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
             Write-Cs16OwnerMatchFile (Get-Cs16IntegrationChild $game 'addons/metamod/plugins.ini') $meta
             Write-Cs16OwnerMatchFile (Get-Cs16IntegrationChild $game 'addons/amxmodx/configs/plugins.ini') $plugins
         }
-        if(([IO.File]::ReadAllText((Get-Cs16IntegrationChild $game 'liblist.gam'))) -cne $ownedLiblist -or
-           ([IO.File]::ReadAllText((Get-Cs16IntegrationChild $game 'addons/metamod/plugins.ini'))) -cne $meta -or
-           ([IO.File]::ReadAllText((Get-Cs16IntegrationChild $game 'addons/amxmodx/configs/plugins.ini'))) -cne $plugins){
-            throw 'The private Reflex match loader configuration differs.'
-        }
+        Assert-Cs16OwnerMatchGeneratedFile (Get-Cs16IntegrationChild $game 'liblist.gam') $ownedLiblist
+        Assert-Cs16OwnerMatchGeneratedFile (Get-Cs16IntegrationChild $game 'addons/metamod/plugins.ini') $meta
+        Assert-Cs16OwnerMatchGeneratedFile (Get-Cs16IntegrationChild $game 'addons/amxmodx/configs/plugins.ini') $plugins
         $installer=Join-Path $StudioRoot 'tools/Set-CS16OwnerBots.ps1'
         $result=if($existing){
             (& $installer -ServerFolder $destination -Action Verify -PrivateMatchAlias:$privateAlias) | ConvertFrom-Json
@@ -276,8 +327,10 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
         if($result.state -cne 'files-verified' -or $result.source -cne $qualified.source){
             throw 'The verified four-actor Reflex package is unavailable in the match profile.'
         }
+        Assert-Cs16IntegrationHash $ownership $profile.Record.ownership_sha256
+        Assert-Cs16IntegrationHash (Join-Path $profile.Slot 'integration.json') $profile.Record.manifest_sha256
         if(!$existing){
-            $seal=[ordered]@{schema='reflexcore.cs16.owner-match-profile.v1'; integration=$profile.Record.ownership_sha256
+            $seal=[ordered]@{schema='reflexcore.cs16.owner-match-profile.v2'; integration=$profile.Record.ownership_sha256;source=$receipt.SourceSha
                 package=$qualified.module_sha256;recipe=$recipe;assets=$assetReader
                 files=[ReflexCore.CS16.OwnerMatchAssets]::Inventory($destination,$cancel)}
             Write-Cs16OwnerMatchFile $sealPath ($seal|ConvertTo-Json -Depth 4 -Compress)

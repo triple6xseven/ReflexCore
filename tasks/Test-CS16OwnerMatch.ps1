@@ -102,6 +102,8 @@ $link=Join-Path $fixture 'linked'
 [void][IO.Directory]::CreateDirectory($targetFixture)
 $file=Join-Path $sourceFixture 'asset.dat'
 $resultFile=Join-Path $targetFixture 'asset.dat'
+$receiptPath=Join-Path $fixture 'ownership.json'
+$generatedPath=Join-Path $fixture 'generated.ini'
 [IO.File]::WriteAllText($file,'ReflexCore owned asset')
 $digest=(Get-FileHash -LiteralPath $file).Hash
 $paths=[string[]]@('asset.dat')
@@ -116,6 +118,56 @@ function Assert-CopyRefusal([scriptblock]$Operation,[string]$Expected) {
     throw "Owner match staging accepted: $Expected"
 }
 try{
+    $priorManifest='A'*64
+    $currentManifest='B'*64
+    $package='C'*64
+    $recipe='D'*64
+    $reader='E'*64
+    $changedDigest='F'*64
+    $prior=[ordered]@{'integration.json'=$priorManifest; 'server/asset.dat'=$digest; 'server/unused.cfg'=$digest}
+    [IO.File]::WriteAllText($receiptPath,($prior|ConvertTo-Json -Compress))
+    $priorReceiptSha=(Get-FileHash -LiteralPath $receiptPath).Hash
+    $priorSource=(Read-Cs16OwnerMatchOwnership $receiptPath $priorReceiptSha $priorManifest).SourceSha
+    $seal=[pscustomobject]@{schema='reflexcore.cs16.owner-match-profile.v2';integration=$priorReceiptSha
+        source=$priorSource;package=$package;recipe=$recipe;assets=$reader}
+    $metadataUpdate=[ordered]@{'server/unused.cfg'=$digest; 'server/asset.dat'=$digest.ToLowerInvariant(); 'integration.json'=$currentManifest}
+    [IO.File]::WriteAllText($receiptPath,($metadataUpdate|ConvertTo-Json -Compress))
+    $currentReceiptSha=(Get-FileHash -LiteralPath $receiptPath).Hash
+    $currentSource=(Read-Cs16OwnerMatchOwnership $receiptPath $currentReceiptSha $currentManifest).SourceSha
+    if(!(Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $recipe $reader) -or
+       (Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $changedDigest $recipe $reader) -or
+       (Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $changedDigest $reader) -or
+       (Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $recipe $changedDigest)){
+        throw 'Metadata-only reselection must preserve reuse while package, recipe and asset-reader changes must reject it.'
+    }
+    Assert-CopyRefusal { Read-Cs16OwnerMatchOwnership $receiptPath $priorReceiptSha $currentManifest } 'Integration file changed'
+    Assert-CopyRefusal { Read-Cs16OwnerMatchOwnership $receiptPath $currentReceiptSha $priorManifest } 'does not identify the selected integration manifest'
+    $metadataUpdate['integration.json']=@($currentManifest)
+    [IO.File]::WriteAllText($receiptPath,($metadataUpdate|ConvertTo-Json -Compress))
+    $malformedReceiptSha=(Get-FileHash -LiteralPath $receiptPath).Hash
+    Assert-CopyRefusal { Read-Cs16OwnerMatchOwnership $receiptPath $malformedReceiptSha $currentManifest } 'does not identify the selected integration manifest'
+    $seal.schema='reflexcore.cs16.owner-match-profile.v1'
+    if(!(Test-Cs16OwnerMatchSeal $seal $priorReceiptSha $priorSource $package $recipe $reader) -or
+       (Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $recipe $reader)){
+        throw 'Legacy seals require their original receipt and cannot migrate implicitly.'
+    }
+    $seal.schema='reflexcore.cs16.owner-match-profile.v2'
+    foreach($changedAsset in 'server/asset.dat','server/unused.cfg'){
+        $changed=[ordered]@{'server/unused.cfg'=$digest; 'server/asset.dat'=$digest; 'integration.json'=$currentManifest}
+        $changed[$changedAsset]=$changedDigest
+        [IO.File]::WriteAllText($receiptPath,($changed|ConvertTo-Json -Compress))
+        $changedReceiptSha=(Get-FileHash -LiteralPath $receiptPath).Hash
+        $changedSource=(Read-Cs16OwnerMatchOwnership $receiptPath $changedReceiptSha $currentManifest).SourceSha
+        if(Test-Cs16OwnerMatchSeal $seal $changedReceiptSha $changedSource $package $recipe $reader){
+            throw "The private match accepted a changed source asset: $changedAsset."
+        }
+    }
+    Write-Cs16OwnerMatchFile $generatedPath 'Verified loader text'
+    Assert-Cs16OwnerMatchGeneratedFile $generatedPath 'Verified loader text'
+    [IO.File]::WriteAllText($generatedPath,'Verified loader text',[Text.UTF8Encoding]::new($true))
+    Assert-CopyRefusal { Assert-Cs16OwnerMatchGeneratedFile $generatedPath 'Verified loader text' } 'Integration file changed'
+    'PASS: metadata-only warm reuse, exact source and recipe admission, stale receipts, strict legacy seals and generated loader bytes.'
+
     $filesize=[IO.FileInfo]::new($file).Length
     if([ReflexCore.CS16.OwnerMatchAssets]::MeasureBytes($sourceFixture,$paths,$continue) -ne $filesize){throw 'Asset byte estimate mismatch.'}
     Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::MeasureBytes($sourceFixture,[string[]]@('../input/asset.dat'),$continue) } 'Invalid path'
@@ -150,7 +202,7 @@ try{
     'PASS: staged bytes, sealed warm reuse, unexpected and changed files, links, cancellation and ownership checks.'
 }finally{
     if([IO.Directory]::Exists($link)){[IO.Directory]::Delete($link,$false)}
-    foreach($path in $file,$resultFile){if([IO.File]::Exists($path)){[IO.File]::Delete($path)}}
+    foreach($path in $file,$resultFile,$receiptPath,$generatedPath){if([IO.File]::Exists($path)){[IO.File]::Delete($path)}}
     foreach($path in $sourceFixture,$targetFixture,$fixture){if([IO.Directory]::Exists($path)){[IO.Directory]::Delete($path,$false)}}
 }
 
