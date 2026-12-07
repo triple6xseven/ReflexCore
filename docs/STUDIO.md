@@ -80,7 +80,7 @@ Use the arrow below the sidebar to go back. Mouse buttons 4 and 5 move backward 
 
 ## Logs
 
-Open **Logs** under **Engineering** to inspect Studio startup and owned CS 1.6 lobby transitions. **Enable logging** is on by default and persists across Studio restarts. Disabling it stops recording new optional events. Execution receipts, safety data and recovery records follow their existing retention rules.
+Open **Logs** under **Engineering** to inspect Studio startup, owned CS 1.6 lobby transitions and ReflexVision capture. Filter by **ReflexVision** to see capture start, the first fresh preview frame, detached preview opening and terminal reasons. Preview events use a generated session ID and elapsed time. Window titles, process details and frame data stay out of the log. **Enable logging** is on by default and persists across Studio restarts. Disabling it stops recording new optional events. Execution receipts, safety data and recovery records follow their existing retention rules.
 
 The last 512 entries are kept in memory per Studio session. Each entry has a UTC timestamp with milliseconds, severity, component, event name and message. Lobby events can also include the temporary session ID and elapsed time since launch. Safe event descriptions are defined by the producer contract. The viewer does not ingest raw server logs, dialog bodies, account information, user paths or child process output. Older entries are evicted and counted. No data leaves the machine automatically.
 

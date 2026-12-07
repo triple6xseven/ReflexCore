@@ -19,7 +19,18 @@ internal enum OperationalEvent
     LobbyHeartbeatLost,
     LobbyLanUnavailable,
     LobbyLanPortsBusy,
-    LobbyLanPortsUnknown
+    LobbyLanPortsUnknown,
+    VisionStarting,
+    VisionFirstFrame,
+    VisionDetached,
+    VisionStopped,
+    VisionGlobalStop,
+    VisionLaunchFailed,
+    VisionSourceLost,
+    VisionProtocolError,
+    VisionUnsupported,
+    VisionAccessDenied,
+    VisionUnresponsive
 }
 
 internal sealed class OperationalLog
@@ -36,21 +47,32 @@ internal sealed class OperationalLog
     internal void Record(OperationalEvent evt, Guid? session = null, long? durationMs = null)
     {
         if (!Enabled) return;
-        var (severity, message) = evt switch
+        var (severity, component, message) = evt switch
         {
-            OperationalEvent.StudioStarted => ("INFO", "Studio started."),
-            OperationalEvent.LobbyStarting => ("INFO", "Starting the owned local lobby."),
-            OperationalEvent.LobbyReady => ("INFO", "The owned local lobby reported ready."),
-            OperationalEvent.LobbyStopRequested => ("INFO", "Stop requested for the owned local lobby."),
-            OperationalEvent.LobbyStopped => ("INFO", "The owned local lobby reported stopped."),
-            OperationalEvent.LobbyLaunchFailed => ("ERROR", "Studio could not launch the local lobby worker."),
-            OperationalEvent.LobbyWorkerFailed => ("ERROR", "The owned local lobby reported failure. See the server status for details."),
-            OperationalEvent.LobbyFilesystemMountAssertion => ("ERROR", "HLDS stopped during startup on a filesystem_stdio.dll assertion (line 84, !m_bMounted)."),
-            OperationalEvent.LobbyWorkerLost => ("ERROR", "The lobby worker exited without a terminal result."),
-            OperationalEvent.LobbyHeartbeatLost => ("WARN", "The lobby worker stopped publishing fresh status."),
-            OperationalEvent.LobbyLanUnavailable => ("ERROR", "No eligible local LAN address is available."),
-            OperationalEvent.LobbyLanPortsBusy => ("ERROR", "The requested LAN server ports are occupied."),
-            OperationalEvent.LobbyLanPortsUnknown => ("ERROR", "Windows could not verify the LAN server ports."),
+            OperationalEvent.StudioStarted => ("INFO", "Studio", "Studio started."),
+            OperationalEvent.LobbyStarting => ("INFO", "CS 1.6", "Starting the owned local lobby."),
+            OperationalEvent.LobbyReady => ("INFO", "CS 1.6", "The owned local lobby reported ready."),
+            OperationalEvent.LobbyStopRequested => ("INFO", "CS 1.6", "Stop requested for the owned local lobby."),
+            OperationalEvent.LobbyStopped => ("INFO", "CS 1.6", "The owned local lobby reported stopped."),
+            OperationalEvent.LobbyLaunchFailed => ("ERROR", "CS 1.6", "Studio could not launch the local lobby worker."),
+            OperationalEvent.LobbyWorkerFailed => ("ERROR", "CS 1.6", "The owned local lobby reported failure. See the server status for details."),
+            OperationalEvent.LobbyFilesystemMountAssertion => ("ERROR", "CS 1.6", "HLDS stopped during startup on a filesystem_stdio.dll assertion (line 84, !m_bMounted)."),
+            OperationalEvent.LobbyWorkerLost => ("ERROR", "CS 1.6", "The lobby worker exited without a terminal result."),
+            OperationalEvent.LobbyHeartbeatLost => ("WARN", "CS 1.6", "The lobby worker stopped publishing fresh status."),
+            OperationalEvent.LobbyLanUnavailable => ("ERROR", "CS 1.6", "No eligible local LAN address is available."),
+            OperationalEvent.LobbyLanPortsBusy => ("ERROR", "CS 1.6", "The requested LAN server ports are occupied."),
+            OperationalEvent.LobbyLanPortsUnknown => ("ERROR", "CS 1.6", "Windows could not verify the LAN server ports."),
+            OperationalEvent.VisionStarting => ("INFO", "ReflexVision", "Starting window capture."),
+            OperationalEvent.VisionFirstFrame => ("INFO", "ReflexVision", "First fresh frame displayed."),
+            OperationalEvent.VisionDetached => ("INFO", "ReflexVision", "Opened the detached preview window."),
+            OperationalEvent.VisionStopped => ("INFO", "ReflexVision", "Window capture stopped."),
+            OperationalEvent.VisionGlobalStop => ("INFO", "ReflexVision", "Window capture stopped by global stop."),
+            OperationalEvent.VisionLaunchFailed => ("ERROR", "ReflexVision", "Could not start window capture. See the preview status."),
+            OperationalEvent.VisionSourceLost => ("WARN", "ReflexVision", "The captured window closed or changed."),
+            OperationalEvent.VisionProtocolError => ("ERROR", "ReflexVision", "The capture worker sent invalid frame data."),
+            OperationalEvent.VisionUnsupported => ("ERROR", "ReflexVision", "Window capture is unsupported for this source."),
+            OperationalEvent.VisionAccessDenied => ("ERROR", "ReflexVision", "Windows denied access to the capture source."),
+            OperationalEvent.VisionUnresponsive => ("ERROR", "ReflexVision", "The capture worker did not respond."),
             _ => throw new ArgumentOutOfRangeException(nameof(evt))
         };
         if (retained.Count == Capacity)
@@ -58,8 +80,7 @@ internal sealed class OperationalLog
             retained.Dequeue();
             Dropped++;
         }
-        retained.Enqueue(new LogEntry(++Version, DateTime.UtcNow, severity,
-            evt == OperationalEvent.StudioStarted ? "Studio" : "CS 1.6", evt, message, session, durationMs));
+        retained.Enqueue(new LogEntry(++Version, DateTime.UtcNow, severity, component, evt, message, session, durationMs));
     }
 
     internal static string Format(IEnumerable<LogEntry> entries) =>
