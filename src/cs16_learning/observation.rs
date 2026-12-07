@@ -98,6 +98,7 @@ impl Row {
 
 #[derive(Default, Debug, Serialize)]
 struct Summary {
+    owner_attacks_in_open_intervals: u32,
     retained: u32,
     duplicate_or_invalid: u32,
     corroborated_damage: u32,
@@ -121,6 +122,7 @@ struct Practice {
 
 #[derive(Default)]
 struct Engine {
+    owner_attacks_in_open_intervals: u32,
     hits: BTreeMap<Attempt, (u32, u32)>,
     trials: BTreeMap<Attempt, (u32, u32, u32)>,
     campaign_completed: bool,
@@ -134,10 +136,23 @@ fn discard_attempt(engine: &mut Engine, practice: &mut Practice, attempt: Attemp
     }
 }
 
-fn observed_attack(payload: &str) -> Option<u32> {
-    let (actor, event) = payload
-        .strip_prefix("\"ReflexCore<")?
-        .split_once("\" attacked \"")?;
+fn observed_attack(payload: &str) -> Option<(&str, u32)> {
+    let (identity, event) = payload.strip_prefix('"')?.split_once("\" attacked \"")?;
+    let (name, actor) = identity.split_once('<')?;
+    let owned_name = match name {
+        "ReflexCore" | "ReflexCore [BOT]" => true,
+        numbered => numbered
+            .strip_prefix('(')
+            .and_then(|value| value.strip_suffix(")ReflexCore [BOT]"))
+            .is_some_and(|number| {
+                number
+                    .parse::<u8>()
+                    .is_ok_and(|slot| (1..32).contains(&slot) && slot.to_string() == number)
+            }),
+    };
+    if !owned_name {
+        return None;
+    }
     let (userid, _) = actor.split_once("><BOT><")?;
     let actor_id = userid.parse::<u32>().ok()?;
     if userid != actor_id.to_string() {
@@ -148,7 +163,7 @@ fn observed_attack(payload: &str) -> Option<u32> {
         .and_then(|(_, n)| n.split_once('"'))
         .and_then(|(n, _)| n.parse::<u32>().ok())
         .filter(|&n| n > 0)
-        .map(|_| actor_id)
+        .map(|_| (name, actor_id))
 }
 
 struct Interval {
@@ -280,10 +295,14 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                 }
             }
             _ => {
-                if let Some(userid) = observed_attack(payload) {
+                if let Some((name, userid)) = observed_attack(payload) {
                     if let Some(interval) = intervals.get_mut(&userid).filter(|window| window.open)
                     {
-                        interval.hit = true;
+                        if name == "ReflexCore" {
+                            interval.hit = true;
+                        } else {
+                            engine.owner_attacks_in_open_intervals += 1;
+                        }
                     }
                 }
             }
@@ -324,7 +343,10 @@ fn summarize(
 ) -> Result<(Summary, Vec<Sample>)> {
     let mut rows = BTreeMap::new();
     let mut duplicate = BTreeSet::new();
-    let mut summary = Summary::default();
+    let mut summary = Summary {
+        owner_attacks_in_open_intervals: engine.owner_attacks_in_open_intervals,
+        ..Summary::default()
+    };
     for_line(reader, 512, |line| {
         // Retained data from an earlier session is history.
         if line.split_ascii_whitespace().nth(4) != Some(scope[3]) {
@@ -565,6 +587,29 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_goldsrc_owner_display_names_without_using_them_as_userids() {
+        let attack = |name: &str| {
+            format!(
+                r#""{name}<17><BOT><CT>" attacked "target<2><BOT><TERRORIST>" with "usp" (damage "21")"#
+            )
+        };
+        for name in ["ReflexCore", "ReflexCore [BOT]", "(2)ReflexCore [BOT]"] {
+            assert_eq!(observed_attack(&attack(name)), Some((name, 17)));
+        }
+        for name in [
+            "(02)ReflexCore [BOT]",
+            "(32)ReflexCore [BOT]",
+            "other [BOT]",
+        ] {
+            assert_eq!(observed_attack(&attack(name)), None);
+        }
+        assert_eq!(
+            observed_attack(&attack("ReflexCore [BOT]").replacen("><BOT>", "><HUMAN>", 1)),
+            None
+        );
+    }
+
+    #[test]
     fn interleaved_intervals_match_only_exact_actor_and_lifecycle() {
         let session = "1".repeat(32);
         let other_session = "2".repeat(32);
@@ -602,6 +647,12 @@ mod tests {
         assert_eq!(engine.hits.get(&first), Some(&(4, 21)));
         assert_eq!(engine.hits.get(&other), Some(&(4, 21)));
         assert!(engine.trials.is_empty());
+
+        let owner_trace = trace.replace("ReflexCore<7>", "(2)ReflexCore [BOT]<7>");
+        let owner_engine = scan_engine(Cursor::new(owner_trace.as_bytes()), &session).unwrap();
+        assert_eq!(owner_engine.owner_attacks_in_open_intervals, 1);
+        assert!(owner_engine.hits.contains_key(&first));
+        assert!(!owner_engine.hits.contains_key(&other));
 
         let replay = trace + &format_end(1, 1, 3, 1);
         let engine = scan_engine(Cursor::new(replay.as_bytes()), &session).unwrap();
