@@ -48,6 +48,16 @@ The local parser handles short English and Russian requests with explicit filena
 
 Run `powershell.exe -NoProfile -File tasks/Test-HandoffDraft.ps1` to evaluate extraction, clarification and scope validation. The optional draft runs without a model or a network call.
 
+## Owned model-selected handoff proof
+
+The experimental Rust command handoff --owned-select <folder> <local-model> accepts a disposable ReflexAgentHandoff-<32 hex digits> directory directly under Windows Temp. Put a short natural-language verification request in brief.txt and up to 16 small regular candidates in its artifacts directory. Set REFLEXCORE_NATIVE_OLLAMA_PORT to the port of an isolated loopback Ollama listener with the selected model already installed. The proof uses only that isolated provider.
+
+The model receives the brief and candidate basenames. Its reply can select only candidate IDs for verification or refuse. Rust holds a read pin on the brief until publication. It reobserves the inventory and permits one new selection if it changed during inference. It checks the selected file identities, retains read handles, and sends their SHA-256 checks to the existing handoff verifier. The only output is a new handoff-agent-report.json in the selected fixture. Source contents are absent from the model request. The report proves which files were witnessed and hashed. Verify the interpretation separately by comparing the selected names against an independent expected list for the trial.
+
+The terminal summary includes the exact model digest, selected names, observed replan, transport timings and execution readback. It marks the semantic goal outcome unverified. A Ready report only covers the files selected for that report. Studio Agent and its approved handoff queue continue to use the production deterministic route. Training and weight promotion remain gated.
+
+In the initial Windows proof, local Qwen3-VL 2B Q4_K_M selected the release checksum and portable package from six filenames. Independent readback matched the two expected choices and their hashes. A separate brief preferred a portable download with a setup fallback. With no matching portable download, the same model selected the draft and signed-off manifests and missed the required setup. The resulting Ready report verified those selected files. The independent semantic verdict failed. The two requests completed in 12.803 and 8.486 seconds on isolated CPU Ollama, including model load. One real inventory change completed the first inference and then hit the existing host pressure admission guard. It published no report. A deterministic loopback fixture separately verified the one replan and resulting report. Unattended semantic handoff execution remains unqualified.
+
 ## Change file extensions
 
 In **Agent**, select **Change file extensions** or enter a supported request in the same text field and select **Preview request**. Try `Change extensions from .txt to .log` or `Поменяй расширения всех файлов на .log`. Pick a local folder. If using the button, enter the new extension and select **Preview**. Leave the old extension blank to include files with any extension and extensionless files.
