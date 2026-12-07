@@ -413,6 +413,32 @@ function Invoke-InlineLobby {
                 throw 'All LAN UDP ports (27015-27019) are in use. Retry after one becomes free, or start privately on this PC.'
             }
         }
+        if($OwnerMatchPerTeam){
+            Write-InlineLobbyState 'starting' 'Preparing a private Reflex match.' $null $null
+            $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchPerTeam $port
+            $detail=if($script:lobbyWitness.client_map_compatible){
+                'Join T or CT to play, or choose Spectate.'
+            }else{
+                'Use a CS client with the matching Dust II map to join.'
+            }
+            $identity=Split-Path $inlineSession -Leaf
+            while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
+                $recent=Read-LobbyStartupLog $script:logPath $script:offset
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
+                if($script:lobbyIsolation -and !(Test-Cs16SandboxEndpoint $owned $port)){
+                    throw 'The private Reflex match lost its verified loopback endpoint.'
+                }
+                Write-InlineLobbyState 'running' $detail $null $script:lobbyWitness
+                Start-Sleep -Milliseconds 750
+            }
+            if(!(Test-InlineLobbyCancelled)){
+                $recent=Read-LobbyStartupLog $script:logPath $script:offset
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
+            }
+            $state='stopped'
+            $detail='Owned Reflex match stopped.'
+            return
+        }
         Write-InlineLobbyState 'starting' 'Preparing the owned local lobby.' $null $null
         $owned=Start-Lobby
         $ready=[DateTime]::UtcNow
@@ -583,9 +609,13 @@ function Invoke-InlineLobby {
         }
     }finally{
         try{
+            $serverReleased=$true
             if($owned){
-                try{Stop-LobbyServer $owned $port}
+                try{
+                    Stop-LobbyServer $owned $port
+                }
                 catch{
+                    $serverReleased=$false
                     if($state -ceq 'stopped'){$detail='Stop requested.'}
                     $state='failed'
                     $detail+=' Owned HLDS cleanup is unconfirmed.'
@@ -595,12 +625,17 @@ function Invoke-InlineLobby {
             if($script:lobbyIsolation){
                 try{Close-Cs16SandboxServer $script:lobbyIsolation}
                 catch{
+                    $serverReleased=$false
                     if($state -ceq 'stopped'){$detail='Stop requested.'}
                     $state='failed'
                     $detail+=" Isolated HLDS cleanup is unconfirmed. $($_.Exception.Message)"
                 }finally{
                     if($script:lobbyIsolation.broker){$script:lobbyIsolation.broker.Dispose()}
                 }
+            }
+            if($OwnerMatchPerTeam -and $serverReleased -and ($owned -or $script:lobbyIsolation)){
+                try{Remove-Cs16OwnerMatch $inlineSession}
+                catch{$state='failed';$detail+=" The private match files could not be retired. $($_.Exception.Message)"}
             }
             if($script:joinRestart){$script:joinRestart.process.Dispose();$script:joinRestart=$null}
             if($script:devSpectator){

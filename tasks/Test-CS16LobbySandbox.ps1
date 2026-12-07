@@ -7,6 +7,24 @@ function Assert-Refused([scriptblock]$Action, [string]$Message) {
     if ($observed -notlike $Message) { throw "Expected $Message. Observed: $observed" }
 }
 
+function Invoke-Cs16SandboxCommand([string]$Tool, [string[]]$Arguments) {
+    $script:attempts++
+    if ($script:attempts -eq 1 -or $script:alwaysTimeout) { throw [TimeoutException]::new('Fixture timeout') }
+    '0'
+}
+foreach ($query in 'query','/listpids') {
+    $script:attempts = 0
+    if ((Invoke-Cs16SandboxTool 'fixture' @($query)) -cne '0' -or $script:attempts -ne 2) {
+        throw 'A timed-out read did not obtain a new complete reply.'
+    }
+}
+$script:alwaysTimeout = $true
+foreach ($operation in 'query','set','delete_sandbox_silent') {
+    $script:attempts = 0
+    Assert-Refused { Invoke-Cs16SandboxTool 'fixture' @($operation) } '*Fixture timeout*'
+    $expected = if ($operation -ceq 'query') { 2 } else { 1 }
+    if ($script:attempts -ne $expected) { throw 'Unexpected retry after a timeout.' }
+}
 $box = @{launcher='fixture-start';box='Fixture';server='C:\reflex-fixture\hlds.exe';created=132000000000000000L}
 $script:rows = @('3','61','62','63')
 function Invoke-Cs16SandboxTool([string]$Tool, [string[]]$Arguments) { $script:rows }
@@ -77,7 +95,11 @@ function Invoke-Cs16SandboxTool([string]$Tool, [string[]]$Arguments) {
         return
     }
     if ($Arguments -contains 'Enabled') { return 'n' }
-    if ($Arguments[0] -ceq 'set') { $script:commit = $true; return }
+    if ($Arguments[0] -ceq 'set') {
+        $script:commit = !$script:keepBox
+        if ($script:loseAck) { throw [TimeoutException]::new('Fixture timeout') }
+        return
+    }
     if (!$script:commit) { $box.box }
 }
 function Stop-LobbyServer($Engine, [int]$Port) { $script:stopped += @($Engine.Id) }
@@ -87,6 +109,7 @@ try {
         throw 'Unknown handoff released the lease or stopped a process.'
     }
     $script:inventoryUnknown = $false
+    $script:loseAck = $true
     Close-Cs16SandboxServer $box
     if (!$script:commit -or [IO.File]::Exists($lease) -or $script:stopped.Count -ne 1 -or $script:stopped[0] -ne 62) {
         throw 'Cancellation did not stop only the eventual verified HLDS child and confirm release.'
@@ -99,6 +122,10 @@ try {
     $script:stopped = @()
     $script:inventoryUnknown = $true
     $script:partiallyConfigured = $true
+    $script:keepBox = $true
+    Assert-Refused { Close-Cs16SandboxServer $box } '*settings were not cleared*'
+    if (![IO.File]::Exists($lease)) { throw 'A registered box lost its lease.' }
+    $script:keepBox = $false
     Close-Cs16SandboxServer $box
     if (!$script:commit -or [IO.File]::Exists($lease) -or $script:queries -or $script:stopped.Count) {
         throw 'Cancelling a disabled incomplete box summoned a broker or retained its lease.'

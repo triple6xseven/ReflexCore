@@ -132,6 +132,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
           ./tasks/Test-CS16LobbyControls.ps1
           ./tasks/Test-CS16LobbyStartup.ps1
+          ./tasks/Test-CS16OwnerMatch.ps1 -StudioAssembly ./ui/bin/Release/net48/ReflexCore.Studio.dll
+          ./tasks/Test-CS16OwnerConsole.ps1
           ./tasks/Test-CS16LobbySandbox.ps1
           ./tasks/Test-CS16IntegrationStatus.ps1
           ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
