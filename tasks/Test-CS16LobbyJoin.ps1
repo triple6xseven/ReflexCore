@@ -126,7 +126,7 @@ $message=try{Get-LobbySpectatorPath}catch{$_.Exception.Message}
 if($message -notlike '*exact de_reflex_dust2 map*'){throw 'The fallback spectator accepted a different server map.'}
 [IO.File]::WriteAllText($fallbackMap,'expected-map')
 if((Get-LobbySpectatorPath) -ine $image){throw 'The compatible fallback spectator was lost.'}
-function Get-NetUDPEndpoint {}
+function Get-NetUDPEndpoint { if($script:primaryPortBusy){return [pscustomobject]@{LocalPort=27165}} }
 function Get-ConnectedLobbyPlayer {if($script:connected){return 17}}
 function Read-InlineActor {return @{host_team=$script:hostTeam;host_userid=$script:hostUser;teammate_userid=$script:teammateUser}}
 function Test-Path($LiteralPath){
@@ -142,6 +142,19 @@ function Start-Process($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassTh
     $script:sandboxLaunches++
     return $ordinary
 }
+$script:processes=@()
+$script:primaryPortBusy=$true
+$script:fixtureStop=$true
+$message=try{Open-LobbyClient devtest}catch{$_.Exception.Message}
+if($message -notlike '*private Studio server*' -or $script:devRunning){throw 'Stop allowed Dev test to wait for a player.'}
+$script:fixtureStop=$false
+$message=try{Open-LobbyClient devtest}catch{$_.Exception.Message}
+if($message -notlike '*primary client UDP port is busy*' -or !$script:devRunning -or
+   $script:sandboxLaunches -or $launches -ne 1){
+    throw 'A primary launch refusal lost manual admission or repeated a launch.'
+}
+$script:primaryPortBusy=$false
+$script:processes=@($ordinary)
 [void](Open-LobbyClient devtest)
 if(!$script:devRunning -or $script:sandboxLaunches -or $ordinary.CloseCalls -ne 1 -or $launches -ne 1){
     throw 'Dev test redirected an existing ordinary client or launched its spectator before joining.'

@@ -516,8 +516,16 @@ function Publish-StudioQuickJoin([string]$Image,[switch]$AlreadyConfigured) {
 }
 function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','devtest')][string]$Kind='auto',[switch]$OwnedProbe,$DevPlayer) {
     if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
-    $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
     $address=if($lanAddress){$lanAddress}else{'127.0.0.1'}
+    $devTest=$Kind -ceq 'devtest'
+    if($devTest){
+        if(!$ServiceRoot -or $address -cne '127.0.0.1' -or (Test-InlineLobbyCancelled)){
+            throw 'Start Dev test requires a private Studio server.'
+        }
+        # A refused primary launch can still be followed by a verified manual join.
+        if(!$DevPlayer){$script:devRunning=$true}
+    }
+    $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
     try{
         $primary=@($clients | Where-Object { !$_.MainWindowTitle.StartsWith('[#]') -and
             !(Get-LobbyModulePaths $_ | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }) })
@@ -572,12 +580,7 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
             preserve_bindings=$preserveBindings}
         return 'Confirm Quit in the selected game if prompted. Studio will reopen that client and join this server after it exits.'
     }
-    $devTest=$Kind -ceq 'devtest'
-    if($devTest -and (!$ServiceRoot -or $address -cne '127.0.0.1' -or (Test-InlineLobbyCancelled))){
-        throw 'Start Dev test requires a private Studio server.'
-    }
     if($devTest -and $script:devSpectator){
-        $script:devRunning=$true
         $script:devSpectator.until=[DateTime]::UtcNow.AddSeconds(50)
         $script:devSpectator.timedOut=$false
         return 'Waiting for the existing Dev test spectator.'
@@ -602,7 +605,6 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
                 $instructions='Choose T or CT after the ordinary client joins this lobby.'
             }
         }
-        $script:devRunning=$true
         return $instructions
     }
     $sandbox=($devTest -or $Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))

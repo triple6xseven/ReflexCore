@@ -63,12 +63,17 @@ function Open-LobbyClient($Kind,$DevPlayer) {
         [IO.File]::WriteAllText((Join-Path $ServiceRoot 'dev-start.observed'),'devtest')
         if($TicketBusy){return}
         if($DevPlayer){
+            [IO.File]::AppendAllText((Join-Path $ServiceRoot 'spectator-attempts.fixture'),'1')
             if($DevPlayer.player_pid -ne $OwnerProcessId -or $DevPlayer.player_created -ne $OwnerCreationFileTime){
                 throw 'Fixture admitted a different ordinary player.'
             }
             throw 'Fixture spectator refused.'
         }
         $script:devRunning=$true
+        if([IO.File]::Exists((Join-Path $ServiceRoot 'refuse-primary.fixture'))){
+            [IO.File]::AppendAllText((Join-Path $ServiceRoot 'primary-attempts.fixture'),'1')
+            throw 'Fixture primary launch refused.'
+        }
         return 'Fixture manual join.'
     }
     [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join')
@@ -189,6 +194,9 @@ try{
     Wait-Result { (Read-State $manual).state -ceq 'running' } 'The manual join fixture did not start.'
     [IO.File]::WriteAllText((Join-Path $manual 'dev-start.request'),'start')
     Wait-Result { (Read-State $manual).dev_camera.detail -ceq 'Fixture manual join.' } 'Dev test discarded the manual join instructions.'
+    [IO.File]::WriteAllText((Join-Path $manual 'refuse-primary.fixture'),'yes')
+    [IO.File]::WriteAllText((Join-Path $manual 'dev-start.request'),'start')
+    Wait-Result { (Read-State $manual).dev_camera.detail -like 'Fixture primary launch refused.*' } 'Dev test lost the primary refusal reason.'
     $udp=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,0))
     try{
         $playerPort=$udp.Client.LocalEndPoint.Port
@@ -197,12 +205,19 @@ try{
         $manualActorLines=@('schema=reflexcore.cs16.actor.v1',('actor_session='+(Split-Path $manual -Leaf)),
             'learning_memory_rejected=0','host_userid=17',"host_port=$playerPort")
         Update-ActorFixture { [IO.File]::WriteAllLines($manualActor,($manualActorLines+'host_team=none')) }
-        Wait-Result { (Read-State $manual).dev_camera.detail -like '*Choose T or CT*' } 'Dev test attempted the spectator before team selection.'
+        Wait-Result { (Read-State $manual).dev_camera.detail -like 'Ordinary client verified.*Choose T or CT*' } 'Dev test did not recognize the manually admitted player.'
+        if([IO.File]::Exists((Join-Path $manual 'spectator-attempts.fixture'))){
+            throw 'Dev test requested the spectator before team selection.'
+        }
         Update-ActorFixture { [IO.File]::WriteAllLines($manualActor,($manualActorLines+@('host_team=ct','teammate_userid=18'))) }
         Wait-Result {
             $s=Read-State $manual
             $s.state -ceq 'running' -and $s.dev_camera.player_pid -eq $owner.Id -and $s.dev_camera.detail -ceq 'Fixture spectator refused.'
         } 'Dev test did not preserve the admitted player after the optional spectator failed.'
+        if([IO.File]::ReadAllText((Join-Path $manual 'primary-attempts.fixture')) -cne '1' -or
+           [IO.File]::ReadAllText((Join-Path $manual 'spectator-attempts.fixture')) -cne '1'){
+            throw 'Manual admission after a refused launch repeated a client request.'
+        }
     }finally{$udp.Dispose()}
     [IO.File]::WriteAllText((Join-Path $manual 'stop.signal'),'stop')
     Wait-Result { (Read-State $manual).state -ceq 'stopped' } 'The manual join fixture did not stop.'

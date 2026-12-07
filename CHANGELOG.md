@@ -3,6 +3,7 @@
 - Offer manual joining from the already open Steam-library CS client and leave the player's game and Steam session alone. Qualify server-side development in isolated fixtures without personal account access.
 
 - Preserve the last usable Dev test window bounds when a tracked window is hidden or temporarily too small to restore.
+- Keep Start Dev test waiting for a verified manual join if its initial ordinary-client launch fails. Studio shows the cause and continues after the player joins T or CT.
 
 ## Unreleased - Optional CS 1.6 integration checks
 

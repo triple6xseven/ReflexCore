@@ -497,8 +497,11 @@ function Invoke-InlineLobby {
                 }
                 try{$devJoinDetail=Open-LobbyClient -Kind devtest}
                 catch{
-                    $devFailure=$_.Exception.Message
-                    $devCamera=@{detail=$devFailure}
+                    $devJoinDetail=$_.Exception.Message
+                    if($script:devRunning){
+                        $devJoinDetail+=" Join 127.0.0.1:$port in the ordinary client and choose T or CT to continue."
+                    }
+                    $devCamera=@{detail=$devJoinDetail}
                 }
             }
             if($join -and !$script:joinRestart){
