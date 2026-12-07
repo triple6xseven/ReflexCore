@@ -4,6 +4,8 @@ If you're setting this up for the first time, start with the [CS 1.6 Add-on Setu
 
 In **CS 1.6 & Control**, choose **Private on this PC** or opt into **Show in LAN browser** on a trusted local network. Choose **Start local teammate**. Wait for **Server running**, check the displayed address, then choose **Join Studio server**. During startup, **Start local teammate** stays disabled. Use **Cancel startup** to abandon the request or **Stop local server** once it is running. If LAN admission fails, **Start privately on this PC** starts a loopback lobby. A loopback server can be joined directly on this PC. LAN browser discovery requires an eligible private network and a client that receives its discovery replies. **Launch Sandboxie spectator** starts a separate client using the installed Sandboxie Plus DefaultBox.
 
+If the ordinary private server fails with a conflicting Steam provider, select **Private on this PC (isolated)** and start the same lobby. This optional profile requires Sandboxie Plus and the managed CS 1.6 Integration. The game client still joins outside the server's private box. The selected profile is remembered for private play and for **Start Dev test**. Studio verifies that the exact HLDS process, its bundled Valve provider, and its exclusive loopback endpoint are ready before offering Join.
+
 To save the configured server address in the CS browser, use **Copy server address**. In CS, open **Find Servers > Favorites > Add a server**, paste the address and save it. A private address works on this PC.
 
 The default private address is `127.0.0.1:27164`. If Favorites already contains it and the running lobby is absent, use **Join Studio server**. An owned HLDS can reach a live round while its server-browser information queries time out.

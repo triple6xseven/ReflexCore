@@ -355,6 +355,8 @@ function Invoke-InlineLobby {
     $script:devPrimary=$null
     $script:lanAddress=$null
     $script:port=27164
+    $script:lobbyIsolation=$null
+    $isolationLease=Join-Path $parent 'isolated-server.lease'
     $first=$false
     $instance=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
     $profileGate=$null
@@ -363,6 +365,9 @@ function Invoke-InlineLobby {
         if(!$first){$detail='A local lobby already owns the server.';return}
         $profileGate=[Threading.Mutex]::new($true,(Get-Cs16IntegrationMutexName $root),[ref]$profileOwned)
         if(!$profileOwned){throw 'CS 1.6 Integration Setup is working on this installation.'}
+        if([IO.File]::Exists($isolationLease)){
+            throw 'The previous isolated server shutdown is unconfirmed. Verify that its private Sandboxie box is empty before recovery.'
+        }
         $settings=(Get-LobbyConfiguration $root).Settings
         if($null -ne $settings.lobby_port){
             if($settings.lobby_port -isnot [int] -or $settings.lobby_port -lt 1024 -or $settings.lobby_port -gt 65533){
@@ -406,6 +411,9 @@ function Invoke-InlineLobby {
             if($script:lobbyWitness.startup_stage -eq 'ready' -and $now -ge $nextHealthCheck){
                 $nextHealthCheck=$now.AddSeconds(1)
                 Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
+                if($script:lobbyIsolation -and !(Test-Cs16SandboxEndpoint $owned $port)){
+                    throw 'The isolated server lost its private loopback endpoint.'
+                }
             }
             $devRequest=Read-InlineLobbyRequest 'dev-stop' @('stop')
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
@@ -504,6 +512,16 @@ function Invoke-InlineLobby {
                     $detail+=' Owned HLDS cleanup is unconfirmed.'
                 }
                 finally{$owned.Dispose()}
+            }
+            if($script:lobbyIsolation){
+                try{Close-Cs16SandboxServer $script:lobbyIsolation}
+                catch{
+                    if($state -ceq 'stopped'){$detail='Stop requested.'}
+                    $state='failed'
+                    $detail+=" Isolated HLDS cleanup is unconfirmed. $($_.Exception.Message)"
+                }finally{
+                    if($script:lobbyIsolation.broker){$script:lobbyIsolation.broker.Dispose()}
+                }
             }
             if($script:joinRestart){$script:joinRestart.process.Dispose();$script:joinRestart=$null}
             if($script:devSpectator){
