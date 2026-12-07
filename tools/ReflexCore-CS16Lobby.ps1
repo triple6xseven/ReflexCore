@@ -1,19 +1,23 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
-    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest)
+    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest,[switch]$IsolateServer)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
 $private=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $port=27164
+if($IsolateServer -and (!$ServiceRoot -or $ShowLan)){
+    throw 'The isolated server profile is available only for private Studio play.'
+}
 if ($ProbeVision) { $ProbeClient = $true }
 if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke -or $InstallKeys -or $ServiceRoot)) {
     throw 'Choose the normal round probe by itself.'
 }
 . (Join-Path $PSScriptRoot 'CS16IntegrationProfile.ps1')
 . (Join-Path $PSScriptRoot 'CS16ProcessModules.ps1')
+if($IsolateServer){. (Join-Path $PSScriptRoot 'CS16LobbySandbox.ps1')}
 if($InstallKeys){
     Set-LobbyKeys $Client $assets
     [void][IO.Directory]::CreateDirectory($private)
@@ -364,8 +368,15 @@ function Start-Lobby {
     $script:logPath=Join-Path $lab 'qconsole.log'
     $script:offset=if(Test-Path $logPath){(Get-Item $logPath).Length}else{0}
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
-    $proc=Start-Process -FilePath $server -ArgumentList $argsLine -WorkingDirectory $lab -WindowStyle Hidden -PassThru
+    $proc=$null
     try{
+        if($IsolateServer){
+            if(!$profile.Manifest){throw 'The isolated server profile requires the managed CS 1.6 Integration.'}
+            $pins=Read-Cs16IntegrationJson (Join-Path $root 'packaging/cs16/upstream.json')
+            $proc=Start-Cs16SandboxServer $server $argsLine $game $settings.client_exe $ServiceRoot $pins.valve.'steamclient.dll' $port $isolationLease
+        }else{
+            $proc=Start-Process -FilePath $server -ArgumentList $argsLine -WorkingDirectory $lab -WindowStyle Hidden -PassThru
+        }
         [void]$proc.Handle
         $startup=[Diagnostics.Stopwatch]::StartNew()
         $endpointSeen=$false
@@ -374,7 +385,9 @@ function Start-Lobby {
             if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
             $evidence=Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession
             Assert-LobbyServerHealthy $proc $evidence -Starting -ClientPath $settings.client_exe
-            if(!$endpointSeen -and (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
+            if($IsolateServer){
+                $endpointSeen=Test-Cs16SandboxEndpoint $proc $port
+            }elseif(!$endpointSeen -and (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
                 $endpointSeen=$true
             }
             if($endpointSeen -and $evidence.configured -and $evidence.yapb -and $evidence.actor -and $evidence.engine -and $evidence.round){
@@ -391,6 +404,7 @@ function Start-Lobby {
                     }
                     Assert-LobbyServerHealthy $proc (Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession) `
                         -Starting -ClientPath $settings.client_exe
+                    if($IsolateServer){Assert-Cs16SandboxProvider $proc $script:lobbyIsolation.provider}
                     $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;endpoint="${bind}:$port";
                         server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant();
                         startup_stage='ready'}
@@ -408,13 +422,13 @@ function Start-Lobby {
     }catch{
         $startupError=$_
         try{
-            Stop-LobbyServer $proc $port
+            if($proc){Stop-LobbyServer $proc $port}
         }catch{
             $failure=[InvalidOperationException]::new(
                 "$($startupError.Exception.Message) Owned HLDS cleanup is unconfirmed.",$_.Exception)
             $failure.Data['LobbyCleanupUnconfirmed']=$true
             throw $failure
-        }finally{$proc.Dispose()}
+        }finally{if($proc){$proc.Dispose()}}
         throw $startupError
     }
 }

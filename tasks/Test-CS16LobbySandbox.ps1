@@ -1,0 +1,91 @@
+#requires -Version 5.1
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../tools/CS16LobbySandbox.ps1')
+
+function Assert-Refused([scriptblock]$Action, [string]$Message) {
+    $observed = try { & $Action | Out-Null; '' } catch { $_.Exception.Message }
+    if ($observed -notlike $Message) { throw "Expected $Message. Observed: $observed" }
+}
+
+$box = @{launcher='fixture-start';box='Fixture';server='C:\reflex-fixture\hlds.exe';created=132000000000000000L}
+$script:rows = @('3','61','62','63')
+function Invoke-Cs16SandboxTool([string]$Tool, [string[]]$Arguments) { $script:rows }
+function Get-Process([int]$Id, $ErrorAction) {
+    $candidate = switch ($Id) {
+        61 { [pscustomobject]@{Id=$Id;ProcessName='Start';Path='C:\broker\Start.exe';Handle=1} }
+        62 { [pscustomobject]@{Id=$Id;ProcessName='hlds';Path='C:/reflex-fixture/hlds.exe';Handle=1;StartTime=[DateTime]::FromFileTimeUtc($box.created+10000)} }
+        63 { [pscustomobject]@{Id=$Id;ProcessName='other';Path='C:\fixture\other.exe';Handle=1} }
+        64 { [pscustomobject]@{Id=$Id;ProcessName='hlds';Path='C:\reflex-fixture\hlds.exe';Handle=1;StartTime=[DateTime]::FromFileTimeUtc($box.created-10000)} }
+        65 { [pscustomobject]@{Id=$Id;ProcessName='hlds';Path='C:\other\hlds.exe';Handle=1;StartTime=[DateTime]::FromFileTimeUtc($box.created+10000)} }
+    }
+    if ($candidate) { $candidate | Add-Member ScriptMethod Dispose {} -PassThru }
+}
+
+if (Find-Cs16SandboxServer $box @(61,63)) { throw 'A broker or other process was accepted as HLDS.' }
+if ((Find-Cs16SandboxServer $box @(Get-Cs16SandboxPids $box)).Id -ne 62) {
+    throw 'The verified HLDS process was not separated from the launch broker.'
+}
+Assert-Refused { Find-Cs16SandboxServer $box @(61,64) } '*outside this launch*'
+Assert-Refused { Find-Cs16SandboxServer $box @(65) } '*outside this launch*'
+$script:rows = @('2','61','61')
+Assert-Refused { Get-Cs16SandboxPids $box } '*repeated*'
+$script:rows = @('2','61')
+Assert-Refused { Get-Cs16SandboxPids $box } '*did not verify*'
+
+$ours = [Diagnostics.Process]::GetCurrentProcess()
+try {
+    $socket = [Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 0))
+    try {
+        $port = $socket.Client.LocalEndPoint.Port
+        if (!(Test-Cs16SandboxEndpoint $ours $port)) { throw 'The real owned UDP endpoint was not observed.' }
+    } finally { $socket.Dispose() }
+    if (Test-Cs16SandboxEndpoint $ours $port) { throw 'A released UDP port was reported ready.' }
+    $any = [Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Any, 0))
+    try {
+        Assert-Refused { Test-Cs16SandboxEndpoint $ours $any.Client.LocalEndPoint.Port } '*exclusively own*'
+    } finally { $any.Dispose() }
+} finally { $ours.Dispose() }
+
+# Exercise cancellation after the broker has started but before HLDS is visible.
+$lease = Join-Path ([IO.Path]::GetTempPath()) ('ReflexCore-isolation-test-' + [guid]::NewGuid().ToString('N'))
+[IO.File]::WriteAllText($lease, $box.box)
+$box.lease = $lease
+$box.folder = 'C:\fixture\dedicated-box'
+$box.ini = 'fixture-ini'
+$box.port = $port
+$box.registered = $true
+$box.broker = [pscustomobject]@{}
+$box.broker | Add-Member ScriptMethod WaitForExit { $script:stopped.Count -eq 1 }
+$script:queries = 0
+$script:stopped = @()
+$script:commit = $false
+$script:inventoryUnknown = $true
+function Invoke-Cs16SandboxTool([string]$Tool, [string[]]$Arguments) {
+    if ($Arguments -contains '/listpids') {
+        if ($script:inventoryUnknown) { return }
+        $script:queries++
+        switch ($script:queries) {
+            1 { '1'; '61' }
+            2 { '2'; '61'; '62' }
+            default { '0' }
+        }
+        return
+    }
+    if ($Arguments -contains 'FileRootPath') { return $box.folder }
+    if ($Arguments[0] -ceq 'set') { $script:commit = $true; return }
+    if (!$script:commit) { $box.box }
+}
+function Stop-LobbyServer($Engine, [int]$Port) { $script:stopped += @($Engine.Id) }
+try {
+    Assert-Refused { Close-Cs16SandboxServer $box } '*did not verify*'
+    if ($script:commit -or !$([IO.File]::Exists($lease)) -or $script:stopped.Count) {
+        throw 'Unknown handoff released the lease or stopped a process.'
+    }
+    $script:inventoryUnknown = $false
+    Close-Cs16SandboxServer $box
+    if (!$script:commit -or [IO.File]::Exists($lease) -or $script:stopped.Count -ne 1 -or $script:stopped[0] -ne 62) {
+        throw 'Cancellation did not stop only the eventual verified HLDS child and confirm release.'
+    }
+} finally { [IO.File]::Delete($lease) }
+
+Write-Output 'PASS: exact HLDS ownership, late-start cancellation, retained unknown handoff, and real loopback UDP ownership.'
