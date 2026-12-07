@@ -54,7 +54,9 @@ Preserve settings, local models, Companion customization, game settings, learnin
 
 Versioned staging, isolated qualification fixtures and private rollback must stay outside active Desktop, Start, startup and MCP registrations. Any additional user-facing installation, public installer, portable archive, release asset or GitHub Release requires an explicit operator request.
 
-Check free space on the target volume before expensive builds and deployment staging. Budget space for staging and a verified rollback. Reuse qualified artifacts whose source, configuration and checksum match, and prefer updating only the affected components. After successful delivery, retire obsolete project-owned staging and reproducible caches only after confirming that active work, the canonical installation, rollback and qualification evidence no longer need them. Preserve worktrees with unpublished work, user data, local models and private evidence. Leave denied or uncertain paths untouched.
+Check free space on the target volume before expensive builds and deployment staging. Budget space for staging and a verified rollback. Reuse qualified artifacts whose source, configuration and checksum match, and prefer updating only the affected components.
+
+As you create temporary project-owned build outputs, staging copies, and test fixtures, note their exact paths, purpose, and what must finish before they can be discarded. At the end of each development pass, retire confirmed obsolete artifacts and record any that must stay with their reason. Preserve active work, the canonical installation, the verified rollback, unpublished source, user data, models and required evidence. Honor the requested disposal method, leave denied or uncertain paths untouched, and verify any claimed disk space recovery.
 
 ## Gaming account protection
 
