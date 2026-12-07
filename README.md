@@ -14,7 +14,7 @@ ReflexCore is a local-first Windows app for supervised desktop tasks. Use Studio
 2. Run CS 1.6 Add-on Setup, choose your Counter-Strike 1.6 folder, and click **Install add-on**.
 3. Open Studio → **CS 1.6 & Control** → **Start local teammate**. Click **Join Studio server** to play.
 
-You need your own installed copy of CS 1.6. See the [setup guide][cs16] for troubleshooting.
+You need a compatible installed copy of CS 1.6. The private match uses your own PC. The setup guide covers direct connection, compatibility checks and add-on repair. [CS 1.6 setup guide][cs16]
 
 [Watch Reflex play Counter-Strike 1.6 on YouTube](https://youtu.be/zH8WdD5n7SI?si=1jx8FdLFH5RYOW5t). The demo shows the local teammate in a match, with a brief look at the desktop Companion and Studio near the end.
 
