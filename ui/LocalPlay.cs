@@ -36,7 +36,7 @@ public sealed partial class StudioWindow
         }
         void Tool(string id) => Dispatch(() => actions.GameTool(id));
 
-        BuildLocalListen(Group("Connect CS 1.6 · Player control", "\uE7FC"));
+        BuildLocalListen(Group("Autoplay · F9 player control", "\uE7FC"));
         var play = Group("Studio local server", "\uE7FC");
         var state = Heading("Server stopped", 17);
         var notice = Detail("Start a private Dust II lobby. Press H in the game to order your teammate.");
@@ -461,32 +461,6 @@ public sealed partial class StudioWindow
         ConfigureScroll(localPlay, page);
         Refresh();
         poll.IsEnabled = localPlay.IsVisible;
-    }
-
-    string StudioPlayerStatus()
-    {
-        if (!csLobby.Ready) return "";
-        if (!csLobby.FreshActorPacket) return "Waiting for the game module";
-        string mode = csLobby.Actor("pilot_mode");
-        string user = csLobby.Actor("host_userid");
-        string life = csLobby.Actor("host_life");
-        string reason = csLobby.Actor("pilot_reason");
-        if (mode.Length == 0) return "Update the server module for F9 player control.";
-        if (csLobby.Actor("pilot_link") == "disconnected" && mode == "manual")
-            return "Manual  ·  F9 disconnected for this Studio server";
-        if (reason == "adapter_missing") return "Manual  ·  Install the compatible server movement adapter.";
-        if (mode == "active" || mode == "pending")
-        {
-            if (user.Length == 0 || user == "0" || user != csLobby.Actor("pilot_userid") ||
-                life.Length == 0 || life != csLobby.Actor("pilot_life"))
-                return "Waiting for the game to confirm this player and life.";
-            if (mode != "active" || !int.TryParse(csLobby.Actor("pilot_applied"), out int applied) || applied <= 0)
-                return "Autopilot requested  ·  Waiting for the first game movement step.";
-            return "Autopilot active  ·  player #" + user + "  ·  F9 to release";
-        }
-        return user == "" || user == "0" ? "Waiting for a local player" :
-            "Manual  ·  player #" + user + "  ·  " + Display(csLobby.Actor("host_team")) +
-            (reason == "manual" || (reason == "studio_disconnected" && csLobby.Actor("pilot_link") == "connected") ? "" : "  ·  " + Display(reason));
     }
 
     static string Display(string value) => value.Length == 0 ? "Unknown" : value.Replace('_', ' ').Replace('-', ' ');

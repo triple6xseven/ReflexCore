@@ -173,4 +173,6 @@ Keep the setup EXE for inspection, repair, rollback and uninstall. Use the same 
 
 **Save layout**, **Restore layout** and **Reset layout** apply to the verified Dev test windows. **Stop Dev test** stops its preview and requests a normal close for the game windows it launched and can still identify. It releases the player connection established by that test when it is still current. Use **Disconnect Reflex** for a player connection you opened separately. Confirm Quit if the client prompts. A private Studio server started by Dev test stops with that test. A previously started Studio server stays open.
 
+In **Autoplay · F9 player control**, the Studio lobby connection identifies the verified player, team when available, and lobby. **Connected · Manual** means F9 can be requested in the client. The pending state waits for the game's first movement acknowledgement, and **Autopilot active** requires that acknowledgement for the current player and life. Active control comes from the local game controller. The teammate's orders are shown with the teammate controls. Press F9 or move to return to manual control.
+
 Sandboxie Plus is optional. **Start local teammate** and **Join Studio server** use the ordinary client. Only the spectator and **Start Dev test** use Sandboxie.
