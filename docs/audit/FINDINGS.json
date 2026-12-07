@@ -1388,7 +1388,7 @@
       "severity": "Critical",
       "component": "Preview 4 managed GoldSrc startup",
       "classification": "Confirmed defect",
-      "verification_status": "The installed Studio reproduced the startup failure with a stale third-party Steam provider registration. With ordinary CS closed, the same setup reached a live round while official desktop Steam was running and again after that Steam process exited. The failure later recurred with the Windows registration pointing to the configured client folder. Fixtures qualify the post-failure registration hint and owned process, socket and dialog cleanup. A live ordinary client and cleanup of a reproduced Valve failure remain open.",
+      "verification_status": "Installed Studio reproduced the assertion and confirmed the conflicting loaded provider. The same canonical path reached a live round and released its port after restoring the official signed provider registration. Startup beside the running selected client and actual client admission remain open.",
       "confidence": "high",
       "source": [
         {"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 46, "end": 236},
@@ -1397,7 +1397,7 @@
       ],
       "observed_behavior": "HLDS can create the listener and load the game modules before Steam initialization fails. A filesystem shutdown assertion may leave the server stopped at a dialog.",
       "expected_behavior": "Studio exposes Join and dependent development actions only after GoldSrc initializes and starts a round. A fatal owned process or dialog produces an actionable failure and scoped cleanup.",
-      "evidence": "Operator startup failed after map and navigation initialization. The pinned Steam libraries matched the official source. Stock Valve HLDS reproduced the shutdown assertion. With Steam running, the exact aeb13b2 managed build started from Studio, admitted the ordinary and Sandboxie clients, and logged a Reflex kill against an active YaPB opponent. Scoped Stop ended all three processes. A2S still timed out and the Sandboxie camera was never selected in that run. On installed Studio b383fd5, HLDS failed with a stale third-party provider registration and started after official Steam refreshed its registration. This is a recovery observation. An independent module readback after Steam closed confirmed HLDS loaded the official desktop Steam DLL. All three canonical runs reported the same CRC warnings. The failed child still held the private port after Studio reported exit code -1. Its later exit was observed; the termination mechanism and exact loaded provider of the failed child were not established. A later run of the same installed build ended with exit code -1 roughly 17.6 seconds after session creation. The engine reported the same CRCs, loaded YaPB and started navigation. The startup marker and Round_Start were absent. A third-party runtime trace was updated at the reported failure and the current 32-bit Steam registration pointed to the configured client folder. The failure's loaded DLL and precise causal chain were unavailable.",
+      "evidence": "Operator startup failed after map and navigation initialization. The pinned Steam libraries matched the official source. Stock Valve HLDS reproduced the shutdown assertion. With Steam running, the exact aeb13b2 managed build started from Studio, admitted the ordinary and Sandboxie clients, and logged a Reflex kill against an active YaPB opponent. Scoped Stop ended all three processes. A2S still timed out and the Sandboxie camera was never selected in that run. On installed Studio b383fd5, HLDS failed with a stale third-party provider registration and started after official Steam refreshed its registration. This is a recovery observation. An independent module readback after Steam closed confirmed HLDS loaded the official desktop Steam DLL. All three canonical runs reported the same CRC warnings. The failed child still held the private port after Studio reported exit code -1. Its later exit was observed; the termination mechanism and exact loaded provider of the failed child were not established. A later run of the same installed build ended with exit code -1 roughly 17.6 seconds after session creation. The engine reported the same CRCs, loaded YaPB and started navigation. The startup marker and Round_Start were absent. A third-party runtime trace was updated at the reported failure and the current 32-bit Steam registration pointed to the configured client folder. A later installed da38e16 reproduction identified an unsigned steamclient.dll actually loaded from the selected game folder and independently observed the Microsoft Visual C++ Runtime Library filesystem_stdio.dll assertion at line 84 (!m_bMounted). Signed SteamCMD bootstrap and anonymous login did not change the DLL location. Restoring only the Windows technical library location to the existing signed Valve installation let the same Studio button, server files, map and modules reach Round_Start. Both paths confirmed scoped cleanup.",
       "user_consequence": "Studio can offer a lobby which never admits the game client. The release is blocked until the full product path is qualified.",
       "reproduction": "Start the exact managed HLDS from Studio and compare cold starts with Steam running and closed. Keep A2S separate from actual admission.",
       "smallest_repair": "Seal the Valve server configuration and Steam runtime identities. Require fresh engine and round witnesses, detect fatal initialization and owned dialogs, and confirm the owned process and its UDP listener are gone before reporting termination. After a Steam diagnostic or exit code -1 during startup, read the current registry path and explain the supported recovery for a conflicting selected client.",
@@ -1654,6 +1654,40 @@
       ],
       "repair_status": "open",
       "audited_revision": "b383fd52204208cf31d6500876cd018990a87f27"
+    },
+    {
+      "id": "RC-AUD-047",
+      "severity": "Medium",
+      "component": "Owner-managed CS server installation rollback",
+      "classification": "Confirmed candidate defect",
+      "verification_status": "Reproduced at the file-removal boundary and corrected in the Windows PowerShell transaction fixture. The successful normal GoldSrc install and uninstall used the prior candidate before this recovery-only correction.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/Set-CS16OwnerBots.ps1",
+          "start": 153,
+          "end": 169
+        },
+        {
+          "file": "tools/Set-CS16OwnerBots.ps1",
+          "start": 266,
+          "end": 285
+        }
+      ],
+      "observed_behavior": "After moving the owned original aside, a new file at the target blocked restoration. The failed removal was absent from the applied list, so the transaction reported that its prior state was restored.",
+      "expected_behavior": "Keep the new target and original recovery file intact. Require independent readback of all prior target states before confirming rollback. Report incomplete recovery with the retained original path.",
+      "evidence": "The original Windows function and transaction catch reported successful restoration with the original retained in the journal and another file at the destination. The corrected test exercised both different and identical replacement bytes at this boundary.",
+      "user_consequence": "An administrator can believe rollback succeeded while the selected server uses a different set of files.",
+      "reproduction": "Use the owned disposable fixture in Test-CS16ServerPlan to replace the target after its original moves into the journal and before the removed file is verified.",
+      "smallest_repair": "Retain the original when restoration fails and verify the full preoperation snapshot before claiming recovery.",
+      "required_regression_test": "Run the actual transaction recovery through Windows PowerShell with a concurrent target and independently read back the retained and replacement contents. Preserve the normal locked-file reversal test.",
+      "dependencies": [
+        "Owner transaction receipt",
+        "Windows atomic file move",
+        "Independent prior-state readback"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "b49bd7a2b6748d6ae6540d401f0eabe625d00277"
     }
   ]
 }

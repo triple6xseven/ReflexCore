@@ -19,6 +19,18 @@ The Windows Integration Setup targets a free, owned local GoldSrc practice match
 
 The integration setup, the main ReflexCore installer, and the portable archive contain no Valve executables, maps, credentials or copyrighted game assets. A live server fixture still needs the original files supplied by the user or obtained from Valve.
 
+## Inspect an owner-managed Windows server folder
+
+From a ReflexCore checkout, run this read-only inspection on the computer with the existing server files.
+
+```powershell
+powershell.exe -NoProfile -File .\tools\Get-CS16ServerPlan.ps1 -ServerFolder "C:\Games\My CS Server"
+```
+
+The JSON report checks the supported Valve HLDS executable, engine libraries, CS GameDLL, Dust II BSP, Metamod-P and six AMX Mod X runtime DLLs against the reviewed SHA-256 lock. The extension digests come directly from the pinned AMX Mod X and Metamod-P archives. The inspection also confirms the expected Windows x86 executable or DLL format for the server, GameDLL and extensions. `pinned-files-verified` means these files match. The plan lists the existing configuration and Reflex-owned paths reviewed by the owner installer.
+
+Existing loader registration, plugin activation, normal server settings, administrator permissions and live modules require separate verification. Linux, ReHLDS, alternative maps and different extension builds remain outside this lock. The current Pawn lobby, its practice commands and the native player movement adapter retain their local practice authorization. The owner-managed transaction is a separate source candidate and the server-folder report grants no command authority. [Owner-managed installation and recovery](CS16-OWNER-SERVER.md)
+
 ## Account and server authority
 
 Routine development uses isolated, explicitly authorized local fixtures without a personal Steam account. The server-side bot can be qualified with supported dedicated server files and no graphical client. A graphical test requires a compatible client that can complete the ordinary engine handshake in the fixture. Record an unavailable handshake as a limitation of that test and continue independent work.
@@ -42,3 +54,18 @@ The local profile seals the selected engine, GameDLL, routes and critical extens
 The managed HLDS build retains Valve's `hlds_steamgames.vdf` and verifies the x86 Steam runtime libraries from the same source. Setup uses SteamCMD to acquire server files. Studio confirms the engine reaches a live round. If HLDS reports that it could not initialize Steam, open the Steam desktop app and retry. RC-AUD-039 tracks that failure and the shutdown assertion observed after it.
 
 AMX Mod X 1.10.0.5488 emits CRC mismatch warnings for several gamedata entries on the pinned engine and GameDLL. Their observed CRCs are `E739418A` and `57C8CF95`. The same warning class occurred in working starts and did not block the earlier client join, bot spawn or movement. Those outcomes do not cover every CRC-gated hook. Keep the compatibility checks enabled.
+
+## Owner-console bot candidate
+
+`games/cs16-practice/reflexcore_owner_bots.sma` is a separate AMXX build target for a Windows dedicated-server qualification. It shares the existing actor and expects the prepared `de_dust2` routes. The local-practice package continues to build `reflexcore_lobby.sma`. Qualify the owner module by itself in an owned fixture before considering installation alongside an existing server configuration.
+
+The candidate starts with bot control disabled. The owner uses the server console's existing authority, including its authenticated remote console where the administrator has enabled it. The AMX Mod X callback is registered through [register_srvcmd](https://amxmodx.org/api/amxmodx/register_srvcmd). The single server command has these forms.
+
+- `rc_reflex_owner_bots status` reports current permission, actor presence and pending cleanup.
+- `rc_reflex_owner_bots enable` checks the dedicated route environment.
+- `rc_reflex_owner_bots add_t` or `rc_reflex_owner_bots add_ct` requests one visibly named Reflex bot using ordinary game team admission. At least one slot stays free for a human.
+- `rc_reflex_owner_bots remove` retries removal only for the matching fake client and positive engine user ID. `disable` also revokes permission.
+
+If admission fails after allocating a fake client, the module verifies cleanup before it permits another bot. If GoldSrc did not expose a positive user ID for that allocation, the module reports pending cleanup and refuses to guess the occupant. Check the server console and recover using the dedicated server's own controls before trying again. For a connected bot, the module verifies the AMX Mod X bot classification. GoldSrc can clear the raw fake-client entity flag during team and class admission even though the same identified bot remains connected. Current slot, original positive userid and entity serial must still match.
+
+The owner build leaves player command registration, F9, the player movement adapter, practice settings, Learning and Studio control with the local-practice build. The candidate uses normal game rules for the bot's purchases and team admission. The offline Pawn fixture `games/cs16-practice/fixtures/test_owner_bots.sma` covers default off, reserve capacity, duplicate admission, removal retry and reused identity. A live owned dedicated-server acceptance test must confirm console-only routing, exact module and routes, capacity, ordinary game settings and cleanup before an installer can expose this mode.

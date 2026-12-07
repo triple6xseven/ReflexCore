@@ -12,6 +12,11 @@ Use locally owned synthetic fixtures. Verify effects by reading the output indep
 
 The component map is in docs/COGNITIVE-RUNTIME.md. Update the benchmark report when changing policy, timing or validation. Keep third-party license notices and inspect model licenses separately.
 
+## Product direction
+
+Prioritize ReflexCore as a local autonomous desktop agent. Use the existing Rust World State, Cognitive Router, Skill Runtime, local model transport and experience contracts. Qualify natural-language tasks end to end on unseen owned inputs. Demonstrate the model's actual effect on selected actions and verify the outcome separately. Train candidate policies only with independently verified experience, an authorized fitting allocation and a frozen evaluation.
+
+Maintain the Counter-Strike adapter, deterministic game controller and existing product regressions. Freeze expansion of handwritten tactics, roster size and game-specific infrastructure. Preserve the existing CS requirements and evidence. Measure cognitive behavior through decisions that genuinely use the cognitive runtime.
 ## Engineering quality
 
 Prefer the smallest reliable implementation that meets the verified requirement. Avoid speculative architecture and repeat qualification only when a relevant input, artifact, configuration or verifier has changed.
@@ -46,6 +51,8 @@ Protected GitHub main is authoritative. Commit and push completed changes, valid
 Preserve settings, local models, Companion customization, game settings, learning data, Bridge checkpoints and window layouts. Verify both existing desktop entry points, live Studio and runtime identities, tray ownership, MCP connection and compatible CS 1.6 integration after deployment. Retain a verified private rollback to the preceding qualified installation. Restore and verify it after an unsuccessful deployment. Retire obsolete registrations after successful migration.
 
 Versioned staging, isolated qualification fixtures and private rollback must stay outside active Desktop, Start, startup and MCP registrations. Any additional user-facing installation, public installer, portable archive, release asset or GitHub Release requires an explicit operator request.
+
+Check free space on the target volume before expensive builds and deployment staging. Budget space for staging and a verified rollback. Reuse qualified artifacts whose source, configuration and checksum match, and prefer updating only the affected components. After successful delivery, retire obsolete project-owned staging and reproducible caches only after confirming that active work, the canonical installation, rollback and qualification evidence no longer need them. Preserve worktrees with unpublished work, user data, local models and private evidence. Leave denied or uncertain paths untouched.
 
 ## Gaming account protection
 

@@ -45,6 +45,8 @@ public sealed partial class StudioWindow
         Space(play, state, 10);
         Space(play, notice, 4);
         var commandFeedback = Detail("");
+        AutomationProperties.SetLiveSetting(commandFeedback, AutomationLiveSetting.Polite);
+        csLobby.ReadPrivateCopyProfile(projectRoot);
         Space(play, commandFeedback, 3);
         var rows = new WrapPanel();
         var access = new ComboBox { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 245 };
@@ -115,17 +117,29 @@ public sealed partial class StudioWindow
         }));
         var networkSettings = Add(rows, "Windows network settings", () => PlayAction(() =>
             Process.Start(new ProcessStartInfo("ms-settings:network-status") { UseShellExecute = true })));
-        string copySession = "";
-        var copyAddress = Add(rows, "Copy server address", () => PlayAction(() =>
+        void CopyConfiguredEndpoint(bool asCommand)
         {
-            csLobby.Refresh();
-            var address = csLobby.JoinAddress;
-            if (address.Length == 0) throw new InvalidOperationException("No current server address. Wait for Server running and try again.");
-            Clipboard.SetText(address);
-            copySession = "";
-            commandFeedback.Text = "Copied " + address + ". In CS, open Find Servers → Favorites → Add a server. Paste, save and connect.";
-        }));
-        copyAddress.ToolTip = "Copy the address for the game’s Favorites list.";
+            bool lan = access.SelectedIndex == 1;
+            var address = csLobby.ConfiguredCopyAddress(lan);
+            if (address.Length == 0)
+            {
+                commandFeedback.Text = lan ? "No LAN address is configured." : "No valid private lobby address is configured.";
+                return;
+            }
+            var data = new System.Windows.Forms.DataObject();
+            data.SetData(System.Windows.Forms.DataFormats.UnicodeText, asCommand ? "connect " + address : address);
+            try
+            {
+                System.Windows.Forms.Clipboard.SetDataObject(data, true, 0, 0);
+                commandFeedback.Text = "Copied.";
+            }
+            catch (ExternalException)
+            {
+                commandFeedback.Text = "Clipboard is busy. Try copying again.";
+            }
+        }
+        var copyAddress = Add(rows, "Copy server address", () => CopyConfiguredEndpoint(false));
+        copyAddress.ToolTip = "Copy the selected address for the game’s Favorites list.";
         var clients = new WrapPanel();
         Space(play, clients, 8);
         var joinFeedback = Detail("");
@@ -202,33 +216,7 @@ public sealed partial class StudioWindow
         Add(layoutActions, "Save layout", () => PlayAction(devLayout.Remember));
         Add(layoutActions, "Restore layout", () => PlayAction(devLayout.Restore));
         Add(layoutActions, "Reset layout", () => PlayAction(devLayout.Reset));
-        void CopyLiveCommand()
-        {
-            var command = csLobby.JoinCommand;
-            if (command.Length == 0) throw new InvalidOperationException("The server has not confirmed a usable address yet. Try again when it is running.");
-            Clipboard.SetText(command);
-            commandFeedback.Text = "Copied " + csLobby.Server("endpoint") + ". Paste the command in the CS console.";
-        }
-        Add(clients, "Copy join command", () => PlayAction(() =>
-        {
-            csLobby.Refresh();
-            if (csLobby.Ready) { CopyLiveCommand(); return; }
-            if (!csLobby.Active)
-            {
-                bool usePrivate = csLobby.PrivateRetryAvailable || access.SelectedIndex == 0;
-                string visibility = usePrivate ? "a private server on this PC" : "a server on the trusted LAN";
-                if (MessageBox.Show(this, "There is no running Studio server. Start " + visibility + " and copy its join command when ready?",
-                    "Copy join command", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                if (usePrivate) access.SelectedIndex = 0;
-                StartSelectedServer();
-            }
-            if (csLobby.State == "starting")
-            {
-                copySession = csLobby.WorkerSession;
-                commandFeedback.Text = "Waiting to copy this server’s verified address…";
-            }
-            else commandFeedback.Text = "No current join address. Wait for Server running and try again.";
-        }));
+        Add(clients, "Copy join command", () => CopyConfiguredEndpoint(true));
         Button configureClient = null;
         configureClient = Add(clients, "Choose client and install keys…", () => PlayAction(() =>
         {
@@ -279,7 +267,6 @@ public sealed partial class StudioWindow
                 refreshCs16Learning?.Invoke();
             }
             RefreshServerActions();
-            copyAddress.Visibility = csLobby.JoinAddress.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
             retryPrivate.Visibility = csLobby.PrivateRetryAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             networkSettings.Visibility = csLobby.LanNetworkSettingsAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             var lan = csLobby.HasLanEndpoint;
@@ -386,13 +373,6 @@ public sealed partial class StudioWindow
                 lastJoinRevision = joinRevision;
                 joinFeedback.Text = joinDetail;
             }
-            if (copySession.Length > 0 && (csLobby.WorkerSession != copySession || csLobby.State != "starting"))
-            {
-                bool ready = csLobby.Ready && csLobby.WorkerSession == copySession;
-                copySession = "";
-                if (ready) PlayAction(CopyLiveCommand);
-                else commandFeedback.Text = "No join command copied. This server did not become ready.";
-            }
             commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
                 (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
             state.Text = csLobby.State switch
@@ -439,6 +419,7 @@ public sealed partial class StudioWindow
         fixture.Children.Add(fixtureButtons);
         advanced.Content = fixture;
         Space(diagnostics, advanced, 12);
+        BuildOwnerServers(Group("Servers", "\uE968"));
         Space(page, LivingCard(BuildPlayIntegration()), 10);
         var poll = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         poll.Tick += (_, _) => Refresh();

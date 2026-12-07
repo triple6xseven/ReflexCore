@@ -49,7 +49,7 @@ public approach_practice_tick()
         engfunc(EngFunc_SetOrigin,g_reflex,origin);
         engfunc(EngFunc_DropToFloor,g_reflex);
         actor_order("objective");
-        g_site_choice=practice_site[practice_trial];
+        set_site_objective(g_reflex,g_reflex_userid,g_player_life[g_reflex],practice_site[practice_trial]);
         practice_placed=true;
         practice_at=now;
         log_message("RC_PRACTICE_START %d %d %d",practice_trial+1,g_round,g_player_life[g_reflex]);

@@ -1,0 +1,45 @@
+# Install ReflexCore on an owner-managed CS 1.6 server
+
+This source candidate prepares one owner-controlled Windows x86 Valve HLDS server with the pinned Metamod-P and AMX Mod X already configured. Run it on the computer that stores the server files. You need the qualified owner-bot AMXX and four prepared Dust II routes. Build the owner plugin from the exact source in the lock with AMX Mod X 1.10.0.5488 and `-d0`. Verify its SHA-256 against the owner package lock. Debug builds can encode their source path and fail the package check. The separate Studio practice integration uses its own package and controls. [Windows server dependencies](CS16-INTEGRATION-DEPENDENCIES.md)
+
+The server address, LAN setting and VAC setting are independent of file authority. Use the owner's authorized access to the server computer. This workflow reads game and plugin files and preserves the engine's existing authentication. Account purchase, credentials and a graphical Steam client are outside its scope.
+
+## Use Studio
+
+Open **CS 1.6 & Control**, then **Servers**.
+
+1. Select **Add server** and choose the existing server's `hlds.exe`. You can also enter the server folder and select **Check compatibility**.
+2. Review the file plan. Confirm that you administer the server and it is stopped. Select **Install Reflex** and choose the verified AMXX package. The package folder also needs the four pinned routes.
+3. Select **Verify files**. Start the server normally on Dust II and confirm **ReflexCore Owner Bots** with `amxx plugins` in the server console.
+
+A previous installation has a recovery receipt. Studio offers **Repair** or **Rollback** for that receipt and asks for fresh authorization for each change.
+
+## Use the command line
+
+1. Stop the selected server and keep it stopped while changing files. Run the compatibility plan and review its proposed paths.
+
+   ```powershell
+   powershell.exe -NoProfile -File .\tools\Set-CS16OwnerBots.ps1 -ServerFolder "C:\Games\My CS Server"
+   ```
+
+2. With the server owner's permission, install the exact package used by the owner-bot qualification. Supply its compiled AMXX and a folder containing `route0.txt` through `route3.txt`.
+
+   ```powershell
+   powershell.exe -NoProfile -File .\tools\Set-CS16OwnerBots.ps1 -Action Install -ServerFolder "C:\Games\My CS Server" -Module "C:\ReflexOwnerPackage\reflexcore_owner_bots.amxx" -RoutesFolder "C:\ReflexOwnerPackage" -ConfirmServerOwner
+   ```
+
+3. Use `-Action Verify` to recheck the selected server files. Start the server normally on `de_dust2`. Read `amxx plugins` in the server console and confirm **ReflexCore Owner Bots** is running. Then run `rc_reflex_owner_bots status`. A successful file check still requires this live readback.
+
+The installer stores a private recovery receipt and exact payload backups under `.reflexcore-owner-bots`. It preserves the administrator's existing loaders and plugin registrations. A separate `plugins-reflexcore-owner.ini` registers the module after the payload is in place. Existing identical routes remain shared. Ambiguous or changed files require review before installation or removal. [Pinned AMX Mod X extra-list loader](https://github.com/alliedmodders/amxmodx/blob/1.10.0.5488/amxmodx/meta_api.cpp#L2484-L2526)
+
+On a stopped server, use `-Action Repair` with `-ConfirmServerOwner` to restore missing owned files from the verified receipt. `-Action Uninstall` or `-Action Rollback` removes the candidate's unchanged files, removes registration first and restores the original absence of those files. Shared routes, administrator settings and the recovery receipt stay in place. A failed operation reports whether rollback was confirmed. If Windows interrupts the operation or reports incomplete recovery, retain the receipt and any file at the reported recovery path before reconciling the server.
+
+## Server authority and support
+
+The module starts disabled. The operator uses the engine's server console to run `rc_reflex_owner_bots enable`, then `add_t` or `add_ct`. The console also supports `status`, `remove` and `disable`. It admits one visibly named Reflex bot and keeps a slot available for people. F9 and practice rules remain in the separate local integration.
+
+Use Reflex bots only with the server owner's permission and under the server's rules. Administration of a remote host belongs to the owner through authenticated host access. File installation, authenticated remote console routing and actual bot gameplay have separate acceptance checks.
+
+The newer owner package supports up to four bots. Its source revision and SHA-256 are pinned separately. Existing single-bot server receipts still select their original package for verification, repair and rollback. Installing a different package over an existing receipt is refused. On a prepared, owned test server, use `rc_reflex_owner_bots status` to read admitted slots and userids. Use `rc_reflex_owner_bots remove <userid>` to remove one owned bot, or `remove` and `disable` to clean up the entire roster. Admission leaves capacity for human players. The ordinary practice lobby retains its single teammate and its separate F9 controls. Owner-roster observations do not enter the learning writer. An owned Windows Valve HLDS 10210 test witnessed independent pair movement after respawn, targeted removal and a natural 1v1 CT win. The four-seat package separately demonstrated movement by all four actors in a 2v2 roster and survival of the other three after one was removed. The short 2v2 observation ended before a combat result.
+
+The exact reproducible owner package completed sidecar installation, actual AMX Mod X loading, one CT bot round with a YaPB opponent, same-userid removal, Repair, Uninstall and Rollback on isolated Windows Valve HLDS 10210. The bot travelled 916 units during the sampled interval. The test preserved seven configuration files, four shared routes and stock game rules. A separate Studio fixture verified the file plan, explicit authorization, installation, verification and rollback. Browser visibility, Internet-hosted operation, authenticated remote administration, Linux, ReHLDS, custom loader locations and other maps or extension builds require separate qualification. Valve files and the qualified owner package remain separate from this source checkout.

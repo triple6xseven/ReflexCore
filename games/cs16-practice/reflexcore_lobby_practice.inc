@@ -14,7 +14,7 @@ bool:practice_round() {
 
 bool:lobby_operator(id) {
     if (!local_player(id) || spectator_client(id)) return false;
-    if (g_leader_userid && get_user_userid(id)!=g_leader_userid) {
+    if (g_leader_userid[g_reflex] && get_user_userid(id)!=g_leader_userid[g_reflex]) {
         client_print(id,print_chat,"[ReflexCore] This action belongs to the player who owns the teammate.");
         return false;
     }
@@ -212,7 +212,7 @@ set_aim_practice(id,bool:enable) {
     }
     if (g_practice_owner) return show_lobby(id);
     if (!get_cvar_num("rc_lobby_studio") || !owned_reflex() ||
-        get_user_userid(id)!=g_leader_userid || get_playersnum(1)>=get_maxplayers()) {
+        get_user_userid(id)!=g_leader_userid[g_reflex] || get_playersnum(1)>=get_maxplayers()) {
         client_print(id,print_chat,"[ReflexCore] Practice needs your Studio teammate and at least one free slot.");
         return PLUGIN_HANDLED;
     }
