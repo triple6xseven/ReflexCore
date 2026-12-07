@@ -23,6 +23,7 @@ internal sealed class Cs16DevWindowLayout
     }
 
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
@@ -85,12 +86,15 @@ internal sealed class Cs16DevWindowLayout
         var parts = value.Split(',');
         if (parts.Length != 4 || !int.TryParse(parts[0], out int left) ||
             !int.TryParse(parts[1], out int top) || !int.TryParse(parts[2], out int width) ||
-            !int.TryParse(parts[3], out int height) || left < -32768 || left > 32768 ||
-            top < -32768 || top > 32768 || width < 160 || width > 16384 || height < 120 || height > 16384)
+            !int.TryParse(parts[3], out int height))
             return false;
         position = new Rectangle(left, top, width, height);
-        return true;
+        return CanRestore(position);
     }
+
+    static bool CanRestore(Rectangle position) =>
+        position.Left >= -32768 && position.Left <= 32768 && position.Top >= -32768 && position.Top <= 32768 &&
+        position.Width >= 160 && position.Width <= 16384 && position.Height >= 120 && position.Height <= 16384;
 
     internal void Remember()
     {
@@ -98,9 +102,10 @@ internal sealed class Cs16DevWindowLayout
         foreach (var role in tracked)
         {
             var (window, pid, created) = role.Value;
-            if (!IsOwned(window, pid, created) || IsIconic(window) || IsZoomed(window) ||
+            if (!IsOwned(window, pid, created) || !IsWindowVisible(window) || IsIconic(window) || IsZoomed(window) ||
                 !GetWindowRect(window, out var bounds)) continue;
             var position = bounds.Rectangle;
+            if (!CanRestore(position)) continue;
             string value = FormattableString.Invariant($"{position.Left},{position.Top},{position.Width},{position.Height}");
             if (!saved.TryGetValue(role.Key, out var previous) || !Equals(previous, value)) changed[role.Key] = value;
         }

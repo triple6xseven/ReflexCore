@@ -36,7 +36,19 @@ stock assign_text(target[],const text[],limit){
     target[i]=0;
 }
 stock is_dedicated_server(){return g_dedicated;}
-stock get_mapname(name[],limit){assign_text(name,g_correct_map ? "de_dust2" : "other",limit);}
+new bool:g_other_package_map;
+#if defined REFLEXCORE_PRIVATE_OWNER_MATCH_BUILD
+new g_lan=1;
+stock get_cvar_num(const name[]){return equal(name,"sv_lan") ? g_lan : 0;}
+#endif
+stock get_mapname(name[],limit){
+    if(!g_correct_map){assign_text(name,"other",limit);return;}
+#if defined REFLEXCORE_PRIVATE_OWNER_MATCH_BUILD
+    assign_text(name,g_other_package_map ? "de_dust2" : "de_reflex_dust2",limit);
+#else
+    assign_text(name,g_other_package_map ? "de_reflex_dust2" : "de_dust2",limit);
+#endif
+}
 stock read_argc(){return g_argc;}
 stock read_argv(index,arg[],limit){assign_text(arg,index==1 ? g_action : g_argument,limit);}
 stock server_print(const format[],any:...){
@@ -202,7 +214,17 @@ main()
     g_dedicated=true;g_correct_map=false;
     exercise("enable");
     if(g_owner_bots_enabled) return __LINE__;
-    g_correct_map=true;g_nav_site[1]=g_nav_site[0];
+    g_correct_map=true;g_other_package_map=true;
+    exercise("enable");
+    if(g_owner_bots_enabled || g_create_calls) return __LINE__;
+    g_other_package_map=false;
+#if defined REFLEXCORE_PRIVATE_OWNER_MATCH_BUILD
+    g_lan=0;
+    exercise("enable");
+    if(g_owner_bots_enabled || g_create_calls) return __LINE__;
+    g_lan=1;
+#endif
+    g_nav_site[1]=g_nav_site[0];
     exercise("enable");
     if(g_owner_bots_enabled) return __LINE__;
     g_nav_site[1]=3;

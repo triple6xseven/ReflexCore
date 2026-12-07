@@ -24,6 +24,12 @@ For Setup, use `ReflexCore-Setup-win-x64.exe` as the filename. Setup and the por
 - **Local models.** Install [Ollama](https://ollama.com/download/windows) separately to try model-assisted tasks. Use Studio's **Models** page to inspect the local service and choose a supported model appropriate for the machine. See [local model controls](MODEL-CONSOLE-062.md).
 - **Counter-Strike 1.6.** Use the [CS 1.6 Add-on Setup Guide](CS16-QUICK-START.md) to set up a local practice match with the installed game.
 
+## Choose the dependencies you need
+
+- Use the bundled Windows x64 runtime for the Agent demo, queue approvals, file checks and supported deterministic desktop workflows. Setup and the portable archive include the app runtime. Use an interactive desktop for foreground tasks.
+- Add a compatible Windows x86 CS 1.6 client and the matching add-on for the practice match. Automatic SteamCMD setup needs network access and at least 1,350 MiB of free staging space. Reusing the pinned server folder needs at least 1,050 MiB. [CS 1.6 setup and repair](CS16-QUICK-START.md)
+- Install Ollama separately for optional local model features. In **Models**, refresh the local inventory first. The pinned development experiments use installed Ollama GGUF entries. The small `qwen3-vl:2b-instruct` model has been exercised in developer workloads. Memory availability, context and image dimensions affect whether a model run can start. [Model controls](MODEL-CONSOLE-062.md) [Development measurements](BENCHMARKS.md)
+- Development and operator-managed local builds carry their own `SOURCE-REVISION.txt`. The download links on this page refer to Windows Preview 4 at `bdfbc188`. Consult the release notes for that package's actual features.
 ## Troubleshooting and removal
 
 If Studio fails on first launch, check that you extracted the full ZIP and can write to the application folder. Close any existing ReflexCore instance before starting an isolated copy. Check **Diagnostics** after launch. Queue data, results, and packaged companion settings are under the app's `data` folder. Back up any reports and settings you want to keep.

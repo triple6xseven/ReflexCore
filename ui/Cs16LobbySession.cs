@@ -14,6 +14,9 @@ internal sealed class Cs16LobbySession : IDisposable
     string session;
     bool stopRequested;
     DateTime lastRead;
+    Guid logSession;
+    long logStartedAt;
+    internal OperationalLog Log { get; set; }
     Dictionary<string, object> packet = new();
 
     internal string State { get; private set; } = "idle";
@@ -35,7 +38,26 @@ internal sealed class Cs16LobbySession : IDisposable
     }
     internal bool FreshLearningPacket => FreshActorPacket && Actor("learning_session") == Identity;
     internal bool Active => worker != null;
-    internal bool Ready => Active && State == "running";
+    internal bool Ready => Active && State == "running" && (!OwnerMatch || VerifiedOwnerRoster);
+    internal int OwnerMatchPerTeam { get; private set; }
+    internal bool OwnerMatch => Active && OwnerMatchPerTeam > 0;
+    internal string OwnerMatchRoster => Ready && OwnerMatch
+        ? FormattableString.Invariant($"At round start: {OwnerMatchPerTeam} T and {OwnerMatchPerTeam} CT Reflex bots. Requested: {OwnerMatchPerTeam} per team.")
+        : "";
+    bool VerifiedOwnerRoster
+    {
+        get
+        {
+            if (!packet.TryGetValue("server", out var value) || !(value is Dictionary<string, object> server))
+                return false;
+            var endpoint = ValidateEndpoint(WidgetSettings.String(server, "endpoint"), WidgetSettings.Number(packet, "port", 0));
+            return WidgetSettings.String(server, "mode") == "owner-match" &&
+                WidgetSettings.String(server, "startup_stage") == "ready" &&
+                endpoint.StartsWith(LoopbackPrefix, StringComparison.Ordinal) &&
+                WidgetSettings.Number(server, "roster_t", 0) == OwnerMatchPerTeam &&
+                WidgetSettings.Number(server, "roster_ct", 0) == OwnerMatchPerTeam;
+        }
+    }
     internal string WorkerSession => Active ? Path.GetFileName(session) : "";
     internal string Identity => Ready ? WorkerSession : "";
     internal string JoinOffer => Ready ? WidgetSettings.String(packet, "join_offer") : "";
@@ -43,26 +65,58 @@ internal sealed class Cs16LobbySession : IDisposable
     internal double JoinRevision => Ready ? WidgetSettings.Number(packet, "join_revision", 0) : 0;
     internal bool ReportsJoinDetail => Ready && packet.ContainsKey("join_revision");
     internal bool RestartingClient => Ready && WidgetSettings.Bool(packet, "join_restarting");
-    internal string JoinAddress
+    internal string JoinAddress => Ready ? ValidateEndpoint(Server("endpoint"), WidgetSettings.Number(packet, "port", 0)) : "";
+
+    static string ValidateEndpoint(string endpoint, double declaredPort)
     {
-        get
-        {
-            if (!Ready) return "";
-            var endpoint = Server("endpoint");
-            var parts = endpoint.Split(':');
-            if (parts.Length != 2 || !IPAddress.TryParse(parts[0], out var address) ||
-                address.ToString() != parts[0] || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
-                !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
-                port < 1 || port > 65535 || port.ToString(CultureInfo.InvariantCulture) != parts[1] ||
-                port != WidgetSettings.Number(packet, "port", 0)) return "";
-            var bytes = address.GetAddressBytes();
-            if (!(address.Equals(IPAddress.Loopback) || bytes[0] == 10 ||
-                (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) || (bytes[0] == 192 && bytes[1] == 168))) return "";
-            return endpoint;
-        }
+        var parts = endpoint.Split(':');
+        if (parts.Length != 2 || !IPAddress.TryParse(parts[0], out var address) ||
+            address.ToString() != parts[0] || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
+            port < 1 || port > 65535 || port.ToString(CultureInfo.InvariantCulture) != parts[1] ||
+            port != declaredPort) return "";
+        var bytes = address.GetAddressBytes();
+        if (!(address.Equals(IPAddress.Loopback) || bytes[0] == 10 ||
+            (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) || (bytes[0] == 192 && bytes[1] == 168))) return "";
+        return endpoint;
     }
-    internal string JoinCommand => JoinAddress is { Length: > 0 } address ? "exec reflexcore-lobby.cfg; connect " + address : "";
-    internal bool HasLanEndpoint => JoinAddress is { Length: > 0 } address && !address.StartsWith("127.0.0.1:", StringComparison.Ordinal);
+
+    const string LoopbackPrefix = "127.0.0.1:";
+    const string DefaultPrivateAddress = LoopbackPrefix + "27164";
+    string configuredPrivateAddress = DefaultPrivateAddress;
+    string configuredLanAddress = "";
+    bool lanRequested;
+
+    internal void ReadPrivateCopyProfile(string root)
+    {
+        string settings = Path.Combine(root ?? "", "data", "settings");
+        // The managed profile uses the default port. Only the legacy local
+        // profile can configure a different private port.
+        var legacy = File.Exists(Path.Combine(settings, "cs16-integration.json"))
+            ? null : WidgetSettings.Read(Path.Combine(settings, "cs16-practice.json"));
+        configuredPrivateAddress = legacy != null && legacy.TryGetValue("lobby_port", out var port) && port != null
+            ? port is int value && value >= 1024 && value <= 65533
+                ? LoopbackPrefix + value.ToString(CultureInfo.InvariantCulture) : ""
+            : DefaultPrivateAddress;
+    }
+
+    internal string ConfiguredCopyAddress(bool lan) => lan ? configuredLanAddress : configuredPrivateAddress;
+
+    void RememberConfiguredLanAddress()
+    {
+        if (!lanRequested) return;
+        // A selected LAN port can be available before admission. Older
+        // workers provide the same endpoint only in their server witness.
+        var endpoint = packet.ContainsKey("configured_endpoint")
+            ? WidgetSettings.String(packet, "configured_endpoint") : Server("endpoint");
+        double port = WidgetSettings.Number(packet, "port", 0);
+        if (port < 27015 || port > 27019) return;
+        var address = ValidateEndpoint(endpoint, port);
+        if (address.Length != 0 && !address.StartsWith(LoopbackPrefix, StringComparison.Ordinal))
+            configuredLanAddress = address;
+    }
+
+    internal bool HasLanEndpoint => JoinAddress is { Length: > 0 } address && !address.StartsWith(LoopbackPrefix, StringComparison.Ordinal);
     internal bool LanNetworkSettingsAvailable => !Active && State == "failed" &&
         WidgetSettings.String(packet, "failure") == "lan_unavailable";
     internal bool PrivateRetryAvailable => !Active && State == "failed" &&
@@ -84,7 +138,7 @@ internal sealed class Cs16LobbySession : IDisposable
 
     internal string RequestSelectedPlayer(Process client, string mode, int user, bool preserveBindings)
     {
-        if (!Ready || client.HasExited || user < 0 || (mode != "connected" && mode != "disconnected"))
+        if (!Ready || OwnerMatch || client.HasExited || user < 0 || (mode != "connected" && mode != "disconnected"))
             throw new InvalidOperationException("The selected game or Studio server is no longer available.");
         string id = Guid.NewGuid().ToString("N");
         long created = client.StartTime.ToUniversalTime().ToFileTimeUtc();
@@ -97,25 +151,35 @@ internal sealed class Cs16LobbySession : IDisposable
     internal static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
     internal static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 
-    internal void Start(string root, bool advertise = false, bool devTest = false)
+    internal void Start(string root, bool advertise = false, bool devTest = false, bool isolateServer = false, int ownerMatchPerTeam = 0)
     {
         if (Active) return;
+        if (ownerMatchPerTeam < 0 || ownerMatchPerTeam > 2 || (ownerMatchPerTeam > 0 && (advertise || devTest)))
+            throw new InvalidOperationException("Reflex match presets require a private Studio session.");
+        OwnerMatchPerTeam = ownerMatchPerTeam;
+        lanRequested = advertise;
+        if (advertise) configuredLanAddress = "";
+        else ReadPrivateCopyProfile(root);
         var script = Path.Combine(root, "tools", "ReflexCore-CS16Lobby.ps1");
         if (!File.Exists(script)) throw new IOException("The local lobby launcher is unavailable.");
         var parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ReflexCore", "runtime", "cs16-lobby");
-        session = Path.Combine(parent, Guid.NewGuid().ToString("N"));
+        logSession = Guid.NewGuid();
+        session = Path.Combine(parent, logSession.ToString("N"));
         Directory.CreateDirectory(session);
         stopRequested = false;
         lastRead = DateTime.MinValue;
         packet.Clear();
         State = "starting";
-        Detail = "Starting the owned local lobby.";
+        Detail = OwnerMatchPerTeam > 0 ? "Preparing a private Reflex match." : "Starting the owned local lobby.";
+        logStartedAt = Log?.Enabled == true ? Stopwatch.GetTimestamp() : 0;
+        Record(OperationalEvent.LobbyStarting);
         using var owner = Process.GetCurrentProcess();
         string arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
             " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
             " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) +
-            (advertise ? " -ShowLan" : "") + (devTest ? " -DevTest" : "");
+            (advertise ? " -ShowLan" : "") + (devTest ? " -DevTest" : "") + (isolateServer ? " -IsolateServer" : "") +
+            (OwnerMatchPerTeam > 0 ? " -OwnerMatchPerTeam " + OwnerMatchPerTeam.ToString(CultureInfo.InvariantCulture) : "");
         try
         {
             worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
@@ -132,6 +196,7 @@ internal sealed class Cs16LobbySession : IDisposable
         {
             State = "failed";
             Detail = ex.Message;
+            Record(OperationalEvent.LobbyLaunchFailed);
             throw;
         }
     }
@@ -139,6 +204,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal void Request(string kind, string value)
     {
         if (!Ready) throw new InvalidOperationException("The Studio server is not ready.");
+        if (OwnerMatch) throw new InvalidOperationException("Open Counter-Strike and use the private match join command.");
         if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link" && kind != "dev-stop")
             throw new ArgumentOutOfRangeException(nameof(kind));
         WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
@@ -147,6 +213,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal string RequestLearning(string mode)
     {
         if (!Ready) throw new InvalidOperationException("The owned lobby is not running.");
+        if (OwnerMatch) throw new InvalidOperationException("Learning requires a local teammate session.");
         if (mode != "off" && mode != "observe" && mode != "learn") throw new ArgumentOutOfRangeException(nameof(mode));
         if (!packet.ContainsKey("learning_request_id"))
         {
@@ -165,6 +232,7 @@ internal sealed class Cs16LobbySession : IDisposable
         stopRequested = true;
         State = "stopping";
         Detail = "Stopping the owned local lobby.";
+        Record(OperationalEvent.LobbyStopRequested);
     }
 
     internal void Refresh()
@@ -183,11 +251,19 @@ internal sealed class Cs16LobbySession : IDisposable
             {
                 lastRead = stamp;
                 packet = next;
+                RememberConfiguredLanAddress();
                 var state = WidgetSettings.String(next, "state");
                 if (!stopRequested || state == "stopped" || state == "failed")
                 {
+                    string previous = State;
                     State = state == "running" || state == "starting" || state == "stopped" || state == "failed" ? state : "failed";
                     Detail = WidgetSettings.String(next, "detail", "Lobby status unavailable.");
+                    if (State == "running" && OwnerMatch && !VerifiedOwnerRoster)
+                    {
+                        State = "unresponsive";
+                        Detail = "The private match has not confirmed its roster and local endpoint.";
+                    }
+                    if (State != previous) RecordWorkerState();
                 }
             }
         }
@@ -197,6 +273,7 @@ internal sealed class Cs16LobbySession : IDisposable
             {
                 State = "unresponsive";
                 Detail = "No recent status from the server worker. Wait for a fresh status or stop this server.";
+                Record(OperationalEvent.LobbyHeartbeatLost);
             }
             return;
         }
@@ -206,7 +283,41 @@ internal sealed class Cs16LobbySession : IDisposable
         {
             State = "failed";
             Detail = "The local lobby worker ended without reporting a terminal result.";
+            Record(OperationalEvent.LobbyWorkerLost);
         }
+    }
+
+    void RecordWorkerState()
+    {
+        if (Log?.Enabled != true) return;
+        switch (State)
+        {
+            case "running": Record(OperationalEvent.LobbyReady); break;
+            case "stopped": Record(OperationalEvent.LobbyStopped); break;
+            case "failed":
+                if (WidgetSettings.String(packet, "diagnostic_id") == "filesystem_mount_assertion" ||
+                    Detail == "HLDS stopped during startup on a filesystem_stdio.dll assertion (line 84, !m_bMounted).")
+                {
+                    Record(OperationalEvent.LobbyFilesystemMountAssertion);
+                    break;
+                }
+                Record(WidgetSettings.String(packet, "failure") switch
+                {
+                    "lan_unavailable" => OperationalEvent.LobbyLanUnavailable,
+                    "lan_ports_busy" => OperationalEvent.LobbyLanPortsBusy,
+                    "lan_ports_unknown" => OperationalEvent.LobbyLanPortsUnknown,
+                    _ => OperationalEvent.LobbyWorkerFailed
+                });
+                break;
+        }
+    }
+
+    void Record(OperationalEvent evt)
+    {
+        if (Log?.Enabled != true) return;
+        long? duration = logStartedAt > 0 && evt != OperationalEvent.LobbyStarting
+            ? (Stopwatch.GetTimestamp() - logStartedAt) * 1000 / Stopwatch.Frequency : (long?)null;
+        Log.Record(evt, logSession, duration);
     }
 
     public void Dispose()

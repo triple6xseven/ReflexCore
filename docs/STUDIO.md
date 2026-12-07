@@ -75,4 +75,15 @@ Open **Appearance → Typography Studio** to browse the curated collection and c
 
 ## Navigation history
 
-Use the arrow below the sidebar to go back. Mouse buttons 4 and 5 move backward and forward. Middle-click the arrow or the workspace background to switch between the last two pages. Right-click the arrow to choose a visited page. Studio keeps up to 64 visits in the current window. Opening another page after going back starts a new forward history.
+Use the arrow above **MCP settings** to go back. The arrow stays visible when the page list scrolls. Studio brings the active page into view after navigation or resizing. Decorative elements must never take layout priority over functional controls. The sidebar animation uses space left by the page list. Mouse buttons 4 and 5 move backward and forward. Middle-click the arrow or the workspace background to switch between the last two pages. Right-click the arrow to choose a visited page. Studio keeps up to 64 visits in the current window. Opening another page after going back starts a new forward history.
+
+
+## Logs
+
+Open **Logs** under **Engineering** to inspect Studio startup, owned CS 1.6 lobby transitions and ReflexVision capture. Filter by **ReflexVision** to see capture start, the first fresh preview frame, detached preview opening and terminal reasons. Preview events use a generated session ID and elapsed time. Window titles, process details and frame data stay out of the log. **Enable logging** is on by default and persists across Studio restarts. Disabling it stops recording new optional events. Execution receipts, safety data and recovery records follow their existing retention rules.
+
+The last 512 entries are kept in memory per Studio session. Each entry has a UTC timestamp with milliseconds, severity, component, event name and message. Lobby events can also include the temporary session ID and elapsed time since launch. Safe event descriptions are defined by the producer contract. The viewer does not ingest raw server logs, dialog bodies, account information, user paths or child process output. Older entries are evicted and counted. No data leaves the machine automatically.
+
+Filter by component, severity or text. **Pause display** keeps the displayed snapshot stationary while collection remains enabled. **Clear view** hides earlier entries from the display. **Copy selected** copies the selected messages. **Copy all** and **Save log** use all current retained messages, regardless of filter or view state. Saving opens the standard Windows dialog and writes UTF-8 text.
+
+The initial producers are Studio startup and owned CS 1.6 lobby lifecycle. Other components require individually qualified producers before their events appear here.

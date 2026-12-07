@@ -1,19 +1,34 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
-    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest)
+    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest,[switch]$IsolateServer,
+    [ValidateSet(0,1,2)][int]$OwnerMatchPerTeam)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
 $private=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $port=27164
+if($IsolateServer -and (!$ServiceRoot -or $ShowLan)){
+    throw 'The isolated server profile is available only for private Studio play.'
+}
 if ($ProbeVision) { $ProbeClient = $true }
+if($OwnerMatchPerTeam){
+    # This worker deliberately detaches from its console to submit fixed HLDS
+    # commands. CIM progress rendering needs a console buffer on PowerShell 5.1.
+    $ProgressPreference='SilentlyContinue'
+    if(!$ServiceRoot -or $ShowLan -or $DevTest -or $Client -or $UiSmoke -or $Probe -or
+       $ProbeRound -or $ProbeNormalRound -or $ProbeClient -or $InstallKeys){
+        throw 'Reflex match presets require a private Studio session.'
+    }
+    . (Join-Path $PSScriptRoot 'ReflexCore-CS16OwnerMatch.ps1')
+}
 if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke -or $InstallKeys -or $ServiceRoot)) {
     throw 'Choose the normal round probe by itself.'
 }
 . (Join-Path $PSScriptRoot 'CS16IntegrationProfile.ps1')
 . (Join-Path $PSScriptRoot 'CS16ProcessModules.ps1')
+if($IsolateServer){. (Join-Path $PSScriptRoot 'CS16LobbySandbox.ps1')}
 if($InstallKeys){
     Set-LobbyKeys $Client $assets
     [void][IO.Directory]::CreateDirectory($private)
@@ -82,7 +97,7 @@ function Get-LobbySteamRegistrationHint([string]$ClientPath){
         if($ClientPath -match '^[A-Za-z]:[\\/]'){
             $client=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ClientPath))
             if($client -and $library.StartsWith($client.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){
-                return 'Windows points to the selected CS folder for Steam. Open official Steam and select a supported Steam CS client.'
+                return 'Windows points to the selected CS folder for its Steam provider. Check the official Steam installation before retrying.'
             }
         }
         return $retry
@@ -143,25 +158,35 @@ namespace ReflexCore {
             return GetClassName(window, name, name.Capacity) != 0 && name.ToString() == expected;
         }
 
+        private static string ReadText(IntPtr window) {
+            var text = new StringBuilder(512);
+            UIntPtr size;
+            const uint GetText = 0x000D, AbortIfHungOrExiting = 0x22;
+            return SendMessageTimeout(window, GetText, (UIntPtr)text.Capacity, text, AbortIfHungOrExiting, 25, out size)
+                != IntPtr.Zero ? text.ToString() : String.Empty;
+        }
+
         public static string ReadDialog(uint process) {
             string kind = null;
             int remaining = 8;
             EnumWindows(delegate(IntPtr window, IntPtr state) {
                 if (!IsOwnedClass(window, process, "#32770") || !IsWindowVisible(window)) return true;
                 kind = "unknown";
+                var title = ReadText(window);
                 EnumChildWindows(window, delegate(IntPtr child, IntPtr childState) {
                     if (!IsOwnedClass(child, process, "Static")) return true;
                     --remaining;
-                    var text = new StringBuilder(512);
-                    UIntPtr size;
-                    const uint GetText = 0x000D, AbortIfHungOrExiting = 0x22;
-                    if (SendMessageTimeout(child, GetText, (UIntPtr)text.Capacity, text, AbortIfHungOrExiting, 25, out size) != IntPtr.Zero) {
-                        var message = text.ToString();
-                        if (message.IndexOf("Unable to initialize Steam", StringComparison.OrdinalIgnoreCase) >= 0)
-                            kind = "steam";
-                        else if (message.IndexOf("Failed to initialize authentication interface", StringComparison.OrdinalIgnoreCase) >= 0)
-                            kind = "authentication";
-                    }
+                    var message = ReadText(child);
+                    if (message.IndexOf("Unable to initialize Steam", StringComparison.OrdinalIgnoreCase) >= 0)
+                        kind = "steam";
+                    else if (message.IndexOf("Failed to initialize authentication interface", StringComparison.OrdinalIgnoreCase) >= 0)
+                        kind = "authentication";
+                    else if (title == "Microsoft Visual C++ Runtime Library" &&
+                             message.IndexOf("Assertion failed!", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                             message.IndexOf("filesystem_stdio.dll", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                             message.IndexOf("!m_bMounted", StringComparison.Ordinal) >= 0 &&
+                             message.IndexOf("Line: 84", StringComparison.OrdinalIgnoreCase) >= 0)
+                        kind = "filesystem_mount_assertion";
                     return remaining > 0 && kind == "unknown";
                 }, IntPtr.Zero);
                 return remaining > 0 && kind == "unknown";
@@ -176,27 +201,39 @@ namespace ReflexCore {
 }
 
 function Assert-LobbyServerHealthy($Server,$Evidence,[switch]$Starting,[string]$ClientPath){
+    $dialog=$null
+    if(!$Server.WaitForExit(0)){
+        $dialog=Get-LobbyFailureDialog $Server.Id
+    }
+    $mount='HLDS stopped during startup on a filesystem_stdio.dll assertion (line 84, !m_bMounted).'
     if($Evidence.failure){
         $failure=$Evidence.failure
         $checkSteam=$Evidence.steamFailure
+        if($dialog -ceq 'filesystem_mount_assertion'){$failure+=' '+$mount}
     }elseif($Server.WaitForExit(0)){
         $code=$Server.ExitCode
         $failure="HLDS exited (code $code)."
         $checkSteam=$Starting -and $code -eq -1
         if(!$checkSteam){$failure+=' Review its server log and repair the integration if the error recurs.'}
     }else{
-        $dialog=Get-LobbyFailureDialog $Server.Id
         if(!$dialog){return}
         $failure=Get-LobbySteamFailure $dialog
         $checkSteam=[bool]$failure
-        if(!$failure){
+        if($dialog -ceq 'filesystem_mount_assertion'){
+            $failure=$mount
+            # This shutdown assertion is distinct from a confirmed Steam error.
+            # Report the current registration as supporting evidence only.
+            if($Starting){$failure+=' '+(Get-LobbySteamRegistrationHint $ClientPath)}
+        }elseif(!$failure){
             $failure='HLDS opened an error dialog. Studio will stop the failed server. Review the server log or repair CS 1.6 Integration.'
         }
     }
     if($checkSteam){
         $failure+=' '+$(if($Starting){Get-LobbySteamRegistrationHint $ClientPath}else{'Open the official Steam desktop app and retry.'})
     }
-    throw $failure
+    $errorRecord=[InvalidOperationException]::new($failure)
+    if($dialog -ceq 'filesystem_mount_assertion'){$errorRecord.Data['LobbyDiagnosticId']=$dialog}
+    throw $errorRecord
 }
 
 function Stop-LobbyServer([Diagnostics.Process]$Server,[int]$Port){
@@ -342,8 +379,15 @@ function Start-Lobby {
     $script:logPath=Join-Path $lab 'qconsole.log'
     $script:offset=if(Test-Path $logPath){(Get-Item $logPath).Length}else{0}
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
-    $proc=Start-Process -FilePath $server -ArgumentList $argsLine -WorkingDirectory $lab -WindowStyle Hidden -PassThru
+    $proc=$null
     try{
+        if($IsolateServer){
+            if(!$profile.Manifest){throw 'The isolated server profile requires the managed CS 1.6 Integration.'}
+            $pins=Read-Cs16IntegrationJson (Join-Path $root 'packaging/cs16/upstream.json')
+            $proc=Start-Cs16SandboxServer $server $argsLine $game $settings.client_exe $ServiceRoot $pins.valve.'steamclient.dll' $port $isolationLease
+        }else{
+            $proc=Start-Process -FilePath $server -ArgumentList $argsLine -WorkingDirectory $lab -WindowStyle Hidden -PassThru
+        }
         [void]$proc.Handle
         $startup=[Diagnostics.Stopwatch]::StartNew()
         $endpointSeen=$false
@@ -352,7 +396,9 @@ function Start-Lobby {
             if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
             $evidence=Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession
             Assert-LobbyServerHealthy $proc $evidence -Starting -ClientPath $settings.client_exe
-            if(!$endpointSeen -and (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
+            if($IsolateServer){
+                $endpointSeen=Test-Cs16SandboxEndpoint $proc $port
+            }elseif(!$endpointSeen -and (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
                 $endpointSeen=$true
             }
             if($endpointSeen -and $evidence.configured -and $evidence.yapb -and $evidence.actor -and $evidence.engine -and $evidence.round){
@@ -369,6 +415,7 @@ function Start-Lobby {
                     }
                     Assert-LobbyServerHealthy $proc (Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession) `
                         -Starting -ClientPath $settings.client_exe
+                    if($IsolateServer){Assert-Cs16SandboxProvider $proc $script:lobbyIsolation.provider}
                     $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;endpoint="${bind}:$port";
                         server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant();
                         startup_stage='ready'}
@@ -386,13 +433,13 @@ function Start-Lobby {
     }catch{
         $startupError=$_
         try{
-            Stop-LobbyServer $proc $port
+            if($proc){Stop-LobbyServer $proc $port}
         }catch{
             $failure=[InvalidOperationException]::new(
                 "$($startupError.Exception.Message) Owned HLDS cleanup is unconfirmed.",$_.Exception)
             $failure.Data['LobbyCleanupUnconfirmed']=$true
             throw $failure
-        }finally{$proc.Dispose()}
+        }finally{if($proc){$proc.Dispose()}}
         throw $startupError
     }
 }

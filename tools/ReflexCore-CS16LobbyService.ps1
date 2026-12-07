@@ -179,10 +179,11 @@ function Set-InlineLearningMode([string]$Mode,[string]$RequestId=[Guid]::NewGuid
 
 function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
+        configured_endpoint=$(if($ShowLan -and $lanAddress -and $port){"${lanAddress}:$port"}else{''})
         state=$State;detail=$Detail;failure=$failure;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId
         selected_player=$selectedPlayer;join_detail=$joinDetail;join_revision=$joinRevision;dev_camera=$devCamera;dev_stop=$devStop
         join_offer=$(if($script:joinOffer -and $script:joinOffer.until -gt [DateTime]::UtcNow){$script:joinOffer.action}else{''})
-        join_restarting=[bool]$script:joinRestart}
+        join_restarting=[bool]$script:joinRestart;diagnostic_id=$diagnosticId}
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
 }
 
@@ -338,6 +339,7 @@ function Invoke-InlineLobby {
     $joinDetail=''
     $joinRevision=0
     $failure=$null
+    $diagnosticId=$null
     $inlineStarted=[DateTime]::UtcNow
     if(Test-InlineLobbyCancelled){
         Write-InlineLobbyState 'stopped' 'Lobby startup cancelled.' $null $null
@@ -353,6 +355,8 @@ function Invoke-InlineLobby {
     $script:devPrimary=$null
     $script:lanAddress=$null
     $script:port=27164
+    $script:lobbyIsolation=$null
+    $isolationLease=Join-Path $parent 'isolated-server.lease'
     $first=$false
     $instance=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
     $profileGate=$null
@@ -361,6 +365,9 @@ function Invoke-InlineLobby {
         if(!$first){$detail='A local lobby already owns the server.';return}
         $profileGate=[Threading.Mutex]::new($true,(Get-Cs16IntegrationMutexName $root),[ref]$profileOwned)
         if(!$profileOwned){throw 'CS 1.6 Integration Setup is working on this installation.'}
+        if([IO.File]::Exists($isolationLease)){
+            throw 'The previous isolated server shutdown is unconfirmed. Verify that its private Sandboxie box is empty before recovery.'
+        }
         $settings=(Get-LobbyConfiguration $root).Settings
         if($null -ne $settings.lobby_port){
             if($settings.lobby_port -isnot [int] -or $settings.lobby_port -lt 1024 -or $settings.lobby_port -gt 65533){
@@ -377,6 +384,32 @@ function Invoke-InlineLobby {
                 $failure='lan_ports_busy'
                 throw 'All LAN UDP ports (27015-27019) are in use. Retry after one becomes free, or start privately on this PC.'
             }
+        }
+        if($OwnerMatchPerTeam){
+            Write-InlineLobbyState 'starting' 'Preparing a private Reflex match.' $null $null
+            $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchPerTeam $port
+            $detail=if($script:lobbyWitness.client_map_compatible){
+                'Join T or CT to play, or choose Spectate.'
+            }else{
+                'Use a CS client with the matching Dust II map to join.'
+            }
+            $identity=Split-Path $inlineSession -Leaf
+            while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
+                $recent=Read-LobbyStartupLog $script:logPath $script:offset
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
+                if($script:lobbyIsolation -and !(Test-Cs16SandboxEndpoint $owned $port)){
+                    throw 'The private Reflex match lost its verified loopback endpoint.'
+                }
+                Write-InlineLobbyState 'running' $detail $null $script:lobbyWitness
+                Start-Sleep -Milliseconds 750
+            }
+            if(!(Test-InlineLobbyCancelled)){
+                $recent=Read-LobbyStartupLog $script:logPath $script:offset
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
+            }
+            $state='stopped'
+            $detail='Owned Reflex match stopped.'
+            return
         }
         Write-InlineLobbyState 'starting' 'Preparing the owned local lobby.' $null $null
         $owned=Start-Lobby
@@ -404,6 +437,9 @@ function Invoke-InlineLobby {
             if($script:lobbyWitness.startup_stage -eq 'ready' -and $now -ge $nextHealthCheck){
                 $nextHealthCheck=$now.AddSeconds(1)
                 Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
+                if($script:lobbyIsolation -and !(Test-Cs16SandboxEndpoint $owned $port)){
+                    throw 'The isolated server lost its private loopback endpoint.'
+                }
             }
             $devRequest=Read-InlineLobbyRequest 'dev-stop' @('stop')
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
@@ -486,17 +522,41 @@ function Invoke-InlineLobby {
         if(!$_.Exception.Data.Contains('LobbyCleanupUnconfirmed') -and (Test-InlineLobbyCancelled)){
             $state='stopped';$detail='Lobby startup cancelled.'
         }
-        else{$detail=$_.Exception.Message}
+        else{
+            $detail=$_.Exception.Message
+            if($_.Exception.Data['LobbyDiagnosticId'] -ceq 'filesystem_mount_assertion'){
+                $diagnosticId='filesystem_mount_assertion'
+            }
+        }
     }finally{
         try{
+            $serverReleased=$true
             if($owned){
-                try{Stop-LobbyServer $owned $port}
+                try{
+                    Stop-LobbyServer $owned $port
+                }
                 catch{
+                    $serverReleased=$false
                     if($state -ceq 'stopped'){$detail='Stop requested.'}
                     $state='failed'
                     $detail+=' Owned HLDS cleanup is unconfirmed.'
                 }
                 finally{$owned.Dispose()}
+            }
+            if($script:lobbyIsolation){
+                try{Close-Cs16SandboxServer $script:lobbyIsolation}
+                catch{
+                    $serverReleased=$false
+                    if($state -ceq 'stopped'){$detail='Stop requested.'}
+                    $state='failed'
+                    $detail+=" Isolated HLDS cleanup is unconfirmed. $($_.Exception.Message)"
+                }finally{
+                    if($script:lobbyIsolation.broker){$script:lobbyIsolation.broker.Dispose()}
+                }
+            }
+            if($OwnerMatchPerTeam -and $serverReleased -and ($owned -or $script:lobbyIsolation)){
+                try{Remove-Cs16OwnerMatch $inlineSession}
+                catch{$state='failed';$detail+=" The private match files could not be retired. $($_.Exception.Message)"}
             }
             if($script:joinRestart){$script:joinRestart.process.Dispose();$script:joinRestart=$null}
             if($script:devSpectator){

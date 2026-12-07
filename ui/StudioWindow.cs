@@ -43,8 +43,8 @@ public sealed partial class StudioWindow : Window
     readonly List<TextBlock> navLabels = new();
     readonly List<int> history = new();
     readonly DispatcherTimer pulse = new() { Interval = TimeSpan.FromSeconds(1) };
-    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow" };
-    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943" };
+    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow", "Logs" };
+    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943", "\uE9D5" };
     readonly string projectRoot;
     Theme current;
     int active = -1, historyIndex = -1;
@@ -81,12 +81,12 @@ public sealed partial class StudioWindow : Window
         animate = Fx.Fun = WidgetSettings.Bool(appearanceSettings, "theme_animations");
         motionSwitch.Put(animate);
         captionSwitch.Put(WidgetSettings.Bool(appearanceSettings, "themed_title_bar", true));
-        LoadLiving(); InitStudioButtons(); InitSurfaceStyles();
+        LoadLiving(); LoadOperationalLog(); InitStudioButtons(); InitSurfaceStyles();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
         var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory);
         SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
-        pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus();};
+        pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus(); if(active==LogsPage)RefreshLogs();};
         SourceInitialized+=(_,_)=>{
             StudioTaskbar.Register(new System.Windows.Interop.WindowInteropHelper(this).Handle,projectRoot);
             ApplyBackdrop();
@@ -94,7 +94,10 @@ public sealed partial class StudioWindow : Window
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
         StateChanged+=(_,_)=>{ UpdateStatusPolling(); RefreshBackground(); };
         IsVisibleChanged+=(_,_)=>UpdateStatusPolling();
-        SizeChanged+=(_,_)=>SizeRail();
+        SizeChanged+=(_,_)=>{
+            SizeRail();
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RevealActiveNavigation));
+        };
         MouseDown+=NavigationMouseDown;
         Closing+=(_,e)=>{if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;};
         Closed+=(_,_)=>{hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
@@ -163,15 +166,24 @@ public sealed partial class StudioWindow : Window
         sidebarLayout.Children.Add(mcpToggle);
         sidebarLayout.Children.Add(mcpSettings);
         SizeChanged+=(_,_)=>support.Content=ActualWidth<1000?"♥":"GitHub Support";
+
+        var back=BuildHistoryButton();
+        DockPanel.SetDock(back,Dock.Bottom);
+        sidebarLayout.Children.Add(back);
+
         var railScroll=new ScrollViewer { Content=rail, VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
         railScroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=Resources["LivingScroll"];
         var railInlay=living.QuietCurrent();
-        railInlay.Height=86;
-        SizeChanged+=(_,e)=>railInlay.Height=e.NewSize.Height>=760?86:28;
-        DockPanel.SetDock(railInlay,Dock.Bottom);
+        railInlay.Height=0;
+        railInlay.VerticalAlignment=VerticalAlignment.Bottom;
+        railInlay.IsHitTestVisible=false;
         GlassMaterial.Clip(railInlay,14);
-        sidebarLayout.Children.Add(railInlay);
-        sidebarLayout.Children.Add(railScroll);
+        // Paint the inlay only in unused rail space. It does not reserve a row.
+        railScroll.ScrollChanged+=(_,_)=>{
+            double unused=railScroll.ViewportHeight-railScroll.ExtentHeight;
+            railInlay.Height=Math.Max(0,Math.Min(86,unused));
+        };
+        sidebarLayout.Children.Add(new Grid { Children={railScroll,railInlay} });
         sidebar.Child=sidebarLayout;layout.Children.Add(sidebar);
         brand.Text="WORKSPACE";brand.FontSize=10;brand.FontWeight=FontWeights.SemiBold;brand.Margin=new Thickness(20,17,10,9);
         brand.SetResourceReference(TextBlock.ForegroundProperty,"Sub");rail.Children.Add(brand); navGroups.Add(brand);
@@ -184,7 +196,7 @@ public sealed partial class StudioWindow : Window
         navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
 
-        foreach (int index in new[]{ OverviewPage,0,QueuePage,SkillsPage,1,3,4,5,2,7,6 }) {
+        foreach (int index in new[]{ OverviewPage,0,QueuePage,SkillsPage,1,3,4,5,2,LogsPage,7,6 }) {
             string group = index==1 ? "RUNTIME" : index==2 ? "ENGINEERING" : index==7 ? "CUSTOMIZATION" : null;
             if(group!=null){
                 var label=Label(group,10,"Sub"); label.Margin=new Thickness(12,10,0,7);
@@ -198,7 +210,6 @@ public sealed partial class StudioWindow : Window
                 Padding=new Thickness(12,7,8,7),Margin=new Thickness(0,0,0,3),Cursor=Cursors.Hand};
             AutomationProperties.SetName(button,names[index]);button.Tag=index;button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
         }
-        rail.Children.Add(BuildHistoryButton());
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
         var stopper=LivingButton("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";
@@ -214,7 +225,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
         RefreshResourceBar();
         body.Children.Add(native);body.Children.Add(localPlay);body.Children.Add(overview);body.Children.Add(agentWorkspace);
-        body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
+        body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(logsWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
     }
     void SizeRail()
     {
@@ -239,6 +250,10 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         active=index;title.Text=names[index];
         bool showAppearance=index==6, showWidgets=index==7, showOverview=index==OverviewPage,
             showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;
+        bool showLogs=index==LogsPage;
+        if(showLogs && logsWorkspace.Children.Count==0)BuildLogsWorkspace();
+        logsWorkspace.Visibility=showLogs?Visibility.Visible:Visibility.Collapsed;
+        if(showLogs)RefreshLogs();
         bool showLocalPlay=index==3 && actions?.GameTool!=null;
         if(showLocalPlay && localPlay.Content==null)BuildLocalPlay();
         localPlay.Visibility=showLocalPlay?Visibility.Visible:Visibility.Collapsed;
@@ -254,7 +269,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         overview.Visibility=showOverview?Visibility.Visible:Visibility.Collapsed;
         agentWorkspace.Visibility=showNativeAgent?Visibility.Visible:Visibility.Collapsed;
         queueWorkspace.Visibility=showQueue?Visibility.Visible:Visibility.Collapsed;
-        native.Visibility=showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
+        native.Visibility=showLogs||showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
         var actionHost=showOverview && caption.Visibility==Visibility.Visible?captionActions:(Panel)pageHead.Child;
         if(pageActions.Parent!=actionHost)
         {
@@ -269,8 +284,10 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             button.SetResourceReference(Control.BackgroundProperty,chosen?"LivingNavActive":"TransparentBrush");
             button.SetResourceReference(Control.BorderBrushProperty,chosen?"GlassRim":"TransparentBrush");
         }
-        SizeRail();MoveNavMarker(DecorativeActive);ApplyBackdrop();RefreshBackground();RefreshLiving();
+        SizeRail();MoveNavMarker(DecorativeActive);RevealActiveNavigation();ApplyBackdrop();RefreshBackground();RefreshLiving();
     }
+    void RevealActiveNavigation() =>
+        navButtons.FirstOrDefault(button => (int)button.Tag == active && button.IsLoaded)?.BringIntoView();
     void MoveNavMarker(bool animateMarker)
     {
         if (navSurface == null || !navSurface.IsLoaded) return;
