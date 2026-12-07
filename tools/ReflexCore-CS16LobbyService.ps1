@@ -179,6 +179,7 @@ function Set-InlineLearningMode([string]$Mode,[string]$RequestId=[Guid]::NewGuid
 
 function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=(Split-Path $inlineSession -Leaf)
+        configured_endpoint=$(if($ShowLan -and $lanAddress -and $port){"${lanAddress}:$port"}else{''})
         state=$State;detail=$Detail;failure=$failure;port=[int]$port;actor=$Actor;server=$Witness;learning_request=$learningRequest;learning_request_id=$learningRequestId
         selected_player=$selectedPlayer;join_detail=$joinDetail;join_revision=$joinRevision;dev_camera=$devCamera;dev_stop=$devStop
         join_offer=$(if($script:joinOffer -and $script:joinOffer.until -gt [DateTime]::UtcNow){$script:joinOffer.action}else{''})
