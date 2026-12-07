@@ -38,7 +38,26 @@ internal sealed class Cs16LobbySession : IDisposable
     }
     internal bool FreshLearningPacket => FreshActorPacket && Actor("learning_session") == Identity;
     internal bool Active => worker != null;
-    internal bool Ready => Active && State == "running";
+    internal bool Ready => Active && State == "running" && (!OwnerMatch || VerifiedOwnerRoster);
+    internal int OwnerMatchPerTeam { get; private set; }
+    internal bool OwnerMatch => Active && OwnerMatchPerTeam > 0;
+    internal string OwnerMatchRoster => Ready && OwnerMatch
+        ? FormattableString.Invariant($"At round start: {OwnerMatchPerTeam} T and {OwnerMatchPerTeam} CT Reflex bots. Requested: {OwnerMatchPerTeam} per team.")
+        : "";
+    bool VerifiedOwnerRoster
+    {
+        get
+        {
+            if (!packet.TryGetValue("server", out var value) || !(value is Dictionary<string, object> server))
+                return false;
+            var endpoint = ValidateEndpoint(WidgetSettings.String(server, "endpoint"), WidgetSettings.Number(packet, "port", 0));
+            return WidgetSettings.String(server, "mode") == "owner-match" &&
+                WidgetSettings.String(server, "startup_stage") == "ready" &&
+                endpoint.StartsWith(LoopbackPrefix, StringComparison.Ordinal) &&
+                WidgetSettings.Number(server, "roster_t", 0) == OwnerMatchPerTeam &&
+                WidgetSettings.Number(server, "roster_ct", 0) == OwnerMatchPerTeam;
+        }
+    }
     internal string WorkerSession => Active ? Path.GetFileName(session) : "";
     internal string Identity => Ready ? WorkerSession : "";
     internal string JoinOffer => Ready ? WidgetSettings.String(packet, "join_offer") : "";
@@ -119,7 +138,7 @@ internal sealed class Cs16LobbySession : IDisposable
 
     internal string RequestSelectedPlayer(Process client, string mode, int user, bool preserveBindings)
     {
-        if (!Ready || client.HasExited || user < 0 || (mode != "connected" && mode != "disconnected"))
+        if (!Ready || OwnerMatch || client.HasExited || user < 0 || (mode != "connected" && mode != "disconnected"))
             throw new InvalidOperationException("The selected game or Studio server is no longer available.");
         string id = Guid.NewGuid().ToString("N");
         long created = client.StartTime.ToUniversalTime().ToFileTimeUtc();
@@ -132,9 +151,12 @@ internal sealed class Cs16LobbySession : IDisposable
     internal static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
     internal static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 
-    internal void Start(string root, bool advertise = false, bool devTest = false, bool isolateServer = false)
+    internal void Start(string root, bool advertise = false, bool devTest = false, bool isolateServer = false, int ownerMatchPerTeam = 0)
     {
         if (Active) return;
+        if (ownerMatchPerTeam < 0 || ownerMatchPerTeam > 2 || (ownerMatchPerTeam > 0 && (advertise || devTest)))
+            throw new InvalidOperationException("Reflex match presets require a private Studio session.");
+        OwnerMatchPerTeam = ownerMatchPerTeam;
         lanRequested = advertise;
         if (advertise) configuredLanAddress = "";
         else ReadPrivateCopyProfile(root);
@@ -149,14 +171,15 @@ internal sealed class Cs16LobbySession : IDisposable
         lastRead = DateTime.MinValue;
         packet.Clear();
         State = "starting";
-        Detail = "Starting the owned local lobby.";
+        Detail = OwnerMatchPerTeam > 0 ? "Preparing a private Reflex match." : "Starting the owned local lobby.";
         logStartedAt = Log?.Enabled == true ? Stopwatch.GetTimestamp() : 0;
         Record(OperationalEvent.LobbyStarting);
         using var owner = Process.GetCurrentProcess();
         string arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
             " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
             " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) +
-            (advertise ? " -ShowLan" : "") + (devTest ? " -DevTest" : "") + (isolateServer ? " -IsolateServer" : "");
+            (advertise ? " -ShowLan" : "") + (devTest ? " -DevTest" : "") + (isolateServer ? " -IsolateServer" : "") +
+            (OwnerMatchPerTeam > 0 ? " -OwnerMatchPerTeam " + OwnerMatchPerTeam.ToString(CultureInfo.InvariantCulture) : "");
         try
         {
             worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
@@ -181,6 +204,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal void Request(string kind, string value)
     {
         if (!Ready) throw new InvalidOperationException("The Studio server is not ready.");
+        if (OwnerMatch) throw new InvalidOperationException("Open Counter-Strike and use the private match join command.");
         if (kind != "join" && kind != "goal" && kind != "aim" && kind != "learning" && kind != "pilot-link" && kind != "dev-stop")
             throw new ArgumentOutOfRangeException(nameof(kind));
         WidgetSettings.Write(Path.Combine(session, kind + ".request"), value);
@@ -189,6 +213,7 @@ internal sealed class Cs16LobbySession : IDisposable
     internal string RequestLearning(string mode)
     {
         if (!Ready) throw new InvalidOperationException("The owned lobby is not running.");
+        if (OwnerMatch) throw new InvalidOperationException("Learning requires a local teammate session.");
         if (mode != "off" && mode != "observe" && mode != "learn") throw new ArgumentOutOfRangeException(nameof(mode));
         if (!packet.ContainsKey("learning_request_id"))
         {
@@ -233,6 +258,11 @@ internal sealed class Cs16LobbySession : IDisposable
                     string previous = State;
                     State = state == "running" || state == "starting" || state == "stopped" || state == "failed" ? state : "failed";
                     Detail = WidgetSettings.String(next, "detail", "Lobby status unavailable.");
+                    if (State == "running" && OwnerMatch && !VerifiedOwnerRoster)
+                    {
+                        State = "unresponsive";
+                        Detail = "The private match has not confirmed its roster and local endpoint.";
+                    }
                     if (State != previous) RecordWorkerState();
                 }
             }

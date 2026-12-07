@@ -6,6 +6,8 @@ In **CS 1.6 & Control**, choose **Private on this PC** or opt into **Show in LAN
 
 If the ordinary private server fails with a conflicting Steam provider, select **Private on this PC (isolated)** and start the same lobby. This optional profile requires Sandboxie Plus and the managed CS 1.6 Integration. The game client still joins outside the server's private box. The selected profile is remembered for private play and for **Start Dev test**. Studio verifies that the exact HLDS process, its bundled Valve provider, and its exclusive loopback endpoint are ready before offering Join.
 
+The private match candidate also uses this selection. Choose the private server profile before selecting **Reflex vs Reflex · 1v1** or **Reflex vs Reflex · 2v2**, then choose **Start private Reflex match**. Studio checks the server's round and roster before offering **Watch match**. Ordinary viewing uses the primary CS client. In the owned 2v2 backend trial the server reported four distinct players, two per team. Installed match selection and graphical spectator admission still require verification.
+
 To save the configured server address in the CS browser, use **Copy server address**. In CS, open **Find Servers > Favorites > Add a server**, paste the address and save it. A private address works on this PC.
 
 The default private address is `127.0.0.1:27164`. If Favorites already contains it and the running lobby is absent, use **Join Studio server**. An owned HLDS can reach a live round while its server-browser information queries time out.

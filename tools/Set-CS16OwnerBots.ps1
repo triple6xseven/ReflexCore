@@ -4,7 +4,8 @@ param(
     [ValidateSet('Plan','Install','Verify','Repair','Uninstall','Rollback')][string]$Action='Plan',
     [string]$Module,
     [string]$RoutesFolder,
-    [switch]$ConfirmServerOwner
+    [switch]$ConfirmServerOwner,
+    [switch]$PrivateMatchAlias
 )
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
@@ -19,6 +20,12 @@ $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($server))
 if($drive.DriveType -notin 'Fixed','Removable'){throw 'Run the installer on the computer that stores the selected server files.'}
 Assert-LobbyClientPath $server
 if(![IO.Directory]::Exists($server)){throw 'Select an existing server folder.'}
+if($PrivateMatchAlias){
+    $privateRoot=[IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'ReflexCore/runtime/cs16-lobby/owner-match-profile-v1/server'))
+    if($server -ine $privateRoot -or $Action -cnotin 'Install','Verify'){
+        throw 'The practice-map package belongs only to the private Studio match profile.'
+    }
+}
 $ownerAction=$Action -in 'Install','Repair','Uninstall','Rollback'
 if($ownerAction -and !$ConfirmServerOwner){throw 'Confirm authorization to change this stopped server with -ConfirmServerOwner.'}
 if(($Module -or $RoutesFolder) -and $Action -ne 'Install'){throw 'Supply the package only during Install.'}
@@ -184,6 +191,10 @@ try{
     # only a known source and all of its archived bytes are still verified.
     $package=$pins
     $four=$pins.four_actor_package
+    if($PrivateMatchAlias){
+        $four=$pins.private_alias_package
+        if(!$four){throw 'The private practice-map package lock is unavailable.'}
+    }
     if($four -and ($four.source -cnotmatch '^[a-f0-9]{40}$' -or
        $four.module_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $four.source -ceq $pins.source)){
         throw 'The four-actor owner-bot package lock is invalid.'
@@ -195,6 +206,9 @@ try{
     }elseif($four -and $Action -ceq 'Install' -and $Module -and
              (Get-FileState $Module $four.module_sha256) -ceq 'matching'){
         $package=$four
+    }
+    if($PrivateMatchAlias -and $package.source -cne $four.source){
+        throw 'The private match does not own the pinned practice-map package.'
     }
     $files=@([pscustomobject]@{path=$plugin;backup='owner.amxx';hash=$package.module_sha256})
     foreach($index in 0..3){
