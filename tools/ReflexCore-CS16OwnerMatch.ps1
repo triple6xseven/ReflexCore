@@ -8,7 +8,29 @@ function Get-Cs16OwnerMatchPath([string]$Session) {
        ![IO.Directory]::Exists($sessionPath)){
         throw 'Invalid Studio owner-match session.'
     }
-    Join-Path $sessionPath 'owner-server'
+    $server=Join-Path $parent 'owner-match-profile-v1/server'
+    Assert-LobbyClientPath $server
+    $server
+}
+
+function Assert-Cs16OwnerMatchStopped([string]$Directory) {
+    $image=Join-Path $Directory 'hlds.exe'
+    foreach($process in @(Get-Process hlds -ErrorAction SilentlyContinue)){
+        try {
+            if(!$process.HasExited -and (!$process.Path -or $process.Path -ieq $image)){
+                throw 'The private Reflex server is still running.'
+            }
+        }finally{$process.Dispose()}
+    }
+}
+
+function Write-Cs16OwnerMatchFile([string]$Path,[string]$Text) {
+    Assert-LobbyClientPath $Path
+    $stream=[IO.File]::Open($Path,'CreateNew','Write','None')
+    try{
+        $bytes=[Text.UTF8Encoding]::new($false).GetBytes($Text)
+        $stream.Write($bytes,0,$bytes.Length)
+    }finally{$stream.Dispose()}
 }
 
 function Test-Cs16OwnerMatchAsset([string]$Relative) {
@@ -111,7 +133,6 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
     $sessionId=Split-Path $Session -Leaf
     $commands=New-Cs16OwnerMatchConfig $sessionId $PerTeam
     $destination=Get-Cs16OwnerMatchPath $Session
-    if(Test-Path -LiteralPath $destination){throw 'The Studio owner-match session already has a server directory.'}
     if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
     $profile=Get-Cs16IntegrationProfile $StudioRoot
     if(!$profile){throw 'Install CS 1.6 Integration before starting a Reflex match.'}
@@ -149,42 +170,109 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
     }
     $cancel=[Func[bool]]{[bool](Test-InlineLobbyCancelled)}
     $relativePaths=$paths.ToArray()
-    $required=[ReflexCore.CS16.OwnerMatchAssets]::MeasureBytes($source,$relativePaths,$cancel)
-    $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($destination))
-    if(!$required -or $drive.AvailableFreeSpace -lt $required+192MB){
-        throw 'There is not enough local disk space to prepare the separate Reflex match.'
+    $parent=Split-Path $destination -Parent
+    $sealPath=Join-Path $parent 'sealed.json'
+    $lease=Join-Path $parent 'session.txt'
+    $existing=[IO.Directory]::Exists($destination)
+    Assert-Cs16OwnerMatchStopped $destination
+    if([IO.File]::Exists($lease)){
+        throw 'A prior Reflex match still owns the prepared profile. Check its Stop result before retrying.'
     }
-    Assert-LobbyClientPath $destination
-    [void][IO.Directory]::CreateDirectory($destination)
+    if($existing -ne [IO.File]::Exists($sealPath)){
+        throw 'The private Reflex match profile is incomplete. Keep it stopped for recovery.'
+    }
+    Assert-LobbyClientPath $parent
+    [void][IO.Directory]::CreateDirectory($parent)
+    Write-Cs16OwnerMatchFile $lease $sessionId
+    $directoryCreated=$false
+    $sealed=$existing
+    $reuseRejected=$false
     $success=$false
     try {
-        [ReflexCore.CS16.OwnerMatchAssets]::Copy($source,$destination,$relativePaths,$digests.ToArray(),$cancel)
-        Assert-Cs16IntegrationHash $ownership $profile.Record.ownership_sha256
-        if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
+        $recipe=(Get-FileHash -LiteralPath (Join-Path $StudioRoot 'tools/ReflexCore-CS16OwnerMatch.ps1')).Hash
+        $assetReader=(Get-FileHash -LiteralPath (Join-Path $StudioRoot 'tools/CS16OwnerMatchAssets.cs')).Hash
         $game=Join-Path $destination 'cstrike'
-        $liblist=Get-Cs16IntegrationChild $game 'liblist.gam'
-        $liblistText=[IO.File]::ReadAllText($liblist)
+        $utf8=[Text.UTF8Encoding]::new($false)
+        $newline=[Environment]::NewLine
+        $stockLiblist=Get-Cs16IntegrationChild $source 'cstrike/liblist.gam'
+        Assert-Cs16IntegrationHash $stockLiblist $upstream.valve.'cstrike/liblist.gam'
+        $liblistText=[IO.File]::ReadAllText($stockLiblist)
         $dll='(?im)^[ \t]*gamedll[ \t]+"dlls[\\/]mp\.dll"[ \t]*\r?$'
         if([regex]::Matches($liblistText,$dll).Count -ne 1){throw 'The stock match GameDLL entry could not be verified.'}
-        $utf8=[Text.UTF8Encoding]::new($false)
-        [IO.File]::WriteAllText($liblist,[regex]::Replace($liblistText,$dll,'gamedll "addons\metamod\dlls\metamod.dll"'),$utf8)
-        [IO.File]::WriteAllText((Get-Cs16IntegrationChild $game 'addons/metamod/plugins.ini'),
-            "win32 addons/amxmodx/dlls/amxmodx_mm.dll" + [Environment]::NewLine,$utf8)
-        [IO.File]::WriteAllText((Get-Cs16IntegrationChild $game 'addons/amxmodx/configs/plugins.ini'),
-            "; Studio owner match uses a separate owner registration." + [Environment]::NewLine,$utf8)
-        [IO.File]::WriteAllLines((Get-Cs16IntegrationChild $game 'rc_owner_match.cfg'),[string[]]$commands,$utf8)
+        $ownedLiblist=[regex]::Replace($liblistText,$dll,'gamedll "addons\metamod\dlls\metamod.dll"')
+        $meta="win32 addons/amxmodx/dlls/amxmodx_mm.dll"+$newline
+        $plugins="; Studio owner match uses a separate owner registration."+$newline
+        if($existing){
+            $reuseRejected=$true
+            $seal=Read-Cs16IntegrationJson $sealPath 4194304
+            if($seal.schema -cne 'reflexcore.cs16.owner-match-profile.v1' -or
+               $seal.integration -ine $profile.Record.ownership_sha256 -or
+               $seal.package -ine $qualified.module_sha256 -or $seal.recipe -ine $recipe -or $seal.assets -ine $assetReader){
+                throw 'The prepared match does not match the current integration or package. Keep it stopped for recovery.'
+            }
+            $expected=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach($file in $seal.files.PSObject.Properties){
+                if($file.Value -isnot [string] -or $file.Value -cnotmatch '^[A-F0-9]{64}$'){
+                    throw 'The prepared match inventory is invalid.'
+                }
+                $expected.Add($file.Name,$file.Value)
+            }
+            if($expected.Count -lt $paths.Count -or $expected.Count -gt $paths.Count+32){
+                throw 'The prepared match inventory is invalid.'
+            }
+            for($i=0;$i -lt $paths.Count;$i++){
+                if($paths[$i] -ceq 'cstrike/liblist.gam'){continue}
+                if(!$expected.ContainsKey($paths[$i]) -or $expected[$paths[$i]] -ine $digests[$i]){
+                    throw 'The prepared match inventory differs from the installed assets.'
+                }
+            }
+            [ReflexCore.CS16.OwnerMatchAssets]::Verify($destination,$expected,$cancel)
+        }else{
+            $required=[ReflexCore.CS16.OwnerMatchAssets]::MeasureBytes($source,$relativePaths,$cancel)
+            $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($destination))
+            if(!$required -or $drive.AvailableFreeSpace -lt $required+192MB){
+                throw 'There is not enough local disk space to prepare the separate Reflex match.'
+            }
+            Assert-LobbyClientPath $destination
+            [void][IO.Directory]::CreateDirectory($destination)
+            $directoryCreated=$true
+            [ReflexCore.CS16.OwnerMatchAssets]::Copy($source,$destination,$relativePaths,$digests.ToArray(),$cancel)
+            Assert-Cs16IntegrationHash $ownership $profile.Record.ownership_sha256
+            if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
+            [IO.File]::WriteAllText((Get-Cs16IntegrationChild $game 'liblist.gam'),$ownedLiblist,$utf8)
+            Write-Cs16OwnerMatchFile (Get-Cs16IntegrationChild $game 'addons/metamod/plugins.ini') $meta
+            Write-Cs16OwnerMatchFile (Get-Cs16IntegrationChild $game 'addons/amxmodx/configs/plugins.ini') $plugins
+        }
+        if(([IO.File]::ReadAllText((Get-Cs16IntegrationChild $game 'liblist.gam'))) -cne $ownedLiblist -or
+           ([IO.File]::ReadAllText((Get-Cs16IntegrationChild $game 'addons/metamod/plugins.ini'))) -cne $meta -or
+           ([IO.File]::ReadAllText((Get-Cs16IntegrationChild $game 'addons/amxmodx/configs/plugins.ini'))) -cne $plugins){
+            throw 'The private Reflex match loader configuration differs.'
+        }
+        $installer=Join-Path $StudioRoot 'tools/Set-CS16OwnerBots.ps1'
+        $result=if($existing){
+            (& $installer -ServerFolder $destination -Action Verify) | ConvertFrom-Json
+        }else{
+            (& $installer -ServerFolder $destination -Module $module -RoutesFolder $package -Action Install -ConfirmServerOwner) | ConvertFrom-Json
+        }
+        if($result.state -cne 'files-verified' -or $result.source -cne $qualified.source){
+            throw 'The verified four-actor Reflex package is unavailable in the match profile.'
+        }
+        if(!$existing){
+            $seal=[ordered]@{schema='reflexcore.cs16.owner-match-profile.v1'; integration=$profile.Record.ownership_sha256
+                package=$qualified.module_sha256;recipe=$recipe;assets=$assetReader
+                files=[ReflexCore.CS16.OwnerMatchAssets]::Inventory($destination,$cancel)}
+            Write-Cs16OwnerMatchFile $sealPath ($seal|ConvertTo-Json -Depth 4 -Compress)
+            $sealed=$true
+        }
+        $reuseRejected=$false
+        if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
         $rosterConfig=Get-Cs16IntegrationChild $game 'rc_owner_match_roster.cfg'
         $statusConfig=Get-Cs16IntegrationChild $game 'rc_owner_match_status.cfg'
-        [IO.File]::WriteAllLines($rosterConfig,[string[]]@(New-Cs16OwnerMatchRosterCommand $sessionId $PerTeam),$utf8)
-        [IO.File]::WriteAllLines($statusConfig,[string[]]@(New-Cs16OwnerMatchStatusCommand $sessionId),$utf8)
+        Write-Cs16OwnerMatchFile (Get-Cs16IntegrationChild $game 'rc_owner_match.cfg') (($commands -join $newline)+$newline)
+        Write-Cs16OwnerMatchFile $rosterConfig ((@(New-Cs16OwnerMatchRosterCommand $sessionId $PerTeam) -join $newline)+$newline)
+        Write-Cs16OwnerMatchFile $statusConfig ((@(New-Cs16OwnerMatchStatusCommand $sessionId) -join $newline)+$newline)
         $rosterConfigSha=(Get-FileHash -LiteralPath $rosterConfig).Hash
         $statusConfigSha=(Get-FileHash -LiteralPath $statusConfig).Hash
-        $installer=Join-Path $StudioRoot 'tools/Set-CS16OwnerBots.ps1'
-        $result=(& $installer -ServerFolder $destination -Module $module -RoutesFolder $package -Action Install -ConfirmServerOwner) | ConvertFrom-Json
-        if($result.state -cne 'files-verified' -or $result.source -cne $qualified.source){
-            throw 'The verified four-actor Reflex package was not installed in the match profile.'
-        }
-        if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
         $clientStockCompatible=$false
         if($profile.Settings.client_exe){
             try{
@@ -199,27 +287,39 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
         [pscustomobject]@{directory=$destination;exe=$exe;plugin=$installed;pluginSha=$qualified.module_sha256
             map=$map;mapSha=$upstream.valve.'cstrike/maps/de_dust2.bsp';clientStockCompatible=$clientStockCompatible
             rosterConfig=$rosterConfig;rosterConfigSha=$rosterConfigSha
-            statusConfig=$statusConfig;statusConfigSha=$statusConfigSha}
+            statusConfig=$statusConfig;statusConfigSha=$statusConfigSha;reusedProfile=$existing}
     }finally{
-        if(!$success){Remove-Cs16OwnerMatch $Session}
+        if(!$success){
+            if($reuseRejected){
+                # Refusal must preserve the unexpected profile exactly as found.
+                [IO.File]::Delete($lease)
+            }elseif($sealed){
+                Remove-Cs16OwnerMatch $Session
+            }elseif($directoryCreated){
+                # The current lease created this incomplete profile. Retain it
+                # on any uncertain cleanup and never admit it as sealed.
+                Clear-Cs16OwnerMatchIncomplete $Session
+                [IO.File]::Delete($sealPath)
+                [IO.File]::Delete($lease)
+            }else{
+                [IO.File]::Delete($lease)
+            }
+        }
     }
 }
 
-function Remove-Cs16OwnerMatch([string]$Session) {
-    $directory=Get-Cs16OwnerMatchPath $Session
-    if(![IO.Directory]::Exists($directory)){return}
-    # Caller must have confirmed the launched process and its UDP port stopped.
-    $image=Join-Path $directory 'hlds.exe'
-    foreach($process in @(Get-Process hlds -ErrorAction SilentlyContinue)){
-        try {
-            if(!$process.HasExited -and (!$process.Path -or $process.Path -ieq $image)){
-                throw 'The Reflex match ownership is not yet released.'
-            }
-        }finally{$process.Dispose()}
+function Clear-Cs16OwnerMatchIncomplete([string]$Session) {
+    $Directory=Get-Cs16OwnerMatchPath $Session
+    if(![IO.Directory]::Exists($Directory)){return}
+    $lease=Join-Path (Split-Path $Directory -Parent) 'session.txt'
+    Assert-LobbyClientPath $lease
+    if(([IO.File]::ReadAllText($lease)) -cne (Split-Path $Session -Leaf)){
+        throw 'The incomplete profile belongs to another Studio session.'
     }
+    Assert-Cs16OwnerMatchStopped $Directory
     # PowerShell 5.1 must not traverse a junction installed after staging.
     $pending=[Collections.Generic.Stack[string]]::new()
-    $pending.Push($directory)
+    $pending.Push($Directory)
     while($pending.Count){
         foreach($entry in [IO.Directory]::EnumerateFileSystemEntries($pending.Pop())){
             $attributes=[IO.File]::GetAttributes($entry)
@@ -229,8 +329,33 @@ function Remove-Cs16OwnerMatch([string]$Session) {
             if($attributes -band [IO.FileAttributes]::Directory){$pending.Push($entry)}
         }
     }
-    Assert-LobbyClientPath $directory
-    [IO.Directory]::Delete($directory,$true)
+    Assert-LobbyClientPath $Directory
+    [IO.Directory]::Delete($Directory,$true)
+}
+
+function Remove-Cs16OwnerMatch([string]$Session) {
+    $directory=Get-Cs16OwnerMatchPath $Session
+    $lease=Join-Path (Split-Path $directory -Parent) 'session.txt'
+    Assert-LobbyClientPath $lease
+    if(![IO.File]::Exists($lease)){return}
+    if(([IO.File]::ReadAllText($lease)) -cne (Split-Path $Session -Leaf)){
+        throw 'The private match still belongs to another Studio session.'
+    }
+    Assert-Cs16OwnerMatchStopped $directory
+    # The worker has confirmed exit and port release. Keep mutable match files
+    # with its receipt; the sealed assets remain ready for another session.
+    $archive=Join-Path $Session 'owner-match-log'
+    Assert-LobbyClientPath $archive
+    foreach($relative in 'qconsole.log','cstrike/rc_owner_match.cfg','cstrike/rc_owner_match_roster.cfg',
+                         'cstrike/rc_owner_match_status.cfg','cstrike/logs','cstrike/addons/amxmodx/logs'){
+        $source=Get-Cs16IntegrationChild $directory $relative
+        $target=Get-Cs16IntegrationChild $archive $relative
+        if(![IO.File]::Exists($source) -and ![IO.Directory]::Exists($source)){continue}
+        [void][IO.Directory]::CreateDirectory((Split-Path $target -Parent))
+        if([IO.Directory]::Exists($source)){[IO.Directory]::Move($source,$target)}
+        else{[IO.File]::Move($source,$target)}
+    }
+    [IO.File]::Delete($lease)
 }
 
 
@@ -296,7 +421,7 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
                     $teamCT=@($observed.roster | Where-Object team -eq 2).Count
                     $script:lobbyWitness=@{mode='owner-match';plugin_sha256=$match.pluginSha;map_sha256=$match.mapSha
                         server_pid=$process.Id;server_created=$process.StartTime.ToUniversalTime().ToFileTimeUtc()
-                        endpoint="$($bind):$matchPort";startup_stage='ready';roster=$observed.roster
+                        endpoint="$($bind):$matchPort";startup_stage='ready';roster=$observed.roster;reused_profile=$match.reusedProfile
                         roster_t=$teamT;roster_ct=$teamCT;client_stock_compatible=$match.clientStockCompatible}
                     return $process
                 }

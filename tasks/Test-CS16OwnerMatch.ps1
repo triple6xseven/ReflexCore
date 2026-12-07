@@ -120,11 +120,26 @@ try{
     if([IO.File]::Exists($resultFile)){throw 'Refused staging wrote a file.'}
     [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$targetFixture,$paths,$digests,$continue)
     if((Get-FileHash -LiteralPath $resultFile).Hash -cne $digest){throw 'Copied bytes differ.'}
+    $sealed=[ReflexCore.CS16.OwnerMatchAssets]::Inventory($targetFixture,$continue)
+    [ReflexCore.CS16.OwnerMatchAssets]::Verify($targetFixture,$sealed,$continue)
+    Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Verify($targetFixture,$sealed,$stop) } 'cancelled'
+    $extra=Join-Path $targetFixture 'unexpected.cfg'
+    try{
+        [IO.File]::WriteAllText($extra,'owned negative fixture')
+        Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Verify($targetFixture,$sealed,$continue) } 'inventory changed'
+    }finally{[IO.File]::Delete($extra)}
+    $extraLink=Join-Path $targetFixture 'unexpected-link'
+    try{
+        New-Item -ItemType Junction -Path $extraLink -Target $sourceFixture | Out-Null
+        Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Verify($targetFixture,$sealed,$continue) } 'linked files'
+    }finally{if([IO.Directory]::Exists($extraLink)){[IO.Directory]::Delete($extraLink,$false)}}
+    [IO.File]::AppendAllText($resultFile,' changed')
+    Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Verify($targetFixture,$sealed,$continue) } 'Prepared match file changed'
     Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$targetFixture,$paths,$digests,$continue) } 'already exists'
     [IO.File]::Delete($resultFile)
     [IO.File]::WriteAllText($file,'Changed after measuring the source file.')
     Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$targetFixture,$paths,$digests,$continue) } 'Integration file changed'
-    'PASS: staged bytes, traversal refusal, linked paths, cancellation, collision and changed-file checks.'
+    'PASS: staged bytes, sealed warm reuse, unexpected and changed files, links, cancellation and ownership checks.'
 }finally{
     if([IO.Directory]::Exists($link)){[IO.Directory]::Delete($link,$false)}
     foreach($path in $file,$resultFile){if([IO.File]::Exists($path)){[IO.File]::Delete($path)}}

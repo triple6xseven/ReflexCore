@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -86,6 +87,57 @@ namespace ReflexCore.CS16
                                 ". Restore the verified copy or open Setup to review repair.");
                     }
                 }
+            }
+        }
+
+        // A prepared match owns the whole tree. Refuse extra files as well as
+        // replacements so an unsealed loader or configuration cannot be reused.
+        public static Dictionary<string, string> Inventory(string root, Func<bool> cancelled)
+        {
+            root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
+            AssertPlainPath(root);
+            var pending = new Stack<string>();
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            pending.Push(root);
+            int count = 0;
+            using (var sha = SHA256.Create())
+            {
+                while (pending.Count != 0)
+                {
+                    foreach (string entry in Directory.EnumerateFileSystemEntries(pending.Pop()))
+                    {
+                        CheckCancellation(count, cancelled);
+                        if (++count > 16000)
+                            throw new InvalidDataException("The prepared match inventory exceeds its limit.");
+                        var attributes = File.GetAttributes(entry);
+                        if ((attributes & FileAttributes.ReparsePoint) != 0)
+                            throw new InvalidDataException("The prepared match contains linked files or folders.");
+                        if ((attributes & FileAttributes.Directory) != 0)
+                        {
+                            pending.Push(entry);
+                            continue;
+                        }
+                        string relative = entry.Substring(root.Length + 1).Replace('\\', '/');
+                        ChildPath(root, relative);
+                        using (var stream = File.OpenRead(entry))
+                            result.Add(relative, BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", ""));
+                    }
+                }
+            }
+            return result;
+        }
+
+        public static void Verify(string root, Dictionary<string, string> expected, Func<bool> cancelled)
+        {
+            var actual = Inventory(root, cancelled);
+            if (actual.Count != expected.Count)
+                throw new InvalidDataException("The prepared match file inventory changed.");
+            foreach (var file in actual)
+            {
+                string digest;
+                if (!expected.TryGetValue(file.Key, out digest) ||
+                    !string.Equals(file.Value, digest, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Prepared match file changed: " + Path.GetFileName(file.Key) + ".");
             }
         }
     }
