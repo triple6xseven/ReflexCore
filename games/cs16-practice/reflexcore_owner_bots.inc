@@ -1,13 +1,21 @@
 // This build uses the server console's existing authority. It does not
 // register player commands or delegate console execution to player flags.
 #define OWNER_BOT_LIMIT 4
+#if defined REFLEXCORE_PRIVATE_OWNER_MATCH_BUILD
+    #define OWNER_BOTS_MAP "de_reflex_dust2"
+#else
+    #define OWNER_BOTS_MAP "de_dust2"
+#endif
 new bool:g_owner_bots_busy;
 
 bool:owner_bots_routes_ready()
 {
     new map[32];
     get_mapname(map, charsmax(map));
-    return equal(map,"de_dust2") && g_nav_count>1 && g_nav_site[0]>=0 &&
+#if defined REFLEXCORE_PRIVATE_OWNER_MATCH_BUILD
+    if(get_cvar_num("sv_lan")!=1) return false;
+#endif
+    return equal(map,OWNER_BOTS_MAP) && g_nav_count>1 && g_nav_site[0]>=0 &&
         g_nav_site[1]>=0 && g_nav_site[0]!=g_nav_site[1];
 }
 
