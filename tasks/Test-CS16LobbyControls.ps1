@@ -25,7 +25,7 @@ try{
     $refused=$false
     try{[void](Resolve-LobbyClient $directory $null)}catch{$refused=$true}
     if(!$refused){throw 'Missing primary client silently selected a different installation.'}
-    & (Join-Path $PSScriptRoot 'Test-CS16LobbyJoin.ps1') -Fixture $directory
+    & (Join-Path $PSScriptRoot 'Test-CS16LobbyJoin.ps1')
 
     # Reproduce the final write retaining the last polled file timestamp.
     $assembly=[Reflection.Assembly]::LoadFrom((Resolve-Path (Join-Path $root 'ui/bin/Release/net48/ReflexCore.Studio.dll')).Path)
