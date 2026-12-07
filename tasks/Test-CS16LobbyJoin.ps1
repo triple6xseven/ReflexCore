@@ -64,7 +64,7 @@ $script:quickJoinTargets=@{}
 function Get-Process {$script:processes}
 function Get-LobbyModulePaths {}
 function Get-ConnectedLobbyPlayer {}
-function Test-InlineLobbyCancelled {return $false}
+function Test-InlineLobbyCancelled {return [bool]$script:fixtureStop}
 function Get-OrdinaryPlayerImage($ClientProcess){$ClientProcess.Path}
 function Set-LobbyKeysForRunningClient {return $false}
 function Start-PrimaryLobbyClient($Image,$Address,$Port,[switch]$PreserveBindings){
@@ -198,6 +198,23 @@ try{
     $snapshot.teammate_userid='0'
     if((Read-InlineDevState $snapshot $scope).pid){throw 'Camera admitted a missing actor.'}
     $snapshot.teammate_userid='18'
+    $snapshot.dev_spectator_port='0'
+    $script:devSpectator.timedOut=$true
+    $script:devSpectator.until=[datetime]::UtcNow.AddSeconds(-1)
+    try{
+        $closed=Read-InlineDevState $snapshot $scope '19'
+        if($closed.pid -or $closed.retry_actor -cne '18' -or !$script:devSpectator.timedOut -or
+           [IO.File]::Exists($script:devSpectator.ticket)){throw 'An obsolete actor reset the camera ticket.'}
+        $script:fixtureStop=$true
+        [void](Read-InlineDevState $snapshot $scope '18')
+        if(!$script:devSpectator.timedOut -or [IO.File]::Exists($script:devSpectator.ticket)){throw 'Retry crossed Stop.'}
+        $script:fixtureStop=$false
+        $opened=Read-InlineDevState $snapshot $scope '18'
+        if($opened.pid -or $script:devSpectator.timedOut -or
+           [IO.File]::ReadAllText($script:devSpectator.ticket).Trim() -cne "$scope 127.0.0.1:$($script:devSpectator.port)" -or
+           $script:sandboxLaunches -ne 1){throw 'Retry did not reuse the existing spectator or falsely confirmed its camera.'}
+    }finally{[IO.File]::Delete($script:devSpectator.ticket);$script:fixtureStop=$false}
+    $snapshot.dev_spectator_port=[string]$script:devSpectator.port
     $camera=Read-InlineDevState $snapshot $scope
     if($camera.pid -cne [string]$spectator.Id -or $camera.actor_userid -cne '18' -or
        $camera.spectator_port -cne $snapshot.dev_spectator_port){throw 'Current spectator camera lost its actor or socket.'}

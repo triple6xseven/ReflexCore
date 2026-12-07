@@ -250,7 +250,7 @@ function Request-InlineDevClose([string]$SessionId){
     'No owned game window could be verified for closing.'
 }
 
-function Read-InlineDevState($Actor,[string]$SessionId){
+function Read-InlineDevState($Actor,[string]$SessionId,[string]$RetryActor=''){
     if(!$Actor -or ($Actor.actor_session -cne $SessionId -and $Actor.learning_session -cne $SessionId)){return}
     $result=@{}
     [int]$hostPort=0
@@ -283,6 +283,15 @@ function Read-InlineDevState($Actor,[string]$SessionId){
             $result.actor_userid=$Actor.teammate_userid
         }else{
             $now=[DateTime]::UtcNow
+            if($launch.timedOut -and $Actor.actor_session -ceq $SessionId -and
+               $Actor.teammate_userid -cmatch '^[1-9][0-9]{0,9}$'){
+                $result.retry_actor=[string]$Actor.teammate_userid
+                if($RetryActor -ceq $result.retry_actor -and !(Test-InlineLobbyCancelled)){
+                    $launch.until=$now.AddSeconds(50)
+                    $launch.timedOut=$false
+                    $launch.nextTicket=$now
+                }
+            }
             if($now -le $launch.until -and $now -ge $launch.nextTicket){
                 Write-InlineLobbyFile $launch.ticket "$SessionId 127.0.0.1:$($launch.port)"
                 $launch.nextTicket=$now.AddSeconds(3)
@@ -439,6 +448,7 @@ function Invoke-InlineLobby {
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
             if($join -ceq 'devtest'){$devStart='start';$join=$null}
             if($devRequest){
+                [void](Read-InlineLobbyRequest 'dev-camera' @())
                 $devCamera=$null
                 $devFailure=''
                 $devJoinDetail=''
@@ -512,7 +522,8 @@ function Invoke-InlineLobby {
             catch{$joinDetail='Could not finish joining the selected client. Check the game window and choose Join Studio server again.'}
             if($script:devRunning -and ($now-$devCameraRead).TotalSeconds -ge 0.8){
                 $devCameraRead=$now
-                $devCamera=Read-InlineDevState $actor $identity
+                $retryActor=Read-InlineLobbyRequest 'dev-camera' @([string]$actor.teammate_userid)
+                $devCamera=Read-InlineDevState $actor $identity $retryActor
                 if(!$devCamera){$devCamera=@{}}
                 if(!$script:devSpectator -and !$devFailure -and $devCamera.player_pid -and $actor.host_team -cin 't','ct' -and
                     $actor.teammate_userid -and $actor.teammate_userid -cne '0'){
@@ -539,7 +550,8 @@ function Invoke-InlineLobby {
                 }elseif(!$script:devSpectator){
                     $devCamera.detail='Waiting to verify the ordinary player before opening Sandboxie.'
                 }elseif($script:devSpectator.timedOut){
-                    $devCamera.detail='No verified ReflexCore camera from Sandboxie. Check the spectator window, then stop and start Dev test to retry.'
+                    $devCamera.detail=if($devCamera.retry_actor){'The spectator is connected. Use Retry spectator camera to select ReflexCore again.'}
+                        else{'Waiting for the configured Sandboxie spectator to reconnect to this server.'}
                 }else{
                     $devCamera.detail='Sandboxie launched. Waiting for its ReflexCore camera.'
                 }

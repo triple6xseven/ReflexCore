@@ -248,6 +248,15 @@ public sealed partial class StudioWindow
             devPreviewDeadline = DateTime.UtcNow.AddSeconds(15);
         }));
         reopenDevPreview.Visibility = Visibility.Collapsed;
+        var retryDevCamera = Add(rows, "Retry spectator camera", () => PlayAction(() =>
+        {
+            csLobby.Refresh();
+            var actor = csLobby.DevCamera("retry_actor");
+            if (devSession.Length != 0 && !devWaitingToStop && devSession == csLobby.Identity &&
+                actor.Length != 0 && actor == csLobby.Actor("teammate_userid"))
+                csLobby.Request("dev-camera", actor);
+        }));
+        retryDevCamera.Visibility = Visibility.Collapsed;
         reopenDevPreview.ToolTip = "Reopen the verified spectator preview while keeping the current game and player connection.";
         Space(play, devStatus, 3);
         var layoutActions = new WrapPanel();
@@ -435,6 +444,8 @@ public sealed partial class StudioWindow
                 else if (devStreamOpened) devStatus.Text = "Waiting for current server and spectator status.";
             }
             reopenDevPreview.Visibility = canReopenDevPreview ? Visibility.Visible : Visibility.Collapsed;
+            retryDevCamera.Visibility = devSession.Length != 0 && !devWaitingToStop && devSession == csLobby.Identity &&
+                csLobby.DevCamera("retry_actor").Length != 0 ? Visibility.Visible : Visibility.Collapsed;
             if (DateTime.UtcNow >= nextLayoutSave)
             {
                 devLayout.Remember();
