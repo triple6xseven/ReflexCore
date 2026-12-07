@@ -95,6 +95,15 @@ public sealed partial class StudioWindow
         var ages = new List<double>(120);
         var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
         var nextStopRead = 0L;
+        Guid? logCapture = null;
+        long logStartedAt = 0;
+        bool loggedFirstFrame = false;
+
+        void RecordCapture(OperationalEvent evt)
+        {
+            if (logCapture.HasValue)
+                logs.Record(evt, logCapture, time.ElapsedMilliseconds - logStartedAt);
+        }
 
         void UpdateButtons()
         {
@@ -173,8 +182,10 @@ public sealed partial class StudioWindow
             prompt.Text = message;
             prompt.Visibility = Visibility.Visible;
         }
-        void StopPreview(string message)
+        void StopPreview(string message, OperationalEvent reason = OperationalEvent.VisionStopped)
         {
+            RecordCapture(reason);
+            logCapture = null;
             timer.Stop();
             if (capture != null) { capture.Dispose(); capture = null; }
             ResetDetector();
@@ -193,6 +204,11 @@ public sealed partial class StudioWindow
         void StartPreview()
         {
             if (source.SelectedItem is not VisionWindowSource selected) return;
+            RecordCapture(OperationalEvent.VisionStopped);
+            logCapture = Guid.NewGuid();
+            logStartedAt = time.ElapsedMilliseconds;
+            loggedFirstFrame = false;
+            RecordCapture(OperationalEvent.VisionStarting);
             timer.Stop();
             capture?.Dispose();
             capture = null;
@@ -217,7 +233,7 @@ public sealed partial class StudioWindow
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
                                        ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
-            { StopPreview("Capture unavailable: " + ex.Message); }
+            { StopPreview("Capture unavailable: " + ex.Message, OperationalEvent.VisionLaunchFailed); }
             UpdateButtons();
         }
         void RefreshSources()
@@ -231,7 +247,7 @@ public sealed partial class StudioWindow
                 if (capture != null && !Array.Exists(sources, item => captureSource != null &&
                     item.Pid == captureSource.Pid && item.Window == captureSource.Window &&
                     item.CreationFileTime == captureSource.CreationFileTime))
-                    StopPreview("Capture source closed or changed. Select the current window.");
+                    StopPreview("Capture source closed or changed. Select the current window.", OperationalEvent.VisionSourceLost);
                 source.ItemsSource = sources;
                 source.SelectedIndex = index >= 0 ? index : (sources.Length == 1 ? 0 : -1);
                 if (capture == null && sources.Length == 0) state.Text = "Open CS 1.6 and refresh the source list.";
@@ -291,6 +307,7 @@ public sealed partial class StudioWindow
                 UpdateButtons();
             };
             stream.Show();
+            RecordCapture(OperationalEvent.VisionDetached);
             UpdateButtons();
         }
 
@@ -298,12 +315,18 @@ public sealed partial class StudioWindow
         timer.Tick += (_, _) =>
         {
             if (capture == null) return;
-            var sourceState = capture.State;
-            if (sourceState == VisionCaptureState.SourceLost || sourceState == VisionCaptureState.ProtocolError ||
-                sourceState == VisionCaptureState.Unsupported || sourceState == VisionCaptureState.AccessDenied ||
-                sourceState == VisionCaptureState.Unresponsive)
+            OperationalEvent? failure = capture.State switch
             {
-                StopPreview(capture.Status);
+                VisionCaptureState.SourceLost => OperationalEvent.VisionSourceLost,
+                VisionCaptureState.ProtocolError => OperationalEvent.VisionProtocolError,
+                VisionCaptureState.Unsupported => OperationalEvent.VisionUnsupported,
+                VisionCaptureState.AccessDenied => OperationalEvent.VisionAccessDenied,
+                VisionCaptureState.Unresponsive => OperationalEvent.VisionUnresponsive,
+                _ => null
+            };
+            if (failure.HasValue)
+            {
+                StopPreview(capture.Status, failure.Value);
                 return;
             }
             var now = time.ElapsedMilliseconds;
@@ -312,7 +335,7 @@ public sealed partial class StudioWindow
                 nextStopRead = now + 250;
                 if (File.GetLastWriteTimeUtc(Path.Combine(projectRoot, "data", "bridge", "global-stop.signal")) >= capturedSince)
                 {
-                    StopPreview("Preview stopped by global stop.");
+                    StopPreview("Preview stopped by global stop.", OperationalEvent.VisionGlobalStop);
                     return;
                 }
             }
@@ -328,6 +351,11 @@ public sealed partial class StudioWindow
                     if (streamImage != null) streamImage.Source = frame;
                 }
                 frame.WritePixels(new Int32Rect(0, 0, data.Width, data.Height), pixels, data.Stride, 0);
+                if (!loggedFirstFrame)
+                {
+                    loggedFirstFrame = true;
+                    RecordCapture(OperationalEvent.VisionFirstFrame);
+                }
                 presented = data;
                 if (generation == data.Generation && sequence > 0) superseded += Math.Max(0, data.Sequence - sequence - 1);
                 sequence = data.Sequence;
