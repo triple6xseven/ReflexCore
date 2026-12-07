@@ -245,7 +245,21 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
             }else{$readySince=$null}
             Start-Sleep -Milliseconds 200
         }
-        throw 'HLDS did not confirm the requested Reflex roster and a live round within 40 seconds.'
+        $failure=[InvalidOperationException]::new('HLDS did not confirm the requested Reflex roster and a live round within 40 seconds.')
+        # Retain exact startup milestones before the owned profile is removed.
+        $failure.Data['OwnerMatchStartup']=[ordered]@{
+            map=($recent -match '(?im)-{4,} Mapchange to de_dust2 -{4,}')
+            plugin=($recent -match '(?im)^\s*\[\s*\d+\]\s+\d+\s+ReflexCore Owner Bots\s+[^\r\n]+\s+running\s*$')
+            config=$recent.Contains("REFLEX_OWNER_CONFIG_$sessionId")
+            routes_refused=$recent.Contains('Owner bots require the prepared Dust II routes.')
+            owner_command_unknown=($recent -match '(?im)^Unknown command "?rc_reflex_owner_bots"?\s*$')
+            owner_admissions=[regex]::Matches($recent,'(?im)^\[ReflexCore\] The server admitted the owned Reflex bot\.[ \t]*\r?$').Count
+            roster_rows=[regex]::Matches($recent,'(?m)^Reflex roster ').Count
+            insecure_engine=($recent -match '(?im)^\s*VAC secure mode disabled\.')
+            round=($recent -match '(?m)^L [^\r\n]*: World triggered "Round_Start"')
+            owned_endpoint=[bool](Get-NetUDPEndpoint -LocalAddress $bind -LocalPort $matchPort -OwningProcess $process.Id -ErrorAction SilentlyContinue)
+        }
+        throw $failure
     }catch{
         $failure=$_
         try{
