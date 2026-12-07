@@ -88,7 +88,7 @@ public sealed partial class StudioWindow
         }));
         AddAction(LivingButton("Copy selected", () => CopyLogEntries(logList.SelectedItems.Cast<LogEntry>().OrderBy(entry => entry.Id))));
         AddAction(LivingButton("Copy all", () => CopyLogEntries(logs.Snapshot())));
-        AddAction(LivingButton("Save logâ€¦", SaveOperationalLog));
+        AddAction(LivingButton("Save log…", SaveOperationalLog));
         controls.Children.Add(actions);
 
         var filters = new WrapPanel();
@@ -166,8 +166,8 @@ public sealed partial class StudioWindow
             index++;
         }
         while (logRows.Count > index) logRows.RemoveAt(logRows.Count - 1);
-        logCount.Text = entries.Length + " shown Â· " + displayedLog.Length + " retained" +
-            (logs.Dropped > 0 ? " Â· " + logs.Dropped + " older entries dropped" : "");
+        logCount.Text = entries.Length + " shown · " + displayedLog.Length + " retained" +
+            (logs.Dropped > 0 ? " · " + logs.Dropped + " older entries dropped" : "");
         ScrollToLatestLog();
     }
 
