@@ -19,6 +19,8 @@ Prioritize ReflexCore as a local autonomous desktop agent. Use the existing Rust
 Maintain the Counter-Strike adapter, deterministic game controller and existing product regressions. Freeze expansion of handwritten tactics, roster size and game-specific infrastructure. Preserve the existing CS requirements and evidence. Measure cognitive behavior through decisions that genuinely use the cognitive runtime.
 ## Engineering quality
 
+Decorative elements must never take layout priority over functional controls.
+
 Prefer the smallest reliable implementation that meets the verified requirement. Avoid speculative architecture and repeat qualification only when a relevant input, artifact, configuration or verifier has changed.
 
 Design every user-facing workflow so Steve Jobs would be satisfied with its usability. Start from the user's goal, bring frequent actions forward, minimize clicks and decisions, and progressively disclose advanced options. Keep ordinary actions available during optional checks. Give loading states a bounded outcome and failures a useful recovery action. Preserve accessible names, keyboard navigation, legible typography and responsive layout. Qualify actual interactions at ordinary desktop resolutions and DPI settings. See [Studio UX and interaction verification](docs/STUDIO.md#usability).
