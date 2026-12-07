@@ -281,13 +281,15 @@ public sealed partial class StudioWindow
             stream.ContextMenu = menu;
             stream.Closed += (_, _) =>
             {
-                if (devStream) devLayout.Remember();
+                bool closedDevStream = devStream;
+                if (closedDevStream) devLayout.Remember();
                 devStream = false;
                 stream = null;
                 streamImage = null;
                 streamBoxes = null;
                 streamDetection = null;
-                if ((!localPlay.IsVisible || WindowState == WindowState.Minimized) && capture != null) StopPreview("Preview stopped.");
+                if (capture != null && (closedDevStream || !localPlay.IsVisible || WindowState == WindowState.Minimized))
+                    StopPreview("Preview stopped.");
                 UpdateButtons();
             };
             stream.Show();
@@ -445,11 +447,11 @@ public sealed partial class StudioWindow
         };
         return (pid, created) =>
         {
+            if (capture != null && !devStream) return false;
             RefreshSources();
             if (source.ItemsSource is not VisionWindowSource[] windows) return false;
             var selected = Array.Find(windows, item => item.Pid == pid && item.CreationFileTime == created);
             if (selected == null) return false;
-            if (stream != null && !devStream) stream.Close();
             source.SelectedItem = selected;
             if (capture == null || captureSource == null || captureSource.Pid != selected.Pid ||
                 captureSource.Window != selected.Window || captureSource.CreationFileTime != selected.CreationFileTime)

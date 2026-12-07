@@ -276,8 +276,11 @@ function Read-InlineDevState($Actor,[string]$SessionId){
     if(!$spectator){return $result}
     try {
         if([string]$launch.port -ceq $Actor.dev_spectator_port){
+            if($Actor.teammate_userid -cnotmatch '^[1-9][0-9]{0,9}$'){return $result}
             $result.pid=[string]$spectator.Id
             $result.created=[string]$launch.created
+            $result.spectator_port=[string]$launch.port
+            $result.actor_userid=$Actor.teammate_userid
         }else{
             $now=[DateTime]::UtcNow
             if($now -le $launch.until -and $now -ge $launch.nextTicket){

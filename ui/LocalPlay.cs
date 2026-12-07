@@ -166,6 +166,7 @@ public sealed partial class StudioWindow
         DateTime devDeadline = DateTime.MinValue, devPreviewDeadline = DateTime.MinValue, nextLayoutSave = DateTime.MinValue;
         int devCameraPid = 0;
         long devCameraCreated = 0;
+        string devCameraActor = "";
         string devSession = "";
         bool devRequested = false, devStreamOpened = false, devPlayerRequested = false;
         bool devOwnsServer = false, devWaitingToStop = false;
@@ -186,6 +187,7 @@ public sealed partial class StudioWindow
             devRequested = devStreamOpened = devPlayerRequested = false;
             devCameraPid = 0;
             devCameraCreated = 0;
+            devCameraActor = "";
             devPreviewDeadline = DateTime.MinValue;
             using var studio = Process.GetCurrentProcess();
             devLayout.Track("studio", new System.Windows.Interop.WindowInteropHelper(this).Handle, studio.Id,
@@ -210,6 +212,23 @@ public sealed partial class StudioWindow
             if (devOwnsServer && csLobby.Active) csLobby.Stop();
             devSession = "";
         }));
+        var reopenDevPreview = Add(rows, "Reopen Dev preview", () => PlayAction(() =>
+        {
+            csLobby.Refresh();
+            if (devSession.Length == 0 || devWaitingToStop || devSession != csLobby.Identity ||
+                !csLobby.TryGetDevCamera(out var cameraPid, out var cameraCreated))
+            {
+                devStatus.Text = "Waiting for a verified ReflexCore spectator camera.";
+                return;
+            }
+            if (devCameraActor == csLobby.Actor("teammate_userid") &&
+                readDevVision(cameraPid, cameraCreated) == DevVisionPresentation.Presented) return;
+            stopDevVision();
+            devStreamOpened = false;
+            devPreviewDeadline = DateTime.UtcNow.AddSeconds(15);
+        }));
+        reopenDevPreview.Visibility = Visibility.Collapsed;
+        reopenDevPreview.ToolTip = "Reopen the verified spectator preview while keeping the current game and player connection.";
         Space(play, devStatus, 3);
         var layoutActions = new WrapPanel();
         Space(play, layoutActions, 3);
@@ -279,6 +298,7 @@ public sealed partial class StudioWindow
             spectator.IsEnabled = csLobby.Ready && !csLobby.RestartingClient && devSession.Length == 0;
             dev.IsEnabled = devSession.Length == 0;
             stopDev.IsEnabled = devSession.Length != 0 && !devWaitingToStop;
+            bool canReopenDevPreview = false;
             if (devSession.Length != 0)
             {
                 if (devWaitingToStop)
@@ -305,15 +325,16 @@ public sealed partial class StudioWindow
                         csLobby.Request("dev-start", "start");
                         devRequested = true;
                     }
-                    int.TryParse(csLobby.DevCamera("pid"), out var cameraPid);
-                    long.TryParse(csLobby.DevCamera("created"), out var cameraCreated);
-                    bool cameraKnown = cameraPid > 0 && cameraCreated > 0;
-                    if (cameraKnown && (devCameraPid != cameraPid || devCameraCreated != cameraCreated))
+                    bool cameraKnown = csLobby.TryGetDevCamera(out var cameraPid, out var cameraCreated);
+                    string cameraActor = csLobby.Actor("teammate_userid");
+                    if (cameraKnown && (devCameraPid != cameraPid || devCameraCreated != cameraCreated ||
+                        devCameraActor != cameraActor))
                     {
                         if (devStreamOpened) stopDevVision?.Invoke();
                         devStreamOpened = false;
                         devCameraPid = cameraPid;
                         devCameraCreated = cameraCreated;
+                        devCameraActor = cameraActor;
                         devPreviewDeadline = DateTime.UtcNow.AddSeconds(15);
                     }
                     if (!devStreamOpened && cameraKnown && DateTime.UtcNow < devPreviewDeadline)
@@ -338,11 +359,13 @@ public sealed partial class StudioWindow
                     if (devStreamOpened)
                     {
                         var presentation = cameraKnown ? readDevVision(cameraPid, cameraCreated) : DevVisionPresentation.Unavailable;
+                        canReopenDevPreview = cameraKnown && presentation != DevVisionPresentation.Presented;
                         string preview = presentation switch
                         {
                             DevVisionPresentation.Presented => "ReflexVision is watching ReflexCore.",
-                            DevVisionPresentation.Conflicting => "ReflexVision preview does not match the current spectator. Check the stream.",
-                            _ => "ReflexVision preview unavailable. Restore its windows or restart Dev test."
+                            DevVisionPresentation.Conflicting => "The preview does not match the current spectator. Use Reopen Dev preview.",
+                            _ => cameraKnown ? "Preview unavailable. Restore its windows or use Reopen Dev preview."
+                                : "Waiting for a verified ReflexCore spectator camera."
                         };
                         devStatus.Text = playerConnected ? preview + " " + playerReady : preview;
                     }
@@ -350,9 +373,12 @@ public sealed partial class StudioWindow
                     {
                         string status = csLobby.DevCamera("detail");
                         if (cameraKnown)
-                            status = DateTime.UtcNow < devPreviewDeadline
-                                ? "The spectator camera is ready. Opening ReflexVision."
-                                : "ReflexVision could not open the verified spectator window. Check Vision or restart Dev test.";
+                        {
+                            canReopenDevPreview = DateTime.UtcNow >= devPreviewDeadline;
+                            status = canReopenDevPreview
+                                ? "Could not open the spectator preview. Close any other Vision preview, then use Reopen Dev preview."
+                                : "The spectator camera is ready. Opening ReflexVision.";
+                        }
                         else if (status.Length == 0)
                             status = "Waiting for the ordinary client. Use Join Studio server if needed, then choose T or CT.";
                         devStatus.Text = playerConnected ? status + " " + playerReady : status;
@@ -360,6 +386,7 @@ public sealed partial class StudioWindow
                 }
                 else if (devStreamOpened) devStatus.Text = "Waiting for current server and spectator status.";
             }
+            reopenDevPreview.Visibility = canReopenDevPreview ? Visibility.Visible : Visibility.Collapsed;
             if (DateTime.UtcNow >= nextLayoutSave)
             {
                 devLayout.Remember();

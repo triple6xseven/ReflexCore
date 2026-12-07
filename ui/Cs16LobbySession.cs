@@ -115,6 +115,22 @@ internal sealed class Cs16LobbySession : IDisposable
     internal string DevCamera(string key) =>
         Ready && packet.TryGetValue("dev_camera", out var source) && source is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
+
+    internal bool TryGetDevCamera(out int pid, out long created)
+    {
+        pid = 0;
+        created = 0;
+        var spectatorPort = DevCamera("spectator_port");
+        var actorUser = DevCamera("actor_userid");
+        return FreshActorPacket &&
+            int.TryParse(spectatorPort, NumberStyles.None, CultureInfo.InvariantCulture, out var port) &&
+            port >= 1024 && port <= 65535 && spectatorPort == Actor("dev_spectator_port") &&
+            uint.TryParse(actorUser, NumberStyles.None, CultureInfo.InvariantCulture, out var user) &&
+            user > 0 && actorUser == Actor("teammate_userid") &&
+            int.TryParse(DevCamera("pid"), NumberStyles.None, CultureInfo.InvariantCulture, out pid) && pid > 0 &&
+            long.TryParse(DevCamera("created"), NumberStyles.None, CultureInfo.InvariantCulture, out created) && created > 0;
+    }
+
     internal string DevStop => Ready ? WidgetSettings.String(packet, "dev_stop") : "";
 
     internal string RequestSelectedPlayer(Process client, string mode, int user, bool preserveBindings)

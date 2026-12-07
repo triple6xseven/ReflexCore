@@ -171,13 +171,18 @@ function Get-NetUDPEndpoint { if($script:spectatorEndpoint){[pscustomobject]@{Ow
 function Get-LobbyModulePaths { 'SbieDll.dll' }
 $witness=Join-Path $Fixture "client-$($script:devSpectator.port).live"
 try{
-    $snapshot=@{actor_session=$scope;dev_spectator_port=[string]$script:devSpectator.port}
+    $snapshot=@{actor_session=$scope;dev_spectator_port=[string]$script:devSpectator.port;teammate_userid='18'}
     $script:freshCamera=$true
     function Read-InlineActor {if($script:freshCamera){return $snapshot}}
     if((Read-InlineDevState $snapshot $scope).pid){throw 'Camera evidence admitted a process without its current client witness.'}
     [IO.File]::WriteAllText($witness,'local-client')
     if((Read-InlineDevState $snapshot 'different').pid){throw 'Camera crossed the worker session.'}
-    if((Read-InlineDevState $snapshot $scope).pid -cne [string]$spectator.Id){throw 'Current verified spectator camera was lost.'}
+    $snapshot.teammate_userid='0'
+    if((Read-InlineDevState $snapshot $scope).pid){throw 'Camera admitted a missing actor.'}
+    $snapshot.teammate_userid='18'
+    $camera=Read-InlineDevState $snapshot $scope
+    if($camera.pid -cne [string]$spectator.Id -or $camera.actor_userid -cne '18' -or
+       $camera.spectator_port -cne $snapshot.dev_spectator_port){throw 'Current spectator camera lost its actor or socket.'}
     $script:spectatorEndpoint=$false
     [IO.File]::Delete($witness)
     if((Read-InlineDevState $snapshot $scope).pid){throw 'Camera reused a disconnected spectator as fresh evidence.'}
