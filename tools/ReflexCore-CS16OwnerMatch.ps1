@@ -350,6 +350,7 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
         $success=$true
         [pscustomobject]@{directory=$destination;exe=$exe;plugin=$installed;pluginSha=$qualified.module_sha256
             map=$map;mapSha=$mapSha;clientMapCompatible=($clientMap -ceq $map)
+            client=$profile.Settings.client_exe;providerSha=$upstream.valve.'steamclient.dll'
             rosterConfig=$rosterConfig;rosterConfigSha=$rosterConfigSha
             statusConfig=$statusConfig;statusConfigSha=$statusConfigSha;reusedProfile=$existing}
     }finally{
@@ -461,7 +462,11 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
         try{
             $env:SteamAppId='10'
             $env:SteamGameId='10'
-            $process=Start-Process -FilePath $match.exe -ArgumentList $arguments -WorkingDirectory $match.directory -WindowStyle Hidden -PassThru
+            if($IsolateServer){
+                $process=Start-Cs16SandboxServer $match.exe $arguments (Join-Path $match.directory 'cstrike') $match.client $Session $match.providerSha $matchPort $isolationLease -OwnerMatch
+            }else{
+                $process=Start-Process -FilePath $match.exe -ArgumentList $arguments -WorkingDirectory $match.directory -WindowStyle Hidden -PassThru
+            }
         }finally{
             $env:SteamAppId=$priorApp
             $env:SteamGameId=$priorGame
@@ -488,6 +493,7 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
             if($bound){
                 if($null -eq $engineSince){$engineSince=$clock.Elapsed.TotalSeconds}
                 if(!$rosterSubmitted -and $clock.Elapsed.TotalSeconds-$engineSince -ge 1){
+                    if($IsolateServer){Assert-Cs16SandboxProvider $process $script:lobbyIsolation.provider}
                     Assert-Cs16IntegrationHash $match.rosterConfig $match.rosterConfigSha
                     if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
                     [ReflexCore.CS16.OwnerConsole]::RunMatchConfig($process,$false)
@@ -536,7 +542,8 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
         $failure=$_
         try{
             if($process){Stop-LobbyServer $process $matchPort}
-            Remove-Cs16OwnerMatch $Session
+            # The worker must confirm the complete box handoff before archiving the profile.
+            if(!$script:lobbyIsolation){Remove-Cs16OwnerMatch $Session}
         }catch{
             $cleanup=[InvalidOperationException]::new("$($failure.Exception.Message) Owned HLDS cleanup is unconfirmed.",$_.Exception)
             $cleanup.Data['LobbyCleanupUnconfirmed']=$true

@@ -59,7 +59,10 @@ public sealed partial class StudioWindow
         var access = new ComboBox { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 245 };
         access.Items.Add("Private on this PC");
         access.Items.Add("Show in LAN browser");
-        access.SelectedIndex = 0;
+        access.Items.Add("Private on this PC (isolated)");
+        var privateServerPreference = Path.Combine(projectRoot, "data", "settings", "cs16-private-server.json");
+        int SavedPrivateProfile() => WidgetSettings.Bool(WidgetSettings.Read(privateServerPreference), "isolated") ? 2 : 0;
+        access.SelectedIndex = SavedPrivateProfile();
         AutomationProperties.SetName(access, "Lobby visibility");
         Space(play, access, 8);
         var accessHint = Detail("");
@@ -69,11 +72,20 @@ public sealed partial class StudioWindow
                 accessHint.Text = "Refresh Find Servers → LAN in CS. If the lobby is missing, use Join Studio server or Copy server address for Favorites.";
             else if (csLobby.JoinAddress.Length > 0)
                 accessHint.Text = "Private servers stay off the LAN list. Use Join Studio server or Copy server address for Favorites.";
+            else if (!csLobby.Active && access.SelectedIndex == 2)
+                accessHint.Text = "Uses Sandboxie Plus to isolate the private server's Steam provider. The ordinary client stays outside.";
             else
                 accessHint.Text = !csLobby.Active && csLobby.State != "failed" && access.SelectedIndex == 1
                     ? "Other players on your private network can join. Start only on a trusted network." : "";
         }
-        access.SelectionChanged += (_, _) => RefreshAccessHint(csLobby.HasLanEndpoint);
+        access.SelectionChanged += (_, _) =>
+        {
+            RefreshAccessHint(csLobby.HasLanEndpoint);
+            if (access.SelectedIndex is 0 or 2)
+                PlayAction(() => WidgetSettings.Write(privateServerPreference,
+                    access.SelectedIndex == 2 ? "{\"isolated\":true}" : "{\"isolated\":false}"));
+        };
+        RefreshAccessHint(csLobby.HasLanEndpoint);
         Space(play, accessHint, 2);
         Space(play, rows, 10);
 
@@ -107,7 +119,7 @@ public sealed partial class StudioWindow
         {
             if (csLobby.Active) return;
             commandFeedback.Text = "";
-            csLobby.Start(projectRoot, access.SelectedIndex == 1, devTest, devTest ? 0 : preset.SelectedIndex);
+            csLobby.Start(projectRoot, access.SelectedIndex == 1, devTest, access.SelectedIndex == 2, devTest ? 0 : preset.SelectedIndex);
             state.Text = "Server starting…";
             notice.Text = csLobby.Detail;
             RefreshServerActions();
@@ -124,12 +136,12 @@ public sealed partial class StudioWindow
         }));
         preset.SelectionChanged += (_, _) =>
         {
-            if (preset.SelectedIndex > 0) access.SelectedIndex = 0;
+            if (preset.SelectedIndex > 0 && access.SelectedIndex == 1) access.SelectedIndex = SavedPrivateProfile();
             RefreshServerActions();
         };
         var retryPrivate = Add(rows, "Start privately on this PC", () => PlayAction(() =>
         {
-            access.SelectedIndex = 0;
+            access.SelectedIndex = SavedPrivateProfile();
             StartSelectedServer();
         }));
         var networkSettings = Add(rows, "Windows network settings", () => PlayAction(() =>
@@ -210,7 +222,7 @@ public sealed partial class StudioWindow
             devOwnsServer = !csLobby.Active;
             if (devOwnsServer)
             {
-                access.SelectedIndex = 0;
+                if (access.SelectedIndex == 1) access.SelectedIndex = SavedPrivateProfile();
                 StartSelectedServer(devTest: true);
             }
             devSession = csLobby.WorkerSession;
