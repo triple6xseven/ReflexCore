@@ -36,37 +36,61 @@ function New-Cs16OwnerMatchConfig([string]$SessionId,[int]$PerTeam) {
     'log on'
     'meta list'
     'amxx plugins'
+    "echo REFLEX_OWNER_CONFIG_$SessionId"
+}
+
+function New-Cs16OwnerMatchRosterCommand([string]$SessionId,[int]$PerTeam) {
+    if($SessionId -cnotmatch '^[a-f0-9]{32}$' -or $PerTeam -notin 1,2){
+        throw 'Invalid Reflex match preset.'
+    }
+    "echo REFLEX_OWNER_ADMISSION_$SessionId"
     'rc_reflex_owner_bots enable'
     for($i=0;$i -lt $PerTeam;$i++){
         'rc_reflex_owner_bots add_t'
         'rc_reflex_owner_bots add_ct'
     }
-    "echo REFLEX_OWNER_ROSTER_$SessionId"
-    'rc_reflex_owner_bots status'
-    "echo REFLEX_OWNER_CONFIG_$SessionId"
+    'sv_restart 1'
+    "echo REFLEX_OWNER_RESTART_$SessionId"
 }
 
-function Read-Cs16OwnerMatchEvidence([string]$Recent,[string]$SessionId,[int]$PerTeam) {
+function New-Cs16OwnerMatchStatusCommand([string]$SessionId) {
+    if($SessionId -cnotmatch '^[a-f0-9]{32}$'){throw 'Invalid Reflex match session.'}
+    "echo REFLEX_OWNER_ROSTER_$SessionId"
+    'rc_reflex_owner_bots status'
+    "echo REFLEX_OWNER_STATUS_$SessionId"
+}
+
+function Read-Cs16OwnerMatchProgress([string]$Recent,[string]$SessionId,[int]$PerTeam) {
+    $result=[pscustomobject]@{engine_ready=$false;round_ready=$false;roster=$null}
     if($SessionId -cnotmatch '^[a-f0-9]{32}$' -or $PerTeam -notin 1,2){return}
+    $config=[regex]::Matches($Recent,"(?m)^REFLEX_OWNER_CONFIG_$SessionId[ \t]*\r?$")
+    if($config.Count -ne 1){return $result}
+    $boot=$Recent.Substring(0,$config[0].Index)
     if($Recent -notmatch '(?im)^\s*\[\s*\d+\]\s+\d+\s+ReflexCore Owner Bots\s+[^\r\n]+\s+running\s*$' -or
        $Recent -match '(?im)^\s*\[\s*\d+\]\s+\d+\s+ReflexCore Local Lobby\s+' -or
-       $Recent -notmatch '(?im)-{4,} Mapchange to de_dust2 -{4,}'){
-        return
+       $boot -notmatch '(?im)-{4,} Mapchange to de_dust2 -{4,}'){
+        return $result
     }
-    $begin=[regex]::Escape("REFLEX_OWNER_ROSTER_$SessionId")
-    $end=[regex]::Escape("REFLEX_OWNER_CONFIG_$SessionId")
-    $blocks=[regex]::Matches($Recent,"(?ms)^$begin[ \t]*\r?\n(.*?)^$end[ \t]*\r?\n")
-    if($blocks.Count -ne 1){return}
-    $block=$blocks[0]
-    $after=$Recent.Substring($block.Index+$block.Length)
-    if($after -notmatch '(?im)^\s*VAC secure mode disabled\.' -or
-       $after -notmatch '(?m)^L [^\r\n]*: World triggered "Round_Start"'){
-        return
-    }
+    $afterConfig=$Recent.Substring($config[0].Index+$config[0].Length)
+    if($afterConfig -notmatch '(?im)^\s*VAC secure mode disabled\.'){return $result}
+    $result.engine_ready=$true
+    $admission=[regex]::Matches($afterConfig,"(?ms)^REFLEX_OWNER_ADMISSION_$SessionId[ \t]*\r?\n(.*?)^REFLEX_OWNER_RESTART_$SessionId[ \t]*\r?\n")
+    if($admission.Count -ne 1){return $result}
+    $admitted=[regex]::Matches($admission[0].Groups[1].Value,
+        '(?m)^\[ReflexCore\] The server admitted the owned Reflex bot\.[ \t]*\r?$')
+    if($admitted.Count -ne 2*$PerTeam){return $result}
+    $afterRestart=$afterConfig.Substring($admission[0].Index+$admission[0].Length)
+    $status=[regex]::Matches($afterRestart,"(?ms)^REFLEX_OWNER_ROSTER_$SessionId[ \t]*\r?\n(.*?)^REFLEX_OWNER_STATUS_$SessionId[ \t]*\r?\n")
+    $roundTrace=if($status.Count){$afterRestart.Substring(0,$status[0].Index)}else{$afterRestart}
+    if($roundTrace -notmatch '(?m)^L [^\r\n]*: World triggered "Round_Start"'){return $result}
+    $result.round_ready=$true
+    if($status.Count -ne 1){return $result}
+
+    $body=$status[0].Groups[1].Value
     $pattern='(?m)^Reflex roster slot=([1-8]) userid=([1-9]\d{0,7}) life=([1-9]\d{0,7}) team=([12])\r?$'
-    $lines=[regex]::Matches($block.Groups[1].Value,$pattern)
+    $lines=[regex]::Matches($body,$pattern)
     if($lines.Count -ne 2*$PerTeam -or
-       [regex]::Matches($block.Groups[1].Value,'(?m)^Reflex roster ').Count -ne $lines.Count){return}
+       [regex]::Matches($body,'(?m)^Reflex roster ').Count -ne $lines.Count){return $result}
     $roster=@(foreach($row in $lines){
         [pscustomobject]@{
             slot=[int]$row.Groups[1].Value; userid=[int]$row.Groups[2].Value
@@ -77,9 +101,10 @@ function Read-Cs16OwnerMatchEvidence([string]$Recent,[string]$SessionId,[int]$Pe
        @($roster | Group-Object userid | Where-Object Count -ne 1).Count -or
        @($roster | Where-Object team -eq 1).Count -ne $PerTeam -or
        @($roster | Where-Object team -eq 2).Count -ne $PerTeam){
-        return
+        return $result
     }
-    [pscustomobject]@{roster=$roster}
+    $result.roster=$roster
+    $result
 }
 
 function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam) {
@@ -148,6 +173,12 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
         [IO.File]::WriteAllText((Get-Cs16IntegrationChild $game 'addons/amxmodx/configs/plugins.ini'),
             "; Studio owner match uses a separate owner registration." + [Environment]::NewLine,$utf8)
         [IO.File]::WriteAllLines((Get-Cs16IntegrationChild $game 'rc_owner_match.cfg'),[string[]]$commands,$utf8)
+        $rosterConfig=Get-Cs16IntegrationChild $game 'rc_owner_match_roster.cfg'
+        $statusConfig=Get-Cs16IntegrationChild $game 'rc_owner_match_status.cfg'
+        [IO.File]::WriteAllLines($rosterConfig,[string[]]@(New-Cs16OwnerMatchRosterCommand $sessionId $PerTeam),$utf8)
+        [IO.File]::WriteAllLines($statusConfig,[string[]]@(New-Cs16OwnerMatchStatusCommand $sessionId),$utf8)
+        $rosterConfigSha=(Get-FileHash -LiteralPath $rosterConfig).Hash
+        $statusConfigSha=(Get-FileHash -LiteralPath $statusConfig).Hash
         $installer=Join-Path $StudioRoot 'tools/Set-CS16OwnerBots.ps1'
         $result=(& $installer -ServerFolder $destination -Module $module -RoutesFolder $package -Action Install -ConfirmServerOwner) | ConvertFrom-Json
         if($result.state -cne 'files-verified' -or $result.source -cne $qualified.source){
@@ -166,7 +197,9 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
         $map='de_dust2'
         $success=$true
         [pscustomobject]@{directory=$destination;exe=$exe;plugin=$installed;pluginSha=$qualified.module_sha256
-            map=$map;mapSha=$upstream.valve.'cstrike/maps/de_dust2.bsp';clientStockCompatible=$clientStockCompatible}
+            map=$map;mapSha=$upstream.valve.'cstrike/maps/de_dust2.bsp';clientStockCompatible=$clientStockCompatible
+            rosterConfig=$rosterConfig;rosterConfigSha=$rosterConfigSha
+            statusConfig=$statusConfig;statusConfigSha=$statusConfigSha}
     }finally{
         if(!$success){Remove-Cs16OwnerMatch $Session}
     }
@@ -201,9 +234,9 @@ function Remove-Cs16OwnerMatch([string]$Session) {
 }
 
 
-function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam) {
+function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam,[int]$MatchPort=27164) {
     $bind='127.0.0.1'
-    $matchPort=27164
+    if($MatchPort -lt 1024 -or $MatchPort -gt 65533){throw 'Invalid private match port.'}
     if(Get-NetUDPEndpoint -LocalPort $matchPort -ErrorAction SilentlyContinue){throw 'The local match port is already in use.'}
     $match=Initialize-Cs16OwnerMatch $StudioRoot $Session $PerTeam
     $sessionId=Split-Path $Session -Leaf
@@ -211,6 +244,10 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
     $script:offset=0
     $process=$null
     try {
+        if(!('ReflexCore.CS16.OwnerConsole' -as [type])){
+            Add-Type -LiteralPath (Join-Path $StudioRoot 'tools/CS16OwnerConsole.cs')
+        }
+        [ReflexCore.CS16.OwnerConsole]::ReleasePrivateWorkerConsole()
         if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
         $arguments="-console -game cstrike -nomaster -insecure -condebug +ip $bind +sv_lan 1 -port $matchPort +maxplayers 8 +servercfgfile rc_owner_match.cfg +map $($match.map)"
         $priorApp=$env:SteamAppId
@@ -226,20 +263,41 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
         if(!$process){throw 'The owned Reflex match server could not start.'}
         [void]$process.Handle
         $clock=[Diagnostics.Stopwatch]::StartNew()
+        $engineSince=$null
         $readySince=$null
+        $rosterSubmitted=$false
+        $statusSubmitted=$false
         while($clock.Elapsed.TotalSeconds -lt 40){
             if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
             $recent=Read-LobbyStartupLog $script:logPath $script:offset
             Assert-LobbyServerHealthy $process (Get-LobbyStartupEvidence $recent $sessionId) -Starting -ClientPath ''
-            $observed=Read-Cs16OwnerMatchEvidence $recent $sessionId $PerTeam
-            if($observed -and (Get-NetUDPEndpoint -LocalAddress $bind -LocalPort $matchPort -OwningProcess $process.Id -ErrorAction SilentlyContinue)){
+            $observed=Read-Cs16OwnerMatchProgress $recent $sessionId $PerTeam
+            $bound=$observed.engine_ready -and [bool](Get-NetUDPEndpoint -LocalAddress $bind -LocalPort $matchPort -OwningProcess $process.Id -ErrorAction SilentlyContinue)
+            if($bound){
+                if($null -eq $engineSince){$engineSince=$clock.Elapsed.TotalSeconds}
+                if(!$rosterSubmitted -and $clock.Elapsed.TotalSeconds-$engineSince -ge 1){
+                    Assert-Cs16IntegrationHash $match.rosterConfig $match.rosterConfigSha
+                    if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
+                    [ReflexCore.CS16.OwnerConsole]::RunMatchConfig($process,$false)
+                    $rosterSubmitted=$true
+                }
+                if($rosterSubmitted -and !$statusSubmitted -and $observed.round_ready){
+                    Assert-Cs16IntegrationHash $match.statusConfig $match.statusConfigSha
+                    if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
+                    [ReflexCore.CS16.OwnerConsole]::RunMatchConfig($process,$true)
+                    $statusSubmitted=$true
+                }
+            }else{$engineSince=$null}
+            if($bound -and $statusSubmitted -and $observed.roster){
                 if($null -eq $readySince){$readySince=$clock.Elapsed.TotalSeconds}
                 if($clock.Elapsed.TotalSeconds-$readySince -ge 1){
                     Assert-Cs16IntegrationHash $match.plugin $match.pluginSha
+                    $teamT=@($observed.roster | Where-Object team -eq 1).Count
+                    $teamCT=@($observed.roster | Where-Object team -eq 2).Count
                     $script:lobbyWitness=@{mode='owner-match';plugin_sha256=$match.pluginSha;map_sha256=$match.mapSha
                         server_pid=$process.Id;server_created=$process.StartTime.ToUniversalTime().ToFileTimeUtc()
                         endpoint="$($bind):$matchPort";startup_stage='ready';roster=$observed.roster
-                        client_stock_compatible=$match.clientStockCompatible}
+                        roster_t=$teamT;roster_ct=$teamCT;client_stock_compatible=$match.clientStockCompatible}
                     return $process
                 }
             }else{$readySince=$null}
@@ -251,6 +309,8 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
             map=($recent -match '(?im)-{4,} Mapchange to de_dust2 -{4,}')
             plugin=($recent -match '(?im)^\s*\[\s*\d+\]\s+\d+\s+ReflexCore Owner Bots\s+[^\r\n]+\s+running\s*$')
             config=$recent.Contains("REFLEX_OWNER_CONFIG_$sessionId")
+            roster_submitted=$rosterSubmitted
+            status_submitted=$statusSubmitted
             routes_refused=$recent.Contains('Owner bots require the prepared Dust II routes.')
             owner_command_unknown=($recent -match '(?im)^Unknown command "?rc_reflex_owner_bots"?\s*$')
             owner_admissions=[regex]::Matches($recent,'(?im)^\[ReflexCore\] The server admitted the owned Reflex bot\.[ \t]*\r?$').Count

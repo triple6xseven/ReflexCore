@@ -1,7 +1,8 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
-    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest)
+    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest,
+    [ValidateSet(0,1,2)][int]$OwnerMatchPerTeam)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
@@ -9,6 +10,13 @@ $assets=Join-Path $root 'games/cs16-practice'
 $private=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $port=27164
 if ($ProbeVision) { $ProbeClient = $true }
+if($OwnerMatchPerTeam){
+    if(!$ServiceRoot -or $ShowLan -or $DevTest -or $Client -or $UiSmoke -or $Probe -or
+       $ProbeRound -or $ProbeNormalRound -or $ProbeClient -or $InstallKeys){
+        throw 'Reflex match presets require a private Studio session.'
+    }
+    . (Join-Path $PSScriptRoot 'ReflexCore-CS16OwnerMatch.ps1')
+}
 if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke -or $InstallKeys -or $ServiceRoot)) {
     throw 'Choose the normal round probe by itself.'
 }

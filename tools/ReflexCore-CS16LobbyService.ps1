@@ -380,6 +380,29 @@ function Invoke-InlineLobby {
                 throw 'All LAN UDP ports (27015-27019) are in use. Retry after one becomes free, or start privately on this PC.'
             }
         }
+        if($OwnerMatchPerTeam){
+            Write-InlineLobbyState 'starting' 'Preparing a private Reflex match.' $null $null
+            $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchPerTeam $port
+            $detail=if($script:lobbyWitness.client_stock_compatible){
+                'Join T or CT to play, or choose Spectate.'
+            }else{
+                'Use a CS client with the matching stock Dust II map to join.'
+            }
+            $identity=Split-Path $inlineSession -Leaf
+            while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
+                $recent=Read-LobbyStartupLog $script:logPath $script:offset
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
+                Write-InlineLobbyState 'running' $detail $null $script:lobbyWitness
+                Start-Sleep -Milliseconds 750
+            }
+            if(!(Test-InlineLobbyCancelled)){
+                $recent=Read-LobbyStartupLog $script:logPath $script:offset
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
+            }
+            $state='stopped'
+            $detail='Owned Reflex match stopped.'
+            return
+        }
         Write-InlineLobbyState 'starting' 'Preparing the owned local lobby.' $null $null
         $owned=Start-Lobby
         $ready=[DateTime]::UtcNow
@@ -497,7 +520,10 @@ function Invoke-InlineLobby {
     }finally{
         try{
             if($owned){
-                try{Stop-LobbyServer $owned $port}
+                try{
+                    Stop-LobbyServer $owned $port
+                    if($OwnerMatchPerTeam){Remove-Cs16OwnerMatch $inlineSession}
+                }
                 catch{
                     if($state -ceq 'stopped'){$detail='Stop requested.'}
                     $state='failed'
