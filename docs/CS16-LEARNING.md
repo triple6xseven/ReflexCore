@@ -20,6 +20,8 @@ The row records interruption reason, elapsed time, progress toward the selected 
 
 A repeated engine terminal marker disqualifies damage corroboration and practice eligibility for its exact attempt, even if the outcome fields agree. A replay for an earlier userid leaves a later actor's independent attempt intact. The existing practice producer emits serial approaches. Simultaneous actor episodes require separate acquisition and qualification evidence.
 
+In the candidate practice module, Observe records the first movement command issued for a selected graph attachment with a distinct legal alternative. The module samples the actor's engine position immediately before and after the command and records planar distance to that node in tenths of a game unit. A step can move closer, remain stationary or move away. The `inspect-v2` summary counts `witnessed_route_steps` when the engine marker, option identities and terminal row agree for the same attempt. `closer_after_route_step` counts the subset whose measured distance decreased. Missing dispatches, interrupted readbacks and repeated markers cannot increase either counter. These observations measure one movement step. Frozen practice eligibility and policy fitting retain their existing criteria. Owner-server packages do not emit this marker.
+
 Run the bounded acquisition-only practice driver with a prepared, inactive loopback server and a new private evidence directory:
 
 ~~~powershell

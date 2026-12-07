@@ -39,6 +39,9 @@ new Float:g_episode_start, Float:g_episode_distance, Float:g_episode_goal[3], Fl
 new Float:g_episode_origin[3], Float:g_episode_stationary, Float:g_episode_retry;
 new g_episode_hp, g_episode_last_hp, g_episode_stall, g_episode_out, g_episode_pending[5];
 new bool:g_episode_contact;
+#if !defined REFLEXCORE_OWNER_BOTS_BUILD
+new g_last_move_witness;
+#endif
 
 #include "reflexcore_lobby_navigation.inc"
 #include "reflexcore_lobby_senses.inc"
@@ -930,9 +933,34 @@ tick_actor(actor)
     if(g_frozen || scope[cue_round]!=g_round || !current_actor_life(actor,userid,life,team)) return;
     if(g_round_ready>0.0 && speed>0.0 && g_first_move[actor]==0.0) g_first_move[actor]=now;
     if(pev(actor,pev_fixangle)==1) set_pev(actor,pev_fixangle,0);
+#if !defined REFLEXCORE_OWNER_BOTS_BUILD
+    // Sample the first issued graph step, including an unchanged or worse distance.
+    new move_seq, node=g_lr_primary-1, before;
+    if(g_lr_in_flight && g_lr_seq!=g_last_move_witness && actor==g_reflex && userid==g_lr_actor && approach_life_matches()
+        && g_lr_alternate>0 && node>=0 && node<g_nav_count && learning_mode()==LEARN_OBSERVE
+        && equal(g_reason[actor],"approach_site") && !combat && !buttons && speed>0.0
+        && speed==g_move_speed[actor] && motor_heading==g_move_yaw[actor]
+        && g_actor_route[actor][route_last_tick]==now && !g_actor_route[actor][route_direct]
+        && g_actor_route[actor][route_result]==nav_moving && g_actor_route[actor][route_cursor]>0
+        && g_actor_path[actor][g_actor_route[actor][route_cursor]-1]==node && (get_cvar_num("mp_logdetail")&3)){
+        move_seq=g_lr_seq;
+        g_last_move_witness=move_seq;
+        new Float:observed[3];
+        pev(actor,pev_origin,observed);
+        before=floatround(nav_plane_distance(observed,g_nav_node[node])*10.0);
+    }
+#endif
     engfunc(EngFunc_RunPlayerMove,actor,angles,floatcos(delta,degrees)*speed,
         -floatsin(delta,degrees)*speed,0.0,buttons,0,clamp(floatround(dt*1000.0),1,50));
     if(g_frozen || scope[cue_round]!=g_round || !current_actor_life(actor,userid,life,team)) return;
+#if !defined REFLEXCORE_OWNER_BOTS_BUILD
+    if(move_seq && g_lr_in_flight && move_seq==g_lr_seq && approach_life_matches()){
+        new Float:observed[3];
+        pev(actor,pev_origin,observed);
+        log_message("RC_APPROACH_MOVE %s %d %d %d %d %d %d %d %d",g_lr_session,g_round,life,
+            userid,move_seq,g_lr_primary,g_lr_alternate,before,floatround(nav_plane_distance(observed,g_nav_node[node])*10.0));
+    }
+#endif
     if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){
         if(g_probe) g_probe_fire_requests[actor]++;
         new after=pev_valid(active_item)==2 && cs_get_weapon_id(active_item)==weapon ? cs_get_weapon_ammo(active_item) : -1;
