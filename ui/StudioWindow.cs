@@ -94,7 +94,10 @@ public sealed partial class StudioWindow : Window
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
         StateChanged+=(_,_)=>{ UpdateStatusPolling(); RefreshBackground(); };
         IsVisibleChanged+=(_,_)=>UpdateStatusPolling();
-        SizeChanged+=(_,_)=>SizeRail();
+        SizeChanged+=(_,_)=>{
+            SizeRail();
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RevealActiveNavigation));
+        };
         MouseDown+=NavigationMouseDown;
         Closing+=(_,e)=>{if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;};
         Closed+=(_,_)=>{hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
@@ -163,15 +166,24 @@ public sealed partial class StudioWindow : Window
         sidebarLayout.Children.Add(mcpToggle);
         sidebarLayout.Children.Add(mcpSettings);
         SizeChanged+=(_,_)=>support.Content=ActualWidth<1000?"♥":"GitHub Support";
+
+        var back=BuildHistoryButton();
+        DockPanel.SetDock(back,Dock.Bottom);
+        sidebarLayout.Children.Add(back);
+
         var railScroll=new ScrollViewer { Content=rail, VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
         railScroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=Resources["LivingScroll"];
         var railInlay=living.QuietCurrent();
-        railInlay.Height=86;
-        SizeChanged+=(_,e)=>railInlay.Height=e.NewSize.Height>=760?86:28;
-        DockPanel.SetDock(railInlay,Dock.Bottom);
+        railInlay.Height=0;
+        railInlay.VerticalAlignment=VerticalAlignment.Bottom;
+        railInlay.IsHitTestVisible=false;
         GlassMaterial.Clip(railInlay,14);
-        sidebarLayout.Children.Add(railInlay);
-        sidebarLayout.Children.Add(railScroll);
+        // Paint the inlay only in unused rail space. It does not reserve a row.
+        railScroll.ScrollChanged+=(_,_)=>{
+            double unused=railScroll.ViewportHeight-railScroll.ExtentHeight;
+            railInlay.Height=Math.Max(0,Math.Min(86,unused));
+        };
+        sidebarLayout.Children.Add(new Grid { Children={railScroll,railInlay} });
         sidebar.Child=sidebarLayout;layout.Children.Add(sidebar);
         brand.Text="WORKSPACE";brand.FontSize=10;brand.FontWeight=FontWeights.SemiBold;brand.Margin=new Thickness(20,17,10,9);
         brand.SetResourceReference(TextBlock.ForegroundProperty,"Sub");rail.Children.Add(brand); navGroups.Add(brand);
@@ -198,7 +210,6 @@ public sealed partial class StudioWindow : Window
                 Padding=new Thickness(12,7,8,7),Margin=new Thickness(0,0,0,3),Cursor=Cursors.Hand};
             AutomationProperties.SetName(button,names[index]);button.Tag=index;button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
         }
-        rail.Children.Add(BuildHistoryButton());
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
         var stopper=LivingButton("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";
@@ -273,8 +284,10 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             button.SetResourceReference(Control.BackgroundProperty,chosen?"LivingNavActive":"TransparentBrush");
             button.SetResourceReference(Control.BorderBrushProperty,chosen?"GlassRim":"TransparentBrush");
         }
-        SizeRail();MoveNavMarker(DecorativeActive);ApplyBackdrop();RefreshBackground();RefreshLiving();
+        SizeRail();MoveNavMarker(DecorativeActive);RevealActiveNavigation();ApplyBackdrop();RefreshBackground();RefreshLiving();
     }
+    void RevealActiveNavigation() =>
+        navButtons.FirstOrDefault(button => (int)button.Tag == active && button.IsLoaded)?.BringIntoView();
     void MoveNavMarker(bool animateMarker)
     {
         if (navSurface == null || !navSurface.IsLoaded) return;
