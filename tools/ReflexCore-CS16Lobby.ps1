@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
     [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest,[switch]$IsolateServer,
-    [ValidateSet(0,1,2)][int]$OwnerMatchPerTeam)
+    [Alias('OwnerMatchPerTeam')][ValidateSet(0,1,2)][int]$OwnerMatchT,
+    [ValidateSet(0,1,2)][int]$OwnerMatchCT=$OwnerMatchT)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
@@ -13,7 +14,8 @@ if($IsolateServer -and (!$ServiceRoot -or $ShowLan)){
     throw 'The isolated server profile is available only for private Studio play.'
 }
 if ($ProbeVision) { $ProbeClient = $true }
-if($OwnerMatchPerTeam){
+if(($OwnerMatchT -eq 0) -ne ($OwnerMatchCT -eq 0)){throw 'Choose at least one Reflex on each team.'}
+if($OwnerMatchT){
     # This worker deliberately detaches from its console to submit fixed HLDS
     # commands. CIM progress rendering needs a console buffer on PowerShell 5.1.
     $ProgressPreference='SilentlyContinue'

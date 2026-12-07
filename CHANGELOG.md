@@ -1,3 +1,7 @@
+## Unreleased - Private Reflex team sizes
+
+- Add a saved custom Reflex match preset with independent T and CT counts of one or two. Verify each team's actual roster before enabling Join and Watch.
+
 ## Unreleased - CS account protection
 
 - Offer manual joining from the already open Steam-library CS client and leave the player's game and Steam session alone. Qualify server-side development in isolated fixtures without personal account access.

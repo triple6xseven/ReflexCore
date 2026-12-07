@@ -385,9 +385,9 @@ function Invoke-InlineLobby {
                 throw 'All LAN UDP ports (27015-27019) are in use. Retry after one becomes free, or start privately on this PC.'
             }
         }
-        if($OwnerMatchPerTeam){
+        if($OwnerMatchT){
             Write-InlineLobbyState 'starting' 'Preparing a private Reflex match.' $null $null
-            $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchPerTeam $port
+            $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchT $port $OwnerMatchCT
             $detail=if($script:lobbyWitness.client_map_compatible){
                 'Join T or CT to play, or choose Spectate.'
             }else{
@@ -554,7 +554,7 @@ function Invoke-InlineLobby {
                     if($script:lobbyIsolation.broker){$script:lobbyIsolation.broker.Dispose()}
                 }
             }
-            if($OwnerMatchPerTeam -and $serverReleased -and ($owned -or $script:lobbyIsolation)){
+            if($OwnerMatchT -and $serverReleased -and ($owned -or $script:lobbyIsolation)){
                 try{Remove-Cs16OwnerMatch $inlineSession}
                 catch{$state='failed';$detail+=" The private match files could not be retired. $($_.Exception.Message)"}
             }
