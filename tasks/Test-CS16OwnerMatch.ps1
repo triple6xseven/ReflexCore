@@ -85,6 +85,52 @@ foreach($case in $invalid){
 }
 'PASS: exact scoped roster, both teams, engine/map/configuration/round readback, and practice asset exclusions.'
 
+Add-Type -LiteralPath (Join-Path $root 'tools/CS16OwnerMatchAssets.cs')
+$fixture=Join-Path ([IO.Path]::GetTempPath()) ('ReflexOwnerAssets-'+[guid]::NewGuid().ToString('N'))
+$sourceFixture=Join-Path $fixture 'input'
+$targetFixture=Join-Path $fixture 'output'
+$link=Join-Path $fixture 'linked'
+[void][IO.Directory]::CreateDirectory($sourceFixture)
+[void][IO.Directory]::CreateDirectory($targetFixture)
+$file=Join-Path $sourceFixture 'asset.dat'
+$resultFile=Join-Path $targetFixture 'asset.dat'
+[IO.File]::WriteAllText($file,'ReflexCore owned asset')
+$digest=(Get-FileHash -LiteralPath $file).Hash
+$paths=[string[]]@('asset.dat')
+$digests=[string[]]@($digest)
+$continue=[Func[bool]]{$false}
+$stop=[Func[bool]]{$true}
+function Assert-CopyRefusal([scriptblock]$Operation,[string]$Expected) {
+    try { & $Operation } catch {
+        if($_.Exception.GetBaseException().Message -match $Expected){return}
+        throw
+    }
+    throw "Owner match staging accepted: $Expected"
+}
+try{
+    $filesize=[IO.FileInfo]::new($file).Length
+    if([ReflexCore.CS16.OwnerMatchAssets]::MeasureBytes($sourceFixture,$paths,$continue) -ne $filesize){throw 'Asset byte estimate mismatch.'}
+    Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::MeasureBytes($sourceFixture,[string[]]@('../input/asset.dat'),$continue) } 'Invalid path'
+    Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$targetFixture,$paths,$digests,$stop) } 'cancelled'
+    if([IO.File]::Exists($resultFile)){throw 'Cancellation wrote a file.'}
+    New-Item -ItemType Junction -Path $link -Target $sourceFixture | Out-Null
+    Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Copy($link,$targetFixture,$paths,$digests,$continue) } 'linked files'
+    Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$link,$paths,$digests,$continue) } 'linked files'
+    Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$targetFixture,$paths,[string[]]@('not-a-hash'),$continue) } 'Invalid checksum'
+    if([IO.File]::Exists($resultFile)){throw 'Refused staging wrote a file.'}
+    [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$targetFixture,$paths,$digests,$continue)
+    if((Get-FileHash -LiteralPath $resultFile).Hash -cne $digest){throw 'Copied bytes differ.'}
+    Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$targetFixture,$paths,$digests,$continue) } 'already exists'
+    [IO.File]::Delete($resultFile)
+    [IO.File]::WriteAllText($file,'Changed after measuring the source file.')
+    Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$targetFixture,$paths,$digests,$continue) } 'Integration file changed'
+    'PASS: staged bytes, traversal refusal, linked paths, cancellation, collision and changed-file checks.'
+}finally{
+    if([IO.Directory]::Exists($link)){[IO.Directory]::Delete($link,$false)}
+    foreach($path in $file,$resultFile){if([IO.File]::Exists($path)){[IO.File]::Delete($path)}}
+    foreach($path in $sourceFixture,$targetFixture,$fixture){if([IO.Directory]::Exists($path)){[IO.Directory]::Delete($path,$false)}}
+}
+
 if($StudioAssembly){
     $assembly=[Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $StudioAssembly).Path)
     $type=$assembly.GetType('ReflexCore.Studio.Cs16LobbySession',$true)

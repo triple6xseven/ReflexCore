@@ -133,16 +133,23 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
 
     # Copy only installed assets with sealed bytes. Never reuse runtime cfg, logs,
     # client files or add-ons registered for the ordinary practice server.
-    $files=@(foreach($property in $inventory.PSObject.Properties){
+    $paths=[Collections.Generic.List[string]]::new()
+    $digests=[Collections.Generic.List[string]]::new()
+    foreach($property in $inventory.PSObject.Properties){
         if($property.Name -clike 'server/*'){
             $relative=$property.Name.Substring('server/'.Length)
             if(Test-Cs16OwnerMatchAsset $relative){
-                $path=Get-Cs16IntegrationChild $source $relative
-                [pscustomobject]@{path=$path;relative=$relative;digest=$property.Value;length=([IO.FileInfo]::new($path)).Length}
+                $paths.Add($relative)
+                $digests.Add($property.Value)
             }
         }
-    })
-    $required=($files | Measure-Object -Property length -Sum).Sum
+    }
+    if(!('ReflexCore.CS16.OwnerMatchAssets' -as [type])){
+        Add-Type -LiteralPath (Join-Path $StudioRoot 'tools/CS16OwnerMatchAssets.cs')
+    }
+    $cancel=[Func[bool]]{[bool](Test-InlineLobbyCancelled)}
+    $relativePaths=$paths.ToArray()
+    $required=[ReflexCore.CS16.OwnerMatchAssets]::MeasureBytes($source,$relativePaths,$cancel)
     $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($destination))
     if(!$required -or $drive.AvailableFreeSpace -lt $required+192MB){
         throw 'There is not enough local disk space to prepare the separate Reflex match.'
@@ -151,14 +158,7 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$Pe
     [void][IO.Directory]::CreateDirectory($destination)
     $success=$false
     try {
-        $index=0
-        foreach($file in $files){
-            if($index++ % 32 -eq 0 -and (Test-InlineLobbyCancelled)){throw 'Match startup cancelled.'}
-            $target=Get-Cs16IntegrationChild $destination $file.relative
-            [void][IO.Directory]::CreateDirectory((Split-Path $target -Parent))
-            [IO.File]::Copy($file.path,$target,$false)
-            Assert-Cs16IntegrationHash $target $file.digest
-        }
+        [ReflexCore.CS16.OwnerMatchAssets]::Copy($source,$destination,$relativePaths,$digests.ToArray(),$cancel)
         Assert-Cs16IntegrationHash $ownership $profile.Record.ownership_sha256
         if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
         $game=Join-Path $destination 'cstrike'
