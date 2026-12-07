@@ -225,7 +225,11 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
             }
             ["RC_APPROACH_START", id, round, life, actor, sequence] if *id == session => {
                 if let Some(attempt) = Attempt::parse(&[round, life, actor, sequence]) {
-                    if !started.insert(attempt) {
+                    let first_start = started.insert(attempt);
+                    if started.len() > 50_000 {
+                        return Err("engine witness index exceeds its sample bound".into());
+                    }
+                    if !first_start {
                         discard_attempt(&mut engine, &mut practice, attempt);
                         if let Some(interval) = intervals.get_mut(&attempt.userid) {
                             if interval.attempt == attempt {
@@ -306,9 +310,6 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                     }
                 }
             }
-        }
-        if started.len() > 50_000 {
-            return Err("engine witness index exceeds its sample bound".into());
         }
         Ok(())
     })?;
@@ -606,6 +607,29 @@ mod tests {
         assert_eq!(
             observed_attack(&attack("ReflexCore [BOT]").replacen("><BOT>", "><HUMAN>", 1)),
             None
+        );
+    }
+
+    #[test]
+    fn stale_starts_still_count_toward_the_engine_index_bound() {
+        use std::fmt::Write as _;
+
+        let session = "1".repeat(32);
+        let mut trace = format!("L t: RC_APPROACH_START {session} 1 2 3 1\n");
+        for sequence in 1..=50_000 {
+            writeln!(
+                &mut trace,
+                "L t: RC_APPROACH_START {session} 1 1 3 {sequence}"
+            )
+            .unwrap();
+        }
+
+        let error = scan_engine(Cursor::new(trace.as_bytes()), &session)
+            .err()
+            .expect("stale starts must not escape the witness index bound");
+        assert_eq!(
+            error.to_string(),
+            "engine witness index exceeds its sample bound"
         );
     }
 
