@@ -175,4 +175,4 @@ Keep the setup EXE for inspection, repair, rollback and uninstall. Use the same 
 
 In **Autoplay · F9 player control**, the Studio lobby connection identifies the verified player, team when available, and lobby. **Connected · Manual** means F9 can be requested in the client. The pending state waits for the game's first movement acknowledgement, and **Autopilot active** requires that acknowledgement for the current player and life. Active control comes from the local game controller. The teammate's orders are shown with the teammate controls. Press F9 or move to return to manual control.
 
-Sandboxie Plus is optional. **Start local teammate** and **Join Studio server** use the ordinary client. Only the spectator and **Start Dev test** use Sandboxie.
+Sandboxie Plus is optional. **Start local teammate** and **Join Studio server** use the ordinary client. In **Start Dev test**, Sandboxie is required only when opening the spectator after the ordinary player has joined a team. If Sandboxie is unavailable, the ordinary match and player-control connection can continue.

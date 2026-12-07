@@ -97,12 +97,17 @@ $script:connected=$false
 $script:hostTeam='none'
 $script:hostUser='17'
 $script:teammateUser=''
+$script:sandboxAvailable=$true
+$script:sandboxProbes=0
 function Get-LobbyClientPath {return $image}
 function Get-NetUDPEndpoint {}
 function Get-ConnectedLobbyPlayer {if($script:connected){return 17}}
 function Read-InlineActor {return @{host_team=$script:hostTeam;host_userid=$script:hostUser;teammate_userid=$script:teammateUser}}
 function Test-Path($LiteralPath){
-    if($LiteralPath -like '*Sandboxie-Plus*Start.exe'){return $true}
+    if($LiteralPath -like '*Sandboxie-Plus*Start.exe'){
+        $script:sandboxProbes++
+        return $script:sandboxAvailable
+    }
     Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath
 }
 function Start-Process($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru){
@@ -152,10 +157,21 @@ if(!$script:primaryPreservedBindings -or $launches -ne 2){
 }
 $script:devSpectator=$null
 $script:processes=@()
+$script:sandboxAvailable=$false
+$script:sandboxProbes=0
 [void](Open-LobbyClient devtest)
-if($launches -ne 3 -or !$script:primaryPreservedBindings -or $script:sandboxLaunches -ne 1){
-    throw 'Dev test did not launch the absent ordinary client separately while preserving its bindings.'
+if($launches -ne 3 -or !$script:primaryPreservedBindings -or $script:sandboxLaunches -ne 1 -or $script:sandboxProbes){
+    throw 'The ordinary Dev join did not preserve bindings independently of the optional spectator.'
 }
+$ordinary.HasExited=$false
+$script:processes=@($ordinary)
+$script:connected=$true
+$message=try{Open-LobbyClient devtest -DevPlayer $player}catch{$_.Exception.Message}
+if($message -notlike '*needs Sandboxie Plus*' -or $script:sandboxProbes -ne 1 -or
+   $script:sandboxLaunches -ne 1 -or $ordinary.CloseCalls -ne 2 -or !$script:devRunning -or $script:devSpectator){
+    throw 'An unavailable spectator changed the ordinary session or escaped its own launch check.'
+}
+$script:sandboxAvailable=$true
 
 $scope=Split-Path $ServiceRoot -Leaf
 $spectator=[pscustomobject]@{Id=612;MainWindowHandle=51;MainWindowTitle='[#] Counter-Strike [#]';Path=$image;

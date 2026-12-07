@@ -538,6 +538,19 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
         if($Kind -ceq 'spectator'){throw 'Automatic spectator launch needs an independently qualified local client.'}
         return "Open Counter-Strike yourself, then use Copy join command to join ${address}:$port."
     }
+    if($devTest -and !$DevPlayer){
+        if($primary.Count -gt 1){throw 'Use one ordinary CS window before starting Dev test.'}
+        if($primary.Count -eq 0){
+            if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
+            $ordinary=Start-PrimaryLobbyClient $second $address $port -PreserveBindings
+            try {
+                $script:devPrimary=@{pid=$ordinary.Id;created=$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc();image=$second}
+                Watch-InlineLobbyJoin $ordinary
+            }finally{$ordinary.Dispose()}
+        }
+        $script:devRunning=$true
+        return 'Join this lobby with the ordinary CS client, then choose T or CT.'
+    }
     $sandbox=($devTest -or $Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
     if($sandbox -and $clients.Count -gt $primary.Count){throw 'Another Sandboxie game is already open. Close it before starting a new spectator.'}
     if(!$devTest -and !$preserveBindings){Set-LobbyKeys $second $assets}
@@ -555,19 +568,6 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
         if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
         if($devTest){
-            if(!$DevPlayer){
-                if($primary.Count -gt 1){throw 'Use one ordinary CS window before starting Dev test.'}
-                if($primary.Count -eq 0){
-                    if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
-                    $ordinary=Start-PrimaryLobbyClient $second $address $port -PreserveBindings
-                    try {
-                        $script:devPrimary=@{pid=$ordinary.Id;created=$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc();image=$second}
-                        Watch-InlineLobbyJoin $ordinary
-                    }finally{$ordinary.Dispose()}
-                }
-                $script:devRunning=$true
-                return 'Join this lobby with the ordinary CS client, then choose T or CT.'
-            }
             $identity=Split-Path $ServiceRoot -Leaf
             if($primary.Count -ne 1 -or [string]$primary[0].Id -cne $DevPlayer.player_pid -or
                [string]$primary[0].StartTime.ToUniversalTime().ToFileTimeUtc() -cne $DevPlayer.player_created){
