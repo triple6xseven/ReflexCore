@@ -98,6 +98,7 @@ impl Row {
 
 #[derive(Default, Debug, Serialize)]
 struct Summary {
+    owner_attacks_in_open_intervals: u32,
     retained: u32,
     duplicate_or_invalid: u32,
     corroborated_damage: u32,
@@ -121,6 +122,7 @@ struct Practice {
 
 #[derive(Default)]
 struct Engine {
+    owner_attacks_in_open_intervals: u32,
     hits: BTreeMap<Attempt, (u32, u32)>,
     trials: BTreeMap<Attempt, (u32, u32, u32)>,
     campaign_completed: bool,
@@ -134,19 +136,40 @@ fn discard_attempt(engine: &mut Engine, practice: &mut Practice, attempt: Attemp
     }
 }
 
-fn observed_attack(payload: &str, userid: u32) -> bool {
-    if !payload.starts_with("\"ReflexCore<") {
-        return false;
-    }
-    let Some((actor, event)) = payload[1..].split_once("\" attacked \"") else {
-        return false;
+fn observed_attack(payload: &str) -> Option<(&str, u32)> {
+    let (identity, event) = payload.strip_prefix('"')?.split_once("\" attacked \"")?;
+    let (name, actor) = identity.split_once('<')?;
+    let owned_name = match name {
+        "ReflexCore" | "ReflexCore [BOT]" => true,
+        numbered => numbered
+            .strip_prefix('(')
+            .and_then(|value| value.strip_suffix(")ReflexCore [BOT]"))
+            .is_some_and(|number| {
+                number
+                    .parse::<u8>()
+                    .is_ok_and(|slot| (1..32).contains(&slot) && slot.to_string() == number)
+            }),
     };
-    actor.starts_with(&format!("ReflexCore<{userid}><BOT><"))
-        && event
-            .split_once("(damage \"")
-            .and_then(|(_, n)| n.split_once('"'))
-            .and_then(|(n, _)| n.parse::<u32>().ok())
-            .is_some_and(|n| n > 0)
+    if !owned_name {
+        return None;
+    }
+    let (userid, _) = actor.split_once("><BOT><")?;
+    let actor_id = userid.parse::<u32>().ok()?;
+    if userid != actor_id.to_string() {
+        return None;
+    }
+    event
+        .split_once("(damage \"")
+        .and_then(|(_, n)| n.split_once('"'))
+        .and_then(|(n, _)| n.parse::<u32>().ok())
+        .filter(|&n| n > 0)
+        .map(|_| (name, actor_id))
+}
+
+struct Interval {
+    attempt: Attempt,
+    hit: bool,
+    open: bool,
 }
 
 fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
@@ -154,7 +177,8 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
     let mut practice = Practice::default();
     let mut started = BTreeSet::new();
     let mut ended = BTreeSet::new();
-    let mut open: Option<(Attempt, bool)> = None;
+    let mut intervals = BTreeMap::<u32, Interval>::new();
+    let mut latest_round = 0;
     for_line(reader, 4096, |line| {
         let Some((_, payload)) = line.strip_prefix("L ").and_then(|s| s.split_once(": ")) else {
             return Ok(());
@@ -201,11 +225,28 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
             }
             ["RC_APPROACH_START", id, round, life, actor, sequence] if *id == session => {
                 if let Some(attempt) = Attempt::parse(&[round, life, actor, sequence]) {
-                    // A missing terminal witness cannot be joined over the next attempt.
-                    open = None;
-                    if !started.insert(attempt) {
+                    let first_start = started.insert(attempt);
+                    if started.len() > 50_000 {
+                        return Err("engine witness index exceeds its sample bound".into());
+                    }
+                    if !first_start {
                         discard_attempt(&mut engine, &mut practice, attempt);
-                    } else {
+                        if let Some(interval) = intervals.get_mut(&attempt.userid) {
+                            if interval.attempt == attempt {
+                                interval.open = false;
+                            }
+                        }
+                    } else if attempt.round >= latest_round {
+                        if attempt.round > latest_round {
+                            intervals.clear();
+                            latest_round = attempt.round;
+                        }
+                        if intervals.get(&attempt.userid).is_some_and(|previous| {
+                            (attempt.life, attempt.sequence)
+                                <= (previous.attempt.life, previous.attempt.sequence)
+                        }) {
+                            return Ok(());
+                        }
                         if practice.first.is_none()
                             && practice.active.is_some_and(|(_, round, life)| {
                                 round == attempt.round && life == attempt.life
@@ -213,7 +254,15 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                         {
                             practice.first = Some(attempt);
                         }
-                        open = Some((attempt, false));
+                        // A new attempt replaces only this actor's previous open interval.
+                        intervals.insert(
+                            attempt.userid,
+                            Interval {
+                                attempt,
+                                hit: false,
+                                open: true,
+                            },
+                        );
                     }
                 }
             }
@@ -221,41 +270,46 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                 if *id == session =>
             {
                 let end = Attempt::parse(&[round, life, actor, sequence]);
-                if let Some(end) = end {
-                    // Track only known starts. A replay must not consume another actor's open attempt.
-                    if started.contains(&end) && !ended.insert(end) {
-                        discard_attempt(&mut engine, &mut practice, end);
-                        return Ok(());
-                    }
+                let Some(attempt) = end else {
+                    return Ok(());
+                };
+                if started.contains(&attempt) && !ended.insert(attempt) {
+                    discard_attempt(&mut engine, &mut practice, attempt);
+                    return Ok(());
                 }
-                if let (Some((attempt, hit)), Some(end)) = (open.take(), end) {
-                    if attempt == end {
-                        if let (Some(reason), Some(total)) = (
-                            reason.strip_prefix("reason=").and_then(|n| n.parse().ok()),
-                            total
-                                .strip_prefix("damage_out=")
-                                .and_then(|n| n.parse().ok()),
-                        ) {
-                            if hit {
-                                engine.hits.insert(attempt, (reason, total));
-                            }
-                            if practice.first == Some(attempt) && matches!(reason, 3..=5) {
-                                practice.first_ended = Some((reason, total));
-                            }
-                        }
+                let Some(interval) = intervals.get_mut(&attempt.userid) else {
+                    return Ok(());
+                };
+                if !interval.open || interval.attempt != attempt {
+                    return Ok(());
+                }
+                interval.open = false;
+                if let (Some(reason), Some(total)) = (
+                    reason.strip_prefix("reason=").and_then(|n| n.parse().ok()),
+                    total
+                        .strip_prefix("damage_out=")
+                        .and_then(|n| n.parse().ok()),
+                ) {
+                    if interval.hit {
+                        engine.hits.insert(attempt, (reason, total));
+                    }
+                    if practice.first == Some(attempt) && matches!(reason, 3..=5) {
+                        practice.first_ended = Some((reason, total));
                     }
                 }
             }
             _ => {
-                if let Some((attempt, hit)) = &mut open {
-                    if !*hit {
-                        *hit = observed_attack(payload, attempt.userid);
+                if let Some((name, userid)) = observed_attack(payload) {
+                    if let Some(interval) = intervals.get_mut(&userid).filter(|window| window.open)
+                    {
+                        if name == "ReflexCore" {
+                            interval.hit = true;
+                        } else {
+                            engine.owner_attacks_in_open_intervals += 1;
+                        }
                     }
                 }
             }
-        }
-        if started.len() > 50_000 {
-            return Err("engine witness index exceeds its sample bound".into());
         }
         Ok(())
     })?;
@@ -290,7 +344,10 @@ fn summarize(
 ) -> Result<(Summary, Vec<Sample>)> {
     let mut rows = BTreeMap::new();
     let mut duplicate = BTreeSet::new();
-    let mut summary = Summary::default();
+    let mut summary = Summary {
+        owner_attacks_in_open_intervals: engine.owner_attacks_in_open_intervals,
+        ..Summary::default()
+    };
     for_line(reader, 512, |line| {
         // Retained data from an earlier session is history.
         if line.split_ascii_whitespace().nth(4) != Some(scope[3]) {
@@ -468,6 +525,8 @@ mod tests {
         assert_eq!(summary.legal_alternative, 1);
         for bad in [
             trace.replace("<3><BOT>", "<5><BOT>"),
+            trace.replace("ReflexCore<", "ReflexCore [BOT]<"),
+            trace.replace("ReflexCore<3>", "ReflexCore<03>"),
             trace.replace("1 1 3 1 reason=", "1 1 3 2 reason="),
             trace.replace("L t: \"ReflexCore", "L t: \"another\" say \"ReflexCore"),
             trace.replace("damage_out=21", "damage_out=22"),
@@ -526,5 +585,131 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn recognizes_goldsrc_owner_display_names_without_using_them_as_userids() {
+        let attack = |name: &str| {
+            format!(
+                r#""{name}<17><BOT><CT>" attacked "target<2><BOT><TERRORIST>" with "usp" (damage "21")"#
+            )
+        };
+        for name in ["ReflexCore", "ReflexCore [BOT]", "(2)ReflexCore [BOT]"] {
+            assert_eq!(observed_attack(&attack(name)), Some((name, 17)));
+        }
+        for name in [
+            "(02)ReflexCore [BOT]",
+            "(32)ReflexCore [BOT]",
+            "other [BOT]",
+        ] {
+            assert_eq!(observed_attack(&attack(name)), None);
+        }
+        assert_eq!(
+            observed_attack(&attack("ReflexCore [BOT]").replacen("><BOT>", "><HUMAN>", 1)),
+            None
+        );
+    }
+
+    #[test]
+    fn stale_starts_still_count_toward_the_engine_index_bound() {
+        use std::fmt::Write as _;
+
+        let session = "1".repeat(32);
+        let mut trace = format!("L t: RC_APPROACH_START {session} 1 2 3 1\n");
+        for sequence in 1..=50_000 {
+            writeln!(
+                &mut trace,
+                "L t: RC_APPROACH_START {session} 1 1 3 {sequence}"
+            )
+            .unwrap();
+        }
+
+        let error = scan_engine(Cursor::new(trace.as_bytes()), &session)
+            .err()
+            .expect("stale starts must not escape the witness index bound");
+        assert_eq!(
+            error.to_string(),
+            "engine witness index exceeds its sample bound"
+        );
+    }
+
+    #[test]
+    fn interleaved_intervals_match_only_exact_actor_and_lifecycle() {
+        let session = "1".repeat(32);
+        let other_session = "2".repeat(32);
+        let format_start = |round, life, userid, sequence| {
+            format!("L t: RC_APPROACH_START {session} {round} {life} {userid} {sequence}\n")
+        };
+        let format_end = |round, life, userid, sequence| {
+            format!("L t: RC_APPROACH_END {session} {round} {life} {userid} {sequence} reason=4 damage_out=21\n")
+        };
+        let hit = |userid| {
+            format!("L t: \"ReflexCore<{userid}><BOT><TERRORIST>\" attacked \"Fixture<4><BOT><CT>\" with \"ak47\" (damage \"21\")\n")
+        };
+        let key = |round, life, userid, sequence| Attempt {
+            round,
+            life,
+            userid,
+            sequence,
+        };
+        let first = key(1, 1, 3, 1);
+        let other = key(1, 1, 7, 1);
+        let next_life = key(1, 2, 3, 2);
+        // Unknown ends must not close a current interval; an unrelated attack
+        // must not witness the actor whose end appears at that point in the log.
+        let trace = format_start(1, 1, 3, 1)
+            + &format_start(1, 1, 7, 1)
+            + &format_end(1, 1, 99, 1)
+            + &format_end(1, 2, 3, 1)
+            + &hit(99)
+            + &format_end(1, 1, 7, 1).replace(&session, &other_session)
+            + &hit(7)
+            + &hit(3)
+            + &format_end(1, 1, 3, 1)
+            + &format_end(1, 1, 7, 1);
+        let engine = scan_engine(Cursor::new(trace.as_bytes()), &session).unwrap();
+        assert_eq!(engine.hits.get(&first), Some(&(4, 21)));
+        assert_eq!(engine.hits.get(&other), Some(&(4, 21)));
+        assert!(engine.trials.is_empty());
+
+        let owner_trace = trace.replace("ReflexCore<7>", "(2)ReflexCore [BOT]<7>");
+        let owner_engine = scan_engine(Cursor::new(owner_trace.as_bytes()), &session).unwrap();
+        assert_eq!(owner_engine.owner_attacks_in_open_intervals, 1);
+        assert!(owner_engine.hits.contains_key(&first));
+        assert!(!owner_engine.hits.contains_key(&other));
+
+        let replay = trace + &format_end(1, 1, 3, 1);
+        let engine = scan_engine(Cursor::new(replay.as_bytes()), &session).unwrap();
+        assert_eq!(engine.hits.len(), 1);
+        assert!(engine.hits.contains_key(&other));
+
+        let replacement = format_start(1, 1, 3, 1)
+            + &format_start(1, 1, 7, 1)
+            + &hit(3)
+            + &format_start(1, 2, 3, 2)
+            + &format_start(1, 1, 3, 3)
+            + &format_start(1, 1, 3, 1)
+            + &format_end(1, 1, 3, 1)
+            + &hit(7)
+            + &format_end(1, 1, 7, 1)
+            + &format_end(1, 2, 3, 2);
+        let engine = scan_engine(Cursor::new(replacement.as_bytes()), &session).unwrap();
+        assert_eq!(engine.hits.len(), 1);
+        assert!(engine.hits.contains_key(&other));
+        assert!(!engine.hits.contains_key(&next_life));
+        let next_hit =
+            replacement.replace(&format_end(1, 2, 3, 2), &(hit(3) + &format_end(1, 2, 3, 2)));
+        let engine = scan_engine(Cursor::new(next_hit.as_bytes()), &session).unwrap();
+        assert_eq!(engine.hits.get(&next_life), Some(&(4, 21)));
+
+        let next_round = format_start(1, 1, 3, 1)
+            + &format_start(2, 2, 7, 2)
+            + &hit(3)
+            + &format_end(1, 1, 3, 1)
+            + &hit(7)
+            + &format_end(2, 2, 7, 2);
+        let engine = scan_engine(Cursor::new(next_round.as_bytes()), &session).unwrap();
+        assert_eq!(engine.hits.len(), 1);
+        assert!(engine.hits.contains_key(&key(2, 2, 7, 2)));
     }
 }
