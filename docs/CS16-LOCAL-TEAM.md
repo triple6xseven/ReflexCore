@@ -12,16 +12,18 @@ When playing through Steam, open CS yourself, select **Copy join command**, and 
 
 Use **Integration & Setup → Check integration** at the bottom of the CS page for a full file audit. The saved result shows the time of the last completed check. **Automatically check integration** is off by default. When on, it can run once per Studio session on that page if the selection or Studio build has changed since the saved result, or if a previous result is unavailable. Full checks can be cancelled. The server validates its required files and ownership at startup regardless of the preference.
 
+If HLDS reports the `filesystem_stdio.dll` assertion at line 84 (`!m_bMounted`), check which Steam provider the engine loads. An installed Windows comparison reproduced the assertion with an unsigned provider from the selected game folder and reached a real round with the existing signed Valve provider. The launcher reports the observed failure and verifies cleanup. Server startup leaves the operator's Steam account and provider configuration alone. See [RC-AUD-039](audit/TECHNICAL-AUDIT.md).
+
 ## Product qualification matrix
 
 | Requirement | Highest qualified stage | Remaining acceptance |
 | --- | --- | --- |
 | Local HLDS startup and Stop | Installed diagnostics and cleanup. Valve HLDS reached a round and stopped cleanly with CS closed in the recovered supported environment. | Retain RC-AUD-039 for failure details and startup beside an ordinary client. |
 | Private join, Favorites and Dev test | Stable private address installed. Dev admission candidate has fixture evidence. | Use an account-independent ordinary client through its supported engine handshake. Verify native browser display, direct admission, Sandboxie, fresh detached frames and real F9 separately. |
-| Manual server administration | Draft server file inspection; one owner-console bot joined and left a real isolated Valve HLDS round. | Qualify the reversible folder installation, authenticated administrator path, client denial, real load and rollback. |
+| Manual server administration | The canonical Servers workflow verifies installation and recovery for pinned Windows dedicated packages. | Qualify remote administration, Internet-hosted operation and an ordinary client independently. |
 | Shared actor and F9 behavior | Draft deterministic view projection passed Pawn fixtures. | Prove shared goal, navigation and recovery behavior on matching actor inputs. Verify real F9 independently. |
-| Multi-Reflex | Single bot is the maximum qualified engine roster. | Qualify two independently stateful bots, then 2v2 and 5v5 while preserving human capacity. |
-| Experience and self-play | Terminal replay and life-isolation corrections have draft fixture evidence. | Qualify server-emitted evidence and the multi-actor producer before a bounded self-play arena. Fit and promotion remain gated. |
+| Multi-Reflex | 2v2 is the largest delivered owner package. An independent 5v5 test recorded ten active actors and a natural round result. | Qualify the larger package transaction and the Studio play flow. |
+| Experience and self-play | Single-actor terminal and life attribution is delivered. Multi-actor native outcomes have separate observe-only evidence. | Qualify behavioral selection and its independent effects before admitting multi-actor experience. Fit and promotion remain gated. |
 | Studio workflows | Installed Play, Vision and default-off Integration & Setup. | Server management, team composition and self-play controls depend on independently qualified actions. |
 | Reusable cognitive runtime | Existing universal runtime and asynchronous optional reasoning remain available. | Reuse actor identity, verification and evidence only where the environment provides matching semantics. |
 

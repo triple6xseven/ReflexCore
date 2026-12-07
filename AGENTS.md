@@ -12,6 +12,11 @@ Use locally owned synthetic fixtures. Verify effects by reading the output indep
 
 The component map is in docs/COGNITIVE-RUNTIME.md. Update the benchmark report when changing policy, timing or validation. Keep third-party license notices and inspect model licenses separately.
 
+## Product direction
+
+Prioritize ReflexCore as a local autonomous desktop agent. Use the existing Rust World State, Cognitive Router, Skill Runtime, local model transport and experience contracts. Qualify natural-language tasks end to end on unseen owned inputs. Demonstrate the model's actual effect on selected actions and verify the outcome separately. Train candidate policies only with independently verified experience, an authorized fitting allocation and a frozen evaluation.
+
+Maintain the Counter-Strike adapter, deterministic game controller and existing product regressions. Freeze expansion of handwritten tactics, roster size and game-specific infrastructure. Preserve the existing CS requirements and evidence. Measure cognitive behavior through decisions that genuinely use the cognitive runtime.
 ## Engineering quality
 
 Prefer the smallest reliable implementation that meets the verified requirement. Avoid speculative architecture and repeat qualification only when a relevant input, artifact, configuration or verifier has changed.

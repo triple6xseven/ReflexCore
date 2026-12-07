@@ -82,7 +82,7 @@ function Get-LobbySteamRegistrationHint([string]$ClientPath){
         if($ClientPath -match '^[A-Za-z]:[\\/]'){
             $client=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ClientPath))
             if($client -and $library.StartsWith($client.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){
-                return 'Windows points to the selected CS folder for Steam. Open official Steam and select a supported Steam CS client.'
+                return 'Windows points to the selected CS folder for its Steam provider. Check the official Steam installation before retrying.'
             }
         }
         return $retry
@@ -143,25 +143,35 @@ namespace ReflexCore {
             return GetClassName(window, name, name.Capacity) != 0 && name.ToString() == expected;
         }
 
+        private static string ReadText(IntPtr window) {
+            var text = new StringBuilder(512);
+            UIntPtr size;
+            const uint GetText = 0x000D, AbortIfHungOrExiting = 0x22;
+            return SendMessageTimeout(window, GetText, (UIntPtr)text.Capacity, text, AbortIfHungOrExiting, 25, out size)
+                != IntPtr.Zero ? text.ToString() : String.Empty;
+        }
+
         public static string ReadDialog(uint process) {
             string kind = null;
             int remaining = 8;
             EnumWindows(delegate(IntPtr window, IntPtr state) {
                 if (!IsOwnedClass(window, process, "#32770") || !IsWindowVisible(window)) return true;
                 kind = "unknown";
+                var title = ReadText(window);
                 EnumChildWindows(window, delegate(IntPtr child, IntPtr childState) {
                     if (!IsOwnedClass(child, process, "Static")) return true;
                     --remaining;
-                    var text = new StringBuilder(512);
-                    UIntPtr size;
-                    const uint GetText = 0x000D, AbortIfHungOrExiting = 0x22;
-                    if (SendMessageTimeout(child, GetText, (UIntPtr)text.Capacity, text, AbortIfHungOrExiting, 25, out size) != IntPtr.Zero) {
-                        var message = text.ToString();
-                        if (message.IndexOf("Unable to initialize Steam", StringComparison.OrdinalIgnoreCase) >= 0)
-                            kind = "steam";
-                        else if (message.IndexOf("Failed to initialize authentication interface", StringComparison.OrdinalIgnoreCase) >= 0)
-                            kind = "authentication";
-                    }
+                    var message = ReadText(child);
+                    if (message.IndexOf("Unable to initialize Steam", StringComparison.OrdinalIgnoreCase) >= 0)
+                        kind = "steam";
+                    else if (message.IndexOf("Failed to initialize authentication interface", StringComparison.OrdinalIgnoreCase) >= 0)
+                        kind = "authentication";
+                    else if (title == "Microsoft Visual C++ Runtime Library" &&
+                             message.IndexOf("Assertion failed!", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                             message.IndexOf("filesystem_stdio.dll", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                             message.IndexOf("!m_bMounted", StringComparison.Ordinal) >= 0 &&
+                             message.IndexOf("Line: 84", StringComparison.OrdinalIgnoreCase) >= 0)
+                        kind = "filesystem_mount_assertion";
                     return remaining > 0 && kind == "unknown";
                 }, IntPtr.Zero);
                 return remaining > 0 && kind == "unknown";
@@ -176,27 +186,39 @@ namespace ReflexCore {
 }
 
 function Assert-LobbyServerHealthy($Server,$Evidence,[switch]$Starting,[string]$ClientPath){
+    $dialog=$null
+    if(!$Server.WaitForExit(0)){
+        $dialog=Get-LobbyFailureDialog $Server.Id
+    }
+    $mount='HLDS stopped during startup on a filesystem_stdio.dll assertion (line 84, !m_bMounted).'
     if($Evidence.failure){
         $failure=$Evidence.failure
         $checkSteam=$Evidence.steamFailure
+        if($dialog -ceq 'filesystem_mount_assertion'){$failure+=' '+$mount}
     }elseif($Server.WaitForExit(0)){
         $code=$Server.ExitCode
         $failure="HLDS exited (code $code)."
         $checkSteam=$Starting -and $code -eq -1
         if(!$checkSteam){$failure+=' Review its server log and repair the integration if the error recurs.'}
     }else{
-        $dialog=Get-LobbyFailureDialog $Server.Id
         if(!$dialog){return}
         $failure=Get-LobbySteamFailure $dialog
         $checkSteam=[bool]$failure
-        if(!$failure){
+        if($dialog -ceq 'filesystem_mount_assertion'){
+            $failure=$mount
+            # This shutdown assertion is distinct from a confirmed Steam error.
+            # Report the current registration as supporting evidence only.
+            if($Starting){$failure+=' '+(Get-LobbySteamRegistrationHint $ClientPath)}
+        }elseif(!$failure){
             $failure='HLDS opened an error dialog. Studio will stop the failed server. Review the server log or repair CS 1.6 Integration.'
         }
     }
     if($checkSteam){
         $failure+=' '+$(if($Starting){Get-LobbySteamRegistrationHint $ClientPath}else{'Open the official Steam desktop app and retry.'})
     }
-    throw $failure
+    $errorRecord=[InvalidOperationException]::new($failure)
+    if($dialog -ceq 'filesystem_mount_assertion'){$errorRecord.Data['LobbyDiagnosticId']=$dialog}
+    throw $errorRecord
 }
 
 function Stop-LobbyServer([Diagnostics.Process]$Server,[int]$Port){

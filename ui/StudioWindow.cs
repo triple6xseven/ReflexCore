@@ -43,8 +43,8 @@ public sealed partial class StudioWindow : Window
     readonly List<TextBlock> navLabels = new();
     readonly List<int> history = new();
     readonly DispatcherTimer pulse = new() { Interval = TimeSpan.FromSeconds(1) };
-    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow" };
-    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943" };
+    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow", "Logs" };
+    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943", "\uE9D5" };
     readonly string projectRoot;
     Theme current;
     int active = -1, historyIndex = -1;
@@ -81,12 +81,12 @@ public sealed partial class StudioWindow : Window
         animate = Fx.Fun = WidgetSettings.Bool(appearanceSettings, "theme_animations");
         motionSwitch.Put(animate);
         captionSwitch.Put(WidgetSettings.Bool(appearanceSettings, "themed_title_bar", true));
-        LoadLiving(); InitStudioButtons(); InitSurfaceStyles();
+        LoadLiving(); LoadOperationalLog(); InitStudioButtons(); InitSurfaceStyles();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
         var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory);
         SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
-        pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus();};
+        pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus(); if(active==LogsPage)RefreshLogs();};
         SourceInitialized+=(_,_)=>{
             StudioTaskbar.Register(new System.Windows.Interop.WindowInteropHelper(this).Handle,projectRoot);
             ApplyBackdrop();
@@ -184,7 +184,7 @@ public sealed partial class StudioWindow : Window
         navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
 
-        foreach (int index in new[]{ OverviewPage,0,QueuePage,SkillsPage,1,3,4,5,2,7,6 }) {
+        foreach (int index in new[]{ OverviewPage,0,QueuePage,SkillsPage,1,3,4,5,2,LogsPage,7,6 }) {
             string group = index==1 ? "RUNTIME" : index==2 ? "ENGINEERING" : index==7 ? "CUSTOMIZATION" : null;
             if(group!=null){
                 var label=Label(group,10,"Sub"); label.Margin=new Thickness(12,10,0,7);
@@ -214,7 +214,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
         RefreshResourceBar();
         body.Children.Add(native);body.Children.Add(localPlay);body.Children.Add(overview);body.Children.Add(agentWorkspace);
-        body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
+        body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(logsWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
     }
     void SizeRail()
     {
@@ -239,6 +239,10 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         active=index;title.Text=names[index];
         bool showAppearance=index==6, showWidgets=index==7, showOverview=index==OverviewPage,
             showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;
+        bool showLogs=index==LogsPage;
+        if(showLogs && logsWorkspace.Children.Count==0)BuildLogsWorkspace();
+        logsWorkspace.Visibility=showLogs?Visibility.Visible:Visibility.Collapsed;
+        if(showLogs)RefreshLogs();
         bool showLocalPlay=index==3 && actions?.GameTool!=null;
         if(showLocalPlay && localPlay.Content==null)BuildLocalPlay();
         localPlay.Visibility=showLocalPlay?Visibility.Visible:Visibility.Collapsed;
@@ -254,7 +258,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         overview.Visibility=showOverview?Visibility.Visible:Visibility.Collapsed;
         agentWorkspace.Visibility=showNativeAgent?Visibility.Visible:Visibility.Collapsed;
         queueWorkspace.Visibility=showQueue?Visibility.Visible:Visibility.Collapsed;
-        native.Visibility=showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
+        native.Visibility=showLogs||showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
         var actionHost=showOverview && caption.Visibility==Visibility.Visible?captionActions:(Panel)pageHead.Child;
         if(pageActions.Parent!=actionHost)
         {
