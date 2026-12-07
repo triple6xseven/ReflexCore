@@ -19,6 +19,8 @@
           "summary": "Download the Windows preview, launch Studio and use an ordinary supervised desktop workflow. Game dependencies, local models and the developer plugin are optional.",
           "sources": [
             "docs/WINDOWS-DOWNLOADS.md#download-and-open",
+            "docs/WINDOWS-DOWNLOADS.md#choose-the-dependencies-you-need",
+            "docs/CS16-QUICK-START.md#join-directly-when-favorites-does-not-list-the-match",
             "README.md#your-first-task"
           ]
         },
