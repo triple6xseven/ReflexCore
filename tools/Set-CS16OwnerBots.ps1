@@ -44,13 +44,6 @@ $registrationBytes=$encoding.GetBytes("; Managed by ReflexCore owner bots.`r`nre
 $sha=[Security.Cryptography.SHA256]::Create()
 try{$registrationHash=[BitConverter]::ToString($sha.ComputeHash($registrationBytes)).Replace('-','')}
 finally{$sha.Dispose()}
-$files=@([pscustomobject]@{path=$plugin;backup='owner.amxx';hash=$pins.module_sha256})
-foreach($index in 0..3){
-    $files+=[pscustomobject]@{path="cstrike/addons/reflex-lobby/route$index.txt";backup="route$index.txt";hash=$pins.route_sha256[$index]}
-}
-# Add the activation file last and remove it first.
-$files+=[pscustomobject]@{path=$registration;backup='registration.ini';hash=$registrationHash}
-
 function Get-FileState([string]$path,[string]$hash){
     Assert-LobbyClientPath $path
     try{$attributes=[IO.File]::GetAttributes($path)}
@@ -121,7 +114,7 @@ function Read-OwnerReceipt {
     $record=Read-Cs16IntegrationJson $receipt 8192
     $identities=@($record.owned)+@($record.shared)
     if($record.schema -cne 'reflexcore.cs16.owner-install.v1' -or $record.server -ine $server -or
-       $record.source -cne $pins.source -or $identities.Count -ne $files.Count -or
+       $record.source -cne $package.source -or $identities.Count -ne $files.Count -or
        ($identities | Group-Object | Where-Object Count -ne 1) -or
        ($identities | Where-Object {$_ -cnotin $files.path}) -or
        $record.owned -cnotcontains $plugin -or $record.owned -cnotcontains $registration){
@@ -187,6 +180,28 @@ $locked=$false
 try{
     try{$locked=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$locked=$true}
     if(!$locked){throw 'Another owner-bot operation is already in progress for this server.'}
+    # Select a trusted package under the transaction lock. A receipt selects
+    # only a known source and all of its archived bytes are still verified.
+    $package=$pins
+    $four=$pins.four_actor_package
+    if($four -and ($four.source -cnotmatch '^[a-f0-9]{40}$' -or
+       $four.module_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $four.source -ceq $pins.source)){
+        throw 'The four-actor owner-bot package lock is invalid.'
+    }
+    Assert-LobbyClientPath $journal
+    if([IO.Directory]::Exists($journal)){
+        $recordSource=(Read-Cs16IntegrationJson $receipt 8192).source
+        if($four -and $recordSource -ceq $four.source){$package=$four}
+    }elseif($four -and $Action -ceq 'Install' -and $Module -and
+             (Get-FileState $Module $four.module_sha256) -ceq 'matching'){
+        $package=$four
+    }
+    $files=@([pscustomobject]@{path=$plugin;backup='owner.amxx';hash=$package.module_sha256})
+    foreach($index in 0..3){
+        $files+=[pscustomobject]@{path="cstrike/addons/reflex-lobby/route$index.txt";backup="route$index.txt";hash=$pins.route_sha256[$index]}
+    }
+    # Add the activation file last and remove it first.
+    $files+=[pscustomobject]@{path=$registration;backup='registration.ini';hash=$registrationHash}
     $record=Read-OwnerReceipt
     $removal=$Action -in 'Uninstall','Rollback'
     if(!$removal){
@@ -203,7 +218,7 @@ try{
             ($record -and $record.shared -ccontains $_.path -and $_.current -cne 'matching') -or
             (!$record -and $_.path -cin $plugin,$registration -and $_.current -ne 'absent')})
         [ordered]@{schema='reflexcore.cs16.owner-plan.v1';state=$(if($conflicts.Count){'conflict'}else{'ready-to-review'});
-            source=$pins.source;targets=$before;preserves_loader_files=$true;runtime_verification='required'} | ConvertTo-Json -Depth 5
+            source=$package.source;targets=$before;preserves_loader_files=$true;runtime_verification='required'} | ConvertTo-Json -Depth 5
         return
     }
     if($Action -eq 'Verify'){
@@ -211,7 +226,7 @@ try{
             elseif(!@($before|Where-Object current -ne 'matching').Count){'files-verified'}
             elseif(!@($before|Where-Object {$_.owned -and $_.current -ne 'absent'}).Count){'removed'}
             else{'incomplete'}
-        [ordered]@{schema='reflexcore.cs16.owner-install-status.v1';state=$state;source=$pins.source;targets=$before;runtime_verification='required'} |
+        [ordered]@{schema='reflexcore.cs16.owner-install-status.v1';state=$state;source=$package.source;targets=$before;runtime_verification='required'} |
             ConvertTo-Json -Depth 5
         return
     }
@@ -240,7 +255,7 @@ try{
                 }
                 Assert-Cs16IntegrationHash $to $file.hash
             }
-            $initial=[ordered]@{schema='reflexcore.cs16.owner-install.v1';server=$server;source=$pins.source;owned=$owned;shared=$shared}
+            $initial=[ordered]@{schema='reflexcore.cs16.owner-install.v1';server=$server;source=$package.source;owned=$owned;shared=$shared}
             $stageReceipt=Join-Path $stage 'install.json'
             Assert-LobbyClientPath $stageReceipt
             [IO.File]::WriteAllText($stageReceipt,($initial|ConvertTo-Json -Depth 4),$encoding)
@@ -307,7 +322,7 @@ try{
         throw "$reason The transaction restored its prior file state."
     }
     [ordered]@{schema='reflexcore.cs16.owner-install-status.v1';state=$(if($removal){'removed'}else{'files-verified'});
-        source=$pins.source;changed=@($applied | Select-Object -ExpandProperty path);runtime_verification='required'} | ConvertTo-Json -Depth 5
+        source=$package.source;changed=@($applied | Select-Object -ExpandProperty path);runtime_verification='required'} | ConvertTo-Json -Depth 5
 }finally{
     if($locked){$mutex.ReleaseMutex()}
     $mutex.Dispose()

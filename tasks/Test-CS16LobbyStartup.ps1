@@ -36,16 +36,23 @@ function New-ProcessObservation([int]$Id,[switch]$Exited,[int]$ExitCode=1){
     [pscustomobject]@{Id=$Id;Exited=[bool]$Exited;ExitCode=$ExitCode} |
         Add-Member ScriptMethod WaitForExit {param($Timeout) $this.Exited} -PassThru
 }
-Refuses ([pscustomobject]@{HasExited=$false}) $fatal '*Unable to initialize Steam.*'
+Refuses (New-ProcessObservation -Exited -ExitCode -1) $fatal '*Unable to initialize Steam.*'
 Refuses (New-ProcessObservation -Exited) $healthy '*HLDS exited (code 1)*'
 if(Get-LobbyFailureDialog 0){throw 'The dialog check accepted an unowned window'}
 & {
     function Get-LobbyFailureDialog([int]$ProcessId){
-        switch($ProcessId){1 {'unknown'} 3 {'steam'} 4 {'authentication'}}
+        switch($ProcessId){1 {'unknown'} 3 {'steam'} 4 {'authentication'} 5 {'filesystem_mount_assertion'}}
     }
     Refuses (New-ProcessObservation 1) $healthy '*error dialog*'
     Refuses (New-ProcessObservation 3) $healthy '*Unable to initialize Steam.*'
     Refuses (New-ProcessObservation 4) $healthy '*Failed to initialize authentication interface.*'
+    Refuses (New-ProcessObservation 5) $healthy '*filesystem_stdio.dll assertion (line 84, !m_bMounted)*'
+    $combined=$null
+    try{Assert-LobbyServerHealthy (New-ProcessObservation 5) $fatal}catch{$combined=$_.Exception}
+    if(!$combined -or $combined.Message -notlike '*Unable to initialize Steam.*filesystem_stdio.dll assertion*' -or
+       $combined.Data['LobbyDiagnosticId'] -cne 'filesystem_mount_assertion'){
+        throw 'An owned shutdown assertion obscured the primary Steam failure or lost its diagnostic identifier.'
+    }
     Assert-LobbyServerHealthy (New-ProcessObservation 2) $healthy
 }
 & {
@@ -75,7 +82,7 @@ if(Get-LobbyFailureDialog 0){throw 'The dialog check accepted an unowned window'
     Refuses (New-ProcessObservation 1) $healthy '*Unable to initialize Steam.*'
     if($script:registrationReads){throw 'Registry was read outside a qualifying startup failure'}
 
-    $hint='*Windows points to the selected CS folder for Steam. Open official Steam and select a supported Steam CS client.*'
+    $hint='*Windows points to the selected CS folder for its Steam provider. Check the official Steam installation before retrying.*'
     Refuses (New-ProcessObservation 2 -Exited -ExitCode -1) $healthy ('*HLDS exited (code -1). '+$hint.TrimStart('*')) -Starting -ClientPath $client
     Refuses (New-ProcessObservation 1) $healthy ('*Unable to initialize Steam. '+$hint.TrimStart('*')) -Starting -ClientPath $client
     Refuses (New-ProcessObservation 2) $auth ('*Failed to initialize authentication interface. '+$hint.TrimStart('*')) -Starting -ClientPath $client

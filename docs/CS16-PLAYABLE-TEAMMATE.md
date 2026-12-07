@@ -122,9 +122,12 @@ manual movement. The previous qualification below applies to the older bind.
 
 The teammate stores up to 300 seconds of observations in seven channels.
 Each channel keeps its most recent bearing per second in eight directions.
-A damage or plant notification can have an unknown direction. History stays
-with the same round, player userid and team across a respawn. A change to
-any of those identities clears it.
+A damage or plant notification can have an unknown direction. Storage is
+indexed by engine slot. An observation or read must match the current userid,
+life generation, round and team. The round-local archive persists through a
+respawn of the same actor. A new userid, round or team starts an empty archive.
+Disconnect retires the actor's slot binding. A different actor's archive is
+independent. The lobby still schedules one Reflex teammate.
 
 An idle teammate can look toward a recently seen contact, heard step or
 heard shot from its current life. This requires an observation at most
@@ -135,12 +138,36 @@ only set view yaw. Shooting still requires current visibility.
 
 The [offline Pawn fixture](../games/cs16-practice/fixtures/test_cue_history.sma)
 uses the production archive and checks retention at 240 and 300 seconds,
-expiry, ring reuse, scope changes and the shorter idle-view window.
-Compile with the local AMXX compiler and the practice include directory.
-Execute its `main` in a 32-bit Pawn VM with the standard `arrayset` native.
+expiry, ring reuse, two interleaved slots with distinct eye positions, scope
+changes, stale life rejection, owner retirement and the shorter idle-view window.
+The immediate sound bearing, first camera-use delay and visible contact use
+the same actor scope. Each visible contact identifies the target slot, userid and
+life generation. A missed scan advances the sample clock while retaining the
+last seen point for observation. Firing still requires a current identity and
+live visibility. The fixture checks independent actors, target replacement,
+out-of-order scans, and life, team, round and owner changes. Compile with the local
+AMXX compiler and the practice include directory. Execute its `main` in a
+32-bit Pawn VM with the standard float and `arrayset` natives.
 It returns zero on success or the source line of the failed check. The
 fixture uses controlled timestamps. A four-minute game observation and
 a matched audible/silent pair remain separate live checks.
+
+## Actor route ownership
+
+The actor's route cursor, blocked edge, progress, site stall watch and
+bombsite selection are bound to its engine slot, userid and life generation.
+Each actor owns its failed-site history and retry timer. Replanning retains
+that history. A new behavior order or actor life resets it, and disconnect
+retires the binding. The teammate and F9 share the navigation graph.
+
+The actor's motor clock and perception and tactics deadlines use the same
+route binding. A sound requests a perception refresh. Damage and behavior
+orders request both phases. Replanning retains the clocks, while respawn and
+round reset bind fresh clocks. The two-slot offline Pawn fixture exercised
+independent route progression, site recovery, interleaved timing, backward
+clock samples and refusal of stale updates. The lobby schedules a single
+Reflex teammate. Live multi-actor scheduling and isolation of the remaining
+feedback, combat, movement and learning state require further qualification.
 
 ## Shared view-angle projection
 
