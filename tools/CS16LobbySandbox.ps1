@@ -1,5 +1,13 @@
 # Selected Studio-only isolation for the existing verified private GoldSrc server.
 function Invoke-Cs16SandboxTool([string]$Tool, [string[]]$Arguments) {
+    try { Invoke-Cs16SandboxCommand $Tool $Arguments }
+    catch [TimeoutException] {
+        if ($Arguments[0] -cne 'query' -and $Arguments[-1] -cne '/listpids') { throw }
+        Invoke-Cs16SandboxCommand $Tool $Arguments
+    }
+}
+
+function Invoke-Cs16SandboxCommand([string]$Tool, [string[]]$Arguments) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $Tool
     $info.Arguments = ($Arguments | ForEach-Object {
@@ -16,7 +24,10 @@ function Invoke-Cs16SandboxTool([string]$Tool, [string[]]$Arguments) {
         $stderr = $command.StandardError.ReadToEndAsync()
         if (!$command.WaitForExit(3500) -or !$stdout.Wait(500) -or !$stderr.Wait(500)) {
             if (!$command.HasExited) { $command.Kill(); [void]$command.WaitForExit(1000) }
-            throw 'Sandboxie did not complete its configuration or process query.'
+            $operation = if ($Arguments[-1] -ceq '/listpids') { 'listpids' }
+                elseif ($Arguments[-1] -ceq 'delete_sandbox_silent') { 'retire storage' }
+                else { $Arguments[0] }
+            throw [TimeoutException]::new("Sandboxie timed out during $operation.")
         }
         if ($command.ExitCode -ne 0) { throw 'Sandboxie refused its configuration or process query.' }
         @($stdout.Result -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -230,7 +241,8 @@ function Close-Cs16SandboxServer($Isolation) {
         }
         if ([IO.Directory]::Exists($Isolation.folder)) {
             Assert-LobbyClientPath $Isolation.folder
-            [void](Invoke-Cs16SandboxTool $Isolation.launcher @("/box:$($Isolation.box)", 'delete_sandbox_silent'))
+            try { [void](Invoke-Cs16SandboxTool $Isolation.launcher @("/box:$($Isolation.box)", 'delete_sandbox_silent')) }
+            catch [TimeoutException] { } # Check the directory below before releasing this box.
             $retirement = [Diagnostics.Stopwatch]::StartNew()
             while ([IO.Directory]::Exists($Isolation.folder) -and $retirement.Elapsed.TotalSeconds -lt 6) {
                 Start-Sleep -Milliseconds 150
@@ -239,7 +251,8 @@ function Close-Cs16SandboxServer($Isolation) {
                 throw 'Private Sandboxie storage retirement is unconfirmed.'
             }
         }
-        [void](Invoke-Cs16SandboxTool $Isolation.ini @('set', $Isolation.box, '*', ''))
+        try { [void](Invoke-Cs16SandboxTool $Isolation.ini @('set', $Isolation.box, '*', '')) }
+        catch [TimeoutException] { } # The authoritative section list must confirm removal.
         if ($Isolation.box -iin @(Invoke-Cs16SandboxTool $Isolation.ini @('query', '*'))) {
             throw 'The private box settings were not cleared. Cleanup is unconfirmed.'
         }
