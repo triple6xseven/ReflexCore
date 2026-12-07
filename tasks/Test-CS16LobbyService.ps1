@@ -58,10 +58,18 @@ function Start-Lobby {
     [IO.File]::WriteAllText((Join-Path $Base 'owned.pid'),"$($mock.Id) $($lobbyWitness.server_created)")
     return $mock
 }
-function Open-LobbyClient($Kind) {
+function Open-LobbyClient($Kind,$DevPlayer) {
     if($Kind -ceq 'devtest'){
-        [IO.File]::WriteAllText((Join-Path $Base 'dev-start.observed'),'devtest')
-        return
+        [IO.File]::WriteAllText((Join-Path $ServiceRoot 'dev-start.observed'),'devtest')
+        if($TicketBusy){return}
+        if($DevPlayer){
+            if($DevPlayer.player_pid -ne $OwnerProcessId -or $DevPlayer.player_created -ne $OwnerCreationFileTime){
+                throw 'Fixture admitted a different ordinary player.'
+            }
+            throw 'Fixture spectator refused.'
+        }
+        $script:devRunning=$true
+        return 'Fixture manual join.'
     }
     [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join')
     'Fixture join status.'
@@ -177,6 +185,27 @@ try{
         $s.state -ceq 'failed' -and $s.configured_endpoint -ceq '192.168.3.4:27016' -and !$s.server
     } 'The LAN selection was lost after startup failed before a readiness witness.'
 
+    $manual=New-Session
+    Wait-Result { (Read-State $manual).state -ceq 'running' } 'The manual join fixture did not start.'
+    [IO.File]::WriteAllText((Join-Path $manual 'dev-start.request'),'start')
+    Wait-Result { (Read-State $manual).dev_camera.detail -ceq 'Fixture manual join.' } 'Dev test discarded the manual join instructions.'
+    $udp=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,0))
+    try{
+        $playerPort=$udp.Client.LocalEndPoint.Port
+        if((Get-NetUDPEndpoint -LocalPort $playerPort).OwningProcess -ne $owner.Id){throw 'Fixture endpoint owner mismatch.'}
+        $manualActor=Join-Path $fixture 'cstrike/addons/reflex-lobby/status.txt'
+        $manualActorLines=@('schema=reflexcore.cs16.actor.v1',('actor_session='+(Split-Path $manual -Leaf)),
+            'learning_memory_rejected=0','host_userid=17',"host_port=$playerPort")
+        Update-ActorFixture { [IO.File]::WriteAllLines($manualActor,($manualActorLines+'host_team=none')) }
+        Wait-Result { (Read-State $manual).dev_camera.detail -like '*Choose T or CT*' } 'Dev test attempted the spectator before team selection.'
+        Update-ActorFixture { [IO.File]::WriteAllLines($manualActor,($manualActorLines+@('host_team=ct','teammate_userid=18'))) }
+        Wait-Result {
+            $s=Read-State $manual
+            $s.state -ceq 'running' -and $s.dev_camera.player_pid -eq $owner.Id -and $s.dev_camera.detail -ceq 'Fixture spectator refused.'
+        } 'Dev test did not preserve the admitted player after the optional spectator failed.'
+    }finally{$udp.Dispose()}
+    [IO.File]::WriteAllText((Join-Path $manual 'stop.signal'),'stop')
+    Wait-Result { (Read-State $manual).state -ceq 'stopped' } 'The manual join fixture did not stop.'
 
     $ticket=[IO.File]::Open((Join-Path $fixture 'locked.ticket'),'CreateNew','Write','None')
     $live=New-Session -TicketBusy
@@ -199,7 +228,7 @@ try{
        @($first,$second) -notcontains 'precision'){throw 'Unexpected request enum or missing command.'}
     Wait-Result { Test-Path -LiteralPath (Join-Path $fixture 'join.observed') } 'Join was not passed to the owned service.'
     [IO.File]::WriteAllText((Join-Path $live 'dev-start.request'),'start')
-    Wait-Result { Test-Path -LiteralPath (Join-Path $fixture 'dev-start.observed') } 'The ordinary Join cooldown discarded Dev start.'
+    Wait-Result { Test-Path -LiteralPath (Join-Path $live 'dev-start.observed') } 'The ordinary Join cooldown discarded Dev start.'
     Wait-Result {
         $reported=Read-State $live
         $reported.join_detail -ceq 'Fixture join status.' -and $reported.detail -like 'Requested teammate order:*'
@@ -348,7 +377,7 @@ try{
         throw 'The worker hid the locked-ticket cleanup error.'
     }
     $liveProcess.Dispose()
-    'PASS: inline lobby ownership, LAN refusal without fallback, pre-start cancellation, pending orders, actor publication sharing recovery, isolated F9 disconnect/reconnect, ignored legacy hotkey, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
+    'PASS: inline lobby ownership, LAN refusal without fallback, pre-start cancellation, staged manual Dev join, pending orders, actor publication sharing recovery, isolated F9 disconnect/reconnect, ignored legacy hotkey, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
 }finally{
     if($ticket){$ticket.Dispose()}
     try{

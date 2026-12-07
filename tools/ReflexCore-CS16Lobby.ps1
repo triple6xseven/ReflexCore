@@ -531,25 +531,35 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','d
         $script:devSpectator.timedOut=$false
         return 'Waiting for the existing Dev test spectator.'
     }
+    if($devTest -and !$DevPlayer){
+        if($primary.Count -gt 1){throw 'Use one ordinary CS window before starting Dev test.'}
+        $instructions='Paste the command from Copy join command into the CS console, then choose T or CT.'
+        if($primary.Count){
+            if(!(Get-OrdinaryPlayerImage $primary[0])){throw 'Use a supported ordinary CS window before starting Dev test.'}
+            Watch-InlineLobbyJoin $primary[0]
+        }else{
+            $image=Get-LobbyClientPath
+            if(Test-LobbySteamLibraryClient $image){
+                $instructions="Open Counter-Strike yourself. $instructions"
+            }else{
+                if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
+                $ordinary=Start-PrimaryLobbyClient $image $address $port -PreserveBindings
+                try {
+                    $script:devPrimary=@{pid=$ordinary.Id;created=$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc();image=$image}
+                    Watch-InlineLobbyJoin $ordinary
+                }finally{$ordinary.Dispose()}
+                $instructions='Choose T or CT after the ordinary client joins this lobby.'
+            }
+        }
+        $script:devRunning=$true
+        return $instructions
+    }
     $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
     if(Test-LobbySteamLibraryClient $second){
         if($OwnedProbe){throw 'The automated game probe requires an independently qualified local client.'}
-        if($devTest){throw 'Automatic Dev test needs an independently qualified local spectator. Use your open CS client and Copy join command for ordinary play.'}
+        if($devTest){throw 'The Dev test spectator needs an independently qualified local client. Your ordinary session is still available.'}
         if($Kind -ceq 'spectator'){throw 'Automatic spectator launch needs an independently qualified local client.'}
         return "Open Counter-Strike yourself, then use Copy join command to join ${address}:$port."
-    }
-    if($devTest -and !$DevPlayer){
-        if($primary.Count -gt 1){throw 'Use one ordinary CS window before starting Dev test.'}
-        if($primary.Count -eq 0){
-            if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
-            $ordinary=Start-PrimaryLobbyClient $second $address $port -PreserveBindings
-            try {
-                $script:devPrimary=@{pid=$ordinary.Id;created=$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc();image=$second}
-                Watch-InlineLobbyJoin $ordinary
-            }finally{$ordinary.Dispose()}
-        }
-        $script:devRunning=$true
-        return 'Join this lobby with the ordinary CS client, then choose T or CT.'
     }
     $sandbox=($devTest -or $Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
     if($sandbox -and $clients.Count -gt $primary.Count){throw 'Another Sandboxie game is already open. Close it before starting a new spectator.'}

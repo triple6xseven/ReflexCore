@@ -351,6 +351,7 @@ function Invoke-InlineLobby {
     $selectedPlayer=$null
     $devCamera=$null
     $devFailure=''
+    $devJoinDetail=''
     $script:devRunning=$false
     $devStop=''
     $devCameraRead=[DateTime]::MinValue
@@ -432,12 +433,14 @@ function Invoke-InlineLobby {
             if($devRequest){
                 $devCamera=$null
                 $devFailure=''
+                $devJoinDetail=''
                 $devStop=Request-InlineDevClose $identity
                 $devStart=$null
             }
             if($devStart){
                 $devStop=''
                 $devFailure=''
+                $devJoinDetail=''
                 if($script:devSpectator.pid){
                     $existing=Get-Process -Id $script:devSpectator.pid -ErrorAction SilentlyContinue
                     try{
@@ -448,7 +451,7 @@ function Invoke-InlineLobby {
                     }catch [System.InvalidOperationException]{$script:devSpectator=$null}
                     finally{if($existing){$existing.Dispose()}}
                 }
-                try{[void](Open-LobbyClient -Kind devtest)}
+                try{$devJoinDetail=Open-LobbyClient -Kind devtest}
                 catch{
                     $devFailure=$_.Exception.Message
                     $devCamera=@{detail=$devFailure}
@@ -519,7 +522,8 @@ function Invoke-InlineLobby {
                 }elseif($devFailure){
                     $devCamera.detail=$devFailure
                 }elseif(!$devCamera.player_pid){
-                    $devCamera.detail='Waiting for the ordinary client. Use Join Studio server or Copy join command, then choose T or CT.'
+                    $devCamera.detail=if($devJoinDetail -and !$script:devSpectator){$devJoinDetail}
+                        else{'Waiting for the ordinary client. Use Join Studio server or Copy join command, then choose T or CT.'}
                 }elseif($actor.host_team -cnotin 't','ct'){
                     $devCamera.detail='Ordinary client verified. Choose T or CT in that window.'
                 }elseif(!$actor.teammate_userid -or $actor.teammate_userid -ceq '0'){

@@ -184,7 +184,7 @@ $script:devSpectator=@{image=$image;port=($port+2);ticket=(Join-Path $Fixture 'd
     started=$spectator.StartTime.AddSeconds(-1);until=[DateTime]::UtcNow.AddSeconds(50)}
 $script:spectatorEndpoint=$true
 function Get-NetUDPEndpoint { if($script:spectatorEndpoint){[pscustomobject]@{OwningProcess=$spectator.Id}} }
-function Get-LobbyModulePaths { 'SbieDll.dll' }
+function Get-LobbyModulePaths($ClientProcess){if($ClientProcess.Id -eq $spectator.Id){'SbieDll.dll'}}
 $witness=Join-Path $Fixture "client-$($script:devSpectator.port).live"
 try{
     $snapshot=@{actor_session=$scope;dev_spectator_port=[string]$script:devSpectator.port;teammate_userid='18'}
@@ -236,6 +236,7 @@ try{
     $script:processes=@($ordinary)
     $ordinary.Path=$steamImage
     $ordinary.HasExited=$false
+    $script:connected=$false
     $closeCalls=$ordinary.CloseCalls
     function Start-Process {throw 'The protected client flow attempted to launch a process'}
     function Set-LobbyKeysForRunningClient {throw 'The protected client flow attempted to write game bindings'}
@@ -248,10 +249,34 @@ try{
     $publish=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Publish-StudioQuickJoin'},$true)
     . ([scriptblock]::Create($publish.Extent.Text))
     if(Publish-StudioQuickJoin $steamImage){throw 'Studio auto-published settings into the Steam client'}
+    $script:devPrimary=$null
+    $script:joinWatch=$null
+    function Get-LobbyClientPath {throw 'Dev start examined the spectator profile before the ordinary player joined.'}
+    $result=Open-LobbyClient devtest
+    if($result -notlike '*Copy join command*' -or !$script:devRunning -or $script:joinWatch.pid -ne $ordinary.Id -or
+       $script:joinWatch.created -ne $ordinary.StartTime.ToUniversalTime().ToFileTimeUtc() -or
+       $script:devPrimary -or $script:joinOffer -or $ordinary.CloseCalls -ne $closeCalls){
+        throw 'Dev test did not watch the open Steam game without taking ownership or offering a restart.'
+    }
     $script:processes=@()
+    function Get-LobbyClientPath {$steamImage}
     if((Open-LobbyClient primary) -notlike '*Copy join command*'){throw 'Closed Steam client was offered an automatic launch'}
-    $message=try{Open-LobbyClient devtest}catch{$_.Exception.Message}
-    if($message -notlike '*independently qualified local spectator*'){throw 'Unqualified automatic Dev client launch was accepted'}
+    $script:devRunning=$false
+    $script:joinWatch=$null
+    $result=Open-LobbyClient devtest
+    if($result -notlike 'Open Counter-Strike yourself.*Copy join command*' -or !$script:devRunning -or
+       $script:joinWatch -or $script:devPrimary -or $script:devSpectator){
+        throw 'Dev test did not wait for a closed Steam client to join manually.'
+    }
+    $script:processes=@($ordinary)
+    $script:connected=$true
+    $message=try{Open-LobbyClient devtest -DevPlayer $player}catch{$_.Exception.Message}
+    if($message -notlike '*independently qualified local client*ordinary session*' -or !$script:devRunning -or
+       $script:devSpectator -or $script:devPrimary -or $ordinary.CloseCalls -ne $closeCalls){
+        throw 'An unsupported spectator was accepted or its refusal changed the ordinary session.'
+    }
+    [void](Request-InlineDevClose $scope)
+    if($script:devRunning -or $ordinary.CloseCalls -ne $closeCalls){throw 'Dev Stop closed a manually opened Steam game.'}
     $launch=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Start-PrimaryLobbyClient'},$true)
     . ([scriptblock]::Create($launch.Extent.Text))
     $message=try{Start-PrimaryLobbyClient $steamImage '127.0.0.1' 27164}catch{$_.Exception.Message}
