@@ -75,7 +75,7 @@ Open **Appearance → Typography Studio** to browse the curated collection and c
 
 ## Navigation history
 
-Use the arrow below the sidebar to go back. Mouse buttons 4 and 5 move backward and forward. Middle-click the arrow or the workspace background to switch between the last two pages. Right-click the arrow to choose a visited page. Studio keeps up to 64 visits in the current window. Opening another page after going back starts a new forward history.
+Use the arrow above **MCP settings** to go back. The arrow stays visible when the page list scrolls. Studio brings the active page into view after navigation or resizing. Decorative elements must never take layout priority over functional controls. The sidebar animation uses space left by the page list. Mouse buttons 4 and 5 move backward and forward. Middle-click the arrow or the workspace background to switch between the last two pages. Right-click the arrow to choose a visited page. Studio keeps up to 64 visits in the current window. Opening another page after going back starts a new forward history.
 
 
 ## Logs
