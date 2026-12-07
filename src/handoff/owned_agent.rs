@@ -58,11 +58,34 @@ fn owned_root(path: &Path) -> bool {
             .is_some_and(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()))
 }
 
-fn open_candidate(boundary: &Path, path: &Path, name: String) -> AgentResult<(Candidate, File)> {
+fn open_owned_input(boundary: &Path, path: &Path) -> AgentResult<File> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::{FileStandardInfo, GetFileInformationByHandleEx, FILE_STANDARD_INFO},
+    };
+
     let file = scope::open(path, true, 1)?;
     if !scope::physical(&file)?.starts_with(boundary) {
-        return Err("candidate escaped the owned artifact folder".into());
+        return Err("handoff input escaped its owned directory".into());
     }
+    let mut info = FILE_STANDARD_INFO::default();
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileStandardInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    }?;
+    if info.NumberOfLinks != 1 {
+        return Err("owned handoff input has multiple hard links".into());
+    }
+    Ok(file)
+}
+
+fn open_candidate(boundary: &Path, path: &Path, name: String) -> AgentResult<(Candidate, File)> {
+    let file = open_owned_input(boundary, path)?;
     let metadata = file.metadata()?;
     if metadata.len() > MAX_INPUT_BYTES {
         return Err("candidate exceeds the owned proof size limit".into());
@@ -196,10 +219,7 @@ pub(super) fn run(folder: &Path, model: &str, clock: Instant) -> AgentResult<()>
     let root = Directory::owned_parent(folder)?;
     let artifacts = Directory::owned_parent(&root.path.join("artifacts"))?;
     let boundary = artifacts.physical()?;
-    let brief_pin = scope::open(&root.path.join("brief.txt"), true, 1)?;
-    if !scope::physical(&brief_pin)?.starts_with(root.physical()?) {
-        return Err("handoff instructions escaped the owned fixture".into());
-    }
+    let brief_pin = open_owned_input(&root.physical()?, &root.path.join("brief.txt"))?;
     let brief = String::from_utf8(bounded(brief_pin.try_clone()?, 768)?)?;
     if brief.trim().is_empty() {
         return Err("handoff instructions are empty".into());
@@ -269,7 +289,7 @@ pub(super) fn run(folder: &Path, model: &str, clock: Instant) -> AgentResult<()>
             "schema":"reflexcore.handoff.owned_agent.v1", "model":model, "model_requests":model_requests,
             "candidates":candidates.len(),"selected_action":"verify","selected_files":names,
             "readback":summary,"verified_effect":"report_published","goal_outcome":"unverified",
-        "replanned":model_requests.len() > 1,
+            "replanned":model_requests.len() > 1,
             "elapsed_ms":clock.elapsed().as_millis(),"peak_private_bytes":peak_private()
         })
     );
@@ -279,6 +299,51 @@ pub(super) fn run(folder: &Path, model: &str, clock: Instant) -> AgentResult<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn refuses_hardlinked_brief_and_candidate_from_another_owned_directory() {
+        use std::fs;
+
+        let nonce = task_integrity::run_id();
+        let temp = std::env::temp_dir();
+        let fixture = temp.join(format!("ReflexAgentHandoff-{nonce}"));
+        let external = temp.join(format!("ReflexAgentLinkSource-{nonce}"));
+        let artifacts = fixture.join("artifacts");
+        fs::create_dir(&fixture).unwrap();
+        fs::create_dir(&artifacts).unwrap();
+        fs::create_dir(&external).unwrap();
+        let outside = external.join("sample.txt");
+        let brief = fixture.join("brief.txt");
+        let candidate = artifacts.join("sample.txt");
+        fs::write(&outside, b"owned harmless test input").unwrap();
+        fs::hard_link(&outside, &brief).unwrap();
+        fs::hard_link(&outside, &candidate).unwrap();
+
+        let root_pin = Directory::owned_parent(&fixture).unwrap();
+        let artifacts_pin = Directory::owned_parent(&artifacts).unwrap();
+        let brief_error = open_owned_input(&root_pin.physical().unwrap(), &brief).unwrap_err();
+        let candidate_error =
+            snapshot(&artifacts_pin, &artifacts_pin.physical().unwrap()).unwrap_err();
+        let original = fs::read(&outside).unwrap();
+        drop(artifacts_pin);
+        drop(root_pin);
+        fs::remove_file(&candidate).unwrap();
+        fs::remove_file(&brief).unwrap();
+        fs::remove_file(&outside).unwrap();
+        fs::remove_dir(&artifacts).unwrap();
+        fs::remove_dir(&fixture).unwrap();
+        fs::remove_dir(&external).unwrap();
+
+        assert_eq!(
+            brief_error.to_string(),
+            "owned handoff input has multiple hard links"
+        );
+        assert_eq!(
+            candidate_error.to_string(),
+            "owned handoff input has multiple hard links"
+        );
+        assert_eq!(original, b"owned harmless test input");
+    }
+
     #[test]
     fn only_listed_unique_ids_can_authorize_verification() {
         let parse = |raw| serde_json::from_str::<Selection>(raw).unwrap();
