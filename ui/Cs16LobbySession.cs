@@ -39,11 +39,14 @@ internal sealed class Cs16LobbySession : IDisposable
     internal bool FreshLearningPacket => FreshActorPacket && Actor("learning_session") == Identity;
     internal bool Active => worker != null;
     internal bool Ready => Active && State == "running" && (!OwnerMatch || VerifiedOwnerRoster);
-    internal int OwnerMatchPerTeam { get; private set; }
-    internal bool OwnerMatch => Active && OwnerMatchPerTeam > 0;
+    internal int RequestedT { get; private set; }
+    internal int RequestedCT { get; private set; }
+    internal bool OwnerMatch => Active && RequestedT > 0;
     internal string OwnerMatchRoster => Ready && OwnerMatch
-        ? FormattableString.Invariant($"At round start: {OwnerMatchPerTeam} T and {OwnerMatchPerTeam} CT Reflex bots. Requested: {OwnerMatchPerTeam} per team.")
+        ? FormattableString.Invariant($"At round start: {ObservedCount("roster_t")} T and {ObservedCount("roster_ct")} CT Reflex bots. Requested: {RequestedT} T and {RequestedCT} CT.")
         : "";
+    double ObservedCount(string key) => packet.TryGetValue("server", out var value) && value is Dictionary<string, object> server
+        ? WidgetSettings.Number(server, key, -1) : -1;
     bool VerifiedOwnerRoster
     {
         get
@@ -54,8 +57,8 @@ internal sealed class Cs16LobbySession : IDisposable
             return WidgetSettings.String(server, "mode") == "owner-match" &&
                 WidgetSettings.String(server, "startup_stage") == "ready" &&
                 endpoint.StartsWith(LoopbackPrefix, StringComparison.Ordinal) &&
-                WidgetSettings.Number(server, "roster_t", 0) == OwnerMatchPerTeam &&
-                WidgetSettings.Number(server, "roster_ct", 0) == OwnerMatchPerTeam;
+                ObservedCount("roster_t") == RequestedT &&
+                ObservedCount("roster_ct") == RequestedCT;
         }
     }
     internal string WorkerSession => Active ? Path.GetFileName(session) : "";
@@ -151,12 +154,14 @@ internal sealed class Cs16LobbySession : IDisposable
     internal static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
     internal static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 
-    internal void Start(string root, bool advertise = false, bool devTest = false, bool isolateServer = false, int ownerMatchPerTeam = 0)
+    internal void Start(string root, bool advertise = false, bool devTest = false, bool isolateServer = false, int requestedT = 0, int requestedCT = 0)
     {
         if (Active) return;
-        if (ownerMatchPerTeam < 0 || ownerMatchPerTeam > 2 || (ownerMatchPerTeam > 0 && (advertise || devTest)))
+        if (requestedT < 0 || requestedT > 2 || requestedCT < 0 || requestedCT > 2 ||
+            (requestedT == 0) != (requestedCT == 0) || (requestedT > 0 && (advertise || devTest)))
             throw new InvalidOperationException("Reflex match presets require a private Studio session.");
-        OwnerMatchPerTeam = ownerMatchPerTeam;
+        RequestedT = requestedT;
+        RequestedCT = requestedCT;
         lanRequested = advertise;
         if (advertise) configuredLanAddress = "";
         else ReadPrivateCopyProfile(root);
@@ -171,7 +176,7 @@ internal sealed class Cs16LobbySession : IDisposable
         lastRead = DateTime.MinValue;
         packet.Clear();
         State = "starting";
-        Detail = OwnerMatchPerTeam > 0 ? "Preparing a private Reflex match." : "Starting the owned local lobby.";
+        Detail = RequestedT > 0 ? "Preparing a private Reflex match." : "Starting the owned local lobby.";
         logStartedAt = Log?.Enabled == true ? Stopwatch.GetTimestamp() : 0;
         Record(OperationalEvent.LobbyStarting);
         using var owner = Process.GetCurrentProcess();
@@ -179,7 +184,7 @@ internal sealed class Cs16LobbySession : IDisposable
             " -ServiceRoot " + Quote(session) + " -OwnerProcessId " + owner.Id.ToString(CultureInfo.InvariantCulture) +
             " -OwnerCreationFileTime " + owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) +
             (advertise ? " -ShowLan" : "") + (devTest ? " -DevTest" : "") + (isolateServer ? " -IsolateServer" : "") +
-            (OwnerMatchPerTeam > 0 ? " -OwnerMatchPerTeam " + OwnerMatchPerTeam.ToString(CultureInfo.InvariantCulture) : "");
+            (RequestedT > 0 ? FormattableString.Invariant($" -OwnerMatchT {RequestedT} -OwnerMatchCT {RequestedCT}") : "");
         try
         {
             worker = Process.Start(new ProcessStartInfo(PowerShell, arguments)
