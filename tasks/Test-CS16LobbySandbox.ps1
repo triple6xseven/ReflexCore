@@ -60,6 +60,7 @@ $script:queries = 0
 $script:stopped = @()
 $script:commit = $false
 $script:inventoryUnknown = $true
+$script:partiallyConfigured = $false
 function Invoke-Cs16SandboxTool([string]$Tool, [string[]]$Arguments) {
     if ($Arguments -contains '/listpids') {
         if ($script:inventoryUnknown) { return }
@@ -71,7 +72,11 @@ function Invoke-Cs16SandboxTool([string]$Tool, [string[]]$Arguments) {
         }
         return
     }
-    if ($Arguments -contains 'FileRootPath') { return $box.folder }
+    if ($Arguments -contains 'FileRootPath') {
+        if (!$script:partiallyConfigured) { return $box.folder }
+        return
+    }
+    if ($Arguments -contains 'Enabled') { return 'n' }
     if ($Arguments[0] -ceq 'set') { $script:commit = $true; return }
     if (!$script:commit) { $box.box }
 }
@@ -85,6 +90,18 @@ try {
     Close-Cs16SandboxServer $box
     if (!$script:commit -or [IO.File]::Exists($lease) -or $script:stopped.Count -ne 1 -or $script:stopped[0] -ne 62) {
         throw 'Cancellation did not stop only the eventual verified HLDS child and confirm release.'
+    }
+    [IO.File]::WriteAllText($lease, $box.box)
+    $box.broker = $null
+    $box.enableAttempted = $false
+    $script:commit = $false
+    $script:queries = 0
+    $script:stopped = @()
+    $script:inventoryUnknown = $true
+    $script:partiallyConfigured = $true
+    Close-Cs16SandboxServer $box
+    if (!$script:commit -or [IO.File]::Exists($lease) -or $script:queries -or $script:stopped.Count) {
+        throw 'Cancelling a disabled incomplete box summoned a broker or retained its lease.'
     }
 } finally { [IO.File]::Delete($lease) }
 

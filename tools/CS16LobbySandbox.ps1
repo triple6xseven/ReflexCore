@@ -123,7 +123,7 @@ function Start-Cs16SandboxServer([string]$Server, [string]$Arguments, [string]$G
     Assert-LobbyClientPath $folder
     $isolation = @{
         box = $box; folder = $folder; launcher = $launcher; ini = $ini; server = $Server
-        provider = $provider; port = $Port; lease = $Lease; broker = $null; registered = $false
+        provider = $provider; port = $Port; lease = $Lease; broker = $null; enableAttempted = $false
     }
     if ($box -iin @(Invoke-Cs16SandboxTool $ini @('query', '*')) -or [IO.Directory]::Exists($folder)) {
         throw 'The private HLDS box name or storage is already in use.'
@@ -136,9 +136,11 @@ function Start-Cs16SandboxServer([string]$Server, [string]$Arguments, [string]$G
         $bytes = [Text.Encoding]::ASCII.GetBytes($box)
         $stream.Write($bytes, 0, $bytes.Length)
     } finally { $stream.Dispose() }
+    # Keep a partially configured box disabled. Its process broker is never needed
+    # to cancel a setup that did not reach the enabled state.
+    Set-Cs16SandboxValue $isolation 'set' 'Enabled' 'n'
+    if (Test-InlineLobbyCancelled) { throw 'Lobby startup cancelled.' }
     Set-Cs16SandboxValue $isolation 'set' 'FileRootPath' $folder
-    $isolation.registered = $true
-    Set-Cs16SandboxValue $isolation 'set' 'Enabled' 'y'
     Set-Cs16SandboxValue $isolation 'set' 'AutoDelete' 'y'
     Set-Cs16SandboxValue $isolation 'set' 'AutoRecover' 'n'
     Set-Cs16SandboxValue $isolation 'set' 'WriteKeyPath' 'HKEY_CURRENT_USER\Software\Valve\Steam'
@@ -157,6 +159,9 @@ function Start-Cs16SandboxServer([string]$Server, [string]$Arguments, [string]$G
     foreach ($path in $liveFiles) {
         Set-Cs16SandboxValue $isolation 'append' 'OpenFilePath' "hlds.exe,$path"
     }
+    if (Test-InlineLobbyCancelled) { throw 'Lobby startup cancelled.' }
+    $isolation.enableAttempted = $true
+    Set-Cs16SandboxValue $isolation 'set' 'Enabled' 'y'
     if (@(Get-Cs16SandboxPids $isolation).Count) { throw 'The new private HLDS box is not empty.' }
     if (Test-InlineLobbyCancelled) { throw 'Lobby startup cancelled.' }
     $isolation.created = [DateTime]::UtcNow.ToFileTimeUtc()
@@ -175,8 +180,19 @@ function Start-Cs16SandboxServer([string]$Server, [string]$Arguments, [string]$G
 
 function Close-Cs16SandboxServer($Isolation) {
     if (!$Isolation) { return }
-    if ($Isolation.registered -or $Isolation.box -iin @(Invoke-Cs16SandboxTool $Isolation.ini @('query', '*'))) {
-        if ($Isolation.folder -cnotin @(Invoke-Cs16SandboxTool $Isolation.ini @('query', $Isolation.box, 'FileRootPath'))) {
+    if ([IO.File]::ReadAllText($Isolation.lease) -cne $Isolation.box) {
+        throw 'The isolation lease changed. Cleanup is unconfirmed.'
+    }
+    $boxPresent = $Isolation.box -iin @(Invoke-Cs16SandboxTool $Isolation.ini @('query', '*'))
+    if (!$boxPresent -and ($Isolation.enableAttempted -or $Isolation.broker)) {
+        throw 'The enabled private Sandboxie box disappeared before cleanup.'
+    }
+    if ($boxPresent) {
+        $paths = @(Invoke-Cs16SandboxTool $Isolation.ini @('query', $Isolation.box, 'FileRootPath'))
+        $disabledSetup = !$Isolation.enableAttempted -and !$Isolation.broker -and
+            @(Invoke-Cs16SandboxTool $Isolation.ini @('query', $Isolation.box, 'Enabled')) -inotcontains 'y'
+        if ($Isolation.folder -cnotin $paths -and
+            (!$disabledSetup -or $paths.Count -or [IO.Directory]::Exists($Isolation.folder))) {
             throw 'The private HLDS box storage changed. Cleanup is unconfirmed.'
         }
         if ($Isolation.broker) {
@@ -198,7 +214,7 @@ function Close-Cs16SandboxServer($Isolation) {
                 $owners = @()
             }
             if ($owners.Count) { throw 'The private UDP endpoint is still present. Cleanup is unconfirmed.' }
-        } elseif (@(Get-Cs16SandboxPids $Isolation).Count) {
+        } elseif (!$disabledSetup -and @(Get-Cs16SandboxPids $Isolation).Count) {
             throw 'The private box contains an unowned process. Cleanup is unconfirmed.'
         }
         if ([IO.Directory]::Exists($Isolation.folder)) {

@@ -518,7 +518,7 @@ function Invoke-InlineLobby {
                 catch{
                     if($state -ceq 'stopped'){$detail='Stop requested.'}
                     $state='failed'
-                    $detail+=' Isolated HLDS cleanup is unconfirmed.'
+                    $detail+=" Isolated HLDS cleanup is unconfirmed. $($_.Exception.Message)"
                 }finally{
                     if($script:lobbyIsolation.broker){$script:lobbyIsolation.broker.Dispose()}
                 }
