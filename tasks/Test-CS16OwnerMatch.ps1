@@ -93,6 +93,47 @@ foreach($case in $invalid){
 }
 'PASS: exact scoped roster, both teams, engine/map/configuration/round readback, and practice asset exclusions.'
 
+$loopback=[pscustomobject]@{LocalAddress='127.0.0.1';OwningProcess=$PID}
+$foreign=[pscustomobject]@{LocalAddress='127.0.0.1';OwningProcess=$PID+1}
+if((Test-Cs16OwnerMatchUdpOwnership @() $PID) -or
+   !(Test-Cs16OwnerMatchUdpOwnership @($loopback) $PID) -or
+   (Test-Cs16OwnerMatchUdpOwnership @($loopback,$foreign) $PID) -or
+   (Test-Cs16OwnerMatchUdpOwnership @($foreign) $PID)){
+    throw 'Only the owned loopback listener may use the private match UDP port.'
+}
+foreach($address in '0.0.0.0','::','::1','::ffff:127.0.0.1','192.0.2.1'){
+    $wrongAddress=[pscustomobject]@{LocalAddress=$address;OwningProcess=$PID}
+    if((Test-Cs16OwnerMatchUdpOwnership @($loopback,$wrongAddress) $PID) -or
+       (Test-Cs16OwnerMatchUdpOwnership @($wrongAddress) $PID)){
+        throw "The private match accepted an unexpected UDP address: $address."
+    }
+}
+$socket=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,0))
+try{
+    $socketPort=$socket.Client.LocalEndPoint.Port
+    $seen=@(Get-Cs16OwnerMatchUdpEndpoints $socketPort)
+    if(!(Test-Cs16OwnerMatchUdpOwnership $seen $PID)){
+        throw 'Windows did not report the owned loopback socket.'
+    }
+}finally{$socket.Dispose()}
+if(@(Get-Cs16OwnerMatchUdpEndpoints $socketPort | Where-Object OwningProcess -eq $PID).Count){
+    throw 'The test socket is still listening.'
+}
+& {
+    function Get-NetUDPEndpoint {
+        [CmdletBinding()]
+        param([int]$LocalPort)
+        throw [UnauthorizedAccessException]::new('Fixture endpoint access denied.')
+    }
+    try {
+        Get-Cs16OwnerMatchUdpEndpoints $socketPort
+        throw 'An unavailable UDP endpoint query was treated as a free port.'
+    }catch{
+        if($_.Exception.Message -cne 'Windows could not verify the private Reflex match UDP port.'){throw}
+    }
+}
+'PASS: exact Windows loopback readback, scoped port release, and refusal of wrong addresses, owners or unknown endpoints.'
+
 Add-Type -LiteralPath (Join-Path $root 'tools/CS16OwnerMatchAssets.cs')
 $fixture=Join-Path ([IO.Path]::GetTempPath()) ('ReflexOwnerAssets-'+[guid]::NewGuid().ToString('N'))
 $sourceFixture=Join-Path $fixture 'input'

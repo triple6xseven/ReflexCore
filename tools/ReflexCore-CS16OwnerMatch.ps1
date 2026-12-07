@@ -423,10 +423,27 @@ function Remove-Cs16OwnerMatch([string]$Session) {
 }
 
 
+function Get-Cs16OwnerMatchUdpEndpoints([int]$Port) {
+    try { Get-NetUDPEndpoint -LocalPort $Port -ErrorAction Stop }
+    catch {
+        if($_.FullyQualifiedErrorId -cne 'CmdletizationQuery_NotFound_LocalPort,Get-NetUDPEndpoint'){
+            throw [InvalidOperationException]::new('Windows could not verify the private Reflex match UDP port.', $_.Exception)
+        }
+    }
+}
+
+function Test-Cs16OwnerMatchUdpOwnership([object[]]$Endpoints,[int]$ServerPid) {
+    if(!$Endpoints.Count){return $false}
+    foreach($endpoint in $Endpoints){
+        if($endpoint.LocalAddress -cne '127.0.0.1' -or $endpoint.OwningProcess -ne $ServerPid){return $false}
+    }
+    $true
+}
+
 function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam,[int]$MatchPort=27164) {
     $bind='127.0.0.1'
     if($MatchPort -lt 1024 -or $MatchPort -gt 65533){throw 'Invalid private match port.'}
-    if(Get-NetUDPEndpoint -LocalPort $matchPort -ErrorAction SilentlyContinue){throw 'The local match port is already in use.'}
+    if(Get-Cs16OwnerMatchUdpEndpoints $matchPort){throw 'The local match port is already in use.'}
     $match=Initialize-Cs16OwnerMatch $StudioRoot $Session $PerTeam
     $sessionId=Split-Path $Session -Leaf
     $script:logPath=Join-Path $match.directory 'qconsole.log'
@@ -454,6 +471,7 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
         $clock=[Diagnostics.Stopwatch]::StartNew()
         $engineSince=$null
         $readySince=$null
+        $ownedEndpoint=$false
         $rosterSubmitted=$false
         $statusSubmitted=$false
         while($clock.Elapsed.TotalSeconds -lt 40){
@@ -461,7 +479,12 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
             $recent=Read-LobbyStartupLog $script:logPath $script:offset
             Assert-LobbyServerHealthy $process (Get-LobbyStartupEvidence $recent $sessionId) -Starting -ClientPath ''
             $observed=Read-Cs16OwnerMatchProgress $recent $sessionId $PerTeam $match.map
-            $bound=$observed.engine_ready -and [bool](Get-NetUDPEndpoint -LocalAddress $bind -LocalPort $matchPort -OwningProcess $process.Id -ErrorAction SilentlyContinue)
+            $endpoints=@(Get-Cs16OwnerMatchUdpEndpoints $matchPort)
+            $ownedEndpoint=Test-Cs16OwnerMatchUdpOwnership $endpoints $process.Id
+            if($endpoints.Count -and !$ownedEndpoint){
+                throw 'The private Reflex match UDP port has a non-loopback or independently owned listener. Retry after the port is free.'
+            }
+            $bound=$observed.engine_ready -and $ownedEndpoint
             if($bound){
                 if($null -eq $engineSince){$engineSince=$clock.Elapsed.TotalSeconds}
                 if(!$rosterSubmitted -and $clock.Elapsed.TotalSeconds-$engineSince -ge 1){
@@ -506,7 +529,7 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[int]$PerTeam
             roster_rows=[regex]::Matches($recent,'(?m)^Reflex roster ').Count
             insecure_engine=($recent -match '(?im)^\s*VAC secure mode disabled\.')
             round=($recent -match '(?m)^L [^\r\n]*: World triggered "Round_Start"')
-            owned_endpoint=[bool](Get-NetUDPEndpoint -LocalAddress $bind -LocalPort $matchPort -OwningProcess $process.Id -ErrorAction SilentlyContinue)
+            owned_endpoint=$ownedEndpoint
         }
         throw $failure
     }catch{
