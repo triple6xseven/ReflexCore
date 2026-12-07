@@ -1251,6 +1251,7 @@ namespace ReflexCore.Control
                 try{
                     if(folder.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                     string checklist;
+                    string modelChecklistDigest=null;
                     if(draft!=null){
                         using(var saveList=new System.Windows.Forms.SaveFileDialog { Title="Save the checklist draft",
                             Filter="JSON checklist|*.json",FileName="handoff-checklist.json",OverwritePrompt=false }){
@@ -1258,15 +1259,15 @@ namespace ReflexCore.Control
                             checklist=saveList.FileName;
                             if(File.Exists(checklist)){MessageBox.Show(DialogOwner,"Choose a new checklist filename.");return;}
                         }
-                        if(!CreateHandoffChecklist(checklist,draft))return;
+                        if(!CreateHandoffChecklist(checklist,draft,destination==null?folder.SelectedPath:null,out modelChecklistDigest))return;
                     }else{
                         if(list.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                         checklist=list.FileName;
-                        if(!File.Exists(checklist) && !CreateHandoffChecklist(checklist,null))return;
+                        if(!File.Exists(checklist) && !CreateHandoffChecklist(checklist,null,folder.SelectedPath,out modelChecklistDigest))return;
                     }
                     if(output.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                     if(File.Exists(output.FileName)){MessageBox.Show(DialogOwner,"Choose a new report filename. This file already exists.");return;}
-                    string digest=null;
+                    string digest=modelChecklistDigest;
                     if(destination!=null){
                         using(var input=File.Open(checklist,FileMode.Open,FileAccess.Read,FileShare.Read))
                         using(var sha=SHA256.Create()){
@@ -1277,14 +1278,16 @@ namespace ReflexCore.Control
                     queue.SubmitFolderCheck(new ReflexCore.Bridge.FolderResultLink {
                         folder=folder.SelectedPath,checklist=checklist,report=output.FileName,
                         checklist_sha256=digest,old_extension=source,new_extension=destination
-                    });
+                    },modelChecklistDigest==null);
                     refreshQueue();
                 }catch(IOException){MessageBox.Show(DialogOwner,"Could not save the checklist or submit the task.");}
                  catch(UnauthorizedAccessException){MessageBox.Show(DialogOwner,"Access was denied. Choose a writable location.");}
             }
         }
-        bool CreateHandoffChecklist(string path,string[] initialEntries)
+        bool CreateHandoffChecklist(string path,string[] initialEntries,string selectedFolder,out string modelChecklistDigest)
         {
+            modelChecklistDigest=null;
+            bool suggested=false;
             using(var form=new Form{Text="Create handoff checklist",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(560,460),
                 BackColor=BackColor,ForeColor=ForeColor,MinimizeBox=false,MaximizeBox=false}){
                 var hint=new Label{Dock=DockStyle.Top,Height=46,Text="Enter one relative file path per line. For a checksum, append | followed by the SHA-256 value."};
@@ -1315,7 +1318,52 @@ namespace ReflexCore.Control
                     entries.Focus();
                 };
                 form.Controls.Add(entries); form.Controls.Add(save); form.Controls.Add(hint);
-                form.Controls.Add(status); form.Controls.Add(draftButton); form.Controls.Add(description); form.Controls.Add(prompt);
+                form.Controls.Add(status); form.Controls.Add(draftButton);
+                if(selectedFolder!=null) {
+                    var suggest=new Button{Dock=DockStyle.Top,Height=32,Text="Suggest files with local model"};
+                    CancellationTokenSource pending=null;
+                    suggest.Click+=async delegate {
+                        if(pending!=null){pending.Cancel();return;}
+                        string request=description.Text.Trim();
+                        if(request.Length==0 || Encoding.UTF8.GetByteCount(request)>768) {
+                            status.Text="Describe the files you need in a short request.";
+                            return;
+                        }
+                        if(!String.IsNullOrWhiteSpace(entries.Text) &&
+                            MessageBox.Show(form,"Replace the draft entries if the model returns a suggestion?",
+                                "Suggest handoff files",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+                        var source=new CancellationTokenSource();
+                        pending=source;
+                        description.ReadOnly=entries.ReadOnly=true;
+                        save.Enabled=draftButton.Enabled=false;
+                        suggest.Text="Cancel suggestion";
+                        status.Text="Asking Ollama on this PC. Only your request and the filenames are sent.";
+                        try {
+                            var result=await Task.Run(()=>SuggestHandoffFiles(selectedFolder,request,source.Token));
+                            if(form.IsDisposed)return;
+                            if(source.IsCancellationRequested)status.Text="Suggestion cancelled.";
+                            else if(result==null)status.Text="No suggestion. Check Ollama and choose a folder with up to 16 files, or enter filenames.";
+                            else if(result.Failure!=null)status.Text=result.Failure;
+                            else {
+                                entries.Lines=result.files;
+                                suggested=true;
+                                status.Text="Review these choices against your request before saving. Model: "+result.model+".";
+                                entries.Focus();
+                            }
+                        } finally {
+                            pending=null;
+                            source.Dispose();
+                            if(!form.IsDisposed) {
+                                description.ReadOnly=entries.ReadOnly=false;
+                                save.Enabled=draftButton.Enabled=true;
+                                suggest.Text="Suggest files with local model";
+                            }
+                        }
+                    };
+                    form.FormClosing+=delegate { if(pending!=null)pending.Cancel(); };
+                    form.Controls.Add(suggest);
+                }
+                form.Controls.Add(description); form.Controls.Add(prompt);
                 if(form.ShowDialog(DialogOwner)!=DialogResult.OK)return false;
                 var files=new System.Collections.Generic.List<object>();
                 foreach(var line in entries.Lines.Where(l=>!String.IsNullOrWhiteSpace(l))){
@@ -1327,9 +1375,78 @@ namespace ReflexCore.Control
                 if(files.Count==0 || files.Count>1024){MessageBox.Show(DialogOwner,"Enter between 1 and 1,024 files.");return false;}
                 var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(
                     new {schema="reflexcore.handoff.checklist.v1",name=Path.GetFileNameWithoutExtension(path),files});
-                using(var writer=new StreamWriter(new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))){writer.Write(json);}
+                byte[] saved=new UTF8Encoding(false).GetBytes(json);
+                using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                    stream.Write(saved,0,saved.Length);
+                    stream.Flush();
+                }
+                if(suggested) {
+                    using(var sha=SHA256.Create())modelChecklistDigest=BitConverter.ToString(sha.ComputeHash(saved)).Replace("-","");
+                }
                 return true;
             }
+        }
+        sealed class HandoffSuggestion
+        {
+            public string schema { get; set; }
+            public string model { get; set; }
+            public string[] files { get; set; }
+            public string Failure { get; set; }
+        }
+
+        HandoffSuggestion SuggestHandoffFiles(string folder,string brief,CancellationToken cancel)
+        {
+            try {
+                string model="qwen3-vl:2b-instruct";
+                string settings=Path.Combine(root,"data","settings","ollama-local.json");
+                var json=new JavaScriptSerializer {MaxJsonLength=16384,RecursionLimit=12};
+                if(File.Exists(settings) && new FileInfo(settings).Length<=16384) {
+                    var config=json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(File.ReadAllText(settings));
+                    object value;
+                    if(config!=null && config.TryGetValue("model",out value) && value is string &&
+                        Regex.IsMatch((string)value,@"\A[A-Za-z0-9_.:/-]{1,128}\z"))model=(string)value;
+                }
+                if(cancel.IsCancellationRequested)return null;
+                var start=new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),"handoff --suggest-checklist") {
+                    WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
+                    RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8
+                };
+                using(var child=Process.Start(start)) {
+                    if(child==null)return null;
+                    var output=child.StandardOutput.ReadToEndAsync();
+                    var errors=child.StandardError.ReadToEndAsync();
+                    var input=child.StandardInput.BaseStream;
+                    using(cancel.Register(()=> { try {input.Close();} catch(IOException){} })) {
+                        byte[] contents=Encoding.UTF8.GetBytes(json.Serialize(new {folder,brief,model})+"\n");
+                        input.Write(contents,0,contents.Length);
+                        input.Flush();
+                        if(!child.WaitForExit(65000)) {
+                            input.Close();
+                            if(!child.WaitForExit(3000)) { child.Kill(); child.WaitForExit(1000); }
+                            return null;
+                        }
+                    }
+                    if(cancel.IsCancellationRequested || !Task.WaitAll(new Task[]{output,errors},1000))return null;
+                    if(child.ExitCode!=0) {
+                        if(errors.Result.Trim()=="Error: \"provider admission deferred under measured host pressure\"")
+                            return new HandoffSuggestion {Failure="Available memory is too low for the model. Enter filenames or retry after freeing memory."};
+                        return null;
+                    }
+                    if(output.Result.Length>16384)return null;
+                    var proposal=json.Deserialize<HandoffSuggestion>(output.Result);
+                    if(proposal==null || proposal.schema!="reflexcore.handoff.suggestion.v1" || proposal.model!=model ||
+                        proposal.files==null || proposal.files.Length==0 || proposal.files.Length>16 ||
+                        proposal.files.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=proposal.files.Length ||
+                        proposal.files.Any(name=>String.IsNullOrWhiteSpace(name) || name.Length>80 ||
+                            name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || name=="." || name==".."))return null;
+                    return proposal;
+                }
+            } catch(IOException) { return null; }
+              catch(UnauthorizedAccessException) { return null; }
+              catch(System.ComponentModel.Win32Exception) { return null; }
+              catch(InvalidOperationException) { return null; }
+              catch(ArgumentException) { return null; }
+              catch(AggregateException) { return null; }
         }
         void RunTask(string task)
         {

@@ -1,3 +1,4 @@
+mod owned_agent;
 use crate::local_files as scope;
 #[cfg(test)]
 mod tests;
@@ -282,9 +283,21 @@ fn execute(
         }
     }
     let c: Checklist = decode(&bytes)?;
-    validate(&c)?;
     let root = Directory::local(&req.folder).map_err(|_| Fault::PreconditionFailed)?;
-    let (_out_pin, out) = scope::target(&req.report).map_err(|_| Fault::PreconditionFailed)?;
+    write_report(root, &req.report, c, id, m, summary, start)
+}
+
+fn write_report(
+    root: Directory,
+    report_path: &Path,
+    c: Checklist,
+    id: &str,
+    m: &mut Metrics,
+    summary: &mut Option<serde_json::Value>,
+    start: Instant,
+) -> Result<()> {
+    validate(&c)?;
+    let (_out_pin, out) = scope::target(report_path).map_err(|_| Fault::PreconditionFailed)?;
     if out.try_exists().map_err(|_| Fault::PreconditionFailed)? {
         return Err(Fault::PreconditionFailed);
     }
@@ -408,6 +421,21 @@ pub(crate) fn run(args: &[String]) -> std::result::Result<(), Box<dyn Error>> {
         unsafe {
             windows::Win32::System::Console::SetConsoleCtrlHandler(Some(on_console_event), true)
         }?;
+    }
+    if args.first().is_some_and(|arg| arg == "--owned-select") {
+        if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
+            return Err(Fault::PreconditionFailed.into());
+        }
+        let [_, folder, model] = args else {
+            return Err("Usage: handoff --owned-select <owned-folder> <local-model>".into());
+        };
+        return owned_agent::run(Path::new(folder), model, clock);
+    }
+    if args == ["--suggest-checklist"] {
+        if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
+            return Err(Fault::PreconditionFailed.into());
+        }
+        return owned_agent::suggest();
     }
     let task = task_integrity::task_id();
     let id = task.clone().unwrap_or_else(task_integrity::run_id);
