@@ -16,7 +16,7 @@ The component map is in docs/COGNITIVE-RUNTIME.md. Update the benchmark report w
 
 Prioritize ReflexCore as a local autonomous desktop agent. Use the existing Rust World State, Cognitive Router, Skill Runtime, local model transport and experience contracts. Qualify natural-language tasks end to end on unseen owned inputs. Demonstrate the model's actual effect on selected actions and verify the outcome separately. Train candidate policies only with independently verified experience, an authorized fitting allocation and a frozen evaluation.
 
-Maintain the Counter-Strike adapter, deterministic game controller and existing product regressions. Freeze expansion of handwritten tactics, roster size and game-specific infrastructure. Preserve the existing CS requirements and evidence. Measure cognitive behavior through decisions that genuinely use the cognitive runtime.
+Counter-Strike is an actively maintained experimental environment for the general-purpose cognitive runtime. Prioritize server stability and discovery during this recovery pass. Preserve the existing CS requirements and evidence. Measure cognitive behavior through decisions that genuinely use the cognitive runtime.
 ## Engineering quality
 
 Decorative elements must never take layout priority over functional controls.

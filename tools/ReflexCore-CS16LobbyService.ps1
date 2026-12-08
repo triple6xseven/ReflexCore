@@ -318,6 +318,17 @@ function Update-InlineLobbyJoin($Actor,[string]$SessionId) {
     }finally{$client.Dispose()}
 }
 
+# An unreadable Windows socket table is not evidence that the game stopped.
+function Test-InlineEndpointHealth($Server, [int]$Port, [ref]$Missing) {
+    if (!$script:lobbyIsolation) { return $true }
+    $observation = Get-Cs16SandboxEndpointState $Server $Port
+    if ($observation -ceq 'missing') {
+        $Missing.Value++
+        if ($Missing.Value -ge 3) { throw 'Three consecutive checks found no private server UDP endpoint.' }
+    } else { $Missing.Value = 0 }
+    $observation -ceq 'verified'
+}
+
 function Invoke-InlineLobby {
     $parent=[IO.Path]::GetFullPath((Join-Path $private 'runtime/cs16-lobby'))
     $inlineSession=[IO.Path]::GetFullPath($ServiceRoot)
@@ -385,6 +396,7 @@ function Invoke-InlineLobby {
                 throw 'All LAN UDP ports (27015-27019) are in use. Retry after one becomes free, or start privately on this PC.'
             }
         }
+        $missingEndpoints=0
         if($OwnerMatchT){
             Write-InlineLobbyState 'starting' 'Preparing a private Reflex match.' $null $null
             $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchT $port $OwnerMatchCT
@@ -397,10 +409,11 @@ function Invoke-InlineLobby {
             while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
                 $recent=Read-LobbyStartupLog $script:logPath $script:offset
                 Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
-                if($script:lobbyIsolation -and !(Test-Cs16SandboxEndpoint $owned $port)){
-                    throw 'The private Reflex match lost its verified loopback endpoint.'
+                if(Test-InlineEndpointHealth $owned $port ([ref]$missingEndpoints)){
+                    Write-InlineLobbyState 'running' $detail $null $script:lobbyWitness
+                }else{
+                    Write-InlineLobbyState 'unresponsive' 'Cannot verify the private UDP endpoint. Checking again.' $null $null
                 }
-                Write-InlineLobbyState 'running' $detail $null $script:lobbyWitness
                 Start-Sleep -Milliseconds 750
             }
             if(!(Test-InlineLobbyCancelled)){
@@ -431,16 +444,20 @@ function Invoke-InlineLobby {
         $packetKey=''
         $written=[DateTime]::MinValue
         $nextSlot=0
+        $endpointVerified=$true
         $nextHealthCheck=[DateTime]::MinValue
         while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
             $now=[DateTime]::UtcNow
             if($script:lobbyWitness.startup_stage -eq 'ready' -and $now -ge $nextHealthCheck){
                 $nextHealthCheck=$now.AddSeconds(1)
                 Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
-                if($script:lobbyIsolation -and !(Test-Cs16SandboxEndpoint $owned $port)){
-                    throw 'The isolated server lost its private loopback endpoint.'
+                $endpointVerified=Test-InlineEndpointHealth $owned $port ([ref]$missingEndpoints)
+                if(!$endpointVerified){
+                    Write-InlineLobbyState 'unresponsive' 'Cannot verify the private UDP endpoint. Commands are paused while Studio checks again.' $null $null
+                    $packetKey=''
                 }
             }
+            if(!$endpointVerified){Start-Sleep -Milliseconds 125;continue}
             $devRequest=Read-InlineLobbyRequest 'dev-stop' @('stop')
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
             if($devRequest){

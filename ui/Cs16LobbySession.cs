@@ -261,7 +261,7 @@ internal sealed class Cs16LobbySession : IDisposable
                 if (!stopRequested || state == "stopped" || state == "failed")
                 {
                     string previous = State;
-                    State = state == "running" || state == "starting" || state == "stopped" || state == "failed" ? state : "failed";
+                    State = state == "running" || state == "starting" || state == "unresponsive" || state == "stopped" || state == "failed" ? state : "failed";
                     Detail = WidgetSettings.String(next, "detail", "Lobby status unavailable.");
                     if (State == "running" && OwnerMatch && !VerifiedOwnerRoster)
                     {
