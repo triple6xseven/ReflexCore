@@ -10,6 +10,9 @@ jobs:
       - name: Check repository consistency
         shell: powershell
         run: ./tasks/Test-RepositoryConsistency.ps1
+      - name: Validate public Wiki sources and capability labels
+        shell: powershell
+        run: ./tools/Build-PublicWiki.ps1 -Action DryRun -Revision (git rev-parse HEAD)
       - run: cargo test --locked
       - run: cargo build --release --locked
       - name: Verify managed Model Console lifecycle against an isolated endpoint
@@ -135,6 +138,7 @@ jobs:
           ./tasks/Test-CS16OwnerMatch.ps1 -StudioAssembly ./ui/bin/Release/net48/ReflexCore.Studio.dll
           ./tasks/Test-CS16OwnerConsole.ps1
           ./tasks/Test-CS16LobbySandbox.ps1
+          ./tasks/Test-CS16LobbyHealth.ps1
           ./tasks/Test-CS16IntegrationStatus.ps1
           ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
           ./tasks/Test-CS16ModuleInventory.ps1

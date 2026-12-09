@@ -1,6 +1,8 @@
 # Intelligence Bridge benchmarks
 
-**Functional qualification is available. Controlled productivity measurements are in progress.** The current evidence shows that Tip-Top can recover and continue a verified task across fresh Codex sessions. It establishes no measured productivity, token, or quality advantage over ordinary Codex.
+See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
+
+**Functional qualification is available. A controlled productivity comparison is planned.** The current evidence shows that Tip-Top can recover and continue a verified task across fresh Codex sessions. It establishes no measured productivity, token, or quality advantage over ordinary Codex.
 
 ## What has been measured
 
@@ -10,6 +12,10 @@
 | Earlier structured observer fixture | Five native reads in 720–770 ms, median 732 ms, returning 1,540 UTF-8 bytes. One separate cold legacy-compatible MCP read took 2,687 ms and returned 1,546 bytes. | Historical local process-to-packet tests documented in [Codex integration](CODEX-INTEGRATION.md#cross-session-task-recovery). Different transports and samples. No inference and no productivity inference. |
 
 Preserve functional qualification, recovery reliability, development productivity, result quality, and context/token efficiency as separate result categories. Recheck workflow compatibility when the client, plugin, task schema or worktree bindings change. See the [Tip-Top usage and qualification guide](TIP-TOP.md) and [runtime benchmark history](BENCHMARKS.md).
+
+## Reproduce the functional recovery scenario
+
+Use an enrolled disposable ReflexCore checkout and Bridge 0.4.2. Create one scoped task with two distinct, authorized writes to fixture files. After the first write, check the exact file bytes, record the terminal outcome and save a verified continuation for the second write. Start a fresh Codex App Server session in the same checkout and use plain-text Tip-Top. Independently read the resulting files and check that the second write happened once, the first remained intact, and the saved continuation identifies the same task and revision. Record refusals and missing outcomes. This exercises the functional recovery contract. The original fixture data is private. [Install and start](TIP-TOP.md#install-and-start) · [Recovery and evidence contract](CODEX-INTEGRATION.md#cross-session-task-recovery)
 
 ## Observed recovery after a reported usage limit
 

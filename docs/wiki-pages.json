@@ -7,7 +7,7 @@
         {
           "slug": "Home",
           "title": "ReflexCore Wiki",
-          "summary": "ReflexCore is a local-first Windows app for supervised desktop tasks. This wiki helps you find the right guide, compare feature availability and inspect the evidence behind qualification claims.",
+          "summary": "ReflexCore is a local-first AI agent runtime for Windows. The public alpha delivers supervised desktop automation. The Wiki links to downloads, versioned capabilities, native runtime design and verified experiments.",
           "sources": [
             "README.md",
             "docs/INTEGRATION.md"
@@ -61,6 +61,15 @@
             "docs/QUEUE.md",
             "docs/REPOSITORY-SECURITY.md"
           ]
+        },
+        {
+          "slug": "FAQ",
+          "title": "Frequently Asked Questions",
+          "summary": "Check platform and model requirements, what is in the public preview and where to find verification evidence.",
+          "sources": [
+            "docs/FAQ.md",
+            "docs/WINDOWS-DOWNLOADS.md"
+          ]
         }
       ]
     },
@@ -73,7 +82,8 @@
           "summary": "Studio and MCP submit to the runtime through scoped approval paths. Native execution owns identity, effects and terminal evidence. The developer Bridge maintains provenance and checkpoints through a separate path.",
           "sources": [
             "docs/INTEGRATION.md#component-map",
-            "docs/architecture/REFLEXCORE-1.0.md"
+            "docs/architecture/REFLEXCORE-1.0.md",
+            "docs/TECHNICAL-OVERVIEW.md"
           ]
         },
         {
@@ -160,6 +170,7 @@
           "title": "Benchmarks",
           "summary": "Windows, game and Bridge evidence retain their original test boundaries. Observational measurements and controlled comparisons address different questions.",
           "sources": [
+            "docs/EVIDENCE-OVERVIEW.md",
             "docs/BENCHMARKS.md",
             "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md"
           ]
@@ -201,6 +212,16 @@
             "AGENTS.md",
             "docs/FEATURES.md#documentation-ownership"
           ]
+        },
+        {
+          "slug": "Research-Overview",
+          "title": "Research and Collaboration",
+          "summary": "Review the technical problem, the current Windows preview, research risks and measurable milestones for collaboration.",
+          "sources": [
+            "docs/TECHNICAL-OVERVIEW.md",
+            "docs/EVIDENCE-OVERVIEW.md",
+            "docs/ROADMAP.md"
+          ]
         }
       ]
     },
@@ -232,6 +253,15 @@
           "sources": [
             "docs/REFLEXCOMPANION.md",
             "docs/COMPANION-ASSET-LICENSE.md"
+          ]
+        },
+        {
+          "slug": "Local-Models",
+          "title": "Local Models",
+          "summary": "Find dependencies and setup for the optional local model provider and inspect the checks for model admission and resource use.",
+          "sources": [
+            "docs/MODEL-CONSOLE-062.md",
+            "docs/WINDOWS-DOWNLOADS.md#choose-the-dependencies-you-need"
           ]
         }
       ]

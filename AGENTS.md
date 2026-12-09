@@ -16,7 +16,7 @@ The component map is in docs/COGNITIVE-RUNTIME.md. Update the benchmark report w
 
 Prioritize ReflexCore as a local autonomous desktop agent. Use the existing Rust World State, Cognitive Router, Skill Runtime, local model transport and experience contracts. Qualify natural-language tasks end to end on unseen owned inputs. Demonstrate the model's actual effect on selected actions and verify the outcome separately. Train candidate policies only with independently verified experience, an authorized fitting allocation and a frozen evaluation.
 
-Maintain the Counter-Strike adapter, deterministic game controller and existing product regressions. Freeze expansion of handwritten tactics, roster size and game-specific infrastructure. Preserve the existing CS requirements and evidence. Measure cognitive behavior through decisions that genuinely use the cognitive runtime.
+Counter-Strike is an actively maintained experimental environment for the general-purpose cognitive runtime. Prioritize server stability and discovery during this recovery pass. Preserve the existing CS requirements and evidence. Measure cognitive behavior through decisions that genuinely use the cognitive runtime.
 ## Engineering quality
 
 Decorative elements must never take layout priority over functional controls.
@@ -56,7 +56,11 @@ Versioned staging, isolated qualification fixtures and private rollback must sta
 
 Check free space on the target volume before expensive builds and deployment staging. Budget space for staging and a verified rollback. Reuse qualified artifacts whose source, configuration and checksum match, and prefer updating only the affected components.
 
-As you create temporary project-owned build outputs, staging copies, and test fixtures, note their exact paths, purpose, and what must finish before they can be discarded. At the end of each development pass, retire confirmed obsolete artifacts and record any that must stay with their reason. Preserve active work, the canonical installation, the verified rollback, unpublished source, user data, models and required evidence. Honor the requested disposal method, leave denied or uncertain paths untouched, and verify any claimed disk space recovery.
+As you create temporary project-owned build outputs, staging copies, and test fixtures, note their exact paths, purpose, and what must finish before they can be discarded. Give each test run a dedicated scratch directory and record its exact path before creating large files. In the test cleanup (including failure and cancellation), stop owned processes, publish the required checksums, receipts and failure logs, then remove the run-owned reproducible scratch files before the next test. Once deployment verification succeeds, retire obsolete staging copies that are no longer needed for the active installation or the latest verified rollback. Record free space before and after each large run and list any retained copy with its size and reason. Preserve active work, the canonical installation, the verified rollback, unpublished source, user data, models and required evidence. Honor the requested disposal method, leave denied or uncertain paths untouched, and verify any claimed disk space recovery.
+
+## Public documentation
+
+Synchronize public product claims with verified implementation, actual release contents and current evidence. Improve discovery through clear user-facing language and stable sources. Keep qualification boundaries and unfavorable results visible.
 
 ## Gaming account protection
 

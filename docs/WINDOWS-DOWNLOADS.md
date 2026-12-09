@@ -30,6 +30,7 @@ For Setup, use `ReflexCore-Setup-win-x64.exe` as the filename. Setup and the por
 - Add a compatible Windows x86 CS 1.6 client and the matching add-on for the practice match. Automatic SteamCMD setup needs network access and at least 1,350 MiB of free staging space. Reusing the pinned server folder needs at least 1,050 MiB. [CS 1.6 setup and repair](CS16-QUICK-START.md)
 - Install Ollama separately for optional local model features. In **Models**, refresh the local inventory first. The pinned development experiments use installed Ollama GGUF entries. The small `qwen3-vl:2b-instruct` model has been exercised in developer workloads. Memory availability, context and image dimensions affect whether a model run can start. [Model controls](MODEL-CONSOLE-062.md) [Development measurements](BENCHMARKS.md)
 - Development and operator-managed local builds carry their own `SOURCE-REVISION.txt`. The download links on this page refer to Windows Preview 4 at `bdfbc188`. Consult the release notes for that package's actual features.
+
 ## Troubleshooting and removal
 
 If Studio fails on first launch, check that you extracted the full ZIP and can write to the application folder. Close any existing ReflexCore instance before starting an isolated copy. Check **Diagnostics** after launch. Queue data, results, and packaged companion settings are under the app's `data` folder. Back up any reports and settings you want to keep.
@@ -88,7 +89,7 @@ Build public installers, portable archives and release assets or create a GitHub
 
 Current packaging requires a clean tracked tree and records the source commit in `ReflexCore/SOURCE-REVISION.txt` inside the ZIP and setup payload.
 
-From the [release source revision](https://github.com/triple6xseven/ReflexCore/tree/10af12f54b92e3c16b8d03e474ff8bc2c2933f36), run `packaging/Build-WindowsRelease.ps1` with Windows PowerShell 5.1 and the project's normal Rust and .NET build prerequisites. Pass `-Version 0.7.1-alpha.2-windows.3`. Supply the official Godot 4.7.2 executable, the approved distribution copies of the Original and ZXC VRM pairs, a signed .NET 4.8 offline installer and an empty output directory. See [avatar attribution](COMPANION-ASSET-LICENSE.md).
+To reproduce the Preview 4 application packages, check out [the published source revision](https://github.com/triple6xseven/ReflexCore/tree/bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53) and run `packaging/Build-WindowsRelease.ps1` with Windows PowerShell 5.1 and the project's normal Rust and .NET build prerequisites. Pass `-Version 0.7.1-alpha.2-windows.4`. Supply the official Godot 4.7.2 executable, the approved distribution copies of the Original and ZXC VRM pairs, a signed .NET 4.8 offline installer and an empty output directory. See [avatar attribution](COMPANION-ASSET-LICENSE.md).
 
 The [CS 1.6 Add-on](CS16-QUICK-START.md) uses the matching Windows package and a Valve-supplied practice server source. Its build inputs are listed in the [dependency inventory](CS16-INTEGRATION-DEPENDENCIES.md).
 

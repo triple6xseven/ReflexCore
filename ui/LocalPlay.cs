@@ -53,9 +53,33 @@ public sealed partial class StudioWindow
         preset.Items.Add("One Reflex teammate");
         preset.Items.Add("Reflex vs Reflex · 1v1");
         preset.Items.Add("Reflex vs Reflex · 2v2");
+        preset.Items.Add("Custom Reflex teams");
         preset.SelectedIndex = 0;
         AutomationProperties.SetName(preset, "Play preset");
         Space(play, preset, 8);
+        var teamsPath = Path.Combine(projectRoot, "data", "settings", "cs16-reflex-teams.json");
+        var savedTeams = WidgetSettings.Read(teamsPath);
+        var teams = new WrapPanel { Visibility = Visibility.Collapsed };
+        ComboBox TeamSize(string team, string key)
+        {
+            var label = new Label { Content = team, VerticalAlignment = VerticalAlignment.Center };
+            var count = new ComboBox { MinWidth = 60, Margin = new Thickness(0, 0, 12, 0) };
+            count.Items.Add(1);
+            count.Items.Add(2);
+            count.SelectedIndex = WidgetSettings.Number(savedTeams, key, 1) == 2 ? 1 : 0;
+            label.Target = count;
+            AutomationProperties.SetName(count, team + " Reflex count");
+            teams.Children.Add(label);
+            teams.Children.Add(count);
+            return count;
+        }
+        var teamT = TeamSize("T", "t");
+        var teamCT = TeamSize("CT", "ct");
+        void SaveTeams(object sender, SelectionChangedEventArgs args) => PlayAction(() =>
+            WidgetSettings.Write(teamsPath, FormattableString.Invariant($"{{\"t\":{teamT.SelectedIndex + 1},\"ct\":{teamCT.SelectedIndex + 1}}}")));
+        teamT.SelectionChanged += SaveTeams;
+        teamCT.SelectionChanged += SaveTeams;
+        Space(play, teams, 5);
         var access = new ComboBox { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 245 };
         access.Items.Add("Private on this PC");
         access.Items.Add("Show in LAN browser");
@@ -104,6 +128,8 @@ public sealed partial class StudioWindow
         {
             startServer.IsEnabled = !csLobby.Active;
             preset.IsEnabled = !csLobby.Active;
+            teams.IsEnabled = !csLobby.Active;
+            teams.Visibility = preset.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
             access.IsEnabled = !csLobby.Active && preset.SelectedIndex == 0;
             string startLabel = preset.SelectedIndex > 0 ? "Start private Reflex match" : "Start local teammate";
             startServer.Content = startLabel;
@@ -119,7 +145,12 @@ public sealed partial class StudioWindow
         {
             if (csLobby.Active) return;
             commandFeedback.Text = "";
-            csLobby.Start(projectRoot, access.SelectedIndex == 1, devTest, access.SelectedIndex == 2, devTest ? 0 : preset.SelectedIndex);
+            int selected = devTest ? 0 : preset.SelectedIndex;
+            int requestedT = selected == 3 ? teamT.SelectedIndex + 1 : selected;
+            int requestedCT = selected == 3 ? teamCT.SelectedIndex + 1 : selected;
+            bool advertise = access.SelectedIndex == 1;
+            bool isolate = access.SelectedIndex == 2 || (advertise && SavedPrivateProfile() == 2);
+            csLobby.Start(projectRoot, advertise, devTest, isolate, requestedT, requestedCT);
             state.Text = "Server starting…";
             notice.Text = csLobby.Detail;
             RefreshServerActions();

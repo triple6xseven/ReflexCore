@@ -64,6 +64,17 @@ if(!$positive.engine_ready -or !$positive.round_ready -or $positive.roster.Count
    $positive.roster[0].userid -ne 1 -or $positive.roster[3].team -ne 2){
     throw 'The four distinct actors were not read back.'
 }
+$asymmetric=[regex]::new('(?m)^\[ReflexCore\] The server admitted the owned Reflex bot\.\r?\n').Replace($trace,'',1)
+$asymmetric=[regex]::Replace($asymmetric,'(?m)^Reflex roster slot=4 [^\r\n]*\r?\n','')
+if((Read-Cs16OwnerMatchProgress $asymmetric $id 2 -CTCount 1).roster.Count -ne 3 -or
+   (Read-Cs16OwnerMatchProgress $asymmetric $id 1 -CTCount 2).roster){
+    throw 'The worker must check the observed team distribution independently from the total.'
+}
+foreach($counts in @(@(1,2),@(2,1))){
+    $commands=@(New-Cs16OwnerMatchRosterCommand $id $counts[0] $counts[1])
+    if(@($commands -ceq 'rc_reflex_owner_bots add_t').Count -ne $counts[0] -or
+       @($commands -ceq 'rc_reflex_owner_bots add_ct').Count -ne $counts[1]){throw 'Wrong team commands.'}
+}
 $aliasTrace=$trace.Replace('de_dust2','de_reflex_dust2')
 if(!(Read-Cs16OwnerMatchProgress $aliasTrace $id 2 'de_reflex_dust2').roster -or
     (Read-Cs16OwnerMatchProgress $trace $id 2 'de_reflex_dust2').roster -or
@@ -254,7 +265,8 @@ if($StudioAssembly){
     $view=[Activator]::CreateInstance($type,$true)
     $type.GetField('worker',$flags).SetValue($view,[Diagnostics.Process]::GetCurrentProcess())
     $type.GetProperty('State',$flags).SetValue($view,'running',$null)
-    $type.GetProperty('OwnerMatchPerTeam',$flags).SetValue($view,[int]2,$null)
+    $type.GetProperty('RequestedT',$flags).SetValue($view,[int]2,$null)
+    $type.GetProperty('RequestedCT',$flags).SetValue($view,[int]1,$null)
     $ready=$type.GetProperty('Ready',$flags)
     $roster=$type.GetProperty('OwnerMatchRoster',$flags)
     $record=[Collections.Generic.Dictionary[string,object]]::new()
@@ -270,8 +282,10 @@ if($StudioAssembly){
         throw 'Studio presented an unconfirmed match roster.'
     }
     $server['roster_ct']=2
-    if(!$ready.GetValue($view,$null) -or !$roster.GetValue($view,$null)){
-        throw 'Studio did not present the confirmed 2v2 roster.'
+    if($ready.GetValue($view,$null)){throw 'Studio accepted a different CT count.'}
+    $server['roster_ct']=1
+    if(!$ready.GetValue($view,$null) -or $roster.GetValue($view,$null) -notlike '*2 T and 1 CT*'){
+        throw 'Studio did not present the confirmed 2v1 roster.'
     }
     $server['endpoint']='192.168.1.2:27164'
     if($ready.GetValue($view,$null)){throw 'Studio presented a LAN endpoint as a private Reflex match.'}

@@ -1,6 +1,8 @@
 # Studio screenshots
 
-## Current Studio gallery additions
+## Development Studio gallery
+
+These images were added in [eeab92d](https://github.com/triple6xseven/ReflexCore/commit/eeab92d). They illustrate the development interface. For the public package and its version, use [Windows downloads](WINDOWS-DOWNLOADS.md).
 
 ![ReflexCore Studio — Overview](screenshots/studio-current-overview.png)
 

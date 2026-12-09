@@ -76,18 +76,23 @@ function Find-Cs16SandboxServer($Isolation, [int[]]$Ids) {
     } finally { if ($matched) { $matched.Dispose() } }
 }
 
-function Test-Cs16SandboxEndpoint([Diagnostics.Process]$Server, [int]$Port) {
+function Get-Cs16SandboxEndpointState([Diagnostics.Process]$Server, [int]$Port, [string]$Address='127.0.0.1') {
     try { $owners = @(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction Stop) }
     catch {
-        if ($_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound_LocalPort,*') { return $false }
-        throw 'Windows could not verify the isolated server UDP endpoint.'
+        if ($_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound_LocalPort,*') { return 'missing' }
+        return 'unavailable'
     }
     foreach ($owner in $owners) {
-        if ($owner.LocalAddress -cne '127.0.0.1' -or $owner.OwningProcess -ne $Server.Id) {
-            throw 'The isolated server does not exclusively own its private loopback endpoint.'
+        if ($owner.LocalAddress -cne $Address -or $owner.LocalAddress -in '0.0.0.0','::' -or $owner.OwningProcess -ne $Server.Id) {
+            throw 'The isolated server does not exclusively own the selected UDP endpoint.'
         }
     }
-    $owners.Count -gt 0
+    if ($owners.Count) { return 'verified' }
+    'missing'
+}
+
+function Test-Cs16SandboxEndpoint([Diagnostics.Process]$Server, [int]$Port, [string]$Address='127.0.0.1') {
+    (Get-Cs16SandboxEndpointState $Server $Port $Address) -ceq 'verified'
 }
 
 function Assert-Cs16SandboxProvider([Diagnostics.Process]$Server, [string]$Expected) {
@@ -106,6 +111,8 @@ function Set-Cs16SandboxValue($Isolation, [string]$Verb, [string]$Name, [string]
 
 function Start-Cs16SandboxServer([string]$Server, [string]$Arguments, [string]$Game, [string]$Client,
         [string]$Session, [string]$ExpectedProvider, [int]$Port, [string]$Lease, [switch]$OwnerMatch) {
+    # A Windows PowerShell worker may inherit module search paths from PowerShell 7.
+    Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1') -ErrorAction Stop
     $base = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Sandboxie-Plus'
     $launcher = Join-Path $base 'Start.exe'
     $ini = Join-Path $base 'SbieIni.exe'
