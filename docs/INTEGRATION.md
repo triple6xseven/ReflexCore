@@ -1,10 +1,10 @@
 # ReflexCore engineering entry point
 
-The development baseline is qualified main. The integration branch records the earlier 0.8 consolidation. Use [ROADMAP](ROADMAP.md) for scope, [the original 1.0 proposal](architecture/REFLEXCORE-1.0.md) for intended boundaries and [the branch audit](BRANCH-AUDIT.md) for ancestry and dispositions. The blueprint is the unmodified document from `756871d`. Features in the blueprint require their own acceptance. The previous Windows preview came from `c972406`.
+The development baseline is qualified main. The integration branch records the earlier 0.8 consolidation. Use [ROADMAP](ROADMAP.md) for scope, [the original 1.0 proposal](architecture/REFLEXCORE-1.0.md) for intended boundaries and [the branch audit](BRANCH-AUDIT.md) for ancestry and dispositions. The proposal preserves the historical design from `756871d` beneath its current status note. Features in the blueprint require their own acceptance.
 
 ## Current status
 
-[Windows Preview 3](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.3) was built from `10af12f54b92e3c16b8d03e474ff8bc2c2933f36`.
+[Windows Preview 4](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4) was built from `bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53`. The [technical overview](TECHNICAL-OVERVIEW.md) explains the present execution path and the research program.
 
 For the public package and a separate candidate qualification record, see [Getting Started on Windows](WINDOWS-DOWNLOADS.md#release-qualification). The release page, development branch, installed runtime stamp and installed Codex plugin each identify a distinct artifact.
 

@@ -1,35 +1,40 @@
 # Engineering roadmap
 
+## Product maturity
+
+The current downloadable Windows build is [Preview 4](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4), an alpha at `bdfbc18`. It includes supervised desktop workflows and optional local model controls. The matching CS 1.6 Add-on sets up an owned practice lobby. [Intelligence Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) is a separate development plugin. Use the [capability catalogue](FEATURES.md) to distinguish downloadable features, source implementations, experimental work and qualification.
+
+Main has delivered later changes to the task queue and evidence rules, bounded model experiments, visual state refresh, and private GoldSrc matches. Their integration and test records scope each claim. Read the [release qualification history](WINDOWS-DOWNLOADS.md#release-qualification) before attributing a source feature to an installer.
+
+## Architecture milestones
+
+Version labels below identify engineering milestones. The release page records actual downloadable versions.
+
+| Milestone | What has been integrated | Next acceptance |
+| --- | --- | --- |
+| 0.8.1 Performance Instrumentation | Task-specific timing, resource measurements and diagnostic reports. | Compare workflow changes on matching hardware, inputs and readback conditions. Publish verification failures and timing distributions together. [Measurements](BENCHMARKS.md) |
+| 0.8.2 Native Execution Sessions | Owned workers and verifiable queue receipts for supported Windows tasks. | Cover lost evidence, partial effects and interruption with independent recovery checks. [Queue contract](QUEUE.md) |
+| 0.8.3 Universal Skill Runtime | Versioned bindings, bounded composition and isolated saved-text admission and experience checks. | Demonstrate a second useful task in independently implemented environments with matching semantics, compatible memory and explicit authority. [Skill contract](UNIVERSAL-SKILL-RUNTIME.md) |
+| 0.8.4 World State Engine | Typed tracking, read-only reconciliation and applicable-plan reports for owned fixtures. A WPF visual observation can trigger a read-only refresh. | Qualify a new bounded environment and verify stale, replaced and contradictory observations before giving any additional state execution authority. [World State qualification](WORLD-STATE-QUALIFICATION.md) |
+| 0.8.5 Adaptive Cognitive Router | Deterministic Reflex routing and bounded Focused diagnostics. A fixed owned-copy operation uses the deterministic path. | Compare model and deterministic baselines on unseen typed requests. Independently validate a bounded decomposition before planning. [Router checkpoints](COGNITIVE-ROUTER.md) |
+| 0.9 Continual Learning Engine | Scoped experience retention and isolated candidate fitting and evaluation. | Acquire representative verified outcome records and show improvement on held-out effects before considering activation. [Learning evidence](NEURAL-EVALUATION.md) |
+| 1.0 Unified Cognitive Engine | Existing components provide separate pieces of the proposed loop. | Demonstrate a bounded intent-to-effect workflow with cancellation, recovery after interruption and reuse of compatible verified experience. [Architecture proposal](architecture/REFLEXCORE-1.0.md) |
+
+## Counter-Strike research environment
+
+Counter-Strike 1.6 is an actively maintained experimental environment for validating the general agent architecture. In addition to desktop fixtures, owned GoldSrc matches provide independently observable engine outcomes for identity, coordination and action verification. The deployed bots use deterministic behavior. Model-assisted game decisions and autonomous self-play training remain research objectives.
+
+The later private-match workflow qualifies 1v1, 2v2 and custom one-or-two-bot team sizes within named Windows engine and Studio runs. The trusted LAN startup correction retained isolation and reached a live round in a controlled check. The real LAN list remained empty and the server information query timed out. Favorites visibility and graphical spectator admission have separate acceptance criteria. The CS qualification matrix and [audit register](audit/FINDINGS.json) track these and the remaining work. [Local play and qualification](CS16-LOCAL-TEAM.md#product-qualification-matrix)
+
+Next milestones are to demonstrate native browser discovery and direct admission independently in an owned LAN setup, qualify the full spectator and F9 sequence with supported clients, and bind per-actor observations and selected actions to independently witnessed outcomes before counting them as reusable experience. [Actor evidence corrections](https://github.com/triple6xseven/ReflexCore/pull/111) [Staged Dev test candidate](https://github.com/triple6xseven/ReflexCore/pull/102)
+
 ## Architecture stabilization and capability evidence
 
-Handoff publication (RC-AUD-018), two-root Studio/tray ownership (019), and exact
-MCP lookup beyond the Studio projection (021) have now passed their Windows
-fixtures. Next bind Handoff approval to reviewed inputs (020), then address
-composition approval publication (022), evidence attribution and terminal
-recovery (023, 024), and observation-to-action identity (033).
-Keep the remaining [audit findings](audit/FINDINGS.json) and their independent
-acceptance boundaries. Game, training and paid inference campaigns remain gated
-by their own budgets. Audit scope and reviewed source are recorded in the
-[coverage register](audit/SOURCE-INVENTORY.tsv).
+Handoff publication (RC-AUD-018), two-root Studio/tray ownership (019), and exact MCP lookup beyond the Studio projection (021) passed their Windows fixtures. Verify the Handoff approval-to-reviewed-input binding (020). Keep separate recovery evidence for composition approval publication (022), terminal recovery (023 and 024), and observation-to-action identity (033). Diagnose intermittent Focused transport fixture timeouts (035) with phase evidence. The [audit register](audit/FINDINGS.json) records current status and verification criteria.
 
-Maintain the [capability catalogue](FEATURES.md) from verified entry points and
-keep public Wiki content derived from reviewed canonical docs. For experimental
-Bridge observability, qualify measurement attribution and a shared default-off
-gate before exposing tracking or history controls in Studio. Keep observational
-measurements separate from [controlled comparisons](INTELLIGENCE-BRIDGE-BENCHMARKS.md).
-The [usage-limit recovery case](INTELLIGENCE-BRIDGE-BENCHMARKS.md#observed-recovery-after-a-reported-usage-limit) is observational.
-Diagnose intermittent Focused transport fixture timeouts (RC-AUD-035) separately
-with phase evidence and unchanged production budgets.
+The Bridge [usage-limit recovery case](INTELLIGENCE-BRIDGE-BENCHMARKS.md#observed-recovery-after-a-reported-usage-limit) establishes an observed continuation, while productivity and usage attribution require controlled comparisons. A default-off, consistently attributed measurement gate is still needed before exposing tracking or history controls in Studio.
 
-| Release | Milestone |
-| --- | --- |
-| 0.8.1 | Performance Instrumentation |
-| 0.8.2 | Native Execution Sessions |
-| 0.8.3 | Universal Skill Runtime |
-| 0.8.4 | World State Engine |
-| 0.8.5 | Adaptive Cognitive Router |
-| 0.9 | Continual Learning Engine |
-| 1.0 | Unified Cognitive Engine |
+## Historical implementation checkpoints
 
 0.8.3 begins with **A. Universal Skill Foundation** and **B. Cross-Application Transfer**.
 Keep the existing Rust registry, Flow supervisor, isolated UIA worker and queue.
@@ -40,13 +45,9 @@ own mutations. A negative or ambiguous observation must stop progression.
 **C. Skill Composition Engine** now binds the editor's verified save to the queue
 attempt that requested it. The next Goal edge must recheck the saved artifact
 before it authorizes a second skill. Steps, deadlines and cancellation stay
-bounded. **D. Skill Discovery and Acquisition** will
-admit discovered candidates only after fixture validation and operator approval.
-**E. Skill Memory and Compatibility** will namespace experience by binding and
-verifier compatibility. **F. Skill SDK and Ecosystem** will validate versioned
-manifests against explicitly trusted adapters.
+bounded. **D. Skill Discovery and Acquisition** restricts admission to qualified fixtures and requires operator approval. **E. Skill Memory and Compatibility** scopes experience by binding and verifier compatibility. **F. Skill SDK and Ecosystem** adds validation of declarative packages for the owned fixture.
 
-## Integration checkpoint
+### Integration checkpoint
 
 Phase C closed at `2b92bff`. [Windows CI 46078707512](https://github.com/triple6xseven/ReflexCore/actions/runs/46078707512) passed on the same revision as the independent orchestration and terminal-commit qualification. The [integration map](INTEGRATION.md) defines the development baseline and the installed runtime boundary.
 
@@ -81,10 +82,7 @@ The [Skill SDK guide](SKILL-SDK.md) and the [runtime contract](UNIVERSAL-SKILL-R
 define the acceptance boundary. Closure requires the live Windows lifecycle
 and successful CI on the exact PR head and resulting main.
 
-The first 0.8.4 checkpoint after that closure is a read-only, typed world-state
-observation contract for the owned Windows fixture. Define source identity,
-freshness, unknown values and reconciliation against independent evidence
-before connecting observations to any planner or execution authority.
+The first 0.8.4 checkpoint added a read-only, typed world-state observation contract for the owned Windows fixture. Source identity, freshness, explicit unknown values and independent evidence constrain its later planning use.
 
 Checkpoint A, [Observation Foundation](WORLD-STATE.md), closed in PR #27
 at fa93668 with [Windows CI 46319318320](https://github.com/triple6xseven/ReflexCore/actions/runs/46319318320).
@@ -95,7 +93,7 @@ with [Windows CI 46323794246](https://github.com/triple6xseven/ReflexCore/action
 Checkpoint D, State-Aware Planning, closed in PR #30 at 96dad43
 with [Windows CI 46326168129](https://github.com/triple6xseven/ReflexCore/actions/runs/46326168129).
 Checkpoint E adds the [World State 0.8.4 acceptance](WORLD-STATE-QUALIFICATION.md).
-The next release begins with a [read-only router decision contract](WORLD-STATE-QUALIFICATION.md#085-first-implementation-checkpoint).
+The subsequent routing milestone begins with a [read-only router decision contract](WORLD-STATE-QUALIFICATION.md#085-first-implementation-checkpoint).
 
 Adaptive Cognitive Router 0.8.5 starts with [Routing Foundation](COGNITIVE-ROUTER.md).
 Checkpoint A routes the owned World State preview, with a single optional
@@ -105,6 +103,6 @@ internal checkpoint is a validated [Deep Reasoning decomposition](COGNITIVE-ROUT
 
 ## Neural Engine engineering priority
 
-Develop the native local model transport and bounded, isolated learning pilots alongside the open Deep checkpoint. Keep the published release sequence and independent authorization gates. See [the runtime contract](COGNITIVE-RUNTIME.md#native-ollama-pilot).
+Continue the native local model transport and bounded, isolated learning pilots alongside the open Deep checkpoint. Each candidate retains its own evaluation and authorization gates. See [the runtime contract](COGNITIVE-RUNTIME.md#native-ollama-pilot).
 
 Checkpoint 3 separates the Model Console lifecycle and [evaluation contract](NEURAL-EVALUATION.md) from model qualification. The bounded SmolLM2 follow-up closed at a negative sanity gate with the final cases untouched. A subsequent learning experiment needs a new, explicit hypothesis and a frozen allocation under the remaining cumulative limit.

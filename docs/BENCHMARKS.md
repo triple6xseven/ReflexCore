@@ -1,5 +1,7 @@
 # Windows acceptance measurements
 
+See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
+
 ## Owned CS 1.6 v2 acquisition without build overlap
 
 A second prospective run kept the 24-start plan and the same withheld
