@@ -5,7 +5,7 @@
 The delivered Studio Agent accepts natural-language text and previews supported
 workflows through deterministic matching. Its verified execution comes from the
 existing supervised queue. The separate Focused diagnostics exercise local
-model proposals under restricted authority. The model-driven Studio workflow
+model proposals under restricted authority. The end-to-end model-driven Studio workflow
 still requires end-to-end qualification.
 
 The next acceptance case uses an owned desktop task with previously unseen

@@ -1,55 +1,62 @@
 # ReflexCore
 
-**[Download ReflexCore for Windows][setup]** · **[Download CS 1.6 Add-on][addon]**
+ReflexCore is an open-source, local-first AI agent runtime for Windows. The early alpha lets you run supervised desktop tasks, review proposed file changes, and inspect what the runtime verified. The Rust execution core, typed skills, structured World State, and optional local models are the foundation for broader agent research.
 
-[Portable ZIP][portable] · [Release notes][release] · [SHA-256 checksums][hashes]
+**[Download ReflexCore for Windows][setup]** · [Portable ZIP][portable] · [CS 1.6 Add-on][addon]
 
 **Windows Preview 4** · **Windows 11 x64** · **Early alpha** · `0.7.1-alpha.2-windows.4`
 
-ReflexCore is a local-first Windows app for supervised desktop tasks. Use Studio to run a built-in demo, check files, or prepare a file change and review the result. The basic workflows run on your computer without a model.
-
-## Set up Counter-Strike 1.6
-
-1. Install ReflexCore for Windows.
-2. Run CS 1.6 Add-on Setup, choose your Counter-Strike 1.6 folder, and click **Install add-on**.
-3. Open Studio → **CS 1.6 & Control** → **Start local teammate**. Click **Join Studio server** to play.
-
-You need a compatible installed copy of CS 1.6. The private match uses your own PC. The setup guide covers direct connection, compatibility checks and add-on repair. [CS 1.6 setup guide][cs16]
-
-[Watch Reflex play Counter-Strike 1.6 on YouTube](https://youtu.be/zH8WdD5n7SI?si=1jx8FdLFH5RYOW5t). The demo shows the local teammate in a match, with a brief look at the desktop Companion and Studio near the end.
-
-Choose **Setup** for the installation wizard and shortcuts. The Portable ZIP is a secondary option. GitHub's **Code → Download ZIP** and **Source code** links contain source files. The Windows downloads above include the runtime. The basic demo requires no Git, Rust, Cargo, Python, Codex, Ollama or game installation.
+[Release notes][release] · [SHA-256 checksums][hashes] · [Getting started](docs/WINDOWS-DOWNLOADS.md) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
 
 ## Your first task
 
-1. Download and run **ReflexCore-Setup-win-x64.exe**, then open **ReflexCore Studio**.
-2. On **Overview**, select **Run Agent Demo** under **Quick tasks**.
-3. Open **Queue & History** and select the demo to inspect its result. For a task awaiting approval, select the row and choose **Approve selected**.
-4. Use **Cancel selected** for pending work or **Stop task** for active work.
+1. Run Windows Setup and open **ReflexCore Studio**. The portable ZIP includes the app runtime too. Choose the named Setup executable for a standard installation. GitHub's generated **Source code** archives contain build inputs.
+2. Open **Overview → Quick tasks → Run Agent Demo**. This demo runs on your PC without a model, game, or developer tools.
+3. Open **Queue & History** and select the task to inspect its outcome. Use **Approve selected** for a request awaiting review, **Cancel selected** for pending work, or **Stop task** for active work.
 
-See [Windows setup](docs/WINDOWS-DOWNLOADS.md) for portable use, system requirements, unsigned downloads, updates, and troubleshooting.
+![ReflexCore Studio Overview showing the navigation and quick-task area](docs/screenshots/studio-current-overview.png)
 
-![ReflexCore Studio overview](docs/screenshots/studio-current-overview.png)
+*Studio development screenshot from the gallery added in `eeab92d`. Layout can vary by build.* [Screenshot gallery](docs/SCREENSHOTS.md)
 
-[More Studio screenshots](docs/SCREENSHOTS.md)
+## What you can do with the Windows preview
 
-## Explore features
+- **Check a folder** and inspect a report of what the workflow found. Preview an extension rename and review the proposed files before approval. [Studio guide](docs/STUDIO.md)
+- **Create a text file in an owned Notepad window** and verify the saved content by reading it back. The workflow requires an interactive foreground editor. [Windows setup and workflow requirements](docs/WINDOWS-DOWNLOADS.md)
+- **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
+- **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
-[Browse the capability catalogue](docs/FEATURES.md) for entry points, requirements, and differences between the downloadable preview and development source.
+The [capability catalogue](docs/FEATURES.md) distinguishes published features, development source, experimental work and the scope of each verification. The published Windows packages were built from [`bdfbc188`][windows-source].
 
-- **Available now** — Use [Studio](docs/STUDIO.md) for the Agent demo, file checks, extension changes, approved workflows, Queue & History, and Skill Flow. Configure the bundled character and widget in [Companion & Widgets](docs/REFLEXCOMPANION.md).
-- **Requires additional setup** — Connect [Ollama](docs/MODEL-CONSOLE-062.md) for local-model features, or use the [CS 1.6 Add-on][addon] to prepare a practice server for your game.
-- **Experimental** — [ReflexVision](docs/REFLEXVISION.md) previews observations from a selected window. Detector setup is separate. [Local learning](docs/LOCAL-SKILL-LEARNING.md) exposes scoped experiment and validation evidence. New adaptive policies remain under development.
+## How ReflexCore verifies work
 
-## For developers — Intelligence Bridge & Tip-Top
+Studio presents a task for review. The native runtime executes a supported skill through an owned adapter and checks the result before recording it in the queue. A file workflow can reopen the saved file and check its contents. A folder check can verify its report while still identifying missing files. Supported deterministic paths execute without model calls, which keeps simple operations independent of model availability.
 
-Intelligence Bridge is an optional Codex development companion maintained within ReflexCore. Its scoped checkpoints and engineering evidence support interruption and context-compaction recovery. Type `tip-top` in an enrolled development worktree to continue one authorized pass and prepare a verified next prompt. See the [Tip-Top developer guide](docs/TIP-TOP.md) or get the separate [Intelligence Bridge developer package][developer]. Plugin and MCP setup are separate from the Windows app.
+The broader architecture follows **observation → World State → decision → typed skill → execution → independent verification → experience**. World State represents scoped observations with identity and freshness. A typed skill declares what it needs and how to verify its result. The experimental Cognitive Router explores where local model proposals help. Work on reusable skills and experience makes it possible to test compatible bindings across environments. [One-minute architecture and research overview](docs/TECHNICAL-OVERVIEW.md)
 
-[Intelligence Bridge benchmarks](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md) · Functional qualification available. Controlled productivity measurements in progress.
+## Selected engineering evidence
 
-[Changelog](CHANGELOG.md) · [Contributing](AGENTS.md) · [Issues](https://github.com/triple6xseven/ReflexCore/issues) · [Security](SECURITY.md)
+- **Desktop execution.** On an owned four-action Windows Forms fixture at `f013ada`, median latency was 1,090.35 ms with disposable workers and 877.42 ms with a session worker, 30 measured runs per mode on one laptop. This CPU-only test used zero model calls. [Full fixture and comparison](docs/BENCHMARKS.md#reference-laptop-results)
+- **Development recovery.** Bridge 0.4.2 recovered one disposable task through two fresh Codex sessions, each with a distinct verified file write and a checked continuation. Comparative productivity and token savings remain unmeasured. [Bridge benchmark record](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#what-has-been-measured)
 
-ReflexCore source is [MIT-licensed](LICENSE). Bundled resources have [separate attribution](docs/COMPANION-ASSET-LICENSE.md).
+See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, negative results, and measurement boundaries.
+
+## Counter-Strike as an experimental environment
+
+Counter-Strike is actively maintained as a test environment for ReflexCore's wider research into observation, bounded actions, outcome verification, and multi-agent coordination. The published add-on provisions official Valve server files for an owned practice lobby. You supply the compatible game. Use **Join Studio server** or the displayed connection command. LAN and Favorites discovery are still open issues. The teammate runs a deterministic controller. Multi-agent and self-play research have their own acceptance boundaries. [Add-on setup][cs16] · [Game integration and limitations](docs/CS16-LOCAL-TEAM.md)
+
+[Watch an existing local teammate demonstration](https://youtu.be/zH8WdD5n7SI). The video also shows the Companion and Studio.
+
+## Developer integration
+
+The [MCP guide](docs/MCP.md) documents scoped requests and receipt lookup. [Intelligence Bridge 0.4.2][developer] is a separate developer package for Codex. [Download the Bridge ZIP][developer-zip]. Its Tip-Top workflow recovers an enrolled development task, evidence and a verified next prompt. [Tip-Top guide](docs/TIP-TOP.md)
+
+## Project maturity and contribution
+
+The alpha is intended for supervised use with supported workflows. General unattended desktop operation, cross-game learned skill transfer, and production continual learning remain research goals. Follow measurable milestones and unresolved defects in the [roadmap](docs/ROADMAP.md) and [audit register](docs/audit/FINDINGS.json).
+
+[Research and collaboration overview](docs/TECHNICAL-OVERVIEW.md) · [Contributing](AGENTS.md) · [Issues](https://github.com/triple6xseven/ReflexCore/issues) · [Security](SECURITY.md) · [Sponsor on GitHub][sponsor] · [Changelog](CHANGELOG.md)
+
+ReflexCore source is [MIT-licensed](LICENSE). See separate [asset attribution](docs/COMPANION-ASSET-LICENSE.md) and [game dependency notices](docs/CS16-INTEGRATION-DEPENDENCIES.md) for third-party components.
 
 [setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Setup-win-x64.exe
 [addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe
@@ -57,4 +64,8 @@ ReflexCore source is [MIT-licensed](LICENSE). Bundled resources have [separate a
 [portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip
 [release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4
 [hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt
-[developer]: https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip
+[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53
+[developer]: https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2
+[developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip
+[wiki]: https://github.com/triple6xseven/ReflexCore/wiki
+[sponsor]: https://github.com/sponsors/triple6xseven

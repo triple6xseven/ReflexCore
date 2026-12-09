@@ -58,6 +58,10 @@ Check free space on the target volume before expensive builds and deployment sta
 
 As you create temporary project-owned build outputs, staging copies, and test fixtures, note their exact paths, purpose, and what must finish before they can be discarded. Give each test run a dedicated scratch directory and record its exact path before creating large files. In the test cleanup (including failure and cancellation), stop owned processes, publish the required checksums, receipts and failure logs, then remove the run-owned reproducible scratch files before the next test. Once deployment verification succeeds, retire obsolete staging copies that are no longer needed for the active installation or the latest verified rollback. Record free space before and after each large run and list any retained copy with its size and reason. Preserve active work, the canonical installation, the verified rollback, unpublished source, user data, models and required evidence. Honor the requested disposal method, leave denied or uncertain paths untouched, and verify any claimed disk space recovery.
 
+## Public documentation
+
+Synchronize public product claims with verified implementation, actual release contents and current evidence. Improve discovery through clear user-facing language and stable sources. Keep qualification boundaries and unfavorable results visible.
+
 ## Gaming account protection
 
 Qualify game dependencies, process identity, server ownership and permissions independently of purchase. Do not implement purchase or license-ownership checks or treat a SteamID as proof of purchase or server authority. Routine development uses explicitly authorized isolated local fixtures and never requires a personal Steam account.

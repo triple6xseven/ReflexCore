@@ -1,5 +1,7 @@
 # Intelligence Bridge benchmarks
 
+See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
+
 **Functional qualification is available. Controlled productivity measurements are in progress.** The current evidence shows that Tip-Top can recover and continue a verified task across fresh Codex sessions. It establishes no measured productivity, token, or quality advantage over ordinary Codex.
 
 ## What has been measured

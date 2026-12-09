@@ -86,7 +86,7 @@ try {
     if($rows.Count -ne [regex]::Matches($features,'(?m)^\|[ \t]*`').Count){
         throw 'A capability row could not be rendered.'
     }
-    $allowedLabels='^(Main|Preview [0-9]+|Bridge [0-9]+\.[0-9]+\.[0-9]+|fixture|experimental|branch-only)$'
+    $allowedLabels='^(Main|Preview [0-9]+|Bridge [0-9]+\.[0-9]+\.[0-9]+|fixture|live-qualified|experimental|branch-only|planned)$'
     $featureRows=@('| Capability | Catalogue status |','|---|---|')
     $seen=@{}
     foreach($row in $rows){
