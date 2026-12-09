@@ -300,11 +300,11 @@ pub(super) fn studio_request(inspect: bool) -> AgentResult<()> {
     let root = Directory::owned_parent(&request.folder)?;
     let boundary = root.physical()?;
     let port = 11434;
-    let _lease = ollama::lease(port)?;
     let deadline = Instant::now() + Duration::from_secs(60);
     if inspect {
         return inspection::run(request, &root, &boundary, port, deadline, cancelled);
     }
+    let _lease = ollama::lease(port)?;
     let mut files = draft_inventory(&root, &boundary)?;
     let mut metrics = Vec::with_capacity(2);
     for attempt in 0..2 {

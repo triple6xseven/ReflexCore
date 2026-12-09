@@ -5,8 +5,8 @@
 The delivered Studio Agent accepts natural-language text and previews supported
 workflows through deterministic matching. Its verified execution comes from the
 existing supervised queue. The separate Focused diagnostics exercise local
-model proposals under restricted authority. The end-to-end model-driven Studio workflow
-still requires end-to-end qualification.
+model proposals under restricted authority. The read-only folder workflow below
+uses local model proposals to order compatible registered skills.
 
 The next acceptance case uses an owned desktop task with previously unseen
 inputs, a bounded catalog of tools, and independent effect readback. Record
@@ -20,6 +20,18 @@ The GoldSrc integration remains a maintained environment adapter. Its
 deterministic controller and game results qualify game behavior. Verify claimed
 local model involvement with a model request, selected action and independently
 observed effect.
+## Read-only model-selected folder skills
+
+Studio Agent exposes an experimental folder inspection with a bounded
+natural-language grammar. The typed goal defines legal actions. The local
+model proposes a registered skill. Native code verifies the selected folder
+and the exact file identities before reporting results. A conditional
+follow-up uses the verified count from the prior operation. The receipt
+records the selected skill and result counts for the current inventory
+generation. The folder evidence is scoped to this adapter. General-purpose
+model-driven task execution and cross-adapter experience reuse require
+further qualification. [Supported requests and workflow](HANDOFF-FOLDER.md#experimental-local-folder-inspection)
+
 ## 0.8.3 universal skill foundation
 
 The existing Rust skill registry binds the versioned saved-text verifier to two

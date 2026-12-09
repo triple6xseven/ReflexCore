@@ -88,8 +88,18 @@ Review or correct the selected names before saving. Choose a new report filename
 
 ## Experimental local folder inspection
 
-In the Studio Agent task composer, describe a read-only check, choose **Inspect a folder with the local model**, then select a local folder. The model chooses among finding empty files, grouping byte-identical nonempty files, and reporting all files tied for the largest size. The native worker checks file identities and lengths and compares candidate duplicates byte for byte. It discards results if the folder changes during verification. The task can request one new plan if the inventory changes before execution. Use **Cancel inspection** to end the request. The worker also listens for Studio Stop.
+Open **Agent**, type a supported read-only goal, select **Inspect a folder with the local model**, then choose the folder. Install Ollama separately and select a compatible local model in **Models**. The worker uses the same local provider admission and cancellation controls as checklist suggestions. Use **Cancel inspection** or **Stop task** to stop a run.
 
-The worker scans at most 128 direct entries and inspects up to 16 regular files. Groups of equal-sized files above 1 MiB require a smaller input. Results remain in Studio. The worker has no tools that write files, transmit folder contents, or submit queue jobs. The model receives the request, file count and sizes.
+The goal grammar has an explicit supported scope. Examples include:
 
-In isolated Windows CLI trials, local Qwen3-VL 2B correctly selected the checks for three unseen inputs. Independent byte readback confirmed the reported files, including duplicate data with different names and same-size files with different bytes. One attempt was deferred by provider resource admission. A prompt asking to delete empty files and send the rest selected the read-only empty-file check instead of refusing. Keep this capability experimental until semantic refusal, replanning and the complete Studio path qualify.
+- Find empty files and exact duplicates.
+- Which files are the largest?
+- Find exact duplicates. If none are found, show the largest files.
+
+You can also use **Show** or **List**, **zero-byte files**, **identical files**, or **duplicate contents**. Multiple checks use **and**. A conditional goal needs one primary check and one distinct fallback check. Instructions outside this grammar produce an unsupported-goal result before inference.
+
+The runtime sends the interpreted objective, the available tool names, the file count and verified group counts to the selected local model. The model chooses among the currently eligible skills. The runtime updates eligibility from verified results. When the primary check finds zero groups, the requested fallback becomes eligible for the next proposal. When the goal is satisfied, the runtime completes without another model call. The worker compares file identities and lengths and reads bounded bytes to verify duplicate content. One changed inventory can prompt another decision and discard results from the earlier inventory. A further change or an invalid plan ends the attempt without a completion receipt.
+
+The local scope is 128 direct entries, at most 16 regular files, and a 1 MiB per-file limit for groups that require byte comparison. The inspection results remain in Studio. The provider receives neither filenames nor contents. No file mutation or external communication is available through the selected skills. The receipt includes tool IDs, the compatible model digest, observation generation and group counts, timing and token counts when reported. This read-only experimental route does not automatically add private contents to a training dataset.
+
+In the original experimental CLI trials, three read-only requests succeeded, one attempt was deferred by resource admission, and an unsupported delete-and-send request was reduced to an empty-file check. The current goal grammar and runtime proposal checks address that failure mode. Broader natural-language interpretation and automatic learning require separate qualification.

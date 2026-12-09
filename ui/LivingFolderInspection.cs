@@ -14,14 +14,26 @@ using Forms = System.Windows.Forms;
 
 namespace ReflexCore.Studio;
 
+public enum FolderInspectionStage
+{
+    Planning,
+    Verifying,
+    Replanning
+}
+
 public static class FolderInspectionResult
 {
     sealed class Receipt
     {
         public string schema { get; set; }
+        public string status { get; set; }
+        public string objective { get; set; }
+        public string decision_source { get; set; }
+        public string verification { get; set; }
         public string model { get; set; }
         public int files_witnessed { get; set; }
         public int elapsed_ms { get; set; }
+        public int decision_count { get; set; }
         public bool replanned { get; set; }
         public Result[] results { get; set; }
     }
@@ -48,14 +60,24 @@ public static class FolderInspectionResult
     {
         var receipt = new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 12 }.Deserialize<Receipt>(output);
         if (receipt?.schema != "reflexcore.folder.inspection.v1" || receipt.model != model ||
+            receipt.status != "completed" || receipt.decision_source != "local_model" ||
+            receipt.verification != "pinned_inventory" ||
+            String.IsNullOrWhiteSpace(receipt.objective) || receipt.objective.Length > 240 ||
+            receipt.objective.Any(c => Char.IsControl(c) || Char.GetUnicodeCategory(c) == UnicodeCategory.Format) ||
             receipt.files_witnessed is < 1 or > 16 || receipt.elapsed_ms < 0 ||
+            receipt.decision_count is < 1 or > 5 ||
             receipt.results == null || receipt.results.Length is < 1 or > 3) return null;
 
         var lines = new List<string>
         {
-            FormattableString.Invariant($"{receipt.model} · Verified {receipt.files_witnessed} files in {receipt.elapsed_ms / 1000.0:0.00} s")
+            $"Objective — {receipt.objective}",
+            $"Skill decisions — Local model ({receipt.model})",
+            FormattableString.Invariant($"Verified against the folder inventory for {receipt.files_witnessed} files in {receipt.elapsed_ms / 1000.0:0.00} s")
         };
-        if (receipt.replanned) lines.Add("The folder changed before execution. Reflex checked the updated contents.");
+        if (receipt.decision_count > 1)
+            lines.Add($"Model decisions — {receipt.decision_count}");
+        if (receipt.replanned) lines.Add("The folder inventory changed. Reflex requested a new decision using the updated inventory.");
+        lines.Add("Executed skills and results");
         var seen = new HashSet<string>();
         foreach (var result in receipt.results)
         {
@@ -85,12 +107,16 @@ public sealed partial class StudioWindow
         if (actions?.InspectFolder == null) return;
         var controls = new WrapPanel();
         var result = Detail("");
-        var cancel = LivingButton("Cancel inspection", () => { });
+        CancellationTokenSource active = null;
+        var cancel = LivingButton("Cancel inspection", () =>
+        {
+            active?.Cancel();
+            result.Text = "Cancelling inspection…";
+        });
         cancel.Margin = new Thickness(8, 0, 0, 0);
         cancel.IsEnabled = false;
         AutomationProperties.SetLiveSetting(result, AutomationLiveSetting.Polite);
         Button run = null;
-        CancellationTokenSource active = null;
         void EnableRun() => run.IsEnabled = active == null && !String.IsNullOrWhiteSpace(input.Text);
         run = LivingButton("Inspect a folder with the local model", async () =>
         {
@@ -113,10 +139,21 @@ public sealed partial class StudioWindow
             active = operation;
             EnableRun();
             cancel.IsEnabled = true;
-            result.Text = "Inspecting the selected folder…";
+            result.Text = "Checking the inspection request and selected folder…";
+            var progress = new Progress<FolderInspectionStage>(stage =>
+            {
+                if (active != operation || operation.IsCancellationRequested) return;
+                result.Text = stage switch
+                {
+                    FolderInspectionStage.Planning => "Waiting for the local model to select a skill…",
+                    FolderInspectionStage.Verifying => "Running the selected inspection and verifying its result…",
+                    FolderInspectionStage.Replanning => "Updating the decision from verified folder evidence…",
+                    _ => result.Text
+                };
+            });
             try
             {
-                var response = await Task.Run(() => actions.InspectFolder(folder, brief, operation.Token));
+                var response = await Task.Run(() => actions.InspectFolder(folder, brief, operation.Token, progress));
                 result.Text = operation.IsCancellationRequested ? "Inspection cancelled." :
                     response ?? "Inspection unavailable. Check your local model and folder access.";
             }
@@ -129,11 +166,10 @@ public sealed partial class StudioWindow
         });
         EnableRun();
         input.TextChanged += (_, _) => EnableRun();
-        cancel.Click += (_, _) => active?.Cancel();
         Closed += (_, _) => active?.Cancel();
         controls.Children.Add(run);
         controls.Children.Add(cancel);
-        Space(content, Detail("Ask about empty files, exact duplicates or the largest files."), 4);
+        Space(content, Detail("Try “Find empty files” or “Find exact duplicates. If none are found, show the largest files.”"), 4);
         Space(content, controls, 4);
         Space(content, result, 4);
     }
