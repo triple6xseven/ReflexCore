@@ -148,7 +148,9 @@ public sealed partial class StudioWindow
             int selected = devTest ? 0 : preset.SelectedIndex;
             int requestedT = selected == 3 ? teamT.SelectedIndex + 1 : selected;
             int requestedCT = selected == 3 ? teamCT.SelectedIndex + 1 : selected;
-            csLobby.Start(projectRoot, access.SelectedIndex == 1, devTest, access.SelectedIndex == 2, requestedT, requestedCT);
+            bool advertise = access.SelectedIndex == 1;
+            bool isolate = access.SelectedIndex == 2 || (advertise && SavedPrivateProfile() == 2);
+            csLobby.Start(projectRoot, advertise, devTest, isolate, requestedT, requestedCT);
             state.Text = "Server starting…";
             notice.Text = csLobby.Detail;
             RefreshServerActions();

@@ -10,8 +10,8 @@ $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
 $private=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $port=27164
-if($IsolateServer -and (!$ServiceRoot -or $ShowLan)){
-    throw 'The isolated server profile is available only for private Studio play.'
+if($IsolateServer -and !$ServiceRoot){
+    throw 'Server isolation requires an owned Studio session.'
 }
 if ($ProbeVision) { $ProbeClient = $true }
 if(($OwnerMatchT -eq 0) -ne ($OwnerMatchCT -eq 0)){throw 'Choose at least one Reflex on each team.'}
@@ -399,7 +399,7 @@ function Start-Lobby {
             $evidence=Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession
             Assert-LobbyServerHealthy $proc $evidence -Starting -ClientPath $settings.client_exe
             if($IsolateServer){
-                $endpointSeen=Test-Cs16SandboxEndpoint $proc $port
+                $endpointSeen=Test-Cs16SandboxEndpoint $proc $port $bind
             }elseif(!$endpointSeen -and (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
                 $endpointSeen=$true
             }

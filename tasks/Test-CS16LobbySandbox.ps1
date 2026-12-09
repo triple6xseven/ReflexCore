@@ -64,6 +64,23 @@ try {
     } finally { $any.Dispose() }
 } finally { $ours.Dispose() }
 
+# Exercise the exact selected address and owner without publishing a server on the network.
+& {
+    $fixtureProcess = [Diagnostics.Process]::GetCurrentProcess()
+    try {
+        $endpoint = [pscustomobject]@{ LocalAddress = '192.168.3.4'; OwningProcess = $fixtureProcess.Id }
+        function Get-NetUDPEndpoint { $endpoint }
+        if (!(Test-Cs16SandboxEndpoint $fixtureProcess 27015 '192.168.3.4')) { throw 'Selected LAN address refused.' }
+        Assert-Refused { Test-Cs16SandboxEndpoint $fixtureProcess 27015 } '*exclusively own*'
+        Assert-Refused { Test-Cs16SandboxEndpoint $fixtureProcess 27015 '192.168.3.5' } '*exclusively own*'
+        $endpoint.OwningProcess = 0
+        Assert-Refused { Test-Cs16SandboxEndpoint $fixtureProcess 27015 '192.168.3.4' } '*exclusively own*'
+        $endpoint.OwningProcess = $fixtureProcess.Id
+        $endpoint.LocalAddress = '0.0.0.0'
+        Assert-Refused { Test-Cs16SandboxEndpoint $fixtureProcess 27015 '0.0.0.0' } '*exclusively own*'
+    } finally { $fixtureProcess.Dispose() }
+}
+
 # Exercise cancellation after the broker has started but before HLDS is visible.
 $lease = Join-Path ([IO.Path]::GetTempPath()) ('ReflexCore-isolation-test-' + [guid]::NewGuid().ToString('N'))
 [IO.File]::WriteAllText($lease, $box.box)
