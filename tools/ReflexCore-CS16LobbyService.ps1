@@ -321,7 +321,8 @@ function Update-InlineLobbyJoin($Actor,[string]$SessionId) {
 # An unreadable Windows socket table is not evidence that the game stopped.
 function Test-InlineEndpointHealth($Server, [int]$Port, [ref]$Missing) {
     if (!$script:lobbyIsolation) { return $true }
-    $observation = Get-Cs16SandboxEndpointState $Server $Port
+    $address = if ($script:lanAddress) { $script:lanAddress } else { '127.0.0.1' }
+    $observation = Get-Cs16SandboxEndpointState $Server $Port $address
     if ($observation -ceq 'missing') {
         $Missing.Value++
         if ($Missing.Value -ge 3) { throw 'Three consecutive checks found no private server UDP endpoint.' }

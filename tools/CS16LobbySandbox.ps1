@@ -76,23 +76,23 @@ function Find-Cs16SandboxServer($Isolation, [int[]]$Ids) {
     } finally { if ($matched) { $matched.Dispose() } }
 }
 
-function Get-Cs16SandboxEndpointState([Diagnostics.Process]$Server, [int]$Port) {
+function Get-Cs16SandboxEndpointState([Diagnostics.Process]$Server, [int]$Port, [string]$Address='127.0.0.1') {
     try { $owners = @(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction Stop) }
     catch {
         if ($_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound_LocalPort,*') { return 'missing' }
         return 'unavailable'
     }
     foreach ($owner in $owners) {
-        if ($owner.LocalAddress -cne '127.0.0.1' -or $owner.OwningProcess -ne $Server.Id) {
-            throw 'The isolated server does not exclusively own its private loopback endpoint.'
+        if ($owner.LocalAddress -cne $Address -or $owner.LocalAddress -in '0.0.0.0','::' -or $owner.OwningProcess -ne $Server.Id) {
+            throw 'The isolated server does not exclusively own the selected UDP endpoint.'
         }
     }
     if ($owners.Count) { return 'verified' }
     'missing'
 }
 
-function Test-Cs16SandboxEndpoint([Diagnostics.Process]$Server, [int]$Port) {
-    (Get-Cs16SandboxEndpointState $Server $Port) -ceq 'verified'
+function Test-Cs16SandboxEndpoint([Diagnostics.Process]$Server, [int]$Port, [string]$Address='127.0.0.1') {
+    (Get-Cs16SandboxEndpointState $Server $Port $Address) -ceq 'verified'
 }
 
 function Assert-Cs16SandboxProvider([Diagnostics.Process]$Server, [string]$Expected) {
