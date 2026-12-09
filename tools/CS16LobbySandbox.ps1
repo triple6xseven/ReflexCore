@@ -111,6 +111,8 @@ function Set-Cs16SandboxValue($Isolation, [string]$Verb, [string]$Name, [string]
 
 function Start-Cs16SandboxServer([string]$Server, [string]$Arguments, [string]$Game, [string]$Client,
         [string]$Session, [string]$ExpectedProvider, [int]$Port, [string]$Lease, [switch]$OwnerMatch) {
+    # A Windows PowerShell worker may inherit module search paths from PowerShell 7.
+    Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1') -ErrorAction Stop
     $base = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Sandboxie-Plus'
     $launcher = Join-Path $base 'Start.exe'
     $ini = Join-Path $base 'SbieIni.exe'
