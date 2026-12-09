@@ -14,7 +14,7 @@ which observations changed the model-selected action and how the controller
 reconciles changed conditions. Reuse typed permissions and existing stop
 boundaries. Retain decision-time context and witnessed outcomes for a later,
 separately approved candidate fit. Memory records and inference have their own
-evidence. Training requires changed weights and measured held-out improvement.
+evidence. A completed fit requires evidence of weight changes. Promotion also requires measured held-out improvement.
 
 The GoldSrc integration remains a maintained environment adapter. Its
 deterministic controller and game results qualify game behavior. Verify claimed

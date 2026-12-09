@@ -20,7 +20,7 @@ Yes. The shipped Agent demo and supported deterministic desktop workflows run lo
 
 ## Does ReflexCore work with Ollama?
 
-Yes, for supported optional workflows. Install Ollama separately and use Studio's **Models** page to inspect models and local availability. Compatible model, memory, and context limits vary by workload. [Model controls](MODEL-CONSOLE-062.md) · [Managed execution](NEURAL-MANAGED-EXECUTION.md)
+Yes. With Ollama installed separately, the public preview can display the local inventory and manage supported model leases in Studio's **Models** page. Source-only model-assisted workflow experiments are listed in the [capability catalogue](FEATURES.md). Compatible model, memory, and context limits vary by workload. [Model controls](MODEL-CONSOLE-062.md) · [Managed execution](NEURAL-MANAGED-EXECUTION.md)
 
 ## What does verified execution mean?
 
