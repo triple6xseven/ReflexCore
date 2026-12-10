@@ -135,7 +135,7 @@ public sealed partial class StudioWindow
             }, token);
         }
 
-        static bool IndexError(Exception error) => error is IOException || error is UnauthorizedAccessException ||
+        static bool IndexError(Exception error) => error is IOException || error is InvalidDataException || error is UnauthorizedAccessException ||
             error is InvalidOperationException || error is ArgumentException ||
             error is AggregateException || error is System.ComponentModel.Win32Exception;
 
