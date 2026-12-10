@@ -375,6 +375,10 @@ fn scan(
     if cancel.load(Ordering::Acquire) {
         return Err("File indexing cancelled".into());
     }
+    store::prepare_parent_search(&tx)?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("File indexing cancelled".into());
+    }
     let mut published = load_scope(&tx, scope)?;
     published.monitoring = live::preference(&tx, scope)?;
     tx.commit()?;
@@ -490,6 +494,9 @@ fn search(db: &mut Connection, query: Search) -> Result<Json> {
             return Err("Search text exceeds the supported range".into());
         }
     }
+    let indexed_path = query.extension.is_some()
+        && query.path.as_ref().is_some_and(|path| !path.is_empty())
+        && store::has_parent_search(&tx)?;
     if let Some(name) = query.name.filter(|name| !name.is_empty()) {
         filter(
             if query.exact == Some(true) {
@@ -516,7 +523,12 @@ fn search(db: &mut Connection, query: Search) -> Result<Json> {
     }
     if let Some(path) = query.path.filter(|path| !path.is_empty()) {
         filter(
-            "instr(d.path_key,?)>0",
+            if indexed_path {
+                // Parameter 1 is the selected scope for both tables.
+                "e.parent IN (SELECT id FROM directory WHERE scope=?1 AND instr(path_key,?)>0)"
+            } else {
+                "instr(d.path_key,?)>0"
+            },
             Value::Text(windows::fold(&path.replace('/', "\\"))),
         );
     }
@@ -554,7 +566,7 @@ fn search(db: &mut Connection, query: Search) -> Result<Json> {
         _ => return Err("Unsupported file search sort".into()),
     };
     let predicate = clauses.join(" AND ");
-    // A name-only count doesn't need to look up parent directories.
+    // Only the fallback path predicate needs the directory projection join.
     let count_tables = if predicate.contains("d.path_key") {
         ENTRY_TABLES
     } else {

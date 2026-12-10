@@ -8,6 +8,8 @@ File Intelligence is a Windows Studio workspace for searching a saved local meta
 
 Select a result to inspect fresh metadata or copy the displayed path. The containing folder action requires a match between the cached and current file identity and metadata. Studio never opens a result file on its own.
 
+Combining an extension with a location uses an optional index over the selected scope and its directories. Earlier databases keep their existing search behavior until the next successful snapshot prepares the index. The first page and exact match count use the same snapshot generation.
+
 **Refresh scope** takes another snapshot. The previous committed generation stays available while a refresh runs. **Stop indexing** requests cancellation of the owned worker. A cancellation before commit preserves the previous snapshot. **Remove scope** only removes index metadata. Source folders, file contents and shell preferences are read-only.
 
 ## Live monitoring

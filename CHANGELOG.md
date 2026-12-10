@@ -2,6 +2,7 @@
 
 - Add opt-in monitoring for selected local indexed scopes, with per-scope Pause, Resume, Stop and catch-up when Studio reopens. Keep serving the last committed metadata snapshot during reconciliation.
 - Re-read affected directories before publishing changes. Detect notification gaps and report stale, partial or unavailable coverage. Show watcher-session activity and worker resource samples in Studio.
+- Use a scoped directory and extension index for combined location and extension searches. Keep earlier snapshots readable before the next refresh prepares that index.
 
 ## Unreleased - Private Reflex team sizes
 

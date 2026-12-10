@@ -4,6 +4,32 @@ See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected resul
 
 ## File Intelligence synthetic search plans
 
+The separate native combined-filter candidate uses the same Windows x64
+host with a Ryzen 5 4600H, serialized metadata in 61 directories, and 21
+warm query cases per size after one discarded warmup. Each sample starts
+the native executable. Engine timing covers exact count plus the first
+30 ordered rows. Process timing also includes startup and transport.
+
+At one million rows (4,099 matches), engine p50/p95 improved from
+293.335/322.142 ms to 17.988/31.688 ms. Process p50/p95 improved from
+340.307/368.207 ms to 71.247/134.484 ms. At 3.6 million rows (14,755
+matches), engine p50/p95 improved from 1,082.415/1,162.407 ms to
+43.159/82.603 ms and process p50/p95 from 1,134.868/1,219.435 ms to
+90.869/161.563 ms. The full-root path control with 900,000 matches at
+3.6 million rows improved engine p95 from 1,521.205 to 75.783 ms.
+
+Exact-name engine p95 measured 0.315/0.282 ms at one million and
+0.339/0.354 ms at 3.6 million. At one million the no-match, rare and
+common substring p95 values measured 261.721, 145.313 and 139.272 ms
+after the change. The new query plan only applies to the combined filter.
+Serialized database allocation grew from 128.46 to 145.89 MiB at one
+million and from 463.48 to 525.73 MiB at 3.6 million. Seeding took
+7.98/10.02 s and 30.49/36.11 s respectively on baseline/candidate.
+Both fixtures verified exact counts and cleaned their temporary stores.
+This procedure measures synthetic row queries. Source enumeration,
+Studio rendering, first-page-only latency and WAL high-water usage are
+separate boundaries. The enumeration limit still applies.
+
 The v132 [native benchmark](../tasks/Test-FileIntelligence.py) recorded engine
 p95 of 0.391 ms for exact names, 179.914 ms for rare substrings, 205.643 ms for
 common substrings, 380.307 ms for no match, and 528.069 ms for combined filters

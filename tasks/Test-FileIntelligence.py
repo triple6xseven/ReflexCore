@@ -740,6 +740,7 @@ def synthetic_index(workspace, exe, samples, count):
         ("rare_substring", {"name": "rare-record"}, (count - 1) // 503 + 1),
         ("common_substring", {"name": "record"}, count),
         ("combined", {"extension": "pdf", "path": "shard-00"}, (count - 1) // 244 + 1),
+        ("combined_broad", {"extension": "pdf", "path": str(root)}, (count - 1) // 4 + 1),
     ):
         engine_ms, cli_ms = [], []
         for sample in range(samples + 1):
@@ -1008,7 +1009,7 @@ def main():
     parser.add_argument("--files", type=int, default=1600,
                         help="Number of ordinary generated files beyond edge-case fixtures")
     parser.add_argument("--samples", type=int, default=21, help="Timed pairs per search case")
-    parser.add_argument("--scale", type=int, choices=(100_000, 1_000_000), action="append",
+    parser.add_argument("--scale", type=int, choices=(100_000, 1_000_000, 3_600_000), action="append",
                         default=[], help="Additionally benchmark this many synthetic SQLite rows")
     parser.add_argument("--fixture-only", action="store_true", help="Check generator and cleanup only")
     args = parser.parse_args()

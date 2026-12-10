@@ -132,6 +132,24 @@ pub(super) fn enable_writer(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn prepare_parent_search(db: &Connection) -> Result<()> {
+    // Additive and rollback-compatible. Called inside a snapshot write,
+    // never from a search, listing, pause, or scope removal.
+    db.execute_batch(
+        "CREATE INDEX IF NOT EXISTS entry_parent_extension ON entry(scope,parent,extension)",
+    )?;
+    Ok(())
+}
+
+pub(super) fn has_parent_search(db: &Connection) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+         WHERE type='index' AND name='entry_parent_extension')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 pub(super) fn size(path: &Path) -> u64 {
     ["", "-wal", "-shm", "-journal"]
         .iter()
