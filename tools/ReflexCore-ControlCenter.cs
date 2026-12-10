@@ -1414,10 +1414,14 @@ namespace ReflexCore.Control
         static async Task<string> ReadIndexProgress(StreamReader stream, IProgress<string> progress)
         {
             string message = null;
-            while(await stream.ReadLineAsync().ConfigureAwait(false) is string line)
+            string line;
+            while((line=await stream.ReadLineAsync().ConfigureAwait(false))!=null)
             {
                 if(line.Length > 1024)continue;
-                if(line.StartsWith("{",StringComparison.Ordinal))progress?.Report(line);
+                if(line.StartsWith("{",StringComparison.Ordinal))
+                {
+                    if(progress!=null)progress.Report(line);
+                }
                 else if(!String.IsNullOrWhiteSpace(line))message=line;
             }
             return message;
@@ -1448,8 +1452,8 @@ namespace ReflexCore.Control
                 using(cancel.Register(() => { try { pipe.Close(); } catch(IOException){} }))
                 {
                     try { pipe.Write(input,0,input.Length); pipe.Flush(); }
-                    catch(IOException) when(cancel.IsCancellationRequested) { }
-                    catch(ObjectDisposedException) when(cancel.IsCancellationRequested) { }
+                    catch(IOException) { if(!cancel.IsCancellationRequested)throw; }
+                    catch(ObjectDisposedException) { if(!cancel.IsCancellationRequested)throw; }
                     var timeout=Stopwatch.StartNew();
                     bool complete=false;
                     while(!(complete=child.WaitForExit(100)))
@@ -1462,7 +1466,7 @@ namespace ReflexCore.Control
                         try { pipe.Close(); } catch(IOException) { }
                         if(!child.WaitForExit(3000))
                         {
-                            try { child.Kill(); } catch(InvalidOperationException) when(child.HasExited) { }
+                            try { child.Kill(); } catch(InvalidOperationException) { if(!child.HasExited)throw; }
                             if(!child.WaitForExit(2000))
                                 throw new IOException("The file index worker did not stop.");
                         }
