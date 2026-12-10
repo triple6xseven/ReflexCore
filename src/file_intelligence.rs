@@ -1,3 +1,5 @@
+mod live;
+mod notifications;
 mod store;
 mod windows;
 
@@ -53,6 +55,7 @@ struct Scope {
     scanned_utc_ms: i64,
     elapsed_ms: i64,
     logical_bytes: i64,
+    monitoring: live::Preference,
     #[serde(skip)]
     previous_logical: Option<i64>,
     #[serde(skip)]
@@ -75,6 +78,7 @@ fn scope_row(row: &Row) -> rusqlite::Result<Scope> {
         scanned_utc_ms: row.get(7)?,
         elapsed_ms: row.get(8)?,
         logical_bytes: row.get(9)?,
+        monitoring: live::Preference::Disabled,
         previous_logical: row.get(10)?,
         root_volume: row.get(11)?,
         root_file: row.get(12)?,
@@ -82,10 +86,11 @@ fn scope_row(row: &Row) -> rusqlite::Result<Scope> {
 }
 
 fn load_scope(db: &Connection, id: i64) -> Result<Scope> {
-    Ok(db
+    let scope = db
         .query_row(&format!("{SCOPES} WHERE id=?"), [id], scope_row)
         .optional()?
-        .ok_or("Indexed scope not found")?)
+        .ok_or("Indexed scope not found")?;
+    Ok(scope)
 }
 
 fn extension(name: &str, directory: bool) -> String {
@@ -129,7 +134,39 @@ struct ScanWork<'a> {
     save_totals: rusqlite::Statement<'a>,
 }
 
-impl ScanWork<'_> {
+impl<'a> ScanWork<'a> {
+    fn new(
+        db: &'a Connection,
+        scope: i64,
+        store: &'a Path,
+        cancel: &'a AtomicBool,
+    ) -> Result<Self> {
+        let started = Instant::now();
+        Ok(Self {
+            scope, dirs: 0, files: 0, skipped: 0, started, progress: started, cancel, store,
+            insert_dir: db.prepare("INSERT INTO directory(scope,relative,path_key) VALUES (?,?,?)")?,
+            insert_entry: db.prepare("INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,size,created,modified,attributes,file_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)")?,
+            save_totals: db.prepare("UPDATE directory SET logical=?, files=? WHERE id=?")?,
+        })
+    }
+
+    fn insert(&mut self, parent: i64, entry: windows::Observation) -> Result<()> {
+        self.insert_entry.execute(params![
+            self.scope,
+            parent,
+            entry.name,
+            windows::fold(&entry.name),
+            extension(&entry.name, entry.directory),
+            entry.directory,
+            entry.size,
+            entry.created,
+            entry.modified,
+            entry.attributes,
+            entry.identity,
+        ])?;
+        Ok(())
+    }
+
     fn check(&mut self) -> Result<()> {
         if self.cancel.load(Ordering::Acquire) {
             return Err("File indexing cancelled".into());
@@ -227,19 +264,7 @@ impl ScanWork<'_> {
                 })
             };
             if let Some(sub) = sub {
-                self.insert_entry.execute(params![
-                    self.scope,
-                    id,
-                    observed.name,
-                    windows::fold(&observed.name),
-                    extension(&observed.name, observed.directory),
-                    observed.directory,
-                    observed.size,
-                    observed.created,
-                    observed.modified,
-                    observed.attributes,
-                    observed.identity,
-                ])?;
+                self.insert(id, observed)?;
                 totals.add(sub)?;
             }
         }
@@ -249,7 +274,13 @@ impl ScanWork<'_> {
     }
 }
 
-fn scan(db: &mut Connection, request: Scan, store_dir: &Path, cancel: &AtomicBool) -> Result<Json> {
+fn scan(
+    db: &mut Connection,
+    request: Scan,
+    store_dir: &Path,
+    cancel: &AtomicBool,
+    monitor: Option<&Scope>,
+) -> Result<Scope> {
     let started = Instant::now();
     let pinned = windows::scope(&request.root)
         .map_err(|_| "Select an accessible ordinary folder on a local fixed drive")?;
@@ -271,6 +302,24 @@ fn scan(db: &mut Connection, request: Scan, store_dir: &Path, cancel: &AtomicBoo
     let old = tx
         .query_row(&format!("{SCOPES} WHERE root=?"), [&root_label], scope_row)
         .optional()?;
+    if let Some(expected) = monitor {
+        if old.as_ref().is_none_or(|current| current.id != expected.id)
+            || volume.is_none()
+            || volume != expected.root_volume
+            || root_file != expected.root_file
+            || live::preference(&tx, expected.id)? != live::Preference::Enabled
+        {
+            return Err("Monitoring authorization or root identity changed".into());
+        }
+    } else if let Some(current) = &old {
+        let preference = live::preference(&tx, current.id)?;
+        if preference == live::Preference::Enabled
+            || (preference == live::Preference::Paused
+                && (current.root_volume != volume || current.root_file != root_file))
+        {
+            return Err("Stop live monitoring before replacing this indexed scope".into());
+        }
+    }
     let generation = match &old {
         Some(prior) => prior
             .generation
@@ -294,12 +343,7 @@ fn scan(db: &mut Connection, request: Scan, store_dir: &Path, cancel: &AtomicBoo
         tx.last_insert_rowid()
     };
     let (totals, dirs, skipped) = {
-        let mut work = ScanWork {
-            scope, dirs: 0, files: 0, skipped: 0, started, progress: started, cancel, store: store_dir,
-            insert_dir: tx.prepare("INSERT INTO directory(scope,relative,path_key) VALUES (?,?,?)")?,
-            insert_entry: tx.prepare("INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,size,created,modified,attributes,file_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)")?,
-            save_totals: tx.prepare("UPDATE directory SET logical=?, files=? WHERE id=?")?,
-        };
+        let mut work = ScanWork::new(&tx, scope, store_dir, cancel)?;
         work.report();
         let totals = work.scan_directory(&mut root, &mut String::new(), handle.try_clone()?, 0)?;
         work.check()?;
@@ -324,12 +368,17 @@ fn scan(db: &mut Connection, request: Scan, store_dir: &Path, cancel: &AtomicBoo
         params![volume, root_file, generation, totals.files, dirs, skipped, coverage, witness_time,
             started.elapsed().as_millis() as i64, totals.logical, previous, scope],
     )?;
+    if monitor.is_some() {
+        let current = load_scope(&tx, scope)?;
+        live::refresh_snapshot_aliases(&tx, &current, &root, cancel)?;
+    }
     if cancel.load(Ordering::Acquire) {
         return Err("File indexing cancelled".into());
     }
-    let published = load_scope(&tx, scope)?;
+    let mut published = load_scope(&tx, scope)?;
+    published.monitoring = live::preference(&tx, scope)?;
     tx.commit()?;
-    Ok(serde_json::to_value(published)?)
+    Ok(published)
 }
 
 #[derive(Deserialize)]
@@ -371,8 +420,7 @@ struct Entry {
     file_id: Option<String>,
 }
 
-const ENTRY_COLUMNS: &str =
-    "e.id,e.name,d.relative,e.is_directory,e.extension,e.size,e.created,e.modified,e.attributes,e.file_id";
+const ENTRY_COLUMNS: &str = "e.id,e.name,d.relative,e.is_directory,e.extension,e.size,e.created,e.modified,e.attributes,e.file_id";
 const ENTRY_TABLES: &str = "FROM entry e JOIN directory d ON d.id=e.parent AND d.scope=e.scope";
 const BASE_ENTRY: &str = "e.scope=?";
 
@@ -672,18 +720,39 @@ fn read_skill(db: &mut Connection, skill: Operation, input: &[u8]) -> Result<Jso
     Ok(observation)
 }
 
+fn until_input_closes() -> std::sync::Arc<AtomicBool> {
+    let cancel = std::sync::Arc::new(AtomicBool::new(false));
+    let closed = cancel.clone();
+    std::thread::spawn(move || {
+        let _ = io::stdin().read(&mut [0]);
+        closed.store(true, Ordering::Release);
+    });
+    cancel
+}
+
 pub(crate) fn run(args: &[String]) -> Result<()> {
-    let operation = match args {
-        [operation]
-            if matches!(
-                operation.as_str(),
-                "scan" | "search" | "scopes" | "storage" | "inspect" | "remove"
-            ) =>
-        {
-            operation.as_str()
-        }
-        _ => return Err("Expected files scan, search, scopes, inspect, storage, or remove".into()),
-    };
+    let operation =
+        match args {
+            [operation]
+                if matches!(
+                    operation.as_str(),
+                    "scan"
+                        | "search"
+                        | "scopes"
+                        | "storage"
+                        | "inspect"
+                        | "remove"
+                        | "monitor"
+                        | "watch"
+                ) =>
+            {
+                operation.as_str()
+            }
+            _ => return Err(
+                "Expected files scan, search, scopes, inspect, storage, remove, monitor, or watch"
+                    .into(),
+            ),
+        };
     let input = read_request()?;
     let path = store::path()?;
     let (store_dir, _database_pin, mut db) = store::open(&path)?;
@@ -691,21 +760,30 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     let output = match operation {
         "scopes" => {
             let _: Empty = decode(&input)?;
-            let mut query = db.prepare(&format!("{SCOPES} ORDER BY id"))?;
-            let scopes = query
+            let tx = db.transaction()?;
+            let mut query = tx.prepare(&format!("{SCOPES} ORDER BY id"))?;
+            let mut scopes = query
                 .query_map([], scope_row)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
+            for scope in &mut scopes {
+                scope.monitoring = live::preference(&tx, scope.id)?;
+            }
             json!({"scopes":scopes,"index_bytes":store::size(&path),"cache":"snapshot"})
         }
         "scan" => {
             let request: Scan = decode(&input)?;
-            let cancel = std::sync::Arc::new(AtomicBool::new(false));
-            let closed = cancel.clone();
-            std::thread::spawn(move || {
-                let _ = io::stdin().read(&mut [0]);
-                closed.store(true, Ordering::Release);
-            });
-            scan(&mut db, request, &private_dir, &cancel)?
+            serde_json::to_value(scan(
+                &mut db,
+                request,
+                &private_dir,
+                &until_input_closes(),
+                None,
+            )?)?
+        }
+        "monitor" => live::configure(&mut db, decode(&input)?)?,
+        "watch" => {
+            let request: ScopeRequest = decode(&input)?;
+            live::watch(&mut db, request.scope, &private_dir, &until_input_closes())?
         }
         "search" => read_skill(&mut db, Operation::SearchFilesystemSnapshot, &input)?,
         "inspect" => read_skill(&mut db, Operation::InspectFilesystemEntry, &input)?,

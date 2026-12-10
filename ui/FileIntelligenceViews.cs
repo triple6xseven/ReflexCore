@@ -52,10 +52,7 @@ public sealed partial class StudioWindow
             var enrollment = BuildScopeEnrollment(out var showEnrollment);
             add = FileButton(buttons, "Index folder or drive…", showEnrollment, true);
             enrollment.SetBinding(IsEnabledProperty, new Binding(nameof(Button.IsEnabled)) { Source = add });
-            refresh = FileButton(buttons, "Refresh scope", () =>
-            {
-                if (selected != null) _ = ScanFolder(selected.root);
-            });
+            refresh = FileButton(buttons, "Refresh scope", () => _ = RefreshScope());
             stopIndex = FileButton(buttons, "Stop indexing", StopIndex);
             scopeBar.Children.Add(buttons);
             scopeBar.Children.Add(studio.Pill("Read-only source access", "Accent"));
@@ -65,6 +62,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
             AutomationProperties.SetLiveSetting(indexing, AutomationLiveSetting.Polite);
             header.Children.Add(scopeState);
+            Space(header, BuildMonitoringControls(), 4);
             header.Children.Add(indexing);
             header.Children.Add(status);
 
@@ -80,7 +78,7 @@ public sealed partial class StudioWindow
             frame.Children.Add(header);
             views[0] = BuildSearch();
             views[1] = BuildStorage();
-            views[2] = InformationView("Index activity", scanSummary);
+            views[2] = InformationView("Index activity", scanSummary, liveActivityText);
             views[3] = BuildStatistics();
             sectionView.Content = views[0];
             frame.Children.Add(sectionView);
@@ -298,7 +296,9 @@ public sealed partial class StudioWindow
                 $"{samples[(samples.Length - 1) / 2]:N2} ms p50 · {samples[(int)Math.Ceiling(samples.Length * .95) - 1]:N2} ms p95 · {samples.Length:N0} samples";
             statistics.Text = $"Index database · {Size(indexBytes)}\n" +
                 $"Scope listing · {(scopeLoadMs.HasValue ? $"{scopeLoadMs:N1} ms" : "Unavailable")}\n" +
-                $"Engine search · {latency}\nMonitoring · Manual refresh";
+                $"Engine search · {latency}";
+            if (scope == null) liveActivityText.Text = "";
+            else statistics.Text += $"\n{RenderMonitorStats(scope)}";
             if (scope != null) statistics.Text += $"\nSnapshot generation · {scope.generation:N0}\n" +
                 $"Scope coverage · {Coverage(scope)}\n{scope.files:N0} files · {scope.dirs:N0} folders · {scope.skipped:N0} skipped";
         }

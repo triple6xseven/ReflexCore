@@ -22,10 +22,11 @@ public sealed partial class StudioWindow
 
     void ShowFileIntelligence(bool show)
     {
-        if (show && fileWorkspace == null)
+        if (actions?.FileIndex != null && fileWorkspace == null)
         {
             fileWorkspace = new FileWorkspace(this);
             fileIntelligenceWorkspace.Content = fileWorkspace.View;
+            Loaded += (_, _) => fileWorkspace.InitializeMonitoring();
             Closed += (_, _) => fileWorkspace.Close();
         }
         fileIntelligenceWorkspace.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -102,9 +103,15 @@ public sealed partial class StudioWindow
             else ShowSection(section);
         }
 
+        internal void InitializeMonitoring()
+        {
+            if (!listLoaded && !closed) _ = ReloadScopes();
+        }
+
         internal void Close()
         {
             closed = true;
+            CloseMonitorWorkers();
             debounce.Stop();
             scan?.Cancel();
             query?.Cancel();
@@ -151,8 +158,26 @@ public sealed partial class StudioWindow
                 if (response.scopes == null || response.scopes.Length > 1024 || response.index_bytes < 0 ||
                     response.cache != "snapshot" || response.scopes.Any(scope => scope == null || scope.id < 1 ||
                         scope.generation < 1 || String.IsNullOrWhiteSpace(scope.root) ||
-                        scope.coverage != "complete" && scope.coverage != "partial"))
+                        scope.coverage is not ("complete" or "partial") ||
+                        scope.monitoring is not ("enabled" or "paused" or "disabled")) ||
+                    response.scopes.Select(scope => scope.id).Distinct().Count() != response.scopes.Length)
                     throw new InvalidDataException("The file index returned an invalid scope list.");
+                var previous = (scopes.ItemsSource as Scope[] ?? Array.Empty<Scope>()).ToDictionary(scope => scope.id);
+                foreach (var scope in response.scopes)
+                {
+                    if (!previous.TryGetValue(scope.id, out var old)) continue;
+                    if (old.generation > scope.generation)
+                    {
+                        scope.generation = old.generation;
+                        scope.files = old.files;
+                        scope.dirs = old.dirs;
+                        scope.skipped = old.skipped;
+                        scope.coverage = old.coverage;
+                        scope.scanned_utc_ms = old.scanned_utc_ms;
+                        scope.elapsed_ms = old.elapsed_ms;
+                    }
+                    if (monitorChanges.Contains(scope.id)) scope.monitoring = old.monitoring;
+                }
                 long? id = preferred ?? selected?.id;
                 indexBytes = response.index_bytes;
                 scopeLoadMs = clock.Elapsed.TotalMilliseconds;
@@ -165,6 +190,7 @@ public sealed partial class StudioWindow
                 }
                 finally { changingScopes = false; }
                 listLoaded = true;
+                RestoreMonitoring(response.scopes);
                 ChooseScope();
             }
             catch (Exception error) when (IndexError(error))
@@ -175,6 +201,7 @@ public sealed partial class StudioWindow
             {
                 listing = false;
                 UpdateControls();
+                FinishMonitoringClose();
             }
         }
 
@@ -182,11 +209,9 @@ public sealed partial class StudioWindow
         {
             if (changingScopes) return;
             selected = scopes.SelectedItem as Scope;
-            scopeState.Text = selected == null ? "Choose a folder or fixed drive to build an index." :
-                $"Cached snapshot · {Coverage(selected)} · {Date(selected.scanned_utc_ms)}";
             offset = 0;
             verified.Text = "";
-            RenderScopeStats();
+            PresentMonitoring();
             if (shown) ShowSection(section);
             UpdateControls();
         }
@@ -280,35 +305,43 @@ public sealed partial class StudioWindow
 
         async Task RemoveScope()
         {
-            if (selected == null || scan != null || removing || listing || closed) return;
+            if (selected == null || scan != null || removing || listing || closed ||
+                monitorChanges.Contains(selected.id)) return;
             var target = selected;
             removing = true;
             UpdateControls();
             try
             {
+                await StopMonitorWorker(target.id);
+                if (closed) return;
                 var result = await Run<RemoveResult>("remove", new { scope = target.id }, CancellationToken.None);
                 if (!result.removed) throw new InvalidDataException("The file index did not confirm removal.");
                 if (!closed)
                 {
+                    monitorActivity.Remove(target.id);
                     status.Text = "Scope metadata removed from the index.";
                     await ReloadScopes();
                 }
             }
             catch (Exception error) when (IndexError(error))
             {
-                if (!closed) status.Text = "Could not remove the scope. " + ReadableError(error);
+                if (!closed)
+                {
+                    status.Text = "Could not remove the scope. " + ReadableError(error);
+                    PresentMonitoring();
+                }
             }
             finally { removing = false; UpdateControls(); }
         }
 
-        void QueueSearch(bool reset = true)
+        void QueueSearch(bool reset = true, bool keepRows = false)
         {
             if (reset) offset = 0;
             query?.Cancel();
             inspection?.Cancel();
             debounce.Stop();
             page = null;
-            results.ItemsSource = null;
+            if (!keepRows) results.ItemsSource = null;
             verified.Text = "";
             UpdateControls();
             if (!shown || section != 0 || closed) return;
@@ -317,7 +350,8 @@ public sealed partial class StudioWindow
                 queryStatus.Text = "No indexed scope.";
                 return;
             }
-            queryStatus.Text = "Searching the cached snapshot…";
+            queryStatus.Text = keepRows && results.ItemsSource != null ?
+                "Previous results · refreshing from the latest saved generation…" : "Searching the cached snapshot…";
             debounce.Start();
         }
 
@@ -391,20 +425,32 @@ public sealed partial class StudioWindow
                 if (querySamples.Count == 128) querySamples.Dequeue();
                 querySamples.Enqueue(page.elapsed_ms);
                 results.ItemsSource = page.rows;
-                queryStatus.Text = page.total == 0 ?
-                    $"0 matches · {page.elapsed_ms:N2} ms · cached" :
-                    $"{offset + 1:N0}–{offset + page.rows.Length:N0} of {page.total:N0} matches · {page.elapsed_ms:N2} ms · cached";
+                PresentSearchStatus();
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             catch (Exception error) when (IndexError(error))
             {
-                if (!closed && query == cancel) queryStatus.Text = ReadableError(error);
+                if (!closed && query == cancel)
+                {
+                    if (page == null) results.ItemsSource = null;
+                    queryStatus.Text = ReadableError(error);
+                }
             }
             finally
             {
                 if (query == cancel) query = null;
                 if (!closed) UpdateControls();
             }
+        }
+
+        void PresentSearchStatus()
+        {
+            if (selected == null || page == null || page.generation != selected.generation) return;
+            string range = page.rows.Length == 0 ? $"{page.total:N0} matches" :
+                $"{offset + 1:N0}–{offset + page.rows.Length:N0} of {page.total:N0} matches";
+            string freshness = monitorRuns.ContainsKey(selected.id) || selected.monitoring != "disabled"
+                ? $" · {ScopeMonitorLabel(selected)}" : "";
+            queryStatus.Text = $"{range} · {page.elapsed_ms:N2} ms · cached{freshness}";
         }
 
         async Task LoadStorage()
@@ -491,9 +537,10 @@ public sealed partial class StudioWindow
         void UpdateControls()
         {
             if (closed || add == null) return;
-            bool available = scan == null && !removing && !listing;
+            bool available = !closingMonitoring && scan == null && !removing && !listing && monitorChanges.Count == 0;
             add.IsEnabled = available;
             refresh.IsEnabled = remove.IsEnabled = available && selected != null;
+            UpdateMonitoringControls();
             stopIndex.IsEnabled = scan != null && !scan.IsCancellationRequested;
             previous.IsEnabled = page != null && offset > 0;
             next.IsEnabled = page != null && (long)offset + PageSize < page.total && offset <= Int32.MaxValue - PageSize;
@@ -521,6 +568,7 @@ public sealed partial class StudioWindow
         sealed class Scope
         {
             public override string ToString() => root ?? String.Empty;
+            public string monitoring { get; set; } = "disabled";
             public long id { get; set; }
             public string root { get; set; }
             public long generation { get; set; }

@@ -1431,9 +1431,11 @@ namespace ReflexCore.Control
         {
             switch(command)
             {
-                case "scan": case "search": case "scopes": case "storage": case "remove": case "inspect": break;
+                case "scan": case "search": case "scopes": case "storage": case "remove": case "inspect":
+                case "monitor": case "watch": break;
                 default: throw new ArgumentException("Unsupported file index command.");
             }
+            bool watching = command=="watch";
             cancel.ThrowIfCancellationRequested();
             byte[] input = Encoding.UTF8.GetBytes(request+"\n");
             if(input.Length>64*1024)throw new ArgumentException("The file index request exceeded the size limit.");
@@ -1449,21 +1451,41 @@ namespace ReflexCore.Control
                 var output=ReadIndexResponse(child.StandardOutput);
                 var errors=ReadIndexProgress(child.StandardError,progress);
                 var pipe=child.StandardInput.BaseStream;
-                using(cancel.Register(() => { try { pipe.Close(); } catch(IOException){} }))
+                using(cancel.Register(() => { try { pipe.Close(); } catch(IOException){} catch(ObjectDisposedException){} }))
                 {
                     try { pipe.Write(input,0,input.Length); pipe.Flush(); }
                     catch(IOException) { if(!cancel.IsCancellationRequested)throw; }
                     catch(ObjectDisposedException) { if(!cancel.IsCancellationRequested)throw; }
                     var timeout=Stopwatch.StartNew();
+                    long sampleAt=0, lastSampleMs=0, lastCpuMs=0;
                     bool complete=false;
-                    while(!(complete=child.WaitForExit(100)))
+                    while(!(complete=child.WaitForExit(watching ? 1000 : 100)))
                     {
-                        if(cancel.IsCancellationRequested || timeout.Elapsed.TotalSeconds >= (command=="scan" ? 1800 : 20))
+                        if(cancel.IsCancellationRequested || !watching && timeout.Elapsed.TotalSeconds >= (command=="scan" ? 1800 : 20))
                             break;
+                        long now=timeout.ElapsedMilliseconds;
+                        if(watching && progress!=null && now>=sampleAt)
+                        {
+                            sampleAt=now+10000;
+                            try
+                            {
+                                child.Refresh();
+                                long cpu=(long)child.TotalProcessorTime.TotalMilliseconds;
+                                string percent=lastSampleMs==0 ? "null" :
+                                    (100d*(cpu-lastCpuMs)/(now-lastSampleMs)).ToString("F4",CultureInfo.InvariantCulture);
+                                progress.Report(String.Format(CultureInfo.InvariantCulture,
+                                    "{{\"phase\":\"worker_metrics\",\"worker_cpu_ms\":{0},\"worker_cpu_percent\":{1},\"worker_ram_bytes\":{2}}}",
+                                    cpu,percent,child.WorkingSet64));
+                                lastSampleMs=now;
+                                lastCpuMs=cpu;
+                            }
+                            catch(InvalidOperationException) { }
+                            catch(System.ComponentModel.Win32Exception) { }
+                        }
                     }
                     if(!complete)
                     {
-                        try { pipe.Close(); } catch(IOException) { }
+                        try { pipe.Close(); } catch(IOException) { } catch(ObjectDisposedException) { }
                         if(!child.WaitForExit(3000))
                         {
                             try { child.Kill(); } catch(InvalidOperationException) { if(!child.HasExited)throw; }
