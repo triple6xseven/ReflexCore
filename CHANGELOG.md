@@ -1,3 +1,8 @@
+## Unreleased - File Intelligence live monitoring
+
+- Add opt-in monitoring for selected local indexed scopes, with per-scope Pause, Resume, Stop and catch-up when Studio reopens. Keep serving the last committed metadata snapshot during reconciliation.
+- Re-read affected directories before publishing changes. Detect notification gaps and report stale, partial or unavailable coverage. Show watcher-session activity and worker resource samples in Studio.
+
 ## Unreleased - Private Reflex team sizes
 
 - Keep the selected private server isolation preference when starting a trusted LAN lobby. Verify the isolated server against the selected LAN address and port.

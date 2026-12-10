@@ -99,7 +99,10 @@ public sealed partial class StudioWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RevealActiveNavigation));
         };
         MouseDown+=NavigationMouseDown;
-        Closing+=(_,e)=>{if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;};
+        Closing+=(_,e)=>{
+            if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;
+            if(!e.Cancel && fileWorkspace?.WaitForMonitoringClose()==true)e.Cancel=true;
+        };
         Closed+=(_,_)=>{hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
     }
     void UpdateStatusPolling() => pulse.IsEnabled=IsVisible && WindowState!=WindowState.Minimized;
@@ -213,7 +216,8 @@ public sealed partial class StudioWindow : Window
         }
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
-        var stopper=LivingButton("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";
+        var stopper=LivingButton("■  Stop task",()=>{fileWorkspace?.StopAllFileWork();stop();});
+        stopper.ToolTip="Stop the current agent task, indexing and live monitoring";
         StudioText.SetBaseSize(stage,12);stage.Margin=new Thickness(12,0,16,0);stage.VerticalAlignment=VerticalAlignment.Center;stage.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         var find=LivingButton("Find action",ShowCommandPalette);find.ToolTip="Find an action (Ctrl+K)";
         find.Margin=new Thickness(6,0,0,0);

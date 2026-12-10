@@ -2,6 +2,48 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## File Intelligence synthetic search plans
+
+The v132 [native benchmark](../tasks/Test-FileIntelligence.py) recorded engine
+p95 of 0.391 ms for exact names, 179.914 ms for rare substrings, 205.643 ms for
+common substrings, 380.307 ms for no match, and 528.069 ms for combined filters
+at one million entries. The exact-name process-plus-page p95 was 65.726 ms.
+
+An isolated prototype compared the v132 SQL with directory-first filtering
+using a new `(scope,parent,extension)` index and with a bounded FTS5 candidate
+probe. It loaded synthetic metadata into the v132 schema and kept one warm
+CPython SQLite 3.45.3 connection. The Windows 11 host used a Ryzen 5 4600H with
+7.37 GiB RAM. Every variant checked exact expected counts and identical ordered
+first pages of up to 30 rows. The timing boundary excludes process startup,
+filesystem enumeration, Studio debounce and rendering. The native search
+queries and the scope limit remain unchanged.
+
+| Rows | Query and candidate | Matches | Count and page p95 before and after | Page alone p95 before and after |
+| ---: | --- | ---: | ---: | ---: |
+| 1,000,000 | Extension and path, directory-first | 4,099 | 273.258 → 14.652 ms | 12.889 → 14.487 ms |
+| 3,600,000 | Extension and path, directory-first | 14,755 | 1053.490 → 44.861 ms | 64.413 → 50.504 ms |
+| 1,000,000 | No match, bounded FTS5 candidate probe | 0 | 255.256 → 0.346 ms | 137.616 → 0.260 ms |
+| 3,600,000 | No match, bounded FTS5 candidate probe | 0 | 928.570 → 0.552 ms | 504.051 → 0.352 ms |
+| 1,000,000 | Rare substring, bounded FTS5 candidate probe | 1,989 | 134.277 → 95.247 ms | 0.103 → 59.629 ms |
+| 3,600,000 | Rare substring, bounded FTS5 candidate probe | 7,158 | 504.299 → 351.004 ms | 0.129 → 222.720 ms |
+
+The one-million-row run used 21 samples and the 3.6-million-row run used 11.
+The rare synthetic names sort first and favor the baseline page-only path.
+In a 100,000-row pilot unconditional FTS5 regressed the common substring
+from 9.611 to 66.190 ms for count and page. With a bounded probe the
+one-million-row common substring still increased from 138.791 to 179.323 ms.
+Short queries retained the baseline predicate, and exact-name equality used
+the existing index. The prototype matched 27 Unicode and literal search cases
+and verified scope isolation and posting updates and deletions.
+
+At 3.6 million rows, the composite index added 52.53 MiB and built in 4.107 s.
+The trigram table added another 111.17 MiB and built in 14.583 s. The largest
+observed database and SQLite sidecar footprint was 728.52 MiB. The synthetic
+databases were removed after the trials. These results support testing the
+smaller composite in native search and measuring page delivery before exact
+count. Native writes, pagination, large live scopes and installed response
+time require separate evidence.
+
 ## Owned CS 1.6 v2 acquisition without build overlap
 
 A second prospective run kept the 24-start plan and the same withheld

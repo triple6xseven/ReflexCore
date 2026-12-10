@@ -18,7 +18,7 @@ const FILETIME_UNIX_MS: i64 = 11_644_473_600_000;
 pub(super) const UNSAFE_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
 const DIRECTORY_ATTRIBUTE: u32 = 0x10;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct Observation {
     pub name: String,
     pub directory: bool,

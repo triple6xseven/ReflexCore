@@ -2,13 +2,27 @@
 
 File Intelligence is a Windows Studio workspace for searching a saved local metadata index and reviewing storage. It is available in qualified development builds that include the workspace. The public Windows Preview 4 predates this feature.
 
-1. Open **Studio â†’ File Intelligence â†’ Index folder or driveâ€¦** and select a folder on a fixed local drive.
+1. In Studio, open **File Intelligence**, select **Index folder or drive…**, and choose a folder on a fixed local drive.
 2. Wait for the first snapshot. Use **Search** for a filename or combine the extension, file type, location, size, and date filters. Select a sort order and browse the results by page.
 3. Use **Storage** for the largest indexed files and directories, file-type totals and recent files. Use **Activity** for the scan counts and **Statistics & Settings** for scope coverage, index size and management.
 
 Select a result to inspect fresh metadata or copy the displayed path. The containing folder action requires a match between the cached and current file identity and metadata. Studio never opens a result file on its own.
 
 **Refresh scope** takes another snapshot. The previous committed generation stays available while a refresh runs. **Stop indexing** requests cancellation of the owned worker. A cancellation before commit preserves the previous snapshot. **Remove scope** only removes index metadata. Source folders, file contents and shell preferences are read-only.
+
+## Live monitoring
+
+In development builds with Live Index, select an indexed scope and click **Enable live monitoring**. Live monitoring is off by default. Up to four scopes may be enabled. Each requires an accessible local fixed-drive root with a stable volume and directory identity and Windows directory notification support. The existing limit of one million files and directories per scope still applies.
+
+Monitoring continues while Studio is open, including when you switch pages. **Pause monitoring** keeps the saved snapshot and the paused setting. **Resume monitoring** checks for changes missed during the pause. **Stop monitoring** disables automatic restart for that scope. Closing Studio stops its workers and retains the selected preferences. Enabled scopes reconcile the gap when Studio opens again. **Refresh scope** remains available for an explicit full refresh.
+
+**Cached** and **Paused** results describe a saved snapshot. While **Indexing** or **Reconciling**, search can still use the previous committed generation. **Monitoring** reports the last successful reconciliation. **Partial coverage** indicates skipped or inaccessible entries or a scan limit. **Stale** indicates an inactive watcher or a gap that still needs reconciliation. **Unavailable** indicates that the original scope could not be opened and verified. To accept a known replacement at the same path, select **Stop monitoring** and then **Refresh scope**. An unavailable or failed reconciliation retains the last committed snapshot.
+
+Windows notifications identify areas to inspect. The worker arms the watcher before catch-up, checks notifications queued during the scan, and reads affected directories before publishing a new generation. It reconciles affected subtrees on directory moves and renames. Overflow, lost continuity, broad batches and unsuccessful incremental reconciliation trigger a bounded scope scan. Partial coverage remains visible until a successful full reconciliation establishes wider coverage.
+
+Live Index verifies metadata on known hard-link aliases within the scope using their file identities. A write through a hard link outside the watched tree may deliver no notification inside it. Use fresh metadata inspection when changes through an external alias matter.
+
+**Activity** and **Statistics & Settings** show the monitoring phase, item counts, recent activity, the last successful reconciliation and worker CPU and memory samples when available. Change counts represent notification hints for the current watcher session. Overflow or gaps leave pending work unknown until reconciliation. Results remain tied to their saved generation.
 
 ## Stored observations
 
@@ -18,6 +32,6 @@ The runtime applies the current user's filesystem permissions and avoids followi
 
 The index reports logical size per visible path, including accessible hard-link aliases. Volume capacity comes from a separate live Windows disk-space query. Physical allocation is unavailable in this version. Indexed sizes do not determine deletability or recoverable space. Growth compares two complete snapshots of the same identified scope and is unknown if that comparison is unavailable. Unsupported or corrupt databases fail closed and remain in place for recovery. The private index assumes the profile is protected from concurrent modification by other software. Scope removal removes active metadata without promising secure erasure of old database pages.
 
-No models, network service, privileged volume access or external MCP tools participate in this workspace. The first increment refreshes on request. The Skill Library registers scoped search, metadata inspection and storage summary. Studio invokes these typed operations through the same native entry point a future cognitive consumer can use. Automatic monitoring, event reconciliation and general Agent access require separate qualification. The development acceptance runner uses generated files exclusively. It verifies source preservation, search and storage readback, cancellation, restarts and refresh before reporting performance.
+No models, network service, privileged volume access or external MCP tools participate in this workspace. The Skill Library registers scoped search, metadata inspection and storage summary. Studio invokes these typed operations through the same native entry point a future cognitive consumer can use. General Agent access remains separate. Development acceptance uses generated files to check source preservation, search, storage readback, cancellation and restart.
 
 See the [source review](FILE-INTELLIGENCE-REFERENCES.md) and [runtime architecture](COGNITIVE-RUNTIME.md).
