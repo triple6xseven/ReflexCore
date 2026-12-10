@@ -39,7 +39,7 @@ public sealed partial class StudioWindow
         readonly StudioWindow studio;
         readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(240) };
         readonly SemaphoreSlim querySlot = new(1, 1);
-        readonly ComboBox scopes = new() { MinWidth = 210, MaxWidth = 540 };
+        readonly ComboBox scopes = new() { MinWidth = 210, MaxWidth = 400 };
         readonly TextBlock scopeState = Detail("");
         readonly TextBlock status = Detail("");
         readonly TextBlock indexing = Detail("");
@@ -520,6 +520,7 @@ public sealed partial class StudioWindow
 
         sealed class Scope
         {
+            public override string ToString() => root ?? String.Empty;
             public long id { get; set; }
             public string root { get; set; }
             public long generation { get; set; }
