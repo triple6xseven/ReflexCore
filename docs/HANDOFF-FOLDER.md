@@ -85,3 +85,21 @@ Run `tasks/Test-Handoff.ps1` for both language forms, the result gate, an indepe
 Open **Agent > Verify a Handoff Folder > Create a checklist...**. Choose the folder and enter a new checklist filename. Describe which files are needed, then select **Suggest files with local model**. This optional mode asks Ollama on port 11434. It uses the model saved under **Models** or the default Qwen3-VL 2B. The request sends your description and up to 16 direct, regular filenames. Source contents stay local to the file checker. The model cannot select files in subdirectories or execute a command.
 
 Review or correct the selected names before saving. Choose a new report filename and approve the job in **Queue & History**. The existing native handoff checker verifies the reviewed checklist by disk readback. A suggestion can misinterpret a request, so the review is required. If Ollama is unavailable or refuses the request, enter the checklist manually. Cancel the suggestion before saving or close the editor to discard it.
+
+## Experimental local folder inspection
+
+Open **Agent**, type a supported read-only goal, select **Inspect a folder with the local model**, then choose the folder. Install Ollama separately and select a compatible local model in **Models**. The worker uses the same local provider admission and cancellation controls as checklist suggestions. Use **Cancel inspection** or **Stop task** to stop a run.
+
+The goal grammar has an explicit supported scope. Examples include:
+
+- Find empty files and exact duplicates.
+- Which files are the largest?
+- Find exact duplicates. If none are found, show the largest files.
+
+You can also use **Show** or **List**, **zero-byte files**, **identical files**, or **duplicate contents**. Multiple checks use **and**. A conditional goal needs one primary check and one distinct fallback check. Instructions outside this grammar produce an unsupported-goal result before inference.
+
+The runtime sends the interpreted objective, the available tool names, the file count and verified group counts to the selected local model. The model chooses among the currently eligible skills. The runtime updates eligibility from verified results. When the primary check finds zero groups, the requested fallback becomes eligible for the next proposal. When the goal is satisfied, the runtime completes without another model call. The worker compares file identities and lengths and reads bounded bytes to verify duplicate content. One changed inventory can prompt another decision and discard results from the earlier inventory. A further change or an invalid plan ends the attempt without a completion receipt.
+
+The local scope is 128 direct entries, at most 16 regular files, and a 1 MiB per-file limit for groups that require byte comparison. The inspection results remain in Studio. The provider receives neither filenames nor contents. No file mutation or external communication is available through the selected skills. The receipt includes tool IDs, the compatible model digest, observation generation and group counts, timing and token counts when reported. This read-only experimental route does not automatically add private contents to a training dataset.
+
+In the original experimental CLI trials, three read-only requests succeeded, one attempt was deferred by resource admission, and an unsupported delete-and-send request was reduced to an empty-file check. The current goal grammar and runtime proposal checks address that failure mode. Broader natural-language interpretation and automatic learning require separate qualification.

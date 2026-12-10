@@ -402,7 +402,7 @@ fn check_stop_since(path: &Path, started: std::time::SystemTime) -> Result<()> {
     }
 }
 
-pub(crate) fn check_owned_copy_stop(started: std::time::SystemTime) -> Result<()> {
+pub(crate) fn check_global_stop_since(started: std::time::SystemTime) -> Result<()> {
     check_stop_since(Path::new("data/bridge/global-stop.signal"), started)
 }
 

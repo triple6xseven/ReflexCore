@@ -1,8 +1,8 @@
 use serde::Serialize;
-pub(crate) mod saved_text;
-pub(crate) mod discovery;
 pub(crate) mod admission;
 pub(crate) mod composition;
+pub(crate) mod discovery;
+pub(crate) mod saved_text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,7 +15,7 @@ pub(crate) enum Capability {
     ReopenDisk,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Operation {
     Probe,
@@ -23,6 +23,9 @@ pub(crate) enum Operation {
     CalibratedPulse,
     GoldsrcPulse,
     VerifySavedText,
+    FindEmpty,
+    FindDuplicateContent,
+    FindLargest,
 }
 
 #[derive(Serialize)]
@@ -54,6 +57,13 @@ impl Skill {
             entry["output"] = "reflexcore.skill.evidence.v1".into();
             entry["permission"] = "read_owned_output".into();
             entry["max_bytes"] = saved_text::LIMIT.into();
+        } else if folder_skill(self.operation).is_some() {
+            entry["description"] = self.effect.into();
+            entry["status"] = "experimental_read_only".into();
+            entry["domain"] = "folder".into();
+            entry["contract_version"] = self.version.into();
+            entry["permission"] = "read_selected_folder".into();
+            entry["output"] = "reflexcore.folder.inspection.v1".into();
         } else {
             entry["status"] = "experimental_lab".into();
             entry["domain"] = if self.operation == Operation::GoldsrcPulse {
@@ -67,7 +77,52 @@ impl Skill {
     }
 }
 
+const fn folder_inspection(
+    id: &'static str,
+    effect: &'static str,
+    verifier: &'static str,
+    operation: Operation,
+) -> Skill {
+    Skill {
+        id,
+        version: 1,
+        category: "artifact",
+        from: "user_selected_local_folder",
+        to: "verified_folder_observation",
+        requires: &[Capability::OwnedArtifact, Capability::ReopenDisk],
+        inputs: &["pinned_direct_file_inventory"],
+        effect,
+        verifier,
+        cost: 1,
+        operation,
+    }
+}
+
+pub(crate) fn folder_skill(operation: Operation) -> Option<&'static Skill> {
+    SKILLS
+        .iter()
+        .find(|skill| skill.operation == operation && skill.category == "artifact")
+}
+
 pub(crate) const SKILLS: &[Skill] = &[
+    folder_inspection(
+        "folder.find_empty",
+        "List files with zero bytes",
+        "pinned_file_length_v1",
+        Operation::FindEmpty,
+    ),
+    folder_inspection(
+        "folder.find_duplicate_content",
+        "Group byte-identical nonempty files",
+        "bounded_pinned_byte_equality_v1",
+        Operation::FindDuplicateContent,
+    ),
+    folder_inspection(
+        "folder.find_largest",
+        "List every file tied for largest",
+        "pinned_file_size_maximum_v1",
+        Operation::FindLargest,
+    ),
     Skill {
         id: saved_text::ID,
         version: 1,

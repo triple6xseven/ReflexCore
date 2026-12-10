@@ -340,7 +340,7 @@ namespace ReflexCore.Control
             studioActions=new ReflexCore.Studio.StudioActions{
                 Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
                 SupervisorReady=()=>supervisorReady,
-                GameTool=OpenGameTool, Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff,
+                GameTool=OpenGameTool, Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff, InspectFolder=InspectFolder,
                 Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
                 Workflow=action=>{
                     switch(action){
@@ -1394,7 +1394,35 @@ namespace ReflexCore.Control
             public string Failure { get; set; }
         }
 
-        HandoffSuggestion SuggestHandoffFiles(string folder,string brief,CancellationToken cancel)
+        static async Task<string> ReadFolderErrors(StreamReader reader, IProgress<ReflexCore.Studio.FolderInspectionStage> progress)
+        {
+            var errors = new StringBuilder();
+            string line;
+            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+            {
+                switch (line)
+                {
+                    case "reflexcore-inspection-progress:planning":
+                        progress.Report(ReflexCore.Studio.FolderInspectionStage.Planning);
+                        break;
+                    case "reflexcore-inspection-progress:verifying":
+                        progress.Report(ReflexCore.Studio.FolderInspectionStage.Verifying);
+                        break;
+                    case "reflexcore-inspection-progress:replanning":
+                        progress.Report(ReflexCore.Studio.FolderInspectionStage.Replanning);
+                        break;
+                    default:
+                        if (line.Length < 4096 - errors.Length)
+                            errors.AppendLine(line);
+                        break;
+                }
+            }
+            return errors.ToString();
+        }
+
+        T RunFolderModel<T>(string command,string folder,string brief,CancellationToken cancel,
+            Func<JavaScriptSerializer,string,string,T> read,Func<string,T> failure,
+            IProgress<ReflexCore.Studio.FolderInspectionStage> progress=null) where T:class
         {
             try {
                 string model="qwen3-vl:2b-instruct";
@@ -1407,14 +1435,14 @@ namespace ReflexCore.Control
                         Regex.IsMatch((string)value,@"\A[A-Za-z0-9_.:/-]{1,128}\z"))model=(string)value;
                 }
                 if(cancel.IsCancellationRequested)return null;
-                var start=new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),"handoff --suggest-checklist") {
+                var start=new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),command) {
                     WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
                     RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8
                 };
                 using(var child=Process.Start(start)) {
                     if(child==null)return null;
                     var output=child.StandardOutput.ReadToEndAsync();
-                    var errors=child.StandardError.ReadToEndAsync();
+                    var errors=progress==null ? child.StandardError.ReadToEndAsync() : ReadFolderErrors(child.StandardError,progress);
                     var input=child.StandardInput.BaseStream;
                     using(cancel.Register(()=> { try {input.Close();} catch(IOException){} })) {
                         byte[] contents=Encoding.UTF8.GetBytes(json.Serialize(new {folder,brief,model})+"\n");
@@ -1428,18 +1456,10 @@ namespace ReflexCore.Control
                     }
                     if(cancel.IsCancellationRequested || !Task.WaitAll(new Task[]{output,errors},1000))return null;
                     if(child.ExitCode!=0) {
-                        if(errors.Result.Trim()=="Error: \"provider admission deferred under measured host pressure\"")
-                            return new HandoffSuggestion {Failure="Available memory is too low for the model. Enter filenames or retry after freeing memory."};
-                        return null;
+                        return failure(errors.Result.Trim());
                     }
                     if(output.Result.Length>16384)return null;
-                    var proposal=json.Deserialize<HandoffSuggestion>(output.Result);
-                    if(proposal==null || proposal.schema!="reflexcore.handoff.suggestion.v1" || proposal.model!=model ||
-                        proposal.files==null || proposal.files.Length==0 || proposal.files.Length>16 ||
-                        proposal.files.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=proposal.files.Length ||
-                        proposal.files.Any(name=>String.IsNullOrWhiteSpace(name) || name.Length>80 ||
-                            name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || name=="." || name==".."))return null;
-                    return proposal;
+                    return read(json,model,output.Result);
                 }
             } catch(IOException) { return null; }
               catch(UnauthorizedAccessException) { return null; }
@@ -1447,6 +1467,54 @@ namespace ReflexCore.Control
               catch(InvalidOperationException) { return null; }
               catch(ArgumentException) { return null; }
               catch(AggregateException) { return null; }
+        }
+        HandoffSuggestion SuggestHandoffFiles(string folder,string brief,CancellationToken cancel)
+        {
+            return RunFolderModel("handoff --suggest-checklist",folder,brief,cancel,(json,model,output)=>{
+                var proposal=json.Deserialize<HandoffSuggestion>(output);
+                if(proposal==null || proposal.schema!="reflexcore.handoff.suggestion.v1" || proposal.model!=model ||
+                    proposal.files==null || proposal.files.Length==0 || proposal.files.Length>16 ||
+                    proposal.files.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=proposal.files.Length ||
+                    proposal.files.Any(name=>String.IsNullOrWhiteSpace(name) || name.Length>80 ||
+                        name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || name=="." || name==".."))return null;
+                return proposal;
+            },error=>error=="Error: \"provider admission deferred under measured host pressure\"" ?
+                new HandoffSuggestion {Failure="Available memory is too low for the model. Enter filenames or retry after freeing memory."} : null);
+        }
+
+        string InspectFolder(string folder,string brief,CancellationToken cancel,
+            IProgress<ReflexCore.Studio.FolderInspectionStage> progress)
+        {
+            return RunFolderModel("handoff --inspect-folder",folder,brief,cancel,
+                (json,model,output)=>ReflexCore.Studio.FolderInspectionResult.Display(output,model) ??
+                    "Inspection failed. The runtime returned an invalid verification receipt.",
+                error=>{
+                    if(error.Contains("unsupported folder inspection") || error.Contains("unsupported or ambiguous folder inspection"))
+                        return "Unsupported or ambiguous request. Describe an inspection for empty files, exact duplicates or the largest files.";
+                    if(error.Contains("inapplicable folder skill") || error.Contains("invalid folder tool plan"))
+                        return "Inspection incomplete. The model chose a skill outside the interpreted objective.";
+                    if(error.Contains("one MiB"))
+                        return "Inspection incomplete. Files of the same size exceed the 1 MiB content comparison limit.";
+                    if(error.Contains("deferred under measured host pressure"))
+                        return "Local model unavailable because the available memory is too low.";
+                    if(error.Contains("smaller handoff folder") || error.Contains("sixteen files"))
+                        return "Inspection incomplete. Choose a folder with at most 16 regular files and 128 direct entries.";
+                    if(error.Contains("no files to suggest"))
+                        return "Inspection incomplete. The selected folder has no regular files to inspect.";
+                    if(error.Contains("multiple hard links"))
+                        return "Inspection incomplete. Files with multiple hard links are outside this inspection.";
+                    if(error.Contains("folder changed") || error.Contains("file changed") || error.Contains("inventory changed"))
+                        return "Inspection incomplete. The folder changed before verification finished.";
+                    if(error.Contains("inspection stopped") || error.Contains("local model request stopped"))
+                        return "Inspection cancelled.";
+                    if(error.Contains("local model request timed out") || error.Contains("local model completion unconfirmed"))
+                        return "Inspection incomplete. The local model did not return a confirmed result. Check Models.";
+                    if(error.Contains("local model identity unavailable") || error.Contains("local model reply unavailable"))
+                        return "Local model unavailable. Check Ollama and the selected model in Models.";
+                    if(error.Contains("incomplete folder inspection"))
+                        return "Inspection incomplete. A required result could not be verified.";
+                    return "Inspection failed. Check the local model in Models and verify access to the selected folder.";
+                },progress);
         }
         void RunTask(string task)
         {

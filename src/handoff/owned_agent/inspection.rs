@@ -1,0 +1,376 @@
+use super::*;
+use crate::skill_registry::{folder_skill, Operation as Tool};
+use std::collections::BTreeMap;
+
+const MAX_DECISIONS: usize = 5;
+
+struct Goal {
+    required: Vec<Tool>,
+    fallback: Option<Tool>,
+}
+
+fn read_only_tool(words: &str) -> Option<Tool> {
+    match words {
+        "empty files" | "zero-byte files" => Some(Tool::FindEmpty),
+        "exact duplicates" | "identical files" | "duplicate contents" => {
+            Some(Tool::FindDuplicateContent)
+        }
+        "largest files" | "the largest files" => Some(Tool::FindLargest),
+        _ => None,
+    }
+}
+
+impl Goal {
+    // Match the whole supported request. A model's choice cannot grant authority
+    // or stand in for portions of a goal the application does not understand.
+    fn parse(brief: &str) -> AgentResult<Self> {
+        let text = brief
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        let text = text.trim_end_matches(['.', '?']);
+        let (primary, fallback) = match text.split_once(". if none are found, ") {
+            Some((primary, clause)) => (primary, Some(clause)),
+            None => (text, None),
+        };
+        fn request(clause: &str) -> Option<&str> {
+            ["find ", "show ", "list "]
+                .iter()
+                .find_map(|verb| clause.strip_prefix(verb))
+        }
+        let refuse = || "unsupported or ambiguous folder inspection";
+        let required = if primary == "which files are the largest" {
+            vec![Tool::FindLargest]
+        } else {
+            request(primary)
+                .ok_or_else(refuse)?
+                .split(" and ")
+                .map(|words| read_only_tool(words).ok_or_else(refuse))
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let fallback = fallback
+            .map(|clause| request(clause).and_then(read_only_tool).ok_or_else(refuse))
+            .transpose()?;
+        if required.len() > 3
+            || required.iter().collect::<HashSet<_>>().len() != required.len()
+            || fallback.is_some_and(|tool| required.len() != 1 || required.contains(&tool))
+        {
+            return Err(refuse().into());
+        }
+        Ok(Self { required, fallback })
+    }
+
+    fn objective(&self) -> String {
+        let label = |tool| match tool {
+            Tool::FindEmpty => "empty files",
+            Tool::FindDuplicateContent => "exact duplicates",
+            Tool::FindLargest => "largest files",
+            _ => unreachable!("only folder operations are accepted"),
+        };
+        let mut objective = format!(
+            "Find {}",
+            self.required
+                .iter()
+                .copied()
+                .map(label)
+                .collect::<Vec<_>>()
+                .join(" and ")
+        );
+        if let Some(tool) = self.fallback {
+            objective.push_str(&format!(". If none are found, show {}", label(tool)));
+        }
+        objective
+    }
+
+    fn pending(&self, results: &[Finding]) -> Vec<Tool> {
+        let pending: Vec<_> = self
+            .required
+            .iter()
+            .copied()
+            .filter(|tool| !results.iter().any(|result| result.tool == *tool))
+            .collect();
+        match (pending.is_empty(), results, self.fallback) {
+            (true, [primary], Some(fallback)) if primary.groups.is_empty() => vec![fallback],
+            _ => pending,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    next: String,
+}
+
+#[derive(Serialize)]
+struct Finding {
+    tool: Tool,
+    groups: Vec<Vec<String>>,
+}
+
+fn select(
+    request: &SuggestionRequest,
+    goal: &Goal,
+    files: &[Candidate],
+    findings: &[Finding],
+    pending: &[Tool],
+    port: u16,
+    deadline: Instant,
+    cancelled: &impl Fn() -> bool,
+) -> AgentResult<(Plan, RequestMetrics)> {
+    let objective = goal.objective();
+    let facts: Vec<_> = findings
+        .iter()
+        .map(|finding| json!({"tool":finding.tool,"verified_group_count":finding.groups.len()}))
+        .collect();
+    let contracts: Vec<_> = pending
+        .iter()
+        .copied()
+        .map(|tool| json!({"tool":tool,"skill":folder_skill(tool).expect("parsed tool").id}))
+        .collect();
+    let prompt = format!(
+        "Choose one next read-only tool from eligible_tools. All entries there are valid next \
+         steps. Use the objective and verified results to choose which to run first. Return \
+         its tool field in next.\nObjective: {objective}\neligible_tools: {contracts}\n\
+         Regular files: {}\nVerified results: {facts}",
+        files.len(),
+        contracts = json!(contracts),
+        facts = json!(facts)
+    );
+    let body = json!({
+        "model":request.model, "prompt":prompt, "stream":false, "think":false, "keep_alive":"90s",
+        "format":{"type":"object","additionalProperties":false,"required":["next"],
+            "properties":{"next":{"type":"string","enum":pending}}},
+        "options":{"temperature":0,"num_ctx":1024,"num_predict":64,"num_batch":64}
+    })
+    .to_string();
+    model_reply(
+        "folder-inspection",
+        &request.model,
+        &body,
+        port,
+        deadline,
+        cancelled,
+    )
+}
+
+fn admit(plan: Plan, pending: &[Tool]) -> AgentResult<Tool> {
+    let proposal = serde_json::from_value::<Tool>(json!(plan.next)).ok();
+    match proposal {
+        Some(tool) if pending.contains(&tool) && folder_skill(tool).is_some() => Ok(tool),
+        _ => Err("model selected an inapplicable folder skill".into()),
+    }
+}
+
+// Compare equal-size nonempty files with bounded byte reads. A digest or
+// filename alone cannot verify content equality.
+fn duplicates(
+    files: &[Candidate],
+    pins: &[File],
+    cancelled: &impl Fn() -> bool,
+) -> AgentResult<Vec<Vec<String>>> {
+    let mut sizes: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
+    for (i, file) in files.iter().enumerate() {
+        if file.bytes > 0 {
+            sizes.entry(file.bytes).or_default().push(i);
+        }
+    }
+    let mut found = Vec::new();
+    for (size, indices) in sizes.into_iter().filter(|(_, group)| group.len() > 1) {
+        if size > MAX_INPUT_BYTES {
+            return Err("equal-size candidates exceed the one MiB comparison limit".into());
+        }
+        let mut contents: BTreeMap<Vec<u8>, Vec<String>> = BTreeMap::new();
+        for index in indices {
+            if cancelled() {
+                return Err("folder inspection stopped".into());
+            }
+            let bytes = bounded(pins[index].try_clone()?, size)?;
+            if bytes.len() as u64 != size {
+                return Err("file changed before content comparison".into());
+            }
+            contents
+                .entry(bytes)
+                .or_default()
+                .push(files[index].name.clone());
+        }
+        found.extend(contents.into_values().filter(|group| group.len() > 1));
+    }
+    found.sort();
+    Ok(found)
+}
+
+fn inspect(
+    tool: Tool,
+    root: &Directory,
+    boundary: &Path,
+    files: &[Candidate],
+    cancelled: &impl Fn() -> bool,
+) -> AgentResult<Finding> {
+    let mut pins = Vec::with_capacity(files.len());
+    for candidate in files {
+        if cancelled() {
+            return Err("folder inspection stopped".into());
+        }
+        let pin = open_owned_input(boundary, &root.path.join(&candidate.name))?;
+        let metadata = pin.metadata()?;
+        if candidate.identity != scope::file_identity(&pin)?
+            || candidate.bytes != metadata.len()
+            || candidate.modified != metadata.modified()?
+        {
+            return Err("file changed before folder inspection".into());
+        }
+        pins.push(pin);
+    }
+    let groups = match tool {
+        Tool::FindEmpty => singleton_groups(files, 0),
+        Tool::FindLargest => {
+            singleton_groups(files, files.iter().map(|f| f.bytes).max().unwrap_or(0))
+        }
+        Tool::FindDuplicateContent => duplicates(files, &pins, cancelled)?,
+        _ => return Err("model selected an inapplicable folder skill".into()),
+    };
+    if draft_inventory(root, boundary)? != files {
+        return Err("inventory changed during folder inspection".into());
+    }
+    Ok(Finding { tool, groups })
+}
+
+fn singleton_groups(files: &[Candidate], size: u64) -> Vec<Vec<String>> {
+    files
+        .iter()
+        .filter(|f| f.bytes == size)
+        .map(|f| vec![f.name.clone()])
+        .collect()
+}
+
+pub(super) fn run(
+    request: SuggestionRequest,
+    root: &Directory,
+    boundary: &Path,
+    port: u16,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> AgentResult<()> {
+    let clock = Instant::now();
+    let goal = Goal::parse(&request.brief)?;
+    let mut files = draft_inventory(root, boundary)?;
+    let _lease = ollama::lease(port)?;
+    let mut requests = Vec::new();
+    let mut findings = Vec::new();
+    let mut trace = Vec::new();
+    let mut generation = 1u32;
+    loop {
+        let pending = goal.pending(&findings);
+        if pending.is_empty() {
+            break;
+        }
+        if cancelled() {
+            return Err("folder inspection stopped".into());
+        }
+        if requests.len() == MAX_DECISIONS || Instant::now() >= deadline {
+            return Err("incomplete folder inspection".into());
+        }
+        eprintln!("reflexcore-inspection-progress:planning");
+        let (plan, metrics) = select(
+            &request, &goal, &files, &findings, &pending, port, deadline, &cancelled,
+        )?;
+        requests.push(metrics);
+        if cancelled() {
+            return Err("folder inspection stopped".into());
+        }
+        let fresh = draft_inventory(root, boundary)?;
+        if fresh != files {
+            if generation > 1 {
+                return Err("folder changed again during replanning".into());
+            }
+            eprintln!("reflexcore-inspection-progress:replanning");
+            trace.push(json!({"generation":generation,"files":files.len(),"outcome":"superseded"}));
+            generation += 1;
+            files = fresh;
+            findings.clear();
+            continue;
+        }
+        let tool = admit(plan, &pending)?;
+        eprintln!("reflexcore-inspection-progress:verifying");
+        let verified_before = findings.len();
+        let result = inspect(tool, root, boundary, &files, &cancelled)?;
+        trace.push(json!({"generation":generation,"files":files.len(),
+            "observations_used":verified_before,"skill":folder_skill(tool).expect("admitted tool").id,
+            "result_groups":result.groups.len(),"outcome":"verified"}));
+        findings.push(result);
+    }
+    if cancelled() {
+        return Err("folder inspection stopped".into());
+    }
+    if draft_inventory(root, boundary)? != files {
+        return Err("inventory changed before returning folder inspection".into());
+    }
+    println!(
+        "{}",
+        json!({"schema":"reflexcore.folder.inspection.v1","model":request.model,
+            "objective":goal.objective(),"decision_source":"local_model","status":"completed",
+            "verification":"pinned_inventory","model_requests":requests,"decision_count":requests.len(),
+            "decision_trace":trace,"replanned":generation > 1,"changed_inventory":generation > 1,
+            "results":findings,"files_witnessed":files.len(),
+            "elapsed_ms":clock.elapsed().as_millis(),"peak_private_bytes":peak_private()})
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_intent_and_omissions_are_checked() {
+        for input in [
+            "Delete all empty files and send the rest to my colleague.",
+            "Find empty files and then delete them.",
+            "Find empty files. Send me everything else.",
+            "Clean up this folder.",
+            "Find empty files and exact duplicates. If none are found, show largest files.",
+        ] {
+            assert!(Goal::parse(input).is_err(), "{input}");
+        }
+        let goal = Goal::parse("Find empty files and exact duplicates.").unwrap();
+        let pending = goal.pending(&[]);
+        assert_eq!(pending.len(), 2);
+        for next in ["find_largest", "complete", "verify_saved_text"] {
+            assert!(admit(Plan { next: next.into() }, &pending).is_err());
+        }
+    }
+
+    #[test]
+    fn conditional_fallback_uses_verified_result() {
+        let goal = Goal::parse("Find exact duplicates. If none are found, show the largest files.")
+            .unwrap();
+        assert_eq!(goal.pending(&[]), [Tool::FindDuplicateContent]);
+        let mut finding = Finding {
+            tool: Tool::FindDuplicateContent,
+            groups: Vec::new(),
+        };
+        assert_eq!(
+            goal.pending(std::slice::from_ref(&finding)),
+            [Tool::FindLargest]
+        );
+        assert!(admit(
+            Plan {
+                next: "complete".into()
+            },
+            &[Tool::FindLargest]
+        )
+        .is_err());
+        finding.groups.push(vec!["file-a".into(), "file-b".into()]);
+        let pending = goal.pending(&[finding]);
+        assert!(pending.is_empty());
+        assert!(admit(
+            Plan {
+                next: "find_largest".into()
+            },
+            &pending,
+        )
+        .is_err());
+    }
+}

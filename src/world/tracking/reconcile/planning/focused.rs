@@ -697,7 +697,7 @@ fn reason(
     started: SystemTime,
 ) -> std::result::Result<(), Status> {
     let execute = report.effect.is_some();
-    let stopped = || execute && composition::check_owned_copy_stop(started).is_err();
+    let stopped = || execute && composition::check_global_stop_since(started).is_err();
     if stopped() {
         return Err(Status::Cancelled);
     }
