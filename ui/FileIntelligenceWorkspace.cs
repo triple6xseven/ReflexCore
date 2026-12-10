@@ -74,6 +74,9 @@ public sealed partial class StudioWindow
         string sort = "name";
         Scope selected;
         SearchResult page;
+        long queryId, searchQueuedAt;
+        string countError;
+        double? firstPageLayoutMs, exactCountReadyMs, engineFirstPageMs, engineCountMs;
         long indexBytes;
         double? scopeLoadMs;
         string lastOperation = "Idle";
@@ -341,6 +344,8 @@ public sealed partial class StudioWindow
             inspection?.Cancel();
             debounce.Stop();
             page = null;
+            countError = null;
+            firstPageLayoutMs = exactCountReadyMs = engineFirstPageMs = engineCountMs = null;
             if (!keepRows) results.ItemsSource = null;
             verified.Text = "";
             UpdateControls();
@@ -352,6 +357,7 @@ public sealed partial class StudioWindow
             }
             queryStatus.Text = keepRows && results.ItemsSource != null ?
                 "Previous results · refreshing from the latest saved generation…" : "Searching the cached snapshot…";
+            searchQueuedAt = Stopwatch.GetTimestamp();
             debounce.Start();
         }
 
@@ -404,50 +410,138 @@ public sealed partial class StudioWindow
         {
             if (!shown || section != 0 || selected == null || closed) return;
             var current = selected;
+            long generation = current.generation;
+            int requestedOffset = offset;
+            long id = ++queryId;
+            long queuedAt = searchQueuedAt;
             query?.Cancel();
             using var cancel = new CancellationTokenSource();
             query = cancel;
+            CancellationToken token = cancel.Token;
+            var progress = new Progress<string>(async message =>
+            {
+                if (!IsCurrent() || page != null) return;
+                SearchResult preview;
+                try { preview = await Task.Run(() => Json().Deserialize<SearchResult>(message), token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                catch (Exception error) when (IndexError(error)) { return; }
+                if (!IsCurrent() || page != null || preview?.phase != "first_page" ||
+                    preview.total.HasValue || !MatchesRequest(preview)) return;
+                engineFirstPageMs = preview.elapsed_ms;
+                PublishSearchRows(preview, queuedAt);
+                PresentSearchStatus();
+                UpdateControls();
+            });
             try
             {
-                var request = SearchRequest(current);
-                await querySlot.WaitAsync(cancel.Token);
+                var request = new { query_id = id, query = SearchRequest(current) };
+                await querySlot.WaitAsync(token);
                 SearchResult found;
-                try { found = await Run<SearchResult>("search", request, cancel.Token); }
+                try { found = await Run<SearchResult>("search-preview", request, token, progress); }
                 finally { querySlot.Release(); }
-                if (closed || query != cancel || !ReferenceEquals(selected, current)) return;
-                if (found.scope != current.id || found.generation != current.generation ||
-                    found.freshness != "cached" || found.rows == null || found.rows.Length > PageSize ||
-                    found.total < found.rows.Length || found.elapsed_ms < 0 || Double.IsNaN(found.elapsed_ms) ||
-                    found.rows.Any(row => row == null || row.id < 1 || String.IsNullOrEmpty(row.path) ||
-                        String.IsNullOrEmpty(row.name) || row.kind != "file" && row.kind != "directory"))
+                if (!IsCurrent()) return;
+                if (!MatchesRequest(found) || found.phase != null || found.total is not >= 0 ||
+                    found.rows.Length != Math.Min(PageSize, Math.Max(0, found.total.Value - requestedOffset)) ||
+                    !ValidTime(found.page_elapsed_ms) || !ValidTime(found.count_elapsed_ms))
                     throw new InvalidDataException("The search response does not match the selected snapshot.");
-                page = found;
+                if (page != null)
+                {
+                    if (page.rows.Length != found.rows.Length ||
+                        !page.rows.Zip(found.rows, SameSearchEntry).All(same => same))
+                        throw new InvalidDataException("The exact count does not match the displayed search page.");
+                    // Keep the published row objects and current selection when
+                    // the terminal response independently echoes their values.
+                    page.total = found.total;
+                    page.elapsed_ms = found.elapsed_ms;
+                }
+                else PublishSearchRows(found, queuedAt);
                 if (querySamples.Count == 128) querySamples.Dequeue();
-                querySamples.Enqueue(page.elapsed_ms);
-                results.ItemsSource = page.rows;
+                querySamples.Enqueue(found.elapsed_ms.Value);
+                engineFirstPageMs = found.page_elapsed_ms;
+                engineCountMs = found.count_elapsed_ms;
+                exactCountReadyMs = SearchElapsed(queuedAt);
                 PresentSearchStatus();
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             catch (Exception error) when (IndexError(error))
             {
-                if (!closed && query == cancel)
+                if (IsCurrent())
                 {
-                    if (page == null) results.ItemsSource = null;
-                    queryStatus.Text = ReadableError(error);
+                    if (page == null)
+                    {
+                        results.ItemsSource = null;
+                        queryStatus.Text = ReadableError(error);
+                    }
+                    else
+                    {
+                        countError = ReadableError(error);
+                        PresentSearchStatus();
+                    }
                 }
             }
             finally
             {
-                if (query == cancel) query = null;
-                if (!closed) UpdateControls();
+                if (query == cancel)
+                {
+                    query = null;
+                    if (!closed) UpdateControls();
+                }
             }
+
+            bool IsCurrent() => shown && section == 0 && !closed && query == cancel &&
+                !cancel.IsCancellationRequested && ReferenceEquals(selected, current) &&
+                current.generation == generation && offset == requestedOffset;
+
+            bool MatchesRequest(SearchResult found) => found.query_id == id && found.scope == current.id &&
+                found.generation == generation && found.offset == requestedOffset && found.limit == PageSize &&
+                found.freshness == "cached" && ValidTime(found.elapsed_ms) && found.rows != null &&
+                found.rows.Length <= PageSize && found.rows.All(row => row != null && row.id > 0 &&
+                    !String.IsNullOrEmpty(row.path) && !String.IsNullOrEmpty(row.name) &&
+                    row.kind is "file" or "directory") &&
+                found.rows.Select(row => row.id).Distinct().Count() == found.rows.Length;
+        }
+
+        static bool ValidTime(double? value) => value.HasValue && value.Value >= 0 &&
+            !Double.IsNaN(value.Value) && !Double.IsInfinity(value.Value);
+
+        static double SearchElapsed(long queuedAt) => 1000d * (Stopwatch.GetTimestamp() - queuedAt) / Stopwatch.Frequency;
+
+        static bool SameSearchEntry(Entry left, Entry right) =>
+            left.id == right.id && left.name == right.name && left.directory == right.directory &&
+            left.path == right.path && left.kind == right.kind && left.extension == right.extension &&
+            left.size_bytes == right.size_bytes && left.allocation_bytes == right.allocation_bytes &&
+            left.created_utc_ms == right.created_utc_ms && left.modified_utc_ms == right.modified_utc_ms &&
+            left.attributes == right.attributes && left.volume_id == right.volume_id && left.file_id == right.file_id;
+
+        void PublishSearchRows(SearchResult found, long queuedAt)
+        {
+            page = found;
+            results.ItemsSource = found.rows;
+            firstPageLayoutMs = null;
+            if (found.rows.Length == 0) return;
+            studio.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                // Loaded priority follows layout. This is a grid-ready sample,
+                // which does not establish a desktop presentation timestamp.
+                if (!closed && shown && section == 0 && ReferenceEquals(page, found) &&
+                    selected?.id == found.scope && selected.generation == found.generation &&
+                    results.IsVisible && results.ItemContainerGenerator.ContainerFromIndex(0) is DataGridRow)
+                    firstPageLayoutMs = SearchElapsed(queuedAt);
+            }));
         }
 
         void PresentSearchStatus()
         {
             if (selected == null || page == null || page.generation != selected.generation) return;
-            string range = page.rows.Length == 0 ? $"{page.total:N0} matches" :
-                $"{offset + 1:N0}–{offset + page.rows.Length:N0} of {page.total:N0} matches";
+            string rows = page.rows.Length == 0 ? "" : $"{page.offset + 1:N0}–{page.offset + page.rows.Length:N0}";
+            string range;
+            if (page.total.HasValue)
+                range = rows.Length == 0 ? $"{page.total:N0} matches" : $"{rows} of {page.total:N0} matches";
+            else
+            {
+                string countStatus = countError == null ? "Counting matches…" : "Exact count unavailable · " + countError;
+                range = rows.Length == 0 ? countStatus : $"Rows {rows} · {countStatus}";
+            }
             string freshness = monitorRuns.ContainsKey(selected.id) || selected.monitoring != "disabled"
                 ? $" · {ScopeMonitorLabel(selected)}" : "";
             queryStatus.Text = $"{range} · {page.elapsed_ms:N2} ms · cached{freshness}";
@@ -543,7 +637,7 @@ public sealed partial class StudioWindow
             UpdateMonitoringControls();
             stopIndex.IsEnabled = scan != null && !scan.IsCancellationRequested;
             previous.IsEnabled = page != null && offset > 0;
-            next.IsEnabled = page != null && (long)offset + PageSize < page.total && offset <= Int32.MaxValue - PageSize;
+            next.IsEnabled = page?.total is long total && (long)offset + PageSize < total && offset <= Int32.MaxValue - PageSize;
             inspect.IsEnabled = copyPath.IsEnabled = openDirectory.IsEnabled =
                 page != null && results.SelectedItem is Entry;
         }
@@ -599,11 +693,17 @@ public sealed partial class StudioWindow
 
         sealed class SearchResult
         {
+            public string phase { get; set; }
+            public long query_id { get; set; }
             public long scope { get; set; }
             public long generation { get; set; }
+            public int offset { get; set; }
+            public int limit { get; set; }
             public Entry[] rows { get; set; }
-            public long total { get; set; }
-            public double elapsed_ms { get; set; }
+            public long? total { get; set; }
+            public double? elapsed_ms { get; set; }
+            public double? page_elapsed_ms { get; set; }
+            public double? count_elapsed_ms { get; set; }
             public string freshness { get; set; }
         }
 

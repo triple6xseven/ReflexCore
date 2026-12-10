@@ -205,3 +205,44 @@ CREATE TABLE entry(
 CREATE INDEX entry_name ON entry(scope, name_key, id);
 CREATE INDEX entry_size ON entry(scope, size DESC, id);
 ";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_cancellation_interrupts_count_and_releases_snapshot() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch(SCHEMA)?;
+        db.execute_batch(
+            r"INSERT INTO scope(root,generation,files,dirs,skipped,coverage,scanned_ms,elapsed_ms,logical)
+             VALUES ('C:\Fixture',1,4096,1,0,'complete',0,0,4096);
+             INSERT INTO directory(id,scope,relative,path_key) VALUES (1,1,'','C:\Fixture');
+             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<4096)
+             INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,attributes)
+             SELECT 1,1,printf('Readme%04d.txt',n),printf('README%04d.TXT',n),'TXT',0,0 FROM numbers;",
+        )?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stopped = cancel.clone();
+        let request = br#"{"scope":1,"generation":1,"name":"read"}"#;
+        let result = search_with_cancellation(
+            &mut db,
+            decode(request)?,
+            move || stopped.load(Ordering::Acquire),
+            &mut |page| {
+                assert_eq!(page["rows"][0]["name"], "Readme0001.txt");
+                assert!(page.get("total").is_none());
+                cancel.store(true, Ordering::Release);
+                Ok(())
+            },
+        );
+        assert!(matches!(
+            result.err().and_then(|error| error.downcast::<rusqlite::Error>().ok()).as_deref(),
+            Some(rusqlite::Error::SqliteFailure(error, _))
+                if error.code == rusqlite::ErrorCode::OperationInterrupted
+        ));
+        assert!(db.is_autocommit());
+        assert_eq!(search(&mut db, decode(request)?)?["total"], 4096);
+        Ok(())
+    }
+}

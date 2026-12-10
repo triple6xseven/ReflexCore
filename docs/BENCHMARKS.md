@@ -4,6 +4,29 @@ See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected resul
 
 ## File Intelligence synthetic search plans
 
+The early-page Windows runner uses the same metadata store for both arms,
+compares the ordered rows and exact count, and measures native page time,
+time from process start to the preview frame, native count time, and time to
+the terminal response separately. Windows Studio records grid readiness after
+layout separately from these transport timings. Grid readiness does not
+measure desktop presentation.
+
+An initial one-million-row run on the Windows development host used 21
+samples per case and an exact v136 baseline. For the common substring,
+process p95 went from 171.28 ms for the complete synchronous result to
+39.66 ms for the first frame and 172.24 ms for the complete result.
+For a no-match query, first-frame p95 was 171.34 ms and completion p95
+was 288.72 ms. An empty page still has to examine the candidates.
+These preliminary results predate the final cancellation cleanup correction.
+The benchmark uses synthetic metadata and leaves the enumeration limit in place.
+
+Reproduce the Windows ownership, generation and cancellation checks using
+`py -B tasks/Test-FileIntelligence-Preview.py <candidate-reflexcore.exe>`.
+Use an exact `--baseline` binary and an explicit `--scale` for the
+optional synthetic benchmark. The owned Windows fixture holds the first
+frame behind an anonymous pipe while a writer advances the saved generation,
+then verifies that both of the reader's responses use its original snapshot.
+
 The separate native combined-filter candidate uses the same Windows x64
 host with a Ryzen 5 4600H, serialized metadata in 61 directories, and 21
 warm query cases per size after one discarded warmup. Each sample starts
