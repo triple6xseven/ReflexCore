@@ -341,6 +341,7 @@ namespace ReflexCore.Control
                 Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
                 SupervisorReady=()=>supervisorReady,
                 GameTool=OpenGameTool, Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff, InspectFolder=InspectFolder,
+                FileIndex=fixtureQueue ? (Func<string,string,CancellationToken,IProgress<string>,string>)null : RunFileIndex,
                 Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
                 Workflow=action=>{
                     switch(action){
@@ -1392,6 +1393,94 @@ namespace ReflexCore.Control
             public string model { get; set; }
             public string[] files { get; set; }
             public string Failure { get; set; }
+        }
+
+        const int FileIndexResponseLimit = 8 * 1024 * 1024;
+
+        static async Task<string> ReadIndexResponse(StreamReader stream)
+        {
+            var result = new StringBuilder();
+            var buffer = new char[4096];
+            int count;
+            while((count=await stream.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0)
+            {
+                if(result.Length > FileIndexResponseLimit-count)
+                    throw new InvalidDataException("The file index response exceeded the size limit.");
+                result.Append(buffer,0,count);
+            }
+            return result.ToString();
+        }
+
+        static async Task<string> ReadIndexProgress(StreamReader stream, IProgress<string> progress)
+        {
+            string message = null;
+            string line;
+            while((line=await stream.ReadLineAsync().ConfigureAwait(false))!=null)
+            {
+                if(line.Length > 1024)continue;
+                if(line.StartsWith("{",StringComparison.Ordinal))
+                {
+                    if(progress!=null)progress.Report(line);
+                }
+                else if(!String.IsNullOrWhiteSpace(line))message=line;
+            }
+            return message;
+        }
+
+        string RunFileIndex(string command, string request, CancellationToken cancel, IProgress<string> progress)
+        {
+            switch(command)
+            {
+                case "scan": case "search": case "scopes": case "storage": case "remove": case "inspect": break;
+                default: throw new ArgumentException("Unsupported file index command.");
+            }
+            cancel.ThrowIfCancellationRequested();
+            byte[] input = Encoding.UTF8.GetBytes(request+"\n");
+            if(input.Length>64*1024)throw new ArgumentException("The file index request exceeded the size limit.");
+            var start = new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),"files "+command)
+            {
+                WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
+                RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8,
+                StandardErrorEncoding=Encoding.UTF8
+            };
+            using(var child=Process.Start(start))
+            {
+                if(child==null)throw new InvalidOperationException("The file index worker could not start.");
+                var output=ReadIndexResponse(child.StandardOutput);
+                var errors=ReadIndexProgress(child.StandardError,progress);
+                var pipe=child.StandardInput.BaseStream;
+                using(cancel.Register(() => { try { pipe.Close(); } catch(IOException){} }))
+                {
+                    try { pipe.Write(input,0,input.Length); pipe.Flush(); }
+                    catch(IOException) { if(!cancel.IsCancellationRequested)throw; }
+                    catch(ObjectDisposedException) { if(!cancel.IsCancellationRequested)throw; }
+                    var timeout=Stopwatch.StartNew();
+                    bool complete=false;
+                    while(!(complete=child.WaitForExit(100)))
+                    {
+                        if(cancel.IsCancellationRequested || timeout.Elapsed.TotalSeconds >= (command=="scan" ? 1800 : 20))
+                            break;
+                    }
+                    if(!complete)
+                    {
+                        try { pipe.Close(); } catch(IOException) { }
+                        if(!child.WaitForExit(3000))
+                        {
+                            try { child.Kill(); } catch(InvalidOperationException) { if(!child.HasExited)throw; }
+                            if(!child.WaitForExit(2000))
+                                throw new IOException("The file index worker did not stop.");
+                        }
+                        cancel.ThrowIfCancellationRequested();
+                        throw new IOException("The file index worker exceeded its time limit.");
+                    }
+                }
+                cancel.ThrowIfCancellationRequested();
+                if(!Task.WaitAll(new Task[]{output,errors},2000))
+                    throw new IOException("The file index worker did not close its response.");
+                if(child.ExitCode!=0)
+                    throw new IOException(errors.Result ?? "The file index worker returned an error.");
+                return output.Result;
+            }
         }
 
         static async Task<string> ReadFolderErrors(StreamReader reader, IProgress<ReflexCore.Studio.FolderInspectionStage> progress)

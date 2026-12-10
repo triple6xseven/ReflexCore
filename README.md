@@ -22,6 +22,7 @@ ReflexCore is an open-source, local-first AI agent runtime for Windows. The earl
 
 - **Check a folder** and inspect a report of what the workflow found. Preview an extension rename and review the proposed files before approval. [Studio guide](docs/STUDIO.md)
 - **Create a text file in an owned Notepad window** and verify the saved content by reading it back. The workflow requires an interactive foreground editor. [Windows setup and workflow requirements](docs/WINDOWS-DOWNLOADS.md)
+- **Search indexed folders** in File Intelligence on development builds that include the workspace. Browse cached file metadata and review storage without a model. [File Intelligence guide](docs/FILE-INTELLIGENCE.md)
 - **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
 - **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 

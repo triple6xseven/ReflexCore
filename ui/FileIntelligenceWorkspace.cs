@@ -1,0 +1,625 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    const int FileIntelligencePage = 12;
+    readonly ContentControl fileIntelligenceWorkspace = new() { Visibility = Visibility.Collapsed };
+    FileWorkspace fileWorkspace;
+
+    void ShowFileIntelligence(bool show)
+    {
+        if (show && fileWorkspace == null)
+        {
+            fileWorkspace = new FileWorkspace(this);
+            fileIntelligenceWorkspace.Content = fileWorkspace.View;
+            Closed += (_, _) => fileWorkspace.Close();
+        }
+        fileIntelligenceWorkspace.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        fileWorkspace?.SetVisible(show);
+    }
+
+    sealed partial class FileWorkspace
+    {
+        const int PageSize = 50;
+        const int JsonLimit = 8 * 1024 * 1024;
+        readonly StudioWindow studio;
+        readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(240) };
+        readonly SemaphoreSlim querySlot = new(1, 1);
+        readonly ComboBox scopes = new() { MinWidth = 210, MaxWidth = 400 };
+        readonly TextBlock scopeState = Detail("");
+        readonly TextBlock status = Detail("");
+        readonly TextBlock indexing = Detail("");
+        readonly TextBlock queryStatus = Detail("");
+        readonly TextBlock storageStatus = Detail("");
+        readonly TextBlock scanSummary = Detail("");
+        readonly TextBlock statistics = Detail("");
+        readonly TextBlock verified = Detail("");
+        readonly TextBox name = FileInput("File name", 235, 256);
+        readonly TextBox extension = FileInput("Extension", 94, 64);
+        readonly TextBox path = FileInput("Location contains", 190, 512);
+        readonly TextBox minSize = FileInput("Minimum size in bytes", 110, 19);
+        readonly TextBox maxSize = FileInput("Maximum size in bytes", 110, 19);
+        readonly TextBox createdFrom = FileInput("Created from date", 110, 10);
+        readonly TextBox createdTo = FileInput("Created through date", 110, 10);
+        readonly TextBox modifiedFrom = FileInput("Modified from date", 110, 10);
+        readonly TextBox modifiedTo = FileInput("Modified through date", 110, 10);
+        readonly CheckBox exact = new() { Content = "Exact name", VerticalAlignment = VerticalAlignment.Center };
+        readonly ComboBox kind = new() { ItemsSource = new[] { "Files and folders", "Files", "Folders" }, SelectedIndex = 0, MinWidth = 135 };
+        readonly DataGrid results = new();
+        readonly StackPanel storageContent = new();
+        readonly ContentControl sectionView = new();
+        readonly Queue<double> querySamples = new();
+        readonly Button[] sections = new Button[4];
+        readonly FrameworkElement[] views = new FrameworkElement[4];
+        Button add, refresh, stopIndex, remove, previous, next, inspect, copyPath, openDirectory;
+        CancellationTokenSource scan, query, storage, inspection;
+        bool shown, closed, listing, listLoaded, changingScopes, removing;
+        int section, offset;
+        bool descending;
+        string sort = "name";
+        Scope selected;
+        SearchResult page;
+        long indexBytes;
+        double? scopeLoadMs;
+        string lastOperation = "Idle";
+
+        internal FileWorkspace(StudioWindow studio)
+        {
+            this.studio = studio;
+            View = Build();
+            debounce.Tick += (_, _) => { debounce.Stop(); _ = FindPage(); };
+        }
+
+        internal FrameworkElement View { get; }
+
+        internal void SetVisible(bool value)
+        {
+            if (value == shown || closed) return;
+            shown = value;
+            if (!shown)
+            {
+                debounce.Stop();
+                query?.Cancel();
+                storage?.Cancel();
+                inspection?.Cancel();
+                return;
+            }
+            if (!listLoaded) _ = ReloadScopes();
+            else ShowSection(section);
+        }
+
+        internal void Close()
+        {
+            closed = true;
+            debounce.Stop();
+            scan?.Cancel();
+            query?.Cancel();
+            storage?.Cancel();
+            inspection?.Cancel();
+        }
+
+        static JavaScriptSerializer Json() => new() { MaxJsonLength = JsonLimit, RecursionLimit = 16 };
+
+        async Task<T> Run<T>(string command, object request, CancellationToken token, IProgress<string> progress = null) where T : class
+        {
+            return await Task.Run(() =>
+            {
+                var codec = Json();
+                string output = studio.actions.FileIndex(command, codec.Serialize(request), token, progress);
+                token.ThrowIfCancellationRequested();
+                return codec.Deserialize<T>(output) ?? throw new InvalidDataException("The file index returned an invalid response.");
+            }, token);
+        }
+
+        static bool IndexError(Exception error) => error is IOException || error is UnauthorizedAccessException ||
+            error is InvalidOperationException || error is ArgumentException ||
+            error is AggregateException || error is System.ComponentModel.Win32Exception;
+
+        static string ReadableError(Exception error)
+        {
+            string message = error is AggregateException aggregate ? aggregate.GetBaseException().Message : error.Message;
+            if (String.IsNullOrWhiteSpace(message) || message.Length > 240 || message.Any(Char.IsControl))
+                return "The file index worker returned an error.";
+            return message.StartsWith("Error: ", StringComparison.Ordinal) ?
+                message.Substring(7).Trim('"') : message;
+        }
+
+        async Task ReloadScopes(long? preferred = null)
+        {
+            if (listing || closed) return;
+            listing = true;
+            UpdateControls();
+            var clock = Stopwatch.StartNew();
+            try
+            {
+                var response = await Run<ScopeList>("scopes", new { }, CancellationToken.None);
+                if (closed) return;
+                if (response.scopes == null || response.scopes.Length > 1024 || response.index_bytes < 0 ||
+                    response.cache != "snapshot" || response.scopes.Any(scope => scope == null || scope.id < 1 ||
+                        scope.generation < 1 || String.IsNullOrWhiteSpace(scope.root) ||
+                        scope.coverage != "complete" && scope.coverage != "partial"))
+                    throw new InvalidDataException("The file index returned an invalid scope list.");
+                long? id = preferred ?? selected?.id;
+                indexBytes = response.index_bytes;
+                scopeLoadMs = clock.Elapsed.TotalMilliseconds;
+                changingScopes = true;
+                try
+                {
+                    scopes.ItemsSource = response.scopes;
+                    scopes.SelectedItem = response.scopes.FirstOrDefault(scope => scope.id == id) ??
+                        response.scopes.FirstOrDefault();
+                }
+                finally { changingScopes = false; }
+                listLoaded = true;
+                ChooseScope();
+            }
+            catch (Exception error) when (IndexError(error))
+            {
+                if (!closed) status.Text = "Could not read the file index. " + ReadableError(error);
+            }
+            finally
+            {
+                listing = false;
+                UpdateControls();
+            }
+        }
+
+        void ChooseScope()
+        {
+            if (changingScopes) return;
+            selected = scopes.SelectedItem as Scope;
+            scopeState.Text = selected == null ? "Choose a folder or fixed drive to build an index." :
+                $"Cached snapshot · {Coverage(selected)} · {Date(selected.scanned_utc_ms)}";
+            offset = 0;
+            verified.Text = "";
+            RenderScopeStats();
+            if (shown) ShowSection(section);
+            UpdateControls();
+        }
+
+        static string Coverage(Scope scope) => scope.coverage == "complete" ? "scan complete" :
+            $"partial coverage ({scope.skipped:N0} skipped)";
+
+        void ShowSection(int index)
+        {
+            section = index;
+            sectionView.Content = views[index];
+            for (int i = 0; i < sections.Length; i++)
+            {
+                sections[i].SetResourceReference(StyleProperty, i == index ? "LivingPrimary" : "LivingButton");
+                AutomationProperties.SetHelpText(sections[i], i == index ? "Current section" : "");
+            }
+            if (index == 0) QueueSearch(false);
+            else { debounce.Stop(); query?.Cancel(); }
+            if (index == 1) _ = LoadStorage();
+            else storage?.Cancel();
+            if (index != 0) inspection?.Cancel();
+            if (index == 2 || index == 3) RenderScopeStats();
+        }
+
+        async Task ScanFolder(string root)
+        {
+            if (scan != null || removing || listing || closed) return;
+            using var cancel = new CancellationTokenSource();
+            scan = cancel;
+            lastOperation = "Starting index scan";
+            indexing.Text = "Opening the selected folder for a metadata scan…";
+            status.Text = "";
+            UpdateControls();
+            var progress = new Progress<string>(message =>
+            {
+                if (closed || scan != cancel || cancel.IsCancellationRequested) return;
+                ScanProgress latest;
+                try { latest = Json().Deserialize<ScanProgress>(message); }
+                catch (Exception error) when (IndexError(error)) { return; }
+                if (latest?.phase != "enumerating" || latest.files < 0 || latest.dirs < 0 ||
+                    latest.skipped < 0 || latest.elapsed_ms < 0) return;
+                string rate = latest.elapsed_ms > 0 ?
+                    $" · {1000d * (latest.files + latest.dirs) / latest.elapsed_ms:N0} entries/s" : "";
+                lastOperation = "Enumerating file metadata";
+                indexing.Text = $"{latest.files:N0} files · {latest.dirs:N0} folders · {latest.skipped:N0} skipped{rate}";
+                RenderScopeStats();
+            });
+            try
+            {
+                var scope = await Run<Scope>("scan", new { root }, cancel.Token, progress);
+                if (scope.id < 1 || scope.generation < 1 || scope.coverage != "complete" && scope.coverage != "partial")
+                    throw new InvalidDataException("The file index returned an invalid scan receipt.");
+                if (!closed)
+                {
+                    lastOperation = "Snapshot saved";
+                    indexing.Text = $"Scan finished · {scope.files:N0} files · {scope.dirs:N0} folders · {Coverage(scope)}";
+                    await ReloadScopes(scope.id);
+                }
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                if (!closed)
+                {
+                    lastOperation = "Scan stopped";
+                    indexing.Text = "Indexing stopped. Checking the last saved snapshot.";
+                    await ReloadScopes();
+                }
+            }
+            catch (Exception error) when (IndexError(error))
+            {
+                if (!closed)
+                {
+                    lastOperation = "Scan failed";
+                    indexing.Text = "Could not build the index. " + ReadableError(error);
+                }
+            }
+            finally
+            {
+                scan = null;
+                if (!closed) { UpdateControls(); RenderScopeStats(); }
+            }
+        }
+
+        void StopIndex()
+        {
+            if (scan == null) return;
+            scan.Cancel();
+            indexing.Text = "Stopping the index scan…";
+            stopIndex.IsEnabled = false;
+        }
+
+        async Task RemoveScope()
+        {
+            if (selected == null || scan != null || removing || listing || closed) return;
+            var target = selected;
+            removing = true;
+            UpdateControls();
+            try
+            {
+                var result = await Run<RemoveResult>("remove", new { scope = target.id }, CancellationToken.None);
+                if (!result.removed) throw new InvalidDataException("The file index did not confirm removal.");
+                if (!closed)
+                {
+                    status.Text = "Scope metadata removed from the index.";
+                    await ReloadScopes();
+                }
+            }
+            catch (Exception error) when (IndexError(error))
+            {
+                if (!closed) status.Text = "Could not remove the scope. " + ReadableError(error);
+            }
+            finally { removing = false; UpdateControls(); }
+        }
+
+        void QueueSearch(bool reset = true)
+        {
+            if (reset) offset = 0;
+            query?.Cancel();
+            inspection?.Cancel();
+            debounce.Stop();
+            page = null;
+            results.ItemsSource = null;
+            verified.Text = "";
+            UpdateControls();
+            if (!shown || section != 0 || closed) return;
+            if (selected == null)
+            {
+                queryStatus.Text = "No indexed scope.";
+                return;
+            }
+            queryStatus.Text = "Searching the cached snapshot…";
+            debounce.Start();
+        }
+
+        Dictionary<string, object> SearchRequest(Scope current)
+        {
+            var request = new Dictionary<string, object>
+            {
+                ["scope"] = current.id, ["generation"] = current.generation,
+                ["name"] = name.Text.Trim(), ["exact"] = exact.IsChecked == true,
+                ["sort"] = sort, ["descending"] = descending,
+                ["offset"] = offset, ["limit"] = PageSize
+            };
+            string ext = extension.Text.Trim().TrimStart('.');
+            if (ext.Length != 0) request["extension"] = ext;
+            if (kind.SelectedIndex > 0) request["kind"] = kind.SelectedIndex == 1 ? "file" : "directory";
+            if (path.Text.Trim().Length != 0) request["path"] = path.Text.Trim();
+            Range("min_bytes", "max_bytes", Bytes(minSize.Text), Bytes(maxSize.Text));
+            Range("created_after_ms", "created_before_ms", Day(createdFrom.Text, false), Day(createdTo.Text, true));
+            Range("modified_after_ms", "modified_before_ms", Day(modifiedFrom.Text, false), Day(modifiedTo.Text, true));
+            return request;
+
+            void Range(string from, string to, long? low, long? high)
+            {
+                if (low.HasValue && high.HasValue && low.Value > high.Value)
+                    throw new ArgumentException("A filter range cannot end before it starts.");
+                if (low.HasValue) request[from] = low.Value;
+                if (high.HasValue) request[to] = high.Value;
+            }
+        }
+
+        static long? Bytes(string source)
+        {
+            if (String.IsNullOrWhiteSpace(source)) return null;
+            if (!long.TryParse(source.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long value))
+                throw new ArgumentException("Size filters use whole bytes. Example: 1048576");
+            return value;
+        }
+
+        static long? Day(string source, bool end)
+        {
+            if (String.IsNullOrWhiteSpace(source)) return null;
+            if (!DateTime.TryParseExact(source.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out DateTime day) || day.Year < 1601 || day.Year > 9998)
+                throw new ArgumentException("Date filters use YYYY-MM-DD.");
+            DateTime boundary = end ? day.AddDays(1).AddMilliseconds(-1) : day;
+            return new DateTimeOffset(boundary).ToUnixTimeMilliseconds();
+        }
+
+        async Task FindPage()
+        {
+            if (!shown || section != 0 || selected == null || closed) return;
+            var current = selected;
+            query?.Cancel();
+            using var cancel = new CancellationTokenSource();
+            query = cancel;
+            try
+            {
+                var request = SearchRequest(current);
+                await querySlot.WaitAsync(cancel.Token);
+                SearchResult found;
+                try { found = await Run<SearchResult>("search", request, cancel.Token); }
+                finally { querySlot.Release(); }
+                if (closed || query != cancel || !ReferenceEquals(selected, current)) return;
+                if (found.scope != current.id || found.generation != current.generation ||
+                    found.freshness != "cached" || found.rows == null || found.rows.Length > PageSize ||
+                    found.total < found.rows.Length || found.elapsed_ms < 0 || Double.IsNaN(found.elapsed_ms) ||
+                    found.rows.Any(row => row == null || row.id < 1 || String.IsNullOrEmpty(row.path) ||
+                        String.IsNullOrEmpty(row.name) || row.kind != "file" && row.kind != "directory"))
+                    throw new InvalidDataException("The search response does not match the selected snapshot.");
+                page = found;
+                if (querySamples.Count == 128) querySamples.Dequeue();
+                querySamples.Enqueue(page.elapsed_ms);
+                results.ItemsSource = page.rows;
+                queryStatus.Text = page.total == 0 ?
+                    $"0 matches · {page.elapsed_ms:N2} ms · cached" :
+                    $"{offset + 1:N0}–{offset + page.rows.Length:N0} of {page.total:N0} matches · {page.elapsed_ms:N2} ms · cached";
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            catch (Exception error) when (IndexError(error))
+            {
+                if (!closed && query == cancel) queryStatus.Text = ReadableError(error);
+            }
+            finally
+            {
+                if (query == cancel) query = null;
+                if (!closed) UpdateControls();
+            }
+        }
+
+        async Task LoadStorage()
+        {
+            storage?.Cancel();
+            storageContent.Children.Clear();
+            if (!shown || closed || selected == null)
+            {
+                storageStatus.Text = "Choose an indexed scope to view its storage totals.";
+                return;
+            }
+            var current = selected;
+            using var cancel = new CancellationTokenSource();
+            storage = cancel;
+            storageStatus.Text = "Reading indexed storage totals…";
+            try
+            {
+                var summary = await Run<StorageResult>("storage", new { scope = current.id }, cancel.Token);
+                if (closed || storage != cancel || !ReferenceEquals(current, selected)) return;
+                if (summary.scope != current.id || summary.generation != current.generation)
+                    throw new InvalidDataException("Storage results do not match the selected snapshot.");
+                storageStatus.Text = $"Cached inventory · {Coverage(current)}";
+                RenderStorage(summary);
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            catch (Exception error) when (IndexError(error))
+            {
+                if (!closed && storage == cancel) storageStatus.Text = ReadableError(error);
+            }
+            finally { if (storage == cancel) storage = null; }
+        }
+
+        async Task InspectResult(bool open)
+        {
+            if (selected == null || page == null || results.SelectedItem is not Entry row || closed) return;
+            var current = selected;
+            var currentPage = page;
+            inspection?.Cancel();
+            using var cancel = new CancellationTokenSource();
+            inspection = cancel;
+            verified.Text = "Checking current filesystem metadata…";
+            try
+            {
+                var details = await Run<Inspection>("inspect",
+                    new { scope = current.id, generation = currentPage.generation, id = row.id }, cancel.Token);
+                if (closed || inspection != cancel || page != currentPage || !ReferenceEquals(row, results.SelectedItem)) return;
+                if (details.entry == null || details.freshness != "fresh" || details.entry.id != row.id ||
+                    !String.Equals(details.entry.path, row.path, StringComparison.Ordinal))
+                    throw new InvalidDataException("The current entry does not match the selected result.");
+                Entry entry = details.entry;
+                verified.Text = $"{(details.matches_snapshot ? "Fresh readback matches the snapshot" : "Fresh metadata differs from the snapshot")} · " +
+                    $"{entry.path}\nLogical size {Size(entry.size_bytes)} · allocated size {Size(entry.allocation_bytes)} · " +
+                    $"Created {Date(entry.created_utc_ms)} · Modified {Date(entry.modified_utc_ms)} · attributes 0x{entry.attributes:X}";
+                if (open)
+                {
+                    if (!details.matches_snapshot)
+                    {
+                        verified.Text += "\nRefresh the scope before opening the containing folder.";
+                        return;
+                    }
+                    string parent = Path.GetDirectoryName(entry.path);
+                    if (String.IsNullOrEmpty(parent) || !Directory.Exists(parent))
+                        throw new IOException("The containing folder is unavailable.");
+                    string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                    string argument = parent == Path.GetPathRoot(parent) ? parent : "\"" + parent + "\"";
+                    using var explorer = Process.Start(new ProcessStartInfo(Path.Combine(windows, "explorer.exe"), argument) { UseShellExecute = false });
+                }
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            catch (Exception error) when (IndexError(error))
+            {
+                if (!closed && inspection == cancel) verified.Text = "Could not verify the selected entry. " + ReadableError(error);
+            }
+            finally { if (inspection == cancel) inspection = null; }
+        }
+
+        void CopyIndexedPath()
+        {
+            if (results.SelectedItem is not Entry row || page == null || String.IsNullOrEmpty(row.path)) return;
+            try { Clipboard.SetText(row.path); verified.Text = "Copied the indexed path."; }
+            catch (System.Runtime.InteropServices.ExternalException) { verified.Text = "Clipboard unavailable."; }
+        }
+
+        void UpdateControls()
+        {
+            if (closed || add == null) return;
+            bool available = scan == null && !removing && !listing;
+            add.IsEnabled = available;
+            refresh.IsEnabled = remove.IsEnabled = available && selected != null;
+            stopIndex.IsEnabled = scan != null && !scan.IsCancellationRequested;
+            previous.IsEnabled = page != null && offset > 0;
+            next.IsEnabled = page != null && (long)offset + PageSize < page.total && offset <= Int32.MaxValue - PageSize;
+            inspect.IsEnabled = copyPath.IsEnabled = openDirectory.IsEnabled =
+                page != null && results.SelectedItem is Entry;
+        }
+
+        static string Date(long? value)
+        {
+            if (value == null) return "Unavailable";
+            try { return DateTimeOffset.FromUnixTimeMilliseconds(value.Value).LocalDateTime.ToString("g", CultureInfo.CurrentCulture); }
+            catch (ArgumentOutOfRangeException) { return "Unavailable"; }
+        }
+
+        static string Size(long? value)
+        {
+            if (value == null || value < 0) return "Unavailable";
+            if (value < 1024) return $"{value:N0} B";
+            if (value < 1048576) return $"{value / 1024d:N1} KiB";
+            if (value < 1073741824) return $"{value / 1048576d:N1} MiB";
+            if (value < 1099511627776) return $"{value / 1073741824d:N2} GiB";
+            return $"{value / 1099511627776d:N2} TiB";
+        }
+
+        sealed class Scope
+        {
+            public override string ToString() => root ?? String.Empty;
+            public long id { get; set; }
+            public string root { get; set; }
+            public long generation { get; set; }
+            public long files { get; set; }
+            public long dirs { get; set; }
+            public long skipped { get; set; }
+            public string coverage { get; set; }
+            public long scanned_utc_ms { get; set; }
+            public double elapsed_ms { get; set; }
+            public long logical_bytes { get; set; }
+        }
+
+        sealed class ScopeList
+        {
+            public Scope[] scopes { get; set; }
+            public long index_bytes { get; set; }
+            public string cache { get; set; }
+        }
+
+        sealed class ScanProgress
+        {
+            public string phase { get; set; }
+            public long files { get; set; }
+            public long dirs { get; set; }
+            public long skipped { get; set; }
+            public long elapsed_ms { get; set; }
+        }
+
+        sealed class SearchResult
+        {
+            public long scope { get; set; }
+            public long generation { get; set; }
+            public Entry[] rows { get; set; }
+            public long total { get; set; }
+            public double elapsed_ms { get; set; }
+            public string freshness { get; set; }
+        }
+
+        sealed class Entry
+        {
+            public long id { get; set; }
+            public string name { get; set; }
+            public string directory { get; set; }
+            public string path { get; set; }
+            public string kind { get; set; }
+            public string extension { get; set; }
+            public long? size_bytes { get; set; }
+            public long? allocation_bytes { get; set; }
+            public long? created_utc_ms { get; set; }
+            public long? modified_utc_ms { get; set; }
+            public long attributes { get; set; }
+            public string volume_id { get; set; }
+            public string file_id { get; set; }
+            public string DisplaySize => kind == "directory" ? "—" : Size(size_bytes);
+            public string DisplayDate => Date(modified_utc_ms);
+            public string DisplayKind => kind == "directory" ? "Folder" : String.IsNullOrEmpty(extension) ? "File" : "." + extension;
+        }
+
+        sealed class Inspection
+        {
+            public Entry entry { get; set; }
+            public string freshness { get; set; }
+            public bool matches_snapshot { get; set; }
+        }
+
+        sealed class RemoveResult
+        {
+            public bool removed { get; set; }
+        }
+
+        sealed class StorageResult
+        {
+            public long scope { get; set; }
+            public long generation { get; set; }
+            public long? volume_total_bytes { get; set; }
+            public long? volume_free_bytes { get; set; }
+            public long indexed_logical_bytes { get; set; }
+            public long? indexed_allocated_bytes { get; set; }
+            public long? previous_logical_bytes { get; set; }
+            public long? growth_bytes { get; set; }
+            public Entry[] largest_files { get; set; }
+            public StorageDirectory[] largest_directories { get; set; }
+            public StorageType[] types { get; set; }
+            public Entry[] recently_modified { get; set; }
+            public Entry[] recently_created { get; set; }
+        }
+
+        sealed class StorageDirectory
+        {
+            public string path { get; set; }
+            public long logical_bytes { get; set; }
+            public long files { get; set; }
+        }
+
+        sealed class StorageType
+        {
+            public string extension { get; set; }
+            public long files { get; set; }
+            public long? logical_bytes { get; set; }
+        }
+    }
+}

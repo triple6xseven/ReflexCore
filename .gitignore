@@ -63,6 +63,7 @@
 !/tasks/Test-SupervisorIdentity.ps1
 !/tasks/verify-handoff.ps1
 !/tasks/Test-Handoff.ps1
+!/tasks/Test-FileIntelligence.py
 !/tasks/Test-HandoffDraft.ps1
 !/tasks/Measure-Queue.ps1
 !/tasks/Measure-TaskStop.ps1

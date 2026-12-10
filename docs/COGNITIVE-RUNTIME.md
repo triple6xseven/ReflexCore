@@ -32,6 +32,16 @@ generation. The folder evidence is scoped to this adapter. General-purpose
 model-driven task execution and cross-adapter experience reuse require
 further qualification. [Supported requests and workflow](HANDOFF-FOLDER.md#experimental-local-folder-inspection)
 
+## Persistent filesystem observations
+
+The native File Intelligence adapter separates a saved directory inventory from
+fresh metadata for an exact indexed object. Studio reads bounded pages from the
+same SQLite snapshot that backs storage analysis. Cache generation, root
+identity, coverage and checked file identity are distinct from an outcome or
+learned preference. Use the [File Intelligence contract](FILE-INTELLIGENCE.md)
+when adding another consumer. The general Agent has no implicit access to this
+index.
+
 ## 0.8.3 universal skill foundation
 
 The existing Rust skill registry binds the versioned saved-text verifier to two
