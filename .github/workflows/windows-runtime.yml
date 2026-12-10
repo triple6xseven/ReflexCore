@@ -15,6 +15,11 @@ jobs:
         run: ./tools/Build-PublicWiki.ps1 -Action DryRun -Revision (git rev-parse HEAD)
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Verify reusable File Intelligence search on owned Windows fixtures
+        run: |
+          python -B tasks/Test-FileIntelligence-Preview.py target/release/reflexcore.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tasks/Test-FileIntelligence-SearchSession.py target/release/reflexcore.exe
       - name: Verify managed Model Console lifecycle against an isolated endpoint
         run: python tests/managed_console.py target/release/reflexcore.exe
       - name: Verify Shared Control provider bounds and common admission

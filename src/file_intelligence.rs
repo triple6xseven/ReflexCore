@@ -1,5 +1,6 @@
 mod live;
 mod notifications;
+mod search_session;
 mod store;
 mod windows;
 
@@ -636,7 +637,7 @@ fn search_page(
     Ok(response)
 }
 
-fn preview_search(db: &mut Connection, input: &[u8]) -> Result<Json> {
+fn decode_preview(input: &[u8]) -> Result<SearchPreview> {
     let SearchPreview { query_id, query } = decode(input)?;
     if query_id <= 0 {
         return Err("Expected a positive search query identity".into());
@@ -644,18 +645,34 @@ fn preview_search(db: &mut Connection, input: &[u8]) -> Result<Json> {
     if query.generation.is_none_or(|generation| generation <= 0) {
         return Err("Expected the indexed snapshot generation".into());
     }
+    Ok(SearchPreview { query_id, query })
+}
+
+fn preview_search(db: &mut Connection, input: &[u8]) -> Result<Json> {
+    let request = decode_preview(input)?;
     let cancel = until_input_closes();
     let deadline = Instant::now() + PREVIEW_TIMEOUT;
+    search_preview_request(db, request, &cancel, deadline, &mut |page| {
+        publish_first_page(page, &cancel, deadline)
+    })
+}
+
+fn search_preview_request(
+    db: &mut Connection,
+    SearchPreview { query_id, query }: SearchPreview,
+    cancel: &Arc<AtomicBool>,
+    deadline: Instant,
+    publish: &mut dyn FnMut(Json) -> Result<()>,
+) -> Result<Json> {
     let interrupted = {
         let cancel = cancel.clone();
         move || cancel.load(Ordering::Acquire) || Instant::now() >= deadline
     };
-    let mut publish = |mut page: Json| {
+    let result = search_with_cancellation(db, query, interrupted, &mut |mut page: Json| {
         page["query_id"] = query_id.into();
-        publish_first_page(page, &cancel, deadline)
-    };
-    let result = search_with_cancellation(db, query, interrupted, &mut publish);
-    check_preview(&cancel, deadline)?;
+        publish(page)
+    });
+    check_preview(cancel, deadline)?;
     let mut page = result?;
     page["query_id"] = query_id.into();
     Ok(page)
@@ -867,6 +884,9 @@ fn until_input_closes() -> Arc<AtomicBool> {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<()> {
+    if matches!(args, [operation] if operation == "search-session") {
+        return search_session::run();
+    }
     let operation =
         match args {
             [operation]
@@ -886,7 +906,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                 operation.as_str()
             }
             _ => return Err(
-                "Expected files scan, search, search-preview, scopes, inspect, storage, remove, monitor, or watch"
+                "Expected files scan, search, search-preview, search-session, scopes, inspect, storage, remove, monitor, or watch"
                     .into(),
             ),
         };

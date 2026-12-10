@@ -2,6 +2,47 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## File Intelligence persistent search transport
+
+On the Ryzen 5 4600H Windows development host, the existing one-shot CLI,
+a new-session request and a reused-session request were compared on the
+same one-million-entry synthetic index. Each workload used 21 samples per
+mode after a warmup. The benchmark rotated execution order, verified ordered
+rows and exact totals, and held the OS cache condition comparable. A cold
+session means a new process. The one-shot terminal measurement includes
+process exit. Neither measurement includes Studio debounce or rendering.
+
+First-page p50/p95 in milliseconds, in one-shot / new / reused order:
+
+- Exact name: 38.06/40.21, 38.14/43.23, 5.38/6.11.
+- Common substring: 39.89/47.89, 40.01/52.85, 6.27/8.35.
+- No matches: 168.35/184.26, 167.40/182.05, 134.14/144.64.
+- Combined path, type, size and date filters: 52.02/58.90, 50.46/56.20,
+  17.27/18.61.
+
+Terminal p95 changed from 46.12 to 7.22 ms for exact name, 212.77 to
+150.53 ms for the common substring, 317.28 to 273.26 ms for zero matches
+and 905.32 to 865.11 ms for the combined filters. This keeps the same query
+plans and exact count computation. Exact-name native page p95 was
+0.25 ms for one-shot and 0.29 ms for reuse. The larger differences are
+outside the SQLite page computation.
+
+For the common substring, CPU time p95 for the native process changed
+from 203 to 156 ms per request. Lifetime peak working-set p95 increased
+from 17.69 to 18.29 MiB. The native process handle includes all of its
+threads. These measurements exclude Studio and the verifier. On the small
+idle fixture, the worker retired within 30.03 seconds with no detectable
+CPU-time increase. The generated index allocated 147.50 MiB, and the sum
+of logical database and sidecar sizes peaked at 296.16 MiB. The owned
+test store was removed after the run.
+
+The [Windows session verifier](../tasks/Test-FileIntelligence-SearchSession.py)
+checks frame limits, same-process reuse, a concurrent generation change,
+cancellation with filled pipes, bounded terminal output, process loss
+and inactivity. The optional `--baseline <verified-executable> --scale
+1000000` run compares all three transport modes. The measurements do
+not increase the real enumeration limit or qualify whole-PC search.
+
 ## File Intelligence synthetic search plans
 
 The early-page Windows runner uses the same metadata store for both arms,
