@@ -12,6 +12,8 @@ Combining an extension with a location uses an optional index over the selected 
 
 Studio can show ordered results while the exact count is running. **Counting matches…** indicates that the current rows are available and the total is pending. A superseded search is cancelled. If counting fails after a page is shown, those cached rows remain visible and next-page navigation waits for a verified total.
 
+Studio starts a local search process on demand and reuses it across completed queries. Each request opens and validates the index and releases its read snapshot before the next request. The process retires after inactivity. Cancellation or an interrupted response retires the affected process, and the next search starts a fresh one. Watchers, refreshes and the one-shot command-line interface keep their existing lifecycle.
+
 **Refresh scope** takes another snapshot. The previous committed generation stays available while a refresh runs. **Stop indexing** requests cancellation of the owned worker. A cancellation before commit preserves the previous snapshot. **Remove scope** only removes index metadata. Source folders, file contents and shell preferences are read-only.
 
 ## Live monitoring

@@ -180,7 +180,11 @@ namespace ReflexCore.Control
                 catch(Exception ex){failure=ex;}
                 finally{studio.Close();}
             };
-            try{studio.ShowDialog();}finally{studio=null;pages.Dispose();}
+            try{studio.ShowDialog();}
+            finally{
+                try{CloseFileSearch();}
+                finally{studio=null;pages.Dispose();}
+            }
             if(failure!=null)throw new InvalidOperationException("Studio acceptance failed",failure);
         }
         void VerifyHostedPages()
@@ -1397,6 +1401,163 @@ namespace ReflexCore.Control
 
         const int FileIndexResponseLimit = 8 * 1024 * 1024;
         const int FileIndexDiagnosticLimit = 1024;
+        const int FileIndexRequestLimit = 64 * 1024;
+        static readonly Encoding FileSearchUtf8 = new UTF8Encoding(false, true);
+        readonly object fileSearchOwner = new object();
+        readonly Stopwatch fileSearchIdle = new Stopwatch();
+        Process fileSearchWorker;
+        Task<string> fileSearchDiagnostics;
+        bool fileSearchClosed, fileSearchRetiring;
+
+        ProcessStartInfo FileIndexStart(string command)
+        {
+            return new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),"files "+command)
+            {
+                WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
+                RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8,
+                StandardErrorEncoding=Encoding.UTF8
+            };
+        }
+
+        static void ObserveFileSearchFault(Task work)
+        {
+            // After a timeout, retirement may close a pipe before its reader returns.
+            work.ContinueWith(fault=>GC.KeepAlive(fault.Exception), CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted|TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        string RunFileSearch(byte[] input, CancellationToken cancel, IProgress<string> progress)
+        {
+            Process worker;
+            Task<string> diagnostics;
+            lock(fileSearchOwner)
+            {
+                if(fileSearchClosed)throw new IOException("The file search worker is closed.");
+                cancel.ThrowIfCancellationRequested();
+                // Replace a worker near its own idle deadline before starting a request.
+                if(fileSearchWorker!=null && (fileSearchRetiring || fileSearchWorker.HasExited || fileSearchIdle.Elapsed.TotalSeconds>=25))
+                    RetireFileSearchWorker(fileSearchWorker);
+                if(fileSearchWorker==null)
+                {
+                    fileSearchWorker=Process.Start(FileIndexStart("search-session"));
+                    if(fileSearchWorker==null)throw new InvalidOperationException("The file search worker could not start.");
+                    try
+                    {
+                        fileSearchDiagnostics=ReadIndexProgress(fileSearchWorker.StandardError,null);
+                        ObserveFileSearchFault(fileSearchDiagnostics);
+                    }
+                    catch{RetireFileSearchWorker(fileSearchWorker);throw;}
+                }
+                worker=fileSearchWorker;
+                diagnostics=fileSearchDiagnostics;
+            }
+
+            bool reusable=false;
+            using(var request=CancellationTokenSource.CreateLinkedTokenSource(cancel))
+            {
+                try
+                {
+                    var token=request.Token;
+                    var exchange=Task.Run(()=>ExchangeFileSearch(worker,input,token,progress),token);
+                    ObserveFileSearchFault(exchange);
+                    if(Task.WaitAny(new Task[]{exchange},20000,cancel)<0)
+                        throw new IOException("The file search worker exceeded its time limit.");
+                    var reply=exchange.GetAwaiter().GetResult();
+                    cancel.ThrowIfCancellationRequested();
+                    lock(fileSearchOwner)
+                    {
+                        if(fileSearchClosed || fileSearchWorker!=worker)
+                            throw new IOException("The file search worker closed during a request.");
+                        fileSearchIdle.Restart();
+                        reusable=true;
+                    }
+                    if(reply.Item1==(byte)'E')throw new IOException(reply.Item2);
+                    return reply.Item2;
+                }
+                catch(EndOfStreamException closed)
+                {
+                    // A fatal native timeout can interrupt a frame. Retain the
+                    // terminating child's bounded diagnosis, when available.
+                    cancel.ThrowIfCancellationRequested();
+                    if(Task.WaitAny(new Task[]{diagnostics},250,cancel)>=0 &&
+                        diagnostics.Status==TaskStatus.RanToCompletion && !String.IsNullOrWhiteSpace(diagnostics.Result))
+                        throw new IOException(diagnostics.Result,closed);
+                    throw;
+                }
+                finally
+                {
+                    if(!reusable)
+                    {
+                        request.Cancel();
+                        lock(fileSearchOwner)RetireFileSearchWorker(worker);
+                    }
+                }
+            }
+        }
+
+        static Tuple<byte,string> ExchangeFileSearch(Process worker, byte[] input, CancellationToken cancel, IProgress<string> progress)
+        {
+            // The workspace's query slot admits one request at a time.
+            cancel.ThrowIfCancellationRequested();
+            using(var writer=new BinaryWriter(worker.StandardInput.BaseStream,FileSearchUtf8,true))
+            {
+                writer.Write((uint)input.Length);
+                writer.Write(input);
+                writer.Flush();
+            }
+            using(var reader=new BinaryReader(worker.StandardOutput.BaseStream,FileSearchUtf8,true))
+            {
+                bool sawPreview=false;
+                while(true)
+                {
+                    byte tag=reader.ReadByte();
+                    uint length=reader.ReadUInt32();
+                    if(tag!=(byte)'P' && tag!=(byte)'F' && tag!=(byte)'E' ||
+                        tag==(byte)'P' && sawPreview || length==0 ||
+                        length>(tag==(byte)'E' ? FileIndexDiagnosticLimit : FileIndexResponseLimit))
+                        throw new InvalidDataException("The file search worker returned an invalid frame.");
+                    byte[] data=reader.ReadBytes((int)length);
+                    if(data.Length!=length)throw new EndOfStreamException("The file search worker closed its response.");
+                    string message=FileSearchUtf8.GetString(data);
+                    cancel.ThrowIfCancellationRequested();
+                    if(tag!=(byte)'P')return Tuple.Create(tag,message);
+                    sawPreview=true;
+                    if(progress!=null)progress.Report(message);
+                }
+            }
+        }
+
+        void RetireFileSearchWorker(Process worker)
+        {
+            if(worker==null || worker!=fileSearchWorker)return;
+            fileSearchRetiring=true;
+            if(!worker.HasExited)
+            {
+                try{worker.Kill();}
+                catch(InvalidOperationException){if(!worker.HasExited)throw;}
+                catch(System.ComponentModel.Win32Exception){if(!worker.HasExited)throw;}
+                if(!worker.WaitForExit(2000))throw new IOException("The file search worker did not stop.");
+            }
+            fileSearchWorker=null;
+            fileSearchDiagnostics=null;
+            fileSearchRetiring=false;
+            fileSearchIdle.Reset();
+            using(worker)
+            {
+                worker.StandardInput.BaseStream.Dispose();
+                worker.StandardOutput.BaseStream.Dispose();
+                worker.StandardError.BaseStream.Dispose();
+            }
+        }
+
+        void CloseFileSearch()
+        {
+            lock(fileSearchOwner)
+            {
+                fileSearchClosed=true;
+                RetireFileSearchWorker(fileSearchWorker);
+            }
+        }
 
         static async Task<string> ReadIndexResponse(StreamReader stream)
         {
@@ -1412,12 +1573,11 @@ namespace ReflexCore.Control
             return result.ToString();
         }
 
-        static async Task<string> ReadIndexProgress(StreamReader stream, IProgress<string> progress, bool preview)
+        static async Task<string> ReadIndexProgress(StreamReader stream, IProgress<string> progress)
         {
-            int limit = preview ? FileIndexResponseLimit : FileIndexDiagnosticLimit;
             var line = new StringBuilder();
             var buffer = new char[4096];
-            bool discarded = false, deliveredPreview = false;
+            bool discarded = false;
             string message = null;
             int count;
             while((count=await stream.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0)
@@ -1426,33 +1586,30 @@ namespace ReflexCore.Control
                 {
                     int end = Array.IndexOf(buffer,'\n',start,count-start);
                     int length = (end<0 ? count : end)-start;
-                    if(!discarded && line.Length > limit-length)
+                    if(!discarded && line.Length > FileIndexDiagnosticLimit-length)
                     {
                         line.Clear();
                         discarded = true;
                     }
                     if(!discarded)line.Append(buffer,start,length);
                     if(end<0)break;
-                    if(!discarded)AcceptIndexProgress(line,progress,preview,ref deliveredPreview,ref message);
+                    if(!discarded)AcceptIndexProgress(line,progress,ref message);
                     line.Clear();
                     discarded = false;
                     start = end+1;
                 }
             }
-            if(!discarded)AcceptIndexProgress(line,progress,preview,ref deliveredPreview,ref message);
+            if(!discarded)AcceptIndexProgress(line,progress,ref message);
             return message;
         }
 
-        static void AcceptIndexProgress(StringBuilder line, IProgress<string> progress, bool preview,
-            ref bool deliveredPreview, ref string message)
+        static void AcceptIndexProgress(StringBuilder line, IProgress<string> progress, ref string message)
         {
             if(line.Length>0 && line[line.Length-1]=='\r')line.Length--;
             if(line.Length==0)return;
             if(line[0]=='{')
             {
-                // The optional preview is a single frame. Always drain later output.
-                if(progress!=null && (!preview || !deliveredPreview))progress.Report(line.ToString());
-                if(preview)deliveredPreview = true;
+                if(progress!=null)progress.Report(line.ToString());
             }
             else if(line.Length<=FileIndexDiagnosticLimit)
             {
@@ -1471,19 +1628,19 @@ namespace ReflexCore.Control
             }
             bool watching = command=="watch";
             cancel.ThrowIfCancellationRequested();
-            byte[] input = Encoding.UTF8.GetBytes(request+"\n");
-            if(input.Length>64*1024)throw new ArgumentException("The file index request exceeded the size limit.");
-            var start = new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),"files "+command)
+            if(command=="search-preview")
             {
-                WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
-                RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8,
-                StandardErrorEncoding=Encoding.UTF8
-            };
-            using(var child=Process.Start(start))
+                byte[] query=FileSearchUtf8.GetBytes(request);
+                if(query.Length>FileIndexRequestLimit)throw new ArgumentException("The file index request exceeded the size limit.");
+                return RunFileSearch(query,cancel,progress);
+            }
+            byte[] input = Encoding.UTF8.GetBytes(request+"\n");
+            if(input.Length>FileIndexRequestLimit)throw new ArgumentException("The file index request exceeded the size limit.");
+            using(var child=Process.Start(FileIndexStart(command)))
             {
                 if(child==null)throw new InvalidOperationException("The file index worker could not start.");
                 var output=ReadIndexResponse(child.StandardOutput);
-                var errors=ReadIndexProgress(child.StandardError,progress,command=="search-preview");
+                var errors=ReadIndexProgress(child.StandardError,progress);
                 var pipe=child.StandardInput.BaseStream;
                 using(cancel.Register(() => { try { pipe.Close(); } catch(IOException){} catch(ObjectDisposedException){} }))
                 {
@@ -1759,5 +1916,10 @@ namespace ReflexCore.Control
             keyInput.Clear();UpdateStatus();MessageBox.Show("Local API key file deleted.","ReflexCore");
         }
         protected override void OnFormClosed(FormClosedEventArgs e){timer.Stop();timer.Dispose();base.OnFormClosed(e);}
+        protected override void Dispose(bool disposing)
+        {
+            try{if(disposing)CloseFileSearch();}
+            finally{base.Dispose(disposing);}
+        }
     }
 }

@@ -4,6 +4,7 @@
 - Re-read affected directories before publishing changes. Detect notification gaps and report stale, partial or unavailable coverage. Show watcher-session activity and worker resource samples in Studio.
 - Use a scoped directory and extension index for combined location and extension searches. Keep earlier snapshots readable before the next refresh prepares that index.
 - Display the first ordered search page while Studio retrieves the exact match count. Cancel superseded work and keep both responses bound to the same snapshot.
+- Reuse one Studio-owned native process across completed searches. Retire the process after inactivity, cancellation or a broken response.
 
 ## Unreleased - Private Reflex team sizes
 
