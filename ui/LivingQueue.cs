@@ -167,14 +167,15 @@ public sealed partial class StudioWindow
             ("Overview", () => SelectPage(OverviewPage)), ("Agent", () => SelectPage(0)), ("Queue & History", () => SelectPage(QueuePage)),
             ("Run Agent Demo", () => RunWorkflow("demo")), ("Verify a Handoff Folder", () => RunWorkflow("handoff")),
             ("Rename Extensions", () => RunWorkflow("rename")), ("Compose Text", () => RunWorkflow("compose")),
-            ("Skill Flow", () => SelectPage(SkillsPage)), ("Diagnostics", () => SelectPage(2)), ("Logs", () => SelectPage(LogsPage)), ("Appearance", () => SelectPage(6))
+            ("Skill Flow", () => SelectPage(SkillsPage)), ("File Intelligence", () => SelectPage(FileIntelligencePage)), ("Diagnostics", () => SelectPage(2)), ("Logs", () => SelectPage(LogsPage)), ("Appearance", () => SelectPage(6))
         };
         var form = new DockPanel { Margin = new Thickness(14) };
         var search = new TextBox { MinHeight = 37 };
         search.SetResourceReference(StyleProperty,"LivingInput");
         AutomationProperties.SetName(search,"Search commands");
         var results = new ListBox { DisplayMemberPath = "Name" };
-        var commands = entries.Select(item => new { item.Name, item.Invoke }).ToArray();
+        var commands = entries.Where(item => item.Name != "File Intelligence" || actions?.FileIndex != null)
+            .Select(item => new { item.Name, item.Invoke }).ToArray();
         void Update()
         {
             results.ItemsSource = commands.Where(item => item.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ToArray();

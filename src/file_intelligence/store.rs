@@ -1,0 +1,189 @@
+use super::*;
+use std::fs::{self, File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
+use std::time::Duration;
+
+const APPLICATION_ID: i64 = 0x52434649;
+const SCHEMA_VERSION: i64 = 1;
+
+pub(super) fn path() -> Result<PathBuf> {
+    let local = PathBuf::from(
+        std::env::var_os("LOCALAPPDATA").ok_or("Local application data unavailable")?,
+    );
+    let mut parent = local_files::Directory::owned_parent(&local)?;
+    parent.check_index_path(windows::UNSAFE_ATTRIBUTES)?;
+    for segment in ["ReflexCore", "file-intelligence"] {
+        let next = parent.path.join(segment);
+        match fs::create_dir(&next) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+        let child = local_files::Directory::owned_parent(&next)?;
+        child.check_index_path(windows::UNSAFE_ATTRIBUTES)?;
+        parent = child;
+    }
+    Ok(parent.path.join("index.sqlite3"))
+}
+
+pub(super) fn open(path: &Path) -> Result<(local_files::Directory, File, Connection)> {
+    let parent =
+        local_files::Directory::owned_parent(path.parent().ok_or("Missing index directory")?)?;
+    parent.check_index_path(windows::UNSAFE_ATTRIBUTES)?;
+    for name in [
+        "index.sqlite3",
+        "index.sqlite3-wal",
+        "index.sqlite3-shm",
+        "index.sqlite3-journal",
+    ] {
+        let checked = parent.path.join(name);
+        match fs::symlink_metadata(&checked) {
+            Ok(metadata) if metadata.is_file() => {
+                let file = local_files::open(&checked, false, 7)?;
+                let attrs = windows::observe_handle(name.into(), &file)?;
+                if attrs.directory || !unique_link(&file)? {
+                    return Err("File index requires private ordinary database files".into());
+                }
+            }
+            Ok(_) => return Err("File index requires private ordinary database files".into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    // Pin the exact main file across SQLite open and writes. The directory
+    // pin above protects the private namespace's ancestors.
+    let pin = match OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .share_mode(3)
+        .custom_flags(0x0020_0000)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .custom_flags(0x0020_0000)
+            .open(path)?,
+        Err(error) => return Err(error.into()),
+    };
+    if !unique_link(&pin)?
+        || !pin.metadata()?.is_file()
+        || pin.metadata()?.file_attributes() & windows::UNSAFE_ATTRIBUTES != 0
+    {
+        return Err("File index requires a private ordinary database file".into());
+    }
+    use rusqlite::OpenFlags;
+    use std::os::windows::fs::MetadataExt;
+    let mut db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+
+    db.busy_timeout(Duration::from_millis(900))?;
+    db.pragma_update(None, "trusted_schema", false)?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    db.pragma_update(None, "cache_size", -8192)?;
+    db.pragma_update(None, "temp_store", 1)?;
+    let (id, version) = header(&db)?;
+    if (id, version) == (0, 0) {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version == 0 {
+            let objects: i64 =
+                tx.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
+            if objects != 0 {
+                return Err("Unrecognized database. Preserve it for recovery.".into());
+            }
+            tx.pragma_update(None, "auto_vacuum", 2)?;
+            tx.execute_batch(SCHEMA)?;
+            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        tx.commit()?;
+    }
+    let (id, version) = header(&db)?;
+    if (id, version) != (APPLICATION_ID, SCHEMA_VERSION) {
+        return Err("Unsupported file-index schema. Preserve it for recovery.".into());
+    }
+    Ok((parent, pin, db))
+}
+
+fn header(db: &Connection) -> Result<(i64, i64)> {
+    Ok(db.query_row(
+        "SELECT application_id,user_version FROM pragma_application_id(),pragma_user_version()",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)
+}
+
+pub(super) fn enable_writer(db: &Connection) -> Result<()> {
+    let journal: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
+    if journal != "wal" {
+        return Err("File index requires reliable snapshot transactions".into());
+    }
+    db.pragma_update(None, "synchronous", "NORMAL")?;
+    db.pragma_update(None, "secure_delete", true)?;
+    db.pragma_update(None, "max_page_count", 262_144)?;
+    Ok(())
+}
+
+pub(super) fn size(path: &Path) -> u64 {
+    ["", "-wal", "-shm", "-journal"]
+        .iter()
+        .filter_map(|suffix| {
+            let file = path.with_file_name(format!("index.sqlite3{suffix}"));
+            let metadata = fs::symlink_metadata(file).ok()?;
+            (metadata.is_file()).then_some(metadata.len())
+        })
+        .sum()
+}
+
+fn unique_link(file: &File) -> io::Result<bool> {
+    use ::windows::Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::{FileStandardInfo, GetFileInformationByHandleEx, FILE_STANDARD_INFO},
+    };
+    use std::os::windows::io::AsRawHandle;
+    let mut info = FILE_STANDARD_INFO::default();
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileStandardInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    }
+    .map_err(io::Error::from)?;
+    Ok(info.NumberOfLinks == 1)
+}
+
+const SCHEMA: &str = "
+CREATE TABLE scope(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, root TEXT NOT NULL UNIQUE,
+  root_volume TEXT, root_file TEXT, generation INTEGER NOT NULL,
+  files INTEGER NOT NULL, dirs INTEGER NOT NULL, skipped INTEGER NOT NULL,
+  coverage TEXT NOT NULL CHECK(coverage IN ('complete','partial')),
+  scanned_ms INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL,
+  logical INTEGER NOT NULL, previous_logical INTEGER
+);
+CREATE TABLE directory(
+  id INTEGER PRIMARY KEY, scope INTEGER NOT NULL REFERENCES scope(id) ON DELETE CASCADE,
+  relative TEXT NOT NULL, path_key TEXT NOT NULL,
+  logical INTEGER NOT NULL DEFAULT 0, files INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX directory_scope ON directory(scope);
+CREATE TABLE entry(
+  id INTEGER PRIMARY KEY, scope INTEGER NOT NULL REFERENCES scope(id) ON DELETE CASCADE,
+  parent INTEGER NOT NULL REFERENCES directory(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, name_key TEXT NOT NULL, extension TEXT NOT NULL,
+  is_directory INTEGER NOT NULL, size INTEGER, created INTEGER, modified INTEGER,
+  attributes INTEGER NOT NULL, file_id TEXT
+);
+CREATE INDEX entry_name ON entry(scope, name_key, id);
+CREATE INDEX entry_size ON entry(scope, size DESC, id);
+";

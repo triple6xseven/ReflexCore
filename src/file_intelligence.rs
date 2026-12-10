@@ -1,0 +1,723 @@
+mod store;
+mod windows;
+
+use crate::{local_files, skill_registry::Operation, Result};
+use rusqlite::types::Value;
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, TransactionBehavior};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{json, Value as Json};
+use std::fs::File;
+use std::io::{self, BufRead, Read};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const MAX_ENTRIES: i64 = 1_000_000;
+const MAX_SCOPES: i64 = 24;
+const MAX_DEPTH: usize = 96;
+const MAX_PAGE: u32 = 200;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Scan {
+    root: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScopeRequest {
+    scope: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Inspect {
+    scope: i64,
+    generation: i64,
+    id: i64,
+}
+
+#[derive(Serialize)]
+struct Scope {
+    id: i64,
+    root: String,
+    generation: i64,
+    files: i64,
+    dirs: i64,
+    skipped: i64,
+    coverage: String,
+    scanned_utc_ms: i64,
+    elapsed_ms: i64,
+    logical_bytes: i64,
+    #[serde(skip)]
+    previous_logical: Option<i64>,
+    #[serde(skip)]
+    root_volume: Option<String>,
+    #[serde(skip)]
+    root_file: Option<String>,
+}
+
+const SCOPES: &str = "SELECT id,root,generation,files,dirs,skipped,coverage,scanned_ms,elapsed_ms,logical,previous_logical,root_volume,root_file FROM scope";
+
+fn scope_row(row: &Row) -> rusqlite::Result<Scope> {
+    Ok(Scope {
+        id: row.get(0)?,
+        root: row.get(1)?,
+        generation: row.get(2)?,
+        files: row.get(3)?,
+        dirs: row.get(4)?,
+        skipped: row.get(5)?,
+        coverage: row.get(6)?,
+        scanned_utc_ms: row.get(7)?,
+        elapsed_ms: row.get(8)?,
+        logical_bytes: row.get(9)?,
+        previous_logical: row.get(10)?,
+        root_volume: row.get(11)?,
+        root_file: row.get(12)?,
+    })
+}
+
+fn load_scope(db: &Connection, id: i64) -> Result<Scope> {
+    Ok(db
+        .query_row(&format!("{SCOPES} WHERE id=?"), [id], scope_row)
+        .optional()?
+        .ok_or("Indexed scope not found")?)
+}
+
+fn extension(name: &str, directory: bool) -> String {
+    if directory {
+        return String::new();
+    }
+    Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map_or_else(String::new, windows::fold)
+}
+
+#[derive(Default)]
+struct Totals {
+    files: i64,
+    logical: i64,
+}
+
+impl Totals {
+    fn add(&mut self, more: Totals) -> Result<()> {
+        self.files += more.files;
+        self.logical = self
+            .logical
+            .checked_add(more.logical)
+            .ok_or("Indexed logical total overflow")?;
+        Ok(())
+    }
+}
+
+struct ScanWork<'a> {
+    scope: i64,
+    dirs: i64,
+    files: i64,
+    skipped: i64,
+    started: Instant,
+    progress: Instant,
+    cancel: &'a AtomicBool,
+    store: &'a Path,
+    insert_dir: rusqlite::Statement<'a>,
+    insert_entry: rusqlite::Statement<'a>,
+    save_totals: rusqlite::Statement<'a>,
+}
+
+impl ScanWork<'_> {
+    fn check(&mut self) -> Result<()> {
+        if self.cancel.load(Ordering::Acquire) {
+            return Err("File indexing cancelled".into());
+        }
+        if self.progress.elapsed() >= Duration::from_millis(180) {
+            self.report();
+        }
+        Ok(())
+    }
+
+    fn report(&mut self) {
+        eprintln!(
+            "{}",
+            json!({
+                "phase":"enumerating","files":self.files,"dirs":self.dirs,
+                "skipped":self.skipped,"elapsed_ms":self.started.elapsed().as_millis()
+            })
+        );
+        self.progress = Instant::now();
+    }
+
+    fn scan_directory(
+        &mut self,
+        path: &mut PathBuf,
+        relative: &mut String,
+        handle: File,
+        depth: usize,
+    ) -> Result<Totals> {
+        self.check()?;
+        let location = windows::fold(path.to_str().ok_or("Unsupported directory name")?);
+        let id = self
+            .insert_dir
+            .insert(params![self.scope, relative.as_str(), location])?;
+        self.dirs += 1;
+        let mut reader = windows::Entries::new(handle);
+        let mut totals = Totals::default();
+        loop {
+            self.check()?;
+            let observed = match reader.next(path) {
+                Ok(Some(observed)) => observed,
+                Ok(None) => break,
+                Err(_) => {
+                    self.skipped += 1;
+                    break;
+                }
+            };
+            if self.dirs + self.files >= MAX_ENTRIES {
+                self.skipped += 1;
+                break;
+            }
+            let windows::Child::Entry(observed) = observed else {
+                self.skipped += 1;
+                continue;
+            };
+            let sub = if observed.directory {
+                path.push(&observed.name);
+                let old = relative.len();
+                if old > 0 {
+                    relative.push('\\');
+                }
+                relative.push_str(&observed.name);
+                let protected = path
+                    .as_os_str()
+                    .eq_ignore_ascii_case(self.store.as_os_str());
+                let sub = if protected || depth == MAX_DEPTH {
+                    None
+                } else {
+                    windows::open_directory(path).ok().filter(|pin| {
+                        observed.identity.as_ref().is_none_or(|expected| {
+                            local_files::object_identity(pin)
+                                .ok()
+                                .is_some_and(|identity| {
+                                    &windows::physical_file_id(identity).1 == expected
+                                })
+                        })
+                    })
+                };
+                let result = if let Some(sub) = sub {
+                    Some(self.scan_directory(path, relative, sub, depth + 1)?)
+                } else {
+                    self.skipped += 1;
+                    None
+                };
+                path.pop();
+                relative.truncate(old);
+                result
+            } else {
+                self.files += 1;
+                if observed.size.is_none() {
+                    self.skipped += 1;
+                }
+                Some(Totals {
+                    files: 1,
+                    logical: observed.size.unwrap_or(0),
+                })
+            };
+            if let Some(sub) = sub {
+                self.insert_entry.execute(params![
+                    self.scope,
+                    id,
+                    observed.name,
+                    windows::fold(&observed.name),
+                    extension(&observed.name, observed.directory),
+                    observed.directory,
+                    observed.size,
+                    observed.created,
+                    observed.modified,
+                    observed.attributes,
+                    observed.identity,
+                ])?;
+                totals.add(sub)?;
+            }
+        }
+        self.save_totals
+            .execute(params![totals.logical, totals.files, id])?;
+        Ok(totals)
+    }
+}
+
+fn scan(db: &mut Connection, request: Scan, store_dir: &Path, cancel: &AtomicBool) -> Result<Json> {
+    let started = Instant::now();
+    let pinned = windows::scope(&request.root)
+        .map_err(|_| "Select an accessible ordinary folder on a local fixed drive")?;
+    let mut root = windows::canonical_scope(&pinned)?;
+    if root
+        .ancestors()
+        .any(|path| path.as_os_str().eq_ignore_ascii_case(store_dir.as_os_str()))
+    {
+        return Err("The private index storage cannot be selected as a source".into());
+    }
+    let root_label = root.to_str().ok_or("Unsupported scope path")?.to_owned();
+    let handle = pinned.index_handle()?;
+    let (volume, root_file) = local_files::object_identity(handle)
+        .ok()
+        .map(windows::physical_file_id)
+        .map_or((None, None), |(volume, id)| (Some(volume), Some(id)));
+    store::enable_writer(db)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let old = tx
+        .query_row(&format!("{SCOPES} WHERE root=?"), [&root_label], scope_row)
+        .optional()?;
+    let generation = match &old {
+        Some(prior) => prior
+            .generation
+            .checked_add(1)
+            .ok_or("Index generation overflow")?,
+        None => 1,
+    };
+    let scope = if let Some(ref prior) = old {
+        tx.execute("DELETE FROM directory WHERE scope=?", [prior.id])?;
+        prior.id
+    } else {
+        let count: i64 = tx.query_row("SELECT count(*) FROM scope", [], |r| r.get(0))?;
+        if count >= MAX_SCOPES {
+            return Err("Remove an indexed scope before adding another".into());
+        }
+        tx.execute(
+            "INSERT INTO scope(root,generation,files,dirs,skipped,coverage,scanned_ms,elapsed_ms,logical)
+             VALUES(?,0,0,0,0,'partial',0,0,0)",
+            [&root_label],
+        )?;
+        tx.last_insert_rowid()
+    };
+    let (totals, dirs, skipped) = {
+        let mut work = ScanWork {
+            scope, dirs: 0, files: 0, skipped: 0, started, progress: started, cancel, store: store_dir,
+            insert_dir: tx.prepare("INSERT INTO directory(scope,relative,path_key) VALUES (?,?,?)")?,
+            insert_entry: tx.prepare("INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,size,created,modified,attributes,file_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)")?,
+            save_totals: tx.prepare("UPDATE directory SET logical=?, files=? WHERE id=?")?,
+        };
+        work.report();
+        let totals = work.scan_directory(&mut root, &mut String::new(), handle.try_clone()?, 0)?;
+        work.check()?;
+        work.report();
+        (totals, work.dirs, work.skipped)
+    };
+    let coverage = if skipped == 0 { "complete" } else { "partial" };
+    let witness_time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
+    let previous = old
+        .filter(|prior| {
+            coverage == "complete"
+                && prior.coverage == "complete"
+                && root_file.is_some()
+                && volume.is_some()
+                && prior.root_volume == volume
+                && prior.root_file == root_file
+        })
+        .map(|prior| prior.logical_bytes);
+    tx.execute(
+        "UPDATE scope SET root_volume=?,root_file=?,generation=?,files=?,dirs=?,skipped=?,coverage=?,
+         scanned_ms=?,elapsed_ms=?,logical=?,previous_logical=? WHERE id=?",
+        params![volume, root_file, generation, totals.files, dirs, skipped, coverage, witness_time,
+            started.elapsed().as_millis() as i64, totals.logical, previous, scope],
+    )?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("File indexing cancelled".into());
+    }
+    let published = load_scope(&tx, scope)?;
+    tx.commit()?;
+    Ok(serde_json::to_value(published)?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Search {
+    scope: i64,
+    name: Option<String>,
+    exact: Option<bool>,
+    extension: Option<String>,
+    kind: Option<String>,
+    path: Option<String>,
+    min_bytes: Option<i64>,
+    max_bytes: Option<i64>,
+    created_after_ms: Option<i64>,
+    created_before_ms: Option<i64>,
+    modified_after_ms: Option<i64>,
+    modified_before_ms: Option<i64>,
+    sort: Option<String>,
+    descending: Option<bool>,
+    offset: Option<u32>,
+    limit: Option<u32>,
+    generation: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct Entry {
+    id: i64,
+    name: String,
+    directory: String,
+    path: String,
+    kind: &'static str,
+    extension: String,
+    size_bytes: Option<i64>,
+    allocation_bytes: Option<i64>,
+    created_utc_ms: Option<i64>,
+    modified_utc_ms: Option<i64>,
+    attributes: u32,
+    volume_id: Option<String>,
+    file_id: Option<String>,
+}
+
+const ENTRY_COLUMNS: &str =
+    "e.id,e.name,d.relative,e.is_directory,e.extension,e.size,e.created,e.modified,e.attributes,e.file_id";
+const ENTRY_TABLES: &str = "FROM entry e JOIN directory d ON d.id=e.parent AND d.scope=e.scope";
+const BASE_ENTRY: &str = "e.scope=?";
+
+fn display_path(root: &str, relative: &str) -> String {
+    if relative.is_empty() {
+        root.to_owned()
+    } else if root.ends_with('\\') {
+        format!("{root}{relative}")
+    } else {
+        format!("{root}\\{relative}")
+    }
+}
+
+fn entry_row(row: &Row, scope: &Scope) -> rusqlite::Result<Entry> {
+    let name: String = row.get(1)?;
+    let relative: String = row.get(2)?;
+    let is_dir: bool = row.get(3)?;
+    let directory = display_path(&scope.root, &relative);
+    let path = display_path(&directory, &name);
+    Ok(Entry {
+        id: row.get(0)?,
+        name,
+        directory,
+        path,
+        kind: if is_dir { "directory" } else { "file" },
+        extension: row.get::<_, String>(4)?.to_lowercase(),
+        size_bytes: row.get(5)?,
+        created_utc_ms: row.get(6)?,
+        modified_utc_ms: row.get(7)?,
+        attributes: row.get(8)?,
+        file_id: row.get(9)?,
+        volume_id: scope.root_volume.clone(),
+        allocation_bytes: None,
+    })
+}
+
+fn search(db: &mut Connection, query: Search) -> Result<Json> {
+    let start = Instant::now();
+    let tx = db.transaction()?;
+    let scope = load_scope(&tx, query.scope)?;
+    if query
+        .generation
+        .is_some_and(|generation| generation != scope.generation)
+    {
+        return Err("Snapshot changed; refresh the results".into());
+    }
+    let size = query.limit.unwrap_or(50);
+    let offset = query.offset.unwrap_or(0);
+    if size == 0 || size > MAX_PAGE || offset > MAX_ENTRIES as u32 {
+        return Err("Result page is outside the supported range".into());
+    }
+    let mut clauses = vec![BASE_ENTRY];
+    let mut values = vec![Value::Integer(scope.id)];
+    let mut filter = |clause, data| {
+        clauses.push(clause);
+        values.push(data);
+    };
+    for (text, maximum) in [
+        (&query.name, 512),
+        (&query.extension, 128),
+        (&query.path, 2048),
+    ] {
+        if text
+            .as_ref()
+            .is_some_and(|text| text.len() > maximum || text.contains('\0'))
+        {
+            return Err("Search text exceeds the supported range".into());
+        }
+    }
+    if let Some(name) = query.name.filter(|name| !name.is_empty()) {
+        filter(
+            if query.exact == Some(true) {
+                "e.name_key=?"
+            } else {
+                "instr(e.name_key,?)>0"
+            },
+            Value::Text(windows::fold(&name)),
+        );
+    }
+    if let Some(ext) = query.extension {
+        filter(
+            "e.extension=?",
+            Value::Text(windows::fold(ext.strip_prefix('.').unwrap_or(&ext))),
+        );
+    }
+    if let Some(kind) = query.kind {
+        let is_dir = match kind.as_str() {
+            "file" => 0,
+            "directory" => 1,
+            _ => return Err("Unsupported file type filter".into()),
+        };
+        filter("e.is_directory=?", Value::Integer(is_dir));
+    }
+    if let Some(path) = query.path.filter(|path| !path.is_empty()) {
+        filter(
+            "instr(d.path_key,?)>0",
+            Value::Text(windows::fold(&path.replace('/', "\\"))),
+        );
+    }
+    if query.min_bytes.is_some_and(|v| v < 0)
+        || query.max_bytes.is_some_and(|v| v < 0)
+        || matches!((query.min_bytes, query.max_bytes), (Some(a), Some(b)) if a > b)
+        || matches!((query.created_after_ms, query.created_before_ms), (Some(a), Some(b)) if a > b)
+        || matches!((query.modified_after_ms, query.modified_before_ms), (Some(a), Some(b)) if a > b)
+    {
+        return Err("Invalid search range".into());
+    }
+    for (clause, value) in [
+        ("e.size>=?", query.min_bytes),
+        ("e.size<=?", query.max_bytes),
+        ("e.created>=?", query.created_after_ms),
+        ("e.created<=?", query.created_before_ms),
+        ("e.modified>=?", query.modified_after_ms),
+        ("e.modified<=?", query.modified_before_ms),
+    ] {
+        if let Some(value) = value {
+            filter(clause, Value::Integer(value));
+        }
+    }
+    let direction = if query.descending == Some(true) {
+        "DESC"
+    } else {
+        "ASC"
+    };
+    let sort = match query.sort.as_deref().unwrap_or("name") {
+        "name" => format!("e.name_key {direction}"),
+        "size" => format!("e.size {direction} NULLS LAST"),
+        "modified" => format!("e.modified {direction} NULLS LAST"),
+        "created" => format!("e.created {direction} NULLS LAST"),
+        "path" => format!("d.path_key {direction},e.name_key {direction}"),
+        _ => return Err("Unsupported file search sort".into()),
+    };
+    let predicate = clauses.join(" AND ");
+    // A name-only count doesn't need to look up parent directories.
+    let count_tables = if predicate.contains("d.path_key") {
+        ENTRY_TABLES
+    } else {
+        "FROM entry e"
+    };
+    let total: i64 = tx.query_row(
+        &format!("SELECT count(*) {count_tables} WHERE {predicate}"),
+        params_from_iter(values.iter()),
+        |row| row.get(0),
+    )?;
+    values.extend([
+        Value::Integer(i64::from(size)),
+        Value::Integer(i64::from(offset)),
+    ]);
+    let data = {
+        let mut stmt = tx.prepare(&format!(
+            "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES} WHERE {predicate}
+            ORDER BY {sort},e.id {direction} LIMIT ? OFFSET ?"
+        ))?;
+        let results = stmt.query_map(params_from_iter(values.iter()), |row| {
+            entry_row(row, &scope)
+        })?;
+        results.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    Ok(json!({
+        "scope": scope.id, "generation": scope.generation, "rows":data, "total":total,
+        "elapsed_ms": start.elapsed().as_secs_f64()*1000.0, "freshness":"cached"
+    }))
+}
+
+fn live_scope(scope: &Scope) -> Result<local_files::Directory> {
+    let root = windows::scope(Path::new(&scope.root))
+        .map_err(|_| "Indexed scope is unavailable; refresh it")?;
+    let ids = local_files::object_identity(root.index_handle()?)
+        .ok()
+        .map(windows::physical_file_id);
+    if let (Some(expected_volume), Some(expected_root)) = (&scope.root_volume, &scope.root_file) {
+        if !ids.is_some_and(|(volume, id)| &volume == expected_volume && &id == expected_root) {
+            return Err("The indexed folder was replaced or the volume changed; refresh it".into());
+        }
+    }
+    Ok(root)
+}
+
+fn inspect(db: &mut Connection, request: Inspect) -> Result<Json> {
+    let tx = db.transaction()?;
+    let scope = load_scope(&tx, request.scope)?;
+    if request.generation != scope.generation {
+        return Err("Snapshot changed; refresh the results".into());
+    }
+    let (mut current, relative) = tx
+        .query_row(
+            &format!("SELECT {ENTRY_COLUMNS},d.relative {ENTRY_TABLES} WHERE e.scope=? AND e.id=?"),
+            params![scope.id, request.id],
+            |row| Ok((entry_row(row, &scope)?, row.get::<_, String>(10)?)),
+        )
+        .optional()?
+        .ok_or("Indexed entry not found")?;
+    let root = live_scope(&scope)?;
+    if !local_files::index_name(&current.name) || windows::excluded(&current.name)
+        || Path::new(&relative).components().any(|part| !matches!(
+            part, Component::Normal(name) if name.to_str().is_some_and(|name| local_files::index_name(name) && !windows::excluded(name))))
+    {
+        return Err("Entry cannot be read within the selected scope".into());
+    }
+    let parent = windows::scope(&root.path.join(&relative))
+        .map_err(|_| "The indexed parent is unavailable; refresh its scope")?;
+    let file = local_files::open(&parent.path.join(&current.name), false, 3)
+        .map_err(|_| "The indexed file is unavailable; refresh its scope")?;
+    let observation = windows::observe_handle(current.name.clone(), &file)?;
+    let identity = local_files::object_identity(&file)
+        .ok()
+        .map(windows::physical_file_id);
+    let (volume, id) = identity.map_or((None, None), |(volume, id)| (Some(volume), Some(id)));
+    if (current.file_id.is_some() && current.file_id != id)
+        || (current.volume_id.is_some() && current.volume_id != volume)
+        || (current.kind == "directory") != observation.directory
+    {
+        return Err("The indexed entry was replaced; refresh its scope".into());
+    }
+    let matches = current.file_id.is_some()
+        && current.volume_id.is_some()
+        && current.size_bytes == observation.size
+        && current.attributes == observation.attributes
+        && current.modified_utc_ms == observation.modified
+        && current.created_utc_ms == observation.created;
+    current.size_bytes = observation.size;
+    current.modified_utc_ms = observation.modified;
+    current.created_utc_ms = observation.created;
+    current.attributes = observation.attributes;
+    current.file_id = id;
+    current.volume_id = volume;
+    Ok(json!({"entry":current,"freshness":"fresh","matches_snapshot":matches}))
+}
+
+fn storage(db: &mut Connection, id: i64) -> Result<Json> {
+    let tx = db.transaction()?;
+    let scope = load_scope(&tx, id)?;
+    let fresh = live_scope(&scope).ok();
+    let (total, free) = fresh.as_ref().map(windows::capacity).unwrap_or_default();
+    let ranked = |order: &str| -> Result<Vec<Entry>> {
+        let mut stmt = tx.prepare(&format!(
+            "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES}
+            WHERE e.scope=? AND NOT e.is_directory ORDER BY {order} DESC NULLS LAST,e.id LIMIT 20"
+        ))?;
+        let items = stmt.query_map([scope.id], |row| entry_row(row, &scope))?;
+        Ok(items.collect::<rusqlite::Result<Vec<_>>>()?)
+    };
+    let mut stmt = tx.prepare(
+        "SELECT relative,logical,files FROM directory WHERE scope=? AND relative<>''
+        ORDER BY logical DESC, id LIMIT 20",
+    )?;
+    let directories = stmt
+        .query_map([scope.id], |row| {
+            Ok(
+                json!({"path":display_path(&scope.root,&row.get::<_,String>(0)?),
+            "logical_bytes":row.get::<_,i64>(1)?,"files":row.get::<_,i64>(2)?}),
+            )
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut stmt = tx.prepare(
+        "SELECT extension,count(*),sum(size) FROM entry WHERE scope=? AND NOT is_directory
+        GROUP BY extension ORDER BY sum(size) DESC, extension LIMIT 20",
+    )?;
+    let types = stmt.query_map([scope.id], |row| {
+        Ok(json!({"extension":row.get::<_,String>(0)?.to_lowercase(),"files":row.get::<_,i64>(1)?,
+            "logical_bytes":row.get::<_,Option<i64>>(2)?}))
+    })?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(json!({
+        "scope": id, "generation":scope.generation, "volume_total_bytes":total,"volume_free_bytes":free,
+        "indexed_logical_bytes":scope.logical_bytes,"indexed_allocated_bytes":null,
+        "previous_logical_bytes":scope.previous_logical,
+        "growth_bytes":scope.previous_logical.map(|previous| scope.logical_bytes-previous),
+        "largest_files":ranked("e.size")?,"largest_directories":directories,"types":types,
+        "recently_modified":ranked("e.modified")?,"recently_created":ranked("e.created")?
+    }))
+}
+
+fn read_request() -> Result<Vec<u8>> {
+    let mut wire = Vec::new();
+    io::stdin()
+        .lock()
+        .take(65_537)
+        .read_until(b'\n', &mut wire)?;
+    if wire.len() > 65_536 || wire.last() != Some(&b'\n') {
+        return Err("Expected one bounded JSON request followed by a newline".into());
+    }
+    Ok(wire)
+}
+
+fn decode<T: DeserializeOwned>(input: &[u8]) -> Result<T> {
+    Ok(serde_json::from_slice(input)?)
+}
+
+fn read_skill(db: &mut Connection, skill: Operation, input: &[u8]) -> Result<Json> {
+    let mut observation = match skill {
+        Operation::SearchFilesystemSnapshot => search(db, decode(input)?),
+        Operation::InspectFilesystemEntry => inspect(db, decode(input)?),
+        Operation::SummarizeFilesystemStorage => storage(db, decode::<ScopeRequest>(input)?.scope),
+        _ => return Err("Unsupported filesystem observation skill".into()),
+    }?;
+    observation["schema"] = "reflexcore.files.snapshot.v1".into();
+    Ok(observation)
+}
+
+pub(crate) fn run(args: &[String]) -> Result<()> {
+    let operation = match args {
+        [operation]
+            if matches!(
+                operation.as_str(),
+                "scan" | "search" | "scopes" | "storage" | "inspect" | "remove"
+            ) =>
+        {
+            operation.as_str()
+        }
+        _ => return Err("Expected files scan, search, scopes, inspect, storage, or remove".into()),
+    };
+    let input = read_request()?;
+    let path = store::path()?;
+    let (store_dir, _database_pin, mut db) = store::open(&path)?;
+    let private_dir = windows::canonical_scope(&store_dir)?;
+    let output = match operation {
+        "scopes" => {
+            let _: Empty = decode(&input)?;
+            let mut query = db.prepare(&format!("{SCOPES} ORDER BY id"))?;
+            let scopes = query
+                .query_map([], scope_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            json!({"scopes":scopes,"index_bytes":store::size(&path),"cache":"snapshot"})
+        }
+        "scan" => {
+            let request: Scan = decode(&input)?;
+            let cancel = std::sync::Arc::new(AtomicBool::new(false));
+            let closed = cancel.clone();
+            std::thread::spawn(move || {
+                let _ = io::stdin().read(&mut [0]);
+                closed.store(true, Ordering::Release);
+            });
+            scan(&mut db, request, &private_dir, &cancel)?
+        }
+        "search" => read_skill(&mut db, Operation::SearchFilesystemSnapshot, &input)?,
+        "inspect" => read_skill(&mut db, Operation::InspectFilesystemEntry, &input)?,
+        "storage" => read_skill(&mut db, Operation::SummarizeFilesystemStorage, &input)?,
+        "remove" => {
+            let request: ScopeRequest = decode(&input)?;
+            store::enable_writer(&db)?;
+            let deleted = db.execute("DELETE FROM scope WHERE id=?", [request.scope])?;
+            json!({"removed":deleted == 1})
+        }
+        _ => unreachable!(),
+    };
+    println!("{output}");
+    Ok(())
+}

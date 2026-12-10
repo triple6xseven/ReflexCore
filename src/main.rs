@@ -44,6 +44,8 @@ mod vision;
 #[cfg(windows)]
 mod handoff;
 #[cfg(windows)]
+mod file_intelligence;
+#[cfg(windows)]
 mod local_files;
 mod legacy_demo;
 
@@ -82,6 +84,7 @@ COMMANDS:
   act <window>     Inspect / act on a UI element (dry-run by default)
   flow <command>   Validate/run local UI automation scenarios
   agent <command>  Plan and run verified goal skills
+  files <command>  Index and search an explicitly selected local folder (JSON stdin)
   handoff <folder> <checklist.json> <new-report.json>  Verify a handoff folder
   unified <command>  Bounded CS16 goal coordinator (no SendInput)
   cs16 <command>   Inspect Counter-Strike 1.6 telemetry and benchmark offline rounds
@@ -129,6 +132,8 @@ fn main() -> Result<()> {
     }
     #[cfg(windows)]
     if command == "dev-context" { return dev_context::run(&args[1..]); }
+    #[cfg(windows)]
+    if command == "files" { return file_intelligence::run(&args[1..]); }
     #[cfg(windows)]
     if command == "handoff" { return handoff::run(&args[1..]); }
     #[cfg(windows)]

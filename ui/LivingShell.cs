@@ -38,6 +38,7 @@ public sealed class StudioActions
     public Func<StudioSkillCatalog> Skills { get; set; }
     public Func<string,string,string,string> Handoff { get; set; }
     public Func<string,string,System.Threading.CancellationToken,IProgress<FolderInspectionStage>,string> InspectFolder { get; set; }
+    public Func<string,string,System.Threading.CancellationToken,IProgress<string>,string> FileIndex { get; set; }
 }
 
 public sealed partial class StudioWindow

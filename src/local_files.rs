@@ -73,6 +73,9 @@ fn safe_name(name: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || "<>:\"|?*".contains(c))
 }
+pub(crate) fn index_name(name: &str) -> bool {
+    safe_name(name) && !name.contains(['\\', '/'])
+}
 pub(super) fn relative(s: &str) -> io::Result<PathBuf> {
     if s.len() > 1024 || !s.split(['/', '\\']).all(safe_name) {
         return Err(invalid());
@@ -230,6 +233,17 @@ impl Directory {
         if !name.starts_with(&[78,84,70,83,0]) { return Err(invalid()); }
         Ok(())
     }
+    pub(crate) fn index_handle(&self) -> io::Result<&File> {
+        self._pins.last().ok_or_else(invalid)
+    }
+    pub(crate) fn check_index_path(&self, excluded_attributes: u32) -> io::Result<()> {
+        for pin in &self._pins {
+            if pin.metadata()?.file_attributes() & excluded_attributes != 0 {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
     pub fn physical(&self) -> io::Result<PathBuf> {
         physical(self._pins.last().ok_or_else(invalid)?)
     }
@@ -258,7 +272,7 @@ impl Directory {
         Ok(dir)
     }
 }
-fn open_directory(path: &Path, protect_rename: bool) -> io::Result<File> {
+pub(crate) fn open_directory(path: &Path, protect_rename: bool) -> io::Result<File> {
     use windows::Win32::Storage::FileSystem::FILE_LIST_DIRECTORY;
     let file = if protect_rename {
         OpenOptions::new()
@@ -305,6 +319,12 @@ pub(super) fn target(path: &Path) -> io::Result<(Directory, PathBuf)> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FileIdentity(u64, [u8; 16]);
 
+impl FileIdentity {
+    pub(crate) fn parts(self) -> (u64, [u8; 16]) {
+        (self.0, self.1)
+    }
+}
+
 pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
     if !file.metadata()?.is_file() {
         return Err(invalid());
@@ -312,7 +332,7 @@ pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
     object_identity(file)
 }
 
-fn object_identity(file: &File) -> io::Result<FileIdentity> {
+pub(crate) fn object_identity(file: &File) -> io::Result<FileIdentity> {
     let mut info = FILE_ID_INFO::default();
     unsafe {
         GetFileInformationByHandleEx(

@@ -13,6 +13,7 @@ pub(crate) enum Capability {
     OwnedGoldsrcPractice,
     OwnedArtifact,
     ReopenDisk,
+    SelectedFilesystemScope,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, serde::Deserialize)]
@@ -26,6 +27,9 @@ pub(crate) enum Operation {
     FindEmpty,
     FindDuplicateContent,
     FindLargest,
+    SearchFilesystemSnapshot,
+    InspectFilesystemEntry,
+    SummarizeFilesystemStorage,
 }
 
 #[derive(Serialize)]
@@ -57,6 +61,13 @@ impl Skill {
             entry["output"] = "reflexcore.skill.evidence.v1".into();
             entry["permission"] = "read_owned_output".into();
             entry["max_bytes"] = saved_text::LIMIT.into();
+        } else if self.category == "filesystem" {
+            entry["description"] = self.effect.into();
+            entry["status"] = "experimental_read_only".into();
+            entry["domain"] = "filesystem".into();
+            entry["contract_version"] = self.version.into();
+            entry["permission"] = "read_selected_index_scope".into();
+            entry["output"] = "reflexcore.files.snapshot.v1".into();
         } else if folder_skill(self.operation).is_some() {
             entry["description"] = self.effect.into();
             entry["status"] = "experimental_read_only".into();
@@ -104,7 +115,50 @@ pub(crate) fn folder_skill(operation: Operation) -> Option<&'static Skill> {
         .find(|skill| skill.operation == operation && skill.category == "artifact")
 }
 
+const fn filesystem(
+    id: &'static str,
+    operation: Operation,
+    inputs: &'static [&'static str],
+    effect: &'static str,
+    verifier: &'static str,
+) -> Skill {
+    Skill {
+        id,
+        version: 1,
+        category: "filesystem",
+        from: "user_selected_filesystem_snapshot",
+        to: "bounded_filesystem_observation",
+        requires: &[Capability::SelectedFilesystemScope],
+        inputs,
+        effect,
+        verifier,
+        cost: 1,
+        operation,
+    }
+}
+
 pub(crate) const SKILLS: &[Skill] = &[
+    filesystem(
+        "filesystem.search",
+        Operation::SearchFilesystemSnapshot,
+        &["scope", "generation", "filters", "page"],
+        "Search a bounded page in one stored snapshot",
+        "sqlite_read_transaction_generation_v1",
+    ),
+    filesystem(
+        "filesystem.inspect_metadata",
+        Operation::InspectFilesystemEntry,
+        &["scope", "generation", "id"],
+        "Read current attributes for an exact indexed file",
+        "pinned_entry_identity_and_metadata_v1",
+    ),
+    filesystem(
+        "filesystem.summarize_storage",
+        Operation::SummarizeFilesystemStorage,
+        &["scope"],
+        "Summarize indexed logical sizes and independently query volume capacity",
+        "sqlite_read_transaction_and_volume_readback_v1",
+    ),
     folder_inspection(
         "folder.find_empty",
         "List files with zero bytes",
