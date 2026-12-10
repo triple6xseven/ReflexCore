@@ -1396,6 +1396,7 @@ namespace ReflexCore.Control
         }
 
         const int FileIndexResponseLimit = 8 * 1024 * 1024;
+        const int FileIndexDiagnosticLimit = 1024;
 
         static async Task<string> ReadIndexResponse(StreamReader stream)
         {
@@ -1411,27 +1412,60 @@ namespace ReflexCore.Control
             return result.ToString();
         }
 
-        static async Task<string> ReadIndexProgress(StreamReader stream, IProgress<string> progress)
+        static async Task<string> ReadIndexProgress(StreamReader stream, IProgress<string> progress, bool preview)
         {
+            int limit = preview ? FileIndexResponseLimit : FileIndexDiagnosticLimit;
+            var line = new StringBuilder();
+            var buffer = new char[4096];
+            bool discarded = false, deliveredPreview = false;
             string message = null;
-            string line;
-            while((line=await stream.ReadLineAsync().ConfigureAwait(false))!=null)
+            int count;
+            while((count=await stream.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0)
             {
-                if(line.Length > 1024)continue;
-                if(line.StartsWith("{",StringComparison.Ordinal))
+                for(int start=0; start<count; )
                 {
-                    if(progress!=null)progress.Report(line);
+                    int end = Array.IndexOf(buffer,'\n',start,count-start);
+                    int length = (end<0 ? count : end)-start;
+                    if(!discarded && line.Length > limit-length)
+                    {
+                        line.Clear();
+                        discarded = true;
+                    }
+                    if(!discarded)line.Append(buffer,start,length);
+                    if(end<0)break;
+                    if(!discarded)AcceptIndexProgress(line,progress,preview,ref deliveredPreview,ref message);
+                    line.Clear();
+                    discarded = false;
+                    start = end+1;
                 }
-                else if(!String.IsNullOrWhiteSpace(line))message=line;
             }
+            if(!discarded)AcceptIndexProgress(line,progress,preview,ref deliveredPreview,ref message);
             return message;
+        }
+
+        static void AcceptIndexProgress(StringBuilder line, IProgress<string> progress, bool preview,
+            ref bool deliveredPreview, ref string message)
+        {
+            if(line.Length>0 && line[line.Length-1]=='\r')line.Length--;
+            if(line.Length==0)return;
+            if(line[0]=='{')
+            {
+                // The optional preview is a single frame. Always drain later output.
+                if(progress!=null && (!preview || !deliveredPreview))progress.Report(line.ToString());
+                if(preview)deliveredPreview = true;
+            }
+            else if(line.Length<=FileIndexDiagnosticLimit)
+            {
+                string text = line.ToString();
+                if(!String.IsNullOrWhiteSpace(text))message = text;
+            }
         }
 
         string RunFileIndex(string command, string request, CancellationToken cancel, IProgress<string> progress)
         {
             switch(command)
             {
-                case "scan": case "search": case "scopes": case "storage": case "remove": case "inspect":
+                case "scan": case "search": case "search-preview": case "scopes": case "storage": case "remove": case "inspect":
                 case "monitor": case "watch": break;
                 default: throw new ArgumentException("Unsupported file index command.");
             }
@@ -1449,7 +1483,7 @@ namespace ReflexCore.Control
             {
                 if(child==null)throw new InvalidOperationException("The file index worker could not start.");
                 var output=ReadIndexResponse(child.StandardOutput);
-                var errors=ReadIndexProgress(child.StandardError,progress);
+                var errors=ReadIndexProgress(child.StandardError,progress,command=="search-preview");
                 var pipe=child.StandardInput.BaseStream;
                 using(cancel.Register(() => { try { pipe.Close(); } catch(IOException){} catch(ObjectDisposedException){} }))
                 {

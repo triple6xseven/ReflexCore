@@ -10,6 +10,8 @@ Select a result to inspect fresh metadata or copy the displayed path. The contai
 
 Combining an extension with a location uses an optional index over the selected scope and its directories. Earlier databases keep their existing search behavior until the next successful snapshot prepares the index. The first page and exact match count use the same snapshot generation.
 
+Studio can show ordered results while the exact count is running. **Counting matches…** indicates that the current rows are available and the total is pending. A superseded search is cancelled. If counting fails after a page is shown, those cached rows remain visible and next-page navigation waits for a verified total.
+
 **Refresh scope** takes another snapshot. The previous committed generation stays available while a refresh runs. **Stop indexing** requests cancellation of the owned worker. A cancellation before commit preserves the previous snapshot. **Remove scope** only removes index metadata. Source folders, file contents and shell preferences are read-only.
 
 ## Live monitoring
@@ -35,5 +37,7 @@ The runtime applies the current user's filesystem permissions and avoids followi
 The index reports logical size per visible path, including accessible hard-link aliases. Volume capacity comes from a separate live Windows disk-space query. Physical allocation is unavailable in this version. Indexed sizes do not determine deletability or recoverable space. Growth compares two complete snapshots of the same identified scope and is unknown if that comparison is unavailable. Unsupported or corrupt databases fail closed and remain in place for recovery. The private index assumes the profile is protected from concurrent modification by other software. Scope removal removes active metadata without promising secure erasure of old database pages.
 
 No models, network service, privileged volume access or external MCP tools participate in this workspace. The Skill Library registers scoped search, metadata inspection and storage summary. Studio invokes these typed operations through the same native entry point a future cognitive consumer can use. General Agent access remains separate. Development acceptance uses generated files to check source preservation, search, storage readback, cancellation and restart.
+
+The Studio worker publishes its first ordered page and computes the exact count in one SQLite read transaction. Both responses carry the request ID, scope, generation and page bounds. The legacy synchronous search operation and the registered snapshot skill keep their existing response contract. Closing the Studio request pipe interrupts either query phase. The worker limits native preview searches to 12 seconds and releases the snapshot on cancellation or delivery failure.
 
 See the [source review](FILE-INTELLIGENCE-REFERENCES.md) and [runtime architecture](COGNITIVE-RUNTIME.md).

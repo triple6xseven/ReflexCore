@@ -297,10 +297,15 @@ public sealed partial class StudioWindow
             statistics.Text = $"Index database · {Size(indexBytes)}\n" +
                 $"Scope listing · {(scopeLoadMs.HasValue ? $"{scopeLoadMs:N1} ms" : "Unavailable")}\n" +
                 $"Engine search · {latency}";
+            if (engineFirstPageMs.HasValue || engineCountMs.HasValue || firstPageLayoutMs.HasValue || exactCountReadyMs.HasValue)
+                statistics.Text += $"\nLatest search · native page {Timing(engineFirstPageMs)} · native count {Timing(engineCountMs)}\n" +
+                    $"From search input · grid ready {Timing(firstPageLayoutMs)} · exact count {Timing(exactCountReadyMs)}";
             if (scope == null) liveActivityText.Text = "";
             else statistics.Text += $"\n{RenderMonitorStats(scope)}";
             if (scope != null) statistics.Text += $"\nSnapshot generation · {scope.generation:N0}\n" +
                 $"Scope coverage · {Coverage(scope)}\n{scope.files:N0} files · {scope.dirs:N0} folders · {scope.skipped:N0} skipped";
+
+            static string Timing(double? milliseconds) => milliseconds.HasValue ? $"{milliseconds:N1} ms" : "Unavailable";
         }
 
         FrameworkElement BuildScopeEnrollment(out Action show)

@@ -9,15 +9,18 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, Tra
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 use std::fs::File;
-use std::io::{self, BufRead, Read};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_ENTRIES: i64 = 1_000_000;
 const MAX_SCOPES: i64 = 24;
 const MAX_DEPTH: usize = 96;
 const MAX_PAGE: u32 = 200;
+const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
+const PREVIEW_TIMEOUT: Duration = Duration::from_secs(12);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -407,6 +410,13 @@ struct Search {
     generation: Option<i64>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SearchPreview {
+    query_id: i64,
+    query: Search,
+}
+
 #[derive(Serialize)]
 struct Entry {
     id: i64,
@@ -462,6 +472,14 @@ fn entry_row(row: &Row, scope: &Scope) -> rusqlite::Result<Entry> {
 }
 
 fn search(db: &mut Connection, query: Search) -> Result<Json> {
+    search_page(db, query, None)
+}
+
+fn search_page(
+    db: &mut Connection,
+    query: Search,
+    mut preview: Option<&mut dyn FnMut(Json) -> Result<()>>,
+) -> Result<Json> {
     let start = Instant::now();
     let tx = db.transaction()?;
     let scope = load_scope(&tx, query.scope)?;
@@ -572,29 +590,135 @@ fn search(db: &mut Connection, query: Search) -> Result<Json> {
     } else {
         "FROM entry e"
     };
-    let total: i64 = tx.query_row(
-        &format!("SELECT count(*) {count_tables} WHERE {predicate}"),
-        params_from_iter(values.iter()),
-        |row| row.get(0),
-    )?;
-    values.extend([
+    let count = || {
+        tx.query_row(
+            &format!("SELECT count(*) {count_tables} WHERE {predicate}"),
+            params_from_iter(values.iter()),
+            |row| row.get::<_, i64>(0),
+        )
+    };
+    let legacy_total = preview.is_none().then(count).transpose()?;
+    let range = [
         Value::Integer(i64::from(size)),
         Value::Integer(i64::from(offset)),
-    ]);
+    ];
     let data = {
         let mut stmt = tx.prepare(&format!(
             "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES} WHERE {predicate}
             ORDER BY {sort},e.id {direction} LIMIT ? OFFSET ?"
         ))?;
-        let results = stmt.query_map(params_from_iter(values.iter()), |row| {
+        let results = stmt.query_map(params_from_iter(values.iter().chain(&range)), |row| {
             entry_row(row, &scope)
         })?;
         results.collect::<rusqlite::Result<Vec<_>>>()?
     };
-    Ok(json!({
+    let page_elapsed = start.elapsed().as_secs_f64() * 1000.0;
+    if let Some(publish) = preview.as_mut() {
+        publish(json!({
+            "phase":"first_page", "scope":scope.id, "generation":scope.generation,
+            "offset":offset, "limit":size, "rows":data, "elapsed_ms":page_elapsed,
+            "freshness":"cached"
+        }))?;
+    }
+    let count_start = Instant::now();
+    let total = legacy_total.map_or_else(count, Ok)?;
+    let count_elapsed = count_start.elapsed().as_secs_f64() * 1000.0;
+    let mut response = json!({
         "scope": scope.id, "generation": scope.generation, "rows":data, "total":total,
         "elapsed_ms": start.elapsed().as_secs_f64()*1000.0, "freshness":"cached"
-    }))
+    });
+    if preview.is_some() {
+        response["offset"] = offset.into();
+        response["limit"] = size.into();
+        response["page_elapsed_ms"] = page_elapsed.into();
+        response["count_elapsed_ms"] = count_elapsed.into();
+    }
+    Ok(response)
+}
+
+fn preview_search(db: &mut Connection, input: &[u8]) -> Result<Json> {
+    let SearchPreview { query_id, query } = decode(input)?;
+    if query_id <= 0 {
+        return Err("Expected a positive search query identity".into());
+    }
+    if query.generation.is_none_or(|generation| generation <= 0) {
+        return Err("Expected the indexed snapshot generation".into());
+    }
+    let cancel = until_input_closes();
+    let deadline = Instant::now() + PREVIEW_TIMEOUT;
+    let interrupted = {
+        let cancel = cancel.clone();
+        move || cancel.load(Ordering::Acquire) || Instant::now() >= deadline
+    };
+    let mut publish = |mut page: Json| {
+        page["query_id"] = query_id.into();
+        publish_first_page(page, &cancel, deadline)
+    };
+    let result = search_with_cancellation(db, query, interrupted, &mut publish);
+    check_preview(&cancel, deadline)?;
+    let mut page = result?;
+    page["query_id"] = query_id.into();
+    Ok(page)
+}
+
+fn search_with_cancellation(
+    db: &mut Connection,
+    query: Search,
+    interrupted: impl FnMut() -> bool + Send + 'static,
+    publish: &mut dyn FnMut(Json) -> Result<()>,
+) -> Result<Json> {
+    db.progress_handler(1_000, Some(interrupted))?;
+    let result = search_page(db, query, Some(publish));
+    db.progress_handler(0, None::<fn() -> bool>)?;
+    // SQLite can interrupt the transaction's implicit rollback as well.
+    // With the hook removed, release its snapshot before returning.
+    if !db.is_autocommit() {
+        db.execute_batch("ROLLBACK")?;
+    }
+    result
+}
+
+fn check_preview(cancel: &AtomicBool, deadline: Instant) -> Result<()> {
+    if cancel.load(Ordering::Acquire) {
+        return Err("File search cancelled".into());
+    }
+    if Instant::now() >= deadline {
+        return Err("File search exceeded its time limit".into());
+    }
+    Ok(())
+}
+
+fn publish_first_page(page: Json, cancel: &AtomicBool, deadline: Instant) -> Result<()> {
+    check_preview(cancel, deadline)?;
+    let bytes = serde_json::to_vec(&page)?;
+    if bytes.len() >= MAX_PREVIEW_BYTES {
+        // The terminal response remains available within the existing transport limit.
+        return Ok(());
+    }
+    write_search_message(bytes, cancel, deadline)
+}
+
+fn write_search_message(bytes: Vec<u8>, cancel: &AtomicBool, deadline: Instant) -> Result<()> {
+    let (done, completion) = mpsc::sync_channel(1);
+    // A caller can stop reading mid-frame. Keep any blocked pipe write off
+    // the SQLite owner so EOF or the deadline can release the snapshot.
+    std::thread::Builder::new().spawn(move || {
+        let mut output = io::stderr().lock();
+        let result = output
+            .write_all(&bytes)
+            .and_then(|()| output.write_all(b"\n"));
+        let _ = done.send(result.and_then(|()| output.flush()));
+    })?;
+    loop {
+        check_preview(cancel, deadline)?;
+        match completion.recv_timeout(Duration::from_millis(25)) {
+            Ok(result) => return Ok(result?),
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("File search preview delivery failed".into());
+            }
+        }
+    }
 }
 
 fn live_scope(scope: &Scope) -> Result<local_files::Directory> {
@@ -732,8 +856,8 @@ fn read_skill(db: &mut Connection, skill: Operation, input: &[u8]) -> Result<Jso
     Ok(observation)
 }
 
-fn until_input_closes() -> std::sync::Arc<AtomicBool> {
-    let cancel = std::sync::Arc::new(AtomicBool::new(false));
+fn until_input_closes() -> Arc<AtomicBool> {
+    let cancel = Arc::new(AtomicBool::new(false));
     let closed = cancel.clone();
     std::thread::spawn(move || {
         let _ = io::stdin().read(&mut [0]);
@@ -750,6 +874,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                     operation.as_str(),
                     "scan"
                         | "search"
+                        | "search-preview"
                         | "scopes"
                         | "storage"
                         | "inspect"
@@ -761,7 +886,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                 operation.as_str()
             }
             _ => return Err(
-                "Expected files scan, search, scopes, inspect, storage, remove, monitor, or watch"
+                "Expected files scan, search, search-preview, scopes, inspect, storage, remove, monitor, or watch"
                     .into(),
             ),
         };
@@ -798,6 +923,20 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             live::watch(&mut db, request.scope, &private_dir, &until_input_closes())?
         }
         "search" => read_skill(&mut db, Operation::SearchFilesystemSnapshot, &input)?,
+        "search-preview" => match preview_search(&mut db, &input) {
+            Ok(page) => page,
+            Err(error) => {
+                drop(db);
+                // The failed caller may still be holding a full stderr pipe.
+                // Do not hand its error to the main function's blocking stderr.
+                let _ = write_search_message(
+                    error.to_string().into_bytes(),
+                    &AtomicBool::new(false),
+                    Instant::now() + Duration::from_millis(200),
+                );
+                std::process::exit(1);
+            }
+        },
         "inspect" => read_skill(&mut db, Operation::InspectFilesystemEntry, &input)?,
         "storage" => read_skill(&mut db, Operation::SummarizeFilesystemStorage, &input)?,
         "remove" => {
