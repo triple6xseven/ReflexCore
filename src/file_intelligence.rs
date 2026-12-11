@@ -130,7 +130,12 @@ impl scan_walk::Sink for SqlScan<'_> {
         Ok(self.insert_dir.insert(params![self.scope, relative, key])?)
     }
 
-    fn entry(&mut self, parent: i64, entry: windows::Observation) -> Result<()> {
+    fn entry(
+        &mut self,
+        parent: i64,
+        entry: windows::Observation,
+        _directory: Option<&std::fs::File>,
+    ) -> Result<()> {
         self.insert_entry.execute(params![
             self.scope,
             parent,

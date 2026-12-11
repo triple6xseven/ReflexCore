@@ -14,7 +14,7 @@ In one owned WinForms copy comparison, both the typed composition and warm Qwen3
 
 A selected folder becomes a reusable local metadata scope for file search, storage review and fresh inspection. The work is useful without a model and gives future typed skills an observation boundary. Windows measurements separate first-page latency from exact count latency, private memory from working set, and logical size from allocation. The shipping index supports scoped live refresh. Native FIDX research targets lower snapshot and import costs while preserving full validation. [Usage and architecture status](FILE-INTELLIGENCE.md) · [Windows measurements](BENCHMARKS.md#file-intelligence-selective-exact-counts)
 
-The standalone FIDX scan benchmark pairs two modes on each of two version-pinned real file trees on Windows. The larger tree contains the project and 125 checksum-verified Cargo archives. The run publishes process, memory and storage samples with full snapshot and source readback. [Real NTFS protocol and measured costs](BENCHMARKS.md#file-intelligence-real-ntfs-link-witness-cost).
+The standalone FIDX scan benchmark uses two version-pinned real file trees on the same Windows laptop. The larger tree contains the project and 125 checksum-verified Cargo archives. The follow-up measures metadata-only scans, the original link-witness mode, and reused directory handles with full snapshot and source readback. [Real NTFS timings, memory and raw samples](BENCHMARKS.md#file-intelligence-borrowed-directory-handles).
 
 ## Window capture and observation quality
 

@@ -11,12 +11,19 @@ pub(super) const MAX_ENTRIES: i64 = 1_000_000;
 pub(super) const MAX_DEPTH: usize = 96;
 
 /// Receive the traversal's directory keys, row observations and subtree totals
-/// in walk order. The sink owns staging and decides when to publish.
+/// in walk order. A full walk lends the current enumeration handle for the
+/// duration of an entry callback. Targeted reconciliations can pass no handle.
+/// The sink owns staging and decides when to publish.
 pub(super) trait Sink {
     type DirectoryId: Copy;
 
     fn directory(&mut self, relative: &str, key: String) -> Result<Self::DirectoryId>;
-    fn entry(&mut self, parent: Self::DirectoryId, entry: windows::Observation) -> Result<()>;
+    fn entry(
+        &mut self,
+        parent: Self::DirectoryId,
+        entry: windows::Observation,
+        directory: Option<&File>,
+    ) -> Result<()>;
     fn totals(&mut self, id: Self::DirectoryId, totals: &Totals) -> Result<()>;
 }
 
@@ -102,8 +109,9 @@ impl<'a, S: Sink> ScanWork<'a, S> {
         &mut self,
         parent: S::DirectoryId,
         entry: windows::Observation,
+        directory: Option<&File>,
     ) -> Result<()> {
-        self.sink.entry(parent, entry)
+        self.sink.entry(parent, entry, directory)
     }
 
     fn check(&mut self) -> Result<()> {
@@ -201,7 +209,7 @@ impl<'a, S: Sink> ScanWork<'a, S> {
                 })
             };
             if let Some(sub) = sub {
-                self.insert(id, observed)?;
+                self.insert(id, observed, Some(reader.handle()))?;
                 totals.add(sub)?;
             }
         }

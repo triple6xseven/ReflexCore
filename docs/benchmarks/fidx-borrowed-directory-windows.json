@@ -1,0 +1,2270 @@
+{
+  "schema": "reflexcore.file_intelligence.fidx_borrowed_directory_public.v1",
+  "candidate_source_commit": "9a86c334ef8618755209927feef02dca8a8c2d7f",
+  "candidate_binary_sha256": "587dfbcb1ec8e7c5437bacdc5f490bb860cda6a78f169484bccdffee835d2000",
+  "baseline_source_commit": "3545340d9b416f9e8f47b6d34e90dbf7882ef6d8",
+  "baseline_binary_sha256": "cbc9f0cea71d1ade222c9b5b3a4650796e2666ff965f701cefa8486a3b1d55cc",
+  "benchmark_sha256": "b5f7e99a0f3156f94ecb19bca8f4f83c8f601eb649f3dbd570ad453911a0a733",
+  "corpus_helper_sha256": "71054b8d97cc5341cf2489a89aadcb623c0b97f137a4f676e3c7a0e78d9d75ab",
+  "hardware": {
+    "cpu": "AMD Ryzen 5 4600H with Radeon Graphics",
+    "physical_cores": 6,
+    "logical_processors": 12,
+    "windows": "Microsoft Windows 11 Pro",
+    "windows_build": "26300",
+    "installed_ram_bytes": 8589934592,
+    "visible_ram_bytes": 7915913216,
+    "filesystem": "NTFS",
+    "allocation_unit_bytes": 4096,
+    "disk_bus": "NVMe",
+    "physical_media": [
+      "SSD"
+    ],
+    "python": "3.13.0"
+  },
+  "protocol": {
+    "sample": "One fixed NTFS fixture root per corpus. Fresh workers and three warmup groups. Eighteen measured groups balanced across all six arm orders. All arms use equivalent v5 observations created by the original binary.",
+    "cache": "Filesystem cache not flushed after materialization or between runs.",
+    "negative_runs_excluded": [
+      {
+        "corpus": "project-deps",
+        "accepted_groups_before_failure": 7,
+        "reason": "A refresh changed source metadata in the fixed-tree measurement"
+      },
+      {
+        "corpus": "project-deps",
+        "accepted_groups_before_failure": 0,
+        "reason": "resume did not publish exactly once"
+      }
+    ]
+  },
+  "profiles": {
+    "project": {
+      "corpus": {
+        "profile": "project",
+        "revision": "3545340d9b416f9e8f47b6d34e90dbf7882ef6d8",
+        "git_tree": "4fe249f035ac8ffc9cda03bc41230e28aef63b70",
+        "project": {
+          "files": 670,
+          "directories": 64,
+          "logical_bytes": 52953266
+        },
+        "files": 670,
+        "directories": 64,
+        "logical_bytes": 52953266
+      },
+      "observation_per_arm": {
+        "coverage": "complete",
+        "rows": 733,
+        "files": 670,
+        "dirs": 64,
+        "skipped": 0
+      },
+      "expected_excluded_roots": [],
+      "warmup_groups": 3,
+      "materialization_ms": 6835.876,
+      "source_preserved": true,
+      "summary": {
+        "enumeration_ms": {
+          "metadata_median": 9.0,
+          "link_witness_median": 43.0,
+          "paired_delta_median": 34.0,
+          "paired_delta_minimum": 33,
+          "paired_delta_maximum": 40,
+          "baseline_link_witness_median": 92.0,
+          "candidate_vs_baseline_delta_median": -49.0,
+          "candidate_vs_baseline_delta_minimum": -51,
+          "candidate_vs_baseline_delta_maximum": -45
+        },
+        "process_ms": {
+          "metadata_median": 58.361,
+          "link_witness_median": 91.319,
+          "paired_delta_median": 35.476,
+          "paired_delta_minimum": 29.976,
+          "paired_delta_maximum": 53.839,
+          "baseline_link_witness_median": 140.058,
+          "candidate_vs_baseline_delta_median": -47.666,
+          "candidate_vs_baseline_delta_minimum": -54.334,
+          "candidate_vs_baseline_delta_maximum": -28.878
+        },
+        "publication_and_exit_ms": {
+          "metadata_median": 5.136,
+          "link_witness_median": 5.047,
+          "paired_delta_median": 0.093,
+          "paired_delta_minimum": -1.493,
+          "paired_delta_maximum": 1.296,
+          "baseline_link_witness_median": 5.188,
+          "candidate_vs_baseline_delta_median": 0.03,
+          "candidate_vs_baseline_delta_minimum": -0.98,
+          "candidate_vs_baseline_delta_maximum": 1.631
+        },
+        "cpu_ms": {
+          "metadata_median": 31.25,
+          "link_witness_median": 78.125,
+          "paired_delta_median": 46.875,
+          "paired_delta_minimum": 0.0,
+          "paired_delta_maximum": 62.5,
+          "baseline_link_witness_median": 109.375,
+          "candidate_vs_baseline_delta_median": -31.25,
+          "candidate_vs_baseline_delta_minimum": -78.125,
+          "candidate_vs_baseline_delta_maximum": 0.0
+        },
+        "peak_working_set_bytes": {
+          "metadata_median": 6797312.0,
+          "link_witness_median": 6809600.0,
+          "paired_delta_median": 4096.0,
+          "paired_delta_minimum": -28672,
+          "paired_delta_maximum": 36864,
+          "baseline_link_witness_median": 6832128.0,
+          "candidate_vs_baseline_delta_median": -28672.0,
+          "candidate_vs_baseline_delta_minimum": -90112,
+          "candidate_vs_baseline_delta_maximum": -4096
+        },
+        "stage_private_commit_bytes": {
+          "metadata_median": 2701312.0,
+          "link_witness_median": 2715648.0,
+          "paired_delta_median": 12288.0,
+          "paired_delta_minimum": -12288,
+          "paired_delta_maximum": 45056,
+          "baseline_link_witness_median": 2707456.0,
+          "candidate_vs_baseline_delta_median": 8192.0,
+          "candidate_vs_baseline_delta_minimum": -20480,
+          "candidate_vs_baseline_delta_maximum": 32768
+        },
+        "logical_bytes": {
+          "metadata_median": 107053.0,
+          "link_witness_median": 107053.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0,
+          "baseline_link_witness_median": 107053.0,
+          "candidate_vs_baseline_delta_median": 0.0,
+          "candidate_vs_baseline_delta_minimum": 0,
+          "candidate_vs_baseline_delta_maximum": 0
+        },
+        "allocated_bytes": {
+          "metadata_median": 110592.0,
+          "link_witness_median": 110592.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0,
+          "baseline_link_witness_median": 110592.0,
+          "candidate_vs_baseline_delta_median": 0.0,
+          "candidate_vs_baseline_delta_minimum": 0,
+          "candidate_vs_baseline_delta_maximum": 0
+        }
+      },
+      "samples": [
+        {
+          "group": 0,
+          "order": [
+            "metadata",
+            "baseline_link_witness",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 60.646,
+              "start_to_publish_permit_ms": 55.971,
+              "publication_and_exit_ms": 4.674,
+              "cpu_ms": 15.625,
+              "peak_working_set_bytes": 6782976,
+              "stage_private_commit_bytes": 2703360,
+              "stage_live_working_set_bytes": 6352896,
+              "stage_page_faults": 2511,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 97,
+              "process_ms": 143.299,
+              "start_to_publish_permit_ms": 138.113,
+              "publication_and_exit_ms": 5.186,
+              "cpu_ms": 109.375,
+              "peak_working_set_bytes": 6836224,
+              "stage_private_commit_bytes": 2691072,
+              "stage_live_working_set_bytes": 6340608,
+              "stage_page_faults": 2658,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 49,
+              "process_ms": 99.416,
+              "start_to_publish_permit_ms": 94.333,
+              "publication_and_exit_ms": 5.083,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6799360,
+              "stage_private_commit_bytes": 2707456,
+              "stage_live_working_set_bytes": 6356992,
+              "stage_page_faults": 2409,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 1,
+          "order": [
+            "metadata",
+            "link_witness",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 11,
+              "process_ms": 61.385,
+              "start_to_publish_permit_ms": 56.426,
+              "publication_and_exit_ms": 4.959,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6819840,
+              "stage_private_commit_bytes": 2695168,
+              "stage_live_working_set_bytes": 6344704,
+              "stage_page_faults": 2530,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 94,
+              "process_ms": 145.886,
+              "start_to_publish_permit_ms": 140.607,
+              "publication_and_exit_ms": 5.279,
+              "cpu_ms": 125.0,
+              "peak_working_set_bytes": 6815744,
+              "stage_private_commit_bytes": 2703360,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2668,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 44,
+              "process_ms": 91.552,
+              "start_to_publish_permit_ms": 85.822,
+              "publication_and_exit_ms": 5.73,
+              "cpu_ms": 125.0,
+              "peak_working_set_bytes": 6811648,
+              "stage_private_commit_bytes": 2727936,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2476,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 2,
+          "order": [
+            "baseline_link_witness",
+            "metadata",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 61.265,
+              "start_to_publish_permit_ms": 55.384,
+              "publication_and_exit_ms": 5.881,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6811648,
+              "stage_private_commit_bytes": 2695168,
+              "stage_live_working_set_bytes": 6344704,
+              "stage_page_faults": 2488,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 94,
+              "process_ms": 140.753,
+              "start_to_publish_permit_ms": 135.803,
+              "publication_and_exit_ms": 4.95,
+              "cpu_ms": 125.0,
+              "peak_working_set_bytes": 6848512,
+              "stage_private_commit_bytes": 2699264,
+              "stage_live_working_set_bytes": 6361088,
+              "stage_page_faults": 2653,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 43,
+              "process_ms": 97.173,
+              "start_to_publish_permit_ms": 92.13,
+              "publication_and_exit_ms": 5.043,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6815744,
+              "stage_private_commit_bytes": 2711552,
+              "stage_live_working_set_bytes": 6365184,
+              "stage_page_faults": 2461,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 3,
+          "order": [
+            "baseline_link_witness",
+            "link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 10,
+              "process_ms": 61.535,
+              "start_to_publish_permit_ms": 55.328,
+              "publication_and_exit_ms": 6.207,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6819840,
+              "stage_private_commit_bytes": 2699264,
+              "stage_live_working_set_bytes": 6336512,
+              "stage_page_faults": 2518,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 92,
+              "process_ms": 142.088,
+              "start_to_publish_permit_ms": 136.527,
+              "publication_and_exit_ms": 5.562,
+              "cpu_ms": 109.375,
+              "peak_working_set_bytes": 6807552,
+              "stage_private_commit_bytes": 2707456,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2670,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 45,
+              "process_ms": 97.602,
+              "start_to_publish_permit_ms": 92.887,
+              "publication_and_exit_ms": 4.714,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6799360,
+              "stage_private_commit_bytes": 2707456,
+              "stage_live_working_set_bytes": 6356992,
+              "stage_page_faults": 2503,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 4,
+          "order": [
+            "link_witness",
+            "metadata",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 10,
+              "process_ms": 59.311,
+              "start_to_publish_permit_ms": 53.365,
+              "publication_and_exit_ms": 5.947,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6787072,
+              "stage_private_commit_bytes": 2691072,
+              "stage_live_working_set_bytes": 6340608,
+              "stage_page_faults": 2531,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 92,
+              "process_ms": 142.028,
+              "start_to_publish_permit_ms": 137.213,
+              "publication_and_exit_ms": 4.815,
+              "cpu_ms": 125.0,
+              "peak_working_set_bytes": 6848512,
+              "stage_private_commit_bytes": 2703360,
+              "stage_live_working_set_bytes": 6356992,
+              "stage_page_faults": 2665,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 44,
+              "process_ms": 113.15,
+              "start_to_publish_permit_ms": 108.272,
+              "publication_and_exit_ms": 4.878,
+              "cpu_ms": 93.75,
+              "peak_working_set_bytes": 6811648,
+              "stage_private_commit_bytes": 2736128,
+              "stage_live_working_set_bytes": 6377472,
+              "stage_page_faults": 2464,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 5,
+          "order": [
+            "link_witness",
+            "baseline_link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 8,
+              "process_ms": 62.239,
+              "start_to_publish_permit_ms": 57.149,
+              "publication_and_exit_ms": 5.09,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6832128,
+              "stage_private_commit_bytes": 2715648,
+              "stage_live_working_set_bytes": 6356992,
+              "stage_page_faults": 2480,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 97,
+              "process_ms": 147.545,
+              "start_to_publish_permit_ms": 142.178,
+              "publication_and_exit_ms": 5.367,
+              "cpu_ms": 109.375,
+              "peak_working_set_bytes": 6840320,
+              "stage_private_commit_bytes": 2707456,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2655,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 48,
+              "process_ms": 95.453,
+              "start_to_publish_permit_ms": 90.06,
+              "publication_and_exit_ms": 5.393,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6832128,
+              "stage_private_commit_bytes": 2727936,
+              "stage_live_working_set_bytes": 6410240,
+              "stage_page_faults": 2528,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 6,
+          "order": [
+            "metadata",
+            "baseline_link_witness",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 10,
+              "process_ms": 59.988,
+              "start_to_publish_permit_ms": 54.35,
+              "publication_and_exit_ms": 5.638,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6819840,
+              "stage_private_commit_bytes": 2699264,
+              "stage_live_working_set_bytes": 6348800,
+              "stage_page_faults": 2529,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 91,
+              "process_ms": 140.095,
+              "start_to_publish_permit_ms": 135.27,
+              "publication_and_exit_ms": 4.825,
+              "cpu_ms": 125.0,
+              "peak_working_set_bytes": 6844416,
+              "stage_private_commit_bytes": 2695168,
+              "stage_live_working_set_bytes": 6356992,
+              "stage_page_faults": 2678,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 43,
+              "process_ms": 89.964,
+              "start_to_publish_permit_ms": 84.911,
+              "publication_and_exit_ms": 5.052,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6807552,
+              "stage_private_commit_bytes": 2703360,
+              "stage_live_working_set_bytes": 6365184,
+              "stage_page_faults": 2513,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 7,
+          "order": [
+            "metadata",
+            "link_witness",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 8,
+              "process_ms": 59.671,
+              "start_to_publish_permit_ms": 54.576,
+              "publication_and_exit_ms": 5.095,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6811648,
+              "stage_private_commit_bytes": 2715648,
+              "stage_live_working_set_bytes": 6356992,
+              "stage_page_faults": 2441,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 93,
+              "process_ms": 139.589,
+              "start_to_publish_permit_ms": 134.389,
+              "publication_and_exit_ms": 5.199,
+              "cpu_ms": 125.0,
+              "peak_working_set_bytes": 6819840,
+              "stage_private_commit_bytes": 2699264,
+              "stage_live_working_set_bytes": 6369280,
+              "stage_page_faults": 2685,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 43,
+              "process_ms": 90.335,
+              "start_to_publish_permit_ms": 85.101,
+              "publication_and_exit_ms": 5.234,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6803456,
+              "stage_private_commit_bytes": 2703360,
+              "stage_live_working_set_bytes": 6356992,
+              "stage_page_faults": 2486,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 8,
+          "order": [
+            "baseline_link_witness",
+            "metadata",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 56.465,
+              "start_to_publish_permit_ms": 51.087,
+              "publication_and_exit_ms": 5.378,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6795264,
+              "stage_private_commit_bytes": 2707456,
+              "stage_live_working_set_bytes": 6348800,
+              "stage_page_faults": 2471,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 94,
+              "process_ms": 143.013,
+              "start_to_publish_permit_ms": 137.582,
+              "publication_and_exit_ms": 5.431,
+              "cpu_ms": 109.375,
+              "peak_working_set_bytes": 6815744,
+              "stage_private_commit_bytes": 2699264,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2693,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 44,
+              "process_ms": 91.365,
+              "start_to_publish_permit_ms": 86.322,
+              "publication_and_exit_ms": 5.043,
+              "cpu_ms": 93.75,
+              "peak_working_set_bytes": 6782976,
+              "stage_private_commit_bytes": 2727936,
+              "stage_live_working_set_bytes": 6385664,
+              "stage_page_faults": 2517,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 9,
+          "order": [
+            "baseline_link_witness",
+            "link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 54.506,
+              "start_to_publish_permit_ms": 49.328,
+              "publication_and_exit_ms": 5.178,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6799360,
+              "stage_private_commit_bytes": 2719744,
+              "stage_live_working_set_bytes": 6356992,
+              "stage_page_faults": 2493,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 90,
+              "process_ms": 135.819,
+              "start_to_publish_permit_ms": 130.713,
+              "publication_and_exit_ms": 5.106,
+              "cpu_ms": 93.75,
+              "peak_working_set_bytes": 6823936,
+              "stage_private_commit_bytes": 2711552,
+              "stage_live_working_set_bytes": 6381568,
+              "stage_page_faults": 2690,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 45,
+              "process_ms": 91.273,
+              "start_to_publish_permit_ms": 86.555,
+              "publication_and_exit_ms": 4.719,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6791168,
+              "stage_private_commit_bytes": 2715648,
+              "stage_live_working_set_bytes": 6377472,
+              "stage_page_faults": 2495,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 10,
+          "order": [
+            "link_witness",
+            "metadata",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 52.737,
+              "start_to_publish_permit_ms": 47.922,
+              "publication_and_exit_ms": 4.814,
+              "cpu_ms": 15.625,
+              "peak_working_set_bytes": 6791168,
+              "stage_private_commit_bytes": 2699264,
+              "stage_live_working_set_bytes": 6340608,
+              "stage_page_faults": 2526,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 92,
+              "process_ms": 140.021,
+              "start_to_publish_permit_ms": 134.478,
+              "publication_and_exit_ms": 5.544,
+              "cpu_ms": 109.375,
+              "peak_working_set_bytes": 6848512,
+              "stage_private_commit_bytes": 2736128,
+              "stage_live_working_set_bytes": 6389760,
+              "stage_page_faults": 2674,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 43,
+              "process_ms": 90.914,
+              "start_to_publish_permit_ms": 86.054,
+              "publication_and_exit_ms": 4.86,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6828032,
+              "stage_private_commit_bytes": 2719744,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2479,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 11,
+          "order": [
+            "link_witness",
+            "baseline_link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 59.076,
+              "start_to_publish_permit_ms": 53.858,
+              "publication_and_exit_ms": 5.217,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6791168,
+              "stage_private_commit_bytes": 2703360,
+              "stage_live_working_set_bytes": 6348800,
+              "stage_page_faults": 2469,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 96,
+              "process_ms": 148.496,
+              "start_to_publish_permit_ms": 143.175,
+              "publication_and_exit_ms": 5.321,
+              "cpu_ms": 125.0,
+              "peak_working_set_bytes": 6828032,
+              "stage_private_commit_bytes": 2719744,
+              "stage_live_working_set_bytes": 6381568,
+              "stage_page_faults": 2671,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 47,
+              "process_ms": 102.665,
+              "start_to_publish_permit_ms": 97.218,
+              "publication_and_exit_ms": 5.448,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6803456,
+              "stage_private_commit_bytes": 2719744,
+              "stage_live_working_set_bytes": 6365184,
+              "stage_page_faults": 2486,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 12,
+          "order": [
+            "metadata",
+            "baseline_link_witness",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 54.446,
+              "start_to_publish_permit_ms": 49.812,
+              "publication_and_exit_ms": 4.634,
+              "cpu_ms": 15.625,
+              "peak_working_set_bytes": 6795264,
+              "stage_private_commit_bytes": 2699264,
+              "stage_live_working_set_bytes": 6348800,
+              "stage_page_faults": 2532,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 93,
+              "process_ms": 139.879,
+              "start_to_publish_permit_ms": 133.801,
+              "publication_and_exit_ms": 6.078,
+              "cpu_ms": 109.375,
+              "peak_working_set_bytes": 6811648,
+              "stage_private_commit_bytes": 2686976,
+              "stage_live_working_set_bytes": 6348800,
+              "stage_page_faults": 2657,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 43,
+              "process_ms": 89.49,
+              "start_to_publish_permit_ms": 84.392,
+              "publication_and_exit_ms": 5.098,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6799360,
+              "stage_private_commit_bytes": 2711552,
+              "stage_live_working_set_bytes": 6365184,
+              "stage_page_faults": 2494,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 13,
+          "order": [
+            "metadata",
+            "link_witness",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 54.992,
+              "start_to_publish_permit_ms": 49.815,
+              "publication_and_exit_ms": 5.178,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6787072,
+              "stage_private_commit_bytes": 2691072,
+              "stage_live_working_set_bytes": 6340608,
+              "stage_page_faults": 2530,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 89,
+              "process_ms": 134.42,
+              "start_to_publish_permit_ms": 129.577,
+              "publication_and_exit_ms": 4.843,
+              "cpu_ms": 109.375,
+              "peak_working_set_bytes": 6914048,
+              "stage_private_commit_bytes": 2711552,
+              "stage_live_working_set_bytes": 6365184,
+              "stage_page_faults": 2656,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 43,
+              "process_ms": 91.23,
+              "start_to_publish_permit_ms": 84.757,
+              "publication_and_exit_ms": 6.474,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6823936,
+              "stage_private_commit_bytes": 2719744,
+              "stage_live_working_set_bytes": 6365184,
+              "stage_page_faults": 2502,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 14,
+          "order": [
+            "baseline_link_witness",
+            "metadata",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 53.131,
+              "start_to_publish_permit_ms": 48.454,
+              "publication_and_exit_ms": 4.677,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6811648,
+              "stage_private_commit_bytes": 2711552,
+              "stage_live_working_set_bytes": 6348800,
+              "stage_page_faults": 2501,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 91,
+              "process_ms": 136.058,
+              "start_to_publish_permit_ms": 130.867,
+              "publication_and_exit_ms": 5.191,
+              "cpu_ms": 109.375,
+              "peak_working_set_bytes": 6856704,
+              "stage_private_commit_bytes": 2723840,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2655,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 42,
+              "process_ms": 92.872,
+              "start_to_publish_permit_ms": 87.923,
+              "publication_and_exit_ms": 4.949,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6782976,
+              "stage_private_commit_bytes": 2703360,
+              "stage_live_working_set_bytes": 6365184,
+              "stage_page_faults": 2524,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 15,
+          "order": [
+            "baseline_link_witness",
+            "link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 53.456,
+              "start_to_publish_permit_ms": 48.535,
+              "publication_and_exit_ms": 4.922,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6795264,
+              "stage_private_commit_bytes": 2691072,
+              "stage_live_working_set_bytes": 6336512,
+              "stage_page_faults": 2462,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 90,
+              "process_ms": 137.807,
+              "start_to_publish_permit_ms": 132.777,
+              "publication_and_exit_ms": 5.03,
+              "cpu_ms": 125.0,
+              "peak_working_set_bytes": 6815744,
+              "stage_private_commit_bytes": 2711552,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2663,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 42,
+              "process_ms": 87.046,
+              "start_to_publish_permit_ms": 82.388,
+              "publication_and_exit_ms": 4.659,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6811648,
+              "stage_private_commit_bytes": 2732032,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2460,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 16,
+          "order": [
+            "link_witness",
+            "metadata",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 57.295,
+              "start_to_publish_permit_ms": 52.692,
+              "publication_and_exit_ms": 4.603,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6778880,
+              "stage_private_commit_bytes": 2715648,
+              "stage_live_working_set_bytes": 6361088,
+              "stage_page_faults": 2489,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 92,
+              "process_ms": 137.842,
+              "start_to_publish_permit_ms": 133.118,
+              "publication_and_exit_ms": 4.724,
+              "cpu_ms": 109.375,
+              "peak_working_set_bytes": 6819840,
+              "stage_private_commit_bytes": 2715648,
+              "stage_live_working_set_bytes": 6389760,
+              "stage_page_faults": 2683,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 43,
+              "process_ms": 89.365,
+              "start_to_publish_permit_ms": 84.129,
+              "publication_and_exit_ms": 5.235,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6811648,
+              "stage_private_commit_bytes": 2711552,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2474,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 17,
+          "order": [
+            "link_witness",
+            "baseline_link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "process_ms": 57.647,
+              "start_to_publish_permit_ms": 52.281,
+              "publication_and_exit_ms": 5.367,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6803456,
+              "stage_private_commit_bytes": 2723840,
+              "stage_live_working_set_bytes": 6365184,
+              "stage_page_faults": 2481,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 89,
+              "process_ms": 136.103,
+              "start_to_publish_permit_ms": 131.363,
+              "publication_and_exit_ms": 4.74,
+              "cpu_ms": 93.75,
+              "peak_working_set_bytes": 6860800,
+              "stage_private_commit_bytes": 2732032,
+              "stage_live_working_set_bytes": 6393856,
+              "stage_page_faults": 2680,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            },
+            "link_witness": {
+              "enumeration_ms": 43,
+              "process_ms": 89.248,
+              "start_to_publish_permit_ms": 84.337,
+              "publication_and_exit_ms": 4.912,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6811648,
+              "stage_private_commit_bytes": 2715648,
+              "stage_live_working_set_bytes": 6373376,
+              "stage_page_faults": 2474,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "independent_singletons": 670,
+              "witnessed_singletons": 670
+            }
+          }
+        }
+      ]
+    },
+    "project-deps": {
+      "corpus": {
+        "profile": "project-deps",
+        "revision": "3545340d9b416f9e8f47b6d34e90dbf7882ef6d8",
+        "git_tree": "4fe249f035ac8ffc9cda03bc41230e28aef63b70",
+        "project": {
+          "files": 670,
+          "directories": 64,
+          "logical_bytes": 52953266
+        },
+        "cargo_registry": {
+          "lock_sha256": "0234c13b4f9650e66a095d860143f5966357261494c1fad3d4691bc38fb80d21",
+          "package_count": 125,
+          "files": 8362,
+          "directories": 1985,
+          "logical_bytes": 225679932
+        },
+        "files": 9032,
+        "directories": 2049,
+        "logical_bytes": 278633198
+      },
+      "observation_per_arm": {
+        "coverage": "partial",
+        "rows": 11072,
+        "files": 9028,
+        "dirs": 2045,
+        "skipped": 3
+      },
+      "expected_excluded_roots": [
+        "cargo-registry/windows-0.62.2/src/Windows/Security/Credentials",
+        "cargo-registry/windows-0.62.2/src/Windows/Win32/Security/Credentials",
+        "cargo-registry/windows-sys-0.61.2/src/Windows/Win32/Security/Credentials"
+      ],
+      "warmup_groups": 3,
+      "materialization_ms": 20868.801,
+      "source_preserved": true,
+      "summary": {
+        "enumeration_ms": {
+          "metadata_median": 258.0,
+          "link_witness_median": 931.0,
+          "paired_delta_median": 670.5,
+          "paired_delta_minimum": 643,
+          "paired_delta_maximum": 752,
+          "baseline_link_witness_median": 2616.0,
+          "candidate_vs_baseline_delta_median": -1667.5,
+          "candidate_vs_baseline_delta_minimum": -1828,
+          "candidate_vs_baseline_delta_maximum": -1630
+        },
+        "process_ms": {
+          "metadata_median": 335.225,
+          "link_witness_median": 1010.072,
+          "paired_delta_median": 667.62,
+          "paired_delta_minimum": 599.319,
+          "paired_delta_maximum": 735.974,
+          "baseline_link_witness_median": 2686.464,
+          "candidate_vs_baseline_delta_median": -1667.582,
+          "candidate_vs_baseline_delta_minimum": -1828.253,
+          "candidate_vs_baseline_delta_maximum": -1627.632
+        },
+        "publication_and_exit_ms": {
+          "metadata_median": 5.944,
+          "link_witness_median": 6.381,
+          "paired_delta_median": 0.438,
+          "paired_delta_minimum": -0.897,
+          "paired_delta_maximum": 1.514,
+          "baseline_link_witness_median": 5.994,
+          "candidate_vs_baseline_delta_median": 0.211,
+          "candidate_vs_baseline_delta_minimum": -0.694,
+          "candidate_vs_baseline_delta_maximum": 1.17
+        },
+        "cpu_ms": {
+          "metadata_median": 296.875,
+          "link_witness_median": 968.75,
+          "paired_delta_median": 679.688,
+          "paired_delta_minimum": 625.0,
+          "paired_delta_maximum": 734.375,
+          "baseline_link_witness_median": 2640.625,
+          "candidate_vs_baseline_delta_median": -1671.875,
+          "candidate_vs_baseline_delta_minimum": -1828.125,
+          "candidate_vs_baseline_delta_maximum": -1593.75
+        },
+        "peak_working_set_bytes": {
+          "metadata_median": 10919936.0,
+          "link_witness_median": 10926080.0,
+          "paired_delta_median": 20480.0,
+          "paired_delta_minimum": -90112,
+          "paired_delta_maximum": 270336,
+          "baseline_link_witness_median": 10975232.0,
+          "candidate_vs_baseline_delta_median": -51200.0,
+          "candidate_vs_baseline_delta_minimum": -331776,
+          "candidate_vs_baseline_delta_maximum": 229376
+        },
+        "stage_private_commit_bytes": {
+          "metadata_median": 5963776.0,
+          "link_witness_median": 5947392.0,
+          "paired_delta_median": -10240.0,
+          "paired_delta_minimum": -73728,
+          "paired_delta_maximum": 155648,
+          "baseline_link_witness_median": 5994496.0,
+          "candidate_vs_baseline_delta_median": -43008.0,
+          "candidate_vs_baseline_delta_minimum": -102400,
+          "candidate_vs_baseline_delta_maximum": 86016
+        },
+        "logical_bytes": {
+          "metadata_median": 1847223.0,
+          "link_witness_median": 1847223.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0,
+          "baseline_link_witness_median": 1847223.0,
+          "candidate_vs_baseline_delta_median": 0.0,
+          "candidate_vs_baseline_delta_minimum": 0,
+          "candidate_vs_baseline_delta_maximum": 0
+        },
+        "allocated_bytes": {
+          "metadata_median": 1847296.0,
+          "link_witness_median": 1847296.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0,
+          "baseline_link_witness_median": 1847296.0,
+          "candidate_vs_baseline_delta_median": 0.0,
+          "candidate_vs_baseline_delta_minimum": 0,
+          "candidate_vs_baseline_delta_maximum": 0
+        }
+      },
+      "samples": [
+        {
+          "group": 0,
+          "order": [
+            "metadata",
+            "baseline_link_witness",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 254,
+              "process_ms": 336.284,
+              "start_to_publish_permit_ms": 330.271,
+              "publication_and_exit_ms": 6.012,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 10907648,
+              "stage_private_commit_bytes": 5787648,
+              "stage_live_working_set_bytes": 9801728,
+              "stage_page_faults": 13565,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2571,
+              "process_ms": 2638.7,
+              "start_to_publish_permit_ms": 2633.223,
+              "publication_and_exit_ms": 5.478,
+              "cpu_ms": 2609.375,
+              "peak_working_set_bytes": 10973184,
+              "stage_private_commit_bytes": 6021120,
+              "stage_live_working_set_bytes": 10018816,
+              "stage_page_faults": 14173,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 916,
+              "process_ms": 986.163,
+              "start_to_publish_permit_ms": 979.693,
+              "publication_and_exit_ms": 6.47,
+              "cpu_ms": 968.75,
+              "peak_working_set_bytes": 10928128,
+              "stage_private_commit_bytes": 5943296,
+              "stage_live_working_set_bytes": 9998336,
+              "stage_page_faults": 13426,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 1,
+          "order": [
+            "metadata",
+            "link_witness",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 259,
+              "process_ms": 326.841,
+              "start_to_publish_permit_ms": 321.296,
+              "publication_and_exit_ms": 5.546,
+              "cpu_ms": 312.5,
+              "peak_working_set_bytes": 10952704,
+              "stage_private_commit_bytes": 5971968,
+              "stage_live_working_set_bytes": 10006528,
+              "stage_page_faults": 13134,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2625,
+              "process_ms": 2694.855,
+              "start_to_publish_permit_ms": 2687.62,
+              "publication_and_exit_ms": 7.235,
+              "cpu_ms": 2656.25,
+              "peak_working_set_bytes": 11075584,
+              "stage_private_commit_bytes": 6037504,
+              "stage_live_working_set_bytes": 10100736,
+              "stage_page_faults": 14731,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 902,
+              "process_ms": 975.028,
+              "start_to_publish_permit_ms": 968.486,
+              "publication_and_exit_ms": 6.541,
+              "cpu_ms": 937.5,
+              "peak_working_set_bytes": 10952704,
+              "stage_private_commit_bytes": 5943296,
+              "stage_live_working_set_bytes": 9953280,
+              "stage_page_faults": 13002,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 2,
+          "order": [
+            "baseline_link_witness",
+            "metadata",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 259,
+              "process_ms": 334.165,
+              "start_to_publish_permit_ms": 328.413,
+              "publication_and_exit_ms": 5.753,
+              "cpu_ms": 312.5,
+              "peak_working_set_bytes": 10932224,
+              "stage_private_commit_bytes": 5963776,
+              "stage_live_working_set_bytes": 9998336,
+              "stage_page_faults": 12902,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2624,
+              "process_ms": 2690.592,
+              "start_to_publish_permit_ms": 2684.716,
+              "publication_and_exit_ms": 5.876,
+              "cpu_ms": 2656.25,
+              "peak_working_set_bytes": 11255808,
+              "stage_private_commit_bytes": 5976064,
+              "stage_live_working_set_bytes": 10047488,
+              "stage_page_faults": 12315,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 934,
+              "process_ms": 998.882,
+              "start_to_publish_permit_ms": 993.359,
+              "publication_and_exit_ms": 5.523,
+              "cpu_ms": 968.75,
+              "peak_working_set_bytes": 10924032,
+              "stage_private_commit_bytes": 5943296,
+              "stage_live_working_set_bytes": 9969664,
+              "stage_page_faults": 12881,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 3,
+          "order": [
+            "baseline_link_witness",
+            "link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 264,
+              "process_ms": 340.466,
+              "start_to_publish_permit_ms": 334.411,
+              "publication_and_exit_ms": 6.055,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 10936320,
+              "stage_private_commit_bytes": 5939200,
+              "stage_live_working_set_bytes": 9981952,
+              "stage_page_faults": 12809,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2544,
+              "process_ms": 2620.63,
+              "start_to_publish_permit_ms": 2615.122,
+              "publication_and_exit_ms": 5.507,
+              "cpu_ms": 2578.125,
+              "peak_working_set_bytes": 10977280,
+              "stage_private_commit_bytes": 6000640,
+              "stage_live_working_set_bytes": 10039296,
+              "stage_page_faults": 15376,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 914,
+              "process_ms": 992.998,
+              "start_to_publish_permit_ms": 987.297,
+              "publication_and_exit_ms": 5.701,
+              "cpu_ms": 937.5,
+              "peak_working_set_bytes": 11206656,
+              "stage_private_commit_bytes": 5963776,
+              "stage_live_working_set_bytes": 10010624,
+              "stage_page_faults": 13798,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 4,
+          "order": [
+            "link_witness",
+            "metadata",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 266,
+              "process_ms": 341.788,
+              "start_to_publish_permit_ms": 335.833,
+              "publication_and_exit_ms": 5.955,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 10895360,
+              "stage_private_commit_bytes": 5955584,
+              "stage_live_working_set_bytes": 9953280,
+              "stage_page_faults": 13238,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2737,
+              "process_ms": 2802.374,
+              "start_to_publish_permit_ms": 2796.411,
+              "publication_and_exit_ms": 5.963,
+              "cpu_ms": 2781.25,
+              "peak_working_set_bytes": 10985472,
+              "stage_private_commit_bytes": 5980160,
+              "stage_live_working_set_bytes": 9981952,
+              "stage_page_faults": 15025,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 934,
+              "process_ms": 1016.947,
+              "start_to_publish_permit_ms": 1010.001,
+              "publication_and_exit_ms": 6.946,
+              "cpu_ms": 953.125,
+              "peak_working_set_bytes": 10944512,
+              "stage_private_commit_bytes": 5971968,
+              "stage_live_working_set_bytes": 9994240,
+              "stage_page_faults": 13313,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 5,
+          "order": [
+            "link_witness",
+            "baseline_link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 251,
+              "process_ms": 336.771,
+              "start_to_publish_permit_ms": 331.215,
+              "publication_and_exit_ms": 5.556,
+              "cpu_ms": 265.625,
+              "peak_working_set_bytes": 10903552,
+              "stage_private_commit_bytes": 5963776,
+              "stage_live_working_set_bytes": 9965568,
+              "stage_page_faults": 13149,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2608,
+              "process_ms": 2677.549,
+              "start_to_publish_permit_ms": 2671.585,
+              "publication_and_exit_ms": 5.965,
+              "cpu_ms": 2625.0,
+              "peak_working_set_bytes": 10960896,
+              "stage_private_commit_bytes": 5984256,
+              "stage_live_working_set_bytes": 10018816,
+              "stage_page_faults": 14728,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 947,
+              "process_ms": 1024.34,
+              "start_to_publish_permit_ms": 1017.928,
+              "publication_and_exit_ms": 6.412,
+              "cpu_ms": 984.375,
+              "peak_working_set_bytes": 10981376,
+              "stage_private_commit_bytes": 5943296,
+              "stage_live_working_set_bytes": 9957376,
+              "stage_page_faults": 13656,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 6,
+          "order": [
+            "metadata",
+            "baseline_link_witness",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 253,
+              "process_ms": 332.509,
+              "start_to_publish_permit_ms": 326.162,
+              "publication_and_exit_ms": 6.347,
+              "cpu_ms": 281.25,
+              "peak_working_set_bytes": 10874880,
+              "stage_private_commit_bytes": 5951488,
+              "stage_live_working_set_bytes": 9961472,
+              "stage_page_faults": 13036,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2590,
+              "process_ms": 2655.49,
+              "start_to_publish_permit_ms": 2649.534,
+              "publication_and_exit_ms": 5.956,
+              "cpu_ms": 2593.75,
+              "peak_working_set_bytes": 10969088,
+              "stage_private_commit_bytes": 5853184,
+              "stage_live_working_set_bytes": 9891840,
+              "stage_page_faults": 12772,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 927,
+              "process_ms": 1005.168,
+              "start_to_publish_permit_ms": 999.718,
+              "publication_and_exit_ms": 5.45,
+              "cpu_ms": 968.75,
+              "peak_working_set_bytes": 10919936,
+              "stage_private_commit_bytes": 5939200,
+              "stage_live_working_set_bytes": 9932800,
+              "stage_page_faults": 13316,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 7,
+          "order": [
+            "metadata",
+            "link_witness",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 257,
+              "process_ms": 338.241,
+              "start_to_publish_permit_ms": 332.49,
+              "publication_and_exit_ms": 5.751,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 10915840,
+              "stage_private_commit_bytes": 5971968,
+              "stage_live_working_set_bytes": 9981952,
+              "stage_page_faults": 13341,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2598,
+              "process_ms": 2682.336,
+              "start_to_publish_permit_ms": 2675.999,
+              "publication_and_exit_ms": 6.336,
+              "cpu_ms": 2625.0,
+              "peak_working_set_bytes": 10952704,
+              "stage_private_commit_bytes": 5873664,
+              "stage_live_working_set_bytes": 9895936,
+              "stage_page_faults": 14857,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 928,
+              "process_ms": 1014.975,
+              "start_to_publish_permit_ms": 1008.929,
+              "publication_and_exit_ms": 6.046,
+              "cpu_ms": 937.5,
+              "peak_working_set_bytes": 10915840,
+              "stage_private_commit_bytes": 5951488,
+              "stage_live_working_set_bytes": 9969664,
+              "stage_page_faults": 13618,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 8,
+          "order": [
+            "baseline_link_witness",
+            "metadata",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 259,
+              "process_ms": 333.25,
+              "start_to_publish_permit_ms": 327.251,
+              "publication_and_exit_ms": 5.999,
+              "cpu_ms": 281.25,
+              "peak_working_set_bytes": 10895360,
+              "stage_private_commit_bytes": 5967872,
+              "stage_live_working_set_bytes": 9961472,
+              "stage_page_faults": 12624,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2572,
+              "process_ms": 2648.272,
+              "start_to_publish_permit_ms": 2642.411,
+              "publication_and_exit_ms": 5.861,
+              "cpu_ms": 2625.0,
+              "peak_working_set_bytes": 11206656,
+              "stage_private_commit_bytes": 6017024,
+              "stage_live_working_set_bytes": 10031104,
+              "stage_page_faults": 14115,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 922,
+              "process_ms": 995.47,
+              "start_to_publish_permit_ms": 988.731,
+              "publication_and_exit_ms": 6.739,
+              "cpu_ms": 968.75,
+              "peak_working_set_bytes": 10944512,
+              "stage_private_commit_bytes": 5959680,
+              "stage_live_working_set_bytes": 10018816,
+              "stage_page_faults": 13248,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 9,
+          "order": [
+            "baseline_link_witness",
+            "link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 253,
+              "process_ms": 324.601,
+              "start_to_publish_permit_ms": 318.755,
+              "publication_and_exit_ms": 5.847,
+              "cpu_ms": 281.25,
+              "peak_working_set_bytes": 10924032,
+              "stage_private_commit_bytes": 5931008,
+              "stage_live_working_set_bytes": 9965568,
+              "stage_page_faults": 13448,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2588,
+              "process_ms": 2662.778,
+              "start_to_publish_permit_ms": 2656.529,
+              "publication_and_exit_ms": 6.249,
+              "cpu_ms": 2625.0,
+              "peak_working_set_bytes": 10928128,
+              "stage_private_commit_bytes": 5992448,
+              "stage_live_working_set_bytes": 9998336,
+              "stage_page_faults": 15529,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 923,
+              "process_ms": 994.975,
+              "start_to_publish_permit_ms": 989.182,
+              "publication_and_exit_ms": 5.793,
+              "cpu_ms": 953.125,
+              "peak_working_set_bytes": 10944512,
+              "stage_private_commit_bytes": 5955584,
+              "stage_live_working_set_bytes": 9998336,
+              "stage_page_faults": 12715,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 10,
+          "order": [
+            "link_witness",
+            "metadata",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 255,
+              "process_ms": 333.073,
+              "start_to_publish_permit_ms": 326.679,
+              "publication_and_exit_ms": 6.395,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 10956800,
+              "stage_private_commit_bytes": 5943296,
+              "stage_live_working_set_bytes": 9994240,
+              "stage_page_faults": 13545,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2582,
+              "process_ms": 2660.369,
+              "start_to_publish_permit_ms": 2653.859,
+              "publication_and_exit_ms": 6.51,
+              "cpu_ms": 2593.75,
+              "peak_working_set_bytes": 10936320,
+              "stage_private_commit_bytes": 5996544,
+              "stage_live_working_set_bytes": 9998336,
+              "stage_page_faults": 14390,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 918,
+              "process_ms": 995.16,
+              "start_to_publish_permit_ms": 987.48,
+              "publication_and_exit_ms": 7.68,
+              "cpu_ms": 921.875,
+              "peak_working_set_bytes": 10989568,
+              "stage_private_commit_bytes": 5951488,
+              "stage_live_working_set_bytes": 9981952,
+              "stage_page_faults": 13048,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 11,
+          "order": [
+            "link_witness",
+            "baseline_link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 257,
+              "process_ms": 323.979,
+              "start_to_publish_permit_ms": 317.382,
+              "publication_and_exit_ms": 6.597,
+              "cpu_ms": 281.25,
+              "peak_working_set_bytes": 10964992,
+              "stage_private_commit_bytes": 5988352,
+              "stage_live_working_set_bytes": 10039296,
+              "stage_page_faults": 12947,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2558,
+              "process_ms": 2630.451,
+              "start_to_publish_permit_ms": 2624.76,
+              "publication_and_exit_ms": 5.691,
+              "cpu_ms": 2578.125,
+              "peak_working_set_bytes": 10964992,
+              "stage_private_commit_bytes": 6000640,
+              "stage_live_working_set_bytes": 10027008,
+              "stage_page_faults": 12596,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 915,
+              "process_ms": 986.275,
+              "start_to_publish_permit_ms": 980.251,
+              "publication_and_exit_ms": 6.024,
+              "cpu_ms": 984.375,
+              "peak_working_set_bytes": 10903552,
+              "stage_private_commit_bytes": 5914624,
+              "stage_live_working_set_bytes": 9953280,
+              "stage_page_faults": 13127,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 12,
+          "order": [
+            "metadata",
+            "baseline_link_witness",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 281,
+              "process_ms": 457.879,
+              "start_to_publish_permit_ms": 452.102,
+              "publication_and_exit_ms": 5.777,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 10899456,
+              "stage_private_commit_bytes": 5967872,
+              "stage_live_working_set_bytes": 9965568,
+              "stage_page_faults": 13537,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2772,
+              "process_ms": 2862.552,
+              "start_to_publish_permit_ms": 2855.723,
+              "publication_and_exit_ms": 6.829,
+              "cpu_ms": 2781.25,
+              "peak_working_set_bytes": 11255808,
+              "stage_private_commit_bytes": 6004736,
+              "stage_live_working_set_bytes": 10055680,
+              "stage_page_faults": 13407,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 985,
+              "process_ms": 1057.198,
+              "start_to_publish_permit_ms": 1049.907,
+              "publication_and_exit_ms": 7.291,
+              "cpu_ms": 1015.625,
+              "peak_working_set_bytes": 10924032,
+              "stage_private_commit_bytes": 5947392,
+              "stage_live_working_set_bytes": 9981952,
+              "stage_page_faults": 13599,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 13,
+          "order": [
+            "metadata",
+            "link_witness",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 279,
+              "process_ms": 380.771,
+              "start_to_publish_permit_ms": 374.839,
+              "publication_and_exit_ms": 5.932,
+              "cpu_ms": 343.75,
+              "peak_working_set_bytes": 10936320,
+              "stage_private_commit_bytes": 5963776,
+              "stage_live_working_set_bytes": 9994240,
+              "stage_page_faults": 13353,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2778,
+              "process_ms": 2858.234,
+              "start_to_publish_permit_ms": 2852.212,
+              "publication_and_exit_ms": 6.022,
+              "cpu_ms": 2781.25,
+              "peak_working_set_bytes": 10985472,
+              "stage_private_commit_bytes": 6033408,
+              "stage_live_working_set_bytes": 10047488,
+              "stage_page_faults": 12972,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 1031,
+              "process_ms": 1116.745,
+              "start_to_publish_permit_ms": 1110.394,
+              "publication_and_exit_ms": 6.351,
+              "cpu_ms": 1078.125,
+              "peak_working_set_bytes": 10907648,
+              "stage_private_commit_bytes": 5963776,
+              "stage_live_working_set_bytes": 9965568,
+              "stage_page_faults": 12753,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 14,
+          "order": [
+            "baseline_link_witness",
+            "metadata",
+            "link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 275,
+              "process_ms": 354.968,
+              "start_to_publish_permit_ms": 348.692,
+              "publication_and_exit_ms": 6.276,
+              "cpu_ms": 312.5,
+              "peak_working_set_bytes": 10915840,
+              "stage_private_commit_bytes": 5967872,
+              "stage_live_working_set_bytes": 9977856,
+              "stage_page_faults": 13069,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2770,
+              "process_ms": 2848.086,
+              "start_to_publish_permit_ms": 2841.439,
+              "publication_and_exit_ms": 6.647,
+              "cpu_ms": 2781.25,
+              "peak_working_set_bytes": 11206656,
+              "stage_private_commit_bytes": 5988352,
+              "stage_live_working_set_bytes": 10006528,
+              "stage_page_faults": 13272,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 942,
+              "process_ms": 1019.833,
+              "start_to_publish_permit_ms": 1012.971,
+              "publication_and_exit_ms": 6.861,
+              "cpu_ms": 968.75,
+              "peak_working_set_bytes": 10981376,
+              "stage_private_commit_bytes": 5947392,
+              "stage_live_working_set_bytes": 9957376,
+              "stage_page_faults": 13641,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 15,
+          "order": [
+            "baseline_link_witness",
+            "link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 255,
+              "process_ms": 332.066,
+              "start_to_publish_permit_ms": 326.512,
+              "publication_and_exit_ms": 5.554,
+              "cpu_ms": 281.25,
+              "peak_working_set_bytes": 10960896,
+              "stage_private_commit_bytes": 5816320,
+              "stage_live_working_set_bytes": 9814016,
+              "stage_page_faults": 13580,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2679,
+              "process_ms": 2747.109,
+              "start_to_publish_permit_ms": 2740.729,
+              "publication_and_exit_ms": 6.38,
+              "cpu_ms": 2687.5,
+              "peak_working_set_bytes": 11063296,
+              "stage_private_commit_bytes": 6049792,
+              "stage_live_working_set_bytes": 10080256,
+              "stage_page_faults": 13681,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 950,
+              "process_ms": 1034.242,
+              "start_to_publish_permit_ms": 1028.223,
+              "publication_and_exit_ms": 6.019,
+              "cpu_ms": 1000.0,
+              "peak_working_set_bytes": 10883072,
+              "stage_private_commit_bytes": 5947392,
+              "stage_live_working_set_bytes": 9940992,
+              "stage_page_faults": 13563,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 16,
+          "order": [
+            "link_witness",
+            "metadata",
+            "baseline_link_witness"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 264,
+              "process_ms": 339.772,
+              "start_to_publish_permit_ms": 332.84,
+              "publication_and_exit_ms": 6.932,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 11010048,
+              "stage_private_commit_bytes": 5976064,
+              "stage_live_working_set_bytes": 10010624,
+              "stage_page_faults": 13254,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2646,
+              "process_ms": 2717.586,
+              "start_to_publish_permit_ms": 2711.225,
+              "publication_and_exit_ms": 6.361,
+              "cpu_ms": 2656.25,
+              "peak_working_set_bytes": 10969088,
+              "stage_private_commit_bytes": 5992448,
+              "stage_live_working_set_bytes": 10014720,
+              "stage_page_faults": 14517,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 967,
+              "process_ms": 1038.302,
+              "start_to_publish_permit_ms": 1031.733,
+              "publication_and_exit_ms": 6.569,
+              "cpu_ms": 1000.0,
+              "peak_working_set_bytes": 10919936,
+              "stage_private_commit_bytes": 5939200,
+              "stage_live_working_set_bytes": 9957376,
+              "stage_page_faults": 13587,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 17,
+          "order": [
+            "link_witness",
+            "baseline_link_witness",
+            "metadata"
+          ],
+          "metrics": {
+            "metadata": {
+              "enumeration_ms": 255,
+              "process_ms": 331.313,
+              "start_to_publish_permit_ms": 325.79,
+              "publication_and_exit_ms": 5.523,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 10911744,
+              "stage_private_commit_bytes": 5967872,
+              "stage_live_working_set_bytes": 9977856,
+              "stage_page_faults": 13448,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 0
+            },
+            "baseline_link_witness": {
+              "enumeration_ms": 2629,
+              "process_ms": 2700.8,
+              "start_to_publish_permit_ms": 2694.952,
+              "publication_and_exit_ms": 5.848,
+              "cpu_ms": 2656.25,
+              "peak_working_set_bytes": 10973184,
+              "stage_private_commit_bytes": 5980160,
+              "stage_live_working_set_bytes": 10010624,
+              "stage_page_faults": 14932,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            },
+            "link_witness": {
+              "enumeration_ms": 967,
+              "process_ms": 1034.522,
+              "start_to_publish_permit_ms": 1028.923,
+              "publication_and_exit_ms": 5.599,
+              "cpu_ms": 984.375,
+              "peak_working_set_bytes": 10919936,
+              "stage_private_commit_bytes": 5992448,
+              "stage_live_working_set_bytes": 9990144,
+              "stage_page_faults": 13060,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "independent_singletons": 9028,
+              "witnessed_singletons": 9028
+            }
+          }
+        }
+      ]
+    }
+  }
+}

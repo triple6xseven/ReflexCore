@@ -380,7 +380,7 @@ fn insert_child(
             logical: item.size.unwrap_or(0),
         }
     };
-    work.insert(parent, item)?;
+    work.insert(parent, item, None)?;
     Ok(totals)
 }
 
@@ -461,7 +461,7 @@ fn update_directory(
                         "DELETE FROM entry WHERE id=? AND scope=?",
                         params![id, work.sink.scope],
                     )?;
-                    work.insert(current.id, observed)?;
+                    work.insert(current.id, observed, None)?;
                 }
                 totals.add(Totals {
                     files: child.files,
