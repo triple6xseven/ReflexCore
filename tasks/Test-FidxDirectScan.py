@@ -1,6 +1,8 @@
 """Qualify direct FIDX publication against an owned Windows NTFS observation."""
 
 import argparse
+import ctypes
+from ctypes import wintypes
 import hashlib
 from io import BytesIO
 import json
@@ -22,6 +24,14 @@ SCOPE = 17
 PAGE_SIZE = 43
 TEXT_NAME = "Résumé-Ω.txt"
 TEXT_BYTES = "РЕФЛЕКС рефлекс карта. Рефлексы и картами.".encode("utf-8")
+
+
+def windows_utc_ms():
+    # Match the runtime's precise UTC source even under an older Python.
+    filetime = wintypes.FILETIME()
+    ctypes.windll.kernel32.GetSystemTimePreciseAsFileTime(ctypes.byref(filetime))
+    ticks = (filetime.dwHighDateTime << 32) | filetime.dwLowDateTime
+    return (ticks - 116_444_736_000_000_000) // 10_000
 
 
 class ScanWorker(fixture.Worker):
@@ -68,7 +78,8 @@ def signature(path):
 
 def direct(workspace, exe, profile, source, output, scope, generation, previous=None, *, action="publish"):
     prior = set(output.parent.iterdir())
-    before = time.time_ns() // 1_000_000
+    legacy_before = time.time_ns() // 1_000_000
+    before = windows_utc_ms()
     worker = ScanWorker(workspace, exe, profile, source, output, scope, generation, previous)
     try:
         if action == "early_unbound_permit":
@@ -109,7 +120,8 @@ def direct(workspace, exe, profile, source, output, scope, generation, previous=
         workspace.active_workers.discard(worker.child)
         if output.exists():
             workspace.files[output] = fixture.identity(output, False)
-    after = time.time_ns() // 1_000_000
+    after = windows_utc_ms()
+    legacy_after = time.time_ns() // 1_000_000
 
     fixture.require(not list(fixture.nodes(profile)), "Direct scanner wrote hidden profile state")
     if action in ("publish", "stop"):
@@ -125,8 +137,16 @@ def direct(workspace, exe, profile, source, output, scope, generation, previous=
                     and set(output.parent.iterdir()) == prior | {output},
                     f"Successful scan did not publish exactly one new file: {result}")
     fixture.require((receipt["scope"], receipt["generation"], Path(receipt["root"])) ==
-                    (scope, generation, source) and before <= receipt["observed_utc_ms"] <= after,
-                    "The committed receipt disagrees with the scan request or clock interval")
+                    (scope, generation, source),
+                    "The committed receipt disagrees with the requested scope, generation, or root")
+    observed = receipt["observed_utc_ms"]
+    fixture.require(before <= observed <= after,
+                    f"The committed timestamp {observed} falls outside the precise UTC interval [{before}, {after}]")
+    result["clock_interval"] = dict(precise_before_ms=before, precise_after_ms=after,
+                                    legacy_before_ms=legacy_before, legacy_after_ms=legacy_after,
+                                    legacy_contains_observation=legacy_before <= observed <= legacy_after)
+    if not result["clock_interval"]["legacy_contains_observation"]:
+        print(f"Legacy Python UTC interval missed the committed observation: {result['clock_interval']}", flush=True)
     published_identity = ":".join(file_identity(output, False))
     fixture.require(published_identity == stage_info["file_identity"],
                     "Published snapshot is a different file from the exact synchronized stage")
