@@ -2,6 +2,41 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v2 storage admission and publication
+
+The Windows importer takes the smaller of caller-available space on the
+target volume, the 512 MiB format cap and the requested logical-byte limit.
+A named stage in the destination directory holds the single payload.
+After sealing and syncing it, the writer publishes the held file by
+same-volume rename with replacement disabled. The reader keeps its
+existing full validation. Free-space sampling provides no reservation
+against concurrent writers, quotas or allocation overhead.
+
+A standard-user Windows fixture replayed the same 100,004 records through
+three rotated exact v148 A/A and candidate runs. All nine snapshots were
+byte-identical. The final snapshot measured 9,689,052 logical bytes and
+9,691,136 allocated bytes. The sampler observed the stage in all candidate
+runs. Its maximum observed allocation for stage or final was 9,691,136
+bytes, with two to three sharing-related sample gaps per run. Maximum
+observed coexistence with the frozen export and SQLite fixture was
+35,774,464 allocated bytes. The process did not create an additional payload
+copy. These samples do not set a bound on filesystem allocation overhead.
+
+A CLI budget of 1 byte refused before staging. A limit one byte below the
+exact output length refused during import and cleaned the stage. An owned
+process killed before EOF left its final path absent and a 5,863,978-byte
+stage. That exact file refused both serve and build, and the fixture owner
+verified and removed it. Eight Rust tests also exercised an exact-fit budget,
+injected disk-full and sync-path errors, and a late destination collision.
+The provisional stage was removed after handled failures. A 100,004-row
+reader cohort matched exact v148 and qualified v144 across 17 search cases.
+
+Reproduce with the README command and
+`--native-reference <exact-v148-native.exe> --import-only --rows 100000 --samples 3`.
+The physical drive was left in ordinary operation. Real volume exhaustion,
+crash durability after a successful rename and automatic stage recovery
+remain unqualified. The working index was outside the experiment.
+
 ## Experimental FIDX v2 importer memory
 
 The importer now writes the fixed sections directly at their final offsets

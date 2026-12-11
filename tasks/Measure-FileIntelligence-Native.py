@@ -30,6 +30,7 @@ NATIVE_REFERENCE_LABELS = {
     "c7e44297017322a87e6ee58843ae113e9a23deece10653574f39bc6577fd2ead": "fidx-v1",
     "86504acd5c9600d795d8ed65d92f304fd289bdf265d63c65123f6728e3f06a70": "fidx-v146",
     "48b268beabc923f0032c9ce6e792c7b20faecbaf5e27b1fcbd2be846c9f16789": "fidx-v147",
+    "18bd69ef1bd0855862ac8d72db9a2d1ac645362edc31ae6343bd01497b27a3a4": "fidx-v148",
 }
 DIAGNOSTIC_LIMIT = 8192
 SQLITE_SUFFIXES = ("", "-wal", "-shm", "-journal")
@@ -194,7 +195,10 @@ def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, fro
     digest = hashlib.sha256()
     snapshot_peaks = {"logical_bytes": 0, "allocated_bytes": None, "allocation_sample_gaps": 0}
     coexistence_peaks = dict(snapshot_peaks)
-    coexistence_paths = [snapshot, *retained, *sqlite_files(workspace.db)]
+    staging = snapshot.parent / f".reflex-fidx-{child.pid}.fidx-partial"
+    workspace.owned(staging)
+    coexistence_paths = [*retained, *sqlite_files(workspace.db)]
+    staging_seen = False
     if frozen_export is not None:
         coexistence_paths.append(frozen_export)
     process_metrics = None
@@ -225,8 +229,10 @@ def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, fro
         deadline = time.monotonic() + 180
         while child.poll() is None:
             fixture.require(time.monotonic() < deadline, "Owned snapshot build timed out")
-            sample_disk([snapshot], snapshot_peaks)
-            sample_disk(coexistence_paths, coexistence_peaks)
+            live = staging if staging.exists() else snapshot
+            staging_seen |= live == staging
+            sample_disk([live], snapshot_peaks)
+            sample_disk([live, *coexistence_paths], coexistence_peaks)
             if child.poll() is None:
                 try:
                     process_metrics = counters(child)
@@ -246,8 +252,9 @@ def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, fro
                         f"Snapshot build failed with exit {child.returncode}: "
                         f"{diagnostic.get('stderr', b'').decode('utf-8', errors='replace')} "
                         f"{None if errors.empty() else errors.get()}")
+        fixture.require(not staging.exists(), "A successful import retained its stage")
         final = sample_disk([snapshot], snapshot_peaks)
-        sample_disk(coexistence_paths, coexistence_peaks)
+        sample_disk([snapshot, *coexistence_paths], coexistence_peaks)
         fixture.require(snapshot.name in final and final[snapshot.name]["allocated_bytes"] is not None,
                         "Owned snapshot allocation measurement is unavailable")
         try:
@@ -269,7 +276,7 @@ def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, fro
                 "process_metrics_boundary": process_boundary,
                 **transfer_metrics,
                 "snapshot_sha256": fixture.sha256(snapshot), "snapshot": final[snapshot.name],
-                "snapshot_peak_observed": snapshot_peaks,
+                "snapshot_peak_observed": snapshot_peaks, "staging_seen": staging_seen,
                 "coexistence_peak_observed": coexistence_peaks,
                 "coexistence_snapshot_files": [path.name for path in (snapshot, *retained)],
                 **process_metrics}
@@ -284,8 +291,9 @@ def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, fro
             workspace.active_workers.discard(child)
         child.stdout.close()
         child.stderr.close()
-        if snapshot.exists():
-            workspace.files[snapshot] = fixture.identity(snapshot, False)
+        for path in (snapshot, staging):
+            if path.exists():
+                workspace.files[path] = fixture.identity(path, False)
 
 
 def add_controls(workspace, scope):
@@ -489,6 +497,9 @@ def prove_import_interruption(workspace, candidate, profile, frozen_export):
     )
     workspace.active_workers.add(child)
     errors = Queue()
+    staging = workspace.root / f".reflex-fidx-{child.pid}.fidx-partial"
+    workspace.owned(staging)
+    partial = snapshot
 
     def feed_prefix():
         try:
@@ -505,15 +516,15 @@ def prove_import_interruption(workspace, candidate, profile, frozen_export):
             fixture.require(child.poll() is None and errors.empty() and time.monotonic() < deadline,
                             "Import ended or timed out before the observed partial arena write")
             try:
-                with snapshot.open("rb") as stream:
-                    magic = stream.read(8)
-                    stream.seek(arena_offset)
-                    if stream.read(len(arena_marker)) == arena_marker:
-                        fixture.require(magic == bytes(8), "Snapshot magic appeared before input EOF")
-                        break
+                observed = staging if staging.exists() else snapshot
+                if observed.stat().st_size >= arena_offset + len(arena_marker):
+                    partial = observed
+                    break
             except (FileNotFoundError, PermissionError):
                 pass
             time.sleep(0.01)
+        if partial == staging:
+            fixture.require(not snapshot.exists(), "Destination appeared before the import completed")
         child.kill()
         child.wait(timeout=5)
         fixture.require(child.returncode != 0, "Owner termination returned success")
@@ -525,30 +536,59 @@ def prove_import_interruption(workspace, candidate, profile, frozen_export):
             feeder.join(5)
         if child.poll() is not None:
             workspace.active_workers.discard(child)
-        if snapshot.exists():
-            workspace.files[snapshot] = fixture.identity(snapshot, False)
+        for path in (snapshot, staging):
+            if path.exists():
+                workspace.files[path] = fixture.identity(path, False)
         fixture.require(not feeder.is_alive(), "The interrupted input pipe did not drain")
         child.stdin.close()
 
-    partial_size = fixture.entry_stat(snapshot).st_size
-    partial_digest = fixture.sha256(snapshot)
+    with partial.open("rb") as stream:
+        magic = stream.read(8)
+        stream.seek(arena_offset)
+        fixture.require(magic == bytes(8) and stream.read(len(arena_marker)) == arena_marker,
+                        "The interrupted write did not retain the expected unsealed body")
+    partial_size = fixture.entry_stat(partial).st_size
+    partial_digest = fixture.sha256(partial)
+    if partial == staging:
+        fixture.require(not snapshot.exists(), "Interrupted import published a destination")
     refusals = {}
     for mode, payload in (("serve", b""), ("build", header_line)):
         refused = subprocess.run(
-            [str(candidate), mode, str(snapshot)], cwd=profile, env=isolated_environment(profile),
+            [str(candidate), mode, str(partial)], cwd=profile, env=isolated_environment(profile),
             input=payload, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW,
         )
         fixture.require(refused.returncode == 1 and not refused.stdout and
                         0 < len(refused.stderr) <= DIAGNOSTIC_LIMIT,
                         f"Interrupted import unexpectedly admitted {mode}")
         refusals[mode] = refused.stderr.decode("utf-8", errors="replace").strip()
-        fixture.require(fixture.identity(snapshot, False) == workspace.files[snapshot] and
-                        fixture.sha256(snapshot) == partial_digest,
+        fixture.require(fixture.identity(partial, False) == workspace.files[partial] and
+                        fixture.sha256(partial) == partial_digest,
                         f"The interrupted snapshot changed after {mode} refusal")
-    workspace.delete(snapshot)
+    workspace.delete(partial)
     return {"arena_body_observed_before_eof": True, "magic_before_eof_hex": magic.hex(),
+            "observed_staged_file": partial == staging,
+            "destination_absent_after_interrupt": not snapshot.exists(),
             "terminated_exit_code": child.returncode, "partial_logical_bytes": partial_size,
             "partial_sha256": partial_digest, "refusals": refusals, "partial_removed": True}
+
+
+def prove_storage_budget(workspace, candidate, profile, frozen_export, exact):
+    snapshot = workspace.root / "budget.rcidx"
+    before = set(workspace.root.iterdir())
+    diagnostics = {}
+    for limit in (1, exact - 1):
+        with frozen_export.open("rb") as source:
+            refused = subprocess.run(
+                [str(candidate), "build", str(snapshot), "--max-snapshot-bytes", str(limit)],
+                cwd=profile, env=isolated_environment(profile), stdin=source, capture_output=True,
+                timeout=30, creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        diagnostic = refused.stderr.decode("utf-8", errors="replace").strip()
+        fixture.require(refused.returncode == 1 and not refused.stdout and
+                        "byte limit" in diagnostic and set(workspace.root.iterdir()) == before,
+                        f"Import did not refuse or clean up at the {limit}-byte limit: {diagnostic}")
+        diagnostics[str(limit)] = diagnostic
+    return diagnostics
 
 
 def qualify_import(workspace, baseline, candidate, reference, rows, turns):
@@ -586,7 +626,7 @@ def qualify_import(workspace, baseline, candidate, reference, rows, turns):
             current = (measured["snapshot_sha256"], measured["snapshot"])
             if expected is None:
                 expected = current
-            fixture.require(current == expected, "The FIDX v147 snapshot digest or allocation changed")
+            fixture.require(current == expected, "The FIDX reference snapshot digest or allocation changed")
             workspace.delete(snapshot)
     metrics = ("elapsed_ms", "cpu_ms", "lifetime_peak_working_set_bytes",
                "lifetime_peak_pagefile_usage_bytes", "private_commit_sampled_peak_bytes", "page_faults")
@@ -594,14 +634,22 @@ def qualify_import(workspace, baseline, candidate, reference, rows, turns):
         arm: {name: preview.distribution([item[name] for item in values]) for name in metrics}
         for arm, values in result["samples"].items()
     }
-    result["interruption"] = prove_import_interruption(workspace, candidate, profile, frozen_export)
+    interrupted = prove_import_interruption(workspace, candidate, profile, frozen_export)
+    result["interruption"] = interrupted
+    if workspace.report["native_reference_label"] == "fidx-v148":
+        fixture.require(interrupted["observed_staged_file"] and interrupted["destination_absent_after_interrupt"],
+                        "Candidate published an interrupted import")
+        result["storage_budget"] = prove_storage_budget(
+            workspace, candidate, profile, frozen_export, expected[1]["logical_bytes"]
+        )
     fixture.require(fixture.sha256(workspace.db) == sqlite_digest and
                     fixture.sha256(frozen_export) == export_digest,
                     "Import changed its frozen source export or SQLite fixture")
     fixture.require(fixture.source_witness(workspace.source) == source, "Synthetic source changed")
     fixture.require(not list(fixture.nodes(profile)), "A native import wrote profile state")
     workspace.report["checks"].update(source_preserved=True, sqlite_reference_unchanged=True,
-                                      export_bytes_match=True, snapshot_bytes_match_v147=True,
+                                      export_bytes_match=True,
+                                      **{f"snapshot_bytes_match_{workspace.report['native_reference_label'][5:]}": True},
                                       interruption_refused_reopen_and_reuse=True)
 
 
@@ -642,7 +690,7 @@ def qualify(workspace, baseline, candidate, rows, samples, cold_samples, native_
                         workspace.report["native"]["fixture_row_stream_sha256"],
                         "Native formats were not built from identical fixture rows")
         reference_label = workspace.report["native_reference_label"]
-        if reference_label in ("fidx-v146", "fidx-v147"):
+        if reference_label in ("fidx-v146", "fidx-v147", "fidx-v148"):
             fixture.require(workspace.report["native_reference"]["snapshot_sha256"] ==
                             workspace.report["native"]["snapshot_sha256"],
                             f"The candidate changed the frozen {reference_label} snapshot bytes")
@@ -706,9 +754,9 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("--native-reference", type=Path,
-                        help="exact qualified FIDX v1, v146 or v147 executable")
+                        help="exact qualified FIDX v1, v146, v147 or v148 executable")
     parser.add_argument("--import-only", action="store_true",
-                        help="Replay one frozen export through FIDX v147 A/A and candidate builds")
+                        help="Replay one frozen export through FIDX v147 or v148 A/A and candidate builds")
     parser.add_argument("--candidate-mode", choices=("serve", "serve-remap"), default="serve")
     parser.add_argument("--reference-mode", choices=("serve", "serve-remap"), default="serve")
     parser.add_argument("--ranked-only-measurement", action="store_true",
@@ -725,14 +773,14 @@ def main():
         native_reference_sha256 = fixture.sha256(native_reference)
         native_reference_label = NATIVE_REFERENCE_LABELS.get(native_reference_sha256)
         fixture.require(native_reference_label is not None,
-                        "The native reference is not exact v1, v146 or v147")
-        fixture.require(args.reference_mode == "serve" or native_reference_label in ("fidx-v146", "fidx-v147"),
+                        "The native reference is not exact v1, v146, v147 or v148")
+        fixture.require(args.reference_mode == "serve" or native_reference_label != "fidx-v1",
                         "The selected FIDX reference does not support remap mode")
     elif args.reference_mode != "serve":
         parser.error("--reference-mode requires --native-reference")
     if args.import_only:
-        if native_reference is None or native_reference_label != "fidx-v147":
-            parser.error("--import-only requires the exact FIDX v147 executable as --native-reference")
+        if native_reference_label not in ("fidx-v147", "fidx-v148"):
+            parser.error("--import-only requires the exact FIDX v147 or v148 executable as --native-reference")
         if args.ranked_only_measurement or args.reference_mode != "serve" or args.candidate_mode != "serve":
             parser.error("--import-only cannot be combined with search mode selection")
     workspace = fixture.Workspace()

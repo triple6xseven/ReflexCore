@@ -1,5 +1,6 @@
 //! Experimental independent reader for owned File Intelligence snapshots.
 mod mapping;
+mod publication;
 mod search;
 mod store;
 
@@ -101,15 +102,36 @@ fn serve(path: &Path, remap: bool) -> Result<(), Box<dyn std::error::Error>> {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
-    let [mode, file] = arguments.as_slice() else {
-        return Err("Usage: reflex-file-index-native <build|serve|serve-remap> <snapshot>".into());
-    };
-    let path = Path::new(file);
-    match mode.to_str() {
-        Some("build") => store::build(path, BufReader::new(io::stdin().lock()))?,
-        Some("serve") => serve(path, false)?,
-        Some("serve-remap") => serve(path, true)?,
-        _ => return Err("Expected build or serve mode".into()),
+    match arguments.as_slice() {
+        [mode, file, options @ ..] if mode == "build" => {
+            let max_bytes = match options {
+                [] => None,
+                [flag, bytes] if flag == "--max-snapshot-bytes" => Some(
+                    bytes
+                        .to_str()
+                        .ok_or("Invalid snapshot byte limit")?
+                        .parse::<u64>()?,
+                ),
+                _ => return Err("Expected optional --max-snapshot-bytes <bytes>".into()),
+            };
+            store::build(
+                Path::new(file),
+                BufReader::new(io::stdin().lock()),
+                max_bytes,
+            )?;
+        }
+        [mode, file] if mode == "serve" || mode == "serve-remap" => {
+            let path = Path::new(file);
+            if publication::is_stage(path) {
+                return Err("Staged snapshots cannot be served".into());
+            }
+            serve(path, mode == "serve-remap")?;
+        }
+        _ => {
+            return Err(
+                "Usage: reflex-file-index-native <build|serve|serve-remap> <snapshot>".into(),
+            )
+        }
     }
     Ok(())
 }

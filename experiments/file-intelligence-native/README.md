@@ -25,8 +25,21 @@ The v2 importer writes directories, key offsets, metadata rows and the arena
 in bounded buffers through one output handle. Packed keys wait in fixed-size
 memory chunks because their final position depends on the arena length. The
 importer reads back and digests the completed payload before writing the header.
-A failed import can leave an unreadable partial file. An existing output path
-remains reserved and the importer refuses to overwrite it.
+The writer caps logical snapshot bytes at the smallest of the 512 MiB format
+limit, the caller's available space on the destination volume at admission,
+and the optional `build <snapshot> --max-snapshot-bytes <bytes>` limit. It
+rejects an oversized fixed layout before creating a staging file and checks
+variable-size data during import. The available-space check is advisory.
+It does not reserve clusters or account for all filesystem metadata.
+
+The writer uses one same-directory staging file. It writes and syncs that
+file before publishing the held file by a Windows rename without replacement.
+Caught write, sync and rename failures leave the destination untouched.
+The writer marks its own staging file for removal through the held handle.
+An abrupt process termination can leave an unserved `.fidx-partial` file.
+The isolated fixture owner is responsible for identifying and removing that
+file. This experiment does not replace existing snapshots or qualify
+directory-entry durability across system power loss.
 
 Name-sorted searches use the order already stored in the snapshot. An exact
 name bounds the key range. A substring scans the folded keys and name sorting

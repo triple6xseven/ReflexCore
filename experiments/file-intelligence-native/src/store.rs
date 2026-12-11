@@ -396,7 +396,10 @@ impl<W: Write> Arena<W> {
         let start = self.len;
         let len = 4 + text.len();
         if len > self.limit - self.len {
-            return Err(invalid("Snapshot byte limit reached"));
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                "Snapshot byte limit reached",
+            ));
         }
         self.writer.write_all(&(text.len() as u32).to_le_bytes())?;
         self.writer.write_all(text.as_bytes())?;
@@ -469,7 +472,7 @@ impl PackedKeys {
         }
     }
 
-    fn write_to(self, output: &mut File) -> io::Result<()> {
+    fn write_to(self, mut output: impl Write) -> io::Result<()> {
         for chunk in self.chunks {
             output.write_all(&chunk)?;
         }
@@ -553,7 +556,22 @@ fn write_row(
     Ok(())
 }
 
-pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BuildPhase {
+    BodyFlush,
+    Sync,
+}
+
+pub(crate) fn build(path: &Path, input: impl BufRead, max_bytes: Option<u64>) -> io::Result<()> {
+    build_with(path, input, max_bytes, |_| Ok(()))
+}
+
+fn build_with(
+    path: &Path,
+    mut input: impl BufRead,
+    max_bytes: Option<u64>,
+    mut checkpoint: impl FnMut(BuildPhase) -> io::Result<()>,
+) -> io::Result<()> {
     let mut buffer = Vec::new();
     let manifest: InputHeader = line(&mut input, &mut buffer, HEADER_INPUT_LIMIT)?;
     let (key_ends_start, row_start, arena_start) =
@@ -561,12 +579,27 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
     if manifest.scope <= 0 || manifest.generation <= 0 || manifest.root.is_empty() {
         return Err(invalid("Snapshot import header has an invalid identity"));
     }
-    let mut output = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(path)?;
+    let destination = crate::publication::Destination::open(path)?;
+    let available = destination.available()?;
+    let limit = available
+        .min(max_bytes.unwrap_or(u64::MAX))
+        .min(FILE_LIMIT as u64) as usize;
+    let minimum = arena_start
+        + 4
+        + manifest.root.len()
+        + manifest.volume.as_ref().map_or(0, |text| 4 + text.len())
+        + manifest
+            .directories
+            .iter()
+            .map(|directory| 8 + directory.relative.len() + directory.key.len())
+            .sum::<usize>();
+    if minimum > limit {
+        return Err(io::Error::new(io::ErrorKind::StorageFull, format!(
+            "Snapshot needs at least {minimum} bytes, above the {limit}-byte limit ({available} bytes available)"
+        )));
+    }
+    let stage = destination.stage()?;
+    let mut output = &stage.file;
     // The header, with its magic and digest, is deliberately written last.
     let mut directories = SectionWriter::buffered(&output, HEADER_SIZE);
     let mut key_ends = SectionWriter::buffered(&output, key_ends_start);
@@ -577,7 +610,7 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
     let mut arena = Arena {
         writer: SectionWriter::buffered(&output, arena_start),
         len: 0,
-        limit: FILE_LIMIT - arena_start,
+        limit: limit - arena_start,
     };
     let root = arena.put(&manifest.root)?;
     let volume = arena.optional(manifest.volume.as_deref())?;
@@ -601,10 +634,12 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
         }
         // End offsets are indexed by the same ordinal as the cold row.
         let next_key_end = keys.len + record.3.len();
-        arena.limit = (FILE_LIMIT - arena_start)
+        arena.limit = (limit - arena_start)
             .checked_sub(next_key_end)
             .filter(|&limit| limit >= arena.len)
-            .ok_or_else(|| invalid("Snapshot byte limit reached"))?;
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::StorageFull, "Snapshot byte limit reached")
+            })?;
         keys.push(record.3.as_bytes());
         key_ends.write_all(&(next_key_end as u32).to_le_bytes())?;
         previous = Some((record.3.clone(), record.0));
@@ -613,6 +648,7 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
     if bounded_line(&mut input, &mut buffer, ROW_INPUT_LIMIT)? != 0 {
         return Err(invalid("Snapshot import has extra rows"));
     }
+    checkpoint(BuildPhase::BodyFlush)?;
     let arena_len = arena.finish()?;
     for mut section in [directories, key_ends, cold_rows] {
         section.flush()?;
@@ -646,8 +682,9 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
     output.seek(SeekFrom::Start(0))?;
     output.write_all(&header)?;
     output.write_all(&checksum)?;
+    checkpoint(BuildPhase::Sync)?;
     output.sync_all()?;
-    Ok(())
+    destination.publish(stage)
 }
 
 #[cfg(test)]
@@ -698,7 +735,7 @@ mod tests {
     #[test]
     fn reopens_exact_rows_and_keeps_mapped_file_read_only() {
         let fixture = OwnedTestPath::create();
-        build(&fixture.path, INPUT.as_bytes()).unwrap();
+        build(&fixture.path, INPUT.as_bytes(), None).unwrap();
         let snapshot = Snapshot::open(&fixture.path, false).unwrap();
         assert_eq!(
             (snapshot.scope(), snapshot.generation(), snapshot.len()),
@@ -726,14 +763,16 @@ mod tests {
     fn refuses_interrupted_import_and_corrupt_snapshot() {
         let interrupted = OwnedTestPath::create();
         let (header, _) = INPUT.split_once('\n').unwrap();
-        assert!(build(&interrupted.path, header.as_bytes()).is_err());
+        assert!(build(&interrupted.path, header.as_bytes(), None).is_err());
         assert!(Snapshot::open(&interrupted.path, false).is_err());
 
         let corrupt = OwnedTestPath::create();
-        build(&corrupt.path, INPUT.as_bytes()).unwrap();
+        build(&corrupt.path, INPUT.as_bytes(), None).unwrap();
         let original = fs::read(&corrupt.path).unwrap();
         assert_eq!(
-            build(&corrupt.path, INPUT.as_bytes()).unwrap_err().kind(),
+            build(&corrupt.path, INPUT.as_bytes(), None)
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::AlreadyExists
         );
         assert_eq!(fs::read(&corrupt.path).unwrap(), original);
@@ -771,7 +810,7 @@ mod tests {
         }
 
         let fixture = OwnedTestPath::create();
-        build(&fixture.path, input.as_slice()).unwrap();
+        build(&fixture.path, input.as_slice(), None).unwrap();
         let snapshot = Snapshot::open(&fixture.path, false).unwrap();
         assert_eq!(snapshot.len(), rows);
         for index in [0, IMPORT_BUFFER / 90, IMPORT_BUFFER / ROW_SIZE, rows - 1] {
@@ -783,22 +822,81 @@ mod tests {
         }
 
         let partial = OwnedTestPath::create();
-        assert!(build(&partial.path, &input[..last_row]).is_err());
-        let bytes = fs::read(&partial.path).unwrap();
-        assert!(bytes.len() > IMPORT_BUFFER);
-        assert_ne!(&bytes[..MAGIC.len()], MAGIC);
-        assert!(Snapshot::open(&partial.path, false).is_err());
+        assert!(build(&partial.path, &input[..last_row], None).is_err());
+        assert_empty(&partial);
+        build(&partial.path, input.as_slice(), None).unwrap();
+        assert_eq!(Snapshot::open(&partial.path, false).unwrap().len(), rows);
+    }
+
+    fn assert_empty(fixture: &OwnedTestPath) {
+        assert!(!fixture.path.exists());
+        assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn refuses_storage_budget_before_creation_and_during_import() {
+        let control = OwnedTestPath::create();
+        build(&control.path, INPUT.as_bytes(), None).unwrap();
+        let size = fs::metadata(&control.path).unwrap().len();
+
+        let limited = OwnedTestPath::create();
+        for limit in [1, size - 1] {
+            let error = build(&limited.path, INPUT.as_bytes(), Some(limit)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+            assert_empty(&limited);
+        }
+        build(&limited.path, INPUT.as_bytes(), Some(size)).unwrap();
         assert_eq!(
-            build(&partial.path, input.as_slice()).unwrap_err().kind(),
-            io::ErrorKind::AlreadyExists
+            fs::read(&limited.path).unwrap(),
+            fs::read(&control.path).unwrap()
         );
-        assert_eq!(fs::read(&partial.path).unwrap(), bytes);
+        assert_eq!(Snapshot::open(&limited.path, false).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn disk_full_and_sync_error_do_not_publish() {
+        use windows_sys::Win32::Foundation::{ERROR_DISK_FULL, ERROR_WRITE_FAULT};
+
+        let fixture = OwnedTestPath::create();
+        for (injected, code) in [
+            (BuildPhase::BodyFlush, ERROR_DISK_FULL),
+            (BuildPhase::Sync, ERROR_WRITE_FAULT),
+        ] {
+            let error = build_with(&fixture.path, INPUT.as_bytes(), None, |phase| {
+                assert!(!fixture.path.exists());
+                if phase == injected {
+                    return Err(io::Error::from_raw_os_error(code as i32));
+                }
+                Ok(())
+            })
+            .unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(code as i32));
+            assert_empty(&fixture);
+        }
+        build(&fixture.path, INPUT.as_bytes(), None).unwrap();
+        assert_eq!(Snapshot::open(&fixture.path, true).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn refuses_destination_created_before_publish() {
+        let fixture = OwnedTestPath::create();
+        let existing = b"independent occupant";
+        let result = build_with(&fixture.path, INPUT.as_bytes(), None, |phase| {
+            assert!(!fixture.path.exists());
+            if phase == BuildPhase::Sync {
+                fs::write(&fixture.path, existing)?;
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&fixture.path).unwrap(), existing);
+        assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), 1);
     }
 
     #[test]
     fn hot_lane_and_remap_preserve_rows_and_file_pin() {
         let fixture = OwnedTestPath::create();
-        build(&fixture.path, INPUT.as_bytes()).unwrap();
+        build(&fixture.path, INPUT.as_bytes(), None).unwrap();
         let initial = Snapshot::open(&fixture.path, false).unwrap();
         let remapped = Snapshot::open(&fixture.path, true).unwrap();
         assert_eq!(remapped.key(0), initial.key(0));
@@ -820,7 +918,7 @@ mod tests {
         }
 
         let bad_offset = OwnedTestPath::create();
-        build(&bad_offset.path, INPUT.as_bytes()).unwrap();
+        build(&bad_offset.path, INPUT.as_bytes(), None).unwrap();
         sealed_edit(&bad_offset.path, |bytes| {
             let end = HEADER_SIZE + DIRECTORY_SIZE;
             bytes[end..end + KEY_END_SIZE].copy_from_slice(&u32::MAX.to_le_bytes());
@@ -828,12 +926,12 @@ mod tests {
         assert!(Snapshot::open(&bad_offset.path, false).is_err());
 
         let bad_utf8 = OwnedTestPath::create();
-        build(&bad_utf8.path, INPUT.as_bytes()).unwrap();
+        build(&bad_utf8.path, INPUT.as_bytes(), None).unwrap();
         sealed_edit(&bad_utf8.path, |bytes| *bytes.last_mut().unwrap() = 0xff);
         assert!(Snapshot::open(&bad_utf8.path, false).is_err());
 
         let bad_order = OwnedTestPath::create();
-        build(&bad_order.path, INPUT.as_bytes()).unwrap();
+        build(&bad_order.path, INPUT.as_bytes(), None).unwrap();
         sealed_edit(&bad_order.path, |bytes| *bytes.last_mut().unwrap() = b'A');
         assert!(Snapshot::open(&bad_order.path, true).is_err());
     }
