@@ -1,5 +1,6 @@
 mod live;
 mod notifications;
+mod scan_walk;
 mod search_session;
 mod store;
 mod windows;
@@ -7,18 +8,16 @@ mod windows;
 use crate::{local_files, skill_registry::Operation, Result};
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, TransactionBehavior};
+use scan_walk::{extension, Totals, MAX_DEPTH, MAX_ENTRIES};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value as Json};
-use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const MAX_ENTRIES: i64 = 1_000_000;
 const MAX_SCOPES: i64 = 24;
-const MAX_DEPTH: usize = 96;
 const MAX_PAGE: u32 = 200;
 const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 const PREVIEW_TIMEOUT: Duration = Duration::from_secs(12);
@@ -106,64 +105,32 @@ fn load_scope(db: &Connection, id: i64) -> Result<Scope> {
     Ok(scope)
 }
 
-fn extension(name: &str, directory: bool) -> String {
-    if directory {
-        return String::new();
-    }
-    Path::new(name)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map_or_else(String::new, windows::fold)
-}
-
-#[derive(Default)]
-struct Totals {
-    files: i64,
-    logical: i64,
-}
-
-impl Totals {
-    fn add(&mut self, more: Totals) -> Result<()> {
-        self.files += more.files;
-        self.logical = self
-            .logical
-            .checked_add(more.logical)
-            .ok_or("Indexed logical total overflow")?;
-        Ok(())
-    }
-}
-
-struct ScanWork<'a> {
+struct SqlScan<'a> {
     scope: i64,
-    dirs: i64,
-    files: i64,
-    skipped: i64,
-    started: Instant,
-    progress: Instant,
-    cancel: &'a AtomicBool,
-    store: &'a Path,
     insert_dir: rusqlite::Statement<'a>,
     insert_entry: rusqlite::Statement<'a>,
     save_totals: rusqlite::Statement<'a>,
 }
 
-impl<'a> ScanWork<'a> {
-    fn new(
-        db: &'a Connection,
-        scope: i64,
-        store: &'a Path,
-        cancel: &'a AtomicBool,
-    ) -> Result<Self> {
-        let started = Instant::now();
+impl<'a> SqlScan<'a> {
+    fn new(db: &'a Connection, scope: i64) -> Result<Self> {
         Ok(Self {
-            scope, dirs: 0, files: 0, skipped: 0, started, progress: started, cancel, store,
+            scope,
             insert_dir: db.prepare("INSERT INTO directory(scope,relative,path_key) VALUES (?,?,?)")?,
             insert_entry: db.prepare("INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,size,created,modified,attributes,file_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)")?,
             save_totals: db.prepare("UPDATE directory SET logical=?, files=? WHERE id=?")?,
         })
     }
+}
 
-    fn insert(&mut self, parent: i64, entry: windows::Observation) -> Result<()> {
+impl scan_walk::Sink for SqlScan<'_> {
+    type DirectoryId = i64;
+
+    fn directory(&mut self, relative: &str, key: String) -> Result<i64> {
+        Ok(self.insert_dir.insert(params![self.scope, relative, key])?)
+    }
+
+    fn entry(&mut self, parent: i64, entry: windows::Observation) -> Result<()> {
         self.insert_entry.execute(params![
             self.scope,
             parent,
@@ -180,112 +147,14 @@ impl<'a> ScanWork<'a> {
         Ok(())
     }
 
-    fn check(&mut self) -> Result<()> {
-        if self.cancel.load(Ordering::Acquire) {
-            return Err("File indexing cancelled".into());
-        }
-        if self.progress.elapsed() >= Duration::from_millis(180) {
-            self.report();
-        }
-        Ok(())
-    }
-
-    fn report(&mut self) {
-        eprintln!(
-            "{}",
-            json!({
-                "phase":"enumerating","files":self.files,"dirs":self.dirs,
-                "skipped":self.skipped,"elapsed_ms":self.started.elapsed().as_millis()
-            })
-        );
-        self.progress = Instant::now();
-    }
-
-    fn scan_directory(
-        &mut self,
-        path: &mut PathBuf,
-        relative: &mut String,
-        handle: File,
-        depth: usize,
-    ) -> Result<Totals> {
-        self.check()?;
-        let location = windows::fold(path.to_str().ok_or("Unsupported directory name")?);
-        let id = self
-            .insert_dir
-            .insert(params![self.scope, relative.as_str(), location])?;
-        self.dirs += 1;
-        let mut reader = windows::Entries::new(handle);
-        let mut totals = Totals::default();
-        loop {
-            self.check()?;
-            let observed = match reader.next(path) {
-                Ok(Some(observed)) => observed,
-                Ok(None) => break,
-                Err(_) => {
-                    self.skipped += 1;
-                    break;
-                }
-            };
-            if self.dirs + self.files >= MAX_ENTRIES {
-                self.skipped += 1;
-                break;
-            }
-            let windows::Child::Entry(observed) = observed else {
-                self.skipped += 1;
-                continue;
-            };
-            let sub = if observed.directory {
-                path.push(&observed.name);
-                let old = relative.len();
-                if old > 0 {
-                    relative.push('\\');
-                }
-                relative.push_str(&observed.name);
-                let protected = path
-                    .as_os_str()
-                    .eq_ignore_ascii_case(self.store.as_os_str());
-                let sub = if protected || depth == MAX_DEPTH {
-                    None
-                } else {
-                    windows::open_directory(path).ok().filter(|pin| {
-                        observed.identity.as_ref().is_none_or(|expected| {
-                            local_files::object_identity(pin)
-                                .ok()
-                                .is_some_and(|identity| {
-                                    &windows::physical_file_id(identity).1 == expected
-                                })
-                        })
-                    })
-                };
-                let result = if let Some(sub) = sub {
-                    Some(self.scan_directory(path, relative, sub, depth + 1)?)
-                } else {
-                    self.skipped += 1;
-                    None
-                };
-                path.pop();
-                relative.truncate(old);
-                result
-            } else {
-                self.files += 1;
-                if observed.size.is_none() {
-                    self.skipped += 1;
-                }
-                Some(Totals {
-                    files: 1,
-                    logical: observed.size.unwrap_or(0),
-                })
-            };
-            if let Some(sub) = sub {
-                self.insert(id, observed)?;
-                totals.add(sub)?;
-            }
-        }
+    fn totals(&mut self, id: i64, totals: &Totals) -> Result<()> {
         self.save_totals
             .execute(params![totals.logical, totals.files, id])?;
-        Ok(totals)
+        Ok(())
     }
 }
+
+type ScanWork<'work, 'db> = scan_walk::ScanWork<'work, SqlScan<'db>>;
 
 fn scan(
     db: &mut Connection,
@@ -375,14 +244,17 @@ fn scan_snapshot(
         )?;
         tx.last_insert_rowid()
     };
-    let (totals, dirs, skipped) = {
-        let mut work = ScanWork::new(&tx, scope, store_dir, cancel)?;
-        work.report();
-        let totals = work.scan_directory(&mut root, &mut String::new(), handle.try_clone()?, 0)?;
-        work.check()?;
-        work.report();
-        (totals, work.dirs, work.skipped)
-    };
+    let scan_walk::ScanSummary {
+        totals,
+        dirs,
+        skipped,
+    } = scan_walk::run(
+        &mut root,
+        handle.try_clone()?,
+        store_dir,
+        cancel,
+        &mut SqlScan::new(&tx, scope)?,
+    )?;
     let coverage = if skipped == 0 { "complete" } else { "partial" };
     let witness_time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
     let previous = old

@@ -36,6 +36,14 @@ The scope header shows the current phase, last successful update and shared inde
 
 Studio uses the persistent SQLite index for live change reconciliation, browsing, and generation-consistent search. FIDX is the experimental native Rust snapshot format. Owned Windows fixtures compare equivalent rows, response order, integrity checks, and resource costs against the shipping store. Default adoption requires safe live updates, cancellation, recovery, migration and rollback, plus competitive cold startup and working-set measurements. [Current measurement boundaries](BENCHMARKS.md#file-intelligence-persistent-search-transport)
 
+The [standalone FIDX experiment](https://github.com/triple6xseven/ReflexCore/tree/main/experiments/file-intelligence-native)
+reuses the read-only Win32 traversal and publishes dated native snapshots.
+Owned NTFS fixtures verified active generation selection, bounded retention,
+notification sampling, explicit reconciliation, persisted Pause and Stop,
+and stale status after watcher loss. Unattended monitoring, migration and
+Studio adoption remain pending.
+
+
 ## Stored observations
 
 The Rust runtime stores versioned metadata in a private SQLite database at %LOCALAPPDATA%/ReflexCore/file-intelligence/index.sqlite3. On supported local filesystems the reader batches directory entries from a Windows directory handle, including stable file IDs, sizes, attributes and timestamps. The fallback uses ordinary directory enumeration and leaves unsupported identity fields unknown. Results retain original name spelling with locale-independent case-insensitive matching. The SQL store keeps one parent location per directory and bounded result pages.
