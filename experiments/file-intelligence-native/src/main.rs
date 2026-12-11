@@ -6,6 +6,7 @@ mod local_files;
 mod scan;
 #[path = "../../../src/file_intelligence/scan_walk.rs"]
 mod scan_walk;
+mod scope;
 #[allow(dead_code)]
 #[path = "../../../src/file_intelligence/windows.rs"]
 mod windows_scan;
@@ -133,14 +134,33 @@ fn describe_pair(
     Ok(())
 }
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
+fn reply(value: impl serde::Serialize) -> Result<()> {
+    let mut output = io::stdout().lock();
+    serde_json::to_writer(&mut output, &value)?;
+    output.write_all(b"\n")?;
+    Ok(())
+}
+
+fn run() -> Result<()> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.as_slice() {
+        [mode, root, directory, scope_id] if mode == "scope-init" => {
+            reply(scope::init(Path::new(root), Path::new(directory), positive(scope_id)?)?)?;
+        }
+        [mode, directory, scope_id] if mode == "active" => {
+            reply(scope::active(Path::new(directory), positive(scope_id)?)?)?;
+        }
+        [mode, root, directory, scope_id, generation] if mode == "advance" => {
+            reply(scope::advance(Path::new(root), Path::new(directory), positive(scope_id)?, nonnegative(generation)?)?)?;
+        }
+        [mode, directory, scope_id, generation] if mode == "retain" => {
+            reply(scope::retain(Path::new(directory), positive(scope_id)?, nonnegative(generation)?)?)?;
+        }
         [mode, root, file, scope, generation] if mode == "scan" => {
-            scan::run(Path::new(root), None, Path::new(file), positive(scope)?, positive(generation)?)?;
+            reply(scan::run(Path::new(root), None, Path::new(file), positive(scope)?, positive(generation)?)?)?;
         }
         [mode, root, previous, file, scope, generation] if mode == "refresh-scan" => {
-            scan::run(Path::new(root), Some(Path::new(previous)), Path::new(file), positive(scope)?, positive(generation)?)?;
+            reply(scan::run(Path::new(root), Some(Path::new(previous)), Path::new(file), positive(scope)?, positive(generation)?)?)?;
         }
         [mode, file, options @ ..] if mode == "build" => {
             store::build(Path::new(file), input(), max_bytes(options)?)?;
@@ -164,7 +184,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => {
             return Err(
-                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation>".into(),
+                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation> | scope-init <root> <directory> <scope> | advance <root> <directory> <scope> <expected-generation> | active <directory> <scope> | retain <directory> <scope> <expected-generation>".into(),
             )
         }
     }
@@ -178,6 +198,17 @@ fn positive(value: &std::ffi::OsStr) -> Result<i64> {
         .parse::<i64>()?;
     if value <= 0 {
         return Err("Expected a positive scope or generation".into());
+    }
+    Ok(value)
+}
+
+fn nonnegative(value: &std::ffi::OsStr) -> Result<i64> {
+    let value = value
+        .to_str()
+        .ok_or("Expected a nonnegative generation")?
+        .parse::<i64>()?;
+    if value < 0 {
+        return Err("Expected a nonnegative generation".into());
     }
     Ok(value)
 }

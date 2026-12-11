@@ -89,6 +89,48 @@ reconciliation, active-generation selection and production defaults are
 outside this experimental entry point.
 
 
+### Managed generations in one private scope
+
+`scope-init <root> <new-directory> <scope>` creates a dedicated NTFS
+directory with a binding to the exact source and storage identities.
+`advance <root> <directory> <scope> <expected-generation>` reuses the direct
+scanner. Use expected generation zero to start an empty scope. Pass the
+current generation for subsequent observations. These commands produce
+FIDX v5 snapshots. A token in the checksummed header binds each snapshot to
+its scope directory. Existing individual v2–v4 files remain readable.
+JSON Lines import does not assign managed ownership.
+
+A new generation becomes visible at the synced, no-replace rename to its
+canonical name. Writers may prepare simultaneously. The scope descriptor
+is opened exclusively for final revalidation and the rename, so an older
+expected generation cannot be published after another writer advances.
+The owner replies to the same synchronized-stage challenge before commit.
+EOF or interruption before commit keeps the previous pair. If the receipt
+is lost after commit, reopen the scope before deciding what to do next.
+
+`active <directory> <scope>` opens one validated adjacent pair under the
+same lease. It reports empty and first-generation scopes separately.
+It refuses a corrupt, misnamed, mixed-scope or unowned current pair.
+It never silently selects an older generation after corruption.
+The lease is released after reading the response data and closes on
+process exit.
+
+`retain <directory> <scope> <expected-generation>` is explicit maintenance.
+It keeps the newest three generations and verifies every canonical entry
+before retiring any older one. Each retirement validates and marks the same
+Windows file handle for deletion. A reader pin defers that and all newer
+deletion candidates. Unknown names and stages are untouched. Admission
+pauses at eight committed generations until retention frees capacity.
+This cap covers committed files; concurrent writers may still allocate stages.
+The directory scan inspects at most 64 total entries, including unrelated
+names. Keep the scope directory private. Checksums bind integrity, and the
+scope token distinguishes managed files from ordinary imports. This
+experiment does not authenticate a hostile writer that already has access
+to its private files. It does not repair externally removed generations,
+recover whole-volume power loss, reclaim abandoned stages or alter the
+Studio index. Interruption before the initial scope binding is published can
+leave an uninitialized directory that the managed commands refuse.
+
 ### Reading two committed observations
 
 A source-bound import may carry an explicit positive `observed_utc_ms` from

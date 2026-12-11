@@ -2,6 +2,34 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX managed generation qualification
+
+A Windows NTFS fixture initialized an empty private scope and started two
+independent writers at the synchronized publication barrier. One completed
+the committed rename. The competing writer refused the changed generation.
+An earlier bootstrap writer also refused after the scope advanced and
+retention made its original target name vacant. Owner EOF and process
+termination before rename preserved the previous pair. Closing the stdout
+read endpoint before allowing a valid rename produced exit code 1. A new
+active process still opened generations 3 and 2 from disk.
+
+Retention deferred an older mapped generation and removed it only after
+the reader closed. A checksum-corrupt newest file refused active selection
+and left the previous known pair intact. A misnamed file, a copied scope,
+an individually valid but unmanaged FIDX file and a stale retention request
+also refused. The eighth committed generation blocked another publication
+until explicit retirement reclaimed space. Owner fixtures confirmed that
+staged and unrelated files were left untouched by maintenance and source
+observations were unchanged.
+
+The four one-process active readbacks on the tiny owned fixture took
+29.57–37.13 ms from invocation to reply and exit. The two competing prepared
+stages occupied 496 bytes each according to Windows allocation information.
+These small-file observations exclude the scope directory and filesystem
+bookkeeping. They do not measure write throughput, live monitoring or
+holding many concurrent stages. Both fixture roots and compile scratch were
+removed. The installed backend remains SQLite.
+
 ## Experimental FIDX direct NTFS publication
 
 The standalone Windows binary reuses the native Win32 traversal and passes

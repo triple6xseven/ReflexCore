@@ -6,19 +6,28 @@ use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufWriter, Read, Seek, SeekFrom, Write};
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::os::windows::io::AsRawHandle;
 use std::path::Path;
-use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+use windows_sys::Win32::{
+    Foundation::GENERIC_READ,
+    Storage::FileSystem::{
+        FileDispositionInfo, SetFileInformationByHandle, DELETE, FILE_ATTRIBUTE_OFFLINE,
+        FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_SHARE_READ,
+    },
 };
 
 const LEGACY_MAGIC: &[u8; 8] = b"RCFIDX02";
 const ROOTED_MAGIC: &[u8; 8] = b"RCFIDX03";
 const OBSERVED_MAGIC: &[u8; 8] = b"RCFIDX04";
+const MANAGED_MAGIC: &[u8; 8] = b"RCFIDX05";
 const LEGACY_HEADER_SIZE: usize = 80;
 const ROOTED_HEADER_SIZE: usize = 100;
 const OBSERVED_HEADER_SIZE: usize = 108;
+const MANAGED_HEADER_SIZE: usize = 124;
 const OBSERVED_UTC_OFFSET: usize = 68;
+const MANAGED_TOKEN_OFFSET: usize = OBSERVED_UTC_OFFSET + 8;
 const CHECKSUM_SIZE: usize = 32;
 const DIRECTORY_SIZE: usize = 8;
 const ROW_SIZE: usize = 52;
@@ -44,6 +53,9 @@ pub(crate) struct InputHeader {
     pub(crate) volume: Option<String>,
     pub(crate) root_binding: Option<InputRootBinding>,
     pub(crate) observed_utc_ms: Option<i64>,
+    // A JSON Lines importer cannot confer managed scope ownership.
+    #[serde(skip)]
+    pub(crate) managed_token: Option<[u8; 16]>,
     pub(crate) directories: Vec<InputDirectory>,
     pub(crate) rows: usize,
 }
@@ -201,6 +213,7 @@ pub(crate) struct Snapshot {
     header_size: usize,
     root_binding: Option<RootBinding>,
     observed_utc_ms: Option<i64>,
+    managed_token: Option<[u8; 16]>,
     rows: usize,
     directories: usize,
     key_ends_start: usize,
@@ -251,14 +264,46 @@ fn text_at(arena: &[u8], offset: u32) -> io::Result<&str> {
 
 impl Snapshot {
     pub(crate) fn open(path: &Path, remap: bool) -> io::Result<Self> {
+        Self::read(Self::open_file(path, GENERIC_READ)?, remap)
+    }
+
+    pub(crate) fn retire(
+        path: &Path,
+        verify: impl FnOnce(&Self) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let file = Self::open_file(path, GENERIC_READ | DELETE)?;
+        let snapshot = Self::read(file.try_clone()?, false)?;
+        verify(&snapshot)?;
+        // Release our own mapped view while retaining the same open object.
+        // Windows denied write and delete sharing throughout verification.
+        drop(snapshot);
+        let removal = FILE_DISPOSITION_INFO { DeleteFile: true };
+        let result = unsafe {
+            SetFileInformationByHandle(
+                file.as_raw_handle(),
+                FileDispositionInfo,
+                std::ptr::from_ref(&removal).cast(),
+                std::mem::size_of_val(&removal) as u32,
+            )
+        };
+        if result == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn open_file(path: &Path, access: u32) -> io::Result<File> {
         if crate::publication::is_stage(path) {
             return Err(invalid("Staged snapshots cannot be opened"));
         }
-        let file = OpenOptions::new()
-            .read(true)
+        OpenOptions::new()
+            .access_mode(access)
             .share_mode(FILE_SHARE_READ)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)?;
+            .open(path)
+    }
+
+    fn read(file: File, remap: bool) -> io::Result<Self> {
         let metadata = file.metadata()?;
         if !metadata.is_file()
             || metadata.file_attributes()
@@ -280,6 +325,9 @@ impl Snapshot {
             }
             observed if observed == OBSERVED_MAGIC && bytes.len() >= OBSERVED_HEADER_SIZE => {
                 OBSERVED_HEADER_SIZE
+            }
+            managed if managed == MANAGED_MAGIC && bytes.len() >= MANAGED_HEADER_SIZE => {
+                MANAGED_HEADER_SIZE
             }
             _ => return Err(invalid("Invalid or unsupported snapshot format")),
         };
@@ -314,12 +362,23 @@ impl Snapshot {
         } else {
             None
         };
-        let observed_utc_ms = if header_size == OBSERVED_HEADER_SIZE {
+        let observed_utc_ms = if header_size >= OBSERVED_HEADER_SIZE {
             let observed = i64_at(bytes, OBSERVED_UTC_OFFSET);
             if observed <= 0 {
                 return Err(invalid("Invalid snapshot observation time"));
             }
             Some(observed)
+        } else {
+            None
+        };
+        let managed_token = if header_size == MANAGED_HEADER_SIZE {
+            let token = bytes[MANAGED_TOKEN_OFFSET..MANAGED_TOKEN_OFFSET + 16]
+                .try_into()
+                .unwrap();
+            if token == [0; 16] {
+                return Err(invalid("Invalid managed snapshot token"));
+            }
+            Some(token)
         } else {
             None
         };
@@ -332,6 +391,7 @@ impl Snapshot {
             header_size,
             root_binding,
             observed_utc_ms,
+            managed_token,
             rows,
             directories,
             key_ends_start,
@@ -435,6 +495,10 @@ impl Snapshot {
 
     pub(crate) fn observed_utc_ms(&self) -> Option<i64> {
         self.observed_utc_ms
+    }
+
+    pub(crate) fn managed_token(&self) -> Option<[u8; 16]> {
+        self.managed_token
     }
 
     pub(crate) fn root_file_id(&self) -> Option<[u8; 16]> {
@@ -779,6 +843,13 @@ pub(crate) fn write_snapshot(
             ));
         }
     }
+    if let Some(token) = manifest.managed_token {
+        if token == [0; 16] || manifest.observed_utc_ms.is_none() {
+            return Err(invalid(
+                "Managed snapshot requires a nonzero token and an observation time",
+            ));
+        }
+    }
     if let Some(prior) = previous {
         let expected = prior
             .root_binding
@@ -789,13 +860,16 @@ pub(crate) fn write_snapshot(
             || prior.root() != manifest.root
             || prior.volume() != manifest.volume.as_deref()
             || expected.file_id != provided.file_id
+            || prior.managed_token() != manifest.managed_token
         {
             return Err(invalid(
                 "Refresh does not match the previous scope, root or next generation",
             ));
         }
     }
-    let (magic, header_size) = if manifest.observed_utc_ms.is_some() {
+    let (magic, header_size) = if manifest.managed_token.is_some() {
+        (MANAGED_MAGIC, MANAGED_HEADER_SIZE)
+    } else if manifest.observed_utc_ms.is_some() {
         (OBSERVED_MAGIC, OBSERVED_HEADER_SIZE)
     } else if root_binding.is_some() {
         (ROOTED_MAGIC, ROOTED_HEADER_SIZE)
@@ -915,6 +989,9 @@ pub(crate) fn write_snapshot(
     }
     if let Some(observed) = manifest.observed_utc_ms {
         header.extend_from_slice(&observed.to_le_bytes());
+    }
+    if let Some(token) = manifest.managed_token {
+        header.extend_from_slice(&token);
     }
     debug_assert_eq!(header.len(), header_fields);
     let mut digest = Sha256::new();
@@ -1107,6 +1184,47 @@ mod tests {
             Some(1_767_225_599_000)
         );
         drop(snapshot);
+
+        let owned = OwnedTestPath::create();
+        let token = [7; 16];
+        input["managed_token"] = serde_json::json!(token);
+        let mut manifest: InputHeader = serde_json::from_value(input.clone()).unwrap();
+        assert_eq!(
+            manifest.managed_token, None,
+            "JSON Lines cannot mint a managed seal"
+        );
+        manifest.managed_token = Some(token);
+        write_snapshot(
+            &owned.path,
+            manifest,
+            std::iter::empty(),
+            None,
+            None,
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(&fs::read(&owned.path).unwrap()[..8], MANAGED_MAGIC);
+        let pinned = Snapshot::open(&owned.path, true).unwrap();
+        assert_eq!(pinned.managed_token(), Some(token));
+        assert_eq!(pinned.observed_utc_ms(), Some(1_767_225_599_000));
+        assert_eq!(
+            Snapshot::retire(&owned.path, |_| Ok(()))
+                .unwrap_err()
+                .raw_os_error(),
+            Some(32),
+        );
+        drop(pinned);
+        assert!(Snapshot::retire(&owned.path, |_| Err(invalid("Wrong ownership"))).is_err());
+        assert!(owned.path.is_file());
+        Snapshot::retire(&owned.path, |snapshot| {
+            if snapshot.managed_token() == Some(token) {
+                Ok(())
+            } else {
+                Err(invalid("Wrong ownership"))
+            }
+        })
+        .unwrap();
+        assert!(!owned.path.exists());
 
         let mut bytes = fs::read(&current.path).unwrap();
         assert_eq!(&bytes[..8], OBSERVED_MAGIC);

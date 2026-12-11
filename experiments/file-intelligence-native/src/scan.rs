@@ -7,7 +7,7 @@ use crate::{
     windows_scan as windows, Result,
 };
 use serde::Serialize;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -83,10 +83,10 @@ impl scan_walk::Sink for ScanRows {
 }
 
 #[derive(Serialize)]
-struct Receipt<'a> {
+pub(crate) struct Receipt {
     scope: i64,
     generation: i64,
-    root: &'a str,
+    root: String,
     observed_utc_ms: i64,
     coverage: &'static str,
     rows: usize,
@@ -106,17 +106,61 @@ fn check_stop(stopped: &AtomicBool) -> io::Result<()> {
     Ok(())
 }
 
+pub(crate) fn disjoint(root: &Path, storage: &Path) -> Result<()> {
+    if storage
+        .ancestors()
+        .any(|path| path.as_os_str().eq_ignore_ascii_case(root.as_os_str()))
+        || root
+            .ancestors()
+            .any(|path| path.as_os_str().eq_ignore_ascii_case(storage.as_os_str()))
+    {
+        return Err("Source and destination directories must be disjoint".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn fresh_token() -> io::Result<[u8; 16]> {
+    let mut token = [0; 16];
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            token.as_mut_ptr(),
+            token.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status < 0 || token == [0; 16] {
+        return Err(io::Error::other("Could not generate an FIDX owner token"));
+    }
+    Ok(token)
+}
+
 pub(crate) fn run(
     root: &Path,
     previous_path: Option<&Path>,
     output: &Path,
     scope: i64,
     generation: i64,
-) -> Result<()> {
-    if scope <= 0 || generation <= 0 || (previous_path.is_none() && generation != 1) {
+) -> Result<Receipt> {
+    let source = windows::scope(root)?;
+    let previous = previous_path
+        .map(|path| Snapshot::open(path, true))
+        .transpose()?;
+    collect(source, previous, output, scope, generation, None, || Ok(()))
+}
+
+pub(crate) fn collect(
+    source: local_files::Directory,
+    previous: Option<Snapshot>,
+    output: &Path,
+    scope: i64,
+    generation: i64,
+    managed_token: Option<[u8; 16]>,
+    before_publish: impl FnOnce() -> Result<()>,
+) -> Result<Receipt> {
+    if scope <= 0 || generation <= 0 || (previous.is_none() && generation != 1) {
         return Err("Invalid direct scan scope or generation".into());
     }
-    let source = windows::scope(root)?;
     let mut root = windows::canonical_scope(&source)?;
     let root_label = root.to_str().ok_or("Unsupported source path")?.to_owned();
     let handle = source.index_handle()?;
@@ -126,22 +170,8 @@ pub(crate) fn run(
         .ok_or("Expected an absolute snapshot path")?;
     let storage = windows::scope(output_parent)?;
     let storage_path = windows::canonical_scope(&storage)?;
-    // The destination is an explicit sibling scratch scope. Source enumeration
-    // must not read or count stage files, and publication must not write there.
-    if storage_path
-        .ancestors()
-        .any(|path| path.as_os_str().eq_ignore_ascii_case(root.as_os_str()))
-        || root.ancestors().any(|path| {
-            path.as_os_str()
-                .eq_ignore_ascii_case(storage_path.as_os_str())
-        })
-    {
-        return Err("Source and destination directories must be disjoint".into());
-    }
+    disjoint(&root, &storage_path)?;
     let output = storage_path.join(output.file_name().ok_or("Expected a snapshot filename")?);
-    let previous = previous_path
-        .map(|path| Snapshot::open(path, true))
-        .transpose()?;
     let root_id = store::parse_file_id(&file_id)?;
     if let Some(prior) = &previous {
         if prior.scope() != scope
@@ -149,6 +179,7 @@ pub(crate) fn run(
             || prior.root() != root_label
             || prior.volume() != Some(volume.as_str())
             || prior.root_file_id() != Some(root_id)
+            || prior.managed_token() != managed_token
         {
             return Err(
                 "Refresh does not match the previous scope, root or next generation".into(),
@@ -158,17 +189,7 @@ pub(crate) fn run(
 
     let mut permission = [0; 17];
     permission[0] = b'P';
-    let status = unsafe {
-        BCryptGenRandom(
-            std::ptr::null_mut(),
-            permission[1..].as_mut_ptr(),
-            16,
-            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-        )
-    };
-    if status < 0 {
-        return Err("Could not generate the publication challenge".into());
-    }
+    permission[1..].copy_from_slice(&fresh_token()?);
     let challenge = permission[1..]
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -207,7 +228,7 @@ pub(crate) fn run(
     let receipt = Receipt {
         scope,
         generation,
-        root: &root_label,
+        root: root_label.clone(),
         observed_utc_ms,
         coverage: if coverage == Coverage::Complete {
             "complete"
@@ -227,9 +248,11 @@ pub(crate) fn run(
         volume: Some(volume),
         root_binding: Some(InputRootBinding { file_id, coverage }),
         observed_utc_ms: Some(observed_utc_ms),
+        managed_token,
         directories: observed.directories,
         rows,
     };
+    let mut before_publish = Some(before_publish);
     store::write_snapshot(
         &output,
         manifest,
@@ -252,11 +275,12 @@ pub(crate) fn run(
                         "Direct scan publication not authorized",
                     )
                 })?;
+                if let Some(commit) = before_publish.take() {
+                    commit().map_err(|error| io::Error::other(error.to_string()))?;
+                }
             }
             Ok(())
         },
     )?;
-    serde_json::to_writer(io::stdout().lock(), &receipt)?;
-    io::stdout().lock().write_all(b"\n")?;
-    Ok(())
+    Ok(receipt)
 }

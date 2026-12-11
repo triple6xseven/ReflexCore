@@ -50,6 +50,7 @@ pub(crate) fn describe<'a>(current: &'a Snapshot, previous: Option<&Snapshot>) -
     if current.scope() != previous.scope()
         || current.root() != previous.root()
         || current.volume() != previous.volume()
+        || current.managed_token() != previous.managed_token()
         || current.root_file_id().is_none()
         || current.root_file_id() != previous.root_file_id()
         || previous.generation().checked_add(1) != Some(current.generation())
