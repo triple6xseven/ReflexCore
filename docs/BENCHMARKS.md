@@ -2,6 +2,66 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v2 metadata access
+
+The FIDX reader now fetches only the fields needed by active filters and the
+chosen sort. Numeric ranking reads the selected value and the row ID. Path
+ranking reads the folded directory and filename keys. The reader decodes full
+rows for returned entries. Both serve modes keep the existing whole-file
+digest and structural validation. The importer and on-disk format are unchanged.
+The two FIDX builds produced byte-identical snapshots occupying 92.09 MiB.
+
+The Windows 11 Ryzen 5 4600H comparison uses the exact v146 executable
+(source 0104f2ca1998aea139dce2bd1a184e54c9037ca2), the candidate and the
+qualified v144 SQLite reference. Each mode verifies 17 parity cases on
+1,000,004 generated rows, including Unicode aliases, both null orders and
+a ranked page at offset 4,500. Both modes refused stale generations and
+preserved the generated sources. The six measured warm workloads use
+21 rotated samples per arm. Cold process medians use seven samples with
+normal OS file caching. Latencies cover native framing and exclude Studio.
+
+With the original resident mapping, FIDX v146 to candidate warm p95
+first-page and exact-terminal times in milliseconds were:
+
+- Selective size rank (5,209 matches), 42.04/42.63 to 9.76/10.21.
+- Broad size rank (250,002 matches), 58.62/59.18 to 18.84/19.50.
+- Deep size rank (250,002 matches), 172.36/172.68 to 73.96/74.47.
+- Modification range (11,238 matches), 41.92/42.37 to 7.64/8.01.
+- Name order with a minimum size (1,003 matches), 2.63/40.49 to 1.19/8.40.
+
+FIDX v146 A/A p95 first-page ranges were 43.05–44.38 ms for the selective
+rank, 57.48–58.19 ms for the broad rank and 164.43–165.79 ms for the deep
+rank. Broad-rank CPU p95 fell from 62.50 to 31.25 ms and deep-rank CPU p95
+from 171.88 to 78.12 ms. These process CPU samples have 15.625 ms resolution.
+On the broad rank, current working set stayed near 97 MiB (96.77 to 96.73)
+and process-lifetime peak stayed near 97 MiB (96.80 to 96.82). Private commit
+was 1.62 to 1.61 MiB and request page faults were 54 to 61. The deep rank
+showed 96.76 to 96.41 MiB current and 98.52 to 98.24 MiB lifetime peak.
+
+Cold exact median first-page latency was 133.99 to 135.45 ms, with 38.10 ms
+for v144. Cold broad-rank median first page fell from 189.41 to 152.58 ms.
+The candidate broad-rank warm first page is still slower than v144
+(15.13 ms p95), and the deep page remains slower than v144 (36.11 ms p95).
+Every FIDX ranked page computes the exact total within the ranking pass.
+
+With the same experimental remap mode on both builds, the broad rank
+improved from 58.99/59.46 to 19.27/19.82 ms at warm p95. Current working set
+dropped from 96.73 to 54.38 MiB. Lifetime peak was 96.81 to 95.98 MiB
+and private commit was 1.56 to 1.62 MiB. The deep page improved from
+164.76/165.24 to 63.84/64.48 ms, and current working set fell from 96.75 to
+54.41 MiB. The path-ranked query still needs both folded key sections and
+had a current working set of 75.57 MiB. Cold broad-rank page latency fell
+from 232.93 to 181.51 ms and median request all-fault counts fell from
+48,430 to 37,568. Cold exact page latency was 154.22 to 152.97 ms, versus
+39.33 ms for v144. Full validation still sets the process lifetime peak.
+
+Reproduce with the experimental README harness command and add
+`--native-reference <exact-v146-native.exe> --ranked-only-measurement`.
+Use `--rows 1000000 --samples 21 --cold-samples 7` and set both
+`--reference-mode` and `--candidate-mode` to the same mode,
+`serve` or `serve-remap`. Raw measurements and negative controls are in the
+local qualification receipts. No installed or production path uses FIDX.
+
 ## Experimental FIDX v2 name layout
 
 The v2 experiment moves folded keys out of cold metadata into one packed

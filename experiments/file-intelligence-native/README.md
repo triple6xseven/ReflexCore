@@ -25,8 +25,11 @@ Name-sorted searches use the order already stored in the snapshot. An exact
 name bounds the key range. A substring scans the folded keys and name sorting
 can return the first page before completing the count on that same generation.
 Other kinds of sort compute the exact total while ranking and use a bounded
-top-k heap or a compact vector of ordinals for deep pages. The wire replies
-match the v144 first page and terminal frame shape on the tested queries.
+top-k heap or a compact vector of ordinals for deep pages. Filters read only
+the fields they apply, and ranking reads the selected sort field and row ID.
+Paths use the folded directory and filename keys. The reader decodes complete
+rows only for returned entries. These queries use the same validated snapshot
+and match the v144 first-page and terminal frames on the tested workloads.
 
 Use the qualified v144 executable as the reference. The benchmark harness
 seeds an isolated SQLite fixture and exports the same generation to the native

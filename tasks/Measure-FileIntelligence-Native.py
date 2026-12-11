@@ -26,7 +26,10 @@ harness = SimpleNamespace(**runpy.run_path(str(
 fixture = harness.fixture
 preview = harness.preview
 BASELINE_SHA256 = "74f43154b2d77aa91ea9e82621505eac9032a907be8c0c4d5dbc18cef9d36d9a"
-NATIVE_REFERENCE_SHA256 = "c7e44297017322a87e6ee58843ae113e9a23deece10653574f39bc6577fd2ead"
+NATIVE_REFERENCE_LABELS = {
+    "c7e44297017322a87e6ee58843ae113e9a23deece10653574f39bc6577fd2ead": "fidx-v1",
+    "86504acd5c9600d795d8ed65d92f304fd289bdf265d63c65123f6728e3f06a70": "fidx-v146",
+}
 DIAGNOSTIC_LIMIT = 8192
 SQLITE_SUFFIXES = ("", "-wal", "-shm", "-journal")
 
@@ -290,7 +293,7 @@ def add_controls(workspace, scope):
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
 
 
-def cases(rows):
+def cases(rows, ranked_only=False):
     limit = 30
     rare = range(0, rows, 503)
 
@@ -305,7 +308,7 @@ def cases(rows):
     offset = rows // 2
     late = names(islice(rare_first, offset, None))
     order = ("Résumé-Ω.pdf", "résumé-Ω.PDF")
-    return (
+    original_cases = (
         ("exact", {"name": "rare-record-0000000.PDF", "exact": True}, 1,
          [preview.synthetic_name(0)], True),
         ("common", {"name": "record"}, rows, names(rare), True),
@@ -327,6 +330,35 @@ def cases(rows):
          len(range(0, rows, 89)) + 2, None, False),
         ("directory", {"kind": "directory", "path": "δ-abgleich"}, 1, ["control-folder"], False),
     )
+    if not ranked_only:
+        return original_cases
+
+    deep_offset = 4_500
+    # Size is 16 + (row % 997); PDF rows are divisible by 4, with higher IDs
+    # sorting first when sizes tie. The selected deep page precedes the
+    # size-145 Unicode controls at both admitted fixture scales.
+    def broad_rank():
+        for remainder in range(996, -1, -1):
+            first = remainder + 997 * (-remainder % 4)
+            yield from reversed(range(first, rows, 4 * 997))
+
+    deep_page = list(islice(broad_rank(), deep_offset, deep_offset + limit))
+    fixture.require(len(deep_page) == limit and all(index % 997 > 129 for index in deep_page),
+                    "The independent deep-page witness overlaps the Unicode size ties")
+    largest = range(996, rows, 997)
+    largest_name_order = chain((i for i in largest if i % 503 == 0),
+                               (i for i in largest if i % 503 != 0))
+    ranked_cases = (
+        ("broad_deep", dict(narrow, path=f"synthetic-{rows}", offset=deep_offset),
+         rows // 4 + 2, names(deep_page), True),
+        ("metadata_name", {"min_bytes": 1_012, "sort": "name"},
+         len(largest), names(largest_name_order), True),
+        ("nulls_last_asc", {"path": "δ-abgleich", "sort": "size"}, 4,
+         [*order, "no-size.pdf", "control-folder"], False),
+    )
+    timed = ("narrow", "broad", "nested_directory", "modified_range")
+    return tuple((label, query, total, ordered, label in timed)
+                 for label, query, total, ordered, _ in original_cases) + ranked_cases
 
 
 def measure(session, request, expected, *, cold=False):
@@ -415,7 +447,7 @@ def prove_separate(workspace, factory, request, expected):
 
 
 def qualify(workspace, baseline, candidate, rows, samples, cold_samples, native_reference=None,
-            candidate_mode="serve"):
+            candidate_mode="serve", reference_mode="serve", ranked_only=False):
     fixture_budget = rows * (1536 if native_reference else 1280) + 1_073_741_824
     fixture.require(shutil.disk_usage(workspace.base).free >= fixture_budget,
                     "Insufficient fixture capacity for reference, export and reserve")
@@ -436,7 +468,7 @@ def qualify(workspace, baseline, candidate, rows, samples, cold_samples, native_
             workspace, native_reference, reference_snapshot, reference_profile, scope,
         )
         factories["native_reference"] = lambda: SnapshotSession(
-            workspace, native_reference, reference_snapshot, reference_profile,
+            workspace, native_reference, reference_snapshot, reference_profile, reference_mode,
         )
         workspace.persist()
     workspace.report["native"] = build_snapshot(
@@ -450,8 +482,13 @@ def qualify(workspace, baseline, candidate, rows, samples, cold_samples, native_
         fixture.require(workspace.report["native_reference"]["fixture_row_stream_sha256"] ==
                         workspace.report["native"]["fixture_row_stream_sha256"],
                         "Native formats were not built from identical fixture rows")
+        if workspace.report["native_reference_label"] == "fidx-v146":
+            fixture.require(workspace.report["native_reference"]["snapshot_sha256"] ==
+                            workspace.report["native"]["snapshot_sha256"],
+                            "The candidate changed the frozen FIDX v146 snapshot bytes")
+            workspace.report["checks"]["snapshot_bytes_match_v146"] = True
     fixtures = []
-    for ordinal, (label, query, count, ordered, measured) in enumerate(cases(rows), 1):
+    for ordinal, (label, query, count, ordered, measured) in enumerate(cases(rows, ranked_only), 1):
         request = harness.query(scope, ordinal * 1000, limit=30, **query)
         expected = fixture.invoke(workspace, baseline, "search", request["query"])["result"]
         fixture.require(expected["total"] == count, f"Independent count failed for {label}")
@@ -463,8 +500,9 @@ def qualify(workspace, baseline, candidate, rows, samples, cold_samples, native_
                             len({row["file_id"] for row in expected["rows"]}) == 1 and
                             expected["rows"][0]["file_id"], "Synthetic alias witness changed")
         fixtures.append((label, request, expected, measured))
+    aa_cases = ("narrow", "broad", "broad_deep") if ranked_only else ("common", "miss", "narrow")
     for label, request, expected, _ in fixtures:
-        if label in ("common", "miss", "narrow"):
+        if label in aa_cases:
             for arm, record in (("baseline", "a_a"), ("native_reference", "native_reference_a_a")):
                 if arm in factories:
                     factory = factories[arm]
@@ -481,7 +519,7 @@ def qualify(workspace, baseline, candidate, rows, samples, cold_samples, native_
         cold_cases = ("exact", "common", "miss", "narrow")
         if native_reference is not None:
             cold_cases += ("rare", "broad")
-        if cold_samples and label in cold_cases:
+        if cold_samples and ((measured or label == "exact") if ranked_only else label in cold_cases):
             result["cold_process"] = cold_series(factories, request, expected, cold_samples)
             if native_reference is not None:
                 result["cold_order"] = [rotation(factories, trial) for trial in range(cold_samples)]
@@ -507,8 +545,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("baseline", type=Path)
-    parser.add_argument("--native-reference", type=Path, help="exact qualified FIDX v1 executable")
+    parser.add_argument("--native-reference", type=Path, help="exact qualified FIDX v1 or v146 executable")
     parser.add_argument("--candidate-mode", choices=("serve", "serve-remap"), default="serve")
+    parser.add_argument("--reference-mode", choices=("serve", "serve-remap"), default="serve")
+    parser.add_argument("--ranked-only-measurement", action="store_true",
+                        help="Measure the metadata and ranked workloads and retain all parity checks")
     parser.add_argument("--rows", type=int, choices=(100_000, 1_000_000), default=100_000)
     parser.add_argument("--samples", type=int, choices=(3, 11, 21), default=21)
     parser.add_argument("--cold-samples", type=int, choices=(0, 3, 7, 21), default=3)
@@ -518,8 +559,13 @@ def main():
     native_reference = None
     if args.native_reference is not None:
         native_reference = args.native_reference.resolve(strict=True)
-        fixture.require(fixture.sha256(native_reference) == NATIVE_REFERENCE_SHA256,
-                        "The native reference is not exact v1")
+        native_reference_sha256 = fixture.sha256(native_reference)
+        native_reference_label = NATIVE_REFERENCE_LABELS.get(native_reference_sha256)
+        fixture.require(native_reference_label is not None, "The native reference is not exact v1 or v146")
+        fixture.require(args.reference_mode == "serve" or native_reference_label == "fidx-v146",
+                        "Only the FIDX v146 reference supports remap mode")
+    elif args.reference_mode != "serve":
+        parser.error("--reference-mode requires --native-reference")
     workspace = fixture.Workspace()
     workspace.report.update(
         schema=("reflexcore.file_intelligence.native_store_benchmark.v2" if native_reference
@@ -531,17 +577,20 @@ def main():
                  "order": "balanced rotations with alternating direction per cycle",
                  "sample_scope": "child process only; no Studio or Python memory attribution",
                  "page_faults": "all Win32 process page faults; warm delta or cold cumulative",
-                 "candidate_mode": args.candidate_mode},
+                 "candidate_mode": args.candidate_mode,
+                 "ranked_only_measurement": args.ranked_only_measurement},
         baseline_sha256=BASELINE_SHA256, candidate_sha256=fixture.sha256(candidate),
         harness_sha256=fixture.sha256(Path(__file__)), a_a={}, a_b={},
     )
     if native_reference is not None:
-        workspace.report.update(native_reference_sha256=NATIVE_REFERENCE_SHA256, native_reference_a_a={})
+        workspace.report.update(native_reference_sha256=native_reference_sha256,
+                                native_reference_label=native_reference_label,
+                                native_reference_mode=args.reference_mode, native_reference_a_a={})
     workspace.persist()
     print(f"Qualification receipt: {workspace.report_path}", flush=True)
     try:
         qualify(workspace, baseline, candidate, args.rows, args.samples, args.cold_samples,
-                native_reference, args.candidate_mode)
+                native_reference, args.candidate_mode, args.reference_mode, args.ranked_only_measurement)
         workspace.report["status"] = "passed"
     except BaseException as error:
         workspace.report.update(status="failed", failure={"type": type(error).__name__,

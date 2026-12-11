@@ -61,10 +61,47 @@ struct InputRow(
     Option<String>,
 );
 
-#[derive(Clone, Copy)]
-pub(crate) struct Directory<'a> {
-    pub(crate) relative: &'a str,
-    pub(crate) key: &'a str,
+pub(crate) struct MetadataRow<'a> {
+    bytes: &'a [u8],
+    arena: &'a [u8],
+}
+
+impl<'a> MetadataRow<'a> {
+    pub(crate) fn id(&self) -> i64 {
+        i64_at(self.bytes, 0)
+    }
+
+    fn flags(&self) -> u32 {
+        u32_at(self.bytes, 44)
+    }
+
+    pub(crate) fn parent(&self) -> u32 {
+        self.flags() & PARENT_MASK
+    }
+
+    pub(crate) fn is_directory(&self) -> bool {
+        self.flags() & IS_DIRECTORY != 0
+    }
+
+    pub(crate) fn extension(&self) -> &'a str {
+        text_at(self.arena, u32_at(self.bytes, 36)).expect("validated extension")
+    }
+
+    fn number(&self, flag: u32, offset: usize) -> Option<i64> {
+        (self.flags() & flag != 0).then(|| i64_at(self.bytes, offset))
+    }
+
+    pub(crate) fn size(&self) -> Option<i64> {
+        self.number(HAS_SIZE, 8)
+    }
+
+    pub(crate) fn created(&self) -> Option<i64> {
+        self.number(HAS_CREATED, 16)
+    }
+
+    pub(crate) fn modified(&self) -> Option<i64> {
+        self.number(HAS_MODIFIED, 24)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -72,7 +109,6 @@ pub(crate) struct Row<'a> {
     pub(crate) id: i64,
     pub(crate) parent: u32,
     pub(crate) name: &'a str,
-    pub(crate) key: &'a str,
     pub(crate) extension: &'a str,
     pub(crate) is_directory: bool,
     pub(crate) size: Option<i64>,
@@ -304,35 +340,47 @@ impl Snapshot {
             .expect("validated folded key")
     }
 
+    pub(crate) fn metadata(&self, index: usize) -> MetadataRow<'_> {
+        MetadataRow {
+            bytes: self.row_bytes(index),
+            arena: &self.view.bytes()[self.arena_start..self.keys_start],
+        }
+    }
+
     pub(crate) fn row(&self, index: usize) -> Row<'_> {
-        let row = self.row_bytes(index);
-        let flags = u32_at(row, 44);
-        let file_id = u32_at(row, 40);
-        let name = u32_at(row, 32);
-        let key = self.key(index);
+        let metadata = self.metadata(index);
+        let file_id = u32_at(metadata.bytes, 40);
+        let name = u32_at(metadata.bytes, 32);
         Row {
-            id: i64_at(row, 0),
-            parent: flags & PARENT_MASK,
-            name: if name == ABSENT { key } else { self.text(name) },
-            key,
-            extension: self.text(u32_at(row, 36)),
-            is_directory: flags & IS_DIRECTORY != 0,
-            size: (flags & HAS_SIZE != 0).then(|| i64_at(row, 8)),
-            created: (flags & HAS_CREATED != 0).then(|| i64_at(row, 16)),
-            modified: (flags & HAS_MODIFIED != 0).then(|| i64_at(row, 24)),
-            attributes: u32_at(row, 48),
+            id: metadata.id(),
+            parent: metadata.parent(),
+            name: if name == ABSENT {
+                self.key(index)
+            } else {
+                self.text(name)
+            },
+            extension: metadata.extension(),
+            is_directory: metadata.is_directory(),
+            size: metadata.size(),
+            created: metadata.created(),
+            modified: metadata.modified(),
+            attributes: u32_at(metadata.bytes, 48),
             file_id: (file_id != ABSENT).then(|| self.text(file_id)),
         }
     }
 
-    pub(crate) fn directory(&self, index: u32) -> Directory<'_> {
+    fn directory_bytes(&self, index: u32) -> &[u8] {
         assert!((index as usize) < self.directories);
         let start = HEADER_SIZE + index as usize * DIRECTORY_SIZE;
-        let bytes = self.view.bytes();
-        Directory {
-            relative: self.text(u32_at(bytes, start)),
-            key: self.text(u32_at(bytes, start + 4)),
-        }
+        &self.view.bytes()[start..start + DIRECTORY_SIZE]
+    }
+
+    pub(crate) fn directory_relative(&self, index: u32) -> &str {
+        self.text(u32_at(self.directory_bytes(index), 0))
+    }
+
+    pub(crate) fn directory_key(&self, index: u32) -> &str {
+        self.text(u32_at(self.directory_bytes(index), 4))
     }
 }
 
@@ -592,11 +640,11 @@ mod tests {
         );
         assert_eq!(snapshot.root(), r"C:\Fixture");
         assert_eq!(snapshot.volume(), Some("VOLUME"));
-        assert_eq!(snapshot.directory(0).relative, "Test");
+        assert_eq!(snapshot.directory_relative(0), "Test");
         let first = snapshot.row(0);
         let second = snapshot.row(1);
         assert_eq!(
-            (first.key, first.file_id, first.modified),
+            (snapshot.key(0), first.file_id, first.modified),
             ("RÉSUMÉ.TXT", Some("FILE"), Some(i64::MIN))
         );
         assert_eq!(

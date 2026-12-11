@@ -65,10 +65,9 @@ impl Bounds {
     }
 
     fn includes(self, value: Option<i64>) -> bool {
-        !self.active()
-            || value.is_some_and(|v| {
-                self.low.is_none_or(|low| v >= low) && self.high.is_none_or(|high| v <= high)
-            })
+        value.is_some_and(|v| {
+            self.low.is_none_or(|low| v >= low) && self.high.is_none_or(|high| v <= high)
+        })
     }
 
     fn reversed(self) -> bool {
@@ -100,16 +99,15 @@ impl Filter<'_> {
             return true;
         }
 
-        let row = snapshot.row(index);
-        self.extension.is_none_or(|ext| row.extension == ext)
-            && self.directory.is_none_or(|dir| row.is_directory == dir)
-            && self
-                .parents
-                .as_ref()
-                .is_none_or(|parents| parents[row.parent as usize])
-            && self.size.includes(row.size)
-            && self.created.includes(row.created)
-            && self.modified.includes(row.modified)
+        let row = snapshot.metadata(index);
+        self.parents
+            .as_ref()
+            .is_none_or(|parents| parents[row.parent() as usize])
+            && self.directory.is_none_or(|dir| row.is_directory() == dir)
+            && (!self.size.active() || self.size.includes(row.size()))
+            && (!self.created.active() || self.created.includes(row.created()))
+            && (!self.modified.active() || self.modified.includes(row.modified()))
+            && self.extension.is_none_or(|ext| row.extension() == ext)
     }
 }
 
@@ -238,17 +236,20 @@ impl PartialOrd for Rank<'_> {
 }
 
 fn rank(snapshot: &Snapshot, index: usize, sort: Sort, descending: bool) -> Rank<'_> {
-    let row = snapshot.row(index);
+    let row = snapshot.metadata(index);
     let key = match sort {
-        Sort::Name => Some(RankKey::Path("", row.key)),
-        Sort::Path => Some(RankKey::Path(snapshot.directory(row.parent).key, row.key)),
-        Sort::Size => row.size.map(RankKey::Number),
-        Sort::Modified => row.modified.map(RankKey::Number),
-        Sort::Created => row.created.map(RankKey::Number),
+        Sort::Name => Some(RankKey::Path("", snapshot.key(index))),
+        Sort::Path => Some(RankKey::Path(
+            snapshot.directory_key(row.parent()),
+            snapshot.key(index),
+        )),
+        Sort::Size => row.size().map(RankKey::Number),
+        Sort::Modified => row.modified().map(RankKey::Number),
+        Sort::Created => row.created().map(RankKey::Number),
     };
     Rank {
         key,
-        id: row.id,
+        id: row.id(),
         index,
         descending,
     }
@@ -333,7 +334,7 @@ fn display_path(root: &str, relative: &str) -> String {
 }
 
 fn entry(snapshot: &Snapshot, row: Row<'_>) -> Value {
-    let directory = display_path(snapshot.root(), snapshot.directory(row.parent).relative);
+    let directory = display_path(snapshot.root(), snapshot.directory_relative(row.parent));
     let path = display_path(&directory, row.name);
     json!({
         "id": row.id,
@@ -445,7 +446,7 @@ pub(crate) fn run(
         (0..snapshot.directory_count())
             .map(|index| {
                 finder
-                    .find(snapshot.directory(index as u32).key.as_bytes())
+                    .find(snapshot.directory_key(index as u32).as_bytes())
                     .is_some()
             })
             .collect::<Vec<_>>()
