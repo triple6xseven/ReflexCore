@@ -8,10 +8,18 @@ entry point.
 The importer takes one bounded JSON Lines stream from a synthetic fixture. It
 writes a new snapshot file and refuses to overwrite a path. Version 1 stores
 scope and generation, directory references, ordered fixed-width rows and a name
-arena, with a SHA-256 digest binding the header and payload. The reader opens an
+arena. Version 2 moves folded names into a packed byte lane with a 32-bit end
+offset per ordinal. The same ordinal addresses its 52-byte metadata row, which
+holds no additional search key. A display name that equals its folded key
+uses the key bytes. A SHA-256 digest still binds the header and payload. The reader opens an
 immutable read-only file view, validates the digest, layout, strings and row
 order before serving queries, and holds the file against ordinary writers and
-replacement until that view closes.
+replacement until that view closes. The experimental serve-remap mode performs
+the same validation, then opens a new view on the still-pinned file handle.
+This drops the validation mapping from the process and keeps the full integrity
+contract. The lifetime peak includes validation, and Windows may retain file
+pages in its system cache. Rebuild a v1 fixture from the same authorized export
+to read version 2. The v2 executable refuses v1 snapshots.
 
 Name-sorted searches use the order already stored in the snapshot. An exact
 name bounds the key range. A substring scans the folded keys and name sorting
@@ -34,8 +42,8 @@ py -B tasks/Measure-FileIntelligence-Native.py experiments/file-intelligence-nat
 The measured boundary is the framed native process, from request to first
 page and terminal result. Cold samples include process startup with the system
 file cache left in its normal state. Windows user-mode working set and private
-commit are separate metrics. Snapshot allocation excludes the retained
-reference file. Export timings include the reference read and IPC, so they do
+commit are separate metrics. The standby snapshots are separate experimental artifacts. Snapshot allocation
+and temporary coexistence with the reference files are reported separately. Export timings include the reference read and IPC, so they do
 not represent native enumeration or a direct index-build comparison.
 
 The fixture exporter supplies unique row IDs from the existing primary key.
@@ -43,5 +51,8 @@ General import, source identity admission, scanner ingestion, runtime
 cancellation under stalled output, deltas, recovery publication and migration
 require their own qualification. The reader retains the mapping for its owned
 process lifetime. Test cancellation can stop that process through its owner.
-The fixture uses the default user permissions and leaves the canonical store
+Scoped block verification was explored separately on a synthetic exact-search
+witness with a trusted manifest root. An unrelated cold-block error stayed
+undetected until a dependent query. Both v2 serve modes keep whole-file
+validation. The fixture uses the default user permissions and leaves the canonical store
 outside the experiment.

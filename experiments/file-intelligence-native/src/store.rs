@@ -12,11 +12,12 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
 };
 
-const MAGIC: &[u8; 8] = b"RCFIDX01";
+const MAGIC: &[u8; 8] = b"RCFIDX02";
 const HEADER_SIZE: usize = 80;
 const HEADER_FIELDS: usize = 48;
 const DIRECTORY_SIZE: usize = 8;
-const ROW_SIZE: usize = 56;
+const ROW_SIZE: usize = 52;
+const KEY_END_SIZE: usize = 4;
 const FILE_LIMIT: usize = 512 * 1024 * 1024;
 const ROW_LIMIT: usize = 5_000_000;
 const DIRECTORY_LIMIT: usize = 100_000;
@@ -89,8 +90,10 @@ pub(crate) struct Snapshot {
     volume: u32,
     rows: usize,
     directories: usize,
+    key_ends_start: usize,
     row_start: usize,
     arena_start: usize,
+    keys_start: usize,
 }
 
 fn invalid(message: &'static str) -> io::Error {
@@ -105,12 +108,13 @@ fn i64_at(part: &[u8], offset: usize) -> i64 {
     i64::from_le_bytes(part[offset..offset + 8].try_into().unwrap())
 }
 
-fn bounds(rows: usize, directories: usize) -> io::Result<(usize, usize)> {
+fn bounds(rows: usize, directories: usize) -> io::Result<(usize, usize, usize)> {
     if rows > ROW_LIMIT || directories > DIRECTORY_LIMIT || (rows > 0 && directories == 0) {
         return Err(invalid("Snapshot record count is outside its bounds"));
     }
-    let row_start = HEADER_SIZE + directories * DIRECTORY_SIZE;
-    Ok((row_start, row_start + rows * ROW_SIZE))
+    let key_ends_start = HEADER_SIZE + directories * DIRECTORY_SIZE;
+    let row_start = key_ends_start + rows * KEY_END_SIZE;
+    Ok((key_ends_start, row_start, row_start + rows * ROW_SIZE))
 }
 
 fn text_at(arena: &[u8], offset: u32) -> io::Result<&str> {
@@ -129,7 +133,7 @@ fn text_at(arena: &[u8], offset: u32) -> io::Result<&str> {
 }
 
 impl Snapshot {
-    pub(crate) fn open(path: &Path) -> io::Result<Self> {
+    pub(crate) fn open(path: &Path, remap: bool) -> io::Result<Self> {
         let file = OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ)
@@ -149,15 +153,20 @@ impl Snapshot {
         }
         let view = ReadView::new(file, metadata.len() as usize)?;
         let bytes = view.bytes();
-        if &bytes[..8] != MAGIC || u32_at(bytes, 44) != 0 {
+        if &bytes[..8] != MAGIC {
             return Err(invalid("Invalid or unsupported snapshot format"));
         }
         let scope = i64_at(bytes, 8);
         let generation = i64_at(bytes, 16);
         let rows = u32_at(bytes, 24) as usize;
         let directories = u32_at(bytes, 28) as usize;
-        let (row_start, arena_start) = bounds(rows, directories)?;
-        if scope <= 0 || generation <= 0 || arena_start + u32_at(bytes, 32) as usize != bytes.len()
+        let (key_ends_start, row_start, arena_start) = bounds(rows, directories)?;
+        let keys_start = arena_start
+            .checked_add(u32_at(bytes, 32) as usize)
+            .ok_or_else(|| invalid("Snapshot arena exceeds its bounds"))?;
+        if scope <= 0
+            || generation <= 0
+            || keys_start.checked_add(u32_at(bytes, 44) as usize) != Some(bytes.len())
         {
             return Err(invalid("Snapshot header does not match the stored data"));
         }
@@ -169,7 +178,7 @@ impl Snapshot {
         if digest.finalize()[..] != bytes[HEADER_FIELDS..HEADER_SIZE] {
             return Err(invalid("Snapshot checksum does not match"));
         }
-        let snapshot = Self {
+        let mut snapshot = Self {
             view,
             scope,
             generation,
@@ -177,51 +186,73 @@ impl Snapshot {
             volume,
             rows,
             directories,
+            key_ends_start,
             row_start,
             arena_start,
+            keys_start,
         };
         snapshot.validate()?;
+        if remap {
+            snapshot.view.remap()?;
+        }
         Ok(snapshot)
     }
 
     fn validate(&self) -> io::Result<()> {
-        let arena = &self.view.bytes()[self.arena_start..];
+        let bytes = self.view.bytes();
+        let arena = &bytes[self.arena_start..self.keys_start];
+        let keys = &bytes[self.keys_start..];
         if text_at(arena, self.root)?.is_empty() {
             return Err(invalid("Snapshot root is empty"));
         }
         if self.volume != ABSENT {
             text_at(arena, self.volume)?;
         }
-        for directory in self.view.bytes()[HEADER_SIZE..self.row_start].chunks_exact(DIRECTORY_SIZE)
-        {
+        for directory in bytes[HEADER_SIZE..self.key_ends_start].chunks_exact(DIRECTORY_SIZE) {
             text_at(arena, u32_at(directory, 0))?;
             text_at(arena, u32_at(directory, 4))?;
         }
         let mut previous = None;
+        let mut start = 0;
         for index in 0..self.rows {
             let part = self.row_bytes(index);
             let id = i64_at(part, 0);
-            let key = text_at(arena, u32_at(part, 36))?;
+            let end = self.key_end(index);
+            let key = keys
+                .get(start..end)
+                .and_then(|value| std::str::from_utf8(value).ok())
+                .ok_or_else(|| invalid("Invalid folded key bounds or UTF-8"))?;
+            start = end;
             if id <= 0
-                || (u32_at(part, 48) & PARENT_MASK) as usize >= self.directories
+                || (u32_at(part, 44) & PARENT_MASK) as usize >= self.directories
                 || previous.is_some_and(|prior| prior >= (key, id))
             {
                 return Err(invalid("Snapshot rows are invalid or out of order"));
             }
-            text_at(arena, u32_at(part, 32))?;
-            text_at(arena, u32_at(part, 40))?;
-            let file_id = u32_at(part, 44);
+            let name = u32_at(part, 32);
+            if name != ABSENT {
+                text_at(arena, name)?;
+            }
+            text_at(arena, u32_at(part, 36))?;
+            let file_id = u32_at(part, 40);
             if file_id != ABSENT {
                 text_at(arena, file_id)?;
             }
             previous = Some((key, id));
+        }
+        if start != keys.len() {
+            return Err(invalid("Folded key arena contains unreferenced bytes"));
         }
         Ok(())
     }
 
     fn text(&self, offset: u32) -> &str {
         // The mapping is immutable and validate checked all referenced strings.
-        text_at(&self.view.bytes()[self.arena_start..], offset).expect("validated snapshot string")
+        text_at(
+            &self.view.bytes()[self.arena_start..self.keys_start],
+            offset,
+        )
+        .expect("validated snapshot string")
     }
 
     fn row_bytes(&self, index: usize) -> &[u8] {
@@ -254,25 +285,42 @@ impl Snapshot {
         self.directories
     }
 
+    fn key_end(&self, index: usize) -> usize {
+        u32_at(
+            self.view.bytes(),
+            self.key_ends_start + index * KEY_END_SIZE,
+        ) as usize
+    }
+
     pub(crate) fn key(&self, index: usize) -> &str {
-        self.text(u32_at(self.row_bytes(index), 36))
+        assert!(index < self.rows);
+        let start = if index == 0 {
+            0
+        } else {
+            self.key_end(index - 1)
+        };
+        let end = self.key_end(index);
+        std::str::from_utf8(&self.view.bytes()[self.keys_start + start..self.keys_start + end])
+            .expect("validated folded key")
     }
 
     pub(crate) fn row(&self, index: usize) -> Row<'_> {
         let row = self.row_bytes(index);
-        let flags = u32_at(row, 48);
-        let file_id = u32_at(row, 44);
+        let flags = u32_at(row, 44);
+        let file_id = u32_at(row, 40);
+        let name = u32_at(row, 32);
+        let key = self.key(index);
         Row {
             id: i64_at(row, 0),
             parent: flags & PARENT_MASK,
-            name: self.text(u32_at(row, 32)),
-            key: self.text(u32_at(row, 36)),
-            extension: self.text(u32_at(row, 40)),
+            name: if name == ABSENT { key } else { self.text(name) },
+            key,
+            extension: self.text(u32_at(row, 36)),
             is_directory: flags & IS_DIRECTORY != 0,
             size: (flags & HAS_SIZE != 0).then(|| i64_at(row, 8)),
             created: (flags & HAS_CREATED != 0).then(|| i64_at(row, 16)),
             modified: (flags & HAS_MODIFIED != 0).then(|| i64_at(row, 24)),
-            attributes: u32_at(row, 52),
+            attributes: u32_at(row, 48),
             file_id: (file_id != ABSENT).then(|| self.text(file_id)),
         }
     }
@@ -353,11 +401,10 @@ fn write_row<W: Write>(
         attrs,
         file_id,
     ) = record;
-    let name_offset = arena.put(&name)?;
-    let key_offset = if key == name {
-        name_offset
+    let name_offset = if key == name {
+        ABSENT
     } else {
-        arena.put(&key)?
+        arena.put(&name)?
     };
     // Normal file extensions repeat often. Keep this table small even for
     // fixtures constructed with a different extension on every row.
@@ -384,14 +431,7 @@ fn write_row<W: Write>(
     ] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    for value in [
-        name_offset,
-        key_offset,
-        extension_offset,
-        file_id,
-        flags,
-        attrs,
-    ] {
+    for value in [name_offset, extension_offset, file_id, flags, attrs] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     Ok(())
@@ -400,7 +440,8 @@ fn write_row<W: Write>(
 pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
     let mut buffer = Vec::new();
     let manifest: InputHeader = line(&mut input, &mut buffer, HEADER_INPUT_LIMIT)?;
-    let (row_start, arena_start) = bounds(manifest.rows, manifest.directories.len())?;
+    let (key_ends_start, row_start, arena_start) =
+        bounds(manifest.rows, manifest.directories.len())?;
     if manifest.scope <= 0 || manifest.generation <= 0 || manifest.root.is_empty() {
         return Err(invalid("Snapshot import header has an invalid identity"));
     }
@@ -412,7 +453,10 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
         .open(path)?;
     // The header, with its magic and digest, is deliberately written last.
     output.seek(SeekFrom::Start(arena_start as u64))?;
-    let mut table = Vec::with_capacity(arena_start - HEADER_SIZE);
+    let mut directories = Vec::with_capacity(key_ends_start - HEADER_SIZE);
+    let mut key_ends = Vec::with_capacity(row_start - key_ends_start);
+    let mut cold_rows = Vec::with_capacity(arena_start - row_start);
+    let mut keys = Vec::new();
     let mut arena = Arena {
         writer: BufWriter::with_capacity(256 * 1024, &mut output),
         len: 0,
@@ -421,10 +465,10 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
     let root = arena.put(&manifest.root)?;
     let volume = arena.optional(manifest.volume.as_deref())?;
     for directory in &manifest.directories {
-        table.extend_from_slice(&arena.put(&directory.relative)?.to_le_bytes());
-        table.extend_from_slice(&arena.put(&directory.key)?.to_le_bytes());
+        directories.extend_from_slice(&arena.put(&directory.relative)?.to_le_bytes());
+        directories.extend_from_slice(&arena.put(&directory.key)?.to_le_bytes());
     }
-    debug_assert_eq!(HEADER_SIZE + table.len(), row_start);
+    debug_assert_eq!(HEADER_SIZE + directories.len(), key_ends_start);
     let mut previous: Option<(String, i64)> = None;
     let mut extensions = BTreeMap::new();
     for _ in 0..manifest.rows {
@@ -439,9 +483,16 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
                 "Snapshot import has an invalid or out-of-order row",
             ));
         }
-        // Keep only the preceding key for order validation.
+        // End offsets are indexed by the same ordinal as the cold row.
+        let next_key_end = keys.len() + record.3.len();
+        arena.limit = (FILE_LIMIT - arena_start)
+            .checked_sub(next_key_end)
+            .filter(|&limit| limit >= arena.len)
+            .ok_or_else(|| invalid("Snapshot byte limit reached"))?;
+        keys.extend_from_slice(record.3.as_bytes());
+        key_ends.extend_from_slice(&(next_key_end as u32).to_le_bytes());
         previous = Some((record.3.clone(), record.0));
-        write_row(&mut arena, record, &mut extensions, &mut table)?;
+        write_row(&mut arena, record, &mut extensions, &mut cold_rows)?;
     }
     if bounded_line(&mut input, &mut buffer, ROW_INPUT_LIMIT)? != 0 {
         return Err(invalid("Snapshot import has extra rows"));
@@ -459,19 +510,25 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
         arena_len,
         root,
         volume,
-        0,
+        keys.len() as u32,
     ] {
         header.extend_from_slice(&value.to_le_bytes());
     }
     debug_assert_eq!(header.len(), HEADER_FIELDS);
     let mut digest = Sha256::new();
     digest.update(&header);
-    digest.update(&table);
+    for section in [&directories, &key_ends, &cold_rows] {
+        digest.update(section);
+    }
     output.seek(SeekFrom::Start(arena_start as u64))?;
     io::copy(&mut output, &mut digest)?;
+    digest.update(&keys);
+    output.write_all(&keys)?;
     let checksum = digest.finalize();
     output.seek(SeekFrom::Start(HEADER_SIZE as u64))?;
-    output.write_all(&table)?;
+    for section in [&directories, &key_ends, &cold_rows] {
+        output.write_all(section)?;
+    }
     output.seek(SeekFrom::Start(0))?;
     output.write_all(&header)?;
     output.write_all(&checksum)?;
@@ -528,7 +585,7 @@ mod tests {
     fn reopens_exact_rows_and_keeps_mapped_file_read_only() {
         let fixture = OwnedTestPath::create();
         build(&fixture.path, INPUT.as_bytes()).unwrap();
-        let snapshot = Snapshot::open(&fixture.path).unwrap();
+        let snapshot = Snapshot::open(&fixture.path, false).unwrap();
         assert_eq!(
             (snapshot.scope(), snapshot.generation(), snapshot.len()),
             (3, 7, 2)
@@ -556,7 +613,7 @@ mod tests {
         let interrupted = OwnedTestPath::create();
         let (header, _) = INPUT.split_once('\n').unwrap();
         assert!(build(&interrupted.path, header.as_bytes()).is_err());
-        assert!(Snapshot::open(&interrupted.path).is_err());
+        assert!(Snapshot::open(&interrupted.path, false).is_err());
 
         let corrupt = OwnedTestPath::create();
         build(&corrupt.path, INPUT.as_bytes()).unwrap();
@@ -570,8 +627,54 @@ mod tests {
         *bytes.last_mut().unwrap() ^= 1;
         fs::write(&corrupt.path, bytes).unwrap();
         assert_eq!(
-            Snapshot::open(&corrupt.path).err().unwrap().to_string(),
+            Snapshot::open(&corrupt.path, false)
+                .err()
+                .unwrap()
+                .to_string(),
             "Snapshot checksum does not match"
         );
+    }
+
+    #[test]
+    fn hot_lane_and_remap_preserve_rows_and_file_pin() {
+        let fixture = OwnedTestPath::create();
+        build(&fixture.path, INPUT.as_bytes()).unwrap();
+        let initial = Snapshot::open(&fixture.path, false).unwrap();
+        let remapped = Snapshot::open(&fixture.path, true).unwrap();
+        assert_eq!(remapped.key(0), initial.key(0));
+        assert_eq!(remapped.key(1), initial.key(1));
+        assert_eq!(remapped.row(1).id, initial.row(1).id);
+        assert!(OpenOptions::new().write(true).open(&fixture.path).is_err());
+    }
+
+    #[test]
+    fn rejects_resealed_hot_lane_with_invalid_offsets_or_keys() {
+        fn sealed_edit(path: &Path, edit: impl FnOnce(&mut [u8])) {
+            let mut bytes = fs::read(path).unwrap();
+            edit(&mut bytes);
+            let mut hash = Sha256::new();
+            hash.update(&bytes[..HEADER_FIELDS]);
+            hash.update(&bytes[HEADER_SIZE..]);
+            bytes[HEADER_FIELDS..HEADER_SIZE].copy_from_slice(&hash.finalize());
+            fs::write(path, bytes).unwrap();
+        }
+
+        let bad_offset = OwnedTestPath::create();
+        build(&bad_offset.path, INPUT.as_bytes()).unwrap();
+        sealed_edit(&bad_offset.path, |bytes| {
+            let end = HEADER_SIZE + DIRECTORY_SIZE;
+            bytes[end..end + KEY_END_SIZE].copy_from_slice(&u32::MAX.to_le_bytes());
+        });
+        assert!(Snapshot::open(&bad_offset.path, false).is_err());
+
+        let bad_utf8 = OwnedTestPath::create();
+        build(&bad_utf8.path, INPUT.as_bytes()).unwrap();
+        sealed_edit(&bad_utf8.path, |bytes| *bytes.last_mut().unwrap() = 0xff);
+        assert!(Snapshot::open(&bad_utf8.path, false).is_err());
+
+        let bad_order = OwnedTestPath::create();
+        build(&bad_order.path, INPUT.as_bytes()).unwrap();
+        sealed_edit(&bad_order.path, |bytes| *bytes.last_mut().unwrap() = b'A');
+        assert!(Snapshot::open(&bad_order.path, true).is_err());
     }
 }

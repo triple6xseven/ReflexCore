@@ -42,6 +42,14 @@ impl ReadView {
         }
     }
 
+    pub(crate) fn remap(&mut self) -> io::Result<()> {
+        // Keep the original open-file identity pinned. A new view does not
+        // inherit process residency from the validation pass.
+        let replacement = Self::new(self._file.try_clone()?, self.len)?;
+        *self = replacement;
+        Ok(())
+    }
+
     pub(crate) fn bytes(&self) -> &[u8] {
         // The read-only mapping covers exactly len bytes, and Drop cannot run
         // while a slice tied to this view's lifetime is still borrowed.

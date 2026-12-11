@@ -2,6 +2,70 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v2 name layout
+
+The v2 experiment moves folded keys out of cold metadata into one packed
+UTF-8 lane. A 32-bit end offset per implicit ordinal delimits a key and the
+same ordinal locates its 52-byte metadata row. The key is stored once.
+The reader still digests and validates the whole immutable file before any
+query. A separate experimental mode remaps the verified file through the
+same still-open deny-write handle. It changes residency, with the same
+validation and lifetime peak. No production path uses either mode.
+
+The three-way Windows control uses exact v144, exact FIDX v1 and v2 on the
+same generated metadata stream, with rotated order, recorded A/A controls,
+21 warm trials per primary workload and 7 cold process samples for measured
+primary cases. There are 14 parity cases at each scale. These intervals
+include the native request and output protocol and exclude Studio. Cold
+processes leave the OS file cache in its normal state.
+
+At 1M generated rows plus four controls, stable allocated size for SQLite,
+FIDX v1 and FIDX v2 is 149.42, 95.90 and 92.09 MiB. The layout-only common
+substring p95 first-page/terminal times are 7.31/137.32, 1.11/31.36 and
+0.99/29.67 ms. For no matches the same timings are 133.78/245.37,
+15.25/15.41 and 14.14/14.23 ms. The rare terminal p95 regressed from 27.99
+to 31.07 ms between v1 and v2. For the broad ranked workload, first-page
+p95 is 15.25, 56.17 and 59.17 ms and terminal p95 is 757.26, 56.97
+and 59.49 ms. Both native loops compute the exact total within ranking.
+
+Cold exact median first-page latency is 37.25, 136.79 and 134.41 ms.
+Common-query p95 current working set is 9.44, 100.54 and 96.64 MiB.
+The corresponding peak working sets are 18.15, 100.62 and 96.71 MiB
+and private commit is 2.68, 1.64 and 1.53 MiB. Common CPU p95 is
+140.625, 31.25 and 31.25 ms. Warm request page fault deltas (all faults)
+have p95 2,298, 49 and 59. Cold exact median all-fault counts are 2,303,
+25,706 and 24,727.
+
+FIDX v1 and v2 fixture import took 10.30 and 11.07 seconds. This includes
+reading the same SQLite export, pipe transport and publication, and excludes
+filesystem enumeration. Lifetime importer working set rose from 57.74
+to 77.11 MiB and its peak pagefile usage from 54.53 to 98.44 MiB.
+The packed lane uses an additional buffered string section during import.
+The sampled coexistence of v144, v1 and v2 artifacts reached 337.44 MiB.
+
+A separate small exact-search witness with a pinned Windows file handle and
+trusted manifest root validates scoped integrity behavior. It rejects
+required-block corruption, cross-block order inversions, malformed offsets
+or strings and stale scope/generation. It can return an unaffected result
+when an unrelated block is corrupt and refuses that block when requested.
+Whole-file validation rejects the same generation at open. Neither default
+v2 nor the remap experiment adopts this deferred detection boundary.
+
+
+The remap cohort repeats the 1M comparison without changing the snapshot
+format or digest validation. On the common query v1 and v2 remap p95
+current working sets were 100.53 and 25.90 MiB. Peak working sets were
+100.61 and 96.00 MiB, and private commit was 1.63 and 1.55 MiB. Common
+warm p95 first-page/terminal latency was 0.95/30.93 versus 1.03/29.69 ms.
+Cold exact median first-page latency was 39.01 ms in SQLite, 139.13 ms
+in v1 and 152.87 ms with remap. Common cold median fault counts were
+4,634, 25,783 and 30,267. The broad ranked warm first-page p95 was
+15.55, 56.32 and 58.96 ms. With remap its p95 current working set reached
+96.73 MiB and cold median first-page latency reached 234.76 ms.
+The compact layout and remap remain experimental. The cold startup, peak
+and ranked first-page regressions block promotion.
+
+
 ## Experimental native File Intelligence snapshot
 
 This isolated Windows experiment compares the exact deployed v144 runtime at

@@ -45,9 +45,9 @@ fn frame(output: &mut impl Write, kind: u8, body: &[u8]) -> io::Result<()> {
     output.flush()
 }
 
-fn serve(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn serve(path: &Path, remap: bool) -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
-    let snapshot = store::Snapshot::open(path)?;
+    let snapshot = store::Snapshot::open(path, remap)?;
     eprintln!(
         "Snapshot opened in {:.3} ms",
         started.elapsed().as_secs_f64() * 1000.0
@@ -102,12 +102,13 @@ fn serve(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let [mode, file] = arguments.as_slice() else {
-        return Err("Usage: reflex-file-index-native <build|serve> <snapshot>".into());
+        return Err("Usage: reflex-file-index-native <build|serve|serve-remap> <snapshot>".into());
     };
     let path = Path::new(file);
     match mode.to_str() {
         Some("build") => store::build(path, BufReader::new(io::stdin().lock()))?,
-        Some("serve") => serve(path)?,
+        Some("serve") => serve(path, false)?,
+        Some("serve-remap") => serve(path, true)?,
         _ => return Err("Expected build or serve mode".into()),
     }
     Ok(())

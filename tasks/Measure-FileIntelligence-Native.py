@@ -1,7 +1,7 @@
-"""Compare the native snapshot experiment with the exact v144 Windows engine."""
+"""Compare native snapshot layouts with the exact v144 Windows engine."""
 
 import argparse
-from contextlib import closing
+from contextlib import ExitStack, closing
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -26,6 +26,7 @@ harness = SimpleNamespace(**runpy.run_path(str(
 fixture = harness.fixture
 preview = harness.preview
 BASELINE_SHA256 = "74f43154b2d77aa91ea9e82621505eac9032a907be8c0c4d5dbc18cef9d36d9a"
+NATIVE_REFERENCE_SHA256 = "c7e44297017322a87e6ee58843ae113e9a23deece10653574f39bc6577fd2ead"
 DIAGNOSTIC_LIMIT = 8192
 SQLITE_SUFFIXES = ("", "-wal", "-shm", "-journal")
 
@@ -39,14 +40,14 @@ def isolated_environment(root):
 class SnapshotSession(harness.SearchSession):
     """Use the same framed reader against the separately owned experiment."""
 
-    def __init__(self, workspace, exe, snapshot, profile):
+    def __init__(self, workspace, exe, snapshot, profile, mode="serve"):
         self.workspace = workspace
         self.responses = Queue(maxsize=1)
         self.release = Semaphore(0)
         self.stopping = Event()
         self.started = time.perf_counter()
         self.child = subprocess.Popen(
-            [str(exe), "serve", str(snapshot)], cwd=profile, env=isolated_environment(profile),
+            [str(exe), mode, str(snapshot)], cwd=profile, env=isolated_environment(profile),
             bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
@@ -76,7 +77,7 @@ def counters(process):
             "lifetime_peak_working_set_bytes": memory.PeakWorkingSetSize,
             "private_commit_bytes": memory.PrivateUsage,
             "lifetime_peak_pagefile_usage_bytes": memory.PeakPagefileUsage,
-            "cpu_ms": ticks / 10_000}
+            "cpu_ms": ticks / 10_000, "page_faults": memory.PageFaultCount}
 
 
 def sqlite_files(database):
@@ -173,7 +174,7 @@ def export_generation(database, scope, output, digest):
         fixture.require(count == total, "Synthetic export changed row count")
 
 
-def build_snapshot(workspace, exe, snapshot, profile, scope):
+def build_snapshot(workspace, exe, snapshot, profile, scope, retained=()):
     workspace.verify_root()
     workspace.owned(snapshot)
     fixture.require(not snapshot.exists(), "Owned snapshot destination is occupied")
@@ -189,6 +190,7 @@ def build_snapshot(workspace, exe, snapshot, profile, scope):
     digest = hashlib.sha256()
     snapshot_peaks = {"logical_bytes": 0, "allocated_bytes": None, "allocation_sample_gaps": 0}
     coexistence_peaks = dict(snapshot_peaks)
+    coexistence_paths = [snapshot, *retained, *sqlite_files(workspace.db)]
     process_metrics = None
 
     def transfer():
@@ -211,7 +213,7 @@ def build_snapshot(workspace, exe, snapshot, profile, scope):
         while child.poll() is None:
             fixture.require(time.monotonic() < deadline, "Owned snapshot build timed out")
             sample_disk([snapshot], snapshot_peaks)
-            sample_disk([snapshot, *sqlite_files(workspace.db)], coexistence_peaks)
+            sample_disk(coexistence_paths, coexistence_peaks)
             if child.poll() is None:
                 try:
                     process_metrics = counters(child)
@@ -229,7 +231,7 @@ def build_snapshot(workspace, exe, snapshot, profile, scope):
                         f"{diagnostic.get('stderr', b'').decode('utf-8', errors='replace')} "
                         f"{None if errors.empty() else errors.get()}")
         final = sample_disk([snapshot], snapshot_peaks)
-        sample_disk([snapshot, *sqlite_files(workspace.db)], coexistence_peaks)
+        sample_disk(coexistence_paths, coexistence_peaks)
         fixture.require(snapshot.name in final and final[snapshot.name]["allocated_bytes"] is not None,
                         "Owned snapshot allocation measurement is unavailable")
         try:
@@ -244,7 +246,9 @@ def build_snapshot(workspace, exe, snapshot, profile, scope):
                 "fixture_row_stream_sha256": digest.hexdigest(),
                 "snapshot_sha256": fixture.sha256(snapshot), "snapshot": final[snapshot.name],
                 "snapshot_peak_observed": snapshot_peaks,
-                "coexistence_peak_observed": coexistence_peaks, **process_metrics}
+                "coexistence_peak_observed": coexistence_peaks,
+                "coexistence_snapshot_files": [path.name for path in (snapshot, *retained)],
+                **process_metrics}
     finally:
         if child.poll() is None:
             child.kill()
@@ -326,12 +330,13 @@ def cases(rows):
 
 
 def measure(session, request, expected, *, cold=False):
-    before = 0 if cold else counters(session.child)["cpu_ms"]
+    before = {"cpu_ms": 0, "page_faults": 0} if cold else counters(session.child)
     started = session.started if cold else time.perf_counter()
     session.request(request)
     first, terminal, page_ms, total_ms = harness.body_pair(session, started)
     metrics = counters(session.child)
-    metrics["cpu_ms"] -= before
+    metrics["cpu_ms"] -= before["cpu_ms"]
+    metrics["page_faults"] = (metrics["page_faults"] - before["page_faults"]) & 0xFFFFFFFF
     harness.verify_pair(first, terminal, request, expected)
     return {"first_page_ms": page_ms, "terminal_ms": total_ms,
             "page_engine_ms": terminal["page_elapsed_ms"],
@@ -343,30 +348,38 @@ def summarize(samples):
             {name: preview.distribution([item[name] for item in samples]) for name in samples[0]}}
 
 
-def paired(factories, request, expected, turns):
-    left, right = factories
-    samples = [[], []]
-    with left() as first, right() as second:
-        sessions = [first, second]
-        for trial in range(turns + 1):
-            for index in ((0, 1) if trial % 2 == 0 else (1, 0)):
-                envelope = dict(request, query_id=request["query_id"] + trial)
-                sample = measure(sessions[index], envelope, expected)
-                if trial:
-                    samples[index].append(sample)
-        fixture.require(all(session.child.poll() is None for session in sessions),
-                        "A warm search process retired during paired measurement")
-    return [summarize(values) for values in samples]
+def rotation(arms, trial):
+    # Each complete rotation puts every arm in each position once.
+    # Reverse the next cycle to vary the immediate neighbors as well.
+    count = len(arms)
+    order = tuple(reversed(arms)) if trial // count % 2 else tuple(arms)
+    shift = trial % count
+    return order[shift:] + order[:shift]
 
 
-def cold_pair(factories, request, expected, turns):
-    samples = [[], []]
+def warm_series(factories, request, expected, turns):
+    samples = {arm: [] for arm in factories}
+    with ExitStack() as stack:
+        sessions = {arm: stack.enter_context(factory()) for arm, factory in factories.items()}
+        for arm, session in sessions.items():
+            measure(session, request, expected)
+        for trial in range(turns):
+            envelope = dict(request, query_id=request["query_id"] + trial + 1)
+            for arm in rotation(factories, trial):
+                samples[arm].append(measure(sessions[arm], envelope, expected))
+        fixture.require(all(session.child.poll() is None for session in sessions.values()),
+                        "A warm search process retired during matched measurement")
+    return {arm: summarize(values) for arm, values in samples.items()}
+
+
+def cold_series(factories, request, expected, turns):
+    samples = {arm: [] for arm in factories}
     for trial in range(turns):
-        for index in ((0, 1) if trial % 2 == 0 else (1, 0)):
-            with factories[index]() as session:
-                envelope = dict(request, query_id=request["query_id"] + trial)
-                samples[index].append(measure(session, envelope, expected, cold=True))
-    return [summarize(values) for values in samples]
+        envelope = dict(request, query_id=request["query_id"] + trial)
+        for arm in rotation(factories, trial):
+            with factories[arm]() as session:
+                samples[arm].append(measure(session, envelope, expected, cold=True))
+    return {arm: summarize(values) for arm, values in samples.items()}
 
 
 def refuse_stale(factory, request, expected):
@@ -401,8 +414,10 @@ def prove_separate(workspace, factory, request, expected):
             workspace.move(displaced, path)
 
 
-def qualify(workspace, baseline, candidate, rows, samples, cold_samples):
-    fixture.require(shutil.disk_usage(workspace.base).free >= rows * 1280 + 1_073_741_824,
+def qualify(workspace, baseline, candidate, rows, samples, cold_samples, native_reference=None,
+            candidate_mode="serve"):
+    fixture_budget = rows * (1536 if native_reference else 1280) + 1_073_741_824
+    fixture.require(shutil.disk_usage(workspace.base).free >= fixture_budget,
                     "Insufficient fixture capacity for reference, export and reserve")
     source = fixture.source_witness(workspace.source)
     candidate_profile = workspace.root / "native"
@@ -412,9 +427,29 @@ def qualify(workspace, baseline, candidate, rows, samples, cold_samples):
     scope, report = seed_reference(workspace, baseline, rows)
     workspace.report["sqlite"] = report
     digest = fixture.sha256(workspace.db)
-    workspace.report["native"] = build_snapshot(workspace, candidate, snapshot, candidate_profile, scope)
-    baseline_factory = lambda: harness.SearchSession(workspace, baseline)
-    candidate_factory = lambda: SnapshotSession(workspace, candidate, snapshot, candidate_profile)
+    factories = {"baseline": lambda: harness.SearchSession(workspace, baseline)}
+    if native_reference is not None:
+        reference_profile = workspace.root / "native-reference"
+        workspace.mkdir(reference_profile)
+        reference_snapshot = workspace.root / "generation-reference.rcidx"
+        workspace.report["native_reference"] = build_snapshot(
+            workspace, native_reference, reference_snapshot, reference_profile, scope,
+        )
+        factories["native_reference"] = lambda: SnapshotSession(
+            workspace, native_reference, reference_snapshot, reference_profile,
+        )
+        workspace.persist()
+    workspace.report["native"] = build_snapshot(
+        workspace, candidate, snapshot, candidate_profile, scope,
+        retained=(reference_snapshot,) if native_reference is not None else (),
+    )
+    factories["candidate"] = lambda: SnapshotSession(
+        workspace, candidate, snapshot, candidate_profile, candidate_mode,
+    )
+    if native_reference is not None:
+        fixture.require(workspace.report["native_reference"]["fixture_row_stream_sha256"] ==
+                        workspace.report["native"]["fixture_row_stream_sha256"],
+                        "Native formats were not built from identical fixture rows")
     fixtures = []
     for ordinal, (label, query, count, ordered, measured) in enumerate(cases(rows), 1):
         request = harness.query(scope, ordinal * 1000, limit=30, **query)
@@ -428,28 +463,41 @@ def qualify(workspace, baseline, candidate, rows, samples, cold_samples):
                             len({row["file_id"] for row in expected["rows"]}) == 1 and
                             expected["rows"][0]["file_id"], "Synthetic alias witness changed")
         fixtures.append((label, request, expected, measured))
-    for label, request, expected, measured in fixtures:
+    for label, request, expected, _ in fixtures:
         if label in ("common", "miss", "narrow"):
-            first, second = paired((baseline_factory, baseline_factory),
-                                   request, expected, min(samples, 7))
-            workspace.report["a_a"][label] = {"first": first, "second": second}
-            workspace.persist()
+            for arm, record in (("baseline", "a_a"), ("native_reference", "native_reference_a_a")):
+                if arm in factories:
+                    factory = factories[arm]
+                    workspace.report[record][label] = warm_series(
+                        {"first": factory, "second": factory}, request, expected, min(samples, 7),
+                    )
+                    workspace.persist()
     for label, request, expected, measured in fixtures:
-        previous, current = paired((baseline_factory, candidate_factory),
-                                   request, expected, samples if measured else 1)
+        turns = samples if measured else 1
         result = {"total": expected["total"], "ordered_rows": len(expected["rows"]),
-                  "baseline": previous, "candidate": current}
-        if cold_samples and label in ("exact", "common", "miss", "narrow"):
-            previous, current = cold_pair((baseline_factory, candidate_factory), request,
-                                          expected, cold_samples)
-            result["cold_process"] = {"baseline": previous, "candidate": current}
+                  **warm_series(factories, request, expected, turns)}
+        if native_reference is not None:
+            result["warm_order"] = [rotation(factories, trial) for trial in range(turns)]
+        cold_cases = ("exact", "common", "miss", "narrow")
+        if native_reference is not None:
+            cold_cases += ("rare", "broad")
+        if cold_samples and label in cold_cases:
+            result["cold_process"] = cold_series(factories, request, expected, cold_samples)
+            if native_reference is not None:
+                result["cold_order"] = [rotation(factories, trial) for trial in range(cold_samples)]
         workspace.report["a_b"][label] = result
         workspace.persist()
     _, request, expected, _ = fixtures[0]
-    refuse_stale(candidate_factory, request, expected)
-    prove_separate(workspace, candidate_factory, request, expected)
+    for arm, factory in factories.items():
+        if arm != "baseline":
+            refuse_stale(factory, request, expected)
+            prove_separate(workspace, factory, request, expected)
     fixture.require(fixture.sha256(workspace.db) == digest, "The fixture reference changed after export")
-    fixture.require(not list(fixture.nodes(candidate_profile)), "The candidate created profile state")
+    profiles = [candidate_profile]
+    if native_reference is not None:
+        profiles.append(reference_profile)
+    fixture.require(all(not list(fixture.nodes(profile)) for profile in profiles),
+                    "A native reader created profile state")
     fixture.require(fixture.source_witness(workspace.source) == source, "Synthetic source changed")
     workspace.report["checks"].update(source_preserved=True, stale_refused=True,
                                       isolated_without_sqlite_names=True, sqlite_reference_unchanged=True)
@@ -459,27 +507,41 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("baseline", type=Path)
+    parser.add_argument("--native-reference", type=Path, help="exact qualified FIDX v1 executable")
+    parser.add_argument("--candidate-mode", choices=("serve", "serve-remap"), default="serve")
     parser.add_argument("--rows", type=int, choices=(100_000, 1_000_000), default=100_000)
     parser.add_argument("--samples", type=int, choices=(3, 11, 21), default=21)
     parser.add_argument("--cold-samples", type=int, choices=(0, 3, 7, 21), default=3)
     args = parser.parse_args()
     baseline, candidate = args.baseline.resolve(strict=True), args.candidate.resolve(strict=True)
     fixture.require(fixture.sha256(baseline) == BASELINE_SHA256, "The baseline is not exact v144")
+    native_reference = None
+    if args.native_reference is not None:
+        native_reference = args.native_reference.resolve(strict=True)
+        fixture.require(fixture.sha256(native_reference) == NATIVE_REFERENCE_SHA256,
+                        "The native reference is not exact v1")
     workspace = fixture.Workspace()
     workspace.report.update(
-        schema="reflexcore.file_intelligence.native_store_benchmark.v1",
+        schema=("reflexcore.file_intelligence.native_store_benchmark.v2" if native_reference
+                else "reflexcore.file_intelligence.native_store_benchmark.v1"),
         fixture={"main_rows": args.rows, "control_entries": 4,
                  "generated_source_files": 0, "windows": str(sys.getwindowsversion()),
                  "samples": args.samples, "cold_samples": args.cold_samples,
-                 "cache": "cold process only; no OS cache flush; independent interleaved pairs",
-                 "sample_scope": "child process only; no Studio or Python memory attribution"},
+                 "cache": "cold process only; no OS cache flush; interleaved arms",
+                 "order": "balanced rotations with alternating direction per cycle",
+                 "sample_scope": "child process only; no Studio or Python memory attribution",
+                 "page_faults": "all Win32 process page faults; warm delta or cold cumulative",
+                 "candidate_mode": args.candidate_mode},
         baseline_sha256=BASELINE_SHA256, candidate_sha256=fixture.sha256(candidate),
         harness_sha256=fixture.sha256(Path(__file__)), a_a={}, a_b={},
     )
+    if native_reference is not None:
+        workspace.report.update(native_reference_sha256=NATIVE_REFERENCE_SHA256, native_reference_a_a={})
     workspace.persist()
     print(f"Qualification receipt: {workspace.report_path}", flush=True)
     try:
-        qualify(workspace, baseline, candidate, args.rows, args.samples, args.cold_samples)
+        qualify(workspace, baseline, candidate, args.rows, args.samples, args.cold_samples,
+                native_reference, args.candidate_mode)
         workspace.report["status"] = "passed"
     except BaseException as error:
         workspace.report.update(status="failed", failure={"type": type(error).__name__,
@@ -496,7 +558,9 @@ def main():
             raise
         finally:
             workspace.persist()
-    print(f"Verified {len(workspace.report['a_b'])} paired native search cases.", flush=True)
+    arms = 3 if native_reference is not None else 2
+    print(f"Verified {len(workspace.report['a_b'])} matched native search cases across {arms} arms.",
+          flush=True)
 
 
 if __name__ == "__main__":
