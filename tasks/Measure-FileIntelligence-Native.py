@@ -147,14 +147,21 @@ def seed_reference(workspace, baseline, rows):
     return scope, {"seed": seed, "steady": steady, "build_peak_observed": output}
 
 
-def export_generation(database, scope, output, digest):
+def export_generation(database, scope, output, digest, *, bind_root=False):
     # The fixture producer writes SQLite. This exporter only has read access.
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
-        root, volume = db.execute(
-            "SELECT root,root_volume FROM scope WHERE id=? AND generation=?",
+        columns = "root,root_volume,root_file,coverage" if bind_root else "root,root_volume"
+        source = db.execute(
+            f"SELECT {columns} FROM scope WHERE id=? AND generation=?",
             (scope["id"], scope["generation"]),
         ).fetchone()
+        fixture.require(source is not None, "Requested fixture scope generation was unavailable")
+        root, volume = source[:2]
+        if bind_root:
+            root_file, coverage = source[2:]
+            fixture.require(bool(root and volume and root_file) and coverage in ("complete", "partial"),
+                            "Fixture scope has no valid root binding")
         parents = db.execute(
             "SELECT id,relative,path_key FROM directory WHERE scope=? ORDER BY id",
             (scope["id"],),
@@ -165,6 +172,8 @@ def export_generation(database, scope, output, digest):
                   "volume": volume, "rows": total,
                   "directories": [{"relative": relative, "key": key}
                                   for _, relative, key in parents]}
+        if bind_root:
+            header["root_binding"] = {"file_id": root_file, "coverage": coverage}
         output.write(json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
         count = 0
         for row in db.execute(
@@ -176,16 +185,26 @@ def export_generation(database, scope, output, digest):
             digest.update(encoded)
             output.write(encoded)
             count += 1
-        fixture.require(count == total, "Synthetic export changed row count")
+        fixture.require(count == total, "Fixture export changed row count")
+        return header
 
 
-def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, frozen_export=None):
+def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, frozen_export=None,
+                   previous=None, sample_interval=0.05):
     workspace.verify_root()
     workspace.owned(snapshot)
     fixture.require(not snapshot.exists(), "Owned snapshot destination is occupied")
+    fixture.require(0 < sample_interval <= 180, "Invalid snapshot sampling interval")
+    command = [str(exe), "build", str(snapshot)]
+    if previous is not None:
+        workspace.owned(previous)
+        fixture.require(workspace.files.get(previous) == fixture.identity(previous, False),
+                        "Previous snapshot is not the owned file in the fixture ledger")
+        retained = tuple(dict.fromkeys((*retained, previous)))
+        command = [str(exe), "refresh", str(previous), str(snapshot)]
     started = time.perf_counter()
     child = subprocess.Popen(
-        [str(exe), "build", str(snapshot)], cwd=profile, env=isolated_environment(profile),
+        command, cwd=profile, env=isolated_environment(profile),
         bufsize=64 * 1024, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         creationflags=subprocess.CREATE_NO_WINDOW,
     )
@@ -208,7 +227,8 @@ def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, fro
         try:
             with child.stdin:
                 if frozen_export is None:
-                    export_generation(workspace.db, scope, child.stdin, digest)
+                    export_generation(workspace.db, scope, child.stdin, digest,
+                                      bind_root=previous is not None)
                 else:
                     with frozen_export.open("rb") as source:
                         while block := source.read(64 * 1024):
@@ -229,19 +249,21 @@ def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, fro
         deadline = time.monotonic() + 180
         while child.poll() is None:
             fixture.require(time.monotonic() < deadline, "Owned snapshot build timed out")
+            try:
+                process_metrics = counters(child)
+                private_commit_sampled_peak = max(private_commit_sampled_peak,
+                                                  process_metrics["private_commit_bytes"])
+            except RuntimeError:
+                if child.poll() is None:
+                    raise
             live = staging if staging.exists() else snapshot
             staging_seen |= live == staging
             sample_disk([live], snapshot_peaks)
             sample_disk([live, *coexistence_paths], coexistence_peaks)
-            if child.poll() is None:
-                try:
-                    process_metrics = counters(child)
-                    private_commit_sampled_peak = max(private_commit_sampled_peak,
-                                                      process_metrics["private_commit_bytes"])
-                except RuntimeError:
-                    if child.poll() is None:
-                        raise
-            Event().wait(0.05)
+            try:
+                child.wait(timeout=min(sample_interval, max(0, deadline - time.monotonic())))
+            except subprocess.TimeoutExpired:
+                continue
         elapsed_ms = (time.perf_counter() - started) * 1000
         for thread in workers:
             thread.join(5)
@@ -263,17 +285,21 @@ def build_snapshot(workspace, exe, snapshot, profile, scope, retained=(), *, fro
         except RuntimeError:
             fixture.require(process_metrics is not None, "No build process counters were available")
             process_boundary = "last live sample; observed lower bound for process peak"
+        validation = "previous snapshot validation, " if previous is not None else ""
         transfer_metrics = ({
-            "includes": "process start, frozen export replay, pipe, persist and process exit",
+            "includes": f"process start, {validation}frozen export replay, pipe, persist and process exit",
             "fixture_export_sha256": digest.hexdigest(),
             "private_commit_sampled_peak_bytes": max(private_commit_sampled_peak,
                                                      process_metrics["private_commit_bytes"]),
         } if frozen_export is not None else {
-            "includes": "process start, fixture SQLite export, pipe, persist and process exit",
+            "includes": f"process start, {validation}fixture SQLite export, pipe, persist and process exit",
             "fixture_row_stream_sha256": digest.hexdigest(),
         })
         return {"elapsed_ms": elapsed_ms,
                 "process_metrics_boundary": process_boundary,
+                "peak_working_set_boundary": "Win32 lifetime counter at the recorded process boundary",
+                "private_commit_boundary": "current at that boundary, sampled peak where reported",
+                "sampling_interval_ms": sample_interval * 1000,
                 **transfer_metrics,
                 "snapshot_sha256": fixture.sha256(snapshot), "snapshot": final[snapshot.name],
                 "snapshot_peak_observed": snapshot_peaks, "staging_seen": staging_seen,

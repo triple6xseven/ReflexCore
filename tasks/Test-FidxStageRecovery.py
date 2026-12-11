@@ -115,7 +115,7 @@ def run(candidate, mode, path, env, payload):
 
 @contextmanager
 def paused_writer(workspace, candidate, destination, env, prefix, *, previous=None,
-                  header_size=80, root=None, row_count=ROWS):
+                  header_size=80, root=None, row_count=ROWS, stage_minimum_bytes=None):
     workspace.owned(destination)
     fixture.require(not destination.exists(), "The owned final path is occupied at launch")
     command = [str(candidate), "build"] if previous is None else [str(candidate), "refresh", str(previous)]
@@ -142,7 +142,9 @@ def paused_writer(workspace, candidate, destination, env, prefix, *, previous=No
         feeder.start()
         deadline = time.monotonic() + 10
         arena_offset = header_size + 8 + (4 + 52) * row_count
-        arena_written = arena_offset + 4 + len(str(root or workspace.source).encode("utf-8"))
+        arena_written = stage_minimum_bytes
+        if arena_written is None:
+            arena_written = arena_offset + 4 + len(str(root or workspace.source).encode("utf-8"))
         while True:
             fixture.require(child.poll() is None and not feed_error and time.monotonic() < deadline,
                             "The owned writer did not reach the stage write boundary")

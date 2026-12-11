@@ -2,6 +2,50 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v3 refresh with two real NTFS scans
+
+The qualified v144 scanner read a generated NTFS tree twice. A single
+read-only SQLite transaction exported each generation's volume, root file
+ID, coverage and ordered rows. On the exact v153 executable, the first
+export built a source-bound snapshot and the second refreshed it. All 2,487
+and 2,488 ordered rows agreed with the SQLite reference. Independent Windows
+enumeration checked paths, counts and metadata. The second scan observed a
+move with retained identity, new identity at the old name, deletion, creation
+and a change from 3 to 30 bytes. Both generations reported partial coverage
+because the scanner skipped the owned junction.
+
+One normal scan and write were timed for each generation on the same machine.
+Scan wall time includes process startup and exit. The scanner's own measured
+operation was 34 and 30 ms. Writer wall time includes process startup, replay
+of a frozen export, sync and exit. Generation 2 also validates generation 1.
+
+- Generation 1: scan 383.83 ms, export 35.68 ms, FIDX write 91.67 ms.
+  Scanner and writer lifetime peak working sets were 9.83 and 4.63 MiB.
+- Generation 2: scan 93.95 ms, export 19.53 ms, FIDX refresh 42.67 ms.
+  Scanner and writer lifetime peak working sets were 9.79 and 4.96 MiB.
+- Each snapshot used 324 KiB of allocation. The largest observed generation 2
+  coexistence sample (both snapshots, the frozen export and isolated SQLite
+  files) was 1.44 MiB. One allocation sample was unavailable during the write.
+  Writer sampled private commit was 1.96 and 1.97 MiB.
+- Seven paired, warmed exact-name requests per generation gave FIDX median
+  first page and terminal times of 0.18/0.30 and 0.21/0.32 ms. SQLite measured
+  5.13/6.46 and 4.94/6.61 ms. FIDX current working set was about 4.51 MiB.
+
+A separate refresh held EOF after feeding generation 2. An existing reader
+served generation 1 while the exact writer and stage were live, then served
+it again after publication and refused a generation 2 request on that reader.
+At the held boundary the reader and writer working sets were 4.51 and
+4.96 MiB, measured separately. The held and normal writes produced identical
+generation 2 bytes. The entire previous file retained its identity and
+digest. Bit-flipped bytes outside the exact result caused a checksum refusal
+before any response. Test files and both snapshots were removed.
+
+The timing describes one bounded fixture with ordinary Windows cache state.
+It does not establish a general refreshed-scan speedup, a disk-usage ceiling,
+or live watcher continuity. Run
+`py -B tasks/Test-FidxScannerV3.py <exact-v153-fidx.exe> <exact-v144-reflexcore.exe>`
+to reproduce the measured path with a new owned scope.
+
 ## Experimental FIDX v3 source-bound refresh
 
 A standard-user Windows fixture submitted two generations for a generated

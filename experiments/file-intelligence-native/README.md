@@ -5,7 +5,7 @@ runs on Windows x64 and exercises a persisted metadata format in owned test
 profiles. It has no Studio, scanner, watcher, installer or production-store
 entry point.
 
-The importer takes one bounded JSON Lines stream from a synthetic fixture. It
+The importer takes a bounded JSON Lines stream from a generated fixture or an owned scan export. It
 writes a new snapshot file and refuses to overwrite a path. Version 1 stores
 scope and generation, directory references, ordered fixed-width rows and a name
 arena. Version 2 moves folded names into a packed byte lane with a 32-bit end
