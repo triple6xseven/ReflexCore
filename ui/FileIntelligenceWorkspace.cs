@@ -44,6 +44,9 @@ public sealed partial class StudioWindow
         readonly TextBlock scopeState = Detail("");
         readonly TextBlock status = Detail("");
         readonly TextBlock indexing = Detail("");
+        readonly TextBlock indexInfo = Detail("");
+        readonly TextBlock monitorProgress = Detail("");
+        readonly ProgressBar indexProgress = new() { Height = 4, Visibility = Visibility.Collapsed };
         readonly TextBlock queryStatus = Detail("");
         readonly TextBlock storageStatus = Detail("");
         readonly TextBlock scanSummary = Detail("");
@@ -69,7 +72,7 @@ public sealed partial class StudioWindow
         Button add, refresh, stopIndex, remove, previous, next, inspect, copyPath, openDirectory;
         CancellationTokenSource scan, removal, query, storage, inspection;
         Task<bool> scopeListing;
-        bool shown, closed, listing, listLoaded, changingScopes, removing;
+        bool shown, closed, listing, listLoaded, changingScopes, removing, scanInProgress;
         int section, offset;
         bool descending;
         string sort = "name";
@@ -251,23 +254,22 @@ public sealed partial class StudioWindow
             if (scan != null || removing || listing || closed) return;
             using var cancel = new CancellationTokenSource();
             scan = cancel;
+            scanInProgress = true;
             lastOperation = "Starting index scan";
             indexing.Text = "Opening the selected folder for a metadata scan…";
             status.Text = "";
             UpdateControls();
             var progress = new Progress<string>(message =>
             {
-                if (closed || scan != cancel || cancel.IsCancellationRequested) return;
+                if (closed || !scanInProgress || scan != cancel || cancel.IsCancellationRequested) return;
                 ScanProgress latest;
                 try { latest = Json().Deserialize<ScanProgress>(message); }
                 catch (Exception error) when (IndexError(error)) { return; }
                 if (latest?.phase != "enumerating" || latest.files < 0 || latest.dirs < 0 ||
                     latest.skipped < 0 || latest.elapsed_ms < 0) return;
-                string rate = latest.elapsed_ms > 0 ?
-                    $" · {1000d * (latest.files + latest.dirs) / latest.elapsed_ms:N0} entries/s" : "";
                 lastOperation = "Enumerating file metadata";
-                indexing.Text = $"{latest.files:N0} files · {latest.dirs:N0} folders · {latest.skipped:N0} skipped{rate}";
-                RenderScopeStats();
+                indexing.Text = "Scanning · " + IndexProgressText(latest.files, latest.dirs, latest.skipped, latest.elapsed_ms);
+                if (shown && section is 2 or 3) RenderScopeStats();
             });
             try
             {
@@ -276,6 +278,8 @@ public sealed partial class StudioWindow
                     throw new InvalidDataException("The file index returned an invalid scan receipt.");
                 if (!closed)
                 {
+                    scanInProgress = false;
+                    PresentIndexProgress();
                     lastOperation = "Snapshot saved";
                     indexing.Text = $"Scan finished · {scope.files:N0} files · {scope.dirs:N0} folders · {Coverage(scope)}";
                     await ReloadScopes(scope.id);
@@ -285,6 +289,8 @@ public sealed partial class StudioWindow
             {
                 if (!closed)
                 {
+                    scanInProgress = false;
+                    PresentIndexProgress();
                     lastOperation = "Scan stopped";
                     indexing.Text = "Indexing stopped. Checking the last saved snapshot.";
                     await ReloadScopes();
@@ -300,6 +306,7 @@ public sealed partial class StudioWindow
             }
             finally
             {
+                scanInProgress = false;
                 scan = null;
                 if (!closed) { UpdateControls(); RenderScopeStats(); }
             }
@@ -676,6 +683,7 @@ public sealed partial class StudioWindow
             add.IsEnabled = available;
             refresh.IsEnabled = remove.IsEnabled = available && selected != null;
             UpdateMonitoringControls();
+            PresentIndexProgress();
             stopIndex.IsEnabled = scan != null && !scan.IsCancellationRequested;
             previous.IsEnabled = page != null && offset > 0;
             next.IsEnabled = page?.total is long total && (long)offset + PageSize < total && offset <= Int32.MaxValue - PageSize;

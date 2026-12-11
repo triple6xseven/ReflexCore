@@ -1,6 +1,6 @@
 # ReflexCore
 
-ReflexCore is an open-source, local-first AI agent runtime for Windows. The early alpha lets you run supervised desktop tasks, review proposed file changes, and inspect what the runtime verified. The Rust execution core, typed skills, structured World State, and optional local models are the foundation for broader agent research.
+ReflexCore is a local-first Windows app for finding files, understanding storage and running supervised desktop tasks. File Intelligence gives Studio a reusable view of selected folders. The Rust runtime executes typed skills and records what it verified, with optional local models for supported workflows.
 
 **[Download ReflexCore for Windows][setup]** · [Portable ZIP][portable] · [CS 1.6 Add-on][addon]
 
@@ -27,6 +27,12 @@ ReflexCore is an open-source, local-first AI agent runtime for Windows. The earl
 - **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
 The [capability catalogue](docs/FEATURES.md) distinguishes published features, development source, experimental work and the scope of each verification. The published Windows packages were built from [`bdfbc188`][windows-source].
+
+## File Intelligence
+
+Choose a folder once, search its indexed metadata, and see which files and directories use space. Refresh on demand or enable live monitoring for that scope. Search and storage views work locally without a model, and indexing leaves source files read-only. Availability depends on the installed build. [File Intelligence guide](docs/FILE-INTELLIGENCE.md)
+
+On a one-million-entry generated Windows index, common-substring search returned its first page in **8.35 ms p95** through a warm native worker. A separate selective-filter test measured an exact count in **27.91 ms p95** with the optimized plan. Both exclude Studio input and rendering. Exact counts and no-match queries can take substantially longer for other workloads. [Benchmarks and controls](docs/BENCHMARKS.md#file-intelligence-persistent-search-transport) · [Selective exact counts](docs/BENCHMARKS.md#file-intelligence-selective-exact-counts)
 
 ## How ReflexCore verifies work
 
