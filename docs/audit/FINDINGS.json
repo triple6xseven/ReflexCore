@@ -934,7 +934,7 @@
       "severity": "Medium",
       "component": "Queue terminal recovery",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "reproduced on Windows; composition receipt retention fixture qualified",
       "confidence": "high",
       "source": [
         {
@@ -950,10 +950,10 @@
       ],
       "observed_behavior": "Recovery replaces a running manifest's recorded receipt with interrupted/unknown if publication to history had not occurred.",
       "expected_behavior": "Preserve interruption and track independently recoverable effect evidence separately.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "evidence": "The original Windows fixture lost a staged composition receipt while both outputs remained intact. The scoped correction retains staged and worker-only receipts separately. Independent NTFS identity and SHA-256 readback distinguished intact, absent, partial and same-bytes replacement outputs. Recovery remained interrupted and did not replay the claim.",
       "user_consequence": "Useful effect evidence can be lost when a supervisor dies between decisions.",
       "reproduction": "Test interruptions before and after the durable terminal boundary with controlled readback and no replay.",
-      "smallest_repair": "Preserve interruption and track independently recoverable effect evidence separately.",
+      "smallest_repair": "Preserve interruption and matching historical evidence. Qualify durable per-output identity for independent post-restart attribution before considering any replay.",
       "required_regression_test": "Test interruptions before and after the durable terminal boundary with controlled readback and no replay.",
       "dependencies": [
         "Queue terminal recovery"

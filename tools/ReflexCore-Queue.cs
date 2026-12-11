@@ -141,16 +141,18 @@ namespace ReflexCore.Bridge
         internal bool Accepts(TaskReceipt receipt)
         {
             if(receipt.run_id!=RunId)return false;
-            if(Composition!=null){
-                int count=Composition.goal=="editor.derive_chain"?2:1;
-                return receipt.stage=="composition" && receipt.goal==Composition.goal && receipt.editor==Composition.editor &&
-                    receipt.version==1 && receipt.published_outputs>=0 && receipt.published_outputs<=count &&
-                    (receipt.outcome=="verified"?receipt.verification=="verified" && receipt.reason=="verified_goal" &&
-                    receipt.completed_steps==2+2*count && receipt.published_outputs==count :
-                    (receipt.outcome=="failed" || receipt.outcome=="cancelled") && receipt.verification=="unknown");
-            }
+            if(Composition!=null)return MatchesComposition(Composition,receipt);
             if(receipt.outcome!="verified")return receipt.verification!="verified" && receipt.skill==null;
             return receipt.skill!=null && receipt.skill.adapter==adapter && receipt.skill.Matches(receipt);
+        }
+        internal static bool MatchesComposition(CompositionInput input,TaskReceipt receipt)
+        {
+            int count=input.goal=="editor.derive_chain"?2:1;
+            return receipt.stage=="composition" && receipt.goal==input.goal && receipt.editor==input.editor &&
+                receipt.version==1 && receipt.published_outputs>=0 && receipt.published_outputs<=count &&
+                (receipt.outcome=="verified"?receipt.verification=="verified" && receipt.reason=="verified_goal" &&
+                receipt.completed_steps==2+2*count && receipt.published_outputs==count :
+                (receipt.outcome=="failed" || receipt.outcome=="cancelled") && receipt.verification=="unknown");
         }
     }
     public sealed class TaskReceipt
@@ -231,6 +233,16 @@ namespace ReflexCore.Bridge
             return Submit("verify-handoff",true,new JavaScriptSerializer().Serialize(new {folder,checklist,report}));
         }
         string ResultLink(string id) { return Path.Combine(Path.GetDirectoryName(bridge),"private","folder-results",id+".json"); }
+        string InterruptionEvidence(string id) { return Path.Combine(history,"recovery",id+".json"); }
+        void DeleteInterruptionEvidence(string id)
+        {
+            string path=InterruptionEvidence(id),dir=Path.GetDirectoryName(path);
+            try {
+                if(Directory.Exists(dir) && (File.GetAttributes(history)&FileAttributes.ReparsePoint)==0 &&
+                    (File.GetAttributes(dir)&FileAttributes.ReparsePoint)==0)DeleteMarker(path);
+            }catch(IOException){}
+             catch(UnauthorizedAccessException){}
+        }
         public string SubmitFolderCheck(FolderResultLink link,bool run=true)
         {
             var json=new JavaScriptSerializer();
@@ -568,19 +580,113 @@ namespace ReflexCore.Bridge
             }
             var files=new DirectoryInfo(history).GetFiles().Where(f=>ValidId(IdOf(f.Name)) && Terminal(f.Extension.TrimStart('.')))
                 .OrderByDescending(f=>f.Name,StringComparer.Ordinal).Skip(HistoryLimit);
-            foreach(var file in files){file.Delete();DeleteMarker(ResultLink(IdOf(file.Name)));}
+            foreach(var file in files){
+                file.Delete();
+                string retired=IdOf(file.Name);
+                DeleteMarker(ResultLink(retired));
+                DeleteInterruptionEvidence(retired);
+            }
         }
+
+        string ReadInterruptedComposition(string path,string id)
+        {
+            try {
+                string dir=Path.GetDirectoryName(path);
+                string[] manifest=ReadExactManifest(path,dir);
+                if(manifest==null || (manifest.Length!=2 && manifest.Length!=3) ||
+                    manifest[0]!="REVIEW" || KindOfScript(manifest[1])!="composition")return null;
+                string[] claim=ReadExactManifest(Path.ChangeExtension(path,"claim.json"),dir);
+                if(claim==null || claim.Length!=1)return null;
+                var serializer=new JavaScriptSerializer {MaxJsonLength=24576,RecursionLimit=6};
+                var fields=serializer.Deserialize<Dictionary<string,string>>(claim[0]);
+                string task,attempt,digest;
+                if(fields==null || fields.Count!=3 || !fields.TryGetValue("task",out task) || task!=id ||
+                    !fields.TryGetValue("attempt",out attempt) ||
+                    !Regex.IsMatch(attempt??"",@"\A(?:[a-f0-9]{32}|[a-f0-9]{56})\z") ||
+                    !fields.TryGetValue("digest",out digest))return null;
+                string text=ReadPrivateInput(id);
+                if(digest!=Digest(id+"\n"+text))return null;
+                var input=serializer.Deserialize<CompositionInput>(text);
+                if(input==null || !input.Valid())return null;
+                Func<string,string,string> archive=(json,phase)=>{
+                    var receipt=ParseReceipt(json,id);
+                    if(receipt==null || receipt.run_id!=attempt || !EditorAttempt.MatchesComposition(input,receipt))return null;
+                    return serializer.Serialize(new {schema="reflexcore.queue.interruption.v1",phase=phase,receipt=receipt});
+                };
+                if(manifest.Length==3){
+                    string staged=archive(manifest[2],"staged");
+                    if(staged!=null)return staged;
+                }
+                string[] worker=ReadExactManifest(Path.ChangeExtension(path,"receipt.json"),dir);
+                return worker!=null && worker.Length==1?archive(worker[0],"worker"):null;
+            }catch(ArgumentException){return null;}
+             catch(InvalidOperationException){return null;}
+             catch(NotSupportedException){return null;}
+        }
+
+        void RetainInterruptedComposition(string path,string id)
+        {
+            string evidence=ReadInterruptedComposition(path,id);
+            if(evidence==null)return;
+            string dest=InterruptionEvidence(id);
+            Directory.CreateDirectory(history);
+            if((File.GetAttributes(history)&FileAttributes.ReparsePoint)!=0)
+                throw new IOException("Linked queue history directory.");
+            string dir=Path.GetDirectoryName(dest);
+            Directory.CreateDirectory(dir);
+            if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)
+                throw new IOException("Linked queue recovery directory.");
+            if(File.Exists(dest)){
+                string[] retained=ReadExactManifest(dest,dir);
+                // The first recovery may have staged the interruption in the manifest
+                // after archiving the supervisor evidence. The worker copy is then
+                // the only remaining candidate, with the same receipt and weaker phase.
+                string priorStage=evidence.Replace("\"phase\":\"worker\"","\"phase\":\"staged\"");
+                if(retained==null || retained.Length!=1 || (retained[0]!=evidence && retained[0]!=priorStage))
+                    throw new IOException("Queue recovery evidence changed.");
+                return;
+            }
+            string staging=dest+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try {
+                byte[] bytes=Encoding.UTF8.GetBytes(evidence);
+                using(var file=new FileStream(staging,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                    file.Write(bytes,0,bytes.Length);
+                    file.Flush(true);
+                }
+                // Do not discard the running evidence if publication fails.
+                File.Move(staging,dest);
+            }finally{File.Delete(staging);}
+        }
+
         public void Recover()
         {
             string running=Path.Combine(bridge,"running");
-            if(Directory.Exists(running))foreach(var path in Directory.GetFiles(running,"*.job"))Finish(path,"interrupted");
+            if(Directory.Exists(running))foreach(var path in Directory.GetFiles(running,"*.job")){
+                string id=IdOf(path);
+                if(ValidId(id)){
+                    try{RetainInterruptedComposition(path,id);}
+                    catch(IOException){DeferRecovery(id);continue;}
+                    catch(UnauthorizedAccessException){DeferRecovery(id);continue;}
+                }
+                Finish(path,"interrupted");
+            }
             if(!Directory.Exists(requests))return;
             foreach(var path in Directory.GetFiles(requests)){
                 string id=IdOf(path);
                 if(!ValidId(id) || (Path.GetExtension(path)!=".cancel" && Path.GetExtension(path)!=".approve"))continue;
+                // Keep cancellation for a recovery deferred by an unavailable evidence file.
+                if(Path.GetExtension(path)==".cancel" && File.Exists(Path.Combine(running,id+".job")))continue;
                 if(!File.Exists(Path.Combine(bridge,"pending",id+".job")))File.Delete(path);
                 else if(Path.GetExtension(path)==".approve")File.Delete(path); // Fresh approval for each tray session.
             }
+        }
+        void DeferRecovery(string id)
+        {
+            // The abandoned claim stays outside pending. A surviving worker observes the scoped stop.
+            try{Request(id,"cancel");}
+            catch(IOException){}
+            catch(UnauthorizedAccessException){}
+            System.Diagnostics.Trace.TraceWarning("Queue recovery deferred until evidence is accessible: {0}",id);
         }
         public void CancelPending()
         {
@@ -604,6 +710,7 @@ namespace ReflexCore.Bridge
             File.Delete(path);
             terminalKinds.Remove(id);
             DeleteMarker(ResultLink(id));
+            DeleteInterruptionEvidence(id);
             return true;
         }
         public List<QueueEntry> Snapshot()

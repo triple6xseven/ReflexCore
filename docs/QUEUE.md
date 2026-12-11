@@ -18,6 +18,22 @@ Cancellation of a pending job moves it to terminal history. A guarded Notepad jo
 
 The terminal manifest retains its original two header lines and can contain a third line with a bounded JSON receipt. The receipt uses schema `reflexcore.task.receipt.v1`, a task ID and run ID, a stage, outcome, verification state and reason code. A legacy two-line receipt remains readable. Recovery marks abandoned claims interrupted without replaying them. The history retains up to 100 terminal manifests. Studio caches terminal labels and receipts, and shows a running claim with a cancellation marker as **Stopping**. No model or separate scheduler service runs to poll this queue.
 
+Recovery of an approved composition keeps the attempt interrupted. Before the
+running manifest is rewritten, the queue saves a matching historical receipt in
+the private `queue-history/recovery/<task-id>.json` record. It prefers the
+supervisor's staged receipt and identifies a worker-only receipt separately.
+The original claim, reviewed request digest and receipt must agree. Removing the
+terminal history entry also removes its associated recovery record. An
+unavailable or conflicting recovery record defers that claim, requests scoped
+Stop and lets recovery continue for unrelated jobs.
+
+The historical receipt carries the previous observation. A current output
+needs separate readback. A file with equal bytes and a different NTFS file ID
+cannot establish that it came from the interrupted attempt. An absent path can
+also follow a completed write and later removal. Recovery neither reopens a
+claim nor grants replay authorization. The current composition receipt lacks
+the output identities needed for general, automatic attribution after restart.
+
 The [MCP exact-ID path](MCP.md#use) reads at most six candidate names in the configured runtime, with a 2 KiB bound per manifest. It uses the per-task decision lock for classification and any cancellation request. The Studio projection remains capped at 100 results per state. If a concurrent claim briefly appears under more than one candidate name, the exact read returns unavailable instead of choosing one. The terminal history and receipt schema are unchanged.
 
 ## Windows acceptance
