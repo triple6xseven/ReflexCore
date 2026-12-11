@@ -42,6 +42,12 @@ The Windows alpha supports supervised desktop tasks and file workflows. Authoriz
 
 The strongest evidence is deliberately narrow. Native execution has been measured on owned Windows fixtures with independent verification. A visual fixture supplied a presentation fact that the native accessibility observation could not see. An owned private 1v1 ran continuously for 901.64 seconds in one later development build, while native LAN and Favorites discovery remain unresolved. Other trials record negative results, including local model calls that produced the same useful answer at greater latency than a deterministic route. [Selected engineering evidence](EVIDENCE-OVERVIEW.md) · [Open and resolved findings](audit/FINDINGS.json)
 
+## Project Genesis
+
+Project Genesis is the planned phase after ReflexCore demonstrates a reliable autonomous Windows desktop agent. The entry criterion is an agent that can carry out authorized software and system configuration tasks from a user's goal, verify the result independently, and handle interruption without repeating uncertain actions. That verified execution loop will support training ReflexCore-owned models and testing whether they improve real desktop outcomes.
+
+The program aims to keep the agent usable on low-spec PCs while using available accelerators, including NVIDIA Tensor Cores on compatible hardware. A planned community hub would let users share models, configuration profiles and plugins. Physical embodiment comes later as a possible research direction, including anthropomorphic robots and a dedicated development and integration team. [Project Genesis milestones](ROADMAP.md#project-genesis) · [Current capability status](FEATURES.md)
+
 ## Research and collaboration
 
 The current application areas are supervised personal desktop tasks, developer checkpoint recovery and owned-environment testing. Broader desktop productivity, human-computer interaction, accessibility workflows and cross-environment skill reuse are prospective applications. They require task-specific evaluation, compatible adapters and evidence for the intended users.

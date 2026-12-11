@@ -12,6 +12,7 @@ ReflexCore uses the repository, release notes and generated Wiki to explain its 
 | Codex developer trying to recover work after an interruption | [Tip-Top](TIP-TOP.md) and [Bridge benchmarks](INTELLIGENCE-BRIDGE-BENCHMARKS.md) explain checkpoint recovery and its measured scope. |
 | Researcher looking for typed skills, world state or adaptive reasoning | [Technical overview](TECHNICAL-OVERVIEW.md), [Skill Runtime](UNIVERSAL-SKILL-RUNTIME.md) and [World State](WORLD-STATE.md) describe the implemented contracts and open milestones. |
 | Server owner looking for a Counter-Strike 1.6 teammate or GoldSrc research environment | [CS 1.6 quick start](CS16-QUICK-START.md) and [CS learning](CS16-LEARNING.md) distinguish the optional game add-on from experiments with decision policies. |
+| Reader looking for Project Genesis, ReflexCore model training or the long-term autonomous PC agent | The [Project Genesis roadmap](ROADMAP.md#project-genesis) defines the autonomy prerequisite and future work on models, acceleration, low-spec PCs, community sharing and physical embodiment. The [capability catalogue](FEATURES.md) lists current functionality. |
 | Engineer, grant reviewer or sponsor looking for reproducible progress | [Evidence overview](EVIDENCE-OVERVIEW.md) links to the detailed records and describes what each result establishes. The [roadmap](ROADMAP.md) identifies qualifications still needed. |
 
 Phrase headings and link labels using these tasks. The README answers the product and download questions first, the FAQ answers common setup and maturity questions, and task guides retain the detail. Keep preview labels and limitations close to the capability statements that depend on them.
@@ -20,7 +21,7 @@ This follows Google's people-first and crawlable-link guidance and Bing's recomm
 
 ## Measuring discovery
 
-On December 9, 2026, the GitHub repository search API returned this repository for the branded name query and the owner-scoped Windows automation topic query, and omitted it from the first ten results for the tested Rust description query for “verified desktop”. A public web search surfaced a GitHub topic listing and an older README on a mirror. The mirror still described Preview 3. Use the official release page for downloads. [Official release](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4)
+On December 9, 2026, the GitHub repository search API returned this repository for the branded name query and the owner-scoped Windows automation topic query, and omitted it from the first ten results for the tested Rust description query for “verified desktop”. A public web search surfaced a GitHub topic listing and an older README on a mirror. The mirror still described Preview 3. Use the official release page for downloads. [Official releases](https://github.com/triple6xseven/ReflexCore/releases)
 
 Repeat a fixed branded and non-branded query panel after index refresh. Record the date, interface, query, result depth, language and linked destination. Run a separate documentation task with fixed factual questions about the repository and assess citations and release-status errors. A direct-document review measures comprehension. Search results measure visibility for that query and context. Neither provides an adoption measure.
 
