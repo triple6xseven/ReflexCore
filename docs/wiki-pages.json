@@ -55,7 +55,7 @@
         {
           "slug": "File-Intelligence",
           "title": "File Intelligence",
-          "summary": "Use the development Studio workspace to search a local metadata snapshot and inspect storage. Check availability against the Windows release notes.",
+          "summary": "Windows Preview 5 includes local metadata search, storage review, scan progress and per-scope automatic updates. Select an owned folder to start.",
           "sources": [
             "docs/FILE-INTELLIGENCE.md",
             "docs/FILE-INTELLIGENCE-REFERENCES.md"

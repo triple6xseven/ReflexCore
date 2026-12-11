@@ -1,10 +1,10 @@
 # Getting started on Windows
 
-The [Windows x64 preview](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4) runs on Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. Use a writable folder and an interactive desktop. Windows 11 includes a compatible Framework. The basic Agent demo needs no GPU model, developer tools, Ollama, or game installation.
+The [Windows x64 preview](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.5) runs on Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. Use a writable folder and an interactive desktop. Windows 11 includes a compatible Framework. The basic Agent demo needs no GPU model, developer tools, Ollama, or game installation.
 
 ## Download and open
 
-1. Download [Windows Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Setup-win-x64.exe) or [Portable ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip). Verify the file against the [published SHA-256 checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt). Choose the named binary asset for normal use. GitHub's generated source archives contain build inputs.
+1. Download [Preview 5 Windows Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/ReflexCore-Setup-win-x64.exe). Verify the file against the [Preview 5 SHA-256 checksum](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/SHA256SUMS.txt). The separate [Preview 4 Portable ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip) has its own [Preview 4 checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt). Choose the named binary asset for normal use. GitHub's generated source archives contain build inputs.
 2. **Setup** opens the installation wizard. The default is %LOCALAPPDATA%\Programs\ReflexCore. Edit the path or choose **Browse**. Desktop and Start menu shortcuts are selected by default. **Start with Windows** is off. The completion page offers to open Studio. For **Portable**, extract the whole ZIP and open ReflexCore\ReflexCore.exe. If Framework 4.8 is missing, use the signed Prerequisites\net48.exe included with the ZIP.
 3. Open **Overview → Quick tasks → Run Agent Demo**. Read the result in **Queue & History**. The built-in demo can run directly. For a task awaiting approval, select the row and choose **Approve selected**. To try a file result, use **Notepad · Create File** and keep the owned editor in the foreground. The task verifies the saved file by reopening it.
 4. Use **Cancel Selected** for a pending task. Use **Stop task** or **Ctrl+Alt+P** to request a stop. Check the queue afterward for the recorded outcome.
@@ -29,7 +29,7 @@ For Setup, use `ReflexCore-Setup-win-x64.exe` as the filename. Setup and the por
 - Use the bundled Windows x64 runtime for the Agent demo, queue approvals, file checks and supported deterministic desktop workflows. Setup and the portable archive include the app runtime. Use an interactive desktop for foreground tasks.
 - Add a compatible Windows x86 CS 1.6 client and the matching add-on for the practice match. Automatic SteamCMD setup needs network access and at least 1,350 MiB of free staging space. Reusing the pinned server folder needs at least 1,050 MiB. [CS 1.6 setup and repair](CS16-QUICK-START.md)
 - Install Ollama separately for optional local model features. In **Models**, refresh the local inventory first. The pinned development experiments use installed Ollama GGUF entries. The small `qwen3-vl:2b-instruct` model has been exercised in developer workloads. Memory availability, context and image dimensions affect whether a model run can start. [Model controls](MODEL-CONSOLE-062.md) [Development measurements](BENCHMARKS.md)
-- Development and operator-managed local builds carry their own `SOURCE-REVISION.txt`. The download links on this page refer to Windows Preview 4 at `bdfbc188`. Consult the release notes for that package's actual features.
+- Development and operator-managed local builds carry their own `SOURCE-REVISION.txt`. Preview 5 is the Setup download. Preview 4 remains available for the historical portable package and CS 1.6 add-on.
 
 ## Troubleshooting and removal
 
@@ -38,6 +38,10 @@ If Studio fails on first launch, check that you extracted the full ZIP and can w
 To remove a managed installation, exit Studio and the tray and open **Settings → Apps → Installed apps → ReflexCore → Uninstall**. Keeping personal data is selected by default. Setup removes its own program files, shortcuts, and startup entry. For a portable copy, exit Studio and the tray, then remove the extracted folder after saving any data you want to keep.
 
 ## Release qualification
+
+### Windows Preview 5
+
+Setup includes File Intelligence with explicit folder enrollment, scoped automatic updates and scan status. Its [source revision](https://github.com/triple6xseven/ReflexCore/tree/08a0ef4688084552ce7f3afb05f01958d2e78d31) passed [Windows CI](https://github.com/triple6xseven/ReflexCore/actions/runs/48711110131). Qualification verified the installer extraction, native search and isolated Studio controls on Windows. The installer remains unsigned. The native FIDX prototype remains an engineering experiment.
 
 ### Windows Preview 4
 
