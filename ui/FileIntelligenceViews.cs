@@ -49,8 +49,8 @@ public sealed partial class StudioWindow
             scopes.SelectionChanged += (_, _) => ChooseScope();
             scopeBar.Children.Add(FileField("Indexed scope", scopes));
             var buttons = new WrapPanel { VerticalAlignment = VerticalAlignment.Bottom };
-            var enrollment = BuildScopeEnrollment(out var showEnrollment);
-            add = FileButton(buttons, "Index folder or drive…", showEnrollment, true);
+            var enrollment = BuildScopeEnrollment(out var chooseFolder);
+            add = FileButton(buttons, "Choose folder…", chooseFolder, true);
             enrollment.SetBinding(IsEnabledProperty, new Binding(nameof(Button.IsEnabled)) { Source = add });
             refresh = FileButton(buttons, "Refresh scope", () => _ = RefreshScope());
             stopIndex = FileButton(buttons, "Stop indexing", StopIndex);
@@ -97,17 +97,18 @@ public sealed partial class StudioWindow
         {
             var search = new DockPanel { Margin = new Thickness(10) };
             var top = new StackPanel();
-            var fields = new WrapPanel();
-            fields.Children.Add(FileField("File name", name));
-            fields.Children.Add(FileField("Extension", extension));
-            fields.Children.Add(FileField("Type", kind));
-            exact.Margin = new Thickness(0, 11, 0, 0);
-            exact.SetResourceReference(Control.ForegroundProperty, "Text");
-            fields.Children.Add(exact);
-            AutomationProperties.SetName(kind, "File type filter");
-            top.Children.Add(fields);
+            var searchName = new StackPanel { MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Stretch };
+            searchName.Children.Add(Detail("Search by name", 12));
+            searchName.Children.Add(name);
+            top.Children.Add(searchName);
 
             var advanced = new WrapPanel();
+            advanced.Children.Add(FileField("Extension", extension));
+            advanced.Children.Add(FileField("Type", kind));
+            exact.Margin = new Thickness(0, 11, 0, 0);
+            exact.SetResourceReference(Control.ForegroundProperty, "Text");
+            advanced.Children.Add(exact);
+            AutomationProperties.SetName(kind, "File type filter");
             advanced.Children.Add(FileField("Location contains", path));
             advanced.Children.Add(FileField("Minimum bytes", minSize));
             advanced.Children.Add(FileField("Maximum bytes", maxSize));
@@ -115,7 +116,7 @@ public sealed partial class StudioWindow
             advanced.Children.Add(FileField("Created through", createdTo));
             advanced.Children.Add(FileField("Modified from", modifiedFrom));
             advanced.Children.Add(FileField("Modified through", modifiedTo));
-            var detail = new Expander { Header = "Location, size and date filters", Content = advanced };
+            var detail = new Expander { Header = "Filters", Content = advanced };
             detail.ToolTip = "Size uses bytes. Dates use YYYY-MM-DD.";
             top.Children.Add(detail);
             Space(top, queryStatus, 5);
@@ -137,7 +138,14 @@ public sealed partial class StudioWindow
             });
             inspect = FileButton(resultActions, "Inspect metadata", () => _ = InspectResult(false));
             copyPath = FileButton(resultActions, "Copy indexed path", CopyIndexedPath);
-            openDirectory = FileButton(resultActions, "Open containing folder", () => _ = InspectResult(true));
+            openDirectory = FileButton(resultActions, "Show in Explorer", () => _ = InspectResult(true));
+            openDirectory.ToolTip = "Verify the selected result and open its containing folder.";
+            results.PreviewKeyDown += (_, args) =>
+            {
+                if (args.Key != Key.Enter || !openDirectory.IsEnabled) return;
+                args.Handled = true;
+                _ = InspectResult(true);
+            };
             bottom.Children.Add(resultActions);
             verified.MaxHeight = 75;
             verified.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -339,60 +347,73 @@ public sealed partial class StudioWindow
             static string Timing(double? milliseconds) => milliseconds.HasValue ? $"{milliseconds:N1} ms" : "Unavailable";
         }
 
-        FrameworkElement BuildScopeEnrollment(out Action show)
+        FrameworkElement BuildScopeEnrollment(out Action chooseFolder)
         {
             var root = FileInput("Folder or fixed drive path", 0, 32767);
             var error = Detail("");
+            var selectedPath = Detail("");
+            selectedPath.TextWrapping = TextWrapping.Wrap;
             AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
             var panel = new StackPanel { Margin = new Thickness(12) };
-            panel.Children.Add(Detail("Folder or fixed drive path"));
-            Space(panel, root, 6);
-
             var enrollment = studio.LivingCard(panel);
-            enrollment.Visibility = Visibility.Collapsed;
-            show = () =>
+            var pathOptions = new StackPanel();
+            var advanced = new Expander { Header = "Enter a folder or drive path", Content = pathOptions };
+            var review = new StackPanel { Visibility = Visibility.Collapsed };
+            review.Children.Add(selectedPath);
+            var reviewButtons = new WrapPanel();
+            var startScan = FileButton(reviewButtons, "Start indexing", () => Start(selectedPath.Text), true);
+            FileButton(reviewButtons, "Cancel", () =>
             {
-                enrollment.Visibility = Visibility.Visible;
-                root.Focus();
-            };
-
-            var buttons = new WrapPanel();
-            FileButton(buttons, "Browse…", () =>
-            {
-                using var picker = new Forms.FolderBrowserDialog
-                {
-                    Description = "Select a local folder or fixed drive for metadata indexing.", ShowNewFolderButton = false
-                };
-                var owner = new StudioDialogOwner(new System.Windows.Interop.WindowInteropHelper(studio).Handle);
-                if (picker.ShowDialog(owner) == Forms.DialogResult.OK) root.Text = picker.SelectedPath;
-            });
-            FileButton(buttons, "Start indexing", Start, true);
-            FileButton(buttons, "Cancel", () =>
-            {
-                enrollment.Visibility = Visibility.Collapsed;
+                review.Visibility = Visibility.Collapsed;
+                selectedPath.Text = "";
                 error.Text = "";
                 add.Focus();
             });
+            Space(review, reviewButtons, 6);
+            panel.Children.Add(review);
+
+            pathOptions.Children.Add(root);
+            var pathButtons = new WrapPanel();
+            var startPath = FileButton(pathButtons, "Index this path", () => Start(root.Text));
+            Space(pathOptions, pathButtons, 6);
+            panel.Children.Add(advanced);
+            panel.Children.Add(error);
+
+            chooseFolder = () =>
+            {
+                using var picker = new Forms.FolderBrowserDialog
+                {
+                    Description = "Choose a local folder to search by name.",
+                    ShowNewFolderButton = false
+                };
+                var owner = new StudioDialogOwner(new System.Windows.Interop.WindowInteropHelper(studio).Handle);
+                if (picker.ShowDialog(owner) != Forms.DialogResult.OK) return;
+                selectedPath.Text = picker.SelectedPath;
+                error.Text = "";
+                advanced.IsExpanded = false;
+                review.Visibility = Visibility.Visible;
+                startScan.Focus();
+            };
             root.KeyDown += (_, args) =>
             {
-                if (args.Key != Key.Enter) return;
+                if (args.Key != Key.Enter || !startPath.IsEnabled) return;
                 args.Handled = true;
-                Start();
+                Start(root.Text);
             };
-            Space(panel, buttons, 8);
-            panel.Children.Add(error);
             return enrollment;
 
-            void Start()
+            void Start(string path)
             {
                 if (!enrollment.IsEnabled) return;
-                string location = root.Text.Trim().Trim('"');
+                string location = path.Trim().Trim('"');
                 if (location.Length < 3 || location[1] != ':' || location[2] != '\\' && location[2] != '/')
                 {
                     error.Text = "Choose a full local folder or drive path.";
                     return;
                 }
-                enrollment.Visibility = Visibility.Collapsed;
+                review.Visibility = Visibility.Collapsed;
+                advanced.IsExpanded = false;
+                selectedPath.Text = "";
                 root.Clear();
                 error.Text = "";
                 _ = ScanFolder(location);

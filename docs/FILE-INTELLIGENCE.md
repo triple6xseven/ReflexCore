@@ -6,6 +6,8 @@ File Intelligence is a Windows Studio workspace for searching a saved local meta
 2. Wait for the first snapshot. Use **Search** for a filename or combine the extension, file type, location, size, and date filters. Select a sort order and browse the results by page.
 3. Use **Storage** for the largest indexed files and directories, file-type totals and recent files. Use **Activity** for the scan counts and **Statistics & Settings** for scope coverage, index size and management.
 
+In current development builds, use **Choose folder…**, review the selected folder, and select **Start indexing**. Type in **Search by name** as soon as the first snapshot is available. Expand **Filters** for exact names, file types, location, size, and dates. **Show in Explorer** verifies the selected result and opens its containing folder. Use **Enter a folder or drive path** to enter a fixed drive or folder directly.
+
 Select a result to inspect fresh metadata or copy the displayed path. The containing folder action requires a match between the cached and current file identity and metadata. Studio never opens a result file on its own.
 
 Combining an extension with a location uses an optional index over the selected scope and its directories. Earlier databases keep their existing search behavior until the next successful snapshot prepares the index. The first page and exact match count use the same snapshot generation.

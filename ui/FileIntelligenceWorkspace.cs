@@ -52,7 +52,7 @@ public sealed partial class StudioWindow
         readonly TextBlock scanSummary = Detail("");
         readonly TextBlock statistics = Detail("");
         readonly TextBlock verified = Detail("");
-        readonly TextBox name = FileInput("File name", 235, 256);
+        readonly TextBox name = FileInput("Search by name", 0, 256);
         readonly TextBox extension = FileInput("Extension", 94, 64);
         readonly TextBox path = FileInput("Location contains", 190, 512);
         readonly TextBox minSize = FileInput("Minimum size in bytes", 110, 19);
@@ -252,6 +252,7 @@ public sealed partial class StudioWindow
         async Task ScanFolder(string root)
         {
             if (scan != null || removing || listing || closed) return;
+            bool firstScope = selected == null;
             using var cancel = new CancellationTokenSource();
             scan = cancel;
             scanInProgress = true;
@@ -282,7 +283,10 @@ public sealed partial class StudioWindow
                     PresentIndexProgress();
                     lastOperation = "Snapshot saved";
                     indexing.Text = $"Scan finished · {scope.files:N0} files · {scope.dirs:N0} folders · {Coverage(scope)}";
-                    await ReloadScopes(scope.id);
+                    if (await ReloadScopes(scope.id) && firstScope && shown && section == 0 && selected?.id == scope.id)
+                    {
+                        name.Focus();
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested)
@@ -400,11 +404,11 @@ public sealed partial class StudioWindow
             if (!shown || section != 0 || closed) return;
             if (selected == null)
             {
-                queryStatus.Text = "No indexed scope.";
+                queryStatus.Text = "Choose a folder to search its files.";
                 return;
             }
             queryStatus.Text = keepRows && results.ItemsSource != null ?
-                "Previous results · refreshing from the latest saved generation…" : "Searching the cached snapshot…";
+                "Previous results · loading the latest saved index…" : "Searching the saved index…";
             searchQueuedAt = Stopwatch.GetTimestamp();
             debounce.Start();
         }
@@ -580,11 +584,13 @@ public sealed partial class StudioWindow
 
         void PresentSearchStatus()
         {
-            if (selected == null || page == null || page.generation != selected.generation) return;
+            if (selected == null || page == null || page.scope != selected.id || page.generation != selected.generation) return;
             string rows = page.rows.Length == 0 ? "" : $"{page.offset + 1:N0}–{page.offset + page.rows.Length:N0}";
             string range;
             if (page.total.HasValue)
-                range = rows.Length == 0 ? $"{page.total:N0} matches" : $"{rows} of {page.total:N0} matches";
+                range = page.total == 0 ? "No matches. Try a different name or clear a filter." :
+                    page.total == 1 ? "1 match" :
+                    rows.Length == 0 ? $"{page.total:N0} matches" : $"{rows} of {page.total:N0} matches";
             else
             {
                 string countStatus = countError == null ? "Counting matches…" : "Exact count unavailable · " + countError;
@@ -592,7 +598,7 @@ public sealed partial class StudioWindow
             }
             string freshness = monitorRuns.ContainsKey(selected.id) || selected.monitoring != "disabled"
                 ? $" · {ScopeMonitorLabel(selected)}" : "";
-            queryStatus.Text = $"{range} · {page.elapsed_ms:N2} ms · cached{freshness}";
+            queryStatus.Text = $"{range} · saved index{freshness}";
         }
 
         async Task LoadStorage()
