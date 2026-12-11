@@ -103,7 +103,8 @@ class Corpus:
 
 def stage_project(corpus, repo, revision):
     manifest = git_manifest(repo, revision)
-    arguments = git(repo, "archive", "--format=tar", revision)
+    # The corpus uses committed bytes even when checkout converts line endings.
+    arguments = git(repo, "-c", "core.autocrlf=false", "archive", "--format=tar", revision)
     with subprocess.Popen(arguments, stdout=subprocess.PIPE) as archive_process:
         try:
             with tarfile.open(fileobj=archive_process.stdout, mode="r|") as archive:

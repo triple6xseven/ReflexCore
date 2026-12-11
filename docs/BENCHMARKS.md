@@ -92,6 +92,8 @@ python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $digest --repository
 python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $digest --repository . --revision $revision --profile project-deps --pairs 16
 ```
 
+The runner disables Git line-ending conversion when reading the project archive and still requires byte-for-byte Git blob identity.
+
 The dependency profile reads the exact pinned archives from the existing
 Cargo registry cache. Pass `--crate-cache` with the absolute cache
 directory when the default crates.io cache layout differs. The benchmark
