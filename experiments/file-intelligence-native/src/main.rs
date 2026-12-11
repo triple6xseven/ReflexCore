@@ -1,6 +1,7 @@
 //! Experimental independent reader for owned File Intelligence snapshots.
 mod content;
 mod mapping;
+mod pair;
 mod publication;
 mod search;
 mod source;
@@ -102,6 +103,24 @@ fn serve(path: &Path, remap: bool) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn describe_pair(
+    current: &Path,
+    previous: Option<&Path>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Drop the pages faulted by full validation before validating the other
+    // file. The underlying read-only handles stay pinned through delivery.
+    let current = store::Snapshot::open(current, true)?;
+    let previous = match previous.map(|path| store::Snapshot::open(path, true)) {
+        Some(Ok(snapshot)) => Some(snapshot),
+        Some(Err(error)) if error.kind() == io::ErrorKind::NotFound => None,
+        Some(Err(error)) => return Err(error.into()),
+        None => None,
+    };
+    let reply = pair::describe(&current, previous.as_ref());
+    frame(&mut io::stdout().lock(), b'F', &serde_json::to_vec(&reply)?)?;
+    Ok(())
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.as_slice() {
@@ -110,6 +129,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         [mode, previous, file, options @ ..] if mode == "refresh" => {
             store::refresh(Path::new(previous), Path::new(file), input(), max_bytes(options)?)?;
+        }
+        [mode, current] if mode == "pair" => describe_pair(Path::new(current), None)?,
+        [mode, previous, current] if mode == "pair" => {
+            describe_pair(Path::new(current), Some(Path::new(previous)))?;
         }
         [mode, file] if mode == "content" => {
             let request = receive(&mut input())?.ok_or("Expected one content request")?;
@@ -123,7 +146,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => {
             return Err(
-                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot>".into(),
+                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current>".into(),
             )
         }
     }

@@ -14,8 +14,11 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 const LEGACY_MAGIC: &[u8; 8] = b"RCFIDX02";
 const ROOTED_MAGIC: &[u8; 8] = b"RCFIDX03";
+const OBSERVED_MAGIC: &[u8; 8] = b"RCFIDX04";
 const LEGACY_HEADER_SIZE: usize = 80;
 const ROOTED_HEADER_SIZE: usize = 100;
+const OBSERVED_HEADER_SIZE: usize = 108;
+const OBSERVED_UTC_OFFSET: usize = 68;
 const CHECKSUM_SIZE: usize = 32;
 const DIRECTORY_SIZE: usize = 8;
 const ROW_SIZE: usize = 52;
@@ -40,6 +43,7 @@ struct InputHeader {
     root: String,
     volume: Option<String>,
     root_binding: Option<InputRootBinding>,
+    observed_utc_ms: Option<i64>,
     directories: Vec<InputDirectory>,
     rows: usize,
 }
@@ -196,6 +200,7 @@ pub(crate) struct Snapshot {
     volume: u32,
     header_size: usize,
     root_binding: Option<RootBinding>,
+    observed_utc_ms: Option<i64>,
     rows: usize,
     directories: usize,
     key_ends_start: usize,
@@ -273,6 +278,9 @@ impl Snapshot {
             rooted if rooted == ROOTED_MAGIC && bytes.len() >= ROOTED_HEADER_SIZE => {
                 ROOTED_HEADER_SIZE
             }
+            observed if observed == OBSERVED_MAGIC && bytes.len() >= OBSERVED_HEADER_SIZE => {
+                OBSERVED_HEADER_SIZE
+            }
             _ => return Err(invalid("Invalid or unsupported snapshot format")),
         };
         let header_fields = header_size - CHECKSUM_SIZE;
@@ -298,11 +306,20 @@ impl Snapshot {
         if digest.finalize()[..] != bytes[header_fields..header_size] {
             return Err(invalid("Snapshot checksum does not match"));
         }
-        let root_binding = if header_size == ROOTED_HEADER_SIZE {
+        let root_binding = if header_size >= ROOTED_HEADER_SIZE {
             Some(RootBinding {
                 file_id: bytes[48..64].try_into().unwrap(),
                 coverage: Coverage::decode(u32_at(bytes, 64))?,
             })
+        } else {
+            None
+        };
+        let observed_utc_ms = if header_size == OBSERVED_HEADER_SIZE {
+            let observed = i64_at(bytes, OBSERVED_UTC_OFFSET);
+            if observed <= 0 {
+                return Err(invalid("Invalid snapshot observation time"));
+            }
+            Some(observed)
         } else {
             None
         };
@@ -314,6 +331,7 @@ impl Snapshot {
             volume,
             header_size,
             root_binding,
+            observed_utc_ms,
             rows,
             directories,
             key_ends_start,
@@ -413,6 +431,19 @@ impl Snapshot {
 
     pub(crate) fn volume(&self) -> Option<&str> {
         (self.volume != ABSENT).then(|| self.text(self.volume))
+    }
+
+    pub(crate) fn observed_utc_ms(&self) -> Option<i64> {
+        self.observed_utc_ms
+    }
+
+    pub(crate) fn root_file_id(&self) -> Option<[u8; 16]> {
+        self.root_binding.map(|binding| binding.file_id)
+    }
+
+    pub(crate) fn complete_coverage(&self) -> Option<bool> {
+        self.root_binding
+            .map(|binding| binding.coverage == Coverage::Complete)
     }
 
     pub(crate) fn pin_content_root(&self) -> io::Result<(u64, Vec<File>)> {
@@ -704,6 +735,16 @@ fn build_with(
         .as_ref()
         .map(RootBinding::from_input)
         .transpose()?;
+    if let Some(observed) = manifest.observed_utc_ms {
+        if observed <= 0 {
+            return Err(invalid("Invalid snapshot observation time"));
+        }
+        if root_binding.is_none() {
+            return Err(invalid(
+                "Snapshot observation time requires a source binding",
+            ));
+        }
+    }
     if let Some(prior) = previous {
         let expected = prior
             .root_binding
@@ -720,7 +761,9 @@ fn build_with(
             ));
         }
     }
-    let (magic, header_size) = if root_binding.is_some() {
+    let (magic, header_size) = if manifest.observed_utc_ms.is_some() {
+        (OBSERVED_MAGIC, OBSERVED_HEADER_SIZE)
+    } else if root_binding.is_some() {
         (ROOTED_MAGIC, ROOTED_HEADER_SIZE)
     } else {
         (LEGACY_MAGIC, LEGACY_HEADER_SIZE)
@@ -833,6 +876,9 @@ fn build_with(
         header.extend_from_slice(&binding.file_id);
         header.extend_from_slice(&(binding.coverage as u32).to_le_bytes());
     }
+    if let Some(observed) = manifest.observed_utc_ms {
+        header.extend_from_slice(&observed.to_le_bytes());
+    }
     debug_assert_eq!(header.len(), header_fields);
     let mut digest = Sha256::new();
     digest.update(&header);
@@ -914,6 +960,9 @@ mod tests {
         );
         assert_eq!(snapshot.root(), r"C:\Fixture");
         assert_eq!(snapshot.volume(), Some("VOLUME"));
+        assert_eq!(snapshot.observed_utc_ms(), None);
+        assert_eq!(snapshot.root_file_id(), None);
+        assert_eq!(snapshot.complete_coverage(), None);
         assert_eq!(snapshot.directory_relative(0), "Test");
         let first = snapshot.row(0);
         let second = snapshot.row(1);
@@ -957,6 +1006,112 @@ mod tests {
                 .to_string(),
             "Snapshot checksum does not match"
         );
+    }
+
+    #[test]
+    fn seals_observation_time_without_changing_legacy_root_binding() {
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+
+        let source_root = OwnedTestPath::create();
+        let directory = OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(&source_root.directory)
+            .unwrap();
+        let (volume, file_id) = source::identity(&directory).unwrap();
+        drop(directory);
+        let mut input = serde_json::json!({
+            "scope": 3,
+            "generation": 7,
+            "root": &source_root.directory,
+            "volume": format!("{volume:016x}"),
+            "root_binding": {
+                "file_id": file_id.map(|byte| format!("{byte:02x}")).join(""),
+                "coverage": "partial"
+            },
+            "directories": [],
+            "rows": 0
+        });
+        let legacy = OwnedTestPath::create();
+        build(&legacy.path, input.to_string().as_bytes(), None).unwrap();
+        let prior = Snapshot::open(&legacy.path, false).unwrap();
+        assert_eq!(prior.observed_utc_ms(), None);
+        assert_eq!(prior.root_file_id(), Some(file_id));
+        assert_eq!(prior.complete_coverage(), Some(false));
+        drop(prior);
+
+        input["generation"] = 8.into();
+        input["observed_utc_ms"] = 1_767_225_600_000i64.into();
+        let current = OwnedTestPath::create();
+        refresh(
+            &legacy.path,
+            &current.path,
+            input.to_string().as_bytes(),
+            None,
+        )
+        .unwrap();
+        let snapshot = Snapshot::open(&current.path, false).unwrap();
+        assert_eq!(snapshot.observed_utc_ms(), Some(1_767_225_600_000));
+        assert_eq!(snapshot.root_file_id(), Some(file_id));
+        assert_eq!(snapshot.complete_coverage(), Some(false));
+        let next = OwnedTestPath::create();
+        input["generation"] = 9.into();
+        input["observed_utc_ms"] = 1_767_225_599_000i64.into();
+        refresh(
+            &current.path,
+            &next.path,
+            input.to_string().as_bytes(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            Snapshot::open(&next.path, true).unwrap().observed_utc_ms(),
+            Some(1_767_225_599_000)
+        );
+        drop(snapshot);
+
+        let mut bytes = fs::read(&current.path).unwrap();
+        assert_eq!(&bytes[..8], OBSERVED_MAGIC);
+        bytes[OBSERVED_UTC_OFFSET..OBSERVED_UTC_OFFSET + 8].fill(0);
+        fs::write(&current.path, &bytes).unwrap();
+        assert_eq!(
+            Snapshot::open(&current.path, false)
+                .err()
+                .unwrap()
+                .to_string(),
+            "Snapshot checksum does not match"
+        );
+        let fields = OBSERVED_HEADER_SIZE - CHECKSUM_SIZE;
+        let mut digest = Sha256::new();
+        digest.update(&bytes[..fields]);
+        digest.update(&bytes[OBSERVED_HEADER_SIZE..]);
+        bytes[fields..OBSERVED_HEADER_SIZE].copy_from_slice(&digest.finalize());
+        fs::write(&current.path, bytes).unwrap();
+        assert_eq!(
+            Snapshot::open(&current.path, false)
+                .err()
+                .unwrap()
+                .to_string(),
+            "Invalid snapshot observation time"
+        );
+
+        let invalid = OwnedTestPath::create();
+        input["observed_utc_ms"] = (-1).into();
+        assert_eq!(
+            build(&invalid.path, input.to_string().as_bytes(), None)
+                .unwrap_err()
+                .to_string(),
+            "Invalid snapshot observation time"
+        );
+        input["observed_utc_ms"] = 1.into();
+        input.as_object_mut().unwrap().remove("root_binding");
+        assert_eq!(
+            build(&invalid.path, input.to_string().as_bytes(), None)
+                .unwrap_err()
+                .to_string(),
+            "Snapshot observation time requires a source binding"
+        );
+        assert_empty(&invalid);
     }
 
     #[test]

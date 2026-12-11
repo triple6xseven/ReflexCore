@@ -2,6 +2,29 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v4 observation binding
+
+Two completed scans of the same disposable Windows NTFS root supplied their
+generation-bound UTC observation times. The experimental writer sealed those
+times with the existing whole-file checksum. A new process reopened the chosen
+pair and reported both coverages. Untimed legacy generations, missing and
+incompatible baselines, partial coverage and corrupted time fields were
+exercised separately. This fixture measures the stored observation contract.
+A row-level difference and installed Studio behavior remain separate gates.
+
+A matched search regression repeated the existing protocol with 100,000
+synthetic records, 21 warm samples per case and three cold-process samples for
+selected cases with the normal OS file cache. All 14 workload outputs matched
+the shipped SQLite reference and the previous FIDX build on the legacy
+search format. FIDX warm first-page p95 for the previous and candidate build
+was 0.225/0.252 ms for exact, 0.954/1.006 ms for common substring, 2.531/2.290 ms
+for a miss, 1.369/1.647 ms for narrow filters and 3.604/3.282 ms for broad
+ranking. Common-substring lifetime peak working-set p95 was 13.67/14.01 MiB.
+Narrow-filter terminal p95 moved from 1.779 to 2.200 ms. These measurements
+report observed variation on the tested host and do not establish an overall
+speedup, v4 pair scaling or readiness for a production cutover.
+
+
 ## Experimental FIDX v3 selected text content
 
 A real standard-user Windows scan produced a bound FIDX v3 snapshot of an

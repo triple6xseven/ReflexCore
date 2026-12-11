@@ -63,6 +63,36 @@ because it lacks a source binding. The fixture verifies the previous filename,
 file identity, checksum and cached query after interrupted or refused refresh.
 No active-generation pointer, watcher or automatic rollback is introduced.
 
+### Reading two committed observations
+
+A source-bound import may carry an explicit positive `observed_utc_ms` from
+the completed scanner observation. This makes a version 4 file, adding eight
+bytes to the header. The existing full checksum covers the time and the other
+source fields, and the same staged sync and no-replace rename publish the file.
+The importer preserves the supplied observation time. The owner must bind it to
+the trusted scanner generation. The importer cannot authenticate the scanner
+from the timestamp alone. File timestamps and import time carry no such claim.
+
+`pair <current>` and `pair <previous> <current>` return one framed description
+of the explicitly selected snapshots. The reader validates each entire file
+and keeps read-only handles pinned through the reply. A pair must have equal
+scope, root path, volume and physical root identity, with adjacent generations.
+Order comes from generation numbers even when the wall clock moves backwards.
+`complete` describes the coverage of the two historical observations.
+`limited_coverage` carries partial coverage and cannot support a confident
+absence claim. Missing, incompatible or untimed predecessors report
+`no_baseline`. A corrupt selected snapshot fails validation. The operation
+does not inspect source paths, discover the active generation or compare rows.
+
+Version 2 and 3 files still open using the existing search and content rules.
+Imports without an observation time continue to produce the existing format.
+An older snapshot with unknown time cannot form a timed baseline. Experimental
+files are kept outside the production store. The installed Studio continues to
+use its existing SQLite index until native ingestion, live and stopped lifecycle,
+generation selection, old index compatibility and resource regression gates
+are qualified separately.
+
+
 ### Selected text content
 
 `content <snapshot>` accepts one existing length-prefixed JSON request with
