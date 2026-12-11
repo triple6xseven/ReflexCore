@@ -2,6 +2,25 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v2 staged-file recovery
+
+A standard-user Windows witness ran the exact v149 executable in an
+owned directory. It captured the writer process handle and the staged
+file's volume serial and 128-bit file ID before termination. The witness
+kept an unknown stage, kept the live writer's stage, and kept a different
+file placed at the witnessed name. After the exact owner exited, it used
+the matching file handle to remove only the proved orphan. A separate
+destination collision preserved the other writer's bytes. A new snapshot
+reopened through the real reader and returned the independently expected
+scope, generation, result ID and count. The owned fixture retired its
+six recorded paths and 2,007,382 logical bytes.
+
+Run `py -B tasks/Test-FidxStageRecovery.py <exact-v149-native.exe>`.
+The fixture requires a live receipt and a supported local Windows file
+identity. It establishes no general recovery for stages whose ownership
+receipt was lost, directory-sweep cleanup or power-loss durability.
+The production store does not use this experiment.
+
 ## Experimental FIDX v2 storage admission and publication
 
 The Windows importer takes the smaller of caller-available space on the
