@@ -2,6 +2,36 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX Pause, Stop, and Stale lifecycle
+
+An owned Windows NTFS run reopened the same scope from separate processes.
+Pause and Stop remained visible after the existing worker exited and while
+external source files changed. Terminating the exact monitoring process
+left an enabled scope Stale. An idle legacy watcher sample did not clear
+it. Explicit monitored Resume re-armed the native watcher and committed a
+verified replacement snapshot containing changes made without a listener.
+A delivered native event made the running scope Stale, preserving the
+committed snapshot. A competing worker and a late publication after Stop
+were refused.
+
+In three primary runs each observed generation held two to five files.
+Pause to worker exit took 163–185 ms and Stop to worker exit took 48–61 ms
+for live idle watchers. Resume samples took 59–84 ms from launch
+through scan and publication to the first reply. In a separate quiet-window
+run the owned observer expired 30.10 seconds after invocation. A fresh
+status process reported Stale with `watch_expired`, and explicit Resume
+verified a file created after expiry. These small fixtures establish no
+latency distribution for large scopes or staged cancellation.
+
+Source replacement, a multiply linked control file and an incomplete
+journal record refused safely. Independent readback checked all six sealed
+generations in the primary runs, with unchanged source files in every run.
+
+The automated fixture tests real missed changes while a listener is
+absent and one real delivered event. Native buffer overflow, sustained
+background resource use, interrupted physical writes, and multi-session
+monitoring remain unqualified. The shipped SQLite backend is untouched.
+
 ## Experimental FIDX notification sampling and explicit resume
 
 One standard-user Windows NTFS run used a generated scope with two to four

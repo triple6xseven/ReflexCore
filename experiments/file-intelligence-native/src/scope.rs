@@ -1,4 +1,8 @@
-use crate::{freshness, notifications::Watcher};
+use crate::{
+    freshness,
+    monitor::{self, Control, Mode, Owner, Reason},
+    notifications::{ChangeBatch, Watcher},
+};
 use crate::{
     local_files, pair, publication::Destination, scan, store::Snapshot, windows_scan as windows,
     Result,
@@ -17,6 +21,8 @@ const MANIFEST_LIMIT: u64 = 128 * 1024;
 const MAX_ENTRIES: usize = 64;
 const MAX_GENERATIONS: usize = 8;
 const KEEP_GENERATIONS: usize = 3;
+const WATCH_WINDOW: Duration = Duration::from_secs(30);
+const WATCH_TICK: Duration = Duration::from_millis(150);
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -318,14 +324,14 @@ pub(crate) fn advance(
     scope: i64,
     expected: i64,
 ) -> Result<scan::Receipt> {
-    advance_snapshot(root, path, scope, expected, false)
+    advance_snapshot(root, path, scope, expected, false, None).map(|(receipt, _)| receipt)
 }
 
 pub(crate) fn resume(root: &Path, path: &Path, scope: i64, expected: i64) -> Result<scan::Receipt> {
     if expected <= 0 {
         return Err("Resume requires an existing FIDX generation".into());
     }
-    advance_snapshot(root, path, scope, expected, true)
+    advance_snapshot(root, path, scope, expected, true, None).map(|(receipt, _)| receipt)
 }
 
 fn advance_snapshot(
@@ -334,7 +340,8 @@ fn advance_snapshot(
     scope: i64,
     expected: i64,
     observe: bool,
-) -> Result<scan::Receipt> {
+    monitored_revision: Option<u64>,
+) -> Result<(scan::Receipt, Option<Watcher>)> {
     let dir = Scope::open(path)?;
     let (lease, binding) = dir.lease(scope)?;
     let generations = dir.generations()?;
@@ -343,6 +350,9 @@ fn advance_snapshot(
     }
     if generations.len() == MAX_GENERATIONS {
         return Err("FIDX retention required before another publication".into());
+    }
+    if let Some(revision) = monitored_revision {
+        require_monitor_request(&dir, &binding, revision)?;
     }
     let (current, previous) = dir.open_pair(&binding, &generations)?;
     let source = bound_source(root, &dir.path, &binding)?;
@@ -373,6 +383,9 @@ fn advance_snapshot(
             {
                 return Err("The active FIDX generation changed before publication".into());
             }
+            if let Some(revision) = monitored_revision {
+                require_monitor_request(&dir, &binding, revision)?;
+            }
             if let Some(watcher) = watcher.as_mut() {
                 let hint = freshness::classify(watcher.wait(Duration::ZERO));
                 freshness::require_quiet(hint)?;
@@ -382,7 +395,193 @@ fn advance_snapshot(
         },
     );
     drop(commit);
-    result
+    Ok((result?, watcher))
+}
+
+fn require_monitor_request(dir: &Scope, binding: &Binding, revision: u64) -> Result<Control> {
+    let control = monitor::load(&dir.path, binding.token)?;
+    if control.mode != Mode::Enabled || control.revision != revision {
+        return Err("The FIDX monitoring request changed before publication".into());
+    }
+    Ok(control)
+}
+
+fn monitor_receipt(
+    root: &Path,
+    dir: &Scope,
+    binding: &Binding,
+    generation: Option<i64>,
+    control: Control,
+    owned: bool,
+) -> Result<serde_json::Value> {
+    let (status, reason) = if bound_source(root, &dir.path, binding).is_err() {
+        ("unavailable", json!("source_changed"))
+    } else {
+        match (control.mode, control.reason) {
+            (Mode::Stopped, _) => ("stopped", json!("operator")),
+            (Mode::Paused, _) => ("paused", json!("operator")),
+            (Mode::Enabled, Reason::Watching | Reason::Reconciling)
+                if !owned && Owner::try_acquire(binding.token)?.is_some() =>
+            {
+                ("stale", json!("owner_lost"))
+            }
+            (Mode::Enabled, Reason::Watching) if control.observed == generation => {
+                ("monitoring", json!("watching"))
+            }
+            (Mode::Enabled, Reason::Watching) => ("stale", json!("generation_changed")),
+            (Mode::Enabled, Reason::Reconciling) => ("stale", json!("reconcile_required")),
+            (Mode::Enabled, reason) => ("stale", json!(reason)),
+        }
+    };
+    Ok(json!({
+        "scope": binding.scope,
+        "generation": generation,
+        "revision": control.revision,
+        "mode": control.mode,
+        "status": status,
+        "reason": reason
+    }))
+}
+
+pub(crate) fn monitor_status(root: &Path, path: &Path, scope: i64) -> Result<serde_json::Value> {
+    let dir = Scope::open(path)?;
+    let (_lease, binding) = dir.lease(scope)?;
+    let generations = dir.generations()?;
+    dir.open_pair(&binding, &generations)?;
+    let control = monitor::load(&dir.path, binding.token)?;
+    monitor_receipt(
+        root,
+        &dir,
+        &binding,
+        generations.last().copied(),
+        control,
+        false,
+    )
+}
+
+pub(crate) fn monitor_control(
+    root: &Path,
+    path: &Path,
+    scope: i64,
+    revision: u64,
+    mode: Mode,
+) -> Result<serde_json::Value> {
+    let dir = Scope::open(path)?;
+    let (_lease, binding) = dir.lease(scope)?;
+    let before = monitor::load(&dir.path, binding.token)?;
+    if before.revision != revision {
+        return Err("The FIDX monitor control revision changed".into());
+    }
+    if before.mode == Mode::Stopped && mode == Mode::Paused {
+        return Err("Stopped monitoring requires an explicit Start".into());
+    }
+    let after = if before.mode == mode {
+        before
+    } else {
+        let after = before.request(mode, Reason::Operator)?;
+        monitor::save(&dir.path, before, after)?;
+        after
+    };
+    // Persist revocation before inspecting cached observations. A failed
+    // readback must never restore the previously authorized worker.
+    let generations = dir.generations()?;
+    dir.open_pair(&binding, &generations)?;
+    monitor_receipt(
+        root,
+        &dir,
+        &binding,
+        generations.last().copied(),
+        after,
+        false,
+    )
+}
+
+pub(crate) fn monitor_run(
+    root: &Path,
+    path: &Path,
+    scope: i64,
+    generation: i64,
+    revision: u64,
+    start: bool,
+) -> Result<()> {
+    let dir = Scope::open(path)?;
+    let (lease, binding) = dir.lease(scope)?;
+    let generations = dir.generations()?;
+    if generations.last().copied() != Some(generation) {
+        return Err("The active FIDX generation changed".into());
+    }
+    dir.open_pair(&binding, &generations)?;
+    bound_source(root, &dir.path, &binding)?;
+    let before = monitor::load(&dir.path, binding.token)?;
+    if before.revision != revision {
+        return Err("The FIDX monitor control revision changed".into());
+    }
+    if (before.mode == Mode::Stopped) != start {
+        return Err("Use Start for stopped monitoring and Resume otherwise".into());
+    }
+    let _owner = Owner::try_acquire(binding.token)?
+        .ok_or("This FIDX scope already has a monitoring worker")?;
+    monitor::admit(&dir.path, before)?;
+    let request = before.request(Mode::Enabled, Reason::Reconciling)?;
+    monitor::save(&dir.path, before, request)?;
+    drop(lease);
+
+    let (_, watcher) =
+        advance_snapshot(root, path, scope, generation, true, Some(request.revision))?;
+    let mut watcher = watcher.ok_or("FIDX watcher missing after reconciliation")?;
+    let published = generation
+        .checked_add(1)
+        .ok_or("FIDX generation overflow")?;
+    let (lease, current_binding) = dir.lease(scope)?;
+    if binding != current_binding || dir.generations()?.last().copied() != Some(published) {
+        return Err("The active FIDX generation changed after reconciliation".into());
+    }
+    let ready = require_monitor_request(&dir, &binding, request.revision)?;
+    let after = match watcher.wait(Duration::ZERO) {
+        Ok(ChangeBatch::Idle) => ready.observation(Some(published), Reason::Watching),
+        Ok(ChangeBatch::Events(events)) if !events.is_empty() => {
+            ready.observation(None, Reason::Events)
+        }
+        _ => ready.observation(None, Reason::NotificationGap),
+    };
+    monitor::save(&dir.path, ready, after)?;
+    let receipt = monitor_receipt(root, &dir, &binding, Some(published), after, true)?;
+    drop(lease);
+    crate::reply(receipt)?;
+    if after.reason != Reason::Watching {
+        return Ok(());
+    }
+
+    let deadline = Instant::now() + WATCH_WINDOW;
+    loop {
+        let timeout = WATCH_TICK.min(deadline.saturating_duration_since(Instant::now()));
+        let hint = watcher.wait(timeout);
+        let (_lease, current_binding) = dir.lease(scope)?;
+        if binding != current_binding {
+            return Err("FIDX binding changed while monitoring".into());
+        }
+        let current = monitor::load(&dir.path, binding.token)?;
+        if current.revision != request.revision || current.mode != Mode::Enabled {
+            return Ok(());
+        }
+        let reason = if dir.generations()?.last().copied() != Some(published) {
+            Reason::GenerationChanged
+        } else {
+            match hint {
+                Ok(ChangeBatch::Idle) if Instant::now() < deadline => continue,
+                Ok(ChangeBatch::Idle) => Reason::WatchExpired,
+                Ok(ChangeBatch::Events(events)) if !events.is_empty() => Reason::Events,
+                _ => Reason::NotificationGap,
+            }
+        };
+        let reason = if bound_source(root, &dir.path, &binding).is_ok() {
+            reason
+        } else {
+            Reason::SourceChanged
+        };
+        monitor::save(&dir.path, current, current.observation(None, reason))?;
+        return Ok(());
+    }
 }
 
 pub(crate) fn retain(path: &Path, scope: i64, expected: i64) -> Result<Retention> {

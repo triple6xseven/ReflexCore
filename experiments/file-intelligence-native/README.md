@@ -149,6 +149,44 @@ completed observation at its stored scan time. There is no persistent worker,
 automatic retry or guarantee of continuous freshness across the scan and
 subsequent source changes.
 
+### Bounded monitoring controls
+
+On one initialized private NTFS scope in the current Windows session,
+`monitor-status <root> <directory> <scope>` reports the persisted mode,
+control revision, active generation and current watcher status. A scope
+with no saved control initially reports Stopped. An explicit Start or
+Resume uses `monitor-run <root> <directory> <scope> <generation> <revision>
+<start|resume>`. It arms the existing native watcher before a full scan.
+The existing publication challenge still applies. After publishing, the
+foreground worker observes that generation for up to 30 seconds.
+
+`monitor-pause <root> <directory> <scope> <revision>` and
+`monitor-stop <root> <directory> <scope> <revision>` save the requested mode
+and revoke the older control revision. Neither starts a process. Resume is
+explicit for a paused or previously enabled scope. A stopped scope
+requires Start. A staged worker cannot publish after its revision is
+revoked. While enumerating or waiting for the publication challenge, it
+may still take time to exit. The challenge wait is bounded to 15 seconds.
+
+A shared NTFS scope lease serializes control changes and snapshot
+publication. An OS mutex bound to the private scope prevents two monitoring
+owners in the same Windows session. A lost owner, an observed change, a
+notification gap or an expired window leaves an enabled scope Stale. A
+replaced source reports Unavailable while preserving the chosen mode. An
+idle one-shot probe cannot clear a gap. Monitoring describes a live owner
+and the exact generation it observed. Read coverage and observation time
+from the validated snapshot pair.
+
+The private control log is bounded to 128 KiB and reserves capacity for
+Pause and Stop before admission. This logical reserve does not reserve
+disk blocks. A malformed tail fails closed for monitoring and preserves
+read access to the committed pair. On a write or sync error, reread the
+persisted mode before treating a control change as durable. Manual
+`advance`, the one-shot `resume`, and `active` remain available separately.
+The control log assumes its private directory stays application-owned.
+There is no automatic monitor restart, journal repair, cross-session
+qualification or Studio integration in this experiment.
+
 ### Reading two committed observations
 
 A source-bound import may carry an explicit positive `observed_utc_ms` from
