@@ -3,6 +3,7 @@
 #include <fun>
 #include <hamsandwich>
 #define PLAYER_LIMIT 32
+#include "reflexcore_lobby_view.inc"
 #if defined REFLEXCORE_OWNER_BOTS_BUILD
     new bool:g_owner_bots_enabled, bool:g_owner_removing[PLAYER_LIMIT+1];
 #endif

@@ -169,6 +169,50 @@ clock samples and refusal of stale updates. The lobby schedules a single
 Reflex teammate. Live multi-actor scheduling and isolation of the remaining
 feedback, combat, movement and learning state require further qualification.
 
+## Shared view-angle projection
+
+The teammate and the opted-in F9 player derive pitch and yaw from their own
+already selected target and eye position. Their shared calculation clamps pitch
+to ±67 degrees. The teammate keeps its previous view within eight horizontal
+units of the target and applies its existing recoil and turn update after the
+projection. F9 projects nearby targets and sends the selected intent through
+its existing authorized player-command path.
+
+The [offline Pawn fixture](../games/cs16-practice/fixtures/test_lobby_view.sma)
+compares both call-site behaviors to their earlier formulas at eight input
+positions. It exercises angle quadrants, overlapping coordinates, the
+teammate's eight-unit boundary and pitch saturation. Run its main entry in
+the 32-bit Pawn VM with the usual floating-point natives. Live aim, target
+selection and movement parity require separate engine observations.
+
+## Shared visible contact selection
+
+The teammate and the opted-in F9 player choose a current visible opponent
+through the same selector, using their own eye, view direction, team and
+engine trace. Losing line of sight removes the target from consideration.
+Only the teammate can prefer a previously observed opponent, and that
+preference requires the same userid and life in the same slot. A failed
+selection does not update the teammate's last-seen position. F9 chooses the
+nearest eligible visible opponent on each refresh. Between refreshes, F9
+clears a cached combat attack if the target has expired, changed identity or
+lost line of sight. An eligible cached attack projects its view from the
+current player eye to the point just traced. The attack is revoked if the
+selected weapon changed or its combat clip is empty. A cached C4 plant
+keeps its existing behavior while C4 stays selected. Reload requests keep
+their existing behavior. Revoked attacks can resume at the next normal
+refresh after a new observation. Permission, movement recovery and last-seen
+behavior remain with their current callers.
+
+The [offline Pawn fixture](../games/cs16-practice/fixtures/test_lobby_contact.sma)
+exercises the production selector with independent observer traces. It covers
+occlusion, contact loss, stale userid and life, retention, targets behind the
+fresh acquisition cone and the existing range boundaries. It also checks the
+expiry boundary, future timestamps and a slot replacement during a trace.
+An isolated Pawn check exercised the production cached-command function
+with changed eye and target positions, weapon changes, empty clips and a C4
+switch. Actual view delivery, weapon discharge and manual override still
+require separate engine qualification with an opted-in practice client.
+
 ## Historical teammate hotkey check
 
 In a Windows loopback check with the normal launcher and an ordinary game

@@ -3,9 +3,12 @@
 new g_pilot_id, g_pilot_userid, g_pilot_life;
 new CsTeams:g_pilot_team;
 new Float:g_pilot_angles[3], Float:g_pilot_speed, Float:g_pilot_refresh;
+#define PILOT_REFRESH_SECONDS 0.15
+new g_pilot_contact, g_pilot_contact_userid, g_pilot_contact_life;
+new Float:g_pilot_contact_at;
 new Float:g_pilot_waypoint[3];
 new bool:g_pilot_waypoint_valid;
-new g_pilot_buttons, g_pilot_site=NAV_NONE;
+new g_pilot_buttons, g_pilot_attack_weapon, g_pilot_site=NAV_NONE;
 new g_pilot_reason[32]="manual", g_pilot_lease[33];
 new g_listen_root[100], g_listen_map[32];
 new g_pilot_commands, g_pilot_motor_commands, g_pilot_post_commands, g_pilot_stage[16];
@@ -93,7 +96,7 @@ release_pilot(const reason[], bool:notify=true)
     g_pilot_expected=0;
     set_pcvar_num(g_pilot_stamp,0);
     g_pilot_speed=g_pilot_refresh=0.0;
-    g_pilot_buttons=0;
+    g_pilot_buttons=g_pilot_contact=g_pilot_attack_weapon=0;
     g_pilot_site=NAV_NONE;
     g_pilot_waypoint_valid=false;
     g_pilot_lease[0]=0;
@@ -270,28 +273,22 @@ bool:pilot_waypoint(id,const Float:origin[3],Float:point[3],trace)
     return true;
 }
 
-pilot_intent(id)
+pilot_intent(id,Float:now)
 {
-    new Float:origin[3],Float:eye[3],Float:point[3],Float:target[3],Float:best=2048.0;
-    new trace=create_tr2(), contact;
+    new Float:origin[3],Float:eye[3],Float:point[3],Float:target[3];
+    new trace=create_tr2(),bool:retained;
     pev(id,pev_origin,origin);
     eye_position(id,eye);
-    for(new other=1;other<=get_maxplayers();other++){
-        if(!known_enemy(other,g_pilot_team,id)) continue;
-        pev(other,pev_origin,point);
-        new Float:distance=get_distance_f(eye,point);
-        if(distance>=best || floatabs(angle_delta(floatatan2(point[1]-eye[1],point[0]-eye[0],degrees),
-            g_pilot_angles[1]))>80.0 || !visible_body(other,eye,point,trace,id)) continue;
-        best=distance;contact=other;
-        copy_point(target,point);
-    }
+    new contact=select_visible_contact(id,g_pilot_team,eye,g_pilot_angles[1],trace,target,retained,false);
+    g_pilot_contact=contact;
     g_pilot_buttons=0;g_pilot_speed=0.0;
     new clip,reserve,weapon=get_user_weapon(id,clip,reserve);
     if(contact){
+        g_pilot_contact_userid=get_user_userid(contact);
+        g_pilot_contact_life=g_player_life[contact];
+        g_pilot_contact_at=now;
         copy(g_pilot_stage,charsmax(g_pilot_stage),"contact");
-        new Float:dx=target[0]-eye[0],Float:dy=target[1]-eye[1];
-        g_pilot_angles[0]=floatclamp(-floatatan2(target[2]-eye[2],floatsqroot(dx*dx+dy*dy),degrees),-67.0,67.0);
-        g_pilot_angles[1]=floatatan2(dy,dx,degrees);
+        lobby_target_view(eye,target,g_pilot_angles[0],g_pilot_angles[1],false);
         if(clip>0 && weapon!=CSW_C4 && weapon!=CSW_KNIFE) g_pilot_buttons=IN_ATTACK;
         else if(clip==0 && reserve>0) g_pilot_buttons=IN_RELOAD;
     }else if(g_pilot_team==CS_TEAM_T && user_has_weapon(id,CSW_C4) && (cs_get_user_mapzones(id)&CS_MAPZONE_BOMBTARGET)){
@@ -305,7 +302,32 @@ pilot_intent(id)
         g_pilot_speed=180.0;
     }else copy(g_pilot_stage,charsmax(g_pilot_stage),g_pilot_site!=NAV_NONE &&
         nav_at(origin,g_nav_node[g_pilot_site],22.0) ? "at_site" : "no_route");
+    g_pilot_attack_weapon=(g_pilot_buttons&IN_ATTACK) ? weapon : 0;
     free_tr2(trace);
+}
+
+pilot_cached_buttons(id,Float:now)
+{
+    if(!(g_pilot_buttons&IN_ATTACK)) return g_pilot_buttons;
+    new Float:eye[3],Float:point[3];
+    if(g_pilot_contact){
+        new trace=create_tr2();
+        eye_position(id,eye);
+        new bool:visible=revalidate_visible_contact(id,g_pilot_team,g_pilot_contact,g_pilot_contact_userid,
+            g_pilot_contact_life,eye,point,trace,g_pilot_contact_at,now,PILOT_REFRESH_SECONDS);
+        free_tr2(trace);
+        if(!visible){
+            g_pilot_buttons&=~IN_ATTACK;
+            return g_pilot_buttons;
+        }
+    }
+
+    // Both shots and C4 use IN_ATTACK. A cached intent belongs to the weapon
+    // that produced it. A combat command also uses the position just traced.
+    new clip,reserve,weapon=get_user_weapon(id,clip,reserve);
+    if(weapon!=g_pilot_attack_weapon || (g_pilot_contact && clip<=0)) g_pilot_buttons&=~IN_ATTACK;
+    else if(g_pilot_contact) lobby_target_view(eye,point,g_pilot_angles[0],g_pilot_angles[1],false);
+    return g_pilot_buttons;
 }
 
 public pilot_command(id,cmd,seed)
@@ -333,15 +355,17 @@ public pilot_command(id,cmd,seed)
         return FMRES_IGNORED;
     }
     new Float:now=get_gametime();
+    new buttons;
     if(now>=g_pilot_refresh){
-        pilot_intent(id);
-        g_pilot_refresh=now+0.15;
-    }
+        pilot_intent(id,now);
+        g_pilot_refresh=now+PILOT_REFRESH_SECONDS;
+        buttons=g_pilot_buttons;
+    }else buttons=pilot_cached_buttons(id,now);
     set_uc(cmd,UC_ViewAngles,g_pilot_angles);
     set_uc(cmd,UC_ForwardMove,g_pilot_speed);
     get_uc(cmd,UC_ForwardMove,g_pilot_requested_forward);
     if(g_pilot_requested_forward>0.0 && g_pilot_motor_commands<1000000) g_pilot_motor_commands++;
-    set_uc(cmd,UC_Buttons,get_uc(cmd,UC_Buttons)|g_pilot_buttons);
+    set_uc(cmd,UC_Buttons,get_uc(cmd,UC_Buttons)|buttons);
     set_pev(id,pev_angles,g_pilot_angles);
     set_pev(id,pev_fixangle,1);
     // One exactly representable stamp binds the PM_Move handoff to this
