@@ -238,7 +238,7 @@ pub(super) fn watch(
     db: &mut Connection,
     id: i64,
     private_dir: &Path,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<Json> {
     let _lease = Lease::acquire(private_dir, id)?;
     let mut scope = load_scope(db, id)?;

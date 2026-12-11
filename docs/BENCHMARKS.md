@@ -2,6 +2,35 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## File Intelligence scope maintenance
+
+A native Windows fixture compared two generated scopes of 100,000 rows
+each, with a WAL reader holding the target's previous generation. One
+release run took 3,498 ms before the change, 819 ms with the index
+migration and removal, and 461 ms for removal after migration. Native CPU
+time was 3,469, 797 and 422 ms respectively. Peak native working set was
+19.7, 26.5 and 19.8 MiB. The two remaining scope reads and the previous
+binary returned identical metadata. A separate interrupted operation
+preserved both scopes and the pre-migration key layout.
+
+The existing database used 28.56 MiB allocated before and after the
+operation. With the reader held, the total logical size of the main file
+and sidecars was 42.11 MiB for the old removal, 47.89 MiB for migration
+and removal, and 42.39 MiB for the new removal after migration. The WAL
+and shared memory files retired once the reader closed. Unused pages in
+the database remain reusable.
+
+The bundled SQLite index breakdown on 100,000 generated rows removed
+1,409,024 live bytes by trimming redundant ordering keys and added
+1,073,152 bytes for parent lookup. Twenty ordered query and count cases
+matched. This live-page comparison does not imply immediate file shrinkage.
+Insertion cost and WAL growth remain separate measurement boundaries.
+
+Reproduce the Windows ownership and interruption checks with
+`py -B tasks/Test-FileIntelligence-Scope.py <candidate-reflexcore.exe>`.
+Pass a qualified prior executable as `--baseline` and select
+`--rows 100000` for the larger generated fixture.
+
 ## File Intelligence persistent search transport
 
 On the Ryzen 5 4600H Windows development host, the existing one-shot CLI,
