@@ -13,6 +13,23 @@ See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected resul
 
 Preserve functional qualification, recovery reliability, development productivity, result quality, and context/token efficiency as separate result categories. Recheck workflow compatibility when the client, plugin, task schema or worktree bindings change. See the [Tip-Top usage and qualification guide](TIP-TOP.md) and [runtime benchmark history](BENCHMARKS.md).
 
+## Source-built fast resume
+
+A Windows fixture used the same pinned Observer and the same task with two
+evidence records in both arms. Reading the summary, details and final summary
+required five native launches with paging and three with batching. The paired
+samples were 7,621.03/4,505.79 ms, 7,424.15/4,413.05 ms and
+7,540.46/4,544.69 ms. The batch and individual pages returned identical task
+detail and evidence. A superseded cursor was refused. These measurements
+exclude GitHub requests, client startup, inference and engineering execution.
+
+On a separate verified state of the same fixture, compact Discover reduced
+the JSON output from 1,573 to 537 UTF-8 bytes with identical prompt text and
+fingerprint. Pending or invalid states preserved their diagnostics without
+returning a prompt. The source change does not change the published 0.4.2
+package. These are local response size and process timing results. They do
+not measure model tokens or code-writing productivity.
+
 ## Reproduce the functional recovery scenario
 
 Use an enrolled disposable ReflexCore checkout and Bridge 0.4.2. Create one scoped task with two distinct, authorized writes to fixture files. After the first write, check the exact file bytes, record the terminal outcome and save a verified continuation for the second write. Start a fresh Codex App Server session in the same checkout and use plain-text Tip-Top. Independently read the resulting files and check that the second write happened once, the first remained intact, and the saved continuation identifies the same task and revision. Record refusals and missing outcomes. This exercises the functional recovery contract. The original fixture data is private. [Install and start](TIP-TOP.md#install-and-start) · [Recovery and evidence contract](CODEX-INTEGRATION.md#cross-session-task-recovery)

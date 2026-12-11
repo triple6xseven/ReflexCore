@@ -8,7 +8,8 @@ param(
     [ValidateCount(0,8)][string[]]$EvidenceFiles=@(),
     [string]$ExpectedFingerprint,
     [string]$PromptFile,
-    [switch]$Offline
+    [switch]$Offline,
+    [switch]$Compact
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Worktree).ProviderPath
@@ -16,6 +17,7 @@ $observer=Join-Path $PSScriptRoot 'Invoke-DevObserver.ps1'
 $utf8=[Text.UTF8Encoding]::new($false,$true)
 $privateRoot=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $maxPrompt=24576
+if($Compact -and $Action -ne 'Discover'){throw 'Compact is for Discover only'}
 
 function Get-Digest([byte[]]$Bytes) {
     $sha=[Security.Cryptography.SHA256]::Create()
@@ -119,21 +121,31 @@ function Get-Context {
     if($packet.v -ne 3 -or $packet.task.id -cne $TaskId -or !$packet.snapshot -or !$packet.task_cursor){
         throw 'A single exact structured task checkpoint is required'
     }
-    $details=Get-Packet $packet.task_cursor
-    if($details.snapshot -cne $packet.snapshot -or !$details.task_detail){
-        throw 'Task checkpoint changed during continuation recovery'
-    }
-    $evidence=@()
-    $cursor=$packet.evidence_cursor
-    for($page=0;$cursor -and $page -lt 9;$page++){
-        $result=Get-Packet $cursor
-        if($result.snapshot -cne $packet.snapshot -or $result.state -cne 'detail'){
-            throw 'Evidence checkpoint changed during continuation recovery'
+    if($packet.detail_batch_cursor){
+        if($packet.detail_batch_cursor -cne ($packet.snapshot+'.10')){throw 'Invalid continuation detail batch cursor'}
+        $details=Get-Packet $packet.detail_batch_cursor
+        if($details.snapshot -cne $packet.snapshot -or $details.state -cne 'detail_batch' -or
+           !$details.task_detail -or $details.evidence -isnot [array] -or $details.evidence.Count -gt 9){
+            throw 'Task or evidence changed during batched continuation recovery'
         }
-        $evidence+=@($result.evidence)
-        $cursor=$result.next_cursor
+        $evidence=@($details.evidence)
+    }else{
+        $details=Get-Packet $packet.task_cursor
+        if($details.snapshot -cne $packet.snapshot -or !$details.task_detail){
+            throw 'Task checkpoint changed during continuation recovery'
+        }
+        $evidence=@()
+        $cursor=$packet.evidence_cursor
+        for($page=0;$cursor -and $page -lt 9;$page++){
+            $result=Get-Packet $cursor
+            if($result.snapshot -cne $packet.snapshot -or $result.state -cne 'detail'){
+                throw 'Evidence checkpoint changed during continuation recovery'
+            }
+            $evidence+=@($result.evidence)
+            $cursor=$result.next_cursor
+        }
+        if($cursor){throw 'Continuation evidence exceeded the existing page budget'}
     }
-    if($cursor){throw 'Continuation evidence exceeded the existing page budget'}
     $files=[ordered]@{}
     foreach($reference in ($EvidenceFiles | Sort-Object -Unique)){
         $files[$reference]=Get-EvidenceIdentity $reference
@@ -281,7 +293,17 @@ try {
         $result=[ordered]@{status=$status;task=$TaskId;component=$Component;checkpoint=$context.task;
             worktree=$root;head=$context.head;branch=$context.branch;fingerprint=$fingerprint
             arguments=[ordered]@{pull_requests=@($PullRequests);evidence_files=@($EvidenceFiles);offline=[bool]$Offline}}
-        if($status -eq 'verified'){$result.prompt=$utf8.GetString($storedPrompt)}
+        if($status -eq 'verified'){
+            $result.prompt=$utf8.GetString($storedPrompt)
+            if($Compact){
+                $result=[ordered]@{
+                    status=$status; task=$TaskId; component=$Component; worktree=$root
+                    head=$context.head; branch=$context.branch; fingerprint=$fingerprint
+                    checkpoint=[ordered]@{version=$context.task.version}
+                    prompt=$result.prompt
+                }
+            }
+        }
         $result|ConvertTo-Json -Depth 16 -Compress
         return
     }

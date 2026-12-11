@@ -20,6 +20,14 @@ Version labels below identify engineering milestones. The release page records a
 | 0.9 Continual Learning Engine | Scoped experience retention and isolated candidate fitting and evaluation. | Acquire representative verified outcome records and show improvement on held-out effects before considering activation. [Learning evidence](NEURAL-EVALUATION.md) |
 | 1.0 Unified Cognitive Engine | Existing components provide separate pieces of the proposed loop. | Demonstrate a bounded intent-to-effect workflow with cancellation, recovery after interruption and reuse of compatible verified experience. [Architecture proposal](architecture/REFLEXCORE-1.0.md) |
 
+## Developer QA
+
+Automated regression testing for game studios and Windows software teams is the first commercialization hypothesis. The proposed tool exercises local builds owned or explicitly authorized by the developer. It checks menus, loading, rendered UI and limited level progression, then reports failures with the build identity, test conditions, reproduction steps and an independently verified result. An external visual check can complement engine assertions and accessibility checks when the problem is visible only in the rendered output.
+
+The starting evidence is narrow. On one owned WPF fixture, ReflexVision and World State detected an obscured Ready marker in three of three attempts, with zero discrepancy reports across six visible Ready or Waiting controls. UI Automation returned Ready with and without the cover. This demonstrates a case where rendered evidence adds information. [WPF discrepancy qualification](REFLEXVISION.md#rendered-state-discrepancy-qualification) · [Measurement boundaries](BENCHMARKS.md#wpf-rendered-state-discrepancy)
+
+Start with one authorized game build or desktop app and a frozen smoke suite. Include known-good builds, regressions inserted by the test owner and cases that resemble faults during normal loading or animation. Compare against the team's current scripted or manual check. Measure reproducibility, detection and false-alarm rates, time to actionable evidence, setup and maintenance effort, and peak device resource use. Review whether the evidence is useful to actual development teams before making a pricing or savings claim. Real-time action, turn-based checks and repeated routes have separate qualification plans. [Candidate control profiles](GAME-AI-REFERENCES.md#candidate-control-profiles-for-owned-qa)
+
 ## Project Genesis
 
 Project Genesis is a planned research and development program. It begins after ReflexCore qualifies an autonomous agent that can operate apps and configure a Windows PC within explicit user-granted permissions. The prerequisite is repeated end-to-end success on previously unseen desktop tasks, with independent checks of the changes, a working Stop control and recovery after interruption.
@@ -42,7 +50,7 @@ Next milestones are to demonstrate native browser discovery and direct admission
 
 ## Architecture stabilization and capability evidence
 
-Handoff publication (RC-AUD-018), two-root Studio/tray ownership (019), and exact MCP lookup beyond the Studio projection (021) passed their Windows fixtures. Verify the Handoff approval-to-reviewed-input binding (020). Keep separate recovery evidence for composition approval publication (022), terminal recovery (023 and 024), and observation-to-action identity (033). Diagnose intermittent Focused transport fixture timeouts (035) with phase evidence. The [audit register](audit/FINDINGS.json) records current status and verification criteria.
+Handoff publication (RC-AUD-018), two-root Studio/tray ownership (019), and exact MCP lookup beyond the Studio projection (021) passed their Windows fixtures. Verify the Handoff approval-to-reviewed-input binding (020). Keep separate recovery evidence for composition approval publication (022), terminal recovery (023 and 024), and observation-to-action identity (033). Main retains bound composition receipts after an interruption. General post-restart output attribution and late-worker reconciliation remain open under RC-AUD-024. [Queue recovery qualification](https://github.com/triple6xseven/ReflexCore/pull/143) Diagnose intermittent Focused transport fixture timeouts (035) with phase evidence. The [audit register](audit/FINDINGS.json) records current status and verification criteria.
 
 The Bridge [usage-limit recovery case](INTELLIGENCE-BRIDGE-BENCHMARKS.md#observed-recovery-after-a-reported-usage-limit) establishes an observed continuation, while productivity and usage attribution require controlled comparisons. A default-off, consistently attributed measurement gate is still needed before exposing tracking or history controls in Studio.
 

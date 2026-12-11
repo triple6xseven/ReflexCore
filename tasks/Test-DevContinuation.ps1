@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-param([Parameter(Mandatory)][string]$Observer)
+param([Parameter(Mandatory)][string]$Observer,[switch]$MeasureBatch)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $helper=Join-Path $root 'tools/DevContinuation.ps1'
@@ -17,6 +17,27 @@ try {
     & git -C $root worktree add --quiet -b $branch $fixture HEAD
     if($LASTEXITCODE){throw 'Disposable worktree could not be created'}
     $created=$true
+    # Freeze one evidence record and its source commit independently of the
+    # evolving production catalogue. Native lookup reads the committed blob.
+    $evidenceCommit=(& git -C $fixture rev-parse HEAD).Trim()
+    if($LASTEXITCODE){throw 'Could not pin the fixture evidence source'}
+    $catalogue=[ordered]@{
+        schema=1
+        records=@([ordered]@{
+            id='continuation-known-evidence';component='bridge';topic='continuation-fixture';kind='experiment'
+            statement='The fixture observed a failed synthetic operation.'
+            rationale='A verified failure leaves the operation available for reconciliation.'
+            reference='docs/CODEX-INTEGRATION.md';commit=$evidenceCommit
+            dependencies=@('docs/CODEX-INTEGRATION.md')
+            created='2026-12-01';validated='2026-12-01'
+        })
+    }
+    $catalogueFile=Join-Path $fixture 'docs/engineering-knowledge.json'
+    [IO.File]::WriteAllText($catalogueFile,($catalogue|ConvertTo-Json -Depth 7 -Compress))
+    & git -C $fixture add -- docs/engineering-knowledge.json
+    if($LASTEXITCODE){throw 'Could not stage fixture evidence'}
+    & git -C $fixture -c user.name=Fixture -c user.email=fixture@example.invalid commit --quiet -m 'Seed continuation fixture evidence'
+    if($LASTEXITCODE){throw 'Could not commit fixture evidence'}
     $env:LOCALAPPDATA=$profile
     $pin=Join-Path (& git -C $fixture rev-parse --absolute-git-dir) 'reflex-observer'
     [void][IO.Directory]::CreateDirectory($pin)
@@ -37,7 +58,7 @@ try {
         last_verified='Synthetic experiment failed. No further experiment is authorized.'
         next='Inspect the pending fixture receipt'
         pending=@{id='interrupted-fixture';operation='Reconcile the previous operation'}
-        required=@('missing-checkpoint-fixture-evidence')
+        required=@('continuation-known-evidence','missing-checkpoint-fixture-evidence')
         dependencies=@('docs/CODEX-INTEGRATION.md')
         campaign='intent-repair-v2'
         ci=@{commit=(& git -C $fixture rev-parse HEAD);run=1;attempt=1}
@@ -46,11 +67,82 @@ try {
         Push-Location $fixture
         try {
             $saved=$checkpoint|ConvertTo-Json -Depth 7 -Compress | & $executable task-save auto bridge 'continue-fixture'|ConvertFrom-Json
-            if($LASTEXITCODE){throw 'Fixture checkpoint save failed'}
+            if($LASTEXITCODE -or $saved.state -cne 'saved' -or $saved.version -le $checkpoint.version){throw 'Fixture checkpoint save failed'}
             $saved
         } finally {Pop-Location}
     }
+    function Get-NativeTaskPacket([string]$Cursor){
+        Push-Location $fixture
+        try {
+            $nativeArgs=@('resume','auto','bridge','continue-fixture')
+            if($Cursor){$nativeArgs+=$Cursor}
+            $packet=& $executable @nativeArgs | ConvertFrom-Json
+            if($LASTEXITCODE){throw 'Fixture native task read failed'}
+            $packet
+        } finally {Pop-Location}
+    }
     $null=Update-Task
+    $summary=Get-NativeTaskPacket
+    Assert ($summary.detail_batch_cursor -ceq ($summary.snapshot+'.10')) 'Exact task did not expose a snapshot-bound batch cursor'
+    $batch=Get-NativeTaskPacket $summary.detail_batch_cursor
+    $pagedTask=Get-NativeTaskPacket $summary.task_cursor
+    $pages=@()
+    $cursor=$summary.evidence_cursor
+    while($cursor -and $pages.Count -lt 9){
+        $page=Get-NativeTaskPacket $cursor
+        Assert ($page.state -ceq 'detail' -and $page.snapshot -ceq $summary.snapshot) 'Paged evidence lost its snapshot'
+        $pages+=@($page.evidence)
+        $cursor=$page.next_cursor
+    }
+    Assert (!$cursor -and $pages.Count -eq 2) 'The fixture did not resolve both evidence pages'
+    Assert ($pages[0].id -ceq 'continuation-known-evidence' -and $pages[0].commit -ceq $evidenceCommit -and $pages[0].status -ceq 'historical' -and
+            $pages[1].id -ceq 'missing-checkpoint-fixture-evidence' -and $pages[1].status -ceq 'unavailable') ("The fixture lost known or missing evidence: "+(ConvertTo-Json -InputObject $pages -Depth 20 -Compress))
+    Assert ($batch.state -ceq 'detail_batch' -and $batch.snapshot -ceq $summary.snapshot -and
+            $batch.evidence -is [array] -and
+            (ConvertTo-Json -InputObject $batch.evidence -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $pages -Depth 20 -Compress) -and
+            (ConvertTo-Json -InputObject $batch.task_detail -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $pagedTask.task_detail -Depth 20 -Compress)) 'Batched detail differs from existing task and evidence pages'
+    if($MeasureBatch){
+        function Measure-NativeLoad([bool]$UseBatch) {
+            $timer=[Diagnostics.Stopwatch]::StartNew()
+            $start=Get-NativeTaskPacket
+            if($UseBatch){
+                $detail=Get-NativeTaskPacket $start.detail_batch_cursor
+                Assert ($detail.state -ceq 'detail_batch' -and $detail.snapshot -ceq $start.snapshot) 'Timed batch lost its snapshot'
+                $evidence=$detail.evidence
+            }else{
+                $detail=Get-NativeTaskPacket $start.task_cursor
+                Assert ($detail.state -ceq 'detail' -and $detail.snapshot -ceq $start.snapshot) 'Timed task page lost its snapshot'
+                $evidence=@()
+                $nextPage=$start.evidence_cursor
+                while($nextPage -and $evidence.Count -lt 9){
+                    $item=Get-NativeTaskPacket $nextPage
+                    Assert ($item.state -ceq 'detail' -and $item.snapshot -ceq $start.snapshot) 'Timed evidence page lost its snapshot'
+                    $evidence+=@($item.evidence)
+                    $nextPage=$item.next_cursor
+                }
+                Assert (!$nextPage) 'Timed evidence exceeded the existing page budget'
+            }
+            $end=Get-NativeTaskPacket
+            $timer.Stop()
+            Assert ($start.snapshot -ceq $summary.snapshot -and $end.snapshot -ceq $start.snapshot -and
+                    (ConvertTo-Json -InputObject $evidence -Depth 20 -Compress) -ceq $referenceEvidence -and
+                    (ConvertTo-Json -InputObject $detail.task_detail -Depth 20 -Compress) -ceq $referenceTask) 'Timed observations differ from the qualified paged result'
+            [Math]::Round($timer.Elapsed.TotalMilliseconds,2)
+        }
+        $referenceEvidence=ConvertTo-Json -InputObject $pages -Depth 20 -Compress
+        $referenceTask=ConvertTo-Json -InputObject $pagedTask.task_detail -Depth 20 -Compress
+        $timed=@(foreach($i in 0..2){
+            if($i%2){
+                $fast=Measure-NativeLoad $true
+                $slow=Measure-NativeLoad $false
+                [ordered]@{order='batch,paged';paged_ms=$slow;batched_ms=$fast}
+            }else{
+                $slow=Measure-NativeLoad $false
+                $fast=Measure-NativeLoad $true
+                [ordered]@{order='paged,batch';paged_ms=$slow;batched_ms=$fast}
+            }
+        })
+    }
     $snapshot=& $helper @arguments|ConvertFrom-Json
     Assert ($snapshot.context.detail.pending.id -eq 'interrupted-fixture') 'Pending work was lost'
     Assert ($snapshot.context.installed.state -eq 'missing') 'Missing installation turned into a verified installation'
@@ -79,9 +171,62 @@ try {
     } catch { if($_.Exception.Message -notlike '*snapshot is stale*'){throw} }
 
     $checkpoint.version=$snapshot.context.task.version
+    $checkpoint.required=@('continuation-known-evidence')
+    $null=Update-Task
+    $staleBatch=Get-NativeTaskPacket $summary.detail_batch_cursor
+    Assert ($staleBatch.state -ceq 'stale_or_invalid_cursor' -and !$staleBatch.task_detail -and !$staleBatch.evidence) 'Batch returned evidence after the task changed'
+    $pendingSnapshot=& $helper @arguments|ConvertFrom-Json
+    $null=& $helper @arguments -Action Save -ExpectedFingerprint $pendingSnapshot.fingerprint -PromptFile $draft
+    $pendingFull=& $helper @arguments -Action Discover
+    $pendingCompact=& $helper @arguments -Action Discover -Compact
+    $pending=$pendingCompact|ConvertFrom-Json
+    Assert ($pendingFull -ceq $pendingCompact -and $pending.status -ceq 'pending_reconciliation' -and
+            $pending.checkpoint.pending.id -ceq 'interrupted-fixture' -and !$pending.prompt) 'Compact recovery hid pending work or exposed its prompt'
+
+    $checkpoint.version=$pendingSnapshot.context.task.version
+    $checkpoint.status='active'
+    $outcome=[IO.File]::ReadAllText((Join-Path $receiptRoot 'receipt.json'))|ConvertFrom-Json
+    Assert ($outcome.state -ceq 'failed') 'Could not reconcile the interrupted fixture effect'
+    $checkpoint.last_verified='The disposable receipt confirms that the interrupted operation failed.'
+    $checkpoint.Remove('pending')
+    $null=Update-Task
+    $activeSnapshot=& $helper @arguments|ConvertFrom-Json
+    $activeSaved=& $helper @arguments -Action Save -ExpectedFingerprint $activeSnapshot.fingerprint -PromptFile $draft|ConvertFrom-Json
+    $discoverFull=& $helper @arguments -Action Discover
+    $discoverCompact=& $helper @arguments -Action Discover -Compact
+    $full=$discoverFull|ConvertFrom-Json
+    $compact=$discoverCompact|ConvertFrom-Json
+    $fullBytes=[Text.Encoding]::UTF8.GetByteCount($discoverFull)
+    $compactBytes=[Text.Encoding]::UTF8.GetByteCount($discoverCompact)
+    Assert ($full.status -ceq 'verified' -and $compact.status -ceq 'verified' -and
+            $compact.prompt -ceq [IO.File]::ReadAllText($draft) -and $compact.prompt -ceq $full.prompt -and
+            $compact.fingerprint -ceq $full.fingerprint -and $compact.checkpoint.version -eq $full.checkpoint.version -and
+            $compact.worktree -ceq $full.worktree -and $compact.head -ceq $full.head -and $compactBytes -lt $fullBytes) ("Compact fixture failed: full=$($full.status), compact=$($compact.status), bytes=$fullBytes/$compactBytes, prompt_match=$($compact.prompt -ceq $full.prompt), fingerprint_match=$($compact.fingerprint -ceq $full.fingerprint), version=$($full.checkpoint.version)/$($compact.checkpoint.version), same_head=$($compact.head -ceq $full.head), required=$($full.checkpoint.required_evidence|ConvertTo-Json -Compress), pending=$($full.checkpoint.pending|ConvertTo-Json -Compress)")
+
+    if($MeasureBatch){
+        [ordered]@{
+            schema='reflexcore.continuation.detail-batch.fixture.v1'
+            native_transport='same pinned local observer; summary, details and final summary'
+            evidence_pages=$pages.Count
+            paged_native_calls=3+$pages.Count
+            batched_native_calls=3
+            wall_samples_ms=$timed
+            discover_full_utf8_bytes=$fullBytes
+            discover_compact_utf8_bytes=$compactBytes
+        }|ConvertTo-Json -Depth 5 -Compress
+    }
+    $manifestBytes=[IO.File]::ReadAllBytes($activeSaved.manifest_path)
+    try {
+        [IO.File]::WriteAllText($activeSaved.manifest_path,'{')
+        $invalidFull=& $helper @arguments -Action Discover
+        $invalidCompact=& $helper @arguments -Action Discover -Compact
+        $invalid=$invalidCompact|ConvertFrom-Json
+        Assert ($invalidFull -ceq $invalidCompact -and $invalid.status -ceq 'invalid_manifest' -and !$invalid.prompt) 'Compact recovery hid an invalid manifest or exposed its prompt'
+    } finally {[IO.File]::WriteAllBytes($activeSaved.manifest_path,$manifestBytes)}
+
+    $checkpoint.version=$activeSnapshot.context.task.version
     $checkpoint.status='completed'
     $checkpoint.last_verified='The disposable receipt was reconciled. The experiment failed.'
-    $checkpoint.Remove('pending')
     $null=Update-Task
     $now=& $helper @arguments|ConvertFrom-Json
     Assert ($now.context.task.status -eq 'completed') 'Exact completed task was not recovered'
@@ -90,7 +235,7 @@ try {
     [IO.File]::AppendAllText((Join-Path $fixture 'docs/CODEX-INTEGRATION.md'),[Environment]::NewLine)
     $changed=& $helper @arguments -Action Check|ConvertFrom-Json
     Assert ($changed.status -eq 'stale') 'Dirty dependency did not invalidate the prompt'
-    'PASS: exact recovery, interruption, failure, missing receipt and install, completed task, fresh process, tamper, stale publication and dirty source.'
+    "PASS: exact recovery, batched and paged evidence, stale batch refusal, compact prompt ($compactBytes of $fullBytes bytes), pending and invalid fallback, tamper, stale publication and cleanup."
 } finally {
     $OutputEncoding=$previousEncoding
     $env:LOCALAPPDATA=$previousLocal
