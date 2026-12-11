@@ -553,6 +553,90 @@ fn search(db: &mut Connection, query: Search) -> Result<Json> {
     search_page(db, query, None)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum CountPlan {
+    Default,
+    Empty,
+    Parent,
+}
+
+fn path_count_plan(
+    db: &Connection,
+    scope: i64,
+    path: &str,
+    extension: &str,
+    min_size: i64,
+    max_size: i64,
+) -> Result<CountPlan> {
+    const PROBE_LIMIT: i64 = 8_193;
+    // Keep the existing size plan when its covering range is already small.
+    // Probe only indexed columns and stop after the bounded prefix.
+    let sizes: i64 = db.query_row(
+        "SELECT count(*) FROM (
+            SELECT 1 FROM entry INDEXED BY entry_size
+            WHERE scope=?1 AND size>=?2 AND size<=?3 LIMIT ?4
+        )",
+        params![scope, min_size, max_size, PROBE_LIMIT],
+        |row| row.get(0),
+    )?;
+    if sizes < PROBE_LIMIT {
+        return Ok(CountPlan::Default);
+    }
+
+    // Visit directories first. The equalities admit only matching parent
+    // and extension keys, without materializing a broad set of entries.
+    let parents: i64 = db.query_row(
+        "SELECT count(*) FROM (
+            SELECT 1 FROM directory d INDEXED BY directory_scope
+            CROSS JOIN entry e INDEXED BY entry_parent_extension
+            ON e.scope=?1 AND e.parent=d.id AND e.extension=?2
+            WHERE d.scope=?1 AND instr(d.path_key,?3)>0 LIMIT ?4
+        )",
+        params![scope, extension, path, PROBE_LIMIT],
+        |row| row.get(0),
+    )?;
+    Ok(if parents == 0 {
+        CountPlan::Empty
+    } else if parents < PROBE_LIMIT {
+        CountPlan::Parent
+    } else {
+        CountPlan::Default
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn preview_count_plan_uses_only_proven_candidate_domains() -> Result<()> {
+    let db = Connection::open_in_memory()?;
+    db.execute_batch(
+        "CREATE TABLE directory(id INTEGER PRIMARY KEY, scope INTEGER, path_key TEXT);
+         CREATE TABLE entry(id INTEGER PRIMARY KEY, scope INTEGER, parent INTEGER, extension TEXT, size INTEGER);
+         CREATE INDEX directory_scope ON directory(scope);
+         CREATE INDEX entry_parent_extension ON entry(scope,parent,extension);
+         CREATE INDEX entry_size ON entry(scope,size DESC,id);",
+    )?;
+    db.execute_batch(
+        "INSERT INTO directory VALUES (1,1,'ROOT WIDE'),(2,1,'ROOT NARROW'),(3,2,'OTHER');
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<12000)
+         INSERT INTO entry(scope,parent,extension,size) SELECT 1,1,'PDF',i FROM n;
+         INSERT INTO entry(scope,parent,extension,size) VALUES (1,2,'PDF',33),(1,2,'PDF',NULL),(1,2,'TXT',44),(2,3,'PDF',33);",
+    )?;
+    for (path, extension, min, max, expected) in [
+        ("NARROW", "PDF", 0, i64::MAX, CountPlan::Parent),
+        ("ROOT", "PDF", 0, i64::MAX, CountPlan::Default),
+        ("ROOT", "PDF", 10, 10, CountPlan::Default),
+        ("ABSENT", "PDF", 0, i64::MAX, CountPlan::Empty),
+        ("NARROW", "ZIP", 0, i64::MAX, CountPlan::Empty),
+        ("NARROW", "PDF", 0, 0, CountPlan::Default),
+    ] {
+        assert_eq!(
+            path_count_plan(&db, 1, path, extension, min, max)?,
+            expected
+        );
+    }
+    Ok(())
+}
+
 fn search_page(
     db: &mut Connection,
     query: Search,
@@ -593,6 +677,27 @@ fn search_page(
     let indexed_path = query.extension.is_some()
         && query.path.as_ref().is_some_and(|path| !path.is_empty())
         && store::has_parent_search(&tx)?;
+    let count_probe = if preview.is_some()
+        && indexed_path
+        && (0..=4_096).contains(&scope.dirs)
+        && (query.min_bytes.is_some() || query.max_bytes.is_some())
+        && !(query.exact == Some(true) && query.name.as_ref().is_some_and(|name| !name.is_empty()))
+    {
+        query
+            .path
+            .as_ref()
+            .zip(query.extension.as_ref())
+            .map(|(path, extension)| {
+                (
+                    windows::fold(&path.replace('/', r"\")),
+                    windows::fold(extension.strip_prefix('.').unwrap_or(extension)),
+                    query.min_bytes.unwrap_or(i64::MIN),
+                    query.max_bytes.unwrap_or(i64::MAX),
+                )
+            })
+    } else {
+        None
+    };
     if let Some(name) = query.name.filter(|name| !name.is_empty()) {
         filter(
             if query.exact == Some(true) {
@@ -668,12 +773,23 @@ fn search_page(
     } else {
         "FROM entry e"
     };
-    let count = || {
-        tx.query_row(
-            &format!("SELECT count(*) {count_tables} WHERE {predicate}"),
+    let count = || -> Result<i64> {
+        let plan = match &count_probe {
+            Some((path, extension, min_size, max_size)) => {
+                path_count_plan(&tx, scope.id, path, extension, *min_size, *max_size)?
+            }
+            None => CountPlan::Default,
+        };
+        let tables = match plan {
+            CountPlan::Default => count_tables,
+            CountPlan::Empty => return Ok(0),
+            CountPlan::Parent => "FROM entry e INDEXED BY entry_parent_extension",
+        };
+        Ok(tx.query_row(
+            &format!("SELECT count(*) {tables} WHERE {predicate}"),
             params_from_iter(values.iter()),
             |row| row.get::<_, i64>(0),
-        )
+        )?)
     };
     let legacy_total = preview.is_none().then(count).transpose()?;
     let range = [
