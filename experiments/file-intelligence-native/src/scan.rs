@@ -7,14 +7,18 @@ use crate::{
     windows_scan as windows, Result,
 };
 use serde::Serialize;
+use std::fs::File;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Security::Cryptography::{
     BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
 };
+
+#[cfg(test)]
+mod reuse_tests;
 
 const MAX_OBSERVATIONS: usize = 100_000;
 const MAX_STRING_BYTES: usize = 16 * 1024 * 1024;
@@ -24,7 +28,7 @@ struct ScanRows {
     directories: Vec<InputDirectory>,
     rows: Vec<InputRow>,
     string_bytes: usize,
-    link_root: Option<(PathBuf, u64)>,
+    link_volume: Option<u64>,
 }
 
 impl ScanRows {
@@ -52,7 +56,12 @@ impl scan_walk::Sink for ScanRows {
         Ok(id)
     }
 
-    fn entry(&mut self, parent: u32, entry: windows::Observation) -> Result<()> {
+    fn entry(
+        &mut self,
+        parent: u32,
+        entry: windows::Observation,
+        directory: Option<&File>,
+    ) -> Result<()> {
         let key = windows::fold(&entry.name);
         let extension = scan_walk::extension(&entry.name, entry.directory);
         self.admit(
@@ -62,19 +71,13 @@ impl scan_walk::Sink for ScanRows {
                 + entry.identity.as_ref().map_or(0, String::len),
         )?;
         let single_link = !entry.directory
-            && self.link_root.as_ref().is_some_and(|(root, volume)| {
+            && self.link_volume.zip(directory).is_some_and(|(volume, pin)| {
                 entry
                     .identity
                     .as_deref()
                     .and_then(|id| store::parse_file_id(id).ok())
                     .is_some_and(|id| {
-                        source::single_link(
-                            root,
-                            &self.directories[parent as usize].relative,
-                            &entry.name,
-                            (*volume, id),
-                        )
-                        .unwrap_or(false)
+                        source::single_link(pin, &entry.name, (volume, id)).unwrap_or(false)
                     })
             });
         let id = self.rows.len() as i64 + 1;
@@ -192,7 +195,8 @@ pub(crate) fn collect(
     let mut root = windows::canonical_scope(&source)?;
     let root_label = root.to_str().ok_or("Unsupported source path")?.to_owned();
     let handle = source.index_handle()?;
-    let (volume, file_id) = windows::physical_file_id(local_files::object_identity(handle)?);
+    let root_identity = local_files::object_identity(handle)?;
+    let (volume, file_id) = windows::physical_file_id(root_identity);
     let output_parent = output
         .parent()
         .ok_or("Expected an absolute snapshot path")?;
@@ -237,10 +241,7 @@ pub(crate) fn collect(
     let mut observed = ScanRows::default();
     if link_witnesses {
         source::content_root(&root)?;
-        observed.link_root = Some((
-            root.clone(),
-            local_files::object_identity(handle)?.parts().0,
-        ));
+        observed.link_volume = Some(root_identity.parts().0);
     }
     let result = scan_walk::run(
         &mut root,

@@ -214,6 +214,10 @@ impl Entries {
         }
     }
 
+    pub(super) fn handle(&self) -> &File {
+        &self.fd
+    }
+
     pub fn next(&mut self, path: &Path) -> io::Result<Option<Child>> {
         loop {
             let (name, entry) = match &mut self.scan {

@@ -4,7 +4,7 @@ use std::io;
 use std::os::windows::{
     ffi::OsStrExt,
     fs::{MetadataExt, OpenOptionsExt},
-    io::AsRawHandle,
+    io::{AsRawHandle, FromRawHandle},
 };
 use std::path::{Component, Components, Path, PathBuf, Prefix};
 use windows_sys::Win32::Storage::FileSystem::{
@@ -184,12 +184,12 @@ fn open_attributes(
 }
 
 pub(crate) fn single_link(
-    root: &Path,
-    relative: &str,
+    directory: &File,
     leaf: &str,
     expected: (u64, [u8; 16]),
 ) -> io::Result<bool> {
-    let (_pins, _, file) = open_attributes(root, relative, leaf)?;
+    let file = open_leaf_attributes(directory, leaf)?;
+    ordinary_text_file(&file)?;
     if identity(&file)? != expected {
         return Err(invalid_path());
     }
@@ -206,6 +206,66 @@ pub(crate) fn single_link(
         return Err(io::Error::last_os_error());
     }
     Ok(info.NumberOfLinks == 1 && !info.DeletePending && !info.Directory)
+}
+
+fn open_leaf_attributes(directory: &File, leaf: &str) -> io::Result<File> {
+    use windows::{
+        core::PWSTR,
+        Wdk::{
+            Foundation::OBJECT_ATTRIBUTES,
+            Storage::FileSystem::{
+                NtOpenFile, FILE_NON_DIRECTORY_FILE, FILE_OPEN_REPARSE_POINT,
+                FILE_SYNCHRONOUS_IO_NONALERT,
+            },
+        },
+        Win32::{
+            Foundation::{HANDLE, RtlNtStatusToDosError, OBJ_DONT_REPARSE, UNICODE_STRING},
+            Storage::FileSystem::SYNCHRONIZE,
+            System::IO::IO_STATUS_BLOCK,
+        },
+    };
+
+    if leaf.is_empty() || leaf.contains(['/', '\\']) {
+        return Err(invalid_path());
+    }
+    let leaf = content_name(Component::Normal(OsStr::new(leaf)))?;
+    let mut name: Vec<_> = leaf.encode_wide().collect();
+    let length = u16::try_from(name.len() * 2).map_err(|_| invalid_path())?;
+    let object_name = UNICODE_STRING {
+        Length: length,
+        MaximumLength: length,
+        Buffer: PWSTR(name.as_mut_ptr()),
+    };
+    let attributes = OBJECT_ATTRIBUTES {
+        Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: HANDLE(directory.as_raw_handle()),
+        ObjectName: &object_name,
+        Attributes: OBJ_DONT_REPARSE,
+        ..Default::default()
+    };
+    let mut handle = HANDLE::default();
+    let mut status_block = IO_STATUS_BLOCK::default();
+    // Open only the enumerated component under the held directory object. The
+    // attribute read and ID check never resolve the directory path again.
+    let status = unsafe {
+        NtOpenFile(
+            &mut handle,
+            FILE_READ_ATTRIBUTES | SYNCHRONIZE.0,
+            &attributes,
+            &mut status_block,
+            FILE_SHARE_READ,
+            (FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT).0,
+        )
+    };
+    if status.0 < 0 {
+        return Err(io::Error::from_raw_os_error(
+            unsafe { RtlNtStatusToDosError(status) } as i32,
+        ));
+    }
+    if handle.is_invalid() {
+        return Err(invalid_path());
+    }
+    Ok(unsafe { File::from_raw_handle(handle.0) })
 }
 
 pub(crate) fn open_content(
