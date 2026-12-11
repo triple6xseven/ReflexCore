@@ -54,9 +54,10 @@ def info(handle, kind, value):
 
 
 @contextmanager
-def file_handle(path, access, share):
+def file_handle(path, access, share, *, directory=False):
+    flags = OPEN_REPARSE_POINT | (0x02000000 if directory else 0)
     handle = kernel.CreateFileW(fixture.long_path(path), access, share, None, OPEN_EXISTING,
-                                OPEN_REPARSE_POINT, None)
+                                flags, None)
     if handle == INVALID_HANDLE:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
@@ -113,10 +114,12 @@ def run(candidate, mode, path, env, payload):
 
 
 @contextmanager
-def paused_writer(workspace, candidate, destination, env, prefix):
+def paused_writer(workspace, candidate, destination, env, prefix, *, previous=None,
+                  header_size=80, root=None, row_count=ROWS):
     workspace.owned(destination)
     fixture.require(not destination.exists(), "The owned final path is occupied at launch")
-    child = subprocess.Popen([str(candidate), "build", str(destination)], cwd=workspace.root,
+    command = [str(candidate), "build"] if previous is None else [str(candidate), "refresh", str(previous)]
+    child = subprocess.Popen([*command, str(destination)], cwd=workspace.root,
                              env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                              stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
     workspace.active_workers.add(child)
@@ -138,9 +141,8 @@ def paused_writer(workspace, candidate, destination, env, prefix):
         fixture.require(not stage.exists(), "Stage existed before this child received input")
         feeder.start()
         deadline = time.monotonic() + 10
-        arena_offset = 80 + 8 + (4 + 52) * ROWS
-        marker = line(str(workspace.source))[1:-2]
-        arena_written = arena_offset + 4 + len(marker)
+        arena_offset = header_size + 8 + (4 + 52) * row_count
+        arena_written = arena_offset + 4 + len(str(root or workspace.source).encode("utf-8"))
         while True:
             fixture.require(child.poll() is None and not feed_error and time.monotonic() < deadline,
                             "The owned writer did not reach the stage write boundary")

@@ -2,6 +2,34 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v3 source-bound refresh
+
+A standard-user Windows fixture submitted two generations for a generated
+local NTFS directory. The old snapshot stayed byte-identical and independently
+queryable after truncated input, a missing root, a replacement at the same
+path and a terminated writer. A refresh input carrying the replacement's
+genuine identity could not update the original scope. Both directory and
+ancestor rename attempts against the live writer returned Windows sharing
+violation 32. The fixture held back the rest of the refresh stream, witnessed
+the exact staged object and terminated its owner. Recovery marked only that
+orphan through the verified handle. After the original root was restored,
+generation 2 published to a new filename and served the expected changed row.
+The old generation still served its row.
+
+The version 2 layout remained byte-identical to exact v149 on equal input and
+remained readable. Using it as the previous generation for refresh was refused.
+Bit flips in the source binding and in payload outside the exact result
+prevented all output. A separately resealed snapshot with an invalid coverage
+value was also refused. Both source fixture trees retained their witnessed
+identities and file contents.
+
+The reader still validates full snapshot integrity. The fixture covers bounded
+import and named generations with read-only cached queries. It does not qualify
+automatic selection, source change reconciliation, power-loss durability or
+production migration.
+
+Run `py -B tasks/Test-FidxRefresh.py <current-native.exe> --sha256 <digest> --legacy-v149 <exact-v149-native.exe>`.
+
 ## Experimental FIDX v2 parity on a real Windows filesystem scan
 
 The qualified v144 scanner read 328 generated NTFS entries in an isolated

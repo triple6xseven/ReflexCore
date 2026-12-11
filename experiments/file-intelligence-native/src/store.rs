@@ -1,4 +1,4 @@
-use crate::mapping::ReadView;
+use crate::{mapping::ReadView, source};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -12,9 +12,11 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
 };
 
-const MAGIC: &[u8; 8] = b"RCFIDX02";
-const HEADER_SIZE: usize = 80;
-const HEADER_FIELDS: usize = 48;
+const LEGACY_MAGIC: &[u8; 8] = b"RCFIDX02";
+const ROOTED_MAGIC: &[u8; 8] = b"RCFIDX03";
+const LEGACY_HEADER_SIZE: usize = 80;
+const ROOTED_HEADER_SIZE: usize = 100;
+const CHECKSUM_SIZE: usize = 32;
 const DIRECTORY_SIZE: usize = 8;
 const ROW_SIZE: usize = 52;
 const KEY_END_SIZE: usize = 4;
@@ -37,8 +39,71 @@ struct InputHeader {
     generation: i64,
     root: String,
     volume: Option<String>,
+    root_binding: Option<InputRootBinding>,
     directories: Vec<InputDirectory>,
     rows: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InputRootBinding {
+    file_id: String,
+    coverage: Coverage,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[repr(u32)]
+enum Coverage {
+    Complete = 1,
+    Partial = 2,
+}
+
+impl Coverage {
+    fn decode(value: u32) -> io::Result<Self> {
+        match value {
+            1 => Ok(Self::Complete),
+            2 => Ok(Self::Partial),
+            _ => Err(invalid("Invalid snapshot source coverage")),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RootBinding {
+    file_id: [u8; 16],
+    coverage: Coverage,
+}
+
+fn lower_hex(value: &str, length: usize) -> bool {
+    value.len() == length
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn volume_serial(volume: Option<&str>) -> io::Result<u64> {
+    volume
+        .filter(|value| lower_hex(value, 16))
+        .and_then(|value| u64::from_str_radix(value, 16).ok())
+        .ok_or_else(|| invalid("Bound source requires a Windows volume serial"))
+}
+
+impl RootBinding {
+    fn from_input(binding: &InputRootBinding) -> io::Result<Self> {
+        if !lower_hex(&binding.file_id, 32) {
+            return Err(invalid("Invalid snapshot source file ID"));
+        }
+        let mut file_id = [0; 16];
+        for (byte, offset) in file_id.iter_mut().zip((0..32).step_by(2)) {
+            *byte = u8::from_str_radix(&binding.file_id[offset..offset + 2], 16)
+                .map_err(|_| invalid("Invalid snapshot source file ID"))?;
+        }
+        Ok(Self {
+            file_id,
+            coverage: binding.coverage,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -125,6 +190,8 @@ pub(crate) struct Snapshot {
     generation: i64,
     root: u32,
     volume: u32,
+    header_size: usize,
+    root_binding: Option<RootBinding>,
     rows: usize,
     directories: usize,
     key_ends_start: usize,
@@ -145,11 +212,15 @@ fn i64_at(part: &[u8], offset: usize) -> i64 {
     i64::from_le_bytes(part[offset..offset + 8].try_into().unwrap())
 }
 
-fn bounds(rows: usize, directories: usize) -> io::Result<(usize, usize, usize)> {
+fn bounds(
+    header_size: usize,
+    rows: usize,
+    directories: usize,
+) -> io::Result<(usize, usize, usize)> {
     if rows > ROW_LIMIT || directories > DIRECTORY_LIMIT || (rows > 0 && directories == 0) {
         return Err(invalid("Snapshot record count is outside its bounds"));
     }
-    let key_ends_start = HEADER_SIZE + directories * DIRECTORY_SIZE;
+    let key_ends_start = header_size + directories * DIRECTORY_SIZE;
     let row_start = key_ends_start + rows * KEY_END_SIZE;
     Ok((key_ends_start, row_start, row_start + rows * ROW_SIZE))
 }
@@ -171,6 +242,9 @@ fn text_at(arena: &[u8], offset: u32) -> io::Result<&str> {
 
 impl Snapshot {
     pub(crate) fn open(path: &Path, remap: bool) -> io::Result<Self> {
+        if crate::publication::is_stage(path) {
+            return Err(invalid("Staged snapshots cannot be opened"));
+        }
         let file = OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ)
@@ -184,20 +258,25 @@ impl Snapshot {
                     | FILE_ATTRIBUTE_RECALL_ON_OPEN
                     | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
                 != 0
-            || !(HEADER_SIZE as u64..=FILE_LIMIT as u64).contains(&metadata.len())
+            || !(LEGACY_HEADER_SIZE as u64..=FILE_LIMIT as u64).contains(&metadata.len())
         {
             return Err(invalid("Expected an ordinary bounded snapshot file"));
         }
         let view = ReadView::new(file, metadata.len() as usize)?;
         let bytes = view.bytes();
-        if &bytes[..8] != MAGIC {
-            return Err(invalid("Invalid or unsupported snapshot format"));
-        }
+        let header_size = match &bytes[..8] {
+            legacy if legacy == LEGACY_MAGIC => LEGACY_HEADER_SIZE,
+            rooted if rooted == ROOTED_MAGIC && bytes.len() >= ROOTED_HEADER_SIZE => {
+                ROOTED_HEADER_SIZE
+            }
+            _ => return Err(invalid("Invalid or unsupported snapshot format")),
+        };
+        let header_fields = header_size - CHECKSUM_SIZE;
         let scope = i64_at(bytes, 8);
         let generation = i64_at(bytes, 16);
         let rows = u32_at(bytes, 24) as usize;
         let directories = u32_at(bytes, 28) as usize;
-        let (key_ends_start, row_start, arena_start) = bounds(rows, directories)?;
+        let (key_ends_start, row_start, arena_start) = bounds(header_size, rows, directories)?;
         let keys_start = arena_start
             .checked_add(u32_at(bytes, 32) as usize)
             .ok_or_else(|| invalid("Snapshot arena exceeds its bounds"))?;
@@ -210,17 +289,27 @@ impl Snapshot {
         let root = u32_at(bytes, 36);
         let volume = u32_at(bytes, 40);
         let mut digest = Sha256::new();
-        digest.update(&bytes[..HEADER_FIELDS]);
-        digest.update(&bytes[HEADER_SIZE..]);
-        if digest.finalize()[..] != bytes[HEADER_FIELDS..HEADER_SIZE] {
+        digest.update(&bytes[..header_fields]);
+        digest.update(&bytes[header_size..]);
+        if digest.finalize()[..] != bytes[header_fields..header_size] {
             return Err(invalid("Snapshot checksum does not match"));
         }
+        let root_binding = if header_size == ROOTED_HEADER_SIZE {
+            Some(RootBinding {
+                file_id: bytes[48..64].try_into().unwrap(),
+                coverage: Coverage::decode(u32_at(bytes, 64))?,
+            })
+        } else {
+            None
+        };
         let mut snapshot = Self {
             view,
             scope,
             generation,
             root,
             volume,
+            header_size,
+            root_binding,
             rows,
             directories,
             key_ends_start,
@@ -239,13 +328,21 @@ impl Snapshot {
         let bytes = self.view.bytes();
         let arena = &bytes[self.arena_start..self.keys_start];
         let keys = &bytes[self.keys_start..];
-        if text_at(arena, self.root)?.is_empty() {
+        let root = text_at(arena, self.root)?;
+        if root.is_empty() {
             return Err(invalid("Snapshot root is empty"));
         }
-        if self.volume != ABSENT {
-            text_at(arena, self.volume)?;
+        let volume = (self.volume != ABSENT)
+            .then(|| text_at(arena, self.volume))
+            .transpose()?;
+        if let Some(binding) = self.root_binding {
+            source::validate_path(Path::new(root))?;
+            volume_serial(volume)?;
+            if binding.file_id == [0; 16] {
+                return Err(invalid("Invalid snapshot source file ID"));
+            }
         }
-        for directory in bytes[HEADER_SIZE..self.key_ends_start].chunks_exact(DIRECTORY_SIZE) {
+        for directory in bytes[self.header_size..self.key_ends_start].chunks_exact(DIRECTORY_SIZE) {
             text_at(arena, u32_at(directory, 0))?;
             text_at(arena, u32_at(directory, 4))?;
         }
@@ -372,7 +469,7 @@ impl Snapshot {
 
     fn directory_bytes(&self, index: u32) -> &[u8] {
         assert!((index as usize) < self.directories);
-        let start = HEADER_SIZE + index as usize * DIRECTORY_SIZE;
+        let start = self.header_size + index as usize * DIRECTORY_SIZE;
         &self.view.bytes()[start..start + DIRECTORY_SIZE]
     }
 
@@ -563,22 +660,72 @@ enum BuildPhase {
 }
 
 pub(crate) fn build(path: &Path, input: impl BufRead, max_bytes: Option<u64>) -> io::Result<()> {
-    build_with(path, input, max_bytes, |_| Ok(()))
+    build_with(path, input, max_bytes, None, |_| Ok(()))
+}
+
+pub(crate) fn refresh(
+    previous: &Path,
+    path: &Path,
+    input: impl BufRead,
+    max_bytes: Option<u64>,
+) -> io::Result<()> {
+    let previous = Snapshot::open(previous, false)?;
+    build_with(path, input, max_bytes, Some(&previous), |_| Ok(()))
 }
 
 fn build_with(
     path: &Path,
     mut input: impl BufRead,
     max_bytes: Option<u64>,
+    previous: Option<&Snapshot>,
     mut checkpoint: impl FnMut(BuildPhase) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut buffer = Vec::new();
     let manifest: InputHeader = line(&mut input, &mut buffer, HEADER_INPUT_LIMIT)?;
-    let (key_ends_start, row_start, arena_start) =
-        bounds(manifest.rows, manifest.directories.len())?;
     if manifest.scope <= 0 || manifest.generation <= 0 || manifest.root.is_empty() {
         return Err(invalid("Snapshot import header has an invalid identity"));
     }
+    let root_binding = manifest
+        .root_binding
+        .as_ref()
+        .map(RootBinding::from_input)
+        .transpose()?;
+    if let Some(prior) = previous {
+        let expected = prior
+            .root_binding
+            .ok_or_else(|| invalid("Previous snapshot has no source binding"))?;
+        let provided = root_binding.ok_or_else(|| invalid("Refresh requires a source binding"))?;
+        if prior.scope() != manifest.scope
+            || prior.generation().checked_add(1) != Some(manifest.generation)
+            || prior.root() != manifest.root
+            || prior.volume() != manifest.volume.as_deref()
+            || expected.file_id != provided.file_id
+        {
+            return Err(invalid(
+                "Refresh does not match the previous scope, root or next generation",
+            ));
+        }
+    }
+    let (magic, header_size) = if root_binding.is_some() {
+        (ROOTED_MAGIC, ROOTED_HEADER_SIZE)
+    } else {
+        (LEGACY_MAGIC, LEGACY_HEADER_SIZE)
+    };
+    let (key_ends_start, row_start, arena_start) =
+        bounds(header_size, manifest.rows, manifest.directories.len())?;
+    let source_path = Path::new(&manifest.root);
+    let source_identity = root_binding
+        .map(|binding| {
+            if binding.file_id == [0; 16] {
+                return Err(invalid("Invalid snapshot source file ID"));
+            }
+            source::validate_path(source_path)?;
+            Ok((volume_serial(manifest.volume.as_deref())?, binding.file_id))
+        })
+        .transpose()?;
+    let _source_pins = source_identity
+        .map(|(volume, file_id)| source::pin(source_path, volume, file_id))
+        .transpose()?;
     let destination = crate::publication::Destination::open(path)?;
     let available = destination.available()?;
     let limit = available
@@ -601,7 +748,7 @@ fn build_with(
     let stage = destination.stage()?;
     let mut output = &stage.file;
     // The header, with its magic and digest, is deliberately written last.
-    let mut directories = SectionWriter::buffered(&output, HEADER_SIZE);
+    let mut directories = SectionWriter::buffered(&output, header_size);
     let mut key_ends = SectionWriter::buffered(&output, key_ends_start);
     let mut cold_rows = SectionWriter::buffered(&output, row_start);
     // The packed lane follows the variable-size arena. Its final offset is
@@ -653,8 +800,9 @@ fn build_with(
     for mut section in [directories, key_ends, cold_rows] {
         section.flush()?;
     }
-    let mut header = Vec::with_capacity(HEADER_FIELDS);
-    header.extend_from_slice(MAGIC);
+    let header_fields = header_size - CHECKSUM_SIZE;
+    let mut header = Vec::with_capacity(header_fields);
+    header.extend_from_slice(magic);
     header.extend_from_slice(&manifest.scope.to_le_bytes());
     header.extend_from_slice(&manifest.generation.to_le_bytes());
     for value in [
@@ -667,14 +815,18 @@ fn build_with(
     ] {
         header.extend_from_slice(&value.to_le_bytes());
     }
-    debug_assert_eq!(header.len(), HEADER_FIELDS);
+    if let Some(binding) = root_binding {
+        header.extend_from_slice(&binding.file_id);
+        header.extend_from_slice(&(binding.coverage as u32).to_le_bytes());
+    }
+    debug_assert_eq!(header.len(), header_fields);
     let mut digest = Sha256::new();
     digest.update(&header);
     let keys_start = arena_start + arena_len;
-    let payload_len = (keys_start + keys.len - HEADER_SIZE) as u64;
+    let payload_len = (keys_start + keys.len - header_size) as u64;
     output.seek(SeekFrom::Start(keys_start as u64))?;
     keys.write_to(&mut output)?;
-    output.seek(SeekFrom::Start(HEADER_SIZE as u64))?;
+    output.seek(SeekFrom::Start(header_size as u64))?;
     if io::copy(&mut output, &mut digest)? != payload_len {
         return Err(invalid("Snapshot payload size does not match"));
     }
@@ -684,6 +836,11 @@ fn build_with(
     output.write_all(&checksum)?;
     checkpoint(BuildPhase::Sync)?;
     output.sync_all()?;
+    // Check path identity again at the commit boundary, retaining both sets
+    // of handles through the no-replace rename.
+    let _publication_pins = source_identity
+        .map(|(volume, file_id)| source::pin(source_path, volume, file_id))
+        .transpose()?;
     destination.publish(stage)
 }
 
@@ -862,7 +1019,7 @@ mod tests {
             (BuildPhase::BodyFlush, ERROR_DISK_FULL),
             (BuildPhase::Sync, ERROR_WRITE_FAULT),
         ] {
-            let error = build_with(&fixture.path, INPUT.as_bytes(), None, |phase| {
+            let error = build_with(&fixture.path, INPUT.as_bytes(), None, None, |phase| {
                 assert!(!fixture.path.exists());
                 if phase == injected {
                     return Err(io::Error::from_raw_os_error(code as i32));
@@ -881,7 +1038,7 @@ mod tests {
     fn refuses_destination_created_before_publish() {
         let fixture = OwnedTestPath::create();
         let existing = b"independent occupant";
-        let result = build_with(&fixture.path, INPUT.as_bytes(), None, |phase| {
+        let result = build_with(&fixture.path, INPUT.as_bytes(), None, None, |phase| {
             assert!(!fixture.path.exists());
             if phase == BuildPhase::Sync {
                 fs::write(&fixture.path, existing)?;
@@ -911,16 +1068,17 @@ mod tests {
             let mut bytes = fs::read(path).unwrap();
             edit(&mut bytes);
             let mut hash = Sha256::new();
-            hash.update(&bytes[..HEADER_FIELDS]);
-            hash.update(&bytes[HEADER_SIZE..]);
-            bytes[HEADER_FIELDS..HEADER_SIZE].copy_from_slice(&hash.finalize());
+            let fields = LEGACY_HEADER_SIZE - CHECKSUM_SIZE;
+            hash.update(&bytes[..fields]);
+            hash.update(&bytes[LEGACY_HEADER_SIZE..]);
+            bytes[fields..LEGACY_HEADER_SIZE].copy_from_slice(&hash.finalize());
             fs::write(path, bytes).unwrap();
         }
 
         let bad_offset = OwnedTestPath::create();
         build(&bad_offset.path, INPUT.as_bytes(), None).unwrap();
         sealed_edit(&bad_offset.path, |bytes| {
-            let end = HEADER_SIZE + DIRECTORY_SIZE;
+            let end = LEGACY_HEADER_SIZE + DIRECTORY_SIZE;
             bytes[end..end + KEY_END_SIZE].copy_from_slice(&u32::MAX.to_le_bytes());
         });
         assert!(Snapshot::open(&bad_offset.path, false).is_err());

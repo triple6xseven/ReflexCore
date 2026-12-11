@@ -41,6 +41,28 @@ The isolated fixture owner is responsible for identifying and removing that
 file. This experiment does not replace existing snapshots or qualify
 directory-entry durability across system power loss.
 
+An opt-in source binding in the import header produces version 3. Supply the
+same `volume` field as the Windows scanner (16 lowercase hexadecimal digits)
+and a `root_binding` object with `file_id` (32 lowercase hexadecimal digits)
+and `coverage` (`complete` or `partial`). The version 3 header adds 20 bytes.
+The existing SHA-256 covers both new fields, the other header fields and the
+entire payload. A version 2 import without the binding retains its byte layout.
+
+Use `refresh <previous> <snapshot>` to publish a successor to a new path.
+Refresh fully validates and retains the preceding snapshot, checks the same
+scope, path and source identity, and requires the next generation. The writer
+pins the local source and its ordinary directory ancestors against rename while
+it imports. It verifies the source path again after syncing and holds the pins
+through the existing no-replace publish. Coverage records the supplied
+scanner observation. It does not prove that the imported rows still describe
+the current directory.
+
+Both formats remain queryable as cached observations while the source is
+unavailable or replaced. A version 2 snapshot cannot authorize a refresh
+because it lacks a source binding. The fixture verifies the previous filename,
+file identity, checksum and cached query after interrupted or refused refresh.
+No active-generation pointer, watcher or automatic rollback is introduced.
+
 Name-sorted searches use the order already stored in the snapshot. An exact
 name bounds the key range. A substring scans the folded keys and name sorting
 can return the first page before completing the count on that same generation.

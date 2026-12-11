@@ -2,6 +2,7 @@
 mod mapping;
 mod publication;
 mod search;
+mod source;
 mod store;
 
 use std::io::{self, BufReader, Read, Write};
@@ -104,36 +105,38 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.as_slice() {
         [mode, file, options @ ..] if mode == "build" => {
-            let max_bytes = match options {
-                [] => None,
-                [flag, bytes] if flag == "--max-snapshot-bytes" => Some(
-                    bytes
-                        .to_str()
-                        .ok_or("Invalid snapshot byte limit")?
-                        .parse::<u64>()?,
-                ),
-                _ => return Err("Expected optional --max-snapshot-bytes <bytes>".into()),
-            };
-            store::build(
-                Path::new(file),
-                BufReader::new(io::stdin().lock()),
-                max_bytes,
-            )?;
+            store::build(Path::new(file), input(), max_bytes(options)?)?;
+        }
+        [mode, previous, file, options @ ..] if mode == "refresh" => {
+            store::refresh(Path::new(previous), Path::new(file), input(), max_bytes(options)?)?;
         }
         [mode, file] if mode == "serve" || mode == "serve-remap" => {
-            let path = Path::new(file);
-            if publication::is_stage(path) {
-                return Err("Staged snapshots cannot be served".into());
-            }
-            serve(path, mode == "serve-remap")?;
+            serve(Path::new(file), mode == "serve-remap")?;
         }
         _ => {
             return Err(
-                "Usage: reflex-file-index-native <build|serve|serve-remap> <snapshot>".into(),
+                "Usage: reflex-file-index-native <build|serve|serve-remap> <snapshot> | refresh <previous> <snapshot>".into(),
             )
         }
     }
     Ok(())
+}
+
+fn input() -> BufReader<io::StdinLock<'static>> {
+    BufReader::new(io::stdin().lock())
+}
+
+fn max_bytes(options: &[std::ffi::OsString]) -> Result<Option<u64>, Box<dyn std::error::Error>> {
+    Ok(match options {
+        [] => None,
+        [flag, bytes] if flag == "--max-snapshot-bytes" => Some(
+            bytes
+                .to_str()
+                .ok_or("Invalid snapshot byte limit")?
+                .parse::<u64>()?,
+        ),
+        _ => return Err("Expected optional --max-snapshot-bytes <bytes>".into()),
+    })
 }
 
 fn main() {
