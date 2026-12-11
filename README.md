@@ -47,6 +47,10 @@ The broader architecture follows **observation → World State → decision → 
 
 See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, negative results, and measurement boundaries.
 
+## Automated QA for game and desktop developers
+
+Automated quality assurance is ReflexCore's first commercialization priority. The planned tool would exercise authorized game builds and Windows apps from the outside, check rendered UI and level progression, and collect reproducible evidence for suspected regressions or softlocks. Initial pilots will focus on a few repeatable smoke tests with explicit pass criteria and independent verification. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
+
 ## Counter-Strike as an experimental environment
 
 Counter-Strike is actively maintained as a test environment for ReflexCore's wider research into observation, bounded actions, outcome verification, and multi-agent coordination. The published add-on provisions official Valve server files for an owned practice lobby. You supply the compatible game. Use **Join Studio server** or the displayed connection command. LAN and Favorites discovery are still open issues. The teammate runs a deterministic controller. Multi-agent and self-play research have their own acceptance boundaries. [Add-on setup][cs16] · [Game integration and limitations](docs/CS16-LOCAL-TEAM.md)

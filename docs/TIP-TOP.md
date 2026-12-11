@@ -19,6 +19,26 @@ Tip-Top is the recommended entry point for ReflexCore development in Codex. It r
 
 Use the client's explicit skill picker when available. `reflex-continue-prompt` remains the canonical workflow. The alias uses the same Snapshot, Save, and Check implementation. Its Discover action opens one exact manifest in the current Git worktree metadata, restores its validation arguments, and returns verified bytes only after checking the current checkpoint, Git identities, evidence and prompt digest. Ambiguous tasks need an exact selection. An older manifest needs one fresh handoff before it can be recovered automatically. Reconcile pending receipts before dispatch.
 
+## Fast resume after a verified save
+
+For a matching worktree, use the saved prompt as the first working context of
+the next authorized pass. Treat the latest operator message as steering.
+Inspect only source and receipts needed for the next operation. If the
+checkpoint is stale, blocked or unresolved, recover the exact missing
+evidence before acting. An ordinary request can start from its latest
+message and affected entry point, using a checkpoint when it actually
+continues the same enrolled task.
+
+A compatible source-built Observer returns the exact task detail and its
+bounded evidence in one snapshot-checked call. An older enrolled Observer
+continues using the existing detail pages. The helper still checks private
+evidence hashes, Git and remote identity, the installation and prompt bytes.
+Use `DevContinuation.ps1 -Action Discover -Compact` for the working prompt
+and its identity. An unresolved discovery retains its normal diagnostic
+fields. This measures a smaller tool response and fewer local calls.
+Provider tokens, code-writing speed and end-to-end productivity need a
+separate matched client comparison.
+
 ## Platform and privacy
 
 The skills are instructions. The Windows observer, PowerShell tools, repository enrollment, Git identities and existing ReflexCore MCP connection provide the engineering integration. The desktop application is optional for checkpoint-only use. Application release checks and Studio verification still require the appropriate application components. The ReflexCore MCP guard enrolls linked worktrees of its own repository. An unrelated repository is outside that integration, even if the native checkpoint tool can use its own isolated Git metadata. This is a ReflexCore developer package.

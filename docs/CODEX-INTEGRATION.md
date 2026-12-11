@@ -99,7 +99,7 @@ Keep usage refresh explicit. The latest observed account windows retain official
 
 ## Active worktree preflight
 
-Use [Tip-Top](TIP-TOP.md) to start one authorized engineering pass from an enrolled worktree. The individual recovery, validation and continuation skills remain available.
+Use [Tip-Top](TIP-TOP.md) to start one authorized engineering pass from an enrolled worktree. The individual recovery, validation and continuation skills remain available. The source-built Observer can return one exact batch of task detail and bounded evidence for the continuation helper. The helper still validates the initial and final task snapshots, local evidence and remote provenance. The existing MCP paging contract is unchanged. [Fast resume](TIP-TOP.md#fast-resume-after-a-verified-save)
 
 In a new development task, call get_development_context or get_checkpoint with the actual session cwd, the intended branch, and preflight=yes. Use component=universal for Universal Skill Runtime. The launcher accepts its own worktree and approved linked worktrees listed in version 1 of reflex-development-roots-v1.json in its private Git directory. Each worktrees entry carries a root and branch. The selected directory must resolve to an approved canonical local worktree in the same Git repository. Nested project boundaries, redirected path components, unrelated roots and wrong branches are rejected. A deliberately detached checkout requires historical_head equal to its exact HEAD. The caller supplies the working directory. The stdio server cannot independently attest the cwd of a different connected chat. The acceptance connection obtained cwd from the managed thread response.
 

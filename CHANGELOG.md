@@ -1,3 +1,8 @@
+## Unreleased - Intelligence Bridge and developer QA
+
+- Batch exact continuation details through the guarded local Observer and provide compact verified Discover output. Older Observers retain the paged path. Keep checkpoint, evidence, Git and prompt verification.
+- Set developer QA for owned games and desktop applications as the first commercialization hypothesis. Record candidate control profiles, independent test oracles and qualification criteria.
+
 ## Unreleased - File Intelligence live monitoring
 
 - Add opt-in monitoring for selected local indexed scopes, with per-scope Pause, Resume, Stop and catch-up when Studio reopens. Keep serving the last committed metadata snapshot during reconciliation.
