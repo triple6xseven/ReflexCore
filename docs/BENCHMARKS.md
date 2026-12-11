@@ -2,6 +2,105 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## File Intelligence real NTFS link witness cost
+
+The standalone FIDX executable from protected main
+`3545340d9b416f9e8f47b6d34e90dbf7882ef6d8` was measured on a physical Windows
+laptop with a Ryzen 5 4600H, six cores, twelve logical processors, and
+8 GiB installed RAM (7.37 GiB visible). The machine ran Windows 11 Pro
+build 26300. The owned fixture and its snapshots lived on the same local
+NVMe NTFS volume with 4,096-byte allocation units.
+
+The first corpus used **670 actual tracked ReflexCore files**, totaling
+52,953,266 logical bytes. The second added **125 pinned Cargo registry
+archives** to the same project content, for **9,032 real files** and
+278,633,198 bytes. Staging verified the project bytes against their Git
+blob IDs and the existing archive bytes against the exact lockfile
+checksums. Source IDs and timestamps were assigned by NTFS when the
+test copies were materialized. Both arms used the same staged root within
+each corpus.
+
+### Results on the laptop
+
+Each corpus contributes 16 measured pairs with balanced AB/BA ordering,
+after two excluded warmup pairs. Both modes opened a fresh worker, used
+the same watcher and publication challenge, and advanced an equivalent
+independently sealed v5 predecessor. A used `resume`, which records
+ordinary metadata. B used `advance-changes`, which also probes
+identity-bound single-link evidence. Windows filesystem caches were left
+intact after materialization and source readback. The run did not attempt
+to reproduce a cold filesystem cache or isolate background OS load.
+
+| Measurement, median | Project A → B, 670 files | Project + dependencies A → B, 9,028 indexed files |
+| --- | ---: | ---: |
+| Native traversal | 9.0 → 92.0 ms | 225.0 → 2,340.5 ms |
+| Process wall time | 57.264 → 139.125 ms | 301.498 → 2,424.084 ms |
+| Process CPU time | 31.25 → 109.375 ms | 265.625 → 2,375.0 ms |
+| Peak process working set | 6.50 → 6.51 MiB | 10.42 → 10.49 MiB |
+| Private commit at the staged barrier | 2.58 → 2.59 MiB | 5.69 → 5.72 MiB |
+| NTFS allocation of the published snapshot | 108 → 108 KiB | 1,804 → 1,804 KiB |
+
+The median paired wall-time cost was **81.819 ms** on the project
+(range 78.628–89.304 ms) and **2,118.407 ms** on the expanded tree (range
+2,077.054–2,172.288 ms). Median paired peak working-set changes were
+8 and 66 KiB respectively, with deltas on both sides of zero. Native
+traversal includes file-link probes. Process wall time also includes
+startup, predecessor validation, staging, the owner checkpoint and
+publication. Working set includes mapped file pages. Private commit was
+sampled while the stage was open. The 16 pairs support medians and
+observed ranges. The raw samples contain per-run times and memory
+counters.
+
+### Correctness and repeatability
+
+Independent path and size readback matched every expected indexed entry
+and found identical normalized metadata in both modes. Normalization
+removed only the new single-link flag from the sealed row payload.
+The benchmark separately checked scope, root identity, predecessor and
+successor generation, and full snapshot SHA-256. Independent NTFS link
+counts confirmed positive witnesses for all 670 and 9,028 eligible
+singletons in the measured corpora. The archives contained only
+single-link files after materialization. The separate What changed
+fixture exercises ambiguous aliases.
+
+The expanded corpus has three public Windows SDK directories named
+`Credentials`. The normal source safety rule omitted those subtrees,
+including four files and four directories. The independent oracle named
+the three exact paths and verified that every other path was represented.
+Both modes reported partial coverage with three skipped roots. The
+project-only corpus had complete coverage. Both owned test copies were
+checked unchanged and removed.
+
+The added cost concentrates in traversal and CPU. The measured snapshot
+allocation is equal. The optional scan captures one extra property of
+each live file through attribute handles and path-component validation.
+It is an explicit input to What changed. These measurements do not
+establish costs on other hardware, user home folders, or searches in
+the Studio SQLite backend.
+
+[Machine-readable hardware, corpus identities and individual pairs](benchmarks/fidx-real-ntfs-windows.json).
+
+Run from a Windows NTFS checkout with Python 3.12 or later and the
+Rust Windows toolchain:
+
+```powershell
+cargo build --release --locked --manifest-path experiments/file-intelligence-native/Cargo.toml --target-dir target/fidx-timing
+$candidate = (Resolve-Path 'target/fidx-timing/release/reflex-file-index-native.exe').Path
+$digest = (Get-FileHash -LiteralPath $candidate).Hash
+$revision = '3545340d9b416f9e8f47b6d34e90dbf7882ef6d8'
+python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $digest --repository . --revision $revision --profile project --pairs 16
+python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $digest --repository . --revision $revision --profile project-deps --pairs 16
+```
+
+The runner disables Git line-ending conversion when reading the project archive and still requires byte-for-byte Git blob identity.
+
+The dependency profile reads the exact pinned archives from the existing
+Cargo registry cache. Pass `--crate-cache` with the absolute cache
+directory when the default crates.io cache layout differs. The benchmark
+opens an isolated profile, writes its receipt under the owned fixture
+evidence directory and removes the materialized corpus. Hosted Windows CI
+runs a two-pair project smoke check without timing thresholds.
+
 ## Experimental FIDX comparison of two observations
 
 A standard-user Windows NTFS run compared two sealed managed observations.

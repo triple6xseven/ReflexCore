@@ -34,6 +34,8 @@ Choose a folder once, search its indexed metadata, and see which files and direc
 
 On a one-million-entry generated Windows index, common-substring search returned its first page in **8.35 ms p95** through a warm native worker. A separate selective-filter test measured an exact count in **27.91 ms p95** with the optimized plan. Both exclude Studio input and rendering. Exact counts and no-match queries can take substantially longer for other workloads. [Benchmarks and controls](docs/BENCHMARKS.md#file-intelligence-persistent-search-transport) · [Selective exact counts](docs/BENCHMARKS.md#file-intelligence-selective-exact-counts)
 
+Reproducible FIDX scan benchmarks also use 670 tracked ReflexCore files and a 9,032-file project-plus-dependencies tree on a Ryzen 5 4600H Windows laptop. Separate measurements cover scan time, CPU, peak process memory, and NTFS allocation with optional hard-link evidence. [Real-file benchmark and raw samples](docs/BENCHMARKS.md#file-intelligence-real-ntfs-link-witness-cost).
+
 ## How ReflexCore verifies work
 
 Studio presents a task for review. The native runtime executes a supported skill through an owned adapter and checks the result before recording it in the queue. A file workflow can reopen the saved file and check its contents. A folder check can verify its report while still identifying missing files. Supported deterministic paths execute without model calls, which keeps simple operations independent of model availability.
