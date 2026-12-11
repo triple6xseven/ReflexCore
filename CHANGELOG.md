@@ -6,6 +6,7 @@
 - Display the first ordered search page while Studio retrieves the exact match count. Cancel superseded work and keep both responses bound to the same snapshot.
 - Reuse one Studio-owned native process across completed searches. Retire the process after inactivity, cancellation or a broken response.
 - Speed up index scope maintenance with a parent lookup and compact ordering keys. Stop scope removal from Studio and verify the outcome from the saved index.
+- Use bounded covering lookups to accelerate exact totals for selective File Intelligence path, extension and size filters.
 
 ## Unreleased - Private Reflex team sizes
 

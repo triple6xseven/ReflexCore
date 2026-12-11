@@ -2,6 +2,34 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## File Intelligence selective exact counts
+
+A paired Windows subprocess benchmark compared reused native search
+sessions on the same generated index of approximately one million
+entries. The query combined location, extension, size and creation date.
+For 5,209 matches, native exact-count p95 fell from 677.57 to 27.91 ms
+and the terminal response p95 fell from 698.28 to 47.90 ms. First-page
+p95 was 18.65 and 17.74 ms. Per-query native CPU p95 was 687.50 and
+46.88 ms. Each performance control used 21 samples after warmup and
+rotated the arm order.
+
+A broad path and a narrow size range remain on the existing planner.
+For the broad-path rare-size control the native count p95 was
+1.69 and 1.68 ms. For the narrow-path rare-size control it was 1.64
+and 1.66 ms. The latter terminal p95 was 17.36 and 18.19 ms.
+Both arms returned the same ordered pages and totals across all ten
+cases, including Unicode ties and late pages. The one-shot CLI agreed.
+These measurements used the earlier index layout and do not include
+Studio debounce or rendering. The exact-name control is a functional
+fallback check.
+
+Use `py -B tasks/Measure-FileIntelligence-CountPlan.py <candidate-reflexcore.exe>
+<prior-reflexcore.exe>` for the owned Windows benchmark and pass
+`--rows 100000 --samples 11` for the smaller check. The benchmark writes
+synthetic metadata to a private fixture index and retires the fixture when
+finished. The optimization adds no database index and keeps the previous
+search path for requests that cannot prove a selective candidate set.
+
 ## File Intelligence scope maintenance
 
 A native Windows fixture compared two generated scopes of 100,000 rows
