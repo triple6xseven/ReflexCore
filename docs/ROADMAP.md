@@ -2,7 +2,7 @@
 
 ## Product maturity
 
-The current downloadable Windows build is [Preview 4](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4), an alpha at `bdfbc18`. It includes supervised desktop workflows and optional local model controls. The matching CS 1.6 Add-on sets up an owned practice lobby. [Intelligence Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) is a separate development plugin. Use the [capability catalogue](FEATURES.md) to distinguish downloadable features, source implementations, experimental work and qualification.
+The current downloadable Windows build is [Preview 5](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.5), an alpha at `08a0ef4`. It includes File Intelligence, supervised desktop workflows and optional local model controls. The separate [Preview 4 CS 1.6 Add-on](CS16-QUICK-START.md) remains available for owned practice environments. [Intelligence Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) is a separate development plugin. Use the [capability catalogue](FEATURES.md) to distinguish downloadable features, source implementations, experimental work and qualification.
 
 Main has delivered later changes to the task queue and evidence rules, bounded model experiments, visual state refresh, and private GoldSrc matches. Their integration and test records scope each claim. Read the [release qualification history](WINDOWS-DOWNLOADS.md#release-qualification) before attributing a source feature to an installer.
 
@@ -19,6 +19,18 @@ Version labels below identify engineering milestones. The release page records a
 | 0.8.5 Adaptive Cognitive Router | Deterministic Reflex routing and bounded Focused diagnostics. A fixed owned-copy operation uses the deterministic path. | Compare model and deterministic baselines on unseen typed requests. Independently validate a bounded decomposition before planning. [Router checkpoints](COGNITIVE-ROUTER.md) |
 | 0.9 Continual Learning Engine | Scoped experience retention and isolated candidate fitting and evaluation. | Acquire representative verified outcome records and show improvement on held-out effects before considering activation. [Learning evidence](NEURAL-EVALUATION.md) |
 | 1.0 Unified Cognitive Engine | Existing components provide separate pieces of the proposed loop. | Demonstrate a bounded intent-to-effect workflow with cancellation, recovery after interruption and reuse of compatible verified experience. [Architecture proposal](architecture/REFLEXCORE-1.0.md) |
+
+## Project Genesis
+
+Project Genesis is a planned research and development program. It begins after ReflexCore qualifies an autonomous agent that can operate apps and configure a Windows PC within explicit user-granted permissions. The prerequisite is repeated end-to-end success on previously unseen desktop tasks, with independent checks of the changes, a working Stop control and recovery after interruption.
+
+1. **Train ReflexCore models.** Develop and train our own task models and compact policies using authorized, representative data. Evaluate them on held-out desktop tasks against existing baselines. Measure verified completion, error recovery and resource use before considering deployment.
+2. **Use compatible hardware efficiently.** Explore NVIDIA Tensor Core acceleration for suitable local inference and training workloads on compatible GPUs. Benchmark complete tasks, including memory and data-transfer costs. Preserve CPU execution and hardware-appropriate fallbacks.
+3. **Optimize further for low-spec PCs.** Profile the runtime, indexing and model workloads on systems with limited CPU, RAM, VRAM and disk capacity. Reduce peak memory and background resource use so ordinary desktop work remains responsive.
+4. **Build a community sharing hub.** Let users voluntarily publish and discover models, reusable configuration profiles and plugins. Make version compatibility, provenance, licenses and requested permissions clear. Keep private settings and local data under the user's control.
+5. **Explore physical embodiment.** At the longest horizon, investigate whether the same verified control principles can support anthropomorphic robots. A dedicated development and integration team is a possibility if the work becomes technically and commercially viable.
+
+These are future milestones. See the [capability catalogue](FEATURES.md) for what is available today.
 
 ## Counter-Strike research environment
 

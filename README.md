@@ -57,6 +57,10 @@ Counter-Strike is actively maintained as a test environment for ReflexCore's wid
 
 The [MCP guide](docs/MCP.md) documents scoped requests and receipt lookup. [Intelligence Bridge 0.4.2][developer] is a separate developer package for Codex. [Download the Bridge ZIP][developer-zip]. Its Tip-Top workflow recovers an enrolled development task, evidence and a verified next prompt. [Tip-Top guide](docs/TIP-TOP.md)
 
+## Project Genesis
+
+Project Genesis is the planned research and development program for ReflexCore after the desktop agent can reliably operate and configure a PC. It connects training ReflexCore's own models, hardware-aware acceleration, deeper optimization for low-spec PCs, and a community hub for models, settings and plugins. Anthropomorphic robotics is a long-term research direction. [Project Genesis roadmap](docs/ROADMAP.md#project-genesis)
+
 ## Project maturity and contribution
 
 The alpha is intended for supervised use with supported workflows. General unattended desktop operation, cross-game learned skill transfer, and production continual learning remain research goals. Follow measurable milestones and unresolved defects in the [roadmap](docs/ROADMAP.md) and [audit register](docs/audit/FINDINGS.json).

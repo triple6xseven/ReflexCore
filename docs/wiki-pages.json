@@ -207,9 +207,10 @@
         {
           "slug": "Roadmap",
           "title": "Roadmap",
-          "summary": "The roadmap records current priorities, qualification gates and deferred research. Consult source and release provenance before relying on a proposed feature.",
+          "summary": "The roadmap records current priorities, qualification gates and Project Genesis, the planned program that follows a verified autonomous Windows desktop agent.",
           "sources": [
             "docs/ROADMAP.md",
+            "docs/ROADMAP.md#project-genesis",
             "CHANGELOG.md"
           ]
         },
