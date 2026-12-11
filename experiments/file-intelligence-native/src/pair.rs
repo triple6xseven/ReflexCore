@@ -30,7 +30,7 @@ pub(crate) struct Pair<'a> {
     root: &'a str,
     current: Observation,
     previous: Option<Observation>,
-    comparison: &'static str,
+    pub(crate) comparison: &'static str,
     reason: Option<&'static str>,
 }
 

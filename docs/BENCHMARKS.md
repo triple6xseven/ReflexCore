@@ -2,6 +2,29 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX comparison of two observations
+
+A standard-user Windows NTFS run compared two sealed managed observations.
+Independent file IDs, link counts and source digests established one added
+path, one absent path, two observed moves, three metadata changes, and seven
+uncertain rows. One file with unchanged bytes and write time was replaced at
+the same path. A file with an alias outside the indexed root had one visible
+name in each observation and remained uncertain. A change to the original
+creation time also prevented a confident move.
+
+A legacy successor preserved unknown link evidence. A separate limited
+pair omitted an owned subtree whose files still existed behind a junction.
+Neither pair emitted a confident move or missing row for those controls.
+Five three-row pages reproduced all 14 details with exact totals. Stale
+generation requests and invalid limits refused. Early owner EOF returned
+no page. Source and committed file identities and digests remained intact.
+
+Three fresh comparison processes returned the first page in 29.23–30.39 ms.
+The measured peak working set was 6.14 MiB. This small generated scope
+measures launch, full validation and exact totals before the first page.
+It establishes no tail latency, full-scope scale, or cost of gathering
+single-link evidence on a large drive.
+
 ## Experimental FIDX Pause, Stop, and Stale lifecycle
 
 An owned Windows NTFS run reopened the same scope from separate processes.

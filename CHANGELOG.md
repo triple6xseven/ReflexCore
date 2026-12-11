@@ -13,6 +13,8 @@
 - Speed up index scope maintenance with a parent lookup and compact ordering keys. Stop scope removal from Studio and verify the outcome from the saved index.
 - Use bounded covering lookups to accelerate exact totals for selective File Intelligence path, extension and size filters.
 
+- Qualify read-only What changed comparison for the standalone FIDX experiment, with paged details, explicit hard-link uncertainty, and partial-coverage safeguards.
+
 ## Unreleased - Private Reflex team sizes
 
 - Keep the selected private server isolation preference when starting a trusted LAN lobby. Verify the isolated server against the selected LAN address and port.

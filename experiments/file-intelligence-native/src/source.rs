@@ -8,10 +8,11 @@ use std::os::windows::{
 };
 use std::path::{Component, Components, Path, PathBuf, Prefix};
 use windows_sys::Win32::Storage::FileSystem::{
-    FileIdInfo, GetDriveTypeW, GetFileInformationByHandleEx, FILE_ATTRIBUTE_OFFLINE,
-    FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+    FileIdInfo, FileStandardInfo, GetDriveTypeW, GetFileInformationByHandleEx,
+    FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    FILE_STANDARD_INFO,
 };
 
 const UNSAFE_ATTRIBUTES: u32 = FILE_ATTRIBUTE_REPARSE_POINT
@@ -158,11 +159,11 @@ pub(crate) fn content_root(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn open_content(
+fn open_attributes(
     root: &Path,
     relative: &str,
     leaf: &str,
-) -> io::Result<(Vec<File>, File)> {
+) -> io::Result<(Vec<File>, PathBuf, File)> {
     if leaf.is_empty() || leaf.contains(['/', '\\']) {
         return Err(invalid_path());
     }
@@ -179,6 +180,40 @@ pub(crate) fn open_content(
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(&path)?;
     ordinary_text_file(&attributes)?;
+    Ok((parents, path, attributes))
+}
+
+pub(crate) fn single_link(
+    root: &Path,
+    relative: &str,
+    leaf: &str,
+    expected: (u64, [u8; 16]),
+) -> io::Result<bool> {
+    let (_pins, _, file) = open_attributes(root, relative, leaf)?;
+    if identity(&file)? != expected {
+        return Err(invalid_path());
+    }
+    let mut info = FILE_STANDARD_INFO::default();
+    let result = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileStandardInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    };
+    if result == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.NumberOfLinks == 1 && !info.DeletePending && !info.Directory)
+}
+
+pub(crate) fn open_content(
+    root: &Path,
+    relative: &str,
+    leaf: &str,
+) -> io::Result<(Vec<File>, File)> {
+    let (parents, path, attributes) = open_attributes(root, relative, leaf)?;
     let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)

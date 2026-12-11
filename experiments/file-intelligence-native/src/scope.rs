@@ -1,5 +1,5 @@
 use crate::{
-    freshness,
+    changes, freshness,
     monitor::{self, Control, Mode, Owner, Reason},
     notifications::{ChangeBatch, Watcher},
 };
@@ -258,6 +258,30 @@ pub(crate) fn active(path: &Path, scope: i64) -> Result<serde_json::Value> {
     }
 }
 
+pub(crate) fn changes(
+    path: &Path,
+    scope: i64,
+    expected: i64,
+    offset: usize,
+    limit: usize,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<()> {
+    let dir = Scope::open(path)?;
+    let (lease, binding) = dir.lease(scope)?;
+    let generations = dir.generations()?;
+    if generations.last().copied() != Some(expected) {
+        return Err("The active FIDX generation changed".into());
+    }
+    let (current, previous) = dir.open_pair(&binding, &generations)?;
+    let current = current.ok_or("No committed FIDX generation")?;
+    drop(lease);
+    let page = changes::compare(&current, previous.as_ref(), offset, limit, cancelled)?;
+    if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err("Snapshot comparison cancelled".into());
+    }
+    crate::reply(page)
+}
+
 fn bound_source(root: &Path, storage: &Path, binding: &Binding) -> Result<local_files::Directory> {
     let source = windows::scope(root)?;
     let canonical = windows::canonical_scope(&source)?;
@@ -324,14 +348,23 @@ pub(crate) fn advance(
     scope: i64,
     expected: i64,
 ) -> Result<scan::Receipt> {
-    advance_snapshot(root, path, scope, expected, false, None).map(|(receipt, _)| receipt)
+    advance_snapshot(root, path, scope, expected, false, None, false).map(|(receipt, _)| receipt)
 }
 
 pub(crate) fn resume(root: &Path, path: &Path, scope: i64, expected: i64) -> Result<scan::Receipt> {
     if expected <= 0 {
         return Err("Resume requires an existing FIDX generation".into());
     }
-    advance_snapshot(root, path, scope, expected, true, None).map(|(receipt, _)| receipt)
+    advance_snapshot(root, path, scope, expected, true, None, false).map(|(receipt, _)| receipt)
+}
+
+pub(crate) fn advance_changes(
+    root: &Path,
+    path: &Path,
+    scope: i64,
+    expected: i64,
+) -> Result<scan::Receipt> {
+    advance_snapshot(root, path, scope, expected, true, None, true).map(|(receipt, _)| receipt)
 }
 
 fn advance_snapshot(
@@ -341,6 +374,7 @@ fn advance_snapshot(
     expected: i64,
     observe: bool,
     monitored_revision: Option<u64>,
+    link_witnesses: bool,
 ) -> Result<(scan::Receipt, Option<Watcher>)> {
     let dir = Scope::open(path)?;
     let (lease, binding) = dir.lease(scope)?;
@@ -376,6 +410,7 @@ fn advance_snapshot(
         scope,
         generation,
         Some(binding.token),
+        link_witnesses,
         || {
             let (lease, current_binding) = dir.lease(scope)?;
             if current_binding != binding
@@ -526,8 +561,15 @@ pub(crate) fn monitor_run(
     monitor::save(&dir.path, before, request)?;
     drop(lease);
 
-    let (_, watcher) =
-        advance_snapshot(root, path, scope, generation, true, Some(request.revision))?;
+    let (_, watcher) = advance_snapshot(
+        root,
+        path,
+        scope,
+        generation,
+        true,
+        Some(request.revision),
+        false,
+    )?;
     let mut watcher = watcher.ok_or("FIDX watcher missing after reconciliation")?;
     let published = generation
         .checked_add(1)

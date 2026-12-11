@@ -1,5 +1,5 @@
 use crate::{
-    local_files, scan_walk,
+    local_files, scan_walk, source,
     store::{
         self, BuildPhase, Coverage, InputDirectory, InputHeader, InputRootBinding, InputRow,
         Snapshot,
@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -24,6 +24,7 @@ struct ScanRows {
     directories: Vec<InputDirectory>,
     rows: Vec<InputRow>,
     string_bytes: usize,
+    link_root: Option<(PathBuf, u64)>,
 }
 
 impl ScanRows {
@@ -60,6 +61,22 @@ impl scan_walk::Sink for ScanRows {
                 + extension.len()
                 + entry.identity.as_ref().map_or(0, String::len),
         )?;
+        let single_link = !entry.directory
+            && self.link_root.as_ref().is_some_and(|(root, volume)| {
+                entry
+                    .identity
+                    .as_deref()
+                    .and_then(|id| store::parse_file_id(id).ok())
+                    .is_some_and(|id| {
+                        source::single_link(
+                            root,
+                            &self.directories[parent as usize].relative,
+                            &entry.name,
+                            (*volume, id),
+                        )
+                        .unwrap_or(false)
+                    })
+            });
         let id = self.rows.len() as i64 + 1;
         self.rows.push(InputRow(
             id,
@@ -73,6 +90,7 @@ impl scan_walk::Sink for ScanRows {
             entry.modified,
             entry.attributes,
             entry.identity,
+            single_link,
         ));
         Ok(())
     }
@@ -146,7 +164,16 @@ pub(crate) fn run(
     let previous = previous_path
         .map(|path| Snapshot::open(path, true))
         .transpose()?;
-    collect(source, previous, output, scope, generation, None, || Ok(()))
+    collect(
+        source,
+        previous,
+        output,
+        scope,
+        generation,
+        None,
+        false,
+        || Ok(()),
+    )
 }
 
 pub(crate) fn collect(
@@ -156,6 +183,7 @@ pub(crate) fn collect(
     scope: i64,
     generation: i64,
     managed_token: Option<[u8; 16]>,
+    link_witnesses: bool,
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<Receipt> {
     if scope <= 0 || generation <= 0 || (previous.is_none() && generation != 1) {
@@ -207,6 +235,13 @@ pub(crate) fn collect(
     })?;
 
     let mut observed = ScanRows::default();
+    if link_witnesses {
+        source::content_root(&root)?;
+        observed.link_root = Some((
+            root.clone(),
+            local_files::object_identity(handle)?.parts().0,
+        ));
+    }
     let result = scan_walk::run(
         &mut root,
         handle.try_clone()?,
@@ -249,6 +284,7 @@ pub(crate) fn collect(
         root_binding: Some(InputRootBinding { file_id, coverage }),
         observed_utc_ms: Some(observed_utc_ms),
         managed_token,
+        link_witnesses,
         directories: observed.directories,
         rows,
     };

@@ -1,4 +1,5 @@
 //! Experimental independent reader for owned File Intelligence snapshots.
+mod changes;
 mod content;
 mod freshness;
 #[allow(dead_code)]
@@ -157,6 +158,28 @@ fn run() -> Result<()> {
         [mode, root, directory, scope_id, generation] if mode == "advance" => {
             reply(scope::advance(Path::new(root), Path::new(directory), positive(scope_id)?, nonnegative(generation)?)?)?;
         }
+        [mode, root, directory, scope_id, generation] if mode == "advance-changes" => {
+            reply(scope::advance_changes(
+                Path::new(root), Path::new(directory), positive(scope_id)?, nonnegative(generation)?,
+            )?)?;
+        }
+        [mode, directory, scope_id, generation, offset, limit] if mode == "changes" => {
+            use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+            let scope_id = positive(scope_id)?;
+            let generation = positive(generation)?;
+            let offset = usize::try_from(nonnegative(offset)?)?;
+            let limit = usize::try_from(positive(limit)?)?;
+            if limit > changes::MAX_PAGE {
+                return Err("Snapshot comparison pagination exceeds its bounds".into());
+            }
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let closed = Arc::clone(&cancelled);
+            std::thread::Builder::new().spawn(move || {
+                let _ = io::stdin().read(&mut [0]);
+                closed.store(true, Ordering::Release);
+            })?;
+            scope::changes(Path::new(directory), scope_id, generation, offset, limit, &cancelled)?;
+        }
         [mode, root, directory, scope_id, generation] if mode == "watch-check" => {
             reply(scope::watch_check(
                 Path::new(root), Path::new(directory), positive(scope_id)?, positive(generation)?,
@@ -217,7 +240,7 @@ fn run() -> Result<()> {
         }
         _ => {
             return Err(
-                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation> | scope-init <root> <directory> <scope> | advance <root> <directory> <scope> <expected-generation> | active <directory> <scope> | watch-check <root> <directory> <scope> <expected-generation> | resume <root> <directory> <scope> <expected-generation> | monitor-status <root> <directory> <scope> | monitor-pause|monitor-stop <root> <directory> <scope> <revision> | monitor-run <root> <directory> <scope> <generation> <revision> <start|resume> | retain <directory> <scope> <expected-generation>".into(),
+                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation> | scope-init <root> <directory> <scope> | advance <root> <directory> <scope> <expected-generation> | active <directory> <scope> | advance-changes <root> <directory> <scope> <expected-generation> | changes <directory> <scope> <generation> <offset> <limit> | watch-check <root> <directory> <scope> <expected-generation> | resume <root> <directory> <scope> <expected-generation> | monitor-status <root> <directory> <scope> | monitor-pause|monitor-stop <root> <directory> <scope> <revision> | monitor-run <root> <directory> <scope> <generation> <revision> <start|resume> | retain <directory> <scope> <expected-generation>".into(),
             )
         }
     }

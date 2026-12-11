@@ -40,7 +40,9 @@ The [standalone FIDX experiment](https://github.com/triple6xseven/ReflexCore/tre
 reuses the read-only Win32 traversal and publishes dated native snapshots.
 Owned NTFS fixtures verified active generation selection, bounded retention,
 notification sampling, explicit reconciliation, persisted Pause and Stop,
-and stale status after watcher loss. Unattended monitoring, migration and
+and stale status after watcher loss. Its private command line can also
+compare two managed generations and report uncertainty for hard links and
+limited coverage. Unattended monitoring, migration and
 Studio adoption remain pending.
 
 
