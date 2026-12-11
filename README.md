@@ -2,9 +2,9 @@
 
 ReflexCore is a local-first Windows app for finding files, understanding storage and running supervised desktop tasks. File Intelligence gives Studio a reusable view of selected folders. The Rust runtime executes typed skills and records what it verified, with optional local models for supported workflows.
 
-**[Download ReflexCore for Windows][setup]** · [Portable ZIP][portable] · [CS 1.6 Add-on][addon]
+**[Download ReflexCore for Windows][setup]** · [Preview 4 Portable][portable] · [Preview 4 CS 1.6 Add-on][addon]
 
-**Windows Preview 4** · **Windows 11 x64** · **Early alpha** · `0.7.1-alpha.2-windows.4`
+**Windows Preview 5** · **Windows 11 x64** · **Early alpha** · `0.7.1-alpha.2-windows.5`
 
 [Release notes][release] · [SHA-256 checksums][hashes] · [Getting started](docs/WINDOWS-DOWNLOADS.md) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
 
@@ -22,15 +22,15 @@ ReflexCore is a local-first Windows app for finding files, understanding storage
 
 - **Check a folder** and inspect a report of what the workflow found. Preview an extension rename and review the proposed files before approval. [Studio guide](docs/STUDIO.md)
 - **Create a text file in an owned Notepad window** and verify the saved content by reading it back. The workflow requires an interactive foreground editor. [Windows setup and workflow requirements](docs/WINDOWS-DOWNLOADS.md)
-- **Search indexed folders** in File Intelligence on development builds that include the workspace. Browse cached file metadata and review storage without a model. [File Intelligence guide](docs/FILE-INTELLIGENCE.md)
+- **Search indexed folders** in File Intelligence in Windows Preview 5. Browse cached file metadata and review storage without a model. [File Intelligence guide](docs/FILE-INTELLIGENCE.md)
 - **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
 - **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
-The [capability catalogue](docs/FEATURES.md) distinguishes published features, development source, experimental work and the scope of each verification. The published Windows packages were built from [`bdfbc188`][windows-source].
+The [capability catalogue](docs/FEATURES.md) distinguishes published features, development source, experimental work and the scope of each verification. Preview 5 Setup was built from [`08a0ef4`][windows-source].
 
 ## File Intelligence
 
-Choose a folder once, search its indexed metadata, and see which files and directories use space. Refresh on demand or enable live monitoring for that scope. Search and storage views work locally without a model, and indexing leaves source files read-only. Availability depends on the installed build. [File Intelligence guide](docs/FILE-INTELLIGENCE.md)
+Choose a folder once, search its indexed metadata, and see which files and directories use space. Refresh on demand or enable live monitoring for that scope. Search and storage views work locally without a model, and indexing leaves source files read-only. Windows Preview 5 includes the File Intelligence workspace. [File Intelligence guide](docs/FILE-INTELLIGENCE.md)
 
 On a one-million-entry generated Windows index, common-substring search returned its first page in **8.35 ms p95** through a warm native worker. A separate selective-filter test measured an exact count in **27.91 ms p95** with the optimized plan. Both exclude Studio input and rendering. Exact counts and no-match queries can take substantially longer for other workloads. [Benchmarks and controls](docs/BENCHMARKS.md#file-intelligence-persistent-search-transport) · [Selective exact counts](docs/BENCHMARKS.md#file-intelligence-selective-exact-counts)
 
@@ -65,13 +65,13 @@ The alpha is intended for supervised use with supported workflows. General unatt
 
 ReflexCore source is [MIT-licensed](LICENSE). See separate [asset attribution](docs/COMPANION-ASSET-LICENSE.md) and [game dependency notices](docs/CS16-INTEGRATION-DEPENDENCIES.md) for third-party components.
 
-[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Setup-win-x64.exe
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/ReflexCore-Setup-win-x64.exe
 [addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe
 [cs16]: docs/CS16-QUICK-START.md
 [portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip
-[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4
-[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt
-[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.5
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/SHA256SUMS.txt
+[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/08a0ef4688084552ce7f3afb05f01958d2e78d31
 [developer]: https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2
 [developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip
 [wiki]: https://github.com/triple6xseven/ReflexCore/wiki

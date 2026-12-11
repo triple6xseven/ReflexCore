@@ -1,6 +1,6 @@
 # Reflex File Intelligence
 
-File Intelligence is a Windows Studio workspace for searching a saved local metadata index and reviewing storage. It is available in qualified development builds that include the workspace. The public Windows Preview 4 predates this feature.
+File Intelligence is a Windows Studio workspace for searching a saved local metadata index and reviewing storage. Windows Preview 5 includes this workspace. The public Windows Preview 4 predates it. [Download Preview 5 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/ReflexCore-Setup-win-x64.exe).
 
 1. In Studio, open **File Intelligence**, select **Index folder or drive…**, and choose a folder on a fixed local drive.
 2. Wait for the first snapshot. Use **Search** for a filename or combine the extension, file type, location, size, and date filters. Select a sort order and browse the results by page.
