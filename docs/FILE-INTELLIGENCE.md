@@ -45,6 +45,7 @@ compare two managed generations and report uncertainty for hard links and
 limited coverage. Where single-link evidence is requested, the experimental
 scan reuses the enumerated directory handle and verifies the leaf identity
 before accepting a witness. [Windows acceptance and measurements](BENCHMARKS.md#file-intelligence-borrowed-directory-handles).
+Managed FIDX refresh traverses the scope and seals a complete replacement snapshot when even one file changes. The previous observation stays selected until publication. [One-file NTFS measurements](BENCHMARKS.md#file-intelligence-refresh-after-one-real-ntfs-file-edit).
 Unattended monitoring, migration and
 Studio adoption remain pending.
 

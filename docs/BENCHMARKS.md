@@ -2,6 +2,72 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## File Intelligence refresh after one real NTFS file edit
+
+The v166 experimental FIDX worker refreshed two frozen real source trees on
+the same physical Windows NTFS laptop as the prior directory-handle study.
+Each measured pair began with two independently sealed equivalent
+predecessors. The fixture owner appended a marker to its owned copy of
+README.md, preserved the file identity and made its write time distinct.
+An armed native watcher reported the edit. The original observation remained
+selected until an explicit refresh. Twelve measured pairs per corpus
+alternated the order of metadata-only and single-link refreshes, after
+two excluded warmup pairs.
+
+| Median by arm, metadata only / with link witnesses | Project, 670 files | Project + dependencies, 9,028 indexed files |
+| --- | ---: | ---: |
+| Refresh wall time (ms) | 64.197 / 105.981 | 314.816 / 819.962 |
+| Native traversal (ms) | 10.0 / 46.5 | 246.5 / 751.5 |
+| Process CPU time (ms) | 31.250 / 78.125 | 281.250 / 789.062 |
+| Peak working set (MiB) | 6.42 / 6.42 | 10.36 / 10.38 |
+| Private commit at publication barrier (MiB) | 2.57 / 2.58 | 5.67 / 5.68 |
+| Predecessor and stage at barrier (KiB) | 236 / 236 | 4220 / 4220 |
+| Final generation allocated size (KiB) | 108 / 108 | 1804 / 1804 |
+| Independent snapshot verification and reopen (ms) | 55.529 / 54.877 | 271.442 / 283.588 |
+
+Wall time covers worker launch to exit, including the owner publication
+handshake. Native traversal and CPU are separate. The independent
+verification interval starts after the worker finishes and includes full
+snapshot readback, the predecessor digest and a fresh native read of the
+active pair. Source staging, edit, watcher observation and complete input
+hash checks sit outside these measures. Windows filesystem caches remain
+intact. The allocation sample contains the previous committed snapshot and
+the staged snapshot when both coexist. It excludes other stores, control
+files and unobserved allocation peaks.
+
+Both modes revisited the full indexed tree: 670 files in 64 directories
+and 9,028 files in 2,045 directories, including the root. The larger fixture
+reported partial coverage for the same three excluded SDK directories.
+Traversal counters measure file and directory observations. They do not
+count Windows metadata calls. Source inspection confirms the opted-in
+link path performs a per-file attribute probe for eligible identified files.
+The writer encodes the complete successor and re-reads its body to seal
+the checksum. A one-file edit therefore still pays whole-scope refresh
+costs. This is the baseline for a future bounded refresh.
+
+Each accepted pair independently checked the exact path set, coverage,
+file ID, singleton flags and the edited size and write time. Other paths
+kept their observed metadata, the previous snapshot's bytes and identity
+remained intact, and a fresh process reopened both generations. Source
+bytes and identity were read back again before fixture cleanup. Separate
+Freshness and Lifecycle runs with the same executable verified rejection
+of a late change before publication, survival of the previous committed
+pair, recovery, and stale state after owner loss.
+
+The pilot passed separately. All formal pairs on both materialized trees completed and were retained.
+
+[Machine-readable timings, process memory, allocations and all 24 measured pairs](benchmarks/fidx-one-file-refresh-windows.json).
+
+To repeat, use the exact corpus revision and build the standalone FIDX
+binary from the source commit recorded in the results. The expanded
+profile uses existing pinned Cargo archives. The Windows workflow runs
+a two-pair correctness check on the project tree.
+
+~~~powershell
+python -B tasks/Measure-FidxSparseNtfs.py $candidate --sha256 $candidateDigest --repository . --revision $revision --profile project --pairs 12
+python -B tasks/Measure-FidxSparseNtfs.py $candidate --sha256 $candidateDigest --repository . --revision $revision --profile project-deps --pairs 12
+~~~
+
 ## File Intelligence borrowed directory handles
 
 The standalone FIDX link scan opens each leaf relative to the directory
