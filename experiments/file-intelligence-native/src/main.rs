@@ -1,8 +1,11 @@
 //! Experimental independent reader for owned File Intelligence snapshots.
 mod content;
+mod freshness;
 #[allow(dead_code)]
 #[path = "../../../src/local_files.rs"]
 mod local_files;
+#[path = "../../../src/file_intelligence/notifications.rs"]
+mod notifications;
 mod scan;
 #[path = "../../../src/file_intelligence/scan_walk.rs"]
 mod scan_walk;
@@ -153,6 +156,16 @@ fn run() -> Result<()> {
         [mode, root, directory, scope_id, generation] if mode == "advance" => {
             reply(scope::advance(Path::new(root), Path::new(directory), positive(scope_id)?, nonnegative(generation)?)?)?;
         }
+        [mode, root, directory, scope_id, generation] if mode == "watch-check" => {
+            reply(scope::watch_check(
+                Path::new(root), Path::new(directory), positive(scope_id)?, positive(generation)?,
+            )?)?;
+        }
+        [mode, root, directory, scope_id, generation] if mode == "resume" => {
+            reply(scope::resume(
+                Path::new(root), Path::new(directory), positive(scope_id)?, positive(generation)?,
+            )?)?;
+        }
         [mode, directory, scope_id, generation] if mode == "retain" => {
             reply(scope::retain(Path::new(directory), positive(scope_id)?, nonnegative(generation)?)?)?;
         }
@@ -184,7 +197,7 @@ fn run() -> Result<()> {
         }
         _ => {
             return Err(
-                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation> | scope-init <root> <directory> <scope> | advance <root> <directory> <scope> <expected-generation> | active <directory> <scope> | retain <directory> <scope> <expected-generation>".into(),
+                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation> | scope-init <root> <directory> <scope> | advance <root> <directory> <scope> <expected-generation> | active <directory> <scope> | watch-check <root> <directory> <scope> <expected-generation> | resume <root> <directory> <scope> <expected-generation> | retain <directory> <scope> <expected-generation>".into(),
             )
         }
     }

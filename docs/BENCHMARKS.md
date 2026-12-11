@@ -2,6 +2,36 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX notification sampling and explicit resume
+
+One standard-user Windows NTFS run used a generated scope with two to four
+files. An external create after watcher readiness produced a real native
+notification. An idle sample following an unwatched edit returned
+`no_hint_observed`. The previous committed rows remained readable. Explicit
+resume then captured the missed rename, removal and size change. After
+terminating an owned watcher, another resume captured a file created in
+the unwatched interval.
+
+A second native observer verified an external edit at the publication
+barrier. The writer refused the staged snapshot and preserved the committed
+pair. A clean retry published, and a competing writer for the superseded
+generation refused. Replacing the source directory at the same path made
+watch sampling unavailable and blocked resume. The harness independently
+compared row names and sizes, checked source identity and digests, and
+removed the fixture.
+
+Four successful resume process runs took 43.42–48.04 ms including startup,
+enumeration, synchronization, publication, and exit. Peak working set was
+about 5.26 MiB for those runs. The live-create observer took 39.16 ms from
+invocation to exit. These single fixture measurements do not establish a
+latency distribution or large-scope resource cost.
+
+The native tests inject a notification loss or error to verify fail-closed
+publication. This Windows run did not induce a native buffer overflow. The
+final notification sample precedes the rename and does not provide an atomic
+filesystem snapshot. Persistent Pause and Stop, unattended monitoring and
+Studio integration remain pending. The installed backend remains SQLite.
+
 ## Experimental FIDX managed generation qualification
 
 A Windows NTFS fixture initialized an empty private scope and started two

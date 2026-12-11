@@ -36,8 +36,10 @@ Studio uses SQLite for persisted scopes, search and live monitoring. The
 [experimental FIDX direct scan](../experiments/file-intelligence-native/README.md#direct-windows-scan)
 reuses the read-only Win32 traversal and publishes a dated native snapshot
 without an intermediate database. An owned NTFS fixture also verified active
-generation selection and bounded retention. Live FIDX reconciliation,
-migration and Studio qualification remain pending.
+generation selection and bounded retention. A separate Windows fixture
+verified bounded notification sampling and explicit full reconciliation
+after an unwatched interval. Persistent FIDX monitoring, migration and
+Studio qualification remain pending.
 
 
 ## Stored observations

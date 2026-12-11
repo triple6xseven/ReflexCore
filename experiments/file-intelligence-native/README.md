@@ -131,6 +131,24 @@ recover whole-volume power loss, reclaim abandoned stages or alter the
 Studio index. Interruption before the initial scope binding is published can
 leave an uninitialized directory that the managed commands refuse.
 
+### Notification samples and explicit resume
+
+`watch-check <root> <directory> <scope> <generation>` binds the expected
+committed generation and exact source directory, then samples the shared
+Windows directory watcher for up to two seconds. A change or notification gap
+requires reconciliation. A replaced or unavailable source is unavailable.
+An idle sample means the worker observed no hint during that window. It does
+not certify a cached snapshot as fresh or make a claim about a prior gap.
+
+`resume <root> <directory> <scope> <generation>` fully re-enumerates the
+source using an already armed watcher, regardless of earlier events. The
+existing confirmed publication and exclusive generation check still apply.
+A delivered change or loss at the final pre-rename sample aborts publication
+and preserves the old committed pair. An accepted successor records one
+completed observation at its stored scan time. There is no persistent worker,
+automatic retry or guarantee of continuous freshness across the scan and
+subsequent source changes.
+
 ### Reading two committed observations
 
 A source-bound import may carry an explicit positive `observed_utc_ms` from

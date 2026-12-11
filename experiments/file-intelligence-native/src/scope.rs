@@ -1,3 +1,4 @@
+use crate::{freshness, notifications::Watcher};
 use crate::{
     local_files, pair, publication::Destination, scan, store::Snapshot, windows_scan as windows,
     Result,
@@ -251,11 +252,88 @@ pub(crate) fn active(path: &Path, scope: i64) -> Result<serde_json::Value> {
     }
 }
 
+fn bound_source(root: &Path, storage: &Path, binding: &Binding) -> Result<local_files::Directory> {
+    let source = windows::scope(root)?;
+    let canonical = windows::canonical_scope(&source)?;
+    scan::disjoint(&canonical, storage)?;
+    let (volume, file_id) =
+        windows::physical_file_id(local_files::object_identity(source.index_handle()?)?);
+    if volume != binding.root_volume
+        || crate::store::parse_file_id(&file_id)? != binding.root_file
+        || canonical.to_str() != Some(binding.root.as_str())
+    {
+        return Err("The bound FIDX source directory changed".into());
+    }
+    Ok(source)
+}
+
+pub(crate) fn watch_check(
+    root: &Path,
+    path: &Path,
+    scope: i64,
+    expected: i64,
+) -> Result<freshness::Receipt> {
+    let dir = Scope::open(path)?;
+    let (lease, binding) = dir.lease(scope)?;
+    let generations = dir.generations()?;
+    if generations.last().copied() != Some(expected) {
+        return Err("The active FIDX generation changed".into());
+    }
+    let (_current, previous) = dir.open_pair(&binding, &generations)?;
+    drop(previous);
+    drop(lease);
+
+    let observed = match bound_source(root, &dir.path, &binding) {
+        Ok(source) => match Watcher::open(source) {
+            Ok(mut watcher) => {
+                watch_ready(expected);
+                freshness::classify(watcher.wait(Duration::from_secs(2)))
+            }
+            Err(_) => freshness::Hint::Gap,
+        },
+        Err(_) => freshness::Hint::SourceChanged,
+    };
+    let (_lease, current_binding) = dir.lease(scope)?;
+    if current_binding != binding || dir.generations()?.last().copied() != Some(expected) {
+        return Err("The active FIDX generation changed while observing".into());
+    }
+    let hint = if bound_source(root, &dir.path, &binding).is_ok() {
+        observed
+    } else {
+        freshness::Hint::SourceChanged
+    };
+    Ok(freshness::report(expected, hint))
+}
+
+fn watch_ready(generation: i64) {
+    eprintln!(
+        "{}",
+        json!({"phase": "watch_ready", "generation":generation})
+    );
+}
+
 pub(crate) fn advance(
     root: &Path,
     path: &Path,
     scope: i64,
     expected: i64,
+) -> Result<scan::Receipt> {
+    advance_snapshot(root, path, scope, expected, false)
+}
+
+pub(crate) fn resume(root: &Path, path: &Path, scope: i64, expected: i64) -> Result<scan::Receipt> {
+    if expected <= 0 {
+        return Err("Resume requires an existing FIDX generation".into());
+    }
+    advance_snapshot(root, path, scope, expected, true)
+}
+
+fn advance_snapshot(
+    root: &Path,
+    path: &Path,
+    scope: i64,
+    expected: i64,
+    observe: bool,
 ) -> Result<scan::Receipt> {
     let dir = Scope::open(path)?;
     let (lease, binding) = dir.lease(scope)?;
@@ -267,18 +345,18 @@ pub(crate) fn advance(
         return Err("FIDX retention required before another publication".into());
     }
     let (current, previous) = dir.open_pair(&binding, &generations)?;
-    let source = windows::scope(root)?;
-    scan::disjoint(&windows::canonical_scope(&source)?, &dir.path)?;
-    let (volume, file_id) =
-        windows::physical_file_id(local_files::object_identity(source.index_handle()?)?);
-    if volume != binding.root_volume
-        || crate::store::parse_file_id(&file_id)? != binding.root_file
-        || windows::canonical_scope(&source)?.to_str() != Some(binding.root.as_str())
-    {
-        return Err("The bound FIDX source directory changed".into());
-    }
+    let source = bound_source(root, &dir.path, &binding)?;
     drop(previous);
     drop(lease);
+    // A restart never assumes continuity. Establish the notification window
+    // before taking the complete replacement observation.
+    let mut watcher = if observe {
+        let watcher = Watcher::open(bound_source(root, &dir.path, &binding)?)?;
+        watch_ready(expected);
+        Some(watcher)
+    } else {
+        None
+    };
     let generation = expected.checked_add(1).ok_or("FIDX generation overflow")?;
     let mut commit = None;
     let result = scan::collect(
@@ -294,6 +372,10 @@ pub(crate) fn advance(
                 || dir.generations()?.last().copied().unwrap_or_default() != expected
             {
                 return Err("The active FIDX generation changed before publication".into());
+            }
+            if let Some(watcher) = watcher.as_mut() {
+                let hint = freshness::classify(watcher.wait(Duration::ZERO));
+                freshness::require_quiet(hint)?;
             }
             commit = Some(lease);
             Ok(())
