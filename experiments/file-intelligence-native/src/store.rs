@@ -89,18 +89,22 @@ fn volume_serial(volume: Option<&str>) -> io::Result<u64> {
         .ok_or_else(|| invalid("Bound source requires a Windows volume serial"))
 }
 
+pub(crate) fn parse_file_id(value: &str) -> io::Result<[u8; 16]> {
+    if !lower_hex(value, 32) {
+        return Err(invalid("Invalid snapshot source file ID"));
+    }
+    let mut file_id = [0; 16];
+    for (byte, offset) in file_id.iter_mut().zip((0..32).step_by(2)) {
+        *byte = u8::from_str_radix(&value[offset..offset + 2], 16)
+            .map_err(|_| invalid("Invalid snapshot source file ID"))?;
+    }
+    Ok(file_id)
+}
+
 impl RootBinding {
     fn from_input(binding: &InputRootBinding) -> io::Result<Self> {
-        if !lower_hex(&binding.file_id, 32) {
-            return Err(invalid("Invalid snapshot source file ID"));
-        }
-        let mut file_id = [0; 16];
-        for (byte, offset) in file_id.iter_mut().zip((0..32).step_by(2)) {
-            *byte = u8::from_str_radix(&binding.file_id[offset..offset + 2], 16)
-                .map_err(|_| invalid("Invalid snapshot source file ID"))?;
-        }
         Ok(Self {
-            file_id,
+            file_id: parse_file_id(&binding.file_id)?,
             coverage: binding.coverage,
         })
     }
@@ -409,6 +413,16 @@ impl Snapshot {
 
     pub(crate) fn volume(&self) -> Option<&str> {
         (self.volume != ABSENT).then(|| self.text(self.volume))
+    }
+
+    pub(crate) fn pin_content_root(&self) -> io::Result<(u64, Vec<File>)> {
+        let binding = self
+            .root_binding
+            .ok_or_else(|| invalid("Content requires a bound FIDX v3 source"))?;
+        let root = Path::new(self.root());
+        source::content_root(root)?;
+        let volume = volume_serial(self.volume())?;
+        Ok((volume, source::pin(root, volume, binding.file_id)?))
     }
 
     pub(crate) fn len(&self) -> usize {

@@ -2,6 +2,28 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v3 selected text content
+
+A real standard-user Windows scan produced a bound FIDX v3 snapshot of an
+owned NTFS folder. Six explicitly selected UTF-8 TXT/Markdown files yielded
+four matches for two Cyrillic whole words. A file with just one of the
+requested words did not match. Independent digest and count witnesses
+verified two byte-identical copies, and the optional modification cutoff
+excluded the older match. The local one-shot request took 34.81 ms including
+process start and full snapshot validation. This is one small fixture sample.
+
+Incorrect scope, generation, missing or repeated IDs, repeated keywords,
+invalid UTF-8, control bytes, unsupported extensions and oversized input
+were refused without partial output. The tests independently replaced a file
+while preserving its original size and modification time, and redirected a
+parent to the original file through a junction. Both reads were refused.
+Corruption outside the selected result failed the full snapshot checksum.
+The fixture source witnesses and original snapshot remained intact and the
+owned fixture was removed. The prior source-bound refresh witness passed
+again on the same candidate, including version 2 parity.
+
+Run `py -B tasks/Test-FidxContent.py <candidate.exe> <exact-v144-reflexcore.exe> --sha256 <digest>`.
+
 ## Experimental FIDX v3 refresh with two real NTFS scans
 
 The qualified v144 scanner read a generated NTFS tree twice. A single

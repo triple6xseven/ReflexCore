@@ -63,6 +63,32 @@ because it lacks a source binding. The fixture verifies the previous filename,
 file identity, checksum and cached query after interrupted or refused refresh.
 No active-generation pointer, watcher or automatic rollback is introduced.
 
+### Selected text content
+
+`content <snapshot>` accepts one existing length-prefixed JSON request with
+`scope`, `generation`, `ids`, `terms` and optional
+`modified_since_utc_ms`. Keep it within a local, explicitly authorized
+selection. The command accepts 1–16 distinct FIDX v3 row IDs for ordinary TXT
+or Markdown files of at most 64 KiB each and 1–8 distinct whole-word keywords.
+Independent callers may supply a lower bound on modification time. The
+terminal frame returns each eligible selected ID, its live content SHA-256,
+counts for the requested terms found, and a match when all keywords occur.
+A row before the date filter adds to the skip count without reading its body.
+
+The existing full snapshot validation still runs first. The reader pins the
+bound root and ordinary source ancestors, checks file attributes before data
+access, then verifies volume, file identity, size and indexed modification
+time through the data handle. It rejects ambiguous IDs, reparse descendants,
+changes from the indexed metadata, unsupported encodings and control-character
+content. A failure emits no result frame. The hash describes bytes read now.
+The metadata scan does not attest historical content or equality between
+byte sequences with the same metadata.
+
+The command uses local Unicode whole-word matching and stores no content
+index. It returns neither the file body nor unrequested terms. Treat results
+and content hashes as private. This experiment is outside the production
+engine and Studio.
+
 Name-sorted searches use the order already stored in the snapshot. An exact
 name bounds the key range. A substring scans the folded keys and name sorting
 can return the first page before completing the count on that same generation.

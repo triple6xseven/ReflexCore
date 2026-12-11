@@ -1,4 +1,5 @@
 //! Experimental independent reader for owned File Intelligence snapshots.
+mod content;
 mod mapping;
 mod publication;
 mod search;
@@ -110,12 +111,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         [mode, previous, file, options @ ..] if mode == "refresh" => {
             store::refresh(Path::new(previous), Path::new(file), input(), max_bytes(options)?)?;
         }
+        [mode, file] if mode == "content" => {
+            let request = receive(&mut input())?.ok_or("Expected one content request")?;
+            let query = serde_json::from_slice(&request)?;
+            let snapshot = store::Snapshot::open(Path::new(file), false)?;
+            let reply = content::run(&snapshot, query)?;
+            frame(&mut io::stdout().lock(), b'F', &serde_json::to_vec(&reply)?)?;
+        }
         [mode, file] if mode == "serve" || mode == "serve-remap" => {
             serve(Path::new(file), mode == "serve-remap")?;
         }
         _ => {
             return Err(
-                "Usage: reflex-file-index-native <build|serve|serve-remap> <snapshot> | refresh <previous> <snapshot>".into(),
+                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot>".into(),
             )
         }
     }

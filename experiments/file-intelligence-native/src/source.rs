@@ -14,6 +14,11 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
 
+const UNSAFE_ATTRIBUTES: u32 = FILE_ATTRIBUTE_REPARSE_POINT
+    | FILE_ATTRIBUTE_OFFLINE
+    | FILE_ATTRIBUTE_RECALL_ON_OPEN
+    | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+
 fn invalid_path() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
@@ -65,11 +70,7 @@ fn open(path: &Path) -> io::Result<File> {
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
     let metadata = directory.metadata()?;
-    let excluded = FILE_ATTRIBUTE_REPARSE_POINT
-        | FILE_ATTRIBUTE_OFFLINE
-        | FILE_ATTRIBUTE_RECALL_ON_OPEN
-        | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
-    if !metadata.is_dir() || metadata.file_attributes() & excluded != 0 {
+    if !metadata.is_dir() || metadata.file_attributes() & UNSAFE_ATTRIBUTES != 0 {
         return Err(invalid_path());
     }
     Ok(directory)
@@ -88,11 +89,21 @@ pub(crate) fn pin(path: &Path, volume: u64, file_id: [u8; 16]) -> io::Result<Vec
         current.push(name(part)?);
         pins.push(open(&current)?);
     }
-    let mut actual = FILE_ID_INFO::default();
     let root = pins.last().expect("drive pinned");
+    if identity(root)? != (volume, file_id) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "The indexed source directory was replaced or the volume changed",
+        ));
+    }
+    Ok(pins)
+}
+
+pub(crate) fn identity(file: &File) -> io::Result<(u64, [u8; 16])> {
+    let mut actual = FILE_ID_INFO::default();
     let result = unsafe {
         GetFileInformationByHandleEx(
-            root.as_raw_handle(),
+            file.as_raw_handle(),
             FileIdInfo,
             std::ptr::from_mut(&mut actual).cast(),
             std::mem::size_of_val(&actual) as u32,
@@ -101,11 +112,89 @@ pub(crate) fn pin(path: &Path, volume: u64, file_id: [u8; 16]) -> io::Result<Vec
     if result == 0 {
         return Err(io::Error::last_os_error());
     }
-    if actual.VolumeSerialNumber != volume || actual.FileId.Identifier != file_id {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "The indexed source directory was replaced or the volume changed",
-        ));
+    Ok((actual.VolumeSerialNumber, actual.FileId.Identifier))
+}
+
+fn content_name(part: Component<'_>) -> io::Result<&OsStr> {
+    let entry = name(part)?;
+    let text = entry.to_str().ok_or_else(invalid_path)?;
+    let lower = text.to_ascii_lowercase();
+    let stem = lower.split('.').next().unwrap_or("").trim_end();
+    let device = matches!(
+        stem,
+        "con" | "aux" | "nul" | "prn" | "conin$" | "conout$" | "clock$"
+    ) || ["com", "lpt"].iter().any(|prefix| {
+        stem.strip_prefix(prefix).is_some_and(|suffix| {
+            suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_digit()
+                || matches!(suffix, "¹" | "²" | "³")
+        })
+    });
+    let restricted = matches!(
+        lower.as_str(),
+        ".ssh"
+            | ".gnupg"
+            | ".aws"
+            | ".azure"
+            | ".kube"
+            | ".password-store"
+            | ".codex"
+            | ".git-credentials"
+            | "vault"
+            | "protect"
+            | "credentials"
+            | "system volume information"
+            | "$recycle.bin"
+    );
+    if device || restricted {
+        return Err(invalid_path());
     }
-    Ok(pins)
+    Ok(entry)
+}
+
+pub(crate) fn content_root(path: &Path) -> io::Result<()> {
+    for part in drive(path)?.1 {
+        content_name(part)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn open_content(
+    root: &Path,
+    relative: &str,
+    leaf: &str,
+) -> io::Result<(Vec<File>, File)> {
+    if leaf.is_empty() || leaf.contains(['/', '\\']) {
+        return Err(invalid_path());
+    }
+    let mut path = root.to_path_buf();
+    let mut parents = Vec::new();
+    for part in Path::new(relative).components() {
+        path.push(content_name(part)?);
+        parents.push(open(&path)?);
+    }
+    path.push(content_name(Component::Normal(OsStr::new(leaf)))?);
+    let attributes = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&path)?;
+    ordinary_text_file(&attributes)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&path)?;
+    ordinary_text_file(&file)?;
+    if identity(&file)? != identity(&attributes)? {
+        return Err(invalid_path());
+    }
+    Ok((parents, file))
+}
+
+fn ordinary_text_file(file: &File) -> io::Result<()> {
+    let observed = file.metadata()?;
+    if !observed.is_file() || observed.file_attributes() & UNSAFE_ATTRIBUTES != 0 {
+        return Err(invalid_path());
+    }
+    Ok(())
 }
