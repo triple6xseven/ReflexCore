@@ -2,6 +2,31 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX direct NTFS publication
+
+The standalone Windows binary reuses the native Win32 traversal and passes
+typed metadata to the FIDX writer. Its private test profile remained empty.
+The reference SQL scanner ran independently in a disposable fixture for order,
+row and coverage comparison. On 2,048 generated files plus control entries,
+the three committed generations contained 2,062, 2,063 and 2,063 rows with
+complete, complete and partial coverage. Launch through authorized publication
+and exit took 55.5, 54.9 and 50.2 ms in one run each. Native process lifetime
+peak working sets were 5.67, 5.73 and 6.03 MiB. Each final snapshot allocated
+260 KiB. The largest staged file in the three sampled commit barriers
+allocated 296 KiB. These are isolated writer observations and do not estimate
+latency or resource use at the collection cap or a full drive.
+
+Exact Windows readback verified Unicode, ordered rows, hard-link identities,
+source preservation, root replacement refusal, and retention of the prior pair
+after owner EOF or an invalid early acknowledgment. The original buffered
+acknowledgment reproduced unintended publication and was preserved; the new
+challenge is issued after sync. A Cyrillic file selected from the direct
+snapshot returned independently verified SHA-256, keyword counts and a date
+cutoff. No semantic embedding, background content indexing or production
+cutover is qualified. The existing SQLite native fixtures also passed Live
+Index and scope maintenance with the shared traversal.
+
+
 ## Experimental FIDX v4 observation binding
 
 Two completed scans of the same disposable Windows NTFS root supplied their

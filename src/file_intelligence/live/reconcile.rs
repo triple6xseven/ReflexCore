@@ -109,7 +109,8 @@ pub(super) fn apply(
     let mut walk: Vec<_> = parents.iter().collect();
     walk.sort_by_key(|path| path.components().count());
     let mut reconciled = BTreeSet::new();
-    let mut work = ScanWork::new(&tx, scope.id, private_dir, cancel)?;
+    let mut sink = SqlScan::new(&tx, scope.id)?;
+    let mut work = ScanWork::new(&mut sink, private_dir, cancel);
     work.files = scope.files;
     work.dirs = scope.dirs;
     for relative in walk {
@@ -156,7 +157,7 @@ pub(super) fn apply(
     check_cancel(cancel)?;
     let mut updated = load_scope(&tx, scope.id)?;
     updated.monitoring = Preference::Enabled;
-    drop(work);
+    drop(sink);
     tx.commit()?;
     Ok(updated)
 }
@@ -319,9 +320,9 @@ fn prior_children(
     Ok(result)
 }
 
-fn remove_tree(db: &Connection, work: &mut ScanWork<'_>, relative: &Path) -> Result<()> {
-    let root =
-        find_directory(db, work.scope, relative)?.ok_or("Removed directory was not indexed")?;
+fn remove_tree(db: &Connection, work: &mut ScanWork<'_, '_>, relative: &Path) -> Result<()> {
+    let root = find_directory(db, work.sink.scope, relative)?
+        .ok_or("Removed directory was not indexed")?;
     let relative = relative_name(relative)?;
     // A binary range over the separator-delimited prefix selects descendants
     // without matching adjacent directory names or SQL wildcard characters.
@@ -329,11 +330,11 @@ fn remove_tree(db: &Connection, work: &mut ScanWork<'_>, relative: &Path) -> Res
     let last = format!("{relative}]");
     let removed = db.execute(
         "DELETE FROM directory WHERE scope=? AND relative>=? AND relative<?",
-        params![work.scope, first, last],
+        params![work.sink.scope, first, last],
     )?;
     db.execute(
         "DELETE FROM directory WHERE id=? AND scope=?",
-        params![root.id, work.scope],
+        params![root.id, work.sink.scope],
     )?;
     work.dirs -= i64::try_from(removed)? + 1;
     work.files -= root.files;
@@ -341,7 +342,7 @@ fn remove_tree(db: &Connection, work: &mut ScanWork<'_>, relative: &Path) -> Res
 }
 
 fn insert_child(
-    work: &mut ScanWork<'_>,
+    work: &mut ScanWork<'_, '_>,
     parent: i64,
     root: &Path,
     relative: &Path,
@@ -409,7 +410,7 @@ fn observe_parent(
 
 fn update_directory(
     db: &Connection,
-    work: &mut ScanWork<'_>,
+    work: &mut ScanWork<'_, '_>,
     root: &Path,
     relative: &Path,
     current: &DirectoryRow,
@@ -422,11 +423,11 @@ fn update_directory(
     let pinned = windows::scope(&root.join(relative))?;
     if let Some((parent, name)) = relative.parent().zip(relative.file_name()) {
         let parent =
-            find_directory(db, work.scope, parent)?.ok_or("Indexed ancestor unavailable")?;
+            find_directory(db, work.sink.scope, parent)?.ok_or("Indexed ancestor unavailable")?;
         let expected: Option<String> = db.query_row(
             "SELECT file_id FROM entry WHERE scope=? AND parent=? AND name=? AND is_directory",
             params![
-                work.scope,
+                work.sink.scope,
                 parent.id,
                 name.to_str().ok_or("Invalid parent name")?
             ],
@@ -440,7 +441,7 @@ fn update_directory(
         }
     }
     let observations = observe_parent(&pinned, cancel)?;
-    let mut prior = prior_children(db, work.scope, current.id)?;
+    let mut prior = prior_children(db, work.sink.scope, current.id)?;
     let mut totals = Totals::default();
     for observed in observations {
         check_cancel(cancel)?;
@@ -453,12 +454,12 @@ fn update_directory(
                     && old.identity == observed.identity
                     && !rebuild.contains(&child_path) =>
             {
-                let child =
-                    find_directory(db, work.scope, &child_path)?.ok_or("Indexed child missing")?;
+                let child = find_directory(db, work.sink.scope, &child_path)?
+                    .ok_or("Indexed child missing")?;
                 if old != observed {
                     db.execute(
                         "DELETE FROM entry WHERE id=? AND scope=?",
-                        params![id, work.scope],
+                        params![id, work.sink.scope],
                     )?;
                     work.insert(current.id, observed)?;
                 }
@@ -487,7 +488,7 @@ fn update_directory(
     }
     let files_delta = totals.files - current.files;
     let logical_delta = totals.logical - current.logical;
-    change_totals(db, work.scope, relative, files_delta, logical_delta)
+    change_totals(db, work.sink.scope, relative, files_delta, logical_delta)
 }
 
 fn change_totals(
@@ -521,7 +522,7 @@ fn change_totals(
 
 fn remove_child(
     db: &Connection,
-    work: &mut ScanWork<'_>,
+    work: &mut ScanWork<'_, '_>,
     path: &Path,
     id: i64,
     directory: bool,
@@ -533,7 +534,7 @@ fn remove_child(
     }
     db.execute(
         "DELETE FROM entry WHERE id=? AND scope=?",
-        params![id, work.scope],
+        params![id, work.sink.scope],
     )?;
     Ok(())
 }

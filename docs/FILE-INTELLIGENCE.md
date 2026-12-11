@@ -30,6 +30,15 @@ Live Index verifies metadata on known hard-link aliases within the scope using t
 
 **Activity** and **Statistics & Settings** show the monitoring phase, item counts, recent activity, the last successful reconciliation and worker CPU and memory samples when available. Change counts represent notification hints for the current watcher session. Overflow or gaps leave pending work unknown until reconciliation. Results remain tied to their saved generation.
 
+## Backend status
+
+Studio uses SQLite for persisted scopes, search and live monitoring. The
+[experimental FIDX direct scan](../experiments/file-intelligence-native/README.md#direct-windows-scan)
+reuses the read-only Win32 traversal and publishes a dated native snapshot
+without an intermediate database. Active-generation selection, bounded
+retention, migration and product qualification remain pending.
+
+
 ## Stored observations
 
 The Rust runtime stores versioned metadata in a private SQLite database at %LOCALAPPDATA%/ReflexCore/file-intelligence/index.sqlite3. On supported local filesystems the reader batches directory entries from a Windows directory handle, including stable file IDs, sizes, attributes and timestamps. The fallback uses ordinary directory enumeration and leaves unsupported identity fields unknown. Results retain original name spelling with locale-independent case-insensitive matching. The SQL store keeps one parent location per directory and bounded result pages.

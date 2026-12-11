@@ -1,5 +1,17 @@
 //! Experimental independent reader for owned File Intelligence snapshots.
 mod content;
+#[allow(dead_code)]
+#[path = "../../../src/local_files.rs"]
+mod local_files;
+mod scan;
+#[path = "../../../src/file_intelligence/scan_walk.rs"]
+mod scan_walk;
+#[allow(dead_code)]
+#[path = "../../../src/file_intelligence/windows.rs"]
+mod windows_scan;
+use windows_scan as windows;
+
+type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 mod mapping;
 mod pair;
 mod publication;
@@ -124,6 +136,12 @@ fn describe_pair(
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.as_slice() {
+        [mode, root, file, scope, generation] if mode == "scan" => {
+            scan::run(Path::new(root), None, Path::new(file), positive(scope)?, positive(generation)?)?;
+        }
+        [mode, root, previous, file, scope, generation] if mode == "refresh-scan" => {
+            scan::run(Path::new(root), Some(Path::new(previous)), Path::new(file), positive(scope)?, positive(generation)?)?;
+        }
         [mode, file, options @ ..] if mode == "build" => {
             store::build(Path::new(file), input(), max_bytes(options)?)?;
         }
@@ -146,11 +164,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => {
             return Err(
-                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current>".into(),
+                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation>".into(),
             )
         }
     }
     Ok(())
+}
+
+fn positive(value: &std::ffi::OsStr) -> Result<i64> {
+    let value = value
+        .to_str()
+        .ok_or("Expected a positive scope or generation")?
+        .parse::<i64>()?;
+    if value <= 0 {
+        return Err("Expected a positive scope or generation".into());
+    }
+    Ok(value)
 }
 
 fn input() -> BufReader<io::StdinLock<'static>> {

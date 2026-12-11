@@ -37,28 +37,28 @@ const HAS_CREATED: u32 = 1 << 30;
 const HAS_MODIFIED: u32 = 1 << 31;
 
 #[derive(Deserialize)]
-struct InputHeader {
-    scope: i64,
-    generation: i64,
-    root: String,
-    volume: Option<String>,
-    root_binding: Option<InputRootBinding>,
-    observed_utc_ms: Option<i64>,
-    directories: Vec<InputDirectory>,
-    rows: usize,
+pub(crate) struct InputHeader {
+    pub(crate) scope: i64,
+    pub(crate) generation: i64,
+    pub(crate) root: String,
+    pub(crate) volume: Option<String>,
+    pub(crate) root_binding: Option<InputRootBinding>,
+    pub(crate) observed_utc_ms: Option<i64>,
+    pub(crate) directories: Vec<InputDirectory>,
+    pub(crate) rows: usize,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct InputRootBinding {
-    file_id: String,
-    coverage: Coverage,
+pub(crate) struct InputRootBinding {
+    pub(crate) file_id: String,
+    pub(crate) coverage: Coverage,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[repr(u32)]
-enum Coverage {
+pub(crate) enum Coverage {
     Complete = 1,
     Partial = 2,
 }
@@ -115,24 +115,24 @@ impl RootBinding {
 }
 
 #[derive(Deserialize)]
-struct InputDirectory {
-    relative: String,
-    key: String,
+pub(crate) struct InputDirectory {
+    pub(crate) relative: String,
+    pub(crate) key: String,
 }
 
 #[derive(Deserialize)]
-struct InputRow(
-    i64,
-    u32,
-    String,
-    String,
-    String,
-    bool,
-    Option<i64>,
-    Option<i64>,
-    Option<i64>,
-    u32,
-    Option<String>,
+pub(crate) struct InputRow(
+    pub(crate) i64,
+    pub(crate) u32,
+    pub(crate) String,
+    pub(crate) String,
+    pub(crate) String,
+    pub(crate) bool,
+    pub(crate) Option<i64>,
+    pub(crate) Option<i64>,
+    pub(crate) Option<i64>,
+    pub(crate) u32,
+    pub(crate) Option<String>,
 );
 
 pub(crate) struct MetadataRow<'a> {
@@ -699,9 +699,10 @@ fn write_row(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum BuildPhase {
+pub(crate) enum BuildPhase {
     BodyFlush,
     Sync,
+    Publish,
 }
 
 pub(crate) fn build(path: &Path, input: impl BufRead, max_bytes: Option<u64>) -> io::Result<()> {
@@ -727,6 +728,39 @@ fn build_with(
 ) -> io::Result<()> {
     let mut buffer = Vec::new();
     let manifest: InputHeader = line(&mut input, &mut buffer, HEADER_INPUT_LIMIT)?;
+    let mut remaining = manifest.rows;
+    let rows = std::iter::from_fn(move || {
+        if remaining > 0 {
+            remaining -= 1;
+            return Some(line(&mut input, &mut buffer, ROW_INPUT_LIMIT));
+        }
+        match bounded_line(&mut input, &mut buffer, ROW_INPUT_LIMIT) {
+            Ok(0) => None,
+            Ok(_) => Some(Err(invalid("Snapshot import has extra rows"))),
+            Err(error) => Some(Err(error)),
+        }
+    });
+    write_snapshot(
+        path,
+        manifest,
+        rows,
+        max_bytes,
+        previous,
+        |phase| match phase {
+            BuildPhase::Publish => Ok(()),
+            phase => checkpoint(phase),
+        },
+    )
+}
+
+pub(crate) fn write_snapshot(
+    path: &Path,
+    manifest: InputHeader,
+    mut rows: impl Iterator<Item = io::Result<InputRow>>,
+    max_bytes: Option<u64>,
+    previous: Option<&Snapshot>,
+    mut checkpoint: impl FnMut(BuildPhase) -> io::Result<()>,
+) -> io::Result<()> {
     if manifest.scope <= 0 || manifest.generation <= 0 || manifest.root.is_empty() {
         return Err(invalid("Snapshot import header has an invalid identity"));
     }
@@ -825,7 +859,10 @@ fn build_with(
     let mut previous: Option<(String, i64)> = None;
     let mut extensions = BTreeMap::new();
     for _ in 0..manifest.rows {
-        let record: InputRow = line(&mut input, &mut buffer, ROW_INPUT_LIMIT)?;
+        let record = rows
+            .next()
+            .transpose()?
+            .ok_or_else(|| invalid("Snapshot import ended early"))?;
         if record.0 <= 0
             || record.1 as usize >= manifest.directories.len()
             || previous
@@ -849,7 +886,7 @@ fn build_with(
         previous = Some((record.3.clone(), record.0));
         write_row(&mut arena, record, &mut extensions, &mut cold_rows)?;
     }
-    if bounded_line(&mut input, &mut buffer, ROW_INPUT_LIMIT)? != 0 {
+    if rows.next().transpose()?.is_some() {
         return Err(invalid("Snapshot import has extra rows"));
     }
     checkpoint(BuildPhase::BodyFlush)?;
@@ -901,6 +938,7 @@ fn build_with(
     let _publication_pins = source_identity
         .map(|(volume, file_id)| source::pin(source_path, volume, file_id))
         .transpose()?;
+    checkpoint(BuildPhase::Publish)?;
     destination.publish(stage)
 }
 

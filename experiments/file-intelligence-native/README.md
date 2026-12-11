@@ -2,7 +2,7 @@
 
 This package builds a stand-alone Rust executable with no SQLite dependency. It
 runs on Windows x64 and exercises a persisted metadata format in owned test
-profiles. It has no Studio, scanner, watcher, installer or production-store
+profiles. It has no Studio, watcher, installer or production-store
 entry point.
 
 The importer takes a bounded JSON Lines stream from a generated fixture or an owned scan export. It
@@ -57,11 +57,37 @@ through the existing no-replace publish. Coverage records the supplied
 scanner observation. It does not prove that the imported rows still describe
 the current directory.
 
-Both formats remain queryable as cached observations while the source is
+All supported formats remain queryable as cached observations while the source is
 unavailable or replaced. A version 2 snapshot cannot authorize a refresh
 because it lacks a source binding. The fixture verifies the previous filename,
 file identity, checksum and cached query after interrupted or refused refresh.
 No active-generation pointer, watcher or automatic rollback is introduced.
+
+### Direct Windows scan
+
+`scan <root> <snapshot> <scope> 1` writes the first timed source-bound
+generation. `refresh-scan <root> <previous> <snapshot> <scope> <generation>`
+checks the exact root identity, volume and adjacent generation. The source and
+destination directories must be disjoint. The commands reuse the production
+Win32 traversal and feed typed rows to the same FIDX snapshot writer. This
+path needs neither a SQLite database nor a JSONL export. The experiment keeps
+a private row buffer for sorting and refuses work above 100,000 collected rows
+and directory IDs combined or 16 MiB of estimated string payload. The payload
+limit excludes allocator and snapshot-writer overhead.
+
+The test owner holds stdin open during scanning and writing. The
+`ready_to_publish` checkpoint provides a fresh challenge on stderr. To authorize
+the staged rename, reply with ASCII `P` followed by the 16 raw challenge bytes.
+A closed pipe, an incorrect response or a timeout leaves the previous
+generation in place. The normal FIDX write checks and full reader
+verification still apply. The test command reports an observation receipt on
+stdout after publication. If the receipt is lost after the rename, the owner
+must reopen the intended generation before considering another operation.
+
+The qualification uses disposable NTFS fixtures. Studio, live FIDX
+reconciliation, active-generation selection and production defaults are
+outside this experimental entry point.
+
 
 ### Reading two committed observations
 
