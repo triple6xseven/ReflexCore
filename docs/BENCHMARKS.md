@@ -2,6 +2,560 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX Pause, Stop, and Stale lifecycle
+
+An owned Windows NTFS run reopened the same scope from separate processes.
+Pause and Stop remained visible after the existing worker exited and while
+external source files changed. Terminating the exact monitoring process
+left an enabled scope Stale. An idle legacy watcher sample did not clear
+it. Explicit monitored Resume re-armed the native watcher and committed a
+verified replacement snapshot containing changes made without a listener.
+A delivered native event made the running scope Stale, preserving the
+committed snapshot. A competing worker and a late publication after Stop
+were refused.
+
+In three primary runs each observed generation held two to five files.
+Pause to worker exit took 163–185 ms and Stop to worker exit took 48–61 ms
+for live idle watchers. Resume samples took 59–84 ms from launch
+through scan and publication to the first reply. In a separate quiet-window
+run the owned observer expired 30.10 seconds after invocation. A fresh
+status process reported Stale with `watch_expired`, and explicit Resume
+verified a file created after expiry. These small fixtures establish no
+latency distribution for large scopes or staged cancellation.
+
+Source replacement, a multiply linked control file and an incomplete
+journal record refused safely. Independent readback checked all six sealed
+generations in the primary runs, with unchanged source files in every run.
+
+The automated fixture tests real missed changes while a listener is
+absent and one real delivered event. Native buffer overflow, sustained
+background resource use, interrupted physical writes, and multi-session
+monitoring remain unqualified. The shipped SQLite backend is untouched.
+
+## Experimental FIDX notification sampling and explicit resume
+
+One standard-user Windows NTFS run used a generated scope with two to four
+files. An external create after watcher readiness produced a real native
+notification. An idle sample following an unwatched edit returned
+`no_hint_observed`. The previous committed rows remained readable. Explicit
+resume then captured the missed rename, removal and size change. After
+terminating an owned watcher, another resume captured a file created in
+the unwatched interval.
+
+A second native observer verified an external edit at the publication
+barrier. The writer refused the staged snapshot and preserved the committed
+pair. A clean retry published, and a competing writer for the superseded
+generation refused. Replacing the source directory at the same path made
+watch sampling unavailable and blocked resume. The harness independently
+compared row names and sizes, checked source identity and digests, and
+removed the fixture.
+
+Four successful resume process runs took 43.42–48.04 ms including startup,
+enumeration, synchronization, publication, and exit. Peak working set was
+about 5.26 MiB for those runs. The live-create observer took 39.16 ms from
+invocation to exit. These single fixture measurements do not establish a
+latency distribution or large-scope resource cost.
+
+The native tests inject a notification loss or error to verify fail-closed
+publication. This Windows run did not induce a native buffer overflow. The
+final notification sample precedes the rename and does not provide an atomic
+filesystem snapshot. Persistent Pause and Stop, unattended monitoring and
+Studio integration remain pending. The installed backend remains SQLite.
+
+## Experimental FIDX managed generation qualification
+
+A Windows NTFS fixture initialized an empty private scope and started two
+independent writers at the synchronized publication barrier. One completed
+the committed rename. The competing writer refused the changed generation.
+An earlier bootstrap writer also refused after the scope advanced and
+retention made its original target name vacant. Owner EOF and process
+termination before rename preserved the previous pair. Closing the stdout
+read endpoint before allowing a valid rename produced exit code 1. A new
+active process still opened generations 3 and 2 from disk.
+
+Retention deferred an older mapped generation and removed it only after
+the reader closed. A checksum-corrupt newest file refused active selection
+and left the previous known pair intact. A misnamed file, a copied scope,
+an individually valid but unmanaged FIDX file and a stale retention request
+also refused. The eighth committed generation blocked another publication
+until explicit retirement reclaimed space. Owner fixtures confirmed that
+staged and unrelated files were left untouched by maintenance and source
+observations were unchanged.
+
+The four one-process active readbacks on the tiny owned fixture took
+29.57–37.13 ms from invocation to reply and exit. The two competing prepared
+stages occupied 496 bytes each according to Windows allocation information.
+These small-file observations exclude the scope directory and filesystem
+bookkeeping. They do not measure write throughput, live monitoring or
+holding many concurrent stages. Both fixture roots and compile scratch were
+removed. The installed backend remains SQLite.
+
+## Experimental FIDX direct NTFS publication
+
+The standalone Windows binary reuses the native Win32 traversal and passes
+typed metadata to the FIDX writer. Its private test profile remained empty.
+The reference SQL scanner ran independently in a disposable fixture for order,
+row and coverage comparison. On 2,048 generated files plus control entries,
+the three committed generations contained 2,062, 2,063 and 2,063 rows with
+complete, complete and partial coverage. Launch through authorized publication
+and exit took 55.5, 54.9 and 50.2 ms in one run each. Native process lifetime
+peak working sets were 5.67, 5.73 and 6.03 MiB. Each final snapshot allocated
+260 KiB. The largest staged file in the three sampled commit barriers
+allocated 296 KiB. These are isolated writer observations and do not estimate
+latency or resource use at the collection cap or a full drive.
+
+Exact Windows readback verified Unicode, ordered rows, hard-link identities,
+source preservation, root replacement refusal, and retention of the prior pair
+after owner EOF or an invalid early acknowledgment. The original buffered
+acknowledgment reproduced unintended publication and was preserved; the new
+challenge is issued after sync. A Cyrillic file selected from the direct
+snapshot returned independently verified SHA-256, keyword counts and a date
+cutoff. No semantic embedding, background content indexing or production
+cutover is qualified. The existing SQLite native fixtures also passed Live
+Index and scope maintenance with the shared traversal.
+
+
+## Experimental FIDX v4 observation binding
+
+Two completed scans of the same disposable Windows NTFS root supplied their
+generation-bound UTC observation times. The experimental writer sealed those
+times with the existing whole-file checksum. A new process reopened the chosen
+pair and reported both coverages. Untimed legacy generations, missing and
+incompatible baselines, partial coverage and corrupted time fields were
+exercised separately. This fixture measures the stored observation contract.
+A row-level difference and installed Studio behavior remain separate gates.
+
+A matched search regression repeated the existing protocol with 100,000
+synthetic records, 21 warm samples per case and three cold-process samples for
+selected cases with the normal OS file cache. All 14 workload outputs matched
+the shipped SQLite reference and the previous FIDX build on the legacy
+search format. FIDX warm first-page p95 for the previous and candidate build
+was 0.225/0.252 ms for exact, 0.954/1.006 ms for common substring, 2.531/2.290 ms
+for a miss, 1.369/1.647 ms for narrow filters and 3.604/3.282 ms for broad
+ranking. Common-substring lifetime peak working-set p95 was 13.67/14.01 MiB.
+Narrow-filter terminal p95 moved from 1.779 to 2.200 ms. These measurements
+report observed variation on the tested host and do not establish an overall
+speedup, v4 pair scaling or readiness for a production cutover.
+
+
+## Experimental FIDX v3 selected text content
+
+A real standard-user Windows scan produced a bound FIDX v3 snapshot of an
+owned NTFS folder. Six explicitly selected UTF-8 TXT/Markdown files yielded
+four matches for two Cyrillic whole words. A file with just one of the
+requested words did not match. Independent digest and count witnesses
+verified two byte-identical copies, and the optional modification cutoff
+excluded the older match. The local one-shot request took 34.81 ms including
+process start and full snapshot validation. This is one small fixture sample.
+
+Incorrect scope, generation, missing or repeated IDs, repeated keywords,
+invalid UTF-8, control bytes, unsupported extensions and oversized input
+were refused without partial output. The tests independently replaced a file
+while preserving its original size and modification time, and redirected a
+parent to the original file through a junction. Both reads were refused.
+Corruption outside the selected result failed the full snapshot checksum.
+The fixture source witnesses and original snapshot remained intact and the
+owned fixture was removed. The prior source-bound refresh witness passed
+again on the same candidate, including version 2 parity.
+
+Run `py -B tasks/Test-FidxContent.py <candidate.exe> <exact-v144-reflexcore.exe> --sha256 <digest>`.
+
+## Experimental FIDX v3 refresh with two real NTFS scans
+
+The qualified v144 scanner read a generated NTFS tree twice. A single
+read-only SQLite transaction exported each generation's volume, root file
+ID, coverage and ordered rows. On the exact v153 executable, the first
+export built a source-bound snapshot and the second refreshed it. All 2,487
+and 2,488 ordered rows agreed with the SQLite reference. Independent Windows
+enumeration checked paths, counts and metadata. The second scan observed a
+move with retained identity, new identity at the old name, deletion, creation
+and a change from 3 to 30 bytes. Both generations reported partial coverage
+because the scanner skipped the owned junction.
+
+One normal scan and write were timed for each generation on the same machine.
+Scan wall time includes process startup and exit. The scanner's own measured
+operation was 34 and 30 ms. Writer wall time includes process startup, replay
+of a frozen export, sync and exit. Generation 2 also validates generation 1.
+
+- Generation 1: scan 383.83 ms, export 35.68 ms, FIDX write 91.67 ms.
+  Scanner and writer lifetime peak working sets were 9.83 and 4.63 MiB.
+- Generation 2: scan 93.95 ms, export 19.53 ms, FIDX refresh 42.67 ms.
+  Scanner and writer lifetime peak working sets were 9.79 and 4.96 MiB.
+- Each snapshot used 324 KiB of allocation. The largest observed generation 2
+  coexistence sample (both snapshots, the frozen export and isolated SQLite
+  files) was 1.44 MiB. One allocation sample was unavailable during the write.
+  Writer sampled private commit was 1.96 and 1.97 MiB.
+- Seven paired, warmed exact-name requests per generation gave FIDX median
+  first page and terminal times of 0.18/0.30 and 0.21/0.32 ms. SQLite measured
+  5.13/6.46 and 4.94/6.61 ms. FIDX current working set was about 4.51 MiB.
+
+A separate refresh held EOF after feeding generation 2. An existing reader
+served generation 1 while the exact writer and stage were live, then served
+it again after publication and refused a generation 2 request on that reader.
+At the held boundary the reader and writer working sets were 4.51 and
+4.96 MiB, measured separately. The held and normal writes produced identical
+generation 2 bytes. The entire previous file retained its identity and
+digest. Bit-flipped bytes outside the exact result caused a checksum refusal
+before any response. Test files and both snapshots were removed.
+
+The timing describes one bounded fixture with ordinary Windows cache state.
+It does not establish a general refreshed-scan speedup, a disk-usage ceiling,
+or live watcher continuity. Run
+`py -B tasks/Test-FidxScannerV3.py <exact-v153-fidx.exe> <exact-v144-reflexcore.exe>`
+to reproduce the measured path with a new owned scope.
+
+## Experimental FIDX v3 source-bound refresh
+
+A standard-user Windows fixture submitted two generations for a generated
+local NTFS directory. The old snapshot stayed byte-identical and independently
+queryable after truncated input, a missing root, a replacement at the same
+path and a terminated writer. A refresh input carrying the replacement's
+genuine identity could not update the original scope. Both directory and
+ancestor rename attempts against the live writer returned Windows sharing
+violation 32. The fixture held back the rest of the refresh stream, witnessed
+the exact staged object and terminated its owner. Recovery marked only that
+orphan through the verified handle. After the original root was restored,
+generation 2 published to a new filename and served the expected changed row.
+The old generation still served its row.
+
+The version 2 layout remained byte-identical to exact v149 on equal input and
+remained readable. Using it as the previous generation for refresh was refused.
+Bit flips in the source binding and in payload outside the exact result
+prevented all output. A separately resealed snapshot with an invalid coverage
+value was also refused. Both source fixture trees retained their witnessed
+identities and file contents.
+
+The reader still validates full snapshot integrity. The fixture covers bounded
+import and named generations with read-only cached queries. It does not qualify
+automatic selection, source change reconciliation, power-loss durability or
+production migration.
+
+Run `py -B tasks/Test-FidxRefresh.py <current-native.exe> --sha256 <digest> --legacy-v149 <exact-v149-native.exe>`.
+
+## Experimental FIDX v2 parity on a real Windows filesystem scan
+
+The qualified v144 scanner read 328 generated NTFS entries in an isolated
+profile and skipped one junction. An independent native enumeration
+checked entry metadata and counts. The exact v149 importer replayed one
+frozen export of that SQLite generation. The FIDX reader returned the
+same ordered rows and exact totals as the v144 process on all nine query
+shapes, including Unicode, duplicate names, hard-link aliases, a long
+path, ranked metadata filters and pagination. Both refused a stale
+generation. FIDX served the same snapshot with the fixture SQLite files
+absent, and rejected a truncated import while preserving the previous
+snapshot. Source identities and file contents remained unchanged.
+The qualified store refused fresh inspection after a separate root
+replacement. The FIDX snapshot has no equivalent root identity or
+coverage field.
+
+There were six paired warm samples per shape and four cold-process
+samples for exact Unicode and ranked filters. These are medians,
+including native transport, on one small generated scope (Ryzen 5 4600H).
+
+- Warm exact first page and terminal: SQLite 5.30 and 6.46 ms, FIDX
+  0.20 and 0.33 ms. Median current working set was 8.67 and 4.20 MiB.
+- Warm ranked filters: SQLite 6.10 and 7.53 ms, FIDX 0.50 and 0.81 ms.
+  Median current working set was 8.82 and 4.59 MiB.
+- Cold-process exact first page: SQLite 38.88 ms, FIDX 26.68 ms.
+- The SQLite main file used 108 KiB of allocation. With the shared
+  memory file and empty WAL it used 140 KiB. FIDX used 56 KiB.
+
+The scan took 517.1 ms including process startup and exit. Export took
+6.31 ms. FIDX import took 130.35 ms including process startup, pipe
+transfer, output publication and exit. These results cover a scan
+followed by immutable snapshot search. Large-scope regressions, live
+reconciliation, interrupted refresh and migration remain separate gates.
+
+On standard-user Windows, run
+`py -B tasks/Test-FidxScannerParity.py <exact-v149-native.exe> <exact-v144-reflexcore.exe>`.
+The harness verifies executable digests, uses owned fixture profiles,
+retains the raw qualification receipt and removes generated files.
+
+## Experimental FIDX v2 staged-file recovery
+
+A standard-user Windows witness ran the exact v149 executable in an
+owned directory. It captured the writer process handle and the staged
+file's volume serial and 128-bit file ID before termination. The witness
+kept an unknown stage, kept the live writer's stage, and kept a different
+file placed at the witnessed name. After the exact owner exited, it used
+the matching file handle to remove only the proved orphan. A separate
+destination collision preserved the other writer's bytes. A new snapshot
+reopened through the real reader and returned the independently expected
+scope, generation, result ID and count. The owned fixture retired its
+six recorded paths and 2,007,382 logical bytes.
+
+Run `py -B tasks/Test-FidxStageRecovery.py <exact-v149-native.exe>`.
+The fixture requires a live receipt and a supported local Windows file
+identity. It establishes no general recovery for stages whose ownership
+receipt was lost, directory-sweep cleanup or power-loss durability.
+The production store does not use this experiment.
+
+## Experimental FIDX v2 storage admission and publication
+
+The Windows importer takes the smaller of caller-available space on the
+target volume, the 512 MiB format cap and the requested logical-byte limit.
+A named stage in the destination directory holds the single payload.
+After sealing and syncing it, the writer publishes the held file by
+same-volume rename with replacement disabled. The reader keeps its
+existing full validation. Free-space sampling provides no reservation
+against concurrent writers, quotas or allocation overhead.
+
+A standard-user Windows fixture replayed the same 100,004 records through
+three rotated exact v148 A/A and candidate runs. All nine snapshots were
+byte-identical. The final snapshot measured 9,689,052 logical bytes and
+9,691,136 allocated bytes. The sampler observed the stage in all candidate
+runs. Its maximum observed allocation for stage or final was 9,691,136
+bytes, with two to three sharing-related sample gaps per run. Maximum
+observed coexistence with the frozen export and SQLite fixture was
+35,774,464 allocated bytes. The process did not create an additional payload
+copy. These samples do not set a bound on filesystem allocation overhead.
+
+A CLI budget of 1 byte refused before staging. A limit one byte below the
+exact output length refused during import and cleaned the stage. An owned
+process killed before EOF left its final path absent and a 5,863,978-byte
+stage. That exact file refused both serve and build, and the fixture owner
+verified and removed it. Eight Rust tests also exercised an exact-fit budget,
+injected disk-full and sync-path errors, and a late destination collision.
+The provisional stage was removed after handled failures. A 100,004-row
+reader cohort matched exact v148 and qualified v144 across 17 search cases.
+
+Reproduce with the README command and
+`--native-reference <exact-v148-native.exe> --import-only --rows 100000 --samples 3`.
+The physical drive was left in ordinary operation. Real volume exhaustion,
+crash durability after a successful rename and automatic stage recovery
+remain unqualified. The working index was outside the experiment.
+
+## Experimental FIDX v2 importer memory
+
+The importer now writes the fixed sections directly at their final offsets
+through bounded buffers on the same handle. It retains the packed keys in
+chunks until the arena length is known. There is no auxiliary disk file.
+The heap still scales with the packed-key bytes and bounded header and
+extension data. The importer hashes the completed payload from the output
+file and checks its length before writing the header. The reader and
+whole-snapshot validation are unchanged.
+
+On the same Windows 11 Ryzen 5 4600H, one frozen JSONL export of 1,000,004
+generated rows was replayed into the exact v147 binary and the candidate.
+Each of the three rotated trials ran v147 A, v147 A-repeat and the candidate.
+All nine output files had the same SHA-256 and occupied 92.09 MiB. The
+timing interval includes process startup, replay through stdin, persistence
+and process exit. It excludes generating the export. Values below are medians
+within each arm, in v147 A / v147 A-repeat / candidate order.
+
+- Peak working set was 77.12 / 77.13 / 22.29 MiB.
+- Win32 lifetime PeakPagefileUsage was 98.41 / 98.43 / 19.62 MiB.
+- Maximum sampled private commit was 84.38 / 84.38 / 19.11 MiB. This is a
+  sampled lower bound on the peak, independent of the lifetime counter.
+- CPU time was 875 / 859 / 891 ms and all process page faults were
+  26,649 / 26,640 / 5,894.
+- Wall time was 2.96 / 3.53 / 3.55 seconds. The A/A variation and three
+  samples per arm limit conclusions about elapsed time.
+
+A separate controlled interruption observed an arena write before input
+EOF and terminated the owned process. The candidate refused to open or
+reuse the partial output, whose file identity and SHA-256 remained stable
+until the fixture owner removed it. A 100,004-row comparison against exact
+v147 and v144 passed all 17 search cases and matched the FIDX output bytes.
+Five Rust tests include cross-buffer writes, truncated input, corruption and
+the mapping ownership boundary.
+
+Reproduce with the README harness command and add
+`--native-reference <exact-v147-native.exe> --import-only --rows 1000000 --samples 3`.
+Use `--ranked-only-measurement --rows 100000 --samples 3 --cold-samples 0`
+in place of the import-only run for reader parity. The benchmark uses
+owned synthetic scopes and an isolated profile. No installed path uses FIDX.
+
+## Experimental FIDX v2 metadata access
+
+The FIDX reader now fetches only the fields needed by active filters and the
+chosen sort. Numeric ranking reads the selected value and the row ID. Path
+ranking reads the folded directory and filename keys. The reader decodes full
+rows for returned entries. Both serve modes keep the existing whole-file
+digest and structural validation. The importer and on-disk format are unchanged.
+The two FIDX builds produced byte-identical snapshots occupying 92.09 MiB.
+
+The Windows 11 Ryzen 5 4600H comparison uses the exact v146 executable
+(source 0104f2ca1998aea139dce2bd1a184e54c9037ca2), the candidate and the
+qualified v144 SQLite reference. Each mode verifies 17 parity cases on
+1,000,004 generated rows, including Unicode aliases, both null orders and
+a ranked page at offset 4,500. Both modes refused stale generations and
+preserved the generated sources. The six measured warm workloads use
+21 rotated samples per arm. Cold process medians use seven samples with
+normal OS file caching. Latencies cover native framing and exclude Studio.
+
+With the original resident mapping, FIDX v146 to candidate warm p95
+first-page and exact-terminal times in milliseconds were:
+
+- Selective size rank (5,209 matches), 42.04/42.63 to 9.76/10.21.
+- Broad size rank (250,002 matches), 58.62/59.18 to 18.84/19.50.
+- Deep size rank (250,002 matches), 172.36/172.68 to 73.96/74.47.
+- Modification range (11,238 matches), 41.92/42.37 to 7.64/8.01.
+- Name order with a minimum size (1,003 matches), 2.63/40.49 to 1.19/8.40.
+
+FIDX v146 A/A p95 first-page ranges were 43.05–44.38 ms for the selective
+rank, 57.48–58.19 ms for the broad rank and 164.43–165.79 ms for the deep
+rank. Broad-rank CPU p95 fell from 62.50 to 31.25 ms and deep-rank CPU p95
+from 171.88 to 78.12 ms. These process CPU samples have 15.625 ms resolution.
+On the broad rank, current working set stayed near 97 MiB (96.77 to 96.73)
+and process-lifetime peak stayed near 97 MiB (96.80 to 96.82). Private commit
+was 1.62 to 1.61 MiB and request page faults were 54 to 61. The deep rank
+showed 96.76 to 96.41 MiB current and 98.52 to 98.24 MiB lifetime peak.
+
+Cold exact median first-page latency was 133.99 to 135.45 ms, with 38.10 ms
+for v144. Cold broad-rank median first page fell from 189.41 to 152.58 ms.
+The candidate broad-rank warm first page is still slower than v144
+(15.13 ms p95), and the deep page remains slower than v144 (36.11 ms p95).
+Every FIDX ranked page computes the exact total within the ranking pass.
+
+With the same experimental remap mode on both builds, the broad rank
+improved from 58.99/59.46 to 19.27/19.82 ms at warm p95. Current working set
+dropped from 96.73 to 54.38 MiB. Lifetime peak was 96.81 to 95.98 MiB
+and private commit was 1.56 to 1.62 MiB. The deep page improved from
+164.76/165.24 to 63.84/64.48 ms, and current working set fell from 96.75 to
+54.41 MiB. The path-ranked query still needs both folded key sections and
+had a current working set of 75.57 MiB. Cold broad-rank page latency fell
+from 232.93 to 181.51 ms and median request all-fault counts fell from
+48,430 to 37,568. Cold exact page latency was 154.22 to 152.97 ms, versus
+39.33 ms for v144. Full validation still sets the process lifetime peak.
+
+Reproduce with the experimental README harness command and add
+`--native-reference <exact-v146-native.exe> --ranked-only-measurement`.
+Use `--rows 1000000 --samples 21 --cold-samples 7` and set both
+`--reference-mode` and `--candidate-mode` to the same mode,
+`serve` or `serve-remap`. Raw measurements and negative controls are in the
+local qualification receipts. No installed or production path uses FIDX.
+
+## Experimental FIDX v2 name layout
+
+The v2 experiment moves folded keys out of cold metadata into one packed
+UTF-8 lane. A 32-bit end offset per implicit ordinal delimits a key and the
+same ordinal locates its 52-byte metadata row. The key is stored once.
+The reader still digests and validates the whole immutable file before any
+query. A separate experimental mode remaps the verified file through the
+same still-open deny-write handle. It changes residency, with the same
+validation and lifetime peak. No production path uses either mode.
+
+The three-way Windows control uses exact v144, exact FIDX v1 and v2 on the
+same generated metadata stream, with rotated order, recorded A/A controls,
+21 warm trials per primary workload and 7 cold process samples for measured
+primary cases. There are 14 parity cases at each scale. These intervals
+include the native request and output protocol and exclude Studio. Cold
+processes leave the OS file cache in its normal state.
+
+At 1M generated rows plus four controls, stable allocated size for SQLite,
+FIDX v1 and FIDX v2 is 149.42, 95.90 and 92.09 MiB. The layout-only common
+substring p95 first-page/terminal times are 7.31/137.32, 1.11/31.36 and
+0.99/29.67 ms. For no matches the same timings are 133.78/245.37,
+15.25/15.41 and 14.14/14.23 ms. The rare terminal p95 regressed from 27.99
+to 31.07 ms between v1 and v2. For the broad ranked workload, first-page
+p95 is 15.25, 56.17 and 59.17 ms and terminal p95 is 757.26, 56.97
+and 59.49 ms. Both native loops compute the exact total within ranking.
+
+Cold exact median first-page latency is 37.25, 136.79 and 134.41 ms.
+Common-query p95 current working set is 9.44, 100.54 and 96.64 MiB.
+The corresponding peak working sets are 18.15, 100.62 and 96.71 MiB
+and private commit is 2.68, 1.64 and 1.53 MiB. Common CPU p95 is
+140.625, 31.25 and 31.25 ms. Warm request page fault deltas (all faults)
+have p95 2,298, 49 and 59. Cold exact median all-fault counts are 2,303,
+25,706 and 24,727.
+
+FIDX v1 and v2 fixture import took 10.30 and 11.07 seconds. This includes
+reading the same SQLite export, pipe transport and publication, and excludes
+filesystem enumeration. Lifetime importer working set rose from 57.74
+to 77.11 MiB and its peak pagefile usage from 54.53 to 98.44 MiB.
+The packed lane uses an additional buffered string section during import.
+The sampled coexistence of v144, v1 and v2 artifacts reached 337.44 MiB.
+
+A separate small exact-search witness with a pinned Windows file handle and
+trusted manifest root validates scoped integrity behavior. It rejects
+required-block corruption, cross-block order inversions, malformed offsets
+or strings and stale scope/generation. It can return an unaffected result
+when an unrelated block is corrupt and refuses that block when requested.
+Whole-file validation rejects the same generation at open. Neither default
+v2 nor the remap experiment adopts this deferred detection boundary.
+
+
+The remap cohort repeats the 1M comparison without changing the snapshot
+format or digest validation. On the common query v1 and v2 remap p95
+current working sets were 100.53 and 25.90 MiB. Peak working sets were
+100.61 and 96.00 MiB, and private commit was 1.63 and 1.55 MiB. Common
+warm p95 first-page/terminal latency was 0.95/30.93 versus 1.03/29.69 ms.
+Cold exact median first-page latency was 39.01 ms in SQLite, 139.13 ms
+in v1 and 152.87 ms with remap. Common cold median fault counts were
+4,634, 25,783 and 30,267. The broad ranked warm first-page p95 was
+15.55, 56.32 and 58.96 ms. With remap its p95 current working set reached
+96.73 MiB and cold median first-page latency reached 234.76 ms.
+The compact layout and remap remain experimental. The cold startup, peak
+and ranked first-page regressions block promotion.
+
+
+## Experimental native File Intelligence snapshot
+
+This isolated Windows experiment compares the exact deployed v144 runtime at
+43bf8cc54213d72e087d8fbfe5078b4223d7747b with the stand-alone Rust package in
+experiments/file-intelligence-native. There is no SQLite dependency in the
+candidate executable. Its search session reopens a persisted read-only binary
+snapshot. The comparison used an AMD Ryzen 5 4600H, Windows x64 build 26300,
+and generated metadata for 100,000 and 1,000,000 entries plus four controls.
+Each primary workload used 21 interleaved pairs after warmup. A/A controls
+used seven pairs per arm. Cold-process measurements used seven pairs without
+flushing the OS cache. These are native process boundaries, excluding WPF.
+
+At one million entries, the following process-plus-protocol p95 values measure
+time to first page and to the final exact total in milliseconds.
+
+| Workload | v144 first | Native first | v144 terminal | Native terminal |
+| --- | ---: | ---: | ---: | ---: |
+| Exact name | 6.19 | 0.24 | 7.38 | 0.38 |
+| Common substring | 7.87 | 1.02 | 136.48 | 31.68 |
+| Rare substring | 6.90 | 1.12 | 138.16 | 26.66 |
+| No matches | 131.24 | 13.98 | 250.10 | 14.06 |
+| Narrow combined filter, size sort | 31.45 | 41.75 | 64.19 | 42.40 |
+| Broad combined filter, size sort | 19.51 | 55.98 | 893.45 | 56.51 |
+| Late page, name sort | 162.01 | 15.73 | 283.15 | 29.86 |
+
+The ranked native branch counts during the ranking pass. Its post-preview
+counter time cannot be compared directly to v144's separate exact-count
+operation. For the common query, p95 child CPU time was 140.625 versus 31.25 ms.
+Its p95 current working set was 9.46 versus 100.55 MiB, and lifetime peak
+working set was 18.33 versus 100.63 MiB. Private commit was 3.70 versus
+1.59 MiB. The mapped resident pages explain the difference between the
+candidate's working set and private commit. They still use physical memory.
+
+Cold-process median to first page was 36.80 versus 137.96 ms for an exact name
+and 38.85 versus 136.51 ms for a common substring. The native process
+checksums and validates the whole mapping on open and retains it for its
+lifetime. v144 opens and validates its database for each framed request while
+retaining the worker. At 100,000 entries, common first-page p95 was
+7.77 versus 0.79 ms and current working set was 9.39 versus 14.25 MiB.
+
+Allocated steady artifacts were 14.69 versus 9.63 MiB at 100,000, and 149.42
+versus 95.90 MiB at one million, a 35.8% reduction at the larger scale. The
+observed native artifact high water during import was 96.31 MiB, and it was
+245.76 MiB with the reference file still present. SQLite fixture construction
+peaked at 300.04 MiB allocated in the sampled main file and sidecars.
+Construction and import are different pipelines. The native figure excludes
+the original SQLite build. The samples do not bound SQLite sort scratch or
+production migration storage.
+
+All 14 shapes matched ordered rows, metadata and totals at both scales.
+Controls included Unicode, aliases, NULLS LAST, late pages and directory
+selection. The probe refused a stale generation, searched after the owned
+SQLite files were displaced and verified the reference digest and source
+witness after the run. The two Rust tests also covered interrupted import,
+corrupt data, overwrite refusal and sharing of a live view. A separate bundled
+v144 WAL fixture held a native preview reader through three native refresh
+commits. The WAL reached 309,032 logical and 327,680 allocated bytes before
+release. This fixture used 288 generated source files. Its observed high
+water does not establish a resource cap.
+
+The experiment stays behind its own command line. The working-set increase,
+cold startup and ranked first-page regressions fail the deployment gate.
+The next experiment isolates hot keys from full metadata and separately tests
+chunk validation and reader retirement, using these raw samples as the control.
+
+
 ## File Intelligence selective exact counts
 
 A paired Windows subprocess benchmark compared reused native search

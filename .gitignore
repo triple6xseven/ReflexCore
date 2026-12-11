@@ -1,6 +1,7 @@
 /data/
 /backups/
 /target/
+/experiments/file-intelligence-native/target/
 /assets/
 *.backup-*
 *.log
@@ -69,6 +70,8 @@
 !/tasks/Test-FileIntelligence-SearchSession.py
 !/tasks/Test-FileIntelligence-Scope.py
 !/tasks/Measure-FileIntelligence-CountPlan.py
+!/tasks/Measure-FileIntelligence-Native.py
+!/tasks/Test-FileIntelligence-NativePressure.py
 !/tasks/Test-HandoffDraft.ps1
 !/tasks/Measure-Queue.ps1
 !/tasks/Measure-TaskStop.ps1
