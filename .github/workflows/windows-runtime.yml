@@ -35,7 +35,8 @@ jobs:
           $digest = (Get-FileHash -LiteralPath $candidate).Hash
           python -B tasks/Test-FileIntelligence-Live.py $runtime
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -B tasks/Test-FidxDirectScan.py $candidate $runtime --sha256 $digest
+          $runtimeDigest = (Get-FileHash -LiteralPath $runtime).Hash
+          python -B tasks/Test-FidxDirectScan.py $candidate $runtime --sha256 $digest --baseline-sha256 $runtimeDigest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($case in 'ActiveGeneration', 'Freshness', 'Lifecycle') {
             python -B "tasks/Test-Fidx$case.py" $candidate --sha256 $digest

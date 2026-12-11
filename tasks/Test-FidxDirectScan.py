@@ -368,10 +368,12 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("--sha256", required=True, help="Expected exact FIDX candidate digest")
+    parser.add_argument("--baseline-sha256", default=native.BASELINE_SHA256,
+                        help="Expected SQLite reference digest (defaults to the historical baseline)")
     parser.add_argument("--files", type=int, default=128)
     args = parser.parse_args()
     candidate, baseline = (path.resolve(strict=True) for path in (args.candidate, args.baseline))
-    pinned = [(candidate, args.sha256.lower()), (baseline, native.BASELINE_SHA256)]
+    pinned = [(candidate, args.sha256.lower()), (baseline, args.baseline_sha256.lower())]
     fixture.require(os.name == "nt" and 32 <= args.files <= 2048
                     and all(fixture.sha256(path) == digest for path, digest in pinned),
                     "Use exact Windows executables and a bounded owned fixture")
