@@ -67,7 +67,8 @@ public sealed partial class StudioWindow
         readonly Button[] sections = new Button[4];
         readonly FrameworkElement[] views = new FrameworkElement[4];
         Button add, refresh, stopIndex, remove, previous, next, inspect, copyPath, openDirectory;
-        CancellationTokenSource scan, query, storage, inspection;
+        CancellationTokenSource scan, removal, query, storage, inspection;
+        Task<bool> scopeListing;
         bool shown, closed, listing, listLoaded, changingScopes, removing;
         int section, offset;
         bool descending;
@@ -117,6 +118,7 @@ public sealed partial class StudioWindow
             CloseMonitorWorkers();
             debounce.Stop();
             scan?.Cancel();
+            removal?.Cancel();
             query?.Cancel();
             storage?.Cancel();
             inspection?.Cancel();
@@ -148,16 +150,19 @@ public sealed partial class StudioWindow
                 message.Substring(7).Trim('"') : message;
         }
 
-        async Task ReloadScopes(long? preferred = null)
+        Task<bool> ReloadScopes(long? preferred = null) =>
+            scopeListing is { IsCompleted: false } ? scopeListing : scopeListing = LoadScopes(preferred);
+
+        async Task<bool> LoadScopes(long? preferred)
         {
-            if (listing || closed) return;
+            if (listing || closed) return false;
             listing = true;
             UpdateControls();
             var clock = Stopwatch.StartNew();
             try
             {
                 var response = await Run<ScopeList>("scopes", new { }, CancellationToken.None);
-                if (closed) return;
+                if (closed) return false;
                 if (response.scopes == null || response.scopes.Length > 1024 || response.index_bytes < 0 ||
                     response.cache != "snapshot" || response.scopes.Any(scope => scope == null || scope.id < 1 ||
                         scope.generation < 1 || String.IsNullOrWhiteSpace(scope.root) ||
@@ -195,10 +200,12 @@ public sealed partial class StudioWindow
                 listLoaded = true;
                 RestoreMonitoring(response.scopes);
                 ChooseScope();
+                return true;
             }
             catch (Exception error) when (IndexError(error))
             {
                 if (!closed) status.Text = "Could not read the file index. " + ReadableError(error);
+                return false;
             }
             finally
             {
@@ -311,30 +318,64 @@ public sealed partial class StudioWindow
             if (selected == null || scan != null || removing || listing || closed ||
                 monitorChanges.Contains(selected.id)) return;
             var target = selected;
+            using var cancel = new CancellationTokenSource();
+            removal = cancel;
             removing = true;
+            monitorChanges.Add(target.id);
+            status.Text = "Removing scope metadata…";
             UpdateControls();
+            string failure = null;
             try
             {
                 await StopMonitorWorker(target.id);
                 if (closed) return;
-                var result = await Run<RemoveResult>("remove", new { scope = target.id }, CancellationToken.None);
-                if (!result.removed) throw new InvalidDataException("The file index did not confirm removal.");
-                if (!closed)
-                {
-                    monitorActivity.Remove(target.id);
-                    status.Text = "Scope metadata removed from the index.";
-                    await ReloadScopes();
-                }
+                cancel.Token.ThrowIfCancellationRequested();
+                var result = await Run<RemoveResult>("remove",
+                    new { scope = target.id, cancel_on_disconnect = true }, cancel.Token);
+                if (!result.removed) failure = "The file index did not confirm removal.";
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                failure = "Removal stopped.";
             }
             catch (Exception error) when (IndexError(error))
             {
-                if (!closed)
+                failure = "Could not remove the scope. " + ReadableError(error);
+            }
+            finally
+            {
+                try
                 {
-                    status.Text = "Could not remove the scope. " + ReadableError(error);
-                    PresentMonitoring();
+                    if (scopeListing is { IsCompleted: false } pending) await pending;
+                    if (!closed && await ReloadScopes(target.id))
+                    {
+                        if (FindScope(target.id) == null)
+                        {
+                            monitorActivity.Remove(target.id);
+                            status.Text = "Scope metadata is no longer in the index.";
+                        }
+                        else status.Text = failure ?? "The scope is still listed in the index.";
+                        PresentMonitoring();
+                    }
+                    else if (!closed) status.Text = "Removal outcome could not be verified. " + status.Text;
+                }
+                finally
+                {
+                    removal = null;
+                    removing = false;
+                    monitorChanges.Remove(target.id);
+                    bool stopMonitoring = monitorStopRequested.Remove(target.id);
+                    UpdateControls();
+                    if (!closed && stopMonitoring && FindScope(target.id) is Scope remaining &&
+                        remaining.monitoring == "enabled")
+                    {
+                        string removalStatus = status.Text;
+                        await SetMonitoring(remaining, "disabled");
+                        if (!closed && status.Text.Length == 0) status.Text = removalStatus;
+                    }
+                    else if (!closed) FinishMonitoringClose();
                 }
             }
-            finally { removing = false; UpdateControls(); }
         }
 
         void QueueSearch(bool reset = true, bool keepRows = false)

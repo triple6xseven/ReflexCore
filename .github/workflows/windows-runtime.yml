@@ -20,6 +20,8 @@ jobs:
           python -B tasks/Test-FileIntelligence-Preview.py target/release/reflexcore.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B tasks/Test-FileIntelligence-SearchSession.py target/release/reflexcore.exe
+      - name: Verify atomic File Intelligence scope maintenance
+        run: python -B tasks/Test-FileIntelligence-Scope.py target/release/reflexcore.exe
       - name: Verify managed Model Console lifecycle against an isolated endpoint
         run: python tests/managed_console.py target/release/reflexcore.exe
       - name: Verify Shared Control provider bounds and common admission

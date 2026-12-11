@@ -14,7 +14,7 @@ Studio can show ordered results while the exact count is running. **Counting mat
 
 Studio starts a local search process on demand and reuses it across completed queries. Each request opens and validates the index and releases its read snapshot before the next request. The process retires after inactivity. Cancellation or an interrupted response retires the affected process, and the next search starts a fresh one. Watchers, refreshes and the one-shot command-line interface keep their existing lifecycle.
 
-**Refresh scope** takes another snapshot. The previous committed generation stays available while a refresh runs. **Stop indexing** requests cancellation of the owned worker. A cancellation before commit preserves the previous snapshot. **Remove scope** only removes index metadata. Source folders, file contents and shell preferences are read-only.
+**Refresh scope** takes another snapshot. The previous committed generation stays available while a refresh runs. **Stop indexing** requests cancellation of the owned worker. A cancellation before commit preserves the previous snapshot. **Remove scope** only removes index metadata. Source folders, file contents and shell preferences are read-only. Removing an area can be stopped through Studio. After a stop or transport error, Studio checks the persisted scope list before reporting the outcome. Refresh and removal can prepare compact SQLite index keys in their write transaction. Free pages remain available for reuse and the allocated file can stay the same size.
 
 ## Live monitoring
 

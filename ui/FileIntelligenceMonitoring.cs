@@ -277,6 +277,7 @@ public sealed partial class StudioWindow
         internal void StopAllFileWork()
         {
             StopIndex();
+            removal?.Cancel();
             stopBeforeRestore = true;
             var validScopes = scopes.ItemsSource as Scope[] ?? Array.Empty<Scope>();
             foreach (var scope in validScopes)
@@ -293,6 +294,7 @@ public sealed partial class StudioWindow
         {
             if (!MonitoringBusy()) return false;
             closingMonitoring = true;
+            removal?.Cancel();
             status.Text = "Waiting for file monitoring to stop…";
             CloseMonitorWorkers();
             UpdateControls();

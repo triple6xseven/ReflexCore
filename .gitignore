@@ -67,6 +67,7 @@
 !/tasks/Test-FileIntelligence-Live.py
 !/tasks/Test-FileIntelligence-Preview.py
 !/tasks/Test-FileIntelligence-SearchSession.py
+!/tasks/Test-FileIntelligence-Scope.py
 !/tasks/Test-HandoffDraft.ps1
 !/tasks/Measure-Queue.ps1
 !/tasks/Measure-TaskStop.ps1

@@ -132,12 +132,46 @@ pub(super) fn enable_writer(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn interruptible<T>(
+    db: &mut Connection,
+    stop: impl FnMut() -> bool + Send + 'static,
+    operation: impl FnOnce(&mut Connection) -> Result<T>,
+) -> Result<T> {
+    db.progress_handler(1_000, Some(stop))?;
+    let result = operation(db);
+    db.progress_handler(0, None::<fn() -> bool>)?;
+    // The interrupted hook can also interrupt a transaction's implicit rollback.
+    if !db.is_autocommit() {
+        db.execute_batch("ROLLBACK")?;
+    }
+    result
+}
+
 pub(super) fn prepare_parent_search(db: &Connection) -> Result<()> {
     // Additive and rollback-compatible. Called inside a snapshot write,
     // never from a search, listing, pause, or scope removal.
     db.execute_batch(
         "CREATE INDEX IF NOT EXISTS entry_parent_extension ON entry(scope,parent,extension)",
     )?;
+    Ok(())
+}
+
+pub(super) fn prepare_scope_maintenance(db: &Connection) -> Result<()> {
+    // SQLite already stores the rowid (our id) in each of these indexes.
+    // Reuse the old pages before allocating the parent lookup index.
+    let (legacy_name, legacy_size): (bool, bool) = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_index_info('entry_name') WHERE seqno=2 AND name='id'),
+                EXISTS(SELECT 1 FROM pragma_index_info('entry_size') WHERE seqno=2 AND name='id')",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if legacy_name {
+        db.execute_batch("DROP INDEX entry_name; CREATE INDEX entry_name ON entry(scope,name_key)")?;
+    }
+    if legacy_size {
+        db.execute_batch("DROP INDEX entry_size; CREATE INDEX entry_size ON entry(scope,size DESC)")?;
+    }
+    db.execute_batch("CREATE INDEX IF NOT EXISTS entry_directory_parent ON entry(parent)")?;
     Ok(())
 }
 
@@ -202,8 +236,8 @@ CREATE TABLE entry(
   is_directory INTEGER NOT NULL, size INTEGER, created INTEGER, modified INTEGER,
   attributes INTEGER NOT NULL, file_id TEXT
 );
-CREATE INDEX entry_name ON entry(scope, name_key, id);
-CREATE INDEX entry_size ON entry(scope, size DESC, id);
+CREATE INDEX entry_name ON entry(scope, name_key);
+CREATE INDEX entry_size ON entry(scope, size DESC);
 ";
 
 #[cfg(test)]
@@ -243,6 +277,59 @@ mod tests {
         ));
         assert!(db.is_autocommit());
         assert_eq!(search(&mut db, decode(request)?)?["total"], 4096);
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_scope_cascade_releases_transaction_and_preserves_index() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        db.execute_batch(SCHEMA)?;
+        db.execute_batch(
+            r"CREATE INDEX entry_parent_extension ON entry(scope,parent,extension);
+              INSERT INTO scope(id,root,generation,files,dirs,skipped,coverage,scanned_ms,elapsed_ms,logical)
+              VALUES (1,'C:\Target',7,4096,1,0,'complete',0,0,4096),
+                     (2,'C:\Retained',6,1,1,0,'complete',0,0,1);
+              INSERT INTO directory(id,scope,relative,path_key)
+              VALUES (1,1,'','C:\TARGET'), (2,2,'','C:\RETAINED');
+              WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4096)
+              INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,attributes)
+              SELECT 1,1,printf('file%d',i),printf('FILE%d',i),'',0,0 FROM n;
+              INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,attributes)
+              VALUES (2,2,'kept','KEPT','',0,0);",
+        )?;
+        prepare_scope_maintenance(&db)?;
+        let mut progress = 0;
+        let interrupted =
+            interruptible(
+                &mut db,
+                move || {
+                    progress += 1;
+                    progress >= 5
+                },
+                |db| {
+                    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                    tx.execute("UPDATE scope SET generation=99 WHERE id=2", [])?;
+                    tx.execute("DELETE FROM scope WHERE id=1", [])?;
+                    tx.commit()?;
+                    Ok(())
+                },
+            );
+        assert!(matches!(
+            interrupted.err().and_then(|error| error.downcast::<rusqlite::Error>().ok()).as_deref(),
+            Some(rusqlite::Error::SqliteFailure(error, _))
+                if error.code == rusqlite::ErrorCode::OperationInterrupted
+        ));
+        assert!(db.is_autocommit());
+        for (id, generation, files) in [(1, 7, 4096), (2, 6, 1)] {
+            let actual: (i64, i64) = db.query_row(
+                "SELECT generation,(SELECT count(*) FROM entry WHERE scope=?1)
+                 FROM scope WHERE id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(actual, (generation, files));
+        }
         Ok(())
     }
 }

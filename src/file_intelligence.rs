@@ -22,6 +22,7 @@ const MAX_DEPTH: usize = 96;
 const MAX_PAGE: u32 = 200;
 const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 const PREVIEW_TIMEOUT: Duration = Duration::from_secs(12);
+const REMOVE_TIMEOUT: Duration = Duration::from_secs(18);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +38,14 @@ struct Scan {
 #[serde(deny_unknown_fields)]
 struct ScopeRequest {
     scope: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Remove {
+    scope: i64,
+    #[serde(default)]
+    cancel_on_disconnect: bool,
 }
 
 #[derive(Deserialize)]
@@ -282,6 +291,25 @@ fn scan(
     db: &mut Connection,
     request: Scan,
     store_dir: &Path,
+    cancel: &Arc<AtomicBool>,
+    monitor: Option<&Scope>,
+) -> Result<Scope> {
+    let stopped = Arc::clone(cancel);
+    let result = store::interruptible(
+        db,
+        move || stopped.load(Ordering::Acquire),
+        |db| scan_snapshot(db, request, store_dir, cancel, monitor),
+    );
+    if result.is_err() && cancel.load(Ordering::Acquire) {
+        return Err("File indexing cancelled".into());
+    }
+    result
+}
+
+fn scan_snapshot(
+    db: &mut Connection,
+    request: Scan,
+    store_dir: &Path,
     cancel: &AtomicBool,
     monitor: Option<&Scope>,
 ) -> Result<Scope> {
@@ -332,6 +360,7 @@ fn scan(
         None => 1,
     };
     let scope = if let Some(ref prior) = old {
+        store::prepare_scope_maintenance(&tx)?;
         tx.execute("DELETE FROM directory WHERE scope=?", [prior.id])?;
         prior.id
     } else {
@@ -357,6 +386,7 @@ fn scan(
     let coverage = if skipped == 0 { "complete" } else { "partial" };
     let witness_time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
     let previous = old
+        .as_ref()
         .filter(|prior| {
             coverage == "complete"
                 && prior.coverage == "complete"
@@ -380,13 +410,60 @@ fn scan(
         return Err("File indexing cancelled".into());
     }
     store::prepare_parent_search(&tx)?;
-    if cancel.load(Ordering::Acquire) {
-        return Err("File indexing cancelled".into());
+    if old.is_none() {
+        store::prepare_scope_maintenance(&tx)?;
     }
     let mut published = load_scope(&tx, scope)?;
     published.monitoring = live::preference(&tx, scope)?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("File indexing cancelled".into());
+    }
     tx.commit()?;
     Ok(published)
+}
+
+fn remove_scope(db: &mut Connection, request: Remove) -> Result<bool> {
+    let deadline = Instant::now() + REMOVE_TIMEOUT;
+    // The Studio owner keeps its input open. Standalone callers can still
+    // submit a request through a pipe that closes immediately after writing.
+    let cancel = if request.cancel_on_disconnect {
+        until_input_closes()
+    } else {
+        Arc::new(AtomicBool::new(false))
+    };
+    store::enable_writer(db)?;
+    let stopped = Arc::clone(&cancel);
+    let removal = store::interruptible(
+        db,
+        move || stopped.load(Ordering::Acquire) || Instant::now() >= deadline,
+        |db| {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scope WHERE id=?)",
+                [request.scope],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Ok(false);
+            }
+            store::prepare_scope_maintenance(&tx)?;
+            let removed = tx.execute("DELETE FROM scope WHERE id=?", [request.scope])? == 1;
+            if cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
+                return Err("Index scope removal interrupted before publication".into());
+            }
+            tx.commit()?;
+            Ok(removed)
+        },
+    );
+    if removal.is_err() {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Index scope removal cancelled".into());
+        }
+        if Instant::now() >= deadline {
+            return Err("Index scope removal exceeded its time limit".into());
+        }
+    }
+    removal
 }
 
 #[derive(Deserialize)]
@@ -959,12 +1036,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         },
         "inspect" => read_skill(&mut db, Operation::InspectFilesystemEntry, &input)?,
         "storage" => read_skill(&mut db, Operation::SummarizeFilesystemStorage, &input)?,
-        "remove" => {
-            let request: ScopeRequest = decode(&input)?;
-            store::enable_writer(&db)?;
-            let deleted = db.execute("DELETE FROM scope WHERE id=?", [request.scope])?;
-            json!({"removed":deleted == 1})
-        }
+        "remove" => json!({"removed":remove_scope(&mut db, decode(&input)?)?}),
         _ => unreachable!(),
     };
     println!("{output}");

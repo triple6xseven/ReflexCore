@@ -5,6 +5,7 @@
 - Use a scoped directory and extension index for combined location and extension searches. Keep earlier snapshots readable before the next refresh prepares that index.
 - Display the first ordered search page while Studio retrieves the exact match count. Cancel superseded work and keep both responses bound to the same snapshot.
 - Reuse one Studio-owned native process across completed searches. Retire the process after inactivity, cancellation or a broken response.
+- Speed up index scope maintenance with a parent lookup and compact ordering keys. Stop scope removal from Studio and verify the outcome from the saved index.
 
 ## Unreleased - Private Reflex team sizes
 
