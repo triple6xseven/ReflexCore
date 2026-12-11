@@ -2,6 +2,72 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental native File Intelligence snapshot
+
+This isolated Windows experiment compares the exact deployed v144 runtime at
+43bf8cc54213d72e087d8fbfe5078b4223d7747b with the stand-alone Rust package in
+experiments/file-intelligence-native. There is no SQLite dependency in the
+candidate executable. Its search session reopens a persisted read-only binary
+snapshot. The comparison used an AMD Ryzen 5 4600H, Windows x64 build 26300,
+and generated metadata for 100,000 and 1,000,000 entries plus four controls.
+Each primary workload used 21 interleaved pairs after warmup. A/A controls
+used seven pairs per arm. Cold-process measurements used seven pairs without
+flushing the OS cache. These are native process boundaries, excluding WPF.
+
+At one million entries, the following process-plus-protocol p95 values measure
+time to first page and to the final exact total in milliseconds.
+
+| Workload | v144 first | Native first | v144 terminal | Native terminal |
+| --- | ---: | ---: | ---: | ---: |
+| Exact name | 6.19 | 0.24 | 7.38 | 0.38 |
+| Common substring | 7.87 | 1.02 | 136.48 | 31.68 |
+| Rare substring | 6.90 | 1.12 | 138.16 | 26.66 |
+| No matches | 131.24 | 13.98 | 250.10 | 14.06 |
+| Narrow combined filter, size sort | 31.45 | 41.75 | 64.19 | 42.40 |
+| Broad combined filter, size sort | 19.51 | 55.98 | 893.45 | 56.51 |
+| Late page, name sort | 162.01 | 15.73 | 283.15 | 29.86 |
+
+The ranked native branch counts during the ranking pass. Its post-preview
+counter time cannot be compared directly to v144's separate exact-count
+operation. For the common query, p95 child CPU time was 140.625 versus 31.25 ms.
+Its p95 current working set was 9.46 versus 100.55 MiB, and lifetime peak
+working set was 18.33 versus 100.63 MiB. Private commit was 3.70 versus
+1.59 MiB. The mapped resident pages explain the difference between the
+candidate's working set and private commit. They still use physical memory.
+
+Cold-process median to first page was 36.80 versus 137.96 ms for an exact name
+and 38.85 versus 136.51 ms for a common substring. The native process
+checksums and validates the whole mapping on open and retains it for its
+lifetime. v144 opens and validates its database for each framed request while
+retaining the worker. At 100,000 entries, common first-page p95 was
+7.77 versus 0.79 ms and current working set was 9.39 versus 14.25 MiB.
+
+Allocated steady artifacts were 14.69 versus 9.63 MiB at 100,000, and 149.42
+versus 95.90 MiB at one million, a 35.8% reduction at the larger scale. The
+observed native artifact high water during import was 96.31 MiB, and it was
+245.76 MiB with the reference file still present. SQLite fixture construction
+peaked at 300.04 MiB allocated in the sampled main file and sidecars.
+Construction and import are different pipelines. The native figure excludes
+the original SQLite build. The samples do not bound SQLite sort scratch or
+production migration storage.
+
+All 14 shapes matched ordered rows, metadata and totals at both scales.
+Controls included Unicode, aliases, NULLS LAST, late pages and directory
+selection. The probe refused a stale generation, searched after the owned
+SQLite files were displaced and verified the reference digest and source
+witness after the run. The two Rust tests also covered interrupted import,
+corrupt data, overwrite refusal and sharing of a live view. A separate bundled
+v144 WAL fixture held a native preview reader through three native refresh
+commits. The WAL reached 309,032 logical and 327,680 allocated bytes before
+release. This fixture used 288 generated source files. Its observed high
+water does not establish a resource cap.
+
+The experiment stays behind its own command line. The working-set increase,
+cold startup and ranked first-page regressions fail the deployment gate.
+The next experiment isolates hot keys from full metadata and separately tests
+chunk validation and reader retirement, using these raw samples as the control.
+
+
 ## File Intelligence selective exact counts
 
 A paired Windows subprocess benchmark compared reused native search

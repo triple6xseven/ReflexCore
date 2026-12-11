@@ -1,0 +1,577 @@
+use crate::mapping::ReadView;
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs::OpenOptions;
+use std::io::{self, BufRead, BufWriter, Read, Seek, SeekFrom, Write};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::path::Path;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+};
+
+const MAGIC: &[u8; 8] = b"RCFIDX01";
+const HEADER_SIZE: usize = 80;
+const HEADER_FIELDS: usize = 48;
+const DIRECTORY_SIZE: usize = 8;
+const ROW_SIZE: usize = 56;
+const FILE_LIMIT: usize = 512 * 1024 * 1024;
+const ROW_LIMIT: usize = 5_000_000;
+const DIRECTORY_LIMIT: usize = 100_000;
+const ROW_INPUT_LIMIT: usize = 256 * 1024;
+const HEADER_INPUT_LIMIT: usize = 16 * 1024 * 1024;
+const ABSENT: u32 = u32::MAX;
+const PARENT_MASK: u32 = (1 << 28) - 1;
+const IS_DIRECTORY: u32 = 1 << 28;
+const HAS_SIZE: u32 = 1 << 29;
+const HAS_CREATED: u32 = 1 << 30;
+const HAS_MODIFIED: u32 = 1 << 31;
+
+#[derive(Deserialize)]
+struct InputHeader {
+    scope: i64,
+    generation: i64,
+    root: String,
+    volume: Option<String>,
+    directories: Vec<InputDirectory>,
+    rows: usize,
+}
+
+#[derive(Deserialize)]
+struct InputDirectory {
+    relative: String,
+    key: String,
+}
+
+#[derive(Deserialize)]
+struct InputRow(
+    i64,
+    u32,
+    String,
+    String,
+    String,
+    bool,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    u32,
+    Option<String>,
+);
+
+#[derive(Clone, Copy)]
+pub(crate) struct Directory<'a> {
+    pub(crate) relative: &'a str,
+    pub(crate) key: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Row<'a> {
+    pub(crate) id: i64,
+    pub(crate) parent: u32,
+    pub(crate) name: &'a str,
+    pub(crate) key: &'a str,
+    pub(crate) extension: &'a str,
+    pub(crate) is_directory: bool,
+    pub(crate) size: Option<i64>,
+    pub(crate) created: Option<i64>,
+    pub(crate) modified: Option<i64>,
+    pub(crate) attributes: u32,
+    pub(crate) file_id: Option<&'a str>,
+}
+
+pub(crate) struct Snapshot {
+    view: ReadView,
+    scope: i64,
+    generation: i64,
+    root: u32,
+    volume: u32,
+    rows: usize,
+    directories: usize,
+    row_start: usize,
+    arena_start: usize,
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+fn u32_at(part: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(part[offset..offset + 4].try_into().unwrap())
+}
+
+fn i64_at(part: &[u8], offset: usize) -> i64 {
+    i64::from_le_bytes(part[offset..offset + 8].try_into().unwrap())
+}
+
+fn bounds(rows: usize, directories: usize) -> io::Result<(usize, usize)> {
+    if rows > ROW_LIMIT || directories > DIRECTORY_LIMIT || (rows > 0 && directories == 0) {
+        return Err(invalid("Snapshot record count is outside its bounds"));
+    }
+    let row_start = HEADER_SIZE + directories * DIRECTORY_SIZE;
+    Ok((row_start, row_start + rows * ROW_SIZE))
+}
+
+fn text_at(arena: &[u8], offset: u32) -> io::Result<&str> {
+    let start = offset as usize;
+    let length = arena
+        .get(start..start + 4)
+        .ok_or_else(|| invalid("String offset is outside the snapshot"))?;
+    let size = u32_at(length, 0) as usize;
+    let end = (start + 4)
+        .checked_add(size)
+        .ok_or_else(|| invalid("Snapshot string length overflow"))?;
+    let bytes = arena
+        .get(start + 4..end)
+        .ok_or_else(|| invalid("String length is outside the snapshot"))?;
+    std::str::from_utf8(bytes).map_err(|_| invalid("Snapshot string is not UTF-8"))
+}
+
+impl Snapshot {
+    pub(crate) fn open(path: &Path) -> io::Result<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file()
+            || metadata.file_attributes()
+                & (FILE_ATTRIBUTE_REPARSE_POINT
+                    | FILE_ATTRIBUTE_OFFLINE
+                    | FILE_ATTRIBUTE_RECALL_ON_OPEN
+                    | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
+                != 0
+            || !(HEADER_SIZE as u64..=FILE_LIMIT as u64).contains(&metadata.len())
+        {
+            return Err(invalid("Expected an ordinary bounded snapshot file"));
+        }
+        let view = ReadView::new(file, metadata.len() as usize)?;
+        let bytes = view.bytes();
+        if &bytes[..8] != MAGIC || u32_at(bytes, 44) != 0 {
+            return Err(invalid("Invalid or unsupported snapshot format"));
+        }
+        let scope = i64_at(bytes, 8);
+        let generation = i64_at(bytes, 16);
+        let rows = u32_at(bytes, 24) as usize;
+        let directories = u32_at(bytes, 28) as usize;
+        let (row_start, arena_start) = bounds(rows, directories)?;
+        if scope <= 0 || generation <= 0 || arena_start + u32_at(bytes, 32) as usize != bytes.len()
+        {
+            return Err(invalid("Snapshot header does not match the stored data"));
+        }
+        let root = u32_at(bytes, 36);
+        let volume = u32_at(bytes, 40);
+        let mut digest = Sha256::new();
+        digest.update(&bytes[..HEADER_FIELDS]);
+        digest.update(&bytes[HEADER_SIZE..]);
+        if digest.finalize()[..] != bytes[HEADER_FIELDS..HEADER_SIZE] {
+            return Err(invalid("Snapshot checksum does not match"));
+        }
+        let snapshot = Self {
+            view,
+            scope,
+            generation,
+            root,
+            volume,
+            rows,
+            directories,
+            row_start,
+            arena_start,
+        };
+        snapshot.validate()?;
+        Ok(snapshot)
+    }
+
+    fn validate(&self) -> io::Result<()> {
+        let arena = &self.view.bytes()[self.arena_start..];
+        if text_at(arena, self.root)?.is_empty() {
+            return Err(invalid("Snapshot root is empty"));
+        }
+        if self.volume != ABSENT {
+            text_at(arena, self.volume)?;
+        }
+        for directory in self.view.bytes()[HEADER_SIZE..self.row_start].chunks_exact(DIRECTORY_SIZE)
+        {
+            text_at(arena, u32_at(directory, 0))?;
+            text_at(arena, u32_at(directory, 4))?;
+        }
+        let mut previous = None;
+        for index in 0..self.rows {
+            let part = self.row_bytes(index);
+            let id = i64_at(part, 0);
+            let key = text_at(arena, u32_at(part, 36))?;
+            if id <= 0
+                || (u32_at(part, 48) & PARENT_MASK) as usize >= self.directories
+                || previous.is_some_and(|prior| prior >= (key, id))
+            {
+                return Err(invalid("Snapshot rows are invalid or out of order"));
+            }
+            text_at(arena, u32_at(part, 32))?;
+            text_at(arena, u32_at(part, 40))?;
+            let file_id = u32_at(part, 44);
+            if file_id != ABSENT {
+                text_at(arena, file_id)?;
+            }
+            previous = Some((key, id));
+        }
+        Ok(())
+    }
+
+    fn text(&self, offset: u32) -> &str {
+        // The mapping is immutable and validate checked all referenced strings.
+        text_at(&self.view.bytes()[self.arena_start..], offset).expect("validated snapshot string")
+    }
+
+    fn row_bytes(&self, index: usize) -> &[u8] {
+        assert!(index < self.rows);
+        let start = self.row_start + index * ROW_SIZE;
+        &self.view.bytes()[start..start + ROW_SIZE]
+    }
+
+    pub(crate) fn scope(&self) -> i64 {
+        self.scope
+    }
+
+    pub(crate) fn generation(&self) -> i64 {
+        self.generation
+    }
+
+    pub(crate) fn root(&self) -> &str {
+        self.text(self.root)
+    }
+
+    pub(crate) fn volume(&self) -> Option<&str> {
+        (self.volume != ABSENT).then(|| self.text(self.volume))
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.rows
+    }
+
+    pub(crate) fn directory_count(&self) -> usize {
+        self.directories
+    }
+
+    pub(crate) fn key(&self, index: usize) -> &str {
+        self.text(u32_at(self.row_bytes(index), 36))
+    }
+
+    pub(crate) fn row(&self, index: usize) -> Row<'_> {
+        let row = self.row_bytes(index);
+        let flags = u32_at(row, 48);
+        let file_id = u32_at(row, 44);
+        Row {
+            id: i64_at(row, 0),
+            parent: flags & PARENT_MASK,
+            name: self.text(u32_at(row, 32)),
+            key: self.text(u32_at(row, 36)),
+            extension: self.text(u32_at(row, 40)),
+            is_directory: flags & IS_DIRECTORY != 0,
+            size: (flags & HAS_SIZE != 0).then(|| i64_at(row, 8)),
+            created: (flags & HAS_CREATED != 0).then(|| i64_at(row, 16)),
+            modified: (flags & HAS_MODIFIED != 0).then(|| i64_at(row, 24)),
+            attributes: u32_at(row, 52),
+            file_id: (file_id != ABSENT).then(|| self.text(file_id)),
+        }
+    }
+
+    pub(crate) fn directory(&self, index: u32) -> Directory<'_> {
+        assert!((index as usize) < self.directories);
+        let start = HEADER_SIZE + index as usize * DIRECTORY_SIZE;
+        let bytes = self.view.bytes();
+        Directory {
+            relative: self.text(u32_at(bytes, start)),
+            key: self.text(u32_at(bytes, start + 4)),
+        }
+    }
+}
+
+struct Arena<W> {
+    writer: W,
+    len: usize,
+    limit: usize,
+}
+
+impl<W: Write> Arena<W> {
+    fn put(&mut self, text: &str) -> io::Result<u32> {
+        let start = self.len;
+        let len = 4 + text.len();
+        if len > self.limit - self.len {
+            return Err(invalid("Snapshot byte limit reached"));
+        }
+        self.writer.write_all(&(text.len() as u32).to_le_bytes())?;
+        self.writer.write_all(text.as_bytes())?;
+        self.len += len;
+        Ok(start as u32)
+    }
+
+    fn optional(&mut self, text: Option<&str>) -> io::Result<u32> {
+        text.map_or(Ok(ABSENT), |value| self.put(value))
+    }
+}
+
+fn bounded_line(input: &mut impl BufRead, bytes: &mut Vec<u8>, limit: usize) -> io::Result<usize> {
+    bytes.clear();
+    let size = (&mut *input)
+        .take(limit as u64 + 1)
+        .read_until(b'\n', bytes)?;
+    if size > limit {
+        return Err(invalid("Snapshot import line exceeds its limit"));
+    }
+    Ok(size)
+}
+
+fn line<T: DeserializeOwned>(
+    input: &mut impl BufRead,
+    bytes: &mut Vec<u8>,
+    limit: usize,
+) -> io::Result<T> {
+    if bounded_line(input, bytes, limit)? == 0 {
+        return Err(invalid("Snapshot import ended early"));
+    }
+    serde_json::from_slice(bytes).map_err(io::Error::other)
+}
+
+fn write_row<W: Write>(
+    arena: &mut Arena<W>,
+    record: InputRow,
+    extensions: &mut BTreeMap<String, u32>,
+    bytes: &mut Vec<u8>,
+) -> io::Result<()> {
+    let InputRow(
+        id,
+        parent,
+        name,
+        key,
+        extension,
+        is_directory,
+        size,
+        created,
+        modified,
+        attrs,
+        file_id,
+    ) = record;
+    let name_offset = arena.put(&name)?;
+    let key_offset = if key == name {
+        name_offset
+    } else {
+        arena.put(&key)?
+    };
+    // Normal file extensions repeat often. Keep this table small even for
+    // fixtures constructed with a different extension on every row.
+    let extension_offset = if let Some(&offset) = extensions.get(&extension) {
+        offset
+    } else {
+        let offset = arena.put(&extension)?;
+        if extensions.len() < 4096 {
+            extensions.insert(extension, offset);
+        }
+        offset
+    };
+    let file_id = arena.optional(file_id.as_deref())?;
+    let flags = parent
+        | (u32::from(is_directory) * IS_DIRECTORY)
+        | (u32::from(size.is_some()) * HAS_SIZE)
+        | (u32::from(created.is_some()) * HAS_CREATED)
+        | (u32::from(modified.is_some()) * HAS_MODIFIED);
+    for value in [
+        id,
+        size.unwrap_or_default(),
+        created.unwrap_or_default(),
+        modified.unwrap_or_default(),
+    ] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    for value in [
+        name_offset,
+        key_offset,
+        extension_offset,
+        file_id,
+        flags,
+        attrs,
+    ] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    Ok(())
+}
+
+pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
+    let mut buffer = Vec::new();
+    let manifest: InputHeader = line(&mut input, &mut buffer, HEADER_INPUT_LIMIT)?;
+    let (row_start, arena_start) = bounds(manifest.rows, manifest.directories.len())?;
+    if manifest.scope <= 0 || manifest.generation <= 0 || manifest.root.is_empty() {
+        return Err(invalid("Snapshot import header has an invalid identity"));
+    }
+    let mut output = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)?;
+    // The header, with its magic and digest, is deliberately written last.
+    output.seek(SeekFrom::Start(arena_start as u64))?;
+    let mut table = Vec::with_capacity(arena_start - HEADER_SIZE);
+    let mut arena = Arena {
+        writer: BufWriter::with_capacity(256 * 1024, &mut output),
+        len: 0,
+        limit: FILE_LIMIT - arena_start,
+    };
+    let root = arena.put(&manifest.root)?;
+    let volume = arena.optional(manifest.volume.as_deref())?;
+    for directory in &manifest.directories {
+        table.extend_from_slice(&arena.put(&directory.relative)?.to_le_bytes());
+        table.extend_from_slice(&arena.put(&directory.key)?.to_le_bytes());
+    }
+    debug_assert_eq!(HEADER_SIZE + table.len(), row_start);
+    let mut previous: Option<(String, i64)> = None;
+    let mut extensions = BTreeMap::new();
+    for _ in 0..manifest.rows {
+        let record: InputRow = line(&mut input, &mut buffer, ROW_INPUT_LIMIT)?;
+        if record.0 <= 0
+            || record.1 as usize >= manifest.directories.len()
+            || previous
+                .as_ref()
+                .is_some_and(|(key, id)| (key.as_str(), *id) >= (&record.3, record.0))
+        {
+            return Err(invalid(
+                "Snapshot import has an invalid or out-of-order row",
+            ));
+        }
+        // Keep only the preceding key for order validation.
+        previous = Some((record.3.clone(), record.0));
+        write_row(&mut arena, record, &mut extensions, &mut table)?;
+    }
+    if bounded_line(&mut input, &mut buffer, ROW_INPUT_LIMIT)? != 0 {
+        return Err(invalid("Snapshot import has extra rows"));
+    }
+    arena.writer.flush()?;
+    let arena_len = arena.len as u32;
+    drop(arena);
+    let mut header = Vec::with_capacity(HEADER_FIELDS);
+    header.extend_from_slice(MAGIC);
+    header.extend_from_slice(&manifest.scope.to_le_bytes());
+    header.extend_from_slice(&manifest.generation.to_le_bytes());
+    for value in [
+        manifest.rows as u32,
+        manifest.directories.len() as u32,
+        arena_len,
+        root,
+        volume,
+        0,
+    ] {
+        header.extend_from_slice(&value.to_le_bytes());
+    }
+    debug_assert_eq!(header.len(), HEADER_FIELDS);
+    let mut digest = Sha256::new();
+    digest.update(&header);
+    digest.update(&table);
+    output.seek(SeekFrom::Start(arena_start as u64))?;
+    io::copy(&mut output, &mut digest)?;
+    let checksum = digest.finalize();
+    output.seek(SeekFrom::Start(HEADER_SIZE as u64))?;
+    output.write_all(&table)?;
+    output.seek(SeekFrom::Start(0))?;
+    output.write_all(&header)?;
+    output.write_all(&checksum)?;
+    output.sync_all()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const INPUT: &str = concat!(
+        r#"{"scope":3,"generation":7,"root":"C:\\Fixture","volume":"VOLUME","directories":[{"relative":"Test","key":"C:\\FIXTURE\\TEST"}],"rows":2}"#,
+        "\n",
+        r#"[7,0,"résumé.txt","RÉSUMÉ.TXT","TXT",false,49,null,-9223372036854775808,32,"FILE"]"#,
+        "\n",
+        r#"[8,0,"Résumé.TXT","RÉSUMÉ.TXT","TXT",false,null,13,null,0,null]"#,
+        "\n",
+    );
+
+    struct OwnedTestPath {
+        directory: std::path::PathBuf,
+        path: std::path::PathBuf,
+    }
+
+    impl OwnedTestPath {
+        fn create() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let directory = std::env::temp_dir().join(format!(
+                "reflex-native-snapshot-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&directory).unwrap();
+            let path = directory.join("fixture.rcidx");
+            Self { directory, path }
+        }
+    }
+
+    impl Drop for OwnedTestPath {
+        fn drop(&mut self) {
+            match fs::remove_file(&self.path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => panic!("Fixture file could not be retired: {error}"),
+            }
+            fs::remove_dir(&self.directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn reopens_exact_rows_and_keeps_mapped_file_read_only() {
+        let fixture = OwnedTestPath::create();
+        build(&fixture.path, INPUT.as_bytes()).unwrap();
+        let snapshot = Snapshot::open(&fixture.path).unwrap();
+        assert_eq!(
+            (snapshot.scope(), snapshot.generation(), snapshot.len()),
+            (3, 7, 2)
+        );
+        assert_eq!(snapshot.root(), r"C:\Fixture");
+        assert_eq!(snapshot.volume(), Some("VOLUME"));
+        assert_eq!(snapshot.directory(0).relative, "Test");
+        let first = snapshot.row(0);
+        let second = snapshot.row(1);
+        assert_eq!(
+            (first.key, first.file_id, first.modified),
+            ("RÉSUMÉ.TXT", Some("FILE"), Some(i64::MIN))
+        );
+        assert_eq!(
+            (second.id, second.size, second.created),
+            (8, None, Some(13))
+        );
+        assert!(OpenOptions::new().write(true).open(&fixture.path).is_err());
+        drop(snapshot);
+        assert!(OpenOptions::new().write(true).open(&fixture.path).is_ok());
+    }
+
+    #[test]
+    fn refuses_interrupted_import_and_corrupt_snapshot() {
+        let interrupted = OwnedTestPath::create();
+        let (header, _) = INPUT.split_once('\n').unwrap();
+        assert!(build(&interrupted.path, header.as_bytes()).is_err());
+        assert!(Snapshot::open(&interrupted.path).is_err());
+
+        let corrupt = OwnedTestPath::create();
+        build(&corrupt.path, INPUT.as_bytes()).unwrap();
+        let original = fs::read(&corrupt.path).unwrap();
+        assert_eq!(
+            build(&corrupt.path, INPUT.as_bytes()).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&corrupt.path).unwrap(), original);
+        let mut bytes = original;
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(&corrupt.path, bytes).unwrap();
+        assert_eq!(
+            Snapshot::open(&corrupt.path).err().unwrap().to_string(),
+            "Snapshot checksum does not match"
+        );
+    }
+}

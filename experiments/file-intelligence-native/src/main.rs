@@ -1,0 +1,121 @@
+//! Experimental independent reader for owned File Intelligence snapshots.
+mod mapping;
+mod search;
+mod store;
+
+use std::io::{self, BufReader, Read, Write};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+const REQUEST_LIMIT: usize = 64 * 1024;
+const RESPONSE_LIMIT: usize = 8 * 1024 * 1024;
+const ERROR_LIMIT: usize = 1024;
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn receive(input: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
+    let mut length = [0; 4];
+    match input.read_exact(&mut length[..1]) {
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        result => result?,
+    }
+    input.read_exact(&mut length[1..])?;
+    let size = u32::from_le_bytes(length) as usize;
+    if size == 0 || size > REQUEST_LIMIT {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid request length",
+        ));
+    }
+    let mut bytes = vec![0; size];
+    input.read_exact(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
+fn frame(output: &mut impl Write, kind: u8, body: &[u8]) -> io::Result<()> {
+    if body.is_empty() || body.len() > RESPONSE_LIMIT {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid response length",
+        ));
+    }
+    let mut header = [kind; 5];
+    header[1..].copy_from_slice(&(body.len() as u32).to_le_bytes());
+    output.write_all(&header)?;
+    output.write_all(body)?;
+    output.flush()
+}
+
+fn serve(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let started = Instant::now();
+    let snapshot = store::Snapshot::open(path)?;
+    eprintln!(
+        "Snapshot opened in {:.3} ms",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    // Allow an idle test-owned worker to retire even while stdin is open.
+    // The benchmark owner owns process termination if an output pipe stalls.
+    let (send, received) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new().spawn(move || {
+        let mut input = BufReader::new(io::stdin().lock());
+        loop {
+            let item = receive(&mut input);
+            let stop = !matches!(item, Ok(Some(_)));
+            if send.send(item).is_err() || stop {
+                return;
+            }
+        }
+    })?;
+    let mut output = io::stdout().lock();
+    while let Ok(item) = received.recv_timeout(IDLE_TIMEOUT) {
+        let Some(request) = item? else {
+            return Ok(());
+        };
+        let mut delivery = Ok(());
+        let reply = serde_json::from_slice::<search::Request>(&request)
+            .map_err(Box::<dyn std::error::Error>::from)
+            .and_then(|query| {
+                search::run(&snapshot, query, |page| {
+                    delivery = frame(&mut output, b'P', &serde_json::to_vec(page)?);
+                    if delivery.is_err() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::BrokenPipe,
+                            "Page output failed",
+                        ));
+                    }
+                    Ok(())
+                })
+            });
+        // A partial frame cannot be followed by an error frame.
+        delivery?;
+        match reply {
+            Ok(final_page) => frame(&mut output, b'F', &serde_json::to_vec(&final_page)?)?,
+            Err(error) => {
+                let message = error.to_string();
+                let end = message.floor_char_boundary(ERROR_LIMIT.min(message.len()));
+                frame(&mut output, b'E', &message.as_bytes()[..end])?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let [mode, file] = arguments.as_slice() else {
+        return Err("Usage: reflex-file-index-native <build|serve> <snapshot>".into());
+    };
+    let path = Path::new(file);
+    match mode.to_str() {
+        Some("build") => store::build(path, BufReader::new(io::stdin().lock()))?,
+        Some("serve") => serve(path)?,
+        _ => return Err("Expected build or serve mode".into()),
+    }
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+}
