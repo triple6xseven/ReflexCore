@@ -42,6 +42,8 @@ jobs:
             python -B "tasks/Test-Fidx$case.py" $candidate --sha256 $digest
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $digest --repository . --revision (git rev-parse HEAD) --profile project --pairs 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify managed Model Console lifecycle against an isolated endpoint
         run: python tests/managed_console.py target/release/reflexcore.exe
       - name: Verify Shared Control provider bounds and common admission
