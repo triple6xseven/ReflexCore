@@ -2,6 +2,47 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v2 importer memory
+
+The importer now writes the fixed sections directly at their final offsets
+through bounded buffers on the same handle. It retains the packed keys in
+chunks until the arena length is known. There is no auxiliary disk file.
+The heap still scales with the packed-key bytes and bounded header and
+extension data. The importer hashes the completed payload from the output
+file and checks its length before writing the header. The reader and
+whole-snapshot validation are unchanged.
+
+On the same Windows 11 Ryzen 5 4600H, one frozen JSONL export of 1,000,004
+generated rows was replayed into the exact v147 binary and the candidate.
+Each of the three rotated trials ran v147 A, v147 A-repeat and the candidate.
+All nine output files had the same SHA-256 and occupied 92.09 MiB. The
+timing interval includes process startup, replay through stdin, persistence
+and process exit. It excludes generating the export. Values below are medians
+within each arm, in v147 A / v147 A-repeat / candidate order.
+
+- Peak working set was 77.12 / 77.13 / 22.29 MiB.
+- Win32 lifetime PeakPagefileUsage was 98.41 / 98.43 / 19.62 MiB.
+- Maximum sampled private commit was 84.38 / 84.38 / 19.11 MiB. This is a
+  sampled lower bound on the peak, independent of the lifetime counter.
+- CPU time was 875 / 859 / 891 ms and all process page faults were
+  26,649 / 26,640 / 5,894.
+- Wall time was 2.96 / 3.53 / 3.55 seconds. The A/A variation and three
+  samples per arm limit conclusions about elapsed time.
+
+A separate controlled interruption observed an arena write before input
+EOF and terminated the owned process. The candidate refused to open or
+reuse the partial output, whose file identity and SHA-256 remained stable
+until the fixture owner removed it. A 100,004-row comparison against exact
+v147 and v144 passed all 17 search cases and matched the FIDX output bytes.
+Five Rust tests include cross-buffer writes, truncated input, corruption and
+the mapping ownership boundary.
+
+Reproduce with the README harness command and add
+`--native-reference <exact-v147-native.exe> --import-only --rows 1000000 --samples 3`.
+Use `--ranked-only-measurement --rows 100000 --samples 3 --cold-samples 0`
+in place of the import-only run for reader parity. The benchmark uses
+owned synthetic scopes and an isolated profile. No installed path uses FIDX.
+
 ## Experimental FIDX v2 metadata access
 
 The FIDX reader now fetches only the fields needed by active filters and the

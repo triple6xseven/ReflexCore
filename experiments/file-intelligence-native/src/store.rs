@@ -3,9 +3,9 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufWriter, Read, Seek, SeekFrom, Write};
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
@@ -23,6 +23,7 @@ const ROW_LIMIT: usize = 5_000_000;
 const DIRECTORY_LIMIT: usize = 100_000;
 const ROW_INPUT_LIMIT: usize = 256 * 1024;
 const HEADER_INPUT_LIMIT: usize = 16 * 1024 * 1024;
+const IMPORT_BUFFER: usize = 256 * 1024;
 const ABSENT: u32 = u32::MAX;
 const PARENT_MASK: u32 = (1 << 28) - 1;
 const IS_DIRECTORY: u32 = 1 << 28;
@@ -406,8 +407,75 @@ impl<W: Write> Arena<W> {
     fn optional(&mut self, text: Option<&str>) -> io::Result<u32> {
         text.map_or(Ok(ABSENT), |value| self.put(value))
     }
+
+    fn finish(mut self) -> io::Result<usize> {
+        self.writer.flush()?;
+        Ok(self.len)
+    }
 }
 
+struct SectionWriter<'a> {
+    file: &'a File,
+    offset: u64,
+}
+
+impl<'a> SectionWriter<'a> {
+    fn buffered(file: &'a File, offset: usize) -> BufWriter<Self> {
+        BufWriter::with_capacity(
+            IMPORT_BUFFER,
+            Self {
+                file,
+                offset: offset as u64,
+            },
+        )
+    }
+}
+
+impl Write for SectionWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // Windows updates the handle's shared position. Each section issues
+        // every underlying write at its own logical offset.
+        let written = self.file.seek_write(bytes, self.offset)?;
+        self.offset += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct PackedKeys {
+    chunks: Vec<Vec<u8>>,
+    len: usize,
+}
+
+impl PackedKeys {
+    fn push(&mut self, mut bytes: &[u8]) {
+        self.len += bytes.len();
+        while !bytes.is_empty() {
+            if self
+                .chunks
+                .last()
+                .is_none_or(|chunk| chunk.len() == IMPORT_BUFFER)
+            {
+                self.chunks.push(Vec::with_capacity(IMPORT_BUFFER));
+            }
+            let chunk = self.chunks.last_mut().expect("allocated a key chunk");
+            let count = bytes.len().min(IMPORT_BUFFER - chunk.len());
+            chunk.extend_from_slice(&bytes[..count]);
+            bytes = &bytes[count..];
+        }
+    }
+
+    fn write_to(self, output: &mut File) -> io::Result<()> {
+        for chunk in self.chunks {
+            output.write_all(&chunk)?;
+        }
+        Ok(())
+    }
+}
 fn bounded_line(input: &mut impl BufRead, bytes: &mut Vec<u8>, limit: usize) -> io::Result<usize> {
     bytes.clear();
     let size = (&mut *input)
@@ -430,11 +498,11 @@ fn line<T: DeserializeOwned>(
     serde_json::from_slice(bytes).map_err(io::Error::other)
 }
 
-fn write_row<W: Write>(
-    arena: &mut Arena<W>,
+fn write_row(
+    arena: &mut Arena<impl Write>,
     record: InputRow,
     extensions: &mut BTreeMap<String, u32>,
-    bytes: &mut Vec<u8>,
+    mut bytes: impl Write,
 ) -> io::Result<()> {
     let InputRow(
         id,
@@ -477,10 +545,10 @@ fn write_row<W: Write>(
         created.unwrap_or_default(),
         modified.unwrap_or_default(),
     ] {
-        bytes.extend_from_slice(&value.to_le_bytes());
+        bytes.write_all(&value.to_le_bytes())?;
     }
     for value in [name_offset, extension_offset, file_id, flags, attrs] {
-        bytes.extend_from_slice(&value.to_le_bytes());
+        bytes.write_all(&value.to_le_bytes())?;
     }
     Ok(())
 }
@@ -500,23 +568,23 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
         .share_mode(FILE_SHARE_READ)
         .open(path)?;
     // The header, with its magic and digest, is deliberately written last.
-    output.seek(SeekFrom::Start(arena_start as u64))?;
-    let mut directories = Vec::with_capacity(key_ends_start - HEADER_SIZE);
-    let mut key_ends = Vec::with_capacity(row_start - key_ends_start);
-    let mut cold_rows = Vec::with_capacity(arena_start - row_start);
-    let mut keys = Vec::new();
+    let mut directories = SectionWriter::buffered(&output, HEADER_SIZE);
+    let mut key_ends = SectionWriter::buffered(&output, key_ends_start);
+    let mut cold_rows = SectionWriter::buffered(&output, row_start);
+    // The packed lane follows the variable-size arena. Its final offset is
+    // unknown until import ends, so retain its bytes without geometric growth.
+    let mut keys = PackedKeys::default();
     let mut arena = Arena {
-        writer: BufWriter::with_capacity(256 * 1024, &mut output),
+        writer: SectionWriter::buffered(&output, arena_start),
         len: 0,
         limit: FILE_LIMIT - arena_start,
     };
     let root = arena.put(&manifest.root)?;
     let volume = arena.optional(manifest.volume.as_deref())?;
     for directory in &manifest.directories {
-        directories.extend_from_slice(&arena.put(&directory.relative)?.to_le_bytes());
-        directories.extend_from_slice(&arena.put(&directory.key)?.to_le_bytes());
+        directories.write_all(&arena.put(&directory.relative)?.to_le_bytes())?;
+        directories.write_all(&arena.put(&directory.key)?.to_le_bytes())?;
     }
-    debug_assert_eq!(HEADER_SIZE + directories.len(), key_ends_start);
     let mut previous: Option<(String, i64)> = None;
     let mut extensions = BTreeMap::new();
     for _ in 0..manifest.rows {
@@ -532,22 +600,23 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
             ));
         }
         // End offsets are indexed by the same ordinal as the cold row.
-        let next_key_end = keys.len() + record.3.len();
+        let next_key_end = keys.len + record.3.len();
         arena.limit = (FILE_LIMIT - arena_start)
             .checked_sub(next_key_end)
             .filter(|&limit| limit >= arena.len)
             .ok_or_else(|| invalid("Snapshot byte limit reached"))?;
-        keys.extend_from_slice(record.3.as_bytes());
-        key_ends.extend_from_slice(&(next_key_end as u32).to_le_bytes());
+        keys.push(record.3.as_bytes());
+        key_ends.write_all(&(next_key_end as u32).to_le_bytes())?;
         previous = Some((record.3.clone(), record.0));
         write_row(&mut arena, record, &mut extensions, &mut cold_rows)?;
     }
     if bounded_line(&mut input, &mut buffer, ROW_INPUT_LIMIT)? != 0 {
         return Err(invalid("Snapshot import has extra rows"));
     }
-    arena.writer.flush()?;
-    let arena_len = arena.len as u32;
-    drop(arena);
+    let arena_len = arena.finish()?;
+    for mut section in [directories, key_ends, cold_rows] {
+        section.flush()?;
+    }
     let mut header = Vec::with_capacity(HEADER_FIELDS);
     header.extend_from_slice(MAGIC);
     header.extend_from_slice(&manifest.scope.to_le_bytes());
@@ -555,28 +624,25 @@ pub(crate) fn build(path: &Path, mut input: impl BufRead) -> io::Result<()> {
     for value in [
         manifest.rows as u32,
         manifest.directories.len() as u32,
-        arena_len,
+        arena_len as u32,
         root,
         volume,
-        keys.len() as u32,
+        keys.len as u32,
     ] {
         header.extend_from_slice(&value.to_le_bytes());
     }
     debug_assert_eq!(header.len(), HEADER_FIELDS);
     let mut digest = Sha256::new();
     digest.update(&header);
-    for section in [&directories, &key_ends, &cold_rows] {
-        digest.update(section);
-    }
-    output.seek(SeekFrom::Start(arena_start as u64))?;
-    io::copy(&mut output, &mut digest)?;
-    digest.update(&keys);
-    output.write_all(&keys)?;
-    let checksum = digest.finalize();
+    let keys_start = arena_start + arena_len;
+    let payload_len = (keys_start + keys.len - HEADER_SIZE) as u64;
+    output.seek(SeekFrom::Start(keys_start as u64))?;
+    keys.write_to(&mut output)?;
     output.seek(SeekFrom::Start(HEADER_SIZE as u64))?;
-    for section in [&directories, &key_ends, &cold_rows] {
-        output.write_all(section)?;
+    if io::copy(&mut output, &mut digest)? != payload_len {
+        return Err(invalid("Snapshot payload size does not match"));
     }
+    let checksum = digest.finalize();
     output.seek(SeekFrom::Start(0))?;
     output.write_all(&header)?;
     output.write_all(&checksum)?;
@@ -681,6 +747,52 @@ mod tests {
                 .to_string(),
             "Snapshot checksum does not match"
         );
+    }
+
+    #[test]
+    fn flushes_sections_at_their_own_offsets_and_seals_after_the_last_row() {
+        let rows = IMPORT_BUFFER / ROW_SIZE + 2;
+        let mut input = Vec::new();
+        writeln!(
+            input,
+            r#"{{"scope":3,"generation":7,"root":"C:\\Fixture","volume":null,"directories":[{{"relative":"","key":"ROOT"}}],"rows":{rows}}}"#
+        )
+        .unwrap();
+        let suffix = "x".repeat(80);
+        let mut last_row = 0;
+        for index in 0..rows {
+            last_row = input.len();
+            writeln!(
+                input,
+                r#"[{},0,"pretty-{index:05}-{suffix}","key-{index:05}-{suffix}","TXT",false,{index},null,null,32,null]"#,
+                index + 1
+            )
+            .unwrap();
+        }
+
+        let fixture = OwnedTestPath::create();
+        build(&fixture.path, input.as_slice()).unwrap();
+        let snapshot = Snapshot::open(&fixture.path, false).unwrap();
+        assert_eq!(snapshot.len(), rows);
+        for index in [0, IMPORT_BUFFER / 90, IMPORT_BUFFER / ROW_SIZE, rows - 1] {
+            assert_eq!(snapshot.key(index), format!("key-{index:05}-{suffix}"));
+            let row = snapshot.row(index);
+            assert_eq!(row.id, index as i64 + 1);
+            assert_eq!(row.name, format!("pretty-{index:05}-{suffix}"));
+            assert_eq!(row.size, Some(index as i64));
+        }
+
+        let partial = OwnedTestPath::create();
+        assert!(build(&partial.path, &input[..last_row]).is_err());
+        let bytes = fs::read(&partial.path).unwrap();
+        assert!(bytes.len() > IMPORT_BUFFER);
+        assert_ne!(&bytes[..MAGIC.len()], MAGIC);
+        assert!(Snapshot::open(&partial.path, false).is_err());
+        assert_eq!(
+            build(&partial.path, input.as_slice()).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&partial.path).unwrap(), bytes);
     }
 
     #[test]

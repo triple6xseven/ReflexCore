@@ -21,6 +21,13 @@ contract. The lifetime peak includes validation, and Windows may retain file
 pages in its system cache. Rebuild a v1 fixture from the same authorized export
 to read version 2. The v2 executable refuses v1 snapshots.
 
+The v2 importer writes directories, key offsets, metadata rows and the arena
+in bounded buffers through one output handle. Packed keys wait in fixed-size
+memory chunks because their final position depends on the arena length. The
+importer reads back and digests the completed payload before writing the header.
+A failed import can leave an unreadable partial file. An existing output path
+remains reserved and the importer refuses to overwrite it.
+
 Name-sorted searches use the order already stored in the snapshot. An exact
 name bounds the key range. A substring scans the folded keys and name sorting
 can return the first page before completing the count on that same generation.
