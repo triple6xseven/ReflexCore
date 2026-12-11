@@ -37,7 +37,7 @@ def u32(blob, offset):
     return struct.unpack_from("<I", blob, offset)[0]
 
 
-def verify_snapshot(path, receipt, source, root_id, oracle, excluded, witnesses):
+def verify_snapshot(path, receipt, source, root_id, oracle, excluded, witnesses, details=None):
     """Independently verify and normalize the exact sealed observations."""
     data = path.read_bytes()
     magic = b"RCFIDX06" if witnesses else b"RCFIDX05"
@@ -83,6 +83,15 @@ def verify_snapshot(path, receipt, source, root_id, oracle, excluded, witnesses)
         fixture.require(relative not in seen_paths and relative in oracle,
                         "NTFS snapshot reported an unexpected or duplicate source entry")
         seen_paths.add(relative)
+        if details is not None:
+            row_id, size, created, modified, _, extension, file_id, flags, attributes = struct.unpack_from(
+                "<4q5I", data, offset)
+            details[relative] = {
+                "ordinal": row_id, "position": index, "parent_ordinal": parent, "size": size,
+                "created_ms": created, "modified_ms": modified, "attributes": attributes,
+                "metadata_flags": flags >> 28, "extension": text(extension),
+                "file_id": None if file_id == ABSENT else text(file_id & ~SINGLE_LINK),
+            }
         source_row = oracle[relative]
         is_directory = bool(flags & DIRECTORY)
         fixture.require(source_row["directory"] == is_directory, "NTFS row type disagrees with source")
@@ -140,8 +149,15 @@ def measure(workspace, exe, store, operation, expected):
         permit_at_ms = (time.perf_counter() - attempt.started) * 1000
         attempt.permit(stage)
         result = attempt.finish(timeout=30)
-        fixture.require(result["exit"] == 0 and result["result"]["generation"] == expected + 1
-                        and not attempt.stage.exists(), f"{operation} did not publish exactly once")
+        terminal = result["result"] or {}
+        stage_remains = attempt.stage.exists()
+        if (result["exit"] != 0 or terminal.get("generation") != expected + 1 or stage_remains):
+            workspace.report["worker_rejection"] = {
+                "operation": operation, "store": store.name, "expected_generation": expected + 1,
+                "exit": result["exit"], "terminal": terminal,
+                "diagnostic": attempt.diagnostic[-4:], "stage_remains": stage_remains,
+            }
+            raise RuntimeError(f"{operation} did not publish exactly once")
         active.remember_publication(workspace, target, stage)
     elapsed = result["elapsed_ms"]
     scans = [item["elapsed_ms"] for item in result["progress"] if item.get("phase") == "enumerating"]
@@ -202,8 +218,33 @@ def compare_pair(workspace, executables, index, root_id, oracle, excluded):
                                             workspace.source, root_id, oracle, excluded, False)
         slice_result = verify_snapshot(active.generation_path(store, 2), receipt, workspace.source,
                                        root_id, oracle, excluded, MODES[mode] == "advance-changes")
-        fixture.require(predecessor[mode]["metadata_sha256"] == slice_result["metadata_sha256"],
-                        "A refresh changed source metadata in the fixed-tree measurement")
+        if predecessor[mode]["metadata_sha256"] != slice_result["metadata_sha256"]:
+            before, after = {}, {}
+            verify_snapshot(active.generation_path(store, 1), initial[mode], workspace.source,
+                            root_id, oracle, excluded, False, before)
+            verify_snapshot(active.generation_path(store, 2), receipt, workspace.source,
+                            root_id, oracle, excluded, MODES[mode] == "advance-changes", after)
+            fields = {}
+            examples = []
+            for relative, old_row in before.items():
+                changed = {key: [old, after[relative][key]] for key, old in old_row.items()
+                           if old != after[relative][key]}
+                if changed:
+                    for key in changed:
+                        fields[key] = fields.get(key, 0) + 1
+                    if len(examples) < 8:
+                        actual = fixture.entry_stat(workspace.source / relative)
+                        examples.append({"relative": relative, "fields": changed,
+                                         "readback_modified_ms": actual.st_mtime_ns // 1_000_000,
+                                         "readback_created_ms": actual.st_birthtime_ns // 1_000_000,
+                                         "readback_attributes": actual.st_file_attributes})
+            workspace.report["snapshot_mismatch"] = {
+                "pair": index, "arm": mode, "order": order,
+                "predecessor_sha256": predecessor[mode]["metadata_sha256"],
+                "current_sha256": slice_result["metadata_sha256"],
+                "changed_fields": fields, "examples": examples,
+            }
+            raise RuntimeError("A refresh changed source metadata in the fixed-tree measurement")
         candidate[mode] = metrics | slice_result
     fixture.require(all(receipts[mode] == receipts["metadata"]
                         and predecessor[mode]["metadata_sha256"] == predecessor["metadata"]["metadata_sha256"]
@@ -315,6 +356,12 @@ def main():
         workspace.report["status"] = "passed"
     except BaseException as error:
         workspace.report.update(status="failed", failure=dict(type=type(error).__name__, message=str(error)))
+        if "snapshot_mismatch" in workspace.report or "worker_rejection" in workspace.report:
+            after = fixture.source_witness(workspace.source)
+            changes = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+            workspace.report["failure"]["source_changes"] = {
+                "count": len(changes), "examples": changes[:8],
+            }
         raise
     finally:
         workspace.persist()

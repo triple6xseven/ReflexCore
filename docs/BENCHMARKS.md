@@ -2,6 +2,70 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## File Intelligence borrowed directory handles
+
+The standalone FIDX link scan opens each leaf relative to the directory
+handle that produced its NTFS record. This removes repeated ancestor opens
+per file. The attribute-only open accepts one screened name and disallows
+reparse traversal. It verifies the volume and file ID before accepting a
+single-link witness. A missing witness leaves an inferred move uncertain.
+Text content reads and Studio SQLite behavior are separate paths.
+
+A Windows test interposes a same-byte, different-ID file between enumeration
+and the leaf open. The old row keeps its original ID and loses its singleton
+witness. Comparing two fully validated snapshots gives an uncertain result
+and zero confirmed moves. A new observation of the replacement succeeds.
+A two-link control stays unproved. Renaming the enumerated parent fails
+while its handle is open and succeeds once closed. Separate Windows Changes
+and Freshness fixtures exercise the managed CLI and coverage rules.
+
+This follow-up used the same two real corpora and physical Windows NTFS
+laptop described below. Each corpus has 18 measured groups in all six
+balanced arm orders and three excluded warmup groups. A runs candidate
+metadata-only mode. B uses the v165 single-link scan. C uses the candidate
+single-link scan. All three start from equivalent v5 predecessors written by
+the baseline binary and use the same watcher and publication barrier.
+First-time staging is outside the measurement. Windows filesystem caches
+were left intact and background OS activity was uncontrolled.
+
+| Median by arm, A / B / C | Project, 670 files | Project + dependencies, 9,028 indexed files |
+| --- | ---: | ---: |
+| Process wall time (ms) | 58.361 / 140.058 / 91.319 | 335.225 / 2,686.464 / 1,010.072 |
+| Native traversal (ms) | 9 / 92 / 43 | 258 / 2,616 / 931 |
+| Process CPU time (ms) | 31.250 / 109.375 / 78.125 | 296.875 / 2,640.625 / 968.750 |
+| Peak working set (MiB) | 6.48 / 6.52 / 6.49 | 10.41 / 10.47 / 10.42 |
+| Private commit at publication barrier (MiB) | 2.58 / 2.58 / 2.59 | 5.69 / 5.72 / 5.67 |
+| Allocated snapshot size (KiB) | 108 / 108 / 108 | 1,804 / 1,804 / 1,804 |
+
+The paired median wall-time savings were 47.666 ms and 1,667.582 ms.
+In the larger profile, the median paired change was −50 KiB for peak
+working set and −42 KiB for private commit at the barrier. Working-set
+deltas varied in both directions. The three policy-skipped SDK subtrees
+account for four of the original 9,032 files. Every accepted group checked
+the exact eligible path set, coverage, snapshot checksum, normalized
+metadata and each single-link flag against Windows link counts. Both
+fixtures were verified unchanged and retired.
+
+Two earlier attempts on the larger profile were excluded. The first
+stopped at a normalized snapshot mismatch after seven complete groups.
+The second refused one metadata-only publication during warmup. The complete
+repeat held the same validation gates. The original causes remain
+unresolved. Medians and observed ranges describe this workload. Peak working
+set includes mapped pages and private commit is sampled at the publication
+barrier.
+
+[The 36 measured groups, ranges and exact binary digests](benchmarks/fidx-borrowed-directory-windows.json).
+
+To repeat, build the candidate and baseline from the recorded source
+commits. Use the same corpus revision and add the baseline executable
+and digest to the commands below. Set the candidate and baseline paths
+and compute their SHA-256 values before running.
+
+~~~powershell
+python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $candidateDigest --baseline $baseline --baseline-sha256 $baselineDigest --repository . --revision $revision --profile project --pairs 18
+python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $candidateDigest --baseline $baseline --baseline-sha256 $baselineDigest --repository . --revision $revision --profile project-deps --pairs 18
+~~~
+
 ## File Intelligence real NTFS link witness cost
 
 The standalone FIDX executable from protected main

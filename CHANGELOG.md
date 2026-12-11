@@ -5,6 +5,7 @@
 
 ## Unreleased - File Intelligence live monitoring
 
+- Reuse the held enumeration directory for experimental FIDX link witnesses. Verify same-name substitution and publish matched NTFS measurements on real project files.
 - Add opt-in monitoring for selected local indexed scopes, with per-scope Pause, Resume, Stop and catch-up when Studio reopens. Keep serving the last committed metadata snapshot during reconciliation.
 - Re-read affected directories before publishing changes. Detect notification gaps and report stale, partial or unavailable coverage. Show watcher-session activity and worker resource samples in Studio.
 - Use a scoped directory and extension index for combined location and extension searches. Keep earlier snapshots readable before the next refresh prepares that index.

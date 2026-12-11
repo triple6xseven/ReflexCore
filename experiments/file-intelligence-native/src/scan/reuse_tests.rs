@@ -11,25 +11,34 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-struct Fixture(local_files::Directory);
+struct Fixture {
+    root: local_files::Directory,
+    source_id: Option<local_files::FileIdentity>,
+}
 
 impl Fixture {
     fn create() -> Self {
         let temp = local_files::Directory::owned_parent(&std::env::temp_dir()).unwrap();
         temp.require_ntfs().unwrap();
         let token = u128::from_le_bytes(fresh_token().unwrap());
-        let mut fixture = Self(
-            temp.create_child(&format!("reflex-fidx-reuse-test-{token:032x}"))
+        let mut fixture = Self {
+            root: temp
+                .create_child(&format!("reflex-fidx-reuse-test-{token:032x}"))
                 .unwrap(),
-        );
-        fixture.0.finish_child_setup().unwrap();
-        fs::create_dir(fixture.path("source")).unwrap();
-        fs::create_dir(fixture.path("store")).unwrap();
+            source_id: None,
+        };
+        fixture.root.finish_child_setup().unwrap();
+        let source = local_files::Directory::owned_parent(&fixture.root.path)
+            .unwrap()
+            .create_child("source")
+            .unwrap();
+        fixture.source_id =
+            Some(local_files::object_identity(source.index_handle().unwrap()).unwrap());
         fixture
     }
 
     fn path(&self, name: &str) -> PathBuf {
-        self.0.path.join(name)
+        self.root.path.join(name)
     }
 }
 
@@ -41,32 +50,36 @@ impl Drop for Fixture {
                 result => result,
             };
             for folder in ["source", "relocated"] {
-                for name in ["old.txt", "next.txt", "alias.txt"] {
-                    ignore_missing(fs::remove_file(self.path(folder).join(name)))?;
+                let folder = self.path(folder);
+                let pin = match windows::open_directory(&folder) {
+                    Ok(pin) => pin,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error),
+                };
+                if Some(local_files::object_identity(&pin)?) != self.source_id {
+                    return Err(io::Error::other("Test source directory changed"));
                 }
-                ignore_missing(fs::remove_dir(self.path(folder)))?;
+                for name in ["old.txt", "next.txt", "alias.txt"] {
+                    ignore_missing(fs::remove_file(folder.join(name)))?;
+                }
+                drop(pin);
+                fs::remove_dir(folder)?;
             }
-            for name in [
-                "incoming.txt",
-                "retained.txt",
-                "store/one.fidx",
-                "store/two.fidx",
-            ] {
+            for name in ["incoming.txt", "retained.txt", "one.fidx", "two.fidx"] {
                 ignore_missing(fs::remove_file(self.path(name)))?;
             }
-            ignore_missing(fs::remove_dir(self.path("store")))?;
-            self.0.remove_created_child()
+            self.root.remove_created_child()
         };
         if let Err(error) = cleanup() {
             if std::thread::panicking() {
                 eprintln!(
                     "Owned FIDX test fixture retained at {:?}: {error}",
-                    self.0.path
+                    self.root.path
                 );
             } else {
                 panic!(
                     "Owned FIDX test fixture retained at {:?}: {error}",
-                    self.0.path
+                    self.root.path
                 );
             }
         }
@@ -172,7 +185,7 @@ fn borrowed_directory_does_not_attest_a_replaced_file() {
     let before = collect_row(&source, reader.handle(), entry, original.0);
     assert!(before.rows[0].11);
     let before = seal(
-        &fixture.path("store/one.fidx"),
+        &fixture.path("one.fidx"),
         &source,
         reader.handle(),
         1,
@@ -203,7 +216,7 @@ fn borrowed_directory_does_not_attest_a_replaced_file() {
     );
 
     let after = seal(
-        &fixture.path("store/two.fidx"),
+        &fixture.path("two.fidx"),
         &source,
         reader.handle(),
         2,
