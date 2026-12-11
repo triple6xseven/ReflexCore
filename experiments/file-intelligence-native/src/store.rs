@@ -22,6 +22,7 @@ const LEGACY_MAGIC: &[u8; 8] = b"RCFIDX02";
 const ROOTED_MAGIC: &[u8; 8] = b"RCFIDX03";
 const OBSERVED_MAGIC: &[u8; 8] = b"RCFIDX04";
 const MANAGED_MAGIC: &[u8; 8] = b"RCFIDX05";
+const LINK_WITNESS_MAGIC: &[u8; 8] = b"RCFIDX06";
 const LEGACY_HEADER_SIZE: usize = 80;
 const ROOTED_HEADER_SIZE: usize = 100;
 const OBSERVED_HEADER_SIZE: usize = 108;
@@ -39,6 +40,8 @@ const ROW_INPUT_LIMIT: usize = 256 * 1024;
 const HEADER_INPUT_LIMIT: usize = 16 * 1024 * 1024;
 const IMPORT_BUFFER: usize = 256 * 1024;
 const ABSENT: u32 = u32::MAX;
+// Arena offsets are below the 512 MiB file limit, leaving this bit free.
+const SINGLE_LINK: u32 = 1 << 31;
 const PARENT_MASK: u32 = (1 << 28) - 1;
 const IS_DIRECTORY: u32 = 1 << 28;
 const HAS_SIZE: u32 = 1 << 29;
@@ -56,6 +59,8 @@ pub(crate) struct InputHeader {
     // A JSON Lines importer cannot confer managed scope ownership.
     #[serde(skip)]
     pub(crate) managed_token: Option<[u8; 16]>,
+    #[serde(skip)]
+    pub(crate) link_witnesses: bool,
     pub(crate) directories: Vec<InputDirectory>,
     pub(crate) rows: usize,
 }
@@ -145,6 +150,7 @@ pub(crate) struct InputRow(
     pub(crate) Option<i64>,
     pub(crate) u32,
     pub(crate) Option<String>,
+    #[serde(skip)] pub(crate) bool,
 );
 
 pub(crate) struct MetadataRow<'a> {
@@ -202,6 +208,7 @@ pub(crate) struct Row<'a> {
     pub(crate) modified: Option<i64>,
     pub(crate) attributes: u32,
     pub(crate) file_id: Option<&'a str>,
+    pub(crate) single_link: bool,
 }
 
 pub(crate) struct Snapshot {
@@ -214,6 +221,7 @@ pub(crate) struct Snapshot {
     root_binding: Option<RootBinding>,
     observed_utc_ms: Option<i64>,
     managed_token: Option<[u8; 16]>,
+    link_witnesses: bool,
     rows: usize,
     directories: usize,
     key_ends_start: usize,
@@ -326,7 +334,10 @@ impl Snapshot {
             observed if observed == OBSERVED_MAGIC && bytes.len() >= OBSERVED_HEADER_SIZE => {
                 OBSERVED_HEADER_SIZE
             }
-            managed if managed == MANAGED_MAGIC && bytes.len() >= MANAGED_HEADER_SIZE => {
+            managed
+                if (managed == MANAGED_MAGIC || managed == LINK_WITNESS_MAGIC)
+                    && bytes.len() >= MANAGED_HEADER_SIZE =>
+            {
                 MANAGED_HEADER_SIZE
             }
             _ => return Err(invalid("Invalid or unsupported snapshot format")),
@@ -382,6 +393,7 @@ impl Snapshot {
         } else {
             None
         };
+        let link_witnesses = &bytes[..8] == LINK_WITNESS_MAGIC;
         let mut snapshot = Self {
             view,
             scope,
@@ -392,6 +404,7 @@ impl Snapshot {
             root_binding,
             observed_utc_ms,
             managed_token,
+            link_witnesses,
             rows,
             directories,
             key_ends_start,
@@ -452,7 +465,15 @@ impl Snapshot {
             text_at(arena, u32_at(part, 36))?;
             let file_id = u32_at(part, 40);
             if file_id != ABSENT {
-                text_at(arena, file_id)?;
+                let single = file_id & SINGLE_LINK != 0;
+                let identity = text_at(arena, file_id & !SINGLE_LINK)?;
+                if single
+                    && (!self.link_witnesses
+                        || u32_at(part, 44) & IS_DIRECTORY != 0
+                        || parse_file_id(identity)? == [0; 16])
+                {
+                    return Err(invalid("Invalid snapshot single-link witness"));
+                }
             }
             previous = Some((key, id));
         }
@@ -572,7 +593,8 @@ impl Snapshot {
             created: metadata.created(),
             modified: metadata.modified(),
             attributes: u32_at(metadata.bytes, 48),
-            file_id: (file_id != ABSENT).then(|| self.text(file_id)),
+            file_id: (file_id != ABSENT).then(|| self.text(file_id & !SINGLE_LINK)),
+            single_link: file_id != ABSENT && file_id & SINGLE_LINK != 0,
         }
     }
 
@@ -711,6 +733,7 @@ fn write_row(
     arena: &mut Arena<impl Write>,
     record: InputRow,
     extensions: &mut BTreeMap<String, u32>,
+    link_witnesses: bool,
     mut bytes: impl Write,
 ) -> io::Result<()> {
     let InputRow(
@@ -725,6 +748,7 @@ fn write_row(
         modified,
         attrs,
         file_id,
+        single_link,
     ) = record;
     let name_offset = if key == name {
         ABSENT
@@ -742,7 +766,14 @@ fn write_row(
         }
         offset
     };
-    let file_id = arena.optional(file_id.as_deref())?;
+    if single_link
+        && (!link_witnesses
+            || is_directory
+            || parse_file_id(file_id.as_deref().unwrap_or_default())? == [0; 16])
+    {
+        return Err(invalid("Invalid input single-link witness"));
+    }
+    let file_id = arena.optional(file_id.as_deref())? | u32::from(single_link) * SINGLE_LINK;
     let flags = parent
         | (u32::from(is_directory) * IS_DIRECTORY)
         | (u32::from(size.is_some()) * HAS_SIZE)
@@ -867,7 +898,12 @@ pub(crate) fn write_snapshot(
             ));
         }
     }
-    let (magic, header_size) = if manifest.managed_token.is_some() {
+    let (magic, header_size) = if manifest.link_witnesses {
+        if manifest.managed_token.is_none() {
+            return Err(invalid("Link witnesses require a managed snapshot"));
+        }
+        (LINK_WITNESS_MAGIC, MANAGED_HEADER_SIZE)
+    } else if manifest.managed_token.is_some() {
         (MANAGED_MAGIC, MANAGED_HEADER_SIZE)
     } else if manifest.observed_utc_ms.is_some() {
         (OBSERVED_MAGIC, OBSERVED_HEADER_SIZE)
@@ -958,7 +994,13 @@ pub(crate) fn write_snapshot(
         keys.push(record.3.as_bytes());
         key_ends.write_all(&(next_key_end as u32).to_le_bytes())?;
         previous = Some((record.3.clone(), record.0));
-        write_row(&mut arena, record, &mut extensions, &mut cold_rows)?;
+        write_row(
+            &mut arena,
+            record,
+            &mut extensions,
+            manifest.link_witnesses,
+            &mut cold_rows,
+        )?;
     }
     if rows.next().transpose()?.is_some() {
         return Err(invalid("Snapshot import has extra rows"));

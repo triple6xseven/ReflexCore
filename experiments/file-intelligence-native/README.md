@@ -188,6 +188,46 @@ The control log assumes its private directory stays application-owned.
 There is no automatic monitor restart, journal repair, cross-session
 qualification or Studio integration in this experiment.
 
+### What changed between two committed observations
+
+On an initialized private managed scope, `advance-changes <root> <directory>
+<scope> <expected-generation>` uses the ordinary staged scan and final
+watcher check. It captures explicit single-link evidence for eligible files
+through read-attributes-only NTFS handles. Every successful witness matches
+the enumerated volume and file ID. It uses neither the contents nor live
+evidence at comparison time. Entries without an exact observation retain
+unknown link status.
+
+This opt-in path writes version 6. The bounded arena offset leaves one bit
+available to bind the single-link witness inside the sealed row. Older
+snapshots remain readable, and ordinary scans and the importer keep their
+existing format and work. A standalone v5 reader refuses v6. The additional
+metadata opens are restricted to this explicit scan option.
+
+`changes <directory> <scope> <generation> <offset> <limit>` reads the exact
+adjacent managed observations with both full checksums and scope bindings
+verified. Keep the owner input open while reading the JSON reply. Closing it
+requests cancellation between bounded work stages. The response includes
+both observation times and coverage, exact category totals, and at most
+128 requested rows. A new head rejects requests for an older page. The
+first generation has no comparison baseline. An oversized relative path
+refuses the requested page. The comparison accepts up to 200,000 total rows
+and materializes relative paths only for its output page.
+
+A known stable identity observed at a changed path can be classified as
+moved or renamed. For files, both observations must establish a single
+link and compatible creation time. Visible multiple aliases and missing
+single-link evidence produce Uncertain. A replaced object at the same path
+is distinct from a change of name. A partial observation prevents confident
+directional claims. Matching identities and paths can still report
+metadata changes with limited coverage.
+
+Missing means the path was absent from the later recorded observation.
+Two snapshots do not establish which NTFS operation occurred between them,
+whether a missing object exists elsewhere, or whether the source is fresh
+now. A directory move can change its descendants' observed paths too.
+Metadata differences do not verify a content edit.
+
 ### Reading two committed observations
 
 A source-bound import may carry an explicit positive `observed_utc_ms` from
