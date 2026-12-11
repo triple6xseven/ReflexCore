@@ -2,6 +2,45 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## Experimental FIDX v2 parity on a real Windows filesystem scan
+
+The qualified v144 scanner read 328 generated NTFS entries in an isolated
+profile and skipped one junction. An independent native enumeration
+checked entry metadata and counts. The exact v149 importer replayed one
+frozen export of that SQLite generation. The FIDX reader returned the
+same ordered rows and exact totals as the v144 process on all nine query
+shapes, including Unicode, duplicate names, hard-link aliases, a long
+path, ranked metadata filters and pagination. Both refused a stale
+generation. FIDX served the same snapshot with the fixture SQLite files
+absent, and rejected a truncated import while preserving the previous
+snapshot. Source identities and file contents remained unchanged.
+The qualified store refused fresh inspection after a separate root
+replacement. The FIDX snapshot has no equivalent root identity or
+coverage field.
+
+There were six paired warm samples per shape and four cold-process
+samples for exact Unicode and ranked filters. These are medians,
+including native transport, on one small generated scope (Ryzen 5 4600H).
+
+- Warm exact first page and terminal: SQLite 5.30 and 6.46 ms, FIDX
+  0.20 and 0.33 ms. Median current working set was 8.67 and 4.20 MiB.
+- Warm ranked filters: SQLite 6.10 and 7.53 ms, FIDX 0.50 and 0.81 ms.
+  Median current working set was 8.82 and 4.59 MiB.
+- Cold-process exact first page: SQLite 38.88 ms, FIDX 26.68 ms.
+- The SQLite main file used 108 KiB of allocation. With the shared
+  memory file and empty WAL it used 140 KiB. FIDX used 56 KiB.
+
+The scan took 517.1 ms including process startup and exit. Export took
+6.31 ms. FIDX import took 130.35 ms including process startup, pipe
+transfer, output publication and exit. These results cover a scan
+followed by immutable snapshot search. Large-scope regressions, live
+reconciliation, interrupted refresh and migration remain separate gates.
+
+On standard-user Windows, run
+`py -B tasks/Test-FidxScannerParity.py <exact-v149-native.exe> <exact-v144-reflexcore.exe>`.
+The harness verifies executable digests, uses owned fixture profiles,
+retains the raw qualification receipt and removes generated files.
+
 ## Experimental FIDX v2 staged-file recovery
 
 A standard-user Windows witness ran the exact v149 executable in an
