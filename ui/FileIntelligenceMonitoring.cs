@@ -21,7 +21,8 @@ public sealed partial class StudioWindow
         readonly HashSet<long> monitorStopRequested = new();
         readonly TextBlock liveActivityText = Detail("");
         bool monitorPreferencesLoaded, stopBeforeRestore, closingMonitoring;
-        Button monitorToggle, monitorStop;
+        CheckBox automaticUpdates;
+        Button monitorPause;
 
         MonitorActivity Activity(long scope)
         {
@@ -33,37 +34,46 @@ public sealed partial class StudioWindow
         FrameworkElement BuildMonitoringControls()
         {
             var buttons = new WrapPanel();
-            monitorToggle = FileButton(buttons, "Enable live monitoring", () =>
+            automaticUpdates = new CheckBox
+            {
+                Content = "Automatic updates",
+                IsChecked = false,
+                Margin = new Thickness(0, 0, 12, 5),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Watch this indexed scope while Studio is open. Turn off to stop watching."
+            };
+            automaticUpdates.SetResourceReference(Control.ForegroundProperty, "Text");
+            automaticUpdates.Click += (_, _) =>
+            {
+                if (selected != null)
+                    _ = SetMonitoring(selected, automaticUpdates.IsChecked == true ? "enabled" : "disabled");
+            };
+            buttons.Children.Add(automaticUpdates);
+            monitorPause = FileButton(buttons, "Pause monitoring", () =>
             {
                 if (selected == null) return;
                 _ = SetMonitoring(selected, monitorRuns.ContainsKey(selected.id) ? "paused" : "enabled");
             });
-            monitorStop = FileButton(buttons, "Stop monitoring", () =>
-            {
-                if (selected != null) _ = SetMonitoring(selected, "disabled");
-            });
-            monitorStop.ToolTip = "Stop the watcher and leave this scope cached when Studio reopens.";
+            monitorPause.ToolTip = "Pause until you resume. Resuming reconciles missed changes.";
             return buttons;
         }
 
         void UpdateMonitoringControls()
         {
-            if (monitorToggle == null || monitorStop == null) return;
+            if (automaticUpdates == null || monitorPause == null) return;
             bool canChange = !closingMonitoring && selected != null && !listing && !removing && scan == null &&
                 !monitorChanges.Contains(selected.id);
+            bool enabled = selected?.monitoring is "enabled" or "paused";
+            automaticUpdates.IsEnabled = canChange;
+            automaticUpdates.IsChecked = enabled;
             bool running = selected != null && monitorRuns.TryGetValue(selected.id, out var run) &&
                 !run.Stop.IsCancellationRequested;
-            string label = running ? "Pause monitoring" : selected?.monitoring switch
-            {
-                "enabled" => "Retry monitoring",
-                "paused" => "Resume monitoring",
-                _ => "Enable live monitoring"
-            };
-            monitorToggle.Content = label;
-            AutomationProperties.SetName(monitorToggle, label);
-            monitorToggle.IsEnabled = canChange;
-            monitorStop.IsEnabled = canChange && (running || selected.monitoring != "disabled");
-            monitorToggle.ToolTip = "Watch this indexed scope while Studio is open. Resume reconciles missed changes.";
+            string label = running ? "Pause monitoring" :
+                selected?.monitoring == "paused" ? "Resume monitoring" : "Retry monitoring";
+            monitorPause.Content = label;
+            AutomationProperties.SetName(monitorPause, label);
+            monitorPause.IsEnabled = canChange;
+            monitorPause.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         }
 
         void RestoreMonitoring(Scope[] snapshots)
@@ -193,7 +203,11 @@ public sealed partial class StudioWindow
             {
                 if (value.files < 0 || value.dirs < 0 || value.skipped < 0 || value.elapsed_ms < 0) return;
                 state.Enumeration = value;
-                if (selected?.id == scopeId && shown && (section == 2 || section == 3)) RenderScopeStats();
+                if (selected?.id == scopeId && shown)
+                {
+                    PresentIndexProgress();
+                    if (section is 2 or 3) RenderScopeStats();
+                }
                 return;
             }
             if (value.scope != scopeId || value.generation < 1 || value.files < 0 || value.dirs < 0 ||
@@ -317,16 +331,19 @@ public sealed partial class StudioWindow
             if (closed) return;
             if (selected == null)
             {
-                scopeState.Text = "Not indexed · Choose a folder or fixed drive to build an index.";
+                scopeState.Text = "Choose a folder or fixed drive to build an index.";
                 liveActivityText.Text = "";
             }
             else
             {
-                scopeState.Text = $"{ScopeMonitorLabel(selected)} · {Coverage(selected)} · saved {Date(selected.scanned_utc_ms)}";
+                scopeState.Text = $"{ScopeMonitorLabel(selected)} · {Coverage(selected)}";
                 if (page != null && shown && section == 0)
                     PresentSearchStatus();
             }
-            if (shown) RenderScopeStats();
+            string saved = selected == null ? "" : $"Last index update {Date(selected.scanned_utc_ms)} · ";
+            indexInfo.Text = listLoaded ? saved + "Index size at last check " + Size(indexBytes) : "";
+            PresentIndexProgress();
+            if (shown && section is 2 or 3) RenderScopeStats();
         }
 
         string ScopeMonitorLabel(Scope scope)

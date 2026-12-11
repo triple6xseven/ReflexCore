@@ -61,9 +61,16 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(scopeState, AutomationLiveSetting.Polite);
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
             AutomationProperties.SetLiveSetting(indexing, AutomationLiveSetting.Polite);
+            AutomationProperties.SetLiveSetting(monitorProgress, AutomationLiveSetting.Polite);
+            AutomationProperties.SetName(indexProgress, "Indexing progress");
+            indexProgress.ToolTip = "The total is discovered during the scan. A percent or finish time is not yet available.";
+            indexProgress.SetResourceReference(Control.ForegroundProperty, "Accent");
             header.Children.Add(scopeState);
+            header.Children.Add(indexInfo);
             Space(header, BuildMonitoringControls(), 4);
+            Space(header, indexProgress, 2);
             header.Children.Add(indexing);
+            header.Children.Add(monitorProgress);
             header.Children.Add(status);
 
             var sectionBar = new WrapPanel { Margin = new Thickness(0, 8, 0, 2) };
@@ -280,6 +287,30 @@ public sealed partial class StudioWindow
             remove = FileButton(actions, "Remove scope from index", () => _ = RemoveScope());
             remove.ToolTip = "Remove cached metadata for the selected scope. The source files stay in place.";
             return InformationView("File index statistics", statistics, actions);
+        }
+
+        static string IndexProgressText(long files, long folders, long skipped, long elapsed)
+        {
+            string rate = elapsed > 0 ? $" · {1000d * (files + (double)folders) / elapsed:N0} entries/s" : "";
+            return $"{files:N0} files · {folders:N0} folders · {skipped:N0} skipped · {elapsed / 1000d:N1} s elapsed{rate}";
+        }
+
+        void PresentIndexProgress()
+        {
+            bool monitoring = !scanInProgress && selected != null &&
+                monitorRuns.TryGetValue(selected.id, out var run) && !run.Stop.IsCancellationRequested &&
+                monitorActivity.TryGetValue(selected.id, out var activity) &&
+                activity.Latest?.phase is ("indexing" or "reconciling");
+            bool active = scanInProgress || monitoring;
+            indexProgress.IsIndeterminate = active;
+            indexProgress.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            monitorProgress.Visibility = monitoring ? Visibility.Visible : Visibility.Collapsed;
+            if (monitoring)
+            {
+                var progress = monitorActivity[selected.id].Enumeration;
+                monitorProgress.Text = progress == null ? "Updating the index…" :
+                    IndexProgressText(progress.files, progress.dirs, progress.skipped, progress.elapsed_ms);
+            }
         }
 
         void RenderScopeStats()

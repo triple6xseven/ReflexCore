@@ -18,7 +18,7 @@ Studio starts a local search process on demand and reuses it across completed qu
 
 ## Live monitoring
 
-In development builds with Live Index, select an indexed scope and click **Enable live monitoring**. Live monitoring is off by default. Up to four scopes may be enabled. Each requires an accessible local fixed-drive root with a stable volume and directory identity and Windows directory notification support. The existing limit of one million files and directories per scope still applies.
+In Studio builds with the scope status panel, select an indexed scope and turn on **Automatic updates**. New scopes start with automatic updates off. Up to four scopes may be enabled. Each requires an accessible local fixed-drive root with a stable volume and directory identity and Windows directory notification support. The existing limit of one million files and directories per scope still applies.
 
 Monitoring continues while Studio is open, including when you switch pages. **Pause monitoring** keeps the saved snapshot and the paused setting. **Resume monitoring** checks for changes missed during the pause. **Stop monitoring** disables automatic restart for that scope. Closing Studio stops its workers and retains the selected preferences. Enabled scopes reconcile the gap when Studio opens again. **Refresh scope** remains available for an explicit full refresh.
 
@@ -28,7 +28,11 @@ Windows notifications identify areas to inspect. The worker arms the watcher bef
 
 Live Index verifies metadata on known hard-link aliases within the scope using their file identities. A write through a hard link outside the watched tree may deliver no notification inside it. Use fresh metadata inspection when changes through an external alias matter.
 
-**Activity** and **Statistics & Settings** show the monitoring phase, item counts, recent activity, the last successful reconciliation and worker CPU and memory samples when available. Change counts represent notification hints for the current watcher session. Overflow or gaps leave pending work unknown until reconciliation. Results remain tied to their saved generation.
+The scope header shows the current phase, last successful update and shared index size at the last check. During a scan it shows processed counts and elapsed time as available. Progress stays indeterminate when the scanner cannot know the total. **Activity** and **Statistics & Settings** show more detail, including recent activity and worker CPU and memory samples when available. Change counts represent notification hints for the current watcher session. Overflow or gaps leave pending work unknown until reconciliation. Results remain tied to their saved generation.
+
+## Architecture and qualification
+
+Studio uses the persistent SQLite index for live change reconciliation, browsing, and generation-consistent search. FIDX is the experimental native Rust snapshot format. Owned Windows fixtures compare equivalent rows, response order, integrity checks, and resource costs against the shipping store. Default adoption requires safe live updates, cancellation, recovery, migration and rollback, plus competitive cold startup and working-set measurements. [Current measurement boundaries](BENCHMARKS.md#file-intelligence-persistent-search-transport)
 
 ## Stored observations
 
