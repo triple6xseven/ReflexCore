@@ -2,8 +2,9 @@
 
 This package builds a stand-alone Rust executable with no SQLite dependency. It
 runs on Windows x64 and exercises a persisted metadata format in owned test
-profiles. It has no Studio, watcher, installer or production-store
-entry point.
+profiles. It provides bounded native watcher commands for explicitly selected
+NTFS fixtures. Studio, the Windows installer and the production store do not
+use this executable.
 
 The importer takes a bounded JSON Lines stream from a generated fixture or an owned scan export. It
 writes a new snapshot file and refuses to overwrite a path. Version 1 stores

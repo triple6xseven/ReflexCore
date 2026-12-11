@@ -22,6 +22,25 @@ jobs:
           python -B tasks/Test-FileIntelligence-SearchSession.py target/release/reflexcore.exe
       - name: Verify atomic File Intelligence scope maintenance
         run: python -B tasks/Test-FileIntelligence-Scope.py target/release/reflexcore.exe
+      - name: Qualify native File Intelligence and shared read-only scan
+        run: |
+          $manifest = 'experiments/file-intelligence-native/Cargo.toml'
+          $target = 'target/fidx-qualification'
+          cargo test --locked --manifest-path $manifest --target-dir $target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --manifest-path $manifest --target-dir $target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $candidate = Join-Path $target 'release/reflex-file-index-native.exe'
+          $runtime = 'target/release/reflexcore.exe'
+          $digest = (Get-FileHash -LiteralPath $candidate).Hash
+          python -B tasks/Test-FileIntelligence-Live.py $runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tasks/Test-FidxDirectScan.py $candidate $runtime --sha256 $digest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($case in 'ActiveGeneration', 'Freshness', 'Lifecycle') {
+            python -B "tasks/Test-Fidx$case.py" $candidate --sha256 $digest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Verify managed Model Console lifecycle against an isolated endpoint
         run: python tests/managed_console.py target/release/reflexcore.exe
       - name: Verify Shared Control provider bounds and common admission
