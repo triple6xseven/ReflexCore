@@ -22,6 +22,8 @@ jobs:
           python -B tasks/Test-FileIntelligence-SearchSession.py target/release/reflexcore.exe
       - name: Verify atomic File Intelligence scope maintenance
         run: python -B tasks/Test-FileIntelligence-Scope.py target/release/reflexcore.exe
+      - name: Verify Agent indexed search and fresh file identity
+        run: python -B tasks/Test-AgentIndexedSearch.py target/release/reflexcore.exe
       - name: Qualify native File Intelligence and shared read-only scan
         run: |
           $manifest = 'experiments/file-intelligence-native/Cargo.toml'

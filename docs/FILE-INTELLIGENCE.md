@@ -10,6 +10,15 @@ In current development builds, use **Choose folder…**, review the selected fol
 
 Select a result to inspect fresh metadata or copy the displayed path. The containing folder action requires a match between the cached and current file identity and metadata. Studio never opens a result file on its own.
 
+In development builds with Agent indexed search, open **Agent** and enter
+**Find file README.md** for an exact name or **Find filenames containing notes**
+for a substring. Preview the request, choose an indexed folder, then select
+**Search and verify**. Agent independently checks up to five matching files
+and shows every verified path. Refine broader results to verify them. Changed
+files and partial coverage remain visible. Cancellation and a changed snapshot
+prevent publishing stale results. Search stays within the selected snapshot
+and uses no model.
+
 Combining an extension with a location uses an optional index over the selected scope and its directories. Earlier databases keep their existing search behavior until the next successful snapshot prepares the index. The first page and exact match count use the same snapshot generation.
 
 Studio can show ordered results while the exact count is running. **Counting matches…** indicates that the current rows are available and the total is pending. A superseded search is cancelled. If counting fails after a page is shown, those cached rows remain visible and next-page navigation waits for a verified total.
@@ -85,7 +94,7 @@ The runtime applies the current user's filesystem permissions and avoids followi
 
 The index reports logical size per visible path, including accessible hard-link aliases. Volume capacity comes from a separate live Windows disk-space query. Physical allocation is unavailable in this version. Indexed sizes do not determine deletability or recoverable space. Growth compares two complete snapshots of the same identified scope and is unknown if that comparison is unavailable. Unsupported or corrupt databases fail closed and remain in place for recovery. The private index assumes the profile is protected from concurrent modification by other software. Scope removal removes active metadata without promising secure erasure of old database pages.
 
-No models, network service, privileged volume access or external MCP tools participate in this workspace. The Skill Library registers scoped search, metadata inspection and storage summary. Studio invokes these typed operations through the same native entry point a future cognitive consumer can use. General Agent access remains separate. Development acceptance uses generated files to check source preservation, search, storage readback, cancellation and restart.
+No models, network service, privileged volume access or external MCP tools participate in the metadata workspace. The Skill Library registers scoped search, metadata inspection and storage summary. The development Agent workflow combines the same native search and inspection in an explicitly selected scope. Development acceptance uses generated files to check source preservation, search, storage readback, cancellation and restart.
 
 The Studio worker publishes its first ordered page and computes the exact count in one SQLite read transaction. Both responses carry the request ID, scope, generation and page bounds. The legacy synchronous search operation and the registered snapshot skill keep their existing response contract. Closing the Studio request pipe interrupts either query phase. The worker limits native preview searches to 12 seconds and releases the snapshot on cancellation or delivery failure.
 

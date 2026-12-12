@@ -1,3 +1,4 @@
+mod agent;
 mod live;
 mod notifications;
 mod scan_walk;
@@ -343,7 +344,7 @@ fn remove_scope(db: &mut Connection, request: Remove) -> Result<bool> {
     removal
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Search {
     scope: i64,
@@ -956,6 +957,11 @@ fn until_input_closes() -> Arc<AtomicBool> {
 pub(crate) fn run(args: &[String]) -> Result<()> {
     if matches!(args, [operation] if operation == "search-session") {
         return search_session::run();
+    }
+    if let [operation] = args {
+        if matches!(operation.as_str(), "agent-scopes" | "agent-search") {
+            return agent::run(operation, &read_request()?);
+        }
     }
     let operation =
         match args {

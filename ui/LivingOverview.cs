@@ -37,13 +37,19 @@ public sealed partial class StudioWindow
         if(!compact)
         {
             content.Children.Add(SectionTitle("Task composer","\uE945"));
-            Space(content, Detail("Check files or preview extension changes. English or Russian."), 4);
+            Space(content, Detail("Find indexed files, check folders, or preview extension changes. English or Russian."), 4);
         }
         var line = new DockPanel();
         var input = new TextBox { MaxLength = 8192, MinHeight = 39 };
         AutomationProperties.SetName(input, "Ask Reflex");
         input.SetResourceReference(StyleProperty, "LivingInput");
-        var run = LivingButton("Preview task", () => Dispatch(() => actions?.Preview?.Invoke(input.Text.Trim())), true);
+        Func<string, bool> indexedSearch = null;
+        void Preview()
+        {
+            string brief = input.Text.Trim();
+            if (indexedSearch?.Invoke(brief) != true) Dispatch(() => actions?.Preview?.Invoke(brief));
+        }
+        var run = LivingButton("Preview task", Preview, true);
         if(compact)
         {
             run.Content="▶  Preview";
@@ -52,12 +58,13 @@ public sealed partial class StudioWindow
             run.MinWidth=112;
         }
         run.IsEnabled = false;
-        input.TextChanged += (_, _) => run.IsEnabled = !String.IsNullOrWhiteSpace(input.Text) && actions?.Preview != null;
+        input.TextChanged += (_, _) => run.IsEnabled = !String.IsNullOrWhiteSpace(input.Text) &&
+            (actions?.Preview != null || indexedSearch != null);
         input.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter || !run.IsEnabled) return;
             e.Handled = true;
-            Dispatch(() => actions.Preview(input.Text.Trim()));
+            Preview();
         };
         DockPanel.SetDock(run, Dock.Right);
         run.Margin = new Thickness(10,0,0,0);
@@ -74,7 +81,11 @@ public sealed partial class StudioWindow
         var sample = LivingButton("Try: Check README.md", () => { input.Text = "Check README.md."; input.Focus(); input.CaretIndex = input.Text.Length; });
         sample.HorizontalAlignment = HorizontalAlignment.Left;
         Space(content, sample, 10);
-        if(!compact) AddFolderInspection(content,input);
+        if(!compact)
+        {
+            indexedSearch = AddAgentIndexedSearch(content, input);
+            AddFolderInspection(content,input);
+        }
         return LivingCard(content);
     }
 
