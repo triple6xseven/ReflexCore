@@ -18,6 +18,8 @@ The standalone FIDX scan benchmark uses two version-pinned real file trees on th
 
 A follow-up changes one owned file in each real source tree. Experimental FIDX still re-enumerates all eligible entries and seals a full successor, while independently verified watcher, cached generation and recovery behavior keep the previous observation available. [One-file refresh baseline and allocation](BENCHMARKS.md#file-intelligence-refresh-after-one-real-ntfs-file-edit).
 
+A continuous FIDX watcher can now refresh the parents of a known file modification. The owned Windows fixture checks retained generations and full fallback on ambiguous evidence. [Affected-directory performance and fallback](BENCHMARKS.md#file-intelligence-refresh-of-affected-ntfs-directories).
+
 ## Window capture and observation quality
 
 The experimental WPF discrepancy fixture compared native UI Automation with Windows Graphics Capture plus an independent WPF render. On the recorded Windows x64 release build, three covered Ready trials showed a discrepancy and six visible control trials showed none. UI Automation reported the same Ready value for the covered and visible Ready cases. In the covered case, median accepted frame age was **34.150 ms** and median time to the independently verified visual result was **153.934 ms**. These intervals start at different events. This establishes scoped presentation evidence with an independent witness. It supplies no game perception, generalized recognition or action authority. [Fixture source](https://github.com/triple6xseven/ReflexCore/commit/f3ea321c8b93f7707e8afa45219f9c7bf4eb2439) · [Timing and controls](BENCHMARKS.md#wpf-rendered-state-discrepancy) · [Three reproduction commands](REFLEXVISION.md#rendered-state-discrepancy-qualification)

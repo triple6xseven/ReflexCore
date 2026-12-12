@@ -1,5 +1,7 @@
 use crate::{
-    local_files, scan_walk, source,
+    incremental, local_files,
+    notifications::Change,
+    scan_walk, source,
     store::{
         self, BuildPhase, Coverage, InputDirectory, InputHeader, InputRootBinding, InputRow,
         Snapshot,
@@ -12,7 +14,7 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Security::Cryptography::{
     BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
 };
@@ -71,15 +73,18 @@ impl scan_walk::Sink for ScanRows {
                 + entry.identity.as_ref().map_or(0, String::len),
         )?;
         let single_link = !entry.directory
-            && self.link_volume.zip(directory).is_some_and(|(volume, pin)| {
-                entry
-                    .identity
-                    .as_deref()
-                    .and_then(|id| store::parse_file_id(id).ok())
-                    .is_some_and(|id| {
-                        source::single_link(pin, &entry.name, (volume, id)).unwrap_or(false)
-                    })
-            });
+            && self
+                .link_volume
+                .zip(directory)
+                .is_some_and(|(volume, pin)| {
+                    entry
+                        .identity
+                        .as_deref()
+                        .and_then(|id| store::parse_file_id(id).ok())
+                        .is_some_and(|id| {
+                            source::single_link(pin, &entry.name, (volume, id)).unwrap_or(false)
+                        })
+                });
         let id = self.rows.len() as i64 + 1;
         self.rows.push(InputRow(
             id,
@@ -106,7 +111,7 @@ impl scan_walk::Sink for ScanRows {
 #[derive(Serialize)]
 pub(crate) struct Receipt {
     scope: i64,
-    generation: i64,
+    pub(crate) generation: i64,
     root: String,
     observed_utc_ms: i64,
     coverage: &'static str,
@@ -115,6 +120,15 @@ pub(crate) struct Receipt {
     dirs: i64,
     skipped: i64,
     logical_bytes: i64,
+}
+
+fn refresh_selected(generation: i64, strategy: &str, reason: &str) {
+    eprintln!(
+        "{}",
+        serde_json::json!({
+            "phase":"refresh_selected", "generation":generation, "strategy":strategy, "reason":reason
+        })
+    );
 }
 
 fn check_stop(stopped: &AtomicBool) -> io::Result<()> {
@@ -156,6 +170,16 @@ pub(crate) fn fresh_token() -> io::Result<[u8; 16]> {
     Ok(token)
 }
 
+pub(crate) enum Refresh<'a> {
+    Full {
+        links: bool,
+    },
+    Automatic {
+        changes: Option<&'a [Change]>,
+        fallback: &'static str,
+    },
+}
+
 pub(crate) fn run(
     root: &Path,
     previous_path: Option<&Path>,
@@ -174,7 +198,7 @@ pub(crate) fn run(
         scope,
         generation,
         None,
-        false,
+        Refresh::Full { links: false },
         || Ok(()),
     )
 }
@@ -186,7 +210,7 @@ pub(crate) fn collect(
     scope: i64,
     generation: i64,
     managed_token: Option<[u8; 16]>,
-    link_witnesses: bool,
+    refresh: Refresh<'_>,
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<Receipt> {
     if scope <= 0 || generation <= 0 || (previous.is_none() && generation != 1) {
@@ -238,25 +262,80 @@ pub(crate) fn collect(
         }
     })?;
 
-    let mut observed = ScanRows::default();
+    let link_witnesses = match refresh {
+        Refresh::Full { links } => links,
+        Refresh::Automatic { .. } => true,
+    };
     if link_witnesses {
         source::content_root(&root)?;
-        observed.link_volume = Some(root_identity.parts().0);
     }
-    let result = scan_walk::run(
-        &mut root,
-        handle.try_clone()?,
-        &storage_path,
-        &stopped,
-        &mut observed,
-    )?;
+    let started = Instant::now();
+    let affected = match (&refresh, previous.as_ref()) {
+        (
+            Refresh::Automatic {
+                changes: Some(changes),
+                ..
+            },
+            Some(prior),
+        ) if source.require_ntfs().is_ok() => {
+            incremental::collect(&root, prior, changes, root_identity.parts().0, &stopped)
+        }
+        _ => None,
+    };
+    check_stop(&stopped)?;
+    let (directories, entries, summary) = if let Some(affected) = affected {
+        refresh_selected(generation - 1, "directories", "events");
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "phase": "enumerating_affected",
+                "files": affected.scanned_files,
+                "dirs": affected.scanned_directories,
+                "elapsed_ms": started.elapsed().as_millis(),
+            })
+        );
+        let dirs = affected.directories.len() as i64;
+        (
+            affected.directories,
+            affected.rows,
+            scan_walk::ScanSummary {
+                totals: scan_walk::Totals {
+                    files: affected.files,
+                    logical: affected.logical_bytes,
+                },
+                dirs,
+                skipped: 0,
+            },
+        )
+    } else {
+        if let Refresh::Automatic { changes, fallback } = refresh {
+            let reason = match (changes, previous.as_ref()) {
+                (None, _) => fallback,
+                (_, Some(prior)) if prior.complete_coverage() != Some(true) => "partial_coverage",
+                _ => "unsupported_changes",
+            };
+            refresh_selected(generation - 1, "full", reason);
+        }
+        let mut observed = ScanRows {
+            link_volume: link_witnesses.then_some(root_identity.parts().0),
+            ..Default::default()
+        };
+        let summary = scan_walk::run(
+            &mut root,
+            handle.try_clone()?,
+            &storage_path,
+            &stopped,
+            &mut observed,
+        )?;
+        observed
+            .rows
+            .sort_unstable_by(|a, b| (&a.3, a.0).cmp(&(&b.3, b.0)));
+        (observed.directories, observed.rows, summary)
+    };
     let observed_utc_ms = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?;
     check_stop(&stopped)?;
-    observed
-        .rows
-        .sort_unstable_by(|a, b| (&a.3, a.0).cmp(&(&b.3, b.0)));
-    let rows = observed.rows.len();
-    let coverage = if result.skipped == 0 {
+    let rows = entries.len();
+    let coverage = if summary.skipped == 0 {
         Coverage::Complete
     } else {
         Coverage::Partial
@@ -272,10 +351,10 @@ pub(crate) fn collect(
             "partial"
         },
         rows,
-        files: result.totals.files,
-        dirs: result.dirs,
-        skipped: result.skipped,
-        logical_bytes: result.totals.logical,
+        files: summary.totals.files,
+        dirs: summary.dirs,
+        skipped: summary.skipped,
+        logical_bytes: summary.totals.logical,
     };
     let manifest = InputHeader {
         scope,
@@ -286,15 +365,14 @@ pub(crate) fn collect(
         observed_utc_ms: Some(observed_utc_ms),
         managed_token,
         link_witnesses,
-        directories: observed.directories,
+        directories,
         rows,
     };
     let mut before_publish = Some(before_publish);
     store::write_snapshot(
         &output,
         manifest,
-        observed
-            .rows
+        entries
             .into_iter()
             .map(|row| check_stop(&stopped).map(|()| row)),
         None,

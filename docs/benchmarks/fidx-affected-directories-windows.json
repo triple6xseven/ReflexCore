@@ -1,0 +1,1113 @@
+{
+  "schema": "reflexcore.file_intelligence.fidx_affected_directories_public.v1",
+  "source_commit": "dbd56bfb90a03fcdb7d33438bd7eb09fd63b0d61",
+  "candidate_sha256": "e539960ee1a1761e57a7f8ee20a0b0ddb66ef84f5e3e8100ddd32bd9c798a794",
+  "prior_binary_sha256": "587dfbcb1ec8e7c5437bacdc5f490bb860cda6a78f169484bccdffee835d2000",
+  "corpus_revision": "3545340d9b416f9e8f47b6d34e90dbf7882ef6d8",
+  "measured_harness_sha256": "ddaa9894d0dc3f2b0c9d179ce3af10f538c5b209ea52b7b80dcd22bf1890e50f",
+  "published_harness_sha256": "b93f3708e9f4499d9687bcf9f676945e7f73cf95cf213920526adcbbeabd077f",
+  "hardware": {
+    "windows": "Microsoft Windows 11 Pro",
+    "windows_build": "26300",
+    "cpu": "AMD Ryzen 5 4600H with Radeon Graphics",
+    "cores": 6,
+    "logical_processors": 12,
+    "visible_ram_bytes": 7915913216,
+    "installed_ram_bytes": 8589934592.0,
+    "filesystem": "NTFS",
+    "allocation_unit_bytes": 4096,
+    "python": "Python 3.13.0"
+  },
+  "protocol": {
+    "warmup_pairs": 2,
+    "total_pairs_per_profile": 12,
+    "order": "The already watching candidate processes the edit first, then the prior executable starts a full refresh on the same edited source.",
+    "cache": "Warm filesystem cache with no cache flush. Each measurement begins with independent equivalent sealed generations.",
+    "measures": "Live edit-to-receipt includes the owned edit, notification and permit. Full v167 time is launch-to-exit after the edit. The live lifetime peak includes startup. Stage working set and private commit are sampled at the owner barrier.",
+    "excluded_previous_attempts": [
+      "Initial watched seed refused a pending source change. Use a direct seed before the actual live baseline.",
+      "Native staged full refresh refused a later notification during the initial hard-link test. The next implementation permits one guarded full retry."
+    ]
+  },
+  "profiles": {
+    "project": {
+      "corpus": {
+        "profile": "project",
+        "revision": "3545340d9b416f9e8f47b6d34e90dbf7882ef6d8",
+        "git_tree": "4fe249f035ac8ffc9cda03bc41230e28aef63b70",
+        "project": {
+          "files": 670,
+          "directories": 64,
+          "logical_bytes": 52953266
+        },
+        "files": 670,
+        "directories": 64,
+        "logical_bytes": 52953266
+      },
+      "coverage": "complete",
+      "candidate_strategy": "directories",
+      "clean_pairs": 12,
+      "retries": 0,
+      "summary": {
+        "live_edit_to_receipt_ms": {
+          "median": 58.538,
+          "minimum": 49.456,
+          "maximum": 72.366
+        },
+        "previous_launch_to_exit_ms": {
+          "median": 91.3555,
+          "minimum": 87.44,
+          "maximum": 117.607
+        },
+        "live_collection_ms": {
+          "median": 1.0,
+          "minimum": 1.0,
+          "maximum": 2.0
+        },
+        "previous_traversal_ms": {
+          "median": 43.0,
+          "minimum": 42.0,
+          "maximum": 53.0
+        },
+        "live_files": {
+          "median": 8.0,
+          "minimum": 8.0,
+          "maximum": 8.0
+        },
+        "live_directories": {
+          "median": 1.0,
+          "minimum": 1.0,
+          "maximum": 1.0
+        },
+        "live_stage_working_set_bytes": {
+          "median": 6676480.0,
+          "minimum": 6664192.0,
+          "maximum": 6692864.0
+        },
+        "previous_stage_working_set_bytes": {
+          "median": 6369280.0,
+          "minimum": 6352896.0,
+          "maximum": 6418432.0
+        },
+        "live_stage_private_commit_bytes": {
+          "median": 2725888.0,
+          "minimum": 2187264.0,
+          "maximum": 2744320.0
+        },
+        "previous_stage_private_commit_bytes": {
+          "median": 2699264.0,
+          "minimum": 2433024.0,
+          "maximum": 2715648.0
+        },
+        "live_edit_to_stage_cpu_ms": {
+          "median": 0.0,
+          "minimum": 0.0,
+          "maximum": 31.25
+        },
+        "previous_process_cpu_ms": {
+          "median": 62.5,
+          "minimum": 46.875,
+          "maximum": 109.375
+        },
+        "live_baseline_working_set_bytes": {
+          "median": 6172672.0,
+          "minimum": 6164480.0,
+          "maximum": 6238208.0
+        },
+        "previous_peak_working_set_bytes": {
+          "median": 6809600.0,
+          "minimum": 6795264.0,
+          "maximum": 6840320.0
+        },
+        "live_cumulative_peak_working_set_bytes": {
+          "median": 6770688.0,
+          "minimum": 6754304.0,
+          "maximum": 6778880.0
+        }
+      },
+      "samples": [
+        {
+          "group": 0,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 65.05,
+            "idle_working_set_bytes": 6168576,
+            "stage_working_set_bytes": 6680576,
+            "stage_private_commit_bytes": 2736128,
+            "stage_lifetime_peak_working_set_bytes": 6774784,
+            "edit_to_stage_cpu_ms": 0.0
+          },
+          "new_process_full": {
+            "enumeration_ms": 43,
+            "process_ms": 89.483,
+            "start_to_publish_permit_ms": 82.651,
+            "publication_and_exit_ms": 6.832,
+            "cpu_ms": 62.5,
+            "peak_working_set_bytes": 6815744,
+            "stage_private_commit_bytes": 2699264,
+            "stage_live_working_set_bytes": 6373376,
+            "stage_page_faults": 2558
+          }
+        },
+        {
+          "group": 1,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 72.366,
+            "idle_working_set_bytes": 6168576,
+            "stage_working_set_bytes": 6676480,
+            "stage_private_commit_bytes": 2207744,
+            "stage_lifetime_peak_working_set_bytes": 6774784,
+            "edit_to_stage_cpu_ms": 0.0
+          },
+          "new_process_full": {
+            "enumeration_ms": 43,
+            "process_ms": 91.372,
+            "start_to_publish_permit_ms": 86.797,
+            "publication_and_exit_ms": 4.575,
+            "cpu_ms": 62.5,
+            "peak_working_set_bytes": 6799360,
+            "stage_private_commit_bytes": 2686976,
+            "stage_live_working_set_bytes": 6356992,
+            "stage_page_faults": 2531
+          }
+        },
+        {
+          "group": 2,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 51.912,
+            "idle_working_set_bytes": 6172672,
+            "stage_working_set_bytes": 6684672,
+            "stage_private_commit_bytes": 2727936,
+            "stage_lifetime_peak_working_set_bytes": 6766592,
+            "edit_to_stage_cpu_ms": 0.0
+          },
+          "new_process_full": {
+            "enumeration_ms": 44,
+            "process_ms": 91.339,
+            "start_to_publish_permit_ms": 86.69,
+            "publication_and_exit_ms": 4.649,
+            "cpu_ms": 62.5,
+            "peak_working_set_bytes": 6807552,
+            "stage_private_commit_bytes": 2699264,
+            "stage_live_working_set_bytes": 6369280,
+            "stage_page_faults": 2532
+          }
+        },
+        {
+          "group": 3,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 58.14,
+            "idle_working_set_bytes": 6168576,
+            "stage_working_set_bytes": 6676480,
+            "stage_private_commit_bytes": 2732032,
+            "stage_lifetime_peak_working_set_bytes": 6766592,
+            "edit_to_stage_cpu_ms": 0.0
+          },
+          "new_process_full": {
+            "enumeration_ms": 42,
+            "process_ms": 92.682,
+            "start_to_publish_permit_ms": 87.352,
+            "publication_and_exit_ms": 5.33,
+            "cpu_ms": 62.5,
+            "peak_working_set_bytes": 6807552,
+            "stage_private_commit_bytes": 2699264,
+            "stage_live_working_set_bytes": 6356992,
+            "stage_page_faults": 2513
+          }
+        },
+        {
+          "group": 4,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 58.936,
+            "idle_working_set_bytes": 6172672,
+            "stage_working_set_bytes": 6668288,
+            "stage_private_commit_bytes": 2723840,
+            "stage_lifetime_peak_working_set_bytes": 6762496,
+            "edit_to_stage_cpu_ms": 0.0
+          },
+          "new_process_full": {
+            "enumeration_ms": 43,
+            "process_ms": 93.773,
+            "start_to_publish_permit_ms": 89.014,
+            "publication_and_exit_ms": 4.758,
+            "cpu_ms": 93.75,
+            "peak_working_set_bytes": 6811648,
+            "stage_private_commit_bytes": 2691072,
+            "stage_live_working_set_bytes": 6385664,
+            "stage_page_faults": 2603
+          }
+        },
+        {
+          "group": 5,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 70.561,
+            "idle_working_set_bytes": 6172672,
+            "stage_working_set_bytes": 6668288,
+            "stage_private_commit_bytes": 2719744,
+            "stage_lifetime_peak_working_set_bytes": 6766592,
+            "edit_to_stage_cpu_ms": 0.0
+          },
+          "new_process_full": {
+            "enumeration_ms": 42,
+            "process_ms": 91.058,
+            "start_to_publish_permit_ms": 85.96,
+            "publication_and_exit_ms": 5.098,
+            "cpu_ms": 78.125,
+            "peak_working_set_bytes": 6799360,
+            "stage_private_commit_bytes": 2703360,
+            "stage_live_working_set_bytes": 6365184,
+            "stage_page_faults": 2484
+          }
+        },
+        {
+          "group": 6,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 69.445,
+            "idle_working_set_bytes": 6238208,
+            "stage_working_set_bytes": 6664192,
+            "stage_private_commit_bytes": 2187264,
+            "stage_lifetime_peak_working_set_bytes": 6774784,
+            "edit_to_stage_cpu_ms": 31.25
+          },
+          "new_process_full": {
+            "enumeration_ms": 43,
+            "process_ms": 89.305,
+            "start_to_publish_permit_ms": 84.672,
+            "publication_and_exit_ms": 4.633,
+            "cpu_ms": 78.125,
+            "peak_working_set_bytes": 6828032,
+            "stage_private_commit_bytes": 2715648,
+            "stage_live_working_set_bytes": 6418432,
+            "stage_page_faults": 2489
+          }
+        },
+        {
+          "group": 7,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 51.496,
+            "idle_working_set_bytes": 6184960,
+            "stage_working_set_bytes": 6664192,
+            "stage_private_commit_bytes": 2715648,
+            "stage_lifetime_peak_working_set_bytes": 6770688,
+            "edit_to_stage_cpu_ms": 15.625
+          },
+          "new_process_full": {
+            "enumeration_ms": 43,
+            "process_ms": 90.981,
+            "start_to_publish_permit_ms": 86.159,
+            "publication_and_exit_ms": 4.822,
+            "cpu_ms": 46.875,
+            "peak_working_set_bytes": 6799360,
+            "stage_private_commit_bytes": 2433024,
+            "stage_live_working_set_bytes": 6356992,
+            "stage_page_faults": 2495
+          }
+        },
+        {
+          "group": 8,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 49.456,
+            "idle_working_set_bytes": 6164480,
+            "stage_working_set_bytes": 6692864,
+            "stage_private_commit_bytes": 2740224,
+            "stage_lifetime_peak_working_set_bytes": 6770688,
+            "edit_to_stage_cpu_ms": 31.25
+          },
+          "new_process_full": {
+            "enumeration_ms": 42,
+            "process_ms": 87.44,
+            "start_to_publish_permit_ms": 82.847,
+            "publication_and_exit_ms": 4.593,
+            "cpu_ms": 62.5,
+            "peak_working_set_bytes": 6795264,
+            "stage_private_commit_bytes": 2682880,
+            "stage_live_working_set_bytes": 6352896,
+            "stage_page_faults": 2509
+          }
+        },
+        {
+          "group": 9,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 49.538,
+            "idle_working_set_bytes": 6184960,
+            "stage_working_set_bytes": 6692864,
+            "stage_private_commit_bytes": 2744320,
+            "stage_lifetime_peak_working_set_bytes": 6774784,
+            "edit_to_stage_cpu_ms": 31.25
+          },
+          "new_process_full": {
+            "enumeration_ms": 46,
+            "process_ms": 94.936,
+            "start_to_publish_permit_ms": 89.302,
+            "publication_and_exit_ms": 5.633,
+            "cpu_ms": 62.5,
+            "peak_working_set_bytes": 6840320,
+            "stage_private_commit_bytes": 2715648,
+            "stage_live_working_set_bytes": 6418432,
+            "stage_page_faults": 2484
+          }
+        },
+        {
+          "group": 10,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 1,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 53.067,
+            "idle_working_set_bytes": 6168576,
+            "stage_working_set_bytes": 6664192,
+            "stage_private_commit_bytes": 2711552,
+            "stage_lifetime_peak_working_set_bytes": 6754304,
+            "edit_to_stage_cpu_ms": 31.25
+          },
+          "new_process_full": {
+            "enumeration_ms": 45,
+            "process_ms": 95.754,
+            "start_to_publish_permit_ms": 90.576,
+            "publication_and_exit_ms": 5.178,
+            "cpu_ms": 109.375,
+            "peak_working_set_bytes": 6811648,
+            "stage_private_commit_bytes": 2695168,
+            "stage_live_working_set_bytes": 6385664,
+            "stage_page_faults": 2520
+          }
+        },
+        {
+          "group": 11,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "events",
+              "strategy": "directories"
+            },
+            "traversal": {
+              "dirs": 1,
+              "elapsed_ms": 2,
+              "files": 8,
+              "phase": "enumerating_affected"
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 65.594,
+            "idle_working_set_bytes": 6180864,
+            "stage_working_set_bytes": 6684672,
+            "stage_private_commit_bytes": 2732032,
+            "stage_lifetime_peak_working_set_bytes": 6778880,
+            "edit_to_stage_cpu_ms": 0.0
+          },
+          "new_process_full": {
+            "enumeration_ms": 53,
+            "process_ms": 117.607,
+            "start_to_publish_permit_ms": 109.839,
+            "publication_and_exit_ms": 7.767,
+            "cpu_ms": 78.125,
+            "peak_working_set_bytes": 6815744,
+            "stage_private_commit_bytes": 2711552,
+            "stage_live_working_set_bytes": 6369280,
+            "stage_page_faults": 2527
+          }
+        }
+      ]
+    },
+    "project-deps": {
+      "corpus": {
+        "profile": "project-deps",
+        "revision": "3545340d9b416f9e8f47b6d34e90dbf7882ef6d8",
+        "git_tree": "4fe249f035ac8ffc9cda03bc41230e28aef63b70",
+        "project": {
+          "files": 670,
+          "directories": 64,
+          "logical_bytes": 52953266
+        },
+        "cargo_registry": {
+          "lock_sha256": "0234c13b4f9650e66a095d860143f5966357261494c1fad3d4691bc38fb80d21",
+          "package_count": 125,
+          "files": 8362,
+          "directories": 1985,
+          "logical_bytes": 225679932
+        },
+        "files": 9032,
+        "directories": 2049,
+        "logical_bytes": 278633198
+      },
+      "coverage": "partial",
+      "candidate_strategy": "full",
+      "clean_pairs": 12,
+      "retries": 0,
+      "summary": {
+        "live_edit_to_receipt_ms": {
+          "median": 764.5885000000001,
+          "minimum": 730.603,
+          "maximum": 794.198
+        },
+        "previous_launch_to_exit_ms": {
+          "median": 755.063,
+          "minimum": 741.511,
+          "maximum": 763.409
+        },
+        "live_collection_ms": {
+          "median": 688.5,
+          "minimum": 664.0,
+          "maximum": 711.0
+        },
+        "previous_traversal_ms": {
+          "median": 684.5,
+          "minimum": 673.0,
+          "maximum": 695.0
+        },
+        "live_files": {
+          "median": 9028.0,
+          "minimum": 9028.0,
+          "maximum": 9028.0
+        },
+        "live_directories": {
+          "median": 2045.0,
+          "minimum": 2045.0,
+          "maximum": 2045.0
+        },
+        "live_stage_working_set_bytes": {
+          "median": 10242048.0,
+          "minimum": 10199040.0,
+          "maximum": 10285056.0
+        },
+        "previous_stage_working_set_bytes": {
+          "median": 9975808.0,
+          "minimum": 9949184.0,
+          "maximum": 10006528.0
+        },
+        "live_stage_private_commit_bytes": {
+          "median": 6113280.0,
+          "minimum": 6066176.0,
+          "maximum": 6135808.0
+        },
+        "previous_stage_private_commit_bytes": {
+          "median": 5943296.0,
+          "minimum": 5926912.0,
+          "maximum": 5963776.0
+        },
+        "live_edit_to_stage_cpu_ms": {
+          "median": 718.75,
+          "minimum": 671.875,
+          "maximum": 734.375
+        },
+        "previous_process_cpu_ms": {
+          "median": 718.75,
+          "minimum": 687.5,
+          "maximum": 781.25
+        },
+        "live_baseline_working_set_bytes": {
+          "median": 6385664.0,
+          "minimum": 6356992.0,
+          "maximum": 6434816.0
+        },
+        "previous_peak_working_set_bytes": {
+          "median": 10930176.0,
+          "minimum": 10891264.0,
+          "maximum": 11014144.0
+        },
+        "live_cumulative_peak_working_set_bytes": {
+          "median": 11231232.0,
+          "minimum": 11161600.0,
+          "maximum": 11456512.0
+        }
+      },
+      "samples": [
+        {
+          "group": 0,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 668,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 744.251,
+            "idle_working_set_bytes": 6389760,
+            "stage_working_set_bytes": 10248192,
+            "stage_private_commit_bytes": 6103040,
+            "stage_lifetime_peak_working_set_bytes": 11456512,
+            "edit_to_stage_cpu_ms": 671.875
+          },
+          "new_process_full": {
+            "enumeration_ms": 676,
+            "process_ms": 743.72,
+            "start_to_publish_permit_ms": 737.749,
+            "publication_and_exit_ms": 5.971,
+            "cpu_ms": 718.75,
+            "peak_working_set_bytes": 11014144,
+            "stage_private_commit_bytes": 5943296,
+            "stage_live_working_set_bytes": 10006528,
+            "stage_page_faults": 13450
+          }
+        },
+        {
+          "group": 1,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 681,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 768.183,
+            "idle_working_set_bytes": 6365184,
+            "stage_working_set_bytes": 10199040,
+            "stage_private_commit_bytes": 6066176,
+            "stage_lifetime_peak_working_set_bytes": 11161600,
+            "edit_to_stage_cpu_ms": 718.75
+          },
+          "new_process_full": {
+            "enumeration_ms": 678,
+            "process_ms": 755.119,
+            "start_to_publish_permit_ms": 749.359,
+            "publication_and_exit_ms": 5.76,
+            "cpu_ms": 703.125,
+            "peak_working_set_bytes": 10952704,
+            "stage_private_commit_bytes": 5947392,
+            "stage_live_working_set_bytes": 10006528,
+            "stage_page_faults": 13388
+          }
+        },
+        {
+          "group": 2,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 711,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 794.198,
+            "idle_working_set_bytes": 6361088,
+            "stage_working_set_bytes": 10248192,
+            "stage_private_commit_bytes": 6135808,
+            "stage_lifetime_peak_working_set_bytes": 11423744,
+            "edit_to_stage_cpu_ms": 734.375
+          },
+          "new_process_full": {
+            "enumeration_ms": 673,
+            "process_ms": 741.511,
+            "start_to_publish_permit_ms": 735.25,
+            "publication_and_exit_ms": 6.261,
+            "cpu_ms": 703.125,
+            "peak_working_set_bytes": 10911744,
+            "stage_private_commit_bytes": 5926912,
+            "stage_live_working_set_bytes": 9953280,
+            "stage_page_faults": 13900
+          }
+        },
+        {
+          "group": 3,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 689,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 765.189,
+            "idle_working_set_bytes": 6381568,
+            "stage_working_set_bytes": 10285056,
+            "stage_private_commit_bytes": 6131712,
+            "stage_lifetime_peak_working_set_bytes": 11231232,
+            "edit_to_stage_cpu_ms": 718.75
+          },
+          "new_process_full": {
+            "enumeration_ms": 685,
+            "process_ms": 755.206,
+            "start_to_publish_permit_ms": 748.936,
+            "publication_and_exit_ms": 6.27,
+            "cpu_ms": 734.375,
+            "peak_working_set_bytes": 10928128,
+            "stage_private_commit_bytes": 5963776,
+            "stage_live_working_set_bytes": 9969664,
+            "stage_page_faults": 14182
+          }
+        },
+        {
+          "group": 4,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 664,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 730.603,
+            "idle_working_set_bytes": 6422528,
+            "stage_working_set_bytes": 10240000,
+            "stage_private_commit_bytes": 6135808,
+            "stage_lifetime_peak_working_set_bytes": 11419648,
+            "edit_to_stage_cpu_ms": 687.5
+          },
+          "new_process_full": {
+            "enumeration_ms": 682,
+            "process_ms": 746.481,
+            "start_to_publish_permit_ms": 740.94,
+            "publication_and_exit_ms": 5.541,
+            "cpu_ms": 687.5,
+            "peak_working_set_bytes": 10895360,
+            "stage_private_commit_bytes": 5947392,
+            "stage_live_working_set_bytes": 9957376,
+            "stage_page_faults": 13880
+          }
+        },
+        {
+          "group": 5,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 684,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 772.56,
+            "idle_working_set_bytes": 6397952,
+            "stage_working_set_bytes": 10244096,
+            "stage_private_commit_bytes": 6107136,
+            "stage_lifetime_peak_working_set_bytes": 11198464,
+            "edit_to_stage_cpu_ms": 718.75
+          },
+          "new_process_full": {
+            "enumeration_ms": 695,
+            "process_ms": 763.409,
+            "start_to_publish_permit_ms": 756.807,
+            "publication_and_exit_ms": 6.602,
+            "cpu_ms": 781.25,
+            "peak_working_set_bytes": 10928128,
+            "stage_private_commit_bytes": 5943296,
+            "stage_live_working_set_bytes": 9965568,
+            "stage_page_faults": 13692
+          }
+        },
+        {
+          "group": 6,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 692,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 778.421,
+            "idle_working_set_bytes": 6418432,
+            "stage_working_set_bytes": 10264576,
+            "stage_private_commit_bytes": 6115328,
+            "stage_lifetime_peak_working_set_bytes": 11198464,
+            "edit_to_stage_cpu_ms": 734.375
+          },
+          "new_process_full": {
+            "enumeration_ms": 693,
+            "process_ms": 761.846,
+            "start_to_publish_permit_ms": 756.122,
+            "publication_and_exit_ms": 5.724,
+            "cpu_ms": 703.125,
+            "peak_working_set_bytes": 10932224,
+            "stage_private_commit_bytes": 5943296,
+            "stage_live_working_set_bytes": 9969664,
+            "stage_page_faults": 13552
+          }
+        },
+        {
+          "group": 7,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 683,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 758.022,
+            "idle_working_set_bytes": 6373376,
+            "stage_working_set_bytes": 10227712,
+            "stage_private_commit_bytes": 6111232,
+            "stage_lifetime_peak_working_set_bytes": 11231232,
+            "edit_to_stage_cpu_ms": 703.125
+          },
+          "new_process_full": {
+            "enumeration_ms": 684,
+            "process_ms": 752.302,
+            "start_to_publish_permit_ms": 745.991,
+            "publication_and_exit_ms": 6.312,
+            "cpu_ms": 718.75,
+            "peak_working_set_bytes": 10891264,
+            "stage_private_commit_bytes": 5939200,
+            "stage_live_working_set_bytes": 9949184,
+            "stage_page_faults": 13920
+          }
+        },
+        {
+          "group": 8,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 689,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 760.215,
+            "idle_working_set_bytes": 6402048,
+            "stage_working_set_bytes": 10231808,
+            "stage_private_commit_bytes": 6115328,
+            "stage_lifetime_peak_working_set_bytes": 11223040,
+            "edit_to_stage_cpu_ms": 718.75
+          },
+          "new_process_full": {
+            "enumeration_ms": 692,
+            "process_ms": 759.979,
+            "start_to_publish_permit_ms": 752.416,
+            "publication_and_exit_ms": 7.564,
+            "cpu_ms": 734.375,
+            "peak_working_set_bytes": 10936320,
+            "stage_private_commit_bytes": 5955584,
+            "stage_live_working_set_bytes": 9994240,
+            "stage_page_faults": 13622
+          }
+        },
+        {
+          "group": 9,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 688,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 759.998,
+            "idle_working_set_bytes": 6369280,
+            "stage_working_set_bytes": 10207232,
+            "stage_private_commit_bytes": 6107136,
+            "stage_lifetime_peak_working_set_bytes": 11190272,
+            "edit_to_stage_cpu_ms": 718.75
+          },
+          "new_process_full": {
+            "enumeration_ms": 688,
+            "process_ms": 755.007,
+            "start_to_publish_permit_ms": 748.653,
+            "publication_and_exit_ms": 6.354,
+            "cpu_ms": 718.75,
+            "peak_working_set_bytes": 10928128,
+            "stage_private_commit_bytes": 5935104,
+            "stage_live_working_set_bytes": 9981952,
+            "stage_page_faults": 13018
+          }
+        },
+        {
+          "group": 10,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 691,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 763.988,
+            "idle_working_set_bytes": 6356992,
+            "stage_working_set_bytes": 10207232,
+            "stage_private_commit_bytes": 6082560,
+            "stage_lifetime_peak_working_set_bytes": 11231232,
+            "edit_to_stage_cpu_ms": 703.125
+          },
+          "new_process_full": {
+            "enumeration_ms": 679,
+            "process_ms": 748.245,
+            "start_to_publish_permit_ms": 743.077,
+            "publication_and_exit_ms": 5.168,
+            "cpu_ms": 718.75,
+            "peak_working_set_bytes": 10981376,
+            "stage_private_commit_bytes": 5947392,
+            "stage_live_working_set_bytes": 9981952,
+            "stage_page_faults": 14025
+          }
+        },
+        {
+          "group": 11,
+          "classification": "clean",
+          "live": {
+            "selected": {
+              "generation": 2,
+              "phase": "refresh_selected",
+              "reason": "partial_coverage",
+              "strategy": "full"
+            },
+            "traversal": {
+              "dirs": 2045,
+              "elapsed_ms": 691,
+              "files": 9028,
+              "phase": "enumerating",
+              "skipped": 3
+            },
+            "retry": null,
+            "edit_to_receipt_ms": 783.219,
+            "idle_working_set_bytes": 6434816,
+            "stage_working_set_bytes": 10264576,
+            "stage_private_commit_bytes": 6123520,
+            "stage_lifetime_peak_working_set_bytes": 11280384,
+            "edit_to_stage_cpu_ms": 718.75
+          },
+          "new_process_full": {
+            "enumeration_ms": 692,
+            "process_ms": 761.03,
+            "start_to_publish_permit_ms": 754.284,
+            "publication_and_exit_ms": 6.747,
+            "cpu_ms": 718.75,
+            "peak_working_set_bytes": 11005952,
+            "stage_private_commit_bytes": 5935104,
+            "stage_live_working_set_bytes": 10002432,
+            "stage_page_faults": 13580
+          }
+        }
+      ]
+    }
+  }
+}
