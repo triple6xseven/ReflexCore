@@ -61,16 +61,16 @@ public sealed partial class StudioWindow
         pair = LivingButton("Pair Chrome", async () => await Check(true));
         refresh = LivingButton("Refresh summary", async () => await Check(false));
         review = LivingButton("Review Chrome image", async () => await Check(false, true));
-        saveImage = LivingButton("Save PNG…", async () => await SaveSelection(false));
-        queueImage = LivingButton("Queue PNG…", async () => await SaveSelection(true));
+        saveImage = LivingButton("Save image…", async () => await SaveSelection(false));
+        queueImage = LivingButton("Queue image…", async () => await SaveSelection(true));
         queueImage.ToolTip = "Choose a destination and allow this download to continue after Studio closes.";
         automatic = LivingButton("Set up auto collection…", async () => await ConfigureAutomatic());
         automatic.ToolTip = "Use the reviewed site's address and this image's width as the minimum. Chrome approval is also required.";
         cancel = LivingButton("Cancel check", () => active?.Cancel());
         forget = LivingButton("Forget pairing", async () => await Forget());
         refresh.ToolTip = "Request fresh tab counts from the paired Chrome window.";
-        review.ToolTip = "Choose a PNG in the Chrome extension before saving or setting up a watch.";
-        saveImage.ToolTip = "Save one approved PNG now. Keep Studio open until verification finishes.";
+        review.ToolTip = "Select a PNG, JPEG or static WebP in the Chrome extension.";
+        saveImage.ToolTip = "Save the original image now. Keep Studio open until verification finishes.";
         forget.ToolTip = "Disable automatic collection and remove the saved Chrome pairing.";
         foreach (var button in new[] { pair, refresh, review, cancel, forget, saveImage, queueImage, automatic })
         {
@@ -114,14 +114,14 @@ public sealed partial class StudioWindow
                 string origin = ImageOrigin(image);
                 using var picker = new Forms.FolderBrowserDialog
                 {
-                    Description = "Choose an existing local folder for automatic PNG downloads.",
+                    Description = "Choose an existing local folder for automatic image downloads.",
                     ShowNewFolderButton = false
                 };
                 var owner = new StudioDialogOwner(new System.Windows.Interop.WindowInteropHelper(this).Handle);
                 if (picker.ShowDialog(owner) != Forms.DialogResult.OK || !StillApproved(image, out _)) return;
                 string folder = picker.SelectedPath;
                 string details = $"Site   {origin}\nFolder   {folder}\nMinimum width   {image.Width:N0} pixels\n\n" +
-                    "Allow up to 16 distinct direct PNG addresses from this site on one top-level page for up to 30 minutes. " +
+                    "Allow up to 16 direct PNG, JPEG or static WebP images from this site on one top-level page for up to 30 minutes. " +
                     "Downloads can continue after Studio closes. Existing files are never replaced.\n\n" +
                     "This replaces any existing rule and cancels its pending downloads. " +
                     "To start, you must also choose Watch this page in Chrome.\n\nEnable this rule?";
@@ -130,7 +130,7 @@ public sealed partial class StudioWindow
                 if (!StillApproved(image, out var extension)) return;
                 var json = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 3 };
                 var request = Encoding.UTF8.GetBytes(json.Serialize(new {
-                    origin, folder, min_width = image.Width, extension, token = selectionBinding
+                    origin, folder, min_width = image.Width, extension, token = selectionBinding, include_photos = true
                 }) + "\n");
                 if (request.Length > 8192) throw new MediaCommandException("Choose a shorter folder path.");
                 using var task = new CancellationTokenSource();
@@ -159,17 +159,14 @@ public sealed partial class StudioWindow
         {
             var image = selection;
             if (active != null || image == null) return;
-            var picker = new Microsoft.Win32.SaveFileDialog
-            {
-                Title = background ? "Queue a background download without replacing existing files"
-                    : "Save a new PNG without replacing existing files",
-                Filter = "PNG image (*.png)|*.png", FileName = "Chrome image.png", DefaultExt = ".png",
-                AddExtension = true, OverwritePrompt = false, CheckPathExists = true
-            };
             try
             {
+                var picker = ImageDialog(image.Url, background);
                 if (picker.ShowDialog(this) != true) return;
                 if (!StillApproved(image, out _)) return;
+                var format = MediaFormat(image.Url);
+                if (MediaFormat(picker.FileName).name != format.name)
+                    throw new MediaCommandException($"Choose a {format.name} filename ({format.suffix}). Studio saves the original format.");
                 using var task = new CancellationTokenSource(TimeSpan.FromSeconds(40));
                 active = task;
                 ClearSelection();
@@ -180,15 +177,15 @@ public sealed partial class StudioWindow
                     // queue request instead has the queue's own Stop control.
                     cancel.IsEnabled = false;
                     status.Text = "Adding the approved download to Media Hunter…";
-                    var request = PngRequest(image.Url, picker.FileName, image.Width, image.Height);
+                    var request = ImageRequest(image.Url, picker.FileName, image.Width, image.Height);
                     var state = await MediaCommand(projectRoot, "queue-png", request);
                     status.Text = state.Paused ? "Queued. Select Resume in Media Hunter queue to download."
                         : "Added to Media Hunter queue. Check the queue for the verified result.";
                     mediaQueue.Show();
                     return;
                 }
-                status.Text = "Downloading and verifying the selected PNG…";
-                status.Text = await SaveBrowserPng(projectRoot, image.Url, picker.FileName, image.Width, image.Height, task.Token);
+                status.Text = $"Downloading and verifying the selected {format.name}…";
+                status.Text = await SaveBrowserImage(projectRoot, image.Url, picker.FileName, image.Width, image.Height, task.Token);
                 mediaQueue.Refresh();
             }
             catch (MediaCommandException error)
@@ -256,7 +253,7 @@ public sealed partial class StudioWindow
                     ? "Pair one Chrome profile. Paste this private code in the toolbar extension and share the window summary within 60 seconds."
                     : "Waiting for permission. Share the window summary in the paired Chrome toolbar within 60 seconds.";
                 BrowserImage selected = null;
-                if (imageReview) status.Text = "In the Chrome extension, choose Media Hunter → Scan page. Select a PNG and click Send selection to Studio.";
+                if (imageReview) status.Text = "In Chrome, choose Media Hunter → Scan page. Select a PNG, JPEG or static WebP and click Send selection to Studio.";
                 var text = await ReceiveBrowserSummary(pipe, channel, key, extension, timeout.Token,
                     imageReview ? image => selected = image : null);
                 timeout.Token.ThrowIfCancellationRequested();
@@ -266,7 +263,7 @@ public sealed partial class StudioWindow
                     selection = selected;
                     preview.Text = text;
                     expiry.Start();
-                    status.Text = "Save only images you can use. Queue PNG can continue after Studio closes. Stop queue cancels background work.";
+                    status.Text = "Save only images you can use. Queued downloads can continue after Studio closes. Stop queue cancels background work.";
                     return;
                 }
                 result.Text = text;
@@ -301,7 +298,7 @@ public sealed partial class StudioWindow
         section.Expanded += (_, _) =>
         {
             Sync();
-            status.Text = refresh.IsEnabled ? "Pairing saved. Choose Review Chrome image to select a PNG, or Refresh summary for fresh tab counts."
+            status.Text = refresh.IsEnabled ? "Pairing saved. Choose Review Chrome image for PNG, JPEG or static WebP, or Refresh summary for fresh tab counts."
                 : "Load the ReflexCore Local Page extension and enable its native host. Then choose Pair Chrome.";
         };
         section.Collapsed += (_, _) => StopCheck();
@@ -451,9 +448,10 @@ public sealed partial class StudioWindow
         if (select != null)
         {
             var image = new BrowserImage((string)observation["url"], (int)observation["width"], (int)observation["height"], sampled);
+            string format = MediaFormat(image.Url).name;
             await WriteChromeFrame(pipe, json, new { schema = BrowserSchema, request, accepted = true, proof = Sign("selected|" + binding) }, token);
             select(image);
-            return $"{image.Width} × {image.Height} · Quality unknown · Review expires in 60 seconds\n{image.Url}";
+            return $"Expected {format} · {image.Width} × {image.Height} · Quality unknown · Review expires in 60 seconds\n{image.Url}";
         }
         if (expectedExtension == "") SaveBrowserPairing(key, extension);
         await WriteChromeFrame(pipe, json, new { schema = BrowserSchema, request, accepted = true, proof = Sign("accepted|" + binding) }, token);

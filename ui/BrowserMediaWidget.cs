@@ -492,9 +492,9 @@ public sealed partial class StudioWindow
                 string state = report.Paused ? (report.Active ? "Pausing" : "Paused") : report.Active ? "Running" : "Idle";
                 Describe($"{state}  ·  {queued} queued  ·  {jobs.Count(item => item.Status == "verified")} verified");
                 var current = jobs.FirstOrDefault(item => item.Status is "downloading" or "verifying") ?? jobs.FirstOrDefault();
-                latest.Text = current == null ? "Add a PNG from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
+                latest.Text = current == null ? "Add an image from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
                 latest.ToolTip = current?.Reason;
-                empty.Text = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review a PNG." : report.Automatic;
+                empty.Text = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review an image." : report.Automatic;
                 empty.Visibility = mode == 0 && current == null ? Visibility.Visible : Visibility.Collapsed;
                 table.Visibility = mode == 0 && current != null ? Visibility.Visible : Visibility.Collapsed;
                 rows.Clear();

@@ -5,7 +5,8 @@ param(
     [ValidateRange(0,1000)][int]$ExpectedTabs=0,
     [switch]$RefreshSummary,
     [switch]$ReviewImage,
-    [ValidateRange(0,65535)][int]$SaveOwnedPngPort=0
+    [ValidateRange(0,65535)][int]$SaveOwnedPngPort=0,
+    [ValidateSet('png','jpg','jpeg','webp')][string]$SaveOwnedFormat='png'
 )
 $ErrorActionPreference='Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA' -or
@@ -31,17 +32,28 @@ $paths = foreach ($reference in 'System','PresentationCore','PresentationFramewo
 if ($SaveOwnedPngPort) {
     if ($SaveOwnedPngPort -lt 1024 -or $ExpectedTabs -or $RefreshSummary -or $ReviewImage -or
         (Split-Path -Leaf $env:LOCALAPPDATA) -cne 'media-save') {
-        throw 'Run this helper only in the dedicated owned PNG fixture.'
+        throw 'Run this helper only in the dedicated owned image fixture.'
     }
-    $target = Join-Path $env:LOCALAPPDATA 'wpf-owned.png'
+    $ext = if ($SaveOwnedFormat -eq 'jpeg') { 'jpg' } else { $SaveOwnedFormat }
+    $label = @{ png='PNG'; jpg='JPEG'; webp='WebP' }[$ext]
+    $pattern = if ($ext -eq 'jpg') { '*.jpg;*.jpeg' } else { "*.$ext" }
+    $target = Join-Path $env:LOCALAPPDATA "wpf-owned.$ext"
     if (Test-Path -LiteralPath $target) { throw 'The owned WPF output is already present.' }
-    $save = [ReflexCore.Studio.StudioWindow].GetMethod('SaveBrowserPng', [Reflection.BindingFlags]'NonPublic,Static')
-    $url = "http://127.0.0.1:$SaveOwnedPngPort/sample.png"
+    $save = [ReflexCore.Studio.StudioWindow].GetMethod('SaveBrowserImage', [Reflection.BindingFlags]'NonPublic,Static')
+    $url = "http://127.0.0.1:$SaveOwnedPngPort/sample.$SaveOwnedFormat"
+    $dialog = [ReflexCore.Studio.StudioWindow].GetMethod('ImageDialog', [Reflection.BindingFlags]'NonPublic,Static')
+    foreach ($background in $false, $true) {
+        $picker = $dialog.Invoke($null, @([string]$url, $background))
+        $action = if ($background) { 'Queue a background download' } else { "Save a new $label" }
+        if ($picker.Title -cne "$action without replacing existing files" -or !$picker.AddExtension -or
+            $picker.FileName -cne "Chrome image.$ext" -or $picker.DefaultExt.TrimStart('.') -cne $ext -or
+            $picker.Filter -cne "$label image ($pattern)|$pattern") { throw 'Incorrect original image format in the Studio picker.' }
+    }
     $task = $save.Invoke($null, @([string]$runtime, [string]$url, [string]$target, 64, 32, [Threading.CancellationToken]::None))
-    if (!$task.GetAwaiter().GetResult().StartsWith('Verified PNG', [StringComparison]::Ordinal)) {
+    if (!$task.GetAwaiter().GetResult().StartsWith("Verified $label ", [StringComparison]::Ordinal)) {
         throw 'The WPF save helper did not verify its result.'
     }
-    Write-Output 'Studio save helper verified its generated PNG.'
+    Write-Output "Studio save helper verified its generated $label."
     return
 }
 $compiler = (Get-ChildItem (Join-Path $env:ProgramFiles 'dotnet/sdk/*/Roslyn/bincore/csc.dll') |

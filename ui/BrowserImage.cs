@@ -27,8 +27,31 @@ public sealed partial class StudioWindow
         public bool Fresh => (BrowserUtcNow() - sampled).TotalSeconds is >= 0 and <= 60;
     }
 
+    // The suffix describes the expected format. Rust checks the response and
+    // decodes the original bytes before publication. No conversion is offered.
+    static (string name, string suffix) MediaFormat(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".png" => ("PNG", ".png"),
+        ".jpg" or ".jpeg" => ("JPEG", ".jpg"),
+        ".webp" => ("WebP", ".webp"),
+        _ => throw new MediaCommandException("Keep the original image format. Use PNG, JPEG or WebP.")
+    };
+
+    static Microsoft.Win32.SaveFileDialog ImageDialog(string url, bool background)
+    {
+        var (format, suffix) = MediaFormat(url);
+        string pattern = suffix == ".jpg" ? "*.jpg;*.jpeg" : "*" + suffix;
+        return new Microsoft.Win32.SaveFileDialog
+        {
+            Title = background ? "Queue a background download without replacing existing files"
+                : $"Save a new {format} without replacing existing files",
+            Filter = $"{format} image ({pattern})|{pattern}", FileName = "Chrome image" + suffix, DefaultExt = suffix,
+            AddExtension = true, OverwritePrompt = false, CheckPathExists = true
+        };
+    }
+
     // Only the operator's reviewed image and chosen output travel over stdin.
-    static byte[] PngRequest(string url, string output, int width, int height)
+    static byte[] ImageRequest(string url, string output, int width, int height)
     {
         var json = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 3 };
         byte[] line = Encoding.UTF8.GetBytes(json.Serialize(new { url, output, width, height }) + "\n");
@@ -96,11 +119,12 @@ public sealed partial class StudioWindow
         }
     }
 
-    static async Task<string> SaveBrowserPng(string root, string url, string output, int width,
+    static async Task<string> SaveBrowserImage(string root, string url, string output, int width,
         int height, CancellationToken token)
     {
         const string uncertain = "Save unconfirmed. Use Check interrupted in Media Hunter queue before retrying.";
-        var request = PngRequest(url, output, width, height);
+        string format = MediaFormat(url).name;
+        var request = ImageRequest(url, output, width, height);
         string receipt = await MediaReply(root, "save-png", request, 1024, 45000, token);
         var json = new JavaScriptSerializer { MaxJsonLength = 1024, RecursionLimit = 3 };
         var result = json.Deserialize<Dictionary<string, object>>(receipt);
@@ -113,7 +137,7 @@ public sealed partial class StudioWindow
         if (status == "cancelled") return "Save cancelled before publication.";
         if (status == "failed") return "Save failed. " + reason;
         if (bytes is < 1 or > 8388608 || !Regex.IsMatch(hash, @"\A[a-f0-9]{64}\z")) return uncertain;
-        string label = status switch { "verified" => "Verified PNG", "duplicate" => "Matching PNG already exists", _ => "" };
+        string label = status switch { "verified" => $"Verified {format}", "duplicate" => $"Matching {format} already exists", _ => "" };
         return label == "" ? uncertain : $"{label} · {bytes:N0} bytes · SHA-256 {hash}\n{output}";
     }
 }

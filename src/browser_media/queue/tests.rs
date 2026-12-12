@@ -1,9 +1,13 @@
 use super::*;
 use std::fs;
 
-fn sample() -> Vec<u8> {
+fn sample(name: &str) -> Vec<u8> {
     let mut bytes = vec![];
-    {
+    if name.ends_with(".webp") {
+        image_webp::WebPEncoder::new(&mut bytes)
+            .encode(&[35, 40, 45], 1, 1, image_webp::ColorType::Rgb8)
+            .unwrap();
+    } else {
         let mut writer = png::Encoder::new(&mut bytes, 1, 1).write_header().unwrap();
         writer.write_image_data(&[127]).unwrap();
     }
@@ -19,11 +23,16 @@ fn crash_child() {
     };
     let root = PathBuf::from(root);
     let journal = Journal::at(&root).unwrap();
-    let output = root.join("destination").join("approved.png");
+    let name = if std::env::var_os("REFLEXCORE_WEBP_CHILD").is_some() {
+        "approved.webp"
+    } else {
+        "approved.png"
+    };
+    let output = root.join("destination").join(name);
     let (_lease, job) = manual(
         &journal,
         Request {
-            url: "http://127.0.0.1:8081/approved.png".into(),
+            url: format!("http://127.0.0.1:8081/{name}"),
             output: output.clone(),
             width: 1,
             height: 1,
@@ -31,7 +40,7 @@ fn crash_child() {
     )
     .unwrap();
     let mut stage = scope::StagedFile::create(root.join("owned.partial")).unwrap();
-    let bytes = sample();
+    let bytes = sample(name);
     stage.file.write_all(&bytes).unwrap();
     stage.file.sync_all().unwrap();
     let witness = Witness {
@@ -41,7 +50,7 @@ fn crash_child() {
     let identity = scope::file_identity(&stage.file).unwrap();
     let (_tx, stop) = watch::channel(());
     let file = witness.verify(&stage.path, identity).unwrap();
-    check_png(BufReader::new(file), 1, 1, &stop).unwrap();
+    job.request.check_image(file, &stop).unwrap();
     seal(&journal, &job.id, identity, &witness).unwrap();
     if std::env::var_os("REFLEXCORE_PNG_BEFORE").is_none() {
         publish(&journal, &job.id, &mut stage, &output, &stop).unwrap();
@@ -61,6 +70,7 @@ fn verify_exact_publication_only_after_owner_loss() {
     for case in [
         "sealed",
         "published",
+        "published-webp",
         "replacement",
         "changed",
         "different-parent",
@@ -70,17 +80,26 @@ fn verify_exact_publication_only_after_owner_loss() {
         let _owned = Fixture(root.clone());
         let folder = root.join("destination");
         fs::create_dir(&folder).unwrap();
-        let path = folder.join("approved.png");
+        let name = if case == "published-webp" {
+            "approved.webp"
+        } else {
+            "approved.png"
+        };
+        let path = folder.join(name);
         let mut child = std::process::Command::new(std::env::current_exe().unwrap());
         child
             .args(["--exact", "browser_media::queue::tests::crash_child"])
             .env("REFLEXCORE_PNG_CHILD_FIXTURE", &root)
+            .env_remove("REFLEXCORE_WEBP_CHILD")
             .env_remove("REFLEXCORE_PNG_BEFORE");
+        if case == "published-webp" {
+            child.env("REFLEXCORE_WEBP_CHILD", "1");
+        }
         if case == "sealed" {
             child.env("REFLEXCORE_PNG_BEFORE", "1");
         }
         assert_eq!(child.status().unwrap().code(), Some(42));
-        let original = sample();
+        let original = sample(name);
         match case {
             "replacement" => {
                 fs::rename(&path, root.join("original.png")).unwrap();
@@ -104,7 +123,7 @@ fn verify_exact_publication_only_after_owner_loss() {
                     q.recover();
                     assert_eq!(
                         q.jobs[0].status,
-                        if case == "published" {
+                        if matches!(case, "published" | "published-webp") {
                             "verified"
                         } else {
                             "unconfirmed"

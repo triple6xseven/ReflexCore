@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Add JPEG (.jpg and .jpeg) and static WebP alongside PNG in Media Hunter. Save the original format directly or through the queue. Existing PNG-only rules require renewed consent to include photos.
+
 - Use Studio styling for the Media Hunter title bar, menu and controls. Restore the compact widget position on restart. Add direct links between the widget, Agent and Chrome review.
 
 - Let an explicitly authorized Chrome page submit matching PNGs to Media Hunter after the popup closes. The optional watch limits downloads by origin, width, time and address count. Disable it in the queue.

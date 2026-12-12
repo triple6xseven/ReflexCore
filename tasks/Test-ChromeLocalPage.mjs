@@ -37,10 +37,19 @@ const image = (width, height) => "data:image/svg+xml;base64," + Buffer.from(
 const mediaFixture = fixture + '<img alt="Visible" src="' + image(64, 32) + '"><img hidden alt="Hidden" src="' + image(128, 64) + '">';
 const sample = exactStudio ? fixturePng() : null;
 const narrow = exactStudio ? fixturePng(56) : null;
+const photos = new Map(), photoRequests = [];
 const automaticFetches = [];
 let imageRequests = 0, redirectRequests = 0, malformedRequests = 0;
 let partialResponse;
 const server = createServer((request, response) => {
+  if (photos.has(request.url)) {
+    const { type, body } = photos.get(request.url);
+    photoRequests.push(request.url);
+    if (request.headers.accept === type) automaticFetches.push(request.url);
+    response.writeHead(200, { "Content-Type": type, "Content-Length": body.length, "Cache-Control": "no-store" });
+    response.end(body);
+    return;
+  }
   if (sample && ["/dynamic.png", "/narrow.png", "/disabled.png"].includes(request.url)) {
     // The Rust writer sends this exact Accept value. Chrome's own image loads are separate.
     if (request.headers.accept === "image/png") automaticFetches.push(request.url);
@@ -380,6 +389,34 @@ try {
     const baseline = await command("media-status");
     assert.equal(baseline.automatic, "Off");
     assert.equal(baseline.jobs.length, 0);
+    // Generate independent, browser-encoded originals in the disposable page.
+    const encoded = await page.evaluate(`(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 32;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "teal";
+      context.fillRect(0, 0, 64, 32);
+      return [canvas.toDataURL("image/jpeg"), canvas.toDataURL("image/webp")];
+    })()`);
+    for (const [type, value] of [["image/jpeg", encoded[0]], ["image/webp", encoded[1]]]) {
+      assert.equal(value.split(",")[0], "data:" + type + ";base64");
+      const body = Buffer.from(value.split(",")[1], "base64");
+      const suffix = type.split("/")[1];
+      photos.set("/sample." + suffix, { type, body });
+      photos.set("/truncated." + suffix, { type, body: body.subarray(0, 35) });
+      if (suffix === "jpeg") photos.set("/sample.jpg", { type, body });
+    }
+    for (const imagePath of ["/sample.jpg", "/sample.jpeg", "/sample.webp"]) {
+      await page.evaluate("document.querySelectorAll('img').forEach(node => node.remove())");
+      await insert(imagePath);
+      const requests = photoRequests.length;
+      await runStudio({ page, review: true, imagePath });
+      assert.equal(photoRequests.length, requests, "Studio fetched a photo during selection.");
+    }
+    console.log("Verified Chrome to Studio review of .jpg, .jpeg and .webp without a second fetch.");
+    // Keep both formats visible to challenge the original PNG-only rule.
+    await insert("/sample.jpg");
     const panel = await openPopup(page);
     await watchButton(panel, "#png-watch", "Watch unavailable.");
     // Derive only the scoped token inside the generated profile. Neither
@@ -441,6 +478,26 @@ try {
       assert.equal((await command("media-status")).automatic, "Off");
       assert.deepEqual(await verifyOnce(), identity, "A disabled rule changed the collection.");
       console.log("Verified private automatic PNG opt-in, popup-independent discovery, minimum width, exact bytes, deduplication, unwatch and rule disable.");
+
+      await page.evaluate("document.querySelectorAll('img').forEach(node => node.remove())");
+      await command("auto-enable", { origin, folder, min_width: 60, extension: id, token, include_photos: true });
+      const updated = await openPopup(page);
+      await watchButton(updated, "#png-watch", "Watching this page.");
+      await closePopup(updated);
+      for (const [path, suffix] of [["/sample.jpeg", ".jpg"], ["/sample.webp", ".webp"]]) {
+        await insert(path);
+        const output = "rc-" + createHash("sha256").update(origin + path).digest("hex").slice(0, 16) + suffix;
+        const original = photos.get(path).body;
+        await eventually(async () => {
+          const report = await command("media-status");
+          return !report.active && report.jobs.some(job =>
+            job.name === output && job.status === "verified" && job.bytes === original.length);
+        }, 15_000);
+        assert.deepEqual(await readFile(join(folder, output)), original);
+      }
+      assert.deepEqual(automaticFetches, ["/dynamic.png", "/sample.jpeg", "/sample.webp"]);
+      assert.equal((await command("auto-disable")).automatic, "Off");
+      console.log("Verified PNG-only rule isolation and explicit JPEG and WebP watch with exact byte readback.");
     } finally {
       if (!interrupt.signal.aborted && (await command("media-status")).automatic !== "Off") await command("auto-disable");
     }
@@ -484,6 +541,15 @@ try {
     const requests = imageRequests;
     await invoke("/malformed.png", "malformed.png", "failed");
     await invoke("/redirect.png", "redirect.png", "failed");
+    photos.set("/wrong-mime.jpg", { type: "image/png", body: photos.get("/sample.jpg").body });
+    photos.set("/wrong-format.webp", { type: "image/webp", body: photos.get("/sample.jpg").body });
+    for (const name of ["truncated.jpeg", "truncated.webp", "wrong-mime.jpg", "wrong-format.webp"]) {
+      await invoke("/" + name, name, "failed");
+      assert.equal(photoRequests.at(-1), "/" + name);
+    }
+    const photoCount = photoRequests.length;
+    await invoke("/sample.webp", "mislabeled.jpg", "failed");
+    assert.equal(photoRequests.length, photoCount, "A destination suffix mismatch still issued a request.");
     assert.equal(redirectRequests, 1);
     assert.equal(malformedRequests, 1);
     assert.equal(imageRequests, requests, "The native host followed a redirect.");
@@ -523,6 +589,14 @@ try {
     assert.match(stdout, /Studio save helper verified its generated PNG\./);
     assert.deepEqual(await readFile(join(data, "wpf-owned.png")), sample);
     console.log("Verified the WPF save helper against independent PNG bytes. No file dialog exercised.");
+    for (const [suffix, canonical, label] of [["jpeg", "jpg", "JPEG"], ["webp", "webp", "WebP"]]) {
+      const saved = await exec(powershell, ["-NoProfile", "-NonInteractive", "-STA", "-File", script,
+        "-Studio", exactStudio.dll, "-SaveOwnedPngPort", String(server.address().port), "-SaveOwnedFormat", suffix],
+      { cwd: data, env, windowsHide: true, signal: interrupt.signal, timeout: 55_000 });
+      assert.ok(saved.stdout.includes("Studio save helper verified its generated " + label + "."));
+      assert.deepEqual(await readFile(join(data, "wpf-owned." + canonical)), photos.get("/sample." + suffix).body);
+    }
+    console.log("Verified WPF JPEG and WebP bytes, rejected truncated, wrong MIME, wrong payload and mismatched output suffix.");
   }
 
   async function windowPages(page) {
@@ -545,7 +619,8 @@ try {
     return roster.length;
   }
 
-  async function runStudio({ page, heading, scenario, chromeStatus, studioStatus, witness, tabs, refresh = false, review = false }) {
+  async function runStudio({ page, heading, scenario, chromeStatus, studioStatus, witness, tabs,
+    refresh = false, review = false, imagePath = "/sample.png" }) {
     const data = tabs || review ? temporaryRegistration.data : join(profile, "studio-" + scenario);
     const companion = join(data, "companion");
     await mkdir(companion, { recursive: true });
@@ -558,7 +633,7 @@ try {
       cwd: data,
       env: { ...process.env, LOCALAPPDATA: data, TEMP: data, TMP: data, REFLEXCORE_COMPANION_DIRECTORY: companion,
         REFLEXCORE_CHROME_WITNESS_ROOT: temporaryRegistration.runtime, REFLEXCORE_FILE_INTELLIGENCE_DISABLED: "1",
-        REFLEXCORE_EXPECTED_MEDIA_URL: origin + "/sample.png" },
+        REFLEXCORE_EXPECTED_MEDIA_URL: origin + imagePath },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -787,7 +862,7 @@ function imageStatus(popup) {
 
 async function selectPicture(popup) {
   await waitFor(() => summaryStatus(popup), "Paired. Waiting for your approval.");
-  await waitFor(() => imageStatus(popup), "Review a direct PNG from this page.");
+  await waitFor(() => imageStatus(popup), "Review an image from this page.");
   await popup.evaluate("document.querySelector('#png-scan').click()");
   await waitFor(() => imageStatus(popup), "Choose an image to send for review.");
   assert.equal(await popup.evaluate("document.querySelectorAll('#png-results input[type=radio]').length"), 1);

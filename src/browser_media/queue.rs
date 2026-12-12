@@ -1,4 +1,4 @@
-//! Durable, single-consumer PNG queue. A manual save has its own ownership
+//! Durable, single-consumer image queue. A manual save has its own ownership
 //! lease and never becomes background work, even after a crash.
 use super::*;
 use journal::{Journal, ERROR};
@@ -56,7 +56,7 @@ fn folder_id(folder: &scope::Directory) -> Checked<Identity> {
 
 impl Job {
     fn approve(mut request: Request, background: bool) -> Checked<Self> {
-        source(&request.url)?;
+        request.source()?;
         let (folder, output) = destination(&request.output)?;
         request.output = output;
         Ok(Self {
@@ -124,12 +124,7 @@ impl Job {
         let reader = scope::open_for_readback(path).map_err(|_| WRITE)?;
         let file = witness.verify_file(reader, id)?;
         let (_tx, stop) = watch::channel(());
-        check_png(
-            BufReader::new(file),
-            self.request.width,
-            self.request.height,
-            &stop,
-        )
+        self.request.check_image(file, &stop)
     }
 
     fn reconcile(&mut self) {
@@ -141,7 +136,7 @@ impl Job {
         } else if self.matches_publication().is_ok() {
             self.update(
                 "verified",
-                "Recovered by checking the published PNG. No new download.",
+                "Recovered by checking the published image. No new download.",
             );
         } else {
             self.update(
@@ -213,7 +208,7 @@ impl Queue {
             let stale = j.running() && !(if j.background { worker } else { manual });
             json!({
                 "id": j.id,
-                "name": j.request.output.file_name().and_then(|s| s.to_str()).unwrap_or("PNG"),
+                "name": j.request.output.file_name().and_then(|s| s.to_str()).unwrap_or("Image"),
                 "status": if stale { "interrupted" } else { j.status.as_str() },
                 "reason": if stale { "Use Check interrupted to verify the result." } else { j.reason.as_str() },
                 "bytes": j.bytes, "width": j.request.width, "height": j.request.height
@@ -267,7 +262,7 @@ pub(super) fn publish(
         active(stop)?;
         stage
             .publish(output)
-            .map_err(|_| "The PNG could not be published. Check the destination.")
+            .map_err(|_| "The image could not be published. Check the destination.")
     })
 }
 
@@ -327,7 +322,7 @@ fn drain(journal: &Journal) -> Checked<()> {
             if !queue.paused {
                 if let Some(job) = queue.jobs.iter_mut().find(|j| j.status == "queued") {
                     let current = job.clone();
-                    job.update("downloading", "Downloading approved PNG.");
+                    job.update("downloading", "Downloading approved image.");
                     return Ok(Some(current));
                 }
             }
@@ -376,7 +371,7 @@ fn control(operation: &str) -> Checked<Value> {
         let reason = match operation {
             "queue-png" => {
                 q.add(add.ok_or(ERROR)?)?;
-                "PNG queued."
+                "Image queued."
             }
             "pause-media" => {
                 q.paused = true;

@@ -17,6 +17,9 @@ struct Settings {
     extension: String,
     token: String,
     min_width: u32,
+    // Input consent is persisted on Rule, outside the older strict settings object.
+    #[serde(default, skip_serializing)]
+    include_photos: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -27,6 +30,8 @@ pub(super) struct Rule {
     started: u64,
     seen: Vec<String>,
     session: String,
+    #[serde(default)]
+    include_photos: bool,
 }
 
 fn now() -> u64 {
@@ -57,7 +62,7 @@ pub(super) fn rule(reader: impl BufRead) -> Checked<Rule> {
         return Err(REFUSED);
     }
     let settings: Settings = serde_json::from_slice(&line).map_err(|_| REFUSED)?;
-    let address = source(&format!("{}/image.png", settings.origin))?;
+    let (address, _) = source(&format!("{}/image.png", settings.origin))?;
     if address.origin().ascii_serialization() != settings.origin
         || !hex(&settings.token, 64)
         || settings.extension.len() != 32
@@ -73,6 +78,7 @@ pub(super) fn rule(reader: impl BufRead) -> Checked<Rule> {
     Ok(Rule {
         id: task_integrity::run_id(),
         folder: folder_id(&parent)?,
+        include_photos: settings.include_photos,
         settings,
         started: now(),
         seen: vec![],
@@ -97,8 +103,13 @@ impl Queue {
                 "Expired or complete. Set up a new rule to collect more.".to_owned()
             }
             Some(r) => format!(
-                "{} · width ≥ {} px · {}/{} accepted · {} min left · {}",
+                "{} · {} · width ≥ {} px · {}/{} accepted · {} min left · {}",
                 r.settings.origin,
+                if r.include_photos {
+                    "PNG, JPEG, WebP"
+                } else {
+                    "PNG only"
+                },
                 r.settings.min_width,
                 r.seen.len(),
                 BUDGET,
@@ -156,15 +167,17 @@ impl Queue {
             return Err(REFUSED);
         }
         rule.session.clone_from(&start.session);
-        Ok((
-            rule.id.clone(),
-            json!({"status":"ready","min_width":rule.settings.min_width,
-            "remaining": BUDGET - rule.seen.len()}),
-        ))
+        let mut ready = json!({"status":"ready","min_width":rule.settings.min_width,
+            "remaining": BUDGET - rule.seen.len()});
+        if rule.include_photos {
+            ready["include_photos"] = json!(true);
+        }
+        Ok((rule.id.clone(), ready))
     }
 
     fn accept(&mut self, id: &str, start: &Start, image: Image) -> Checked<(&'static str, usize)> {
         let rule = self.automatic.as_mut().ok_or(REFUSED)?;
+        let (address, format) = source(&image.url)?;
         if rule.id != id
             || !rule.valid()
             || start.session != rule.session
@@ -174,7 +187,8 @@ impl Queue {
             || image.tab != start.tab
             || image.session != start.session
             || !fresh(image.sampled)
-            || source(&image.url)?.origin().ascii_serialization() != rule.settings.origin
+            || address.origin().ascii_serialization() != rule.settings.origin
+            || (format != Format::Png && !rule.include_photos)
             || !(rule.settings.min_width..=8192).contains(&image.width)
             || !(1..=8192).contains(&image.height)
             || u64::from(image.width) * u64::from(image.height) > PIXEL_LIMIT
@@ -189,7 +203,10 @@ impl Queue {
         if rule.seen.contains(&hash) {
             return Ok(("duplicate", left));
         }
-        let output = rule.settings.folder.join(format!("rc-{}.png", &hash[..16]));
+        let output =
+            rule.settings
+                .folder
+                .join(format!("rc-{}.{}", &hash[..16], format.extension()));
         let mut job = Job::approve(
             Request {
                 url: image.url,
@@ -320,7 +337,8 @@ mod tests {
         start.token = "0".repeat(64);
         assert!(queue.authorize(&ext, &start).is_err());
         start.token = token;
-        let (id, _) = queue.authorize(&ext, &start).unwrap();
+        let (id, ready) = queue.authorize(&ext, &start).unwrap();
+        assert!(ready.get("include_photos").is_none());
         assert!(queue.authorize(&ext, &start).is_err());
         let image = |n| Image {
             schema: SCHEMA.into(),
@@ -359,6 +377,10 @@ mod tests {
                 url: "http://127.0.0.1:4096/0.png".into(),
                 ..image(0)
             },
+            Image {
+                url: format!("{origin}/unapproved.jpeg"),
+                ..image(0)
+            },
         ] {
             assert!(queue.accept(&id, &start, bad).is_err());
         }
@@ -389,6 +411,44 @@ mod tests {
             .all(|job| job.status == "cancelled" && job.request.url.is_empty()));
         queue.automatic = Some(rule(config.as_bytes()).unwrap());
         assert!(queue.accept(&id, &start, image(0)).is_err());
+        let mut upgraded = settings;
+        upgraded["include_photos"] = json!(true);
+        queue.automatic = Some(rule(format!("{upgraded}\n").as_bytes()).unwrap());
+        let serialized = serde_json::to_value(&queue).unwrap();
+        assert!(serialized["automatic"]["settings"]
+            .get("include_photos")
+            .is_none());
+        let mut reopened: Queue = serde_json::from_value(serialized.clone()).unwrap();
+        let (id, ready) = reopened.authorize(&ext, &start).unwrap();
+        assert_eq!(ready["include_photos"], true);
+        for (src, suffix) in [("JPG", "jpg"), ("jpeg", "jpg"), ("WebP", "webp")] {
+            let url = format!("{origin}/sample.{src}");
+            assert_eq!(
+                reopened
+                    .accept(&id, &start, Image { url, ..image(0) })
+                    .unwrap()
+                    .0,
+                "accepted"
+            );
+            assert_eq!(
+                reopened
+                    .jobs
+                    .last()
+                    .unwrap()
+                    .request
+                    .output
+                    .extension()
+                    .unwrap(),
+                suffix
+            );
+        }
+        let mut old = serialized;
+        old["automatic"]
+            .as_object_mut()
+            .unwrap()
+            .remove("include_photos");
+        let old: Queue = serde_json::from_value(old).unwrap();
+        assert!(!old.automatic.unwrap().include_photos);
         assert_eq!(fs::read_dir(target).unwrap().count(), 0);
     }
 }

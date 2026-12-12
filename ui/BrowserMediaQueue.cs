@@ -112,7 +112,7 @@ public sealed partial class StudioWindow
         ConfigureScroll(list, rows);
         AutomationProperties.SetName(status, "Media queue status");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        AutomationProperties.SetName(list, "Recent PNG saves");
+        AutomationProperties.SetName(list, "Recent image saves");
         var refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         bool busy = false, pending = false, justQueued = false;
         bool Visible() => panel.IsVisible && WindowState != WindowState.Minimized;
@@ -130,7 +130,7 @@ public sealed partial class StudioWindow
             ("Pause", "pause-media", "Hold pending jobs after the current file finishes."),
             ("Resume", "resume-media", "Start approved pending jobs. Interrupted downloads need a fresh review."),
             ("Disable auto", "auto-disable", "Revoke the page rule and cancel its unfinished downloads."),
-            ("Stop queue", "stop-media", "Disable automatic collection and cancel all background jobs. Save PNG runs separately.") })
+            ("Stop queue", "stop-media", "Disable automatic collection and cancel all background jobs. Save image runs separately.") })
         {
             var button = LivingButton(title, async () => await Update(command));
             button.ToolTip = help;
@@ -160,7 +160,7 @@ public sealed partial class StudioWindow
             else if (state.Automatic.EndsWith("Waiting for Chrome", StringComparison.Ordinal))
                 hint.Text = "Choose Watch this page in Chrome. Use Refresh queue or Show widget to see new saves.";
             else if (state.Jobs.Length == 0 && state.Automatic == "Off")
-                hint.Text = "Open Chrome tools → Review Chrome image. Send a selection from the extension, then choose Queue PNG.";
+                hint.Text = "Open Chrome tools → Review Chrome image. Send a selection from the extension, then choose Queue image.";
             else hint.Text = "Pause waits for the current file. Stop queue cancels background jobs and turns off automatic collection.";
             rows.Children.Clear();
             foreach (var job in state.Jobs)
