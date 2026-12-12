@@ -1403,8 +1403,10 @@ namespace ReflexCore.Control
             public string Failure { get; set; }
         }
 
-        internal static bool IsFileIndexEnabled(bool fixture, string disabled) =>
-            !fixture && disabled != "1";
+        internal static bool IsFileIndexEnabled(bool fixture, string disabled)
+        {
+            return !fixture && disabled != "1";
+        }
 
         const int FileIndexResponseLimit = 8 * 1024 * 1024;
         const int FileIndexDiagnosticLimit = 1024;
