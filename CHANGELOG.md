@@ -1,5 +1,9 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Set High, Normal or Low on pending Media Hunter downloads from Agent or the expanded widget. The queue keeps arrival order within each level and shows the actual waiting position.
+
+- Connect Chrome from Studio Agent without a setup script or copying an extension ID. Verify the current-user host, approve a profile in Chrome and repair or remove the owned link from Studio.
+
 - Add JPEG (.jpg and .jpeg) and static WebP alongside PNG in Media Hunter. Save the original format directly or through the queue. Existing PNG-only rules require renewed consent to include photos.
 
 - Use Studio styling for the Media Hunter title bar, menu and controls. Restore the compact widget position on restart. Add direct links between the widget, Agent and Chrome review.
