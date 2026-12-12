@@ -2,6 +2,67 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## File Intelligence refresh of affected NTFS directories
+
+The experimental FIDX monitor opts in through the existing monitor command.
+A new watcher still seals a full baseline. The same armed handle can then
+serve one follow-up when every queued event refers to a known regular file
+with a stable identity. The follow-up re-enumerates the direct parent
+directories, verifies their identities and unchanged membership, and
+rechecks link evidence. It copies other rows from the sealed predecessor
+and clears their singleton-link flags. The writer still serializes and
+checksums a full generation.
+
+Loss or an unbounded notification drain uses a full traversal. Changes in
+directory topology, ambiguous or multiply linked identities and previously
+partial coverage do the same. A fresh worker has no continuity across
+restart. A notification arriving at the publication barrier refuses that
+stage. The worker can make one full retry with a new watcher and a new
+owner permit. Stop revokes publication. A real Windows fixture independently
+verified a nested-file edit, directory move, same-name replacement, hard
+links, prior pair preservation on late edit, owner loss, and Stop. A bounded
+batch test exercised explicit lost notifications. Windows directory events
+cover the watched tree and give no evidence for activity through an
+unobserved external alias.
+
+The same pinned project and dependency NTFS copies were tested on the
+physical Windows laptop described below. Each corpus retained 12 measured
+pairs after two warmup pairs. The new monitor runs first because it owns the
+original file edit. The previous binary then refreshes the same source
+in a fresh process. Both final generations must match by path, identity
+and observed metadata, with singleton bits checked independently against
+each arm's actual observation scope. Staging and independent readback are
+outside the intervals. Filesystem caches stay warm, and the fixed order
+and differing process lifetimes remain potential confounders.
+
+| Median by arm, prior full / new live | Complete project | Expanded project, partial coverage |
+| --- | ---: | ---: |
+| Collection (ms) | 43.0 / 1.0 | 684.5 / 688.5 |
+| Worker response (ms) | 91.356 / 58.538 | 755.063 / 764.589 |
+| Working set at publication barrier (MiB) | 6.07 / 6.37 | 9.51 / 9.77 |
+| Private commit at publication barrier (MiB) | 2.57 / 2.60 | 5.67 / 5.83 |
+| Lifetime peak working set (MiB) | 6.49 / 6.46 | 10.42 / 10.71 |
+
+The prior worker time starts at launch after the edit. The new live time
+starts at the external edit and ends at the receipt. The collection stage
+for the directory path includes parent reads and assembly of reused rows.
+The live lifetime memory peak includes the initial full scan. Resident
+working set and private commit at the owner barrier are paired separately.
+Observed maxima and original samples are retained by the benchmark.
+
+The complete project revisited 8 direct files in 1 directory. The prior full traversal visited 670 files in 64 directories. The expanded profile continued to re-enumerate 9028 files in 2045 directories because the three expected SDK exclusions make the predecessor partial. The clean summaries include 12 and 12 pairs respectively. Retries stay visible in the raw samples.
+
+[Raw Windows samples, hardware, corpus identities and binary digests](benchmarks/fidx-affected-directories-windows.json).
+
+To repeat, use the candidate and prior binary and frozen corpus revision
+from the machine-readable results. Both private test roots are disposable.
+
+~~~powershell
+python -B tasks/Test-FidxDirectoryRefresh.py $candidate --sha256 $candidateDigest
+python -B tasks/Test-FidxDirectoryRefresh.py $candidate --sha256 $candidateDigest --baseline $previous --baseline-sha256 $previousDigest --repository . --revision $revision --profile project --pairs 12
+python -B tasks/Test-FidxDirectoryRefresh.py $candidate --sha256 $candidateDigest --baseline $previous --baseline-sha256 $previousDigest --repository . --revision $revision --profile project-deps --pairs 12
+~~~
+
 ## File Intelligence refresh after one real NTFS file edit
 
 The v166 experimental FIDX worker refreshed two frozen real source trees on

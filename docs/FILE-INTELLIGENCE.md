@@ -45,9 +45,28 @@ compare two managed generations and report uncertainty for hard links and
 limited coverage. Where single-link evidence is requested, the experimental
 scan reuses the enumerated directory handle and verifies the leaf identity
 before accepting a witness. [Windows acceptance and measurements](BENCHMARKS.md#file-intelligence-borrowed-directory-handles).
-Managed FIDX refresh traverses the scope and seals a complete replacement snapshot when even one file changes. The previous observation stays selected until publication. [One-file NTFS measurements](BENCHMARKS.md#file-intelligence-refresh-after-one-real-ntfs-file-edit).
-Unattended monitoring, migration and
-Studio adoption remain pending.
+A new monitor run starts with a full scan. The experimental incremental
+request can then re-enumerate just the affected parents of known files
+under a continuously armed watcher. It falls back to full enumeration
+after lost events or ambiguous evidence. The successor remains a full
+checksummed snapshot. [Windows acceptance and measurements](BENCHMARKS.md#file-intelligence-refresh-of-affected-ntfs-directories)
+
+### Native storage cutover
+
+The shipping scanner and FIDX are both written in Rust. SQLite currently
+owns the shipping File Intelligence persistence and query operations.
+Removing that backend requires a reversible cutover with parity for the
+Studio scope lifecycle, search transport and cancellation, storage
+summaries, fresh inspection, safe scope removal and monitoring. Qualify
+ordinary large Windows scopes, peak memory, cold startup, ranked search
+and interrupted transitions on isolated installations before changing the
+default. Standalone snapshot benchmarks measure a subset of those
+requirements.
+
+The bundled SQLite dependency also serves Agent and skill experience,
+engineering memory and Tip-Top, and learning ledgers. Replacing the File
+Intelligence store leaves those independent storage contracts in place.
+Full unattended monitoring, migration and Studio adoption remain pending.
 
 
 ## Stored observations
