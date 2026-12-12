@@ -4,6 +4,16 @@ Tip-Top is the recommended entry point for ReflexCore development in Codex. It r
 
 [Benchmark status and protocol](INTELLIGENCE-BRIDGE-BENCHMARKS.md) documents the functional evidence and the planned controlled productivity comparison.
 
+## Continuing work across Codex sessions
+
+After more than two weeks of hands-on use, the ReflexCore operator reports faster first useful responses, less context spent reconstructing earlier decisions and better continuity with the original goal. The operator also reports successful resumptions after switching Codex accounts on the same development PC. This is one person's experience. No account identifiers were collected for this report.
+
+The durable reference is the verified local task and its evidence. For example, after a pull request merges, a continuation can identify the exact revision and the next outstanding check. That gives the next session a concrete place to start. Account changes do not transfer chat history, credentials, permissions or checkpoints to another computer.
+
+To check continuity in a fresh session, open the same enrolled worktree and run `tip-top status`. Compare the recovered task, revision, unresolved work and next step with the last verified handoff. If they match, use `tip-top` to continue or `tip-top +` to add new instructions. If the checkpoint is stale or points to a different task, reconcile it first.
+
+See the [field report and measured recovery costs](INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report) for what the timing and size measurements cover.
+
 ## Install and start
 
 1. Use a Windows ReflexCore development checkout with Git, Windows PowerShell 5.1, and the scoped native observer. Build or refresh the observer with `tools/Invoke-DevObserver.ps1 -Action Install` from the reviewed checkout. Use [the enrollment instructions](CODEX-INTEGRATION.md#active-worktree-preflight) for linked worktrees and the existing MCP integration.

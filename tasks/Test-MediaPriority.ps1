@@ -118,7 +118,8 @@ try {
     $flags = [Reflection.BindingFlags]'Instance,NonPublic'
     $theme = $window.GetType().GetField('current', $flags).GetValue($window)
     $type = $window.GetType().GetNestedType('MediaWidget', [Reflection.BindingFlags]::NonPublic)
-    $widget = [Activator]::CreateInstance($type, $flags, $null, @($root,$ownedHome,$theme), $null)
+    $constructor = $type.GetConstructor($flags, $null, [Type[]]@([string], [string], $theme.GetType()), $null)
+    $widget = $constructor.Invoke([object[]]@($root.PSObject.BaseObject, $ownedHome.PSObject.BaseObject, $theme.PSObject.BaseObject))
     $widget.Show()
     [void](Wait-MediaControl $widget 'Priority for apple.png, High, queue position 1')
     $table = Wait-MediaControl $widget 'Recent media jobs'

@@ -62,7 +62,7 @@ public sealed partial class StudioWindow
     static ProcessStartInfo MediaStart(string root, string operation) => new()
     {
         FileName = Path.Combine(root, "target", "release", "reflexcore.exe"),
-        Arguments = "browser " + operation,
+        Arguments = operation == "webp-png" ? "batch webp-png" : "browser " + operation,
         WorkingDirectory = root,
         CreateNoWindow = true,
         UseShellExecute = false
@@ -86,8 +86,9 @@ public sealed partial class StudioWindow
                 await input.WriteAsync(request, 0, request.Length, token);
                 await input.FlushAsync(token);
             }
-            // Only a foreground save holds stdin open for cooperative cancellation.
-            if (operation != "save-png") input.Dispose();
+            // Foreground saves and conversions keep stdin open as the
+            // cancellation lease. Queue control requests close it immediately.
+            if (operation is not ("save-png" or "webp-png")) input.Dispose();
             using var registration = token.Register(() => input.Dispose());
             bool exited = await Task.Run(() => worker.WaitForExit(timeout));
             if (!exited || worker.ExitCode != 0 || !String.IsNullOrEmpty(await errors))

@@ -1,5 +1,13 @@
 # ReflexCore Studio
 
+## Convert WebP images
+
+In **Agent → Reflex Batch**, choose or drop up to 16 static WebP files. Select an existing local output folder and a PNG compression setting. **Preview conversion** checks the inputs and proposed names without creating PNGs. Review the list, then choose **Convert to PNG**. Higher compression changes the encoding cost and size while preserving the decoded pixels.
+
+Each verified row means the PNG pixels matched the decoded image and the published file passed identity, length and digest checks. An interrupted or unconfirmed row needs inspection. **Stop batch** stops further work. Completed files stay in place. A collision stops conversion without replacing the existing file. Resolve the cause and preview the remaining files again.
+
+Use ordinary local inputs up to 8 MiB, 8 megapixels and 8,192 pixels per side. Animation, ICC profiles, EXIF, XMP, links and cloud placeholders are unsupported. The original files stay in place. Use **Logs → Batch** for progress events. This development feature is absent from Preview 5.
+
 Find the latest comparison under **File Intelligence → What changed?**. The [Delta guide](FILE-INTELLIGENCE.md#what-changed) explains the checkpoint and coverage limits. In **Logs**, select **Delta**, **Chrome** or **Media Hunter** to follow operations. Optional [local MCP activity sharing](MCP.md#read-current-studio-activity) lets a developer request recent event codes and counts while Studio is open. The tools work locally with sharing off.
 
 This guide describes the current development Studio. Start with [Getting Started](WINDOWS-DOWNLOADS.md) for the published Windows package. See the [screenshot gallery](SCREENSHOTS.md) for capture revisions.

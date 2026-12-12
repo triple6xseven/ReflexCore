@@ -1,0 +1,532 @@
+//! One explicitly selected WebP per child. A preview binds the source and
+//! destination. Only an exact conversion request may publish a new file.
+use crate::{file_intelligence as files, local_files as local, task_integrity};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, Write};
+use std::os::windows::{ffi::OsStrExt, fs::MetadataExt};
+use std::path::{Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
+
+type Checked<T> = Result<T, &'static str>;
+const MAX_SOURCE: u64 = 8 * 1024 * 1024;
+const INVALID: &str = "Choose one complete static WebP up to 8 MiB, 8 MP and 8192 pixels per side.";
+const META: &str = "Animated WebP and files with ICC, EXIF or XMP metadata are unsupported.";
+const REFUSED: &str = "Choose an ordinary local WebP and an existing local output folder. Links and placeholders are unsupported.";
+const STALE: &str = "The preview no longer matches. Preview the file and destination again.";
+const EXISTS: &str = "The PNG already exists or cannot be created. Choose another folder.";
+const WRITE: &str = "Could not stage the PNG. Check destination access and free space.";
+const MISMATCH: &str = "PNG readback did not match the decoded source.";
+const CANCEL: &str = "Cancelled before publication.";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    action: String,
+    source: PathBuf,
+    folder: PathBuf,
+    compression: String,
+    expected: Option<String>,
+}
+
+#[derive(Default, Serialize)]
+struct Reply {
+    status: &'static str,
+    reason: &'static str,
+    expected: String,
+    output: PathBuf,
+    width: u32,
+    height: u32,
+    alpha: bool,
+    source_bytes: u64,
+    output_bytes: u64,
+    sha256: String,
+}
+
+fn active(stop: &AtomicBool) -> Checked<()> {
+    if stop.load(Ordering::Acquire) {
+        Err(CANCEL)
+    } else {
+        Ok(())
+    }
+}
+
+fn chunk<'a>(input: &mut &'a [u8]) -> Checked<(&'a [u8], &'a [u8])> {
+    let (header, data) = input.split_at_checked(8).ok_or(INVALID)?;
+    let len = u32::from_le_bytes(header[4..].try_into().map_err(|_| INVALID)?) as usize;
+    let (payload, rest) = data.split_at_checked(len).ok_or(INVALID)?;
+    *input = if len % 2 == 0 {
+        rest
+    } else {
+        rest.strip_prefix(&[0]).ok_or(INVALID)?
+    };
+    Ok((&header[..4], payload))
+}
+
+// Admit one static frame only. Check both the canvas and the coded frame
+// before allocating pixels. Optional profile/orientation data cannot be lost.
+fn inspect(data: &[u8]) -> Checked<(u32, u32, Option<usize>)> {
+    if data.len() < 20
+        || &data[..4] != b"RIFF"
+        || &data[8..12] != b"WEBP"
+        || u32::from_le_bytes(data[4..8].try_into().map_err(|_| INVALID)?) as usize
+            != data.len() - 8
+    {
+        return Err(INVALID);
+    }
+    let mut input = &data[12..];
+    let (mut tag, mut frame) = chunk(&mut input)?;
+    let mut canvas = None;
+    let mut alpha = false;
+    if tag == b"VP8X" {
+        if frame.len() != 10 || frame[1..4] != [0; 3] {
+            return Err(INVALID);
+        }
+        if frame[0] & !0x10 != 0 {
+            return Err(META);
+        }
+        let length = |i: usize| 1 + u32::from_le_bytes([frame[i], frame[i + 1], frame[i + 2], 0]);
+        canvas = Some((length(4), length(7)));
+        alpha = frame[0] == 0x10;
+        (tag, frame) = chunk(&mut input)?;
+    }
+    let extra_alpha = tag == b"ALPH";
+    if extra_alpha {
+        let (w, h) = canvas.ok_or(INVALID)?;
+        if !alpha
+            || frame.len() < 2
+            || frame[0] & 0xe2 != 0
+            || (frame[0] & 1 == 0 && (frame.len() - 1) as u64 != u64::from(w) * u64::from(h))
+        {
+            return Err(INVALID);
+        }
+        (tag, frame) = chunk(&mut input)?;
+    }
+    let (width, height, hint) = match tag {
+        b"VP8 " if frame.len() >= 10 && frame[3..6] == [0x9d, 1, 0x2a] && alpha == extra_alpha => (
+            u16::from_le_bytes([frame[6], frame[7]]) as u32,
+            u16::from_le_bytes([frame[8], frame[9]]) as u32,
+            None,
+        ),
+        b"VP8L" if !extra_alpha && frame.len() >= 5 && frame[0] == 0x2f && frame[4] & 0xe0 == 0 => {
+            let header = u32::from_le_bytes(frame[1..5].try_into().map_err(|_| INVALID)?);
+            let hint = if canvas.is_some() {
+                (!alpha).then_some(20)
+            } else {
+                (frame[4] & 0x10 == 0).then_some(24)
+            };
+            (1 + (header & 0x3fff), 1 + ((header >> 14) & 0x3fff), hint)
+        }
+        b"ANIM" | b"ANMF" | b"EXIF" | b"ICCP" | b"XMP " => return Err(META),
+        _ => return Err(INVALID),
+    };
+    if !input.is_empty()
+        || canvas.is_some_and(|dims| dims != (width, height))
+        || !(1..=8192).contains(&width)
+        || !(1..=8192).contains(&height)
+        || width * height > 8_000_000
+    {
+        return Err(INVALID);
+    }
+    Ok((width, height, hint))
+}
+
+struct Image {
+    width: u32,
+    height: u32,
+    alpha: bool,
+    pixels: Vec<u8>,
+}
+
+impl Image {
+    fn decode(mut data: Vec<u8>) -> Checked<Self> {
+        let (width, height, hint) = inspect(&data)?;
+        // VP8L alpha_used is advisory. Ask image-webp for all channels by
+        // setting the hint only in the private decoder buffer, after hashing.
+        // Discard a synthetic alpha channel only if every pixel is opaque.
+        if let Some(at) = hint {
+            data[at] |= 0x10;
+        }
+        let mut decoder = image_webp::WebPDecoder::new(Cursor::new(data)).map_err(|_| INVALID)?;
+        decoder.set_memory_limit(64 * 1024 * 1024);
+        if decoder.is_animated() || decoder.dimensions() != (width, height) {
+            return Err(INVALID);
+        }
+        let mut alpha = decoder.has_alpha();
+        let mut pixels = vec![0; decoder.output_buffer_size().ok_or(INVALID)?];
+        decoder.read_image(&mut pixels).map_err(|_| INVALID)?;
+        if hint.is_some() && alpha && pixels.chunks_exact(4).all(|p| p[3] == 255) {
+            let count = pixels.len() / 4;
+            for i in 0..count {
+                pixels.copy_within(4 * i..4 * i + 3, 3 * i);
+            }
+            pixels.truncate(count * 3);
+            alpha = false;
+        }
+        Ok(Self {
+            width,
+            height,
+            alpha,
+            pixels,
+        })
+    }
+
+    fn color(&self) -> png::ColorType {
+        if self.alpha {
+            png::ColorType::Rgba
+        } else {
+            png::ColorType::Rgb
+        }
+    }
+
+    fn rows(&self) -> impl Iterator<Item = &[u8]> {
+        self.pixels
+            .chunks_exact(self.pixels.len() / self.height as usize)
+    }
+
+    fn encode(&self, out: impl Write, level: png::Compression, stop: &AtomicBool) -> Checked<()> {
+        let mut encoder = png::Encoder::new(out, self.width, self.height);
+        encoder.set_color(self.color());
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        encoder.set_compression(level);
+        let mut writer = encoder.write_header().map_err(|_| WRITE)?;
+        let mut stream = writer
+            .stream_writer_with_size(64 * 1024)
+            .map_err(|_| WRITE)?;
+        for row in self.rows() {
+            active(stop)?;
+            stream.write_all(row).map_err(|_| WRITE)?;
+        }
+        stream.finish().map_err(|_| WRITE)?;
+        writer.finish().map_err(|_| WRITE)
+    }
+
+    fn verify(&self, mut source: impl BufRead + Seek, stop: &AtomicBool) -> Checked<()> {
+        let mut options = png::DecodeOptions::default();
+        options.set_ignore_checksums(false);
+        options.set_skip_ancillary_crc_failures(false);
+        let mut decoder = png::Decoder::new_with_options(&mut source, options);
+        decoder.set_limits(png::Limits {
+            bytes: 16 * 1024 * 1024,
+        });
+        let mut reader = decoder.read_info().map_err(|_| MISMATCH)?;
+        let info = reader.info();
+        if (info.width, info.height) != (self.width, self.height)
+            || info.color_type != self.color()
+            || info.bit_depth != png::BitDepth::Eight
+            || info.interlaced
+            || info.srgb != Some(png::SrgbRenderingIntent::Perceptual)
+            || info.animation_control.is_some()
+            || info.frame_control.is_some()
+        {
+            return Err(MISMATCH);
+        }
+        for pixels in self.rows() {
+            active(stop)?;
+            let row = reader.next_row().map_err(|_| MISMATCH)?.ok_or(MISMATCH)?;
+            if row.data() != pixels {
+                return Err(MISMATCH);
+            }
+        }
+        reader.finish().map_err(|_| MISMATCH)?;
+        drop(reader);
+        if !source.fill_buf().map_err(|_| MISMATCH)?.is_empty() {
+            return Err(MISMATCH);
+        }
+        Ok(())
+    }
+}
+
+fn ordinary(file: &File) -> Checked<local::FileIdentity> {
+    if !files::batch_file(file).map_err(|_| REFUSED)? {
+        return Err(REFUSED);
+    }
+    local::file_identity(file).map_err(|_| REFUSED)
+}
+
+fn available(folder: &Path) -> Checked<u64> {
+    let path: Vec<u16> = folder.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut bytes = 0;
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(path.as_ptr()), Some(&mut bytes), None, None) }
+        .map_err(|_| WRITE)?;
+    Ok(bytes)
+}
+
+fn readback(path: &Path, id: local::FileIdentity, length: u64) -> Checked<(File, String)> {
+    // The owning handle retains exclusive write and rename authority.
+    let mut reader = local::open(path, true, 7).map_err(|_| MISMATCH)?;
+    if ordinary(&reader)? != id || reader.metadata().map_err(|_| MISMATCH)?.len() != length {
+        return Err(MISMATCH);
+    }
+    let mut buffer = [0; 32768];
+    let mut hash = Sha256::new();
+    let mut left = length as usize;
+    while left > 0 {
+        let n = left.min(buffer.len());
+        reader.read_exact(&mut buffer[..n]).map_err(|_| MISMATCH)?;
+        hash.update(&buffer[..n]);
+        left -= n;
+    }
+    if reader.read(&mut [0]).map_err(|_| MISMATCH)? != 0 {
+        return Err(MISMATCH);
+    }
+    reader.rewind().map_err(|_| MISMATCH)?;
+    Ok((reader, format!("{:x}", hash.finalize())))
+}
+
+fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
+    active(stop)?;
+    let level = match req.compression.as_str() {
+        "fast" => png::Compression::Fast,
+        "balanced" => png::Compression::Balanced,
+        "small" => png::Compression::High,
+        _ => return Err("Choose Fast, Balanced or Small PNG compression."),
+    };
+    let convert = match (req.action.as_str(), req.expected.as_ref()) {
+        ("preview", None) => false,
+        ("convert", Some(token)) if token.len() == 64 => true,
+        _ => return Err(STALE),
+    };
+    let name = req
+        .source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(REFUSED)?;
+    if !local::index_name(name)
+        || !req
+            .source
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
+    {
+        return Err(INVALID);
+    }
+    let parent = files::batch_folder(req.source.parent().ok_or(REFUSED)?).map_err(|_| REFUSED)?;
+    let folder = files::batch_folder(&req.folder).map_err(|_| REFUSED)?;
+    let source = parent.path.join(name);
+    let output = folder.path.join(name).with_extension("png");
+    if !output
+        .file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(local::index_name)
+    {
+        return Err(REFUSED);
+    }
+    match local::open(&output, false, 1) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => (),
+        _ => return Err(EXISTS),
+    }
+    // Read attributes before content to reject placeholders, aliases and
+    // oversize inputs. Keep the source and both ancestor chains pinned.
+    let pin = local::open(&source, false, 1).map_err(|_| REFUSED)?;
+    let identity = ordinary(&pin)?;
+    let metadata = pin.metadata().map_err(|_| REFUSED)?;
+    let length = metadata.len();
+    if !(1..=MAX_SOURCE).contains(&length) {
+        return Err(INVALID);
+    }
+    let reader = local::open_for_readback(&source).map_err(|_| REFUSED)?;
+    if ordinary(&reader)? != identity {
+        return Err(STALE);
+    }
+    let mut bytes = Vec::with_capacity(length as usize);
+    reader
+        .take(length + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| REFUSED)?;
+    if bytes.len() as u64 != length {
+        return Err(STALE);
+    }
+    let directory_id = |dir: &local::Directory| {
+        dir.index_handle()
+            .and_then(local::object_identity)
+            .map(|id| id.parts())
+            .map_err(|_| REFUSED)
+    };
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let proof = serde_json::to_vec(&(
+        "reflexcore.webp-png.v1",
+        &req.source,
+        &req.folder,
+        &output,
+        &req.compression,
+        directory_id(&parent)?,
+        directory_id(&folder)?,
+        identity.parts(),
+        length,
+        &digest,
+        metadata.creation_time(),
+        metadata.last_write_time(),
+        metadata.file_attributes(),
+    ))
+    .map_err(|_| REFUSED)?;
+    let expected = format!("{:x}", Sha256::digest(&proof));
+    if convert && req.expected.as_ref() != Some(&expected) {
+        return Err(STALE);
+    }
+    active(stop)?;
+    let image = Image::decode(bytes)?;
+    active(stop)?;
+    let budget = 2 * image.pixels.len() as u64 + 256 * 1024;
+    if available(&folder.path)? < budget {
+        return Err("Insufficient free space to stage this PNG.");
+    }
+    let mut reply = Reply {
+        status: "ready",
+        reason: "Preview checked. The original will stay in place.",
+        expected,
+        output,
+        width: image.width,
+        height: image.height,
+        alpha: image.alpha,
+        source_bytes: length,
+        ..Default::default()
+    };
+    if !convert {
+        return Ok(reply);
+    }
+    let scratch = folder.path.join(format!(
+        ".reflex-batch-{}.partial",
+        task_integrity::run_id()
+    ));
+    let mut stage = local::StagedFile::create(scratch).map_err(|_| WRITE)?;
+    let stage_id = ordinary(&stage.file)?;
+    image.encode(&mut stage.file, level, stop)?;
+    stage.file.sync_all().map_err(|_| WRITE)?;
+    reply.output_bytes = stage.file.metadata().map_err(|_| WRITE)?.len();
+    if !(1..=budget).contains(&reply.output_bytes) {
+        return Err(WRITE);
+    }
+    let (reader, hash) = readback(&stage.path, stage_id, reply.output_bytes)?;
+    image.verify(BufReader::new(reader), stop)?;
+    reply.sha256 = hash;
+    if readback(&source, identity, length)?.1 != digest {
+        return Err(STALE);
+    }
+    active(stop)?;
+    stage.publish(&reply.output).map_err(|_| EXISTS)?;
+    // Publication is the commit boundary. Do not retry, remove or report
+    // cancellation after it, even if the owner disconnects during readback.
+    if readback(&reply.output, stage_id, reply.output_bytes)
+        .is_ok_and(|(_, hash)| hash == reply.sha256)
+    {
+        reply.status = "verified";
+        reply.reason = "Verified the published PNG and its decoded pixels.";
+    } else {
+        reply.status = "unconfirmed";
+        reply.reason = "Publication is unconfirmed. Inspect the destination before retrying.";
+    }
+    Ok(reply)
+}
+
+fn execute() -> Checked<Reply> {
+    let bad = "Expected one bounded WebP conversion request.";
+    let mut line = Vec::new();
+    io::stdin()
+        .lock()
+        .take(65_537)
+        .read_until(b'\n', &mut line)
+        .map_err(|_| bad)?;
+    if line.len() > 65_536
+        || line.last() != Some(&b'\n')
+        || line.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{')
+    {
+        return Err(bad);
+    }
+    let request = serde_json::from_slice(&line).map_err(|_| bad)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let disconnected = stop.clone();
+    std::thread::Builder::new()
+        .spawn(move || {
+            let _ = io::stdin().lock().read(&mut [0]);
+            disconnected.store(true, Ordering::Release);
+        })
+        .map_err(|_| "Could not monitor cancellation.")?;
+    process(request, &stop)
+}
+
+pub(crate) fn run() -> crate::Result<()> {
+    let reply = execute().unwrap_or_else(|reason| Reply {
+        status: "failed",
+        reason,
+        ..Default::default()
+    });
+    let mut output = io::stdout().lock();
+    serde_json::to_writer(&mut output, &reply)?;
+    writeln!(output)?;
+    output.flush()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn webp() -> Vec<u8> {
+        let mut bytes = vec![];
+        image_webp::WebPEncoder::new(&mut bytes)
+            .encode(
+                &[10, 40, 80, 127, 45, 33, 99, 255],
+                2,
+                1,
+                image_webp::ColorType::Rgba8,
+            )
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn exact_pixels_and_alpha_survive_every_compression_setting() {
+        let stop = AtomicBool::new(false);
+        let mut source = webp();
+        // An unset advisory bit must not discard the translucent pixel.
+        source[24] &= !0x10;
+        let mut image = Image::decode(source).unwrap();
+        assert!(image.alpha);
+        assert_eq!(image.pixels, [10, 40, 80, 127, 45, 33, 99, 255]);
+        for level in [
+            png::Compression::Fast,
+            png::Compression::Balanced,
+            png::Compression::High,
+        ] {
+            let mut out = vec![];
+            image.encode(&mut out, level, &stop).unwrap();
+            image.verify(Cursor::new(&out), &stop).unwrap();
+            image.pixels[3] ^= 1;
+            assert!(image.verify(Cursor::new(&out), &stop).is_err());
+            image.pixels[3] ^= 1;
+            out.pop();
+            assert!(image.verify(Cursor::new(&out), &stop).is_err());
+        }
+    }
+
+    #[test]
+    fn incompatible_headers_and_cancelled_encoding_are_refused() {
+        let source = webp();
+        let mut extended = source[..12].to_vec();
+        extended.extend_from_slice(b"VP8X\x0a\0\0\0");
+        extended.extend_from_slice(&[0x10, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+        extended.extend_from_slice(&source[12..]);
+        let size = (extended.len() as u32 - 8).to_le_bytes();
+        extended[4..8].copy_from_slice(&size);
+        assert!(Image::decode(extended.clone()).is_ok());
+        extended[24] = 2;
+        assert!(inspect(&extended).is_err());
+        extended[24] = 1;
+        for flag in [2, 4, 8, 32] {
+            extended[20] = flag;
+            assert!(inspect(&extended).is_err());
+        }
+        let image = Image::decode(source).unwrap();
+        assert_eq!(
+            image.encode(io::sink(), png::Compression::Fast, &AtomicBool::new(true)),
+            Err(CANCEL)
+        );
+    }
+}
