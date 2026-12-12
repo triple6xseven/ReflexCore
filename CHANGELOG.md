@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Choose **Cancel this download** for a single queued or downloading Media Hunter image. Other jobs can continue. The application distinguishes a pending request from worker confirmation.
+
 - Filter recent Media Hunter jobs by filename and state in Agent and the expanded widget. Arrange columns, compare image sizes and return to **Download order** without changing job priorities.
 
 - Send an individual File Intelligence search result to Shelf. Select a collection and choose **Hash and add** to check the file and save a temporary reference.

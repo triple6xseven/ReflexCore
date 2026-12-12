@@ -67,8 +67,10 @@ public sealed partial class StudioWindow
             readonly MediaWidget owner;
             readonly MediaQueueJob job;
             public string Status => job.Status;
-            public object StatusCell => job.Position == 0 ? (object)Status : PriorityButton(owner, job, true,
-                value => _ = owner.Update("media-priority", job, value));
+            public object StatusCell => job.Position > 0 || (job.Status == "downloading" && job.Channel != "Manual")
+                ? (object)JobButton(owner, job, true, value => _ = owner.Update("media-priority", job, value),
+                    () => _ = owner.Update("cancel-media", job))
+                : Status;
             public string Name { get; }
             public int? Bytes { get; }
             public string Format => job.Format;
@@ -368,7 +370,9 @@ public sealed partial class StudioWindow
 
         void ApplyFilter()
         {
-            table.Items.Refresh();
+            // The predicate captures filter state. Refresh the bound view
+            // itself so WPF evaluates it again even with unchanged rows.
+            CollectionViewSource.GetDefaultView(rows).Refresh();
             int count = table.Items.Count;
             filter.CountRows(count, rows.Count);
             empty.Text = rows.Count == 0 ? noJobs : "No matches. Clear filters to see all downloads.";
@@ -602,7 +606,7 @@ public sealed partial class StudioWindow
             try
             {
                 var report = job == null ? await MediaCommand(root, operation)
-                    : await ChangeMediaPriority(root, job, priority);
+                    : await EditMediaJob(root, operation, job, priority);
                 if (closed || request != sequence) return;
                 var jobs = report.Jobs;
                 int queued = jobs.Count(item => item.Status == "queued");

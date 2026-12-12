@@ -213,6 +213,23 @@ try {
         (Test-Path -LiteralPath "$scratch\zebra.png")) {
         throw 'Stale ID affected another job or downloads started.'
     }
+    $current = Wait-MediaControl $section 'Priority for apple.png, Normal, queue position 1'
+    Invoke-ViewButton $current
+    $cancel = Wait-MediaControl $current.ContextMenu 'Cancel this download'
+    $cancel.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.MenuItem]::ClickEvent))
+    $current.ContextMenu.IsOpen = $false
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        [void]$section.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle,[Action]{})
+        $after = Invoke-PausedQueue 'media-status'
+        if ($after.jobs[0].status -ceq 'cancelled') { break }
+        Start-Sleep -Milliseconds 50
+    } while ($clock.Elapsed.TotalSeconds -lt 12)
+    if ($after.jobs[0].id -cne $replacement -or $after.jobs[0].status -cne 'cancelled' -or
+        $after.jobs[1].id -cne $state.jobs[1].id -or $after.jobs[1].status -cne 'cancelled' -or
+        (Test-Path -LiteralPath "$scratch\apple.png") -or (Test-Path -LiteralPath "$scratch\zebra.png")) {
+        throw 'Individual queue cancellation did not match the selected row.'
+    }
     foreach ($artifact in $hashes) {
         if ((Get-FileHash -LiteralPath $artifact.Path).Hash -cne $artifact.Hash) { throw 'Build changed.' }
     }
@@ -238,4 +255,4 @@ try {
     promoted=$true; demoted=!$RequireSuppression; sorted=$true; filters=$true; layout_restored=$true; queue_unchanged_by_view=$true;
     fullscreen_suppression=[bool]$RequireSuppression; reveal_suppressed=[bool]$RequireSuppression;
     hidden_rows=$(if ($RequireSuppression) { 2 } else { 0 }); visible_widget_tested=!$RequireSuppression;
-    stale_id_refused=$true; paused=$true; scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json
+    stale_id_refused=$true; single_cancel=$true; paused=$true; scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json
