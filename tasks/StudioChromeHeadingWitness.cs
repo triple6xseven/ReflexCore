@@ -94,9 +94,10 @@ public static class StudioChromeHeadingWitness
         var save = Find<Button>(window, "Save PNG\u2026");
         var queue = Find<Button>(window, "Queue PNG\u2026");
         var automatic = Find<Button>(window, "Set up auto collection\u2026");
-        if (automatic == null || queue == null || !Tree(window).OfType<Expander>().Any(e => Equals(e.Header, "Media Hunter queue")))
+        // Expansion updates IsVisible during layout. Use the existing dispatcher deadline for all controls.
+        if (review == null || cancel == null || save == null || queue == null || automatic == null) return false;
+        if (!Tree(window).OfType<Expander>().Any(e => e.IsVisible && Equals(e.Header, "Media Hunter queue")))
             throw new InvalidOperationException("The media queue is missing.");
-        if (review == null || cancel == null) return false;
         if (stage == 1)
         {
             if (!review.IsEnabled || save?.IsEnabled == true || queue.IsEnabled || automatic.IsEnabled)
