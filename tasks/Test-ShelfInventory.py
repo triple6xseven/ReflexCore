@@ -12,7 +12,7 @@ import secrets
 import stat
 import subprocess
 from threading import Barrier
-from time import perf_counter, time_ns
+from time import perf_counter
 from types import SimpleNamespace
 
 
@@ -55,9 +55,9 @@ def convert(workspace, exe, run):
     job = dict(action="preview", source=str(source), folder=str(workspace.outside), compression="balanced")
     preview, _ = batch.invoke(workspace, exe, job)
     require(preview["status"] == "ready" and not png.exists(), "Batch preview failed")
-    start = time_ns() // 1_000_000
+    start = batch.windows_utc_ms()
     saved, _ = batch.invoke(workspace, exe, dict(job, action="convert", expected=preview["expected"], run=run))
-    end = time_ns() // 1_000_000
+    end = batch.windows_utc_ms()
     register_outputs(workspace)
     digest = fixture.sha256(png)
     require(saved["status"] == "verified" and Path(saved["output"]) == png and saved["sha256"] == digest
@@ -66,7 +66,9 @@ def convert(workspace, exe, run):
     ref = saved["reference"]
     inspected, _ = batch.invoke(workspace, exe, dict(run=run, reference=ref), inspect=True)
     observed = inspected["observed_utc_ms"]
-    require(start <= observed <= end and inspected == dict(
+    workspace.report["checks"]["publication_utc_ms"] = [start, observed, end]
+    require(start <= observed <= end, f"PNG outside publication window: {start} <= {observed} <= {end}")
+    require(inspected == dict(
         status="verified", output=str(png), sha256=digest, output_bytes=png.stat().st_size,
         observed_utc_ms=observed, expires_utc_ms=observed + DAY_MS), "Unexpected original PNG receipt")
     workspace.report["checks"].update(png_sha256=digest, png_bytes=png.stat().st_size)
@@ -211,8 +213,9 @@ def qualify(workspace, exe):
             kind="batch_png", observed_utc_ms=observed, expires_utc_ms=observed + DAY_MS),
             "Import altered the original PNG identity or lifetime")
     call("add", 2, id=cid, paths=[str(png)], expect="invalid")
-    start = time_ns() // 1_000_000
+    first_start = batch.windows_utc_ms()
     call("add", 2, id=cid, paths=list(map(str, paths[:16])))
+    first_end = batch.windows_utc_ms()
     moved = workspace.source / "another.txt"
     workspace.move(paths[1], moved)
     call("add", 3, id=cid, paths=[str(moved)], expect="invalid")
@@ -220,17 +223,21 @@ def qualify(workspace, exe):
     call("add", 3, id=cid, paths=[str(paths[1])], expect="invalid")
     workspace.delete(paths[1])
     workspace.move(moved, paths[1])
+    second_start = batch.windows_utc_ms()
     full = call("add", 3, id=cid, paths=list(map(str, paths[16:31])))
-    end = time_ns() // 1_000_000
+    end = batch.windows_utc_ms()
+    require(first_start <= first_end <= second_start <= end, "Non-monotonic UTC between additions")
     [current] = full["collections"]
     items = {item["path"]: item for item in current["items"]}
     require(current == dict(name=name, id=cid, items=current["items"]) and items[str(png)] == imported_item
             and len(current["items"]) == len(items) == len({row["id"] for row in items.values()}) == 32,
             "Inventory lost or duplicated items")
-    for path in paths[:31]:
+    for index, path in enumerate(paths[:31]):
         row = items[str(path)]
         issued, expires = row["observed_utc_ms"], row["expires_utc_ms"]
-        require(start <= issued <= end and end < expires <= issued + DAY_MS
+        start, stop = (first_start, first_end) if index < 16 else (second_start, end)
+        require(start <= issued <= stop, f"Item {index} outside addition window: {start} <= {issued} <= {stop}")
+        require(end < expires <= issued + DAY_MS
                 and row == dict(id=check_id(row["id"]), path=str(path), kind="file", bytes=path.stat().st_size,
                                 observed_utc_ms=issued, expires_utc_ms=expires), "File receipt mismatch")
     call("add", 4, id=cid, paths=[str(paths[31])], expect="limit")
