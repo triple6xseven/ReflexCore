@@ -196,12 +196,14 @@ public sealed partial class StudioWindow
                 cancel.IsEnabled = false;
                 status.Text = "Saving the rule…";
                 var state = await MediaCommand(projectRoot, "auto-enable", request);
+                logs.Record(OperationalEvent.MediaRule);
                 status.Text = "Choose Watch this page in the paired Chrome extension." +
                     (state.Paused ? " The queue is paused. Select Resume to allow downloads." : "");
                 mediaQueue.Show();
             }
             catch (Exception error) when (BrowserCheckError(error) || error is COMException)
             {
+                logs.Record(OperationalEvent.MediaFailed);
                 status.Text = error is MediaCommandException ? error.Message :
                     "Rule unconfirmed. Refresh Media Hunter queue or select Disable auto before trying again.";
             }
@@ -235,21 +237,27 @@ public sealed partial class StudioWindow
                     status.Text = "Adding the approved download to Media Hunter…";
                     var request = ImageRequest(image.Url, picker.FileName, image.Width, image.Height);
                     var state = await MediaCommand(projectRoot, "queue-png", request);
+                    logs.Record(OperationalEvent.MediaQueued);
+                    ReportMedia(state);
                     status.Text = state.Paused ? "Queued. Select Resume in Media Hunter queue to download."
                         : "Added to Media Hunter queue. Check the queue for the verified result.";
                     mediaQueue.Show();
                     return;
                 }
                 status.Text = $"Downloading and verifying the selected {format.name}…";
-                status.Text = await SaveBrowserImage(projectRoot, image.Url, picker.FileName, image.Width, image.Height, task.Token);
+                logs.Record(OperationalEvent.MediaSave);
+                status.Text = await SaveReviewedImage(projectRoot, image.Url, picker.FileName, image.Width, image.Height, task.Token,
+                    outcome => logs.Record(outcome));
                 mediaQueue.Refresh();
             }
             catch (MediaCommandException error)
             {
+                logs.Record(OperationalEvent.MediaFailed);
                 status.Text = error.Message;
             }
             catch (Exception error) when (BrowserCheckError(error) || error is System.Runtime.InteropServices.COMException)
             {
+                logs.Record(OperationalEvent.MediaFailed);
                 status.Text = background ? "Queue request unconfirmed. Refresh Media Hunter queue before retrying."
                     : "Save unconfirmed. Use Check interrupted in Media Hunter queue before retrying.";
             }
@@ -275,12 +283,14 @@ public sealed partial class StudioWindow
                 if (!deleting && File.Exists(BrowserPairingPath) && ReadBrowserPairing().extension != ChromeHost.Extension)
                     throw new ChromeHost.SetupError("This pairing uses an older extension. Forget it on both sides before changing the link.");
                 await Task.Run(() => ChromeHost.Configure(projectRoot, hostFolder, deleting));
+                logs.Record(deleting ? OperationalEvent.ChromeRemoved : OperationalEvent.ChromeRepair);
                 status.Text = deleting ? "Chrome link removed. Manage the extension in chrome://extensions."
                     : File.Exists(BrowserPairingPath) ? "Link registered. Select Refresh summary to verify this Chrome profile."
                     : "Link registered. Select Connect Chrome to pair your profile.";
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
+                logs.Record(OperationalEvent.ChromeSetupFailed);
                 status.Text = error is ChromeHost.SetupError ? error.Message : "Could not verify the Chrome link. Check installation and current-user permissions.";
             }
             finally
@@ -306,10 +316,12 @@ public sealed partial class StudioWindow
                 ReadBrowserPairing();
                 File.Delete(BrowserPairingPath);
                 if (File.Exists(BrowserPairingPath)) throw new IOException();
+                logs.Record(OperationalEvent.ChromeDisconnected);
                 status.Text = "Disconnected. Forget the pairing in the Chrome extension too.";
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
+                logs.Record(OperationalEvent.ChromeFailed);
                 status.Text = "Disconnect unconfirmed. Check automatic collection in Media Hunter queue, then try Forget pairing again.";
             }
             finally
@@ -330,15 +342,17 @@ public sealed partial class StudioWindow
             {
                 if (first)
                 {
+                    logs.Record(OperationalEvent.ChromeConnecting);
                     status.Text = "Checking the Chrome extension and registering this Studio…";
                     await Task.Run(() => ChromeHost.Configure(projectRoot, hostFolder));
                     timeout.Token.ThrowIfCancellationRequested();
+                    logs.Record(OperationalEvent.ChromeRegistered);
                     timeout.CancelAfter(TimeSpan.FromSeconds(60));
                 }
                 var (key, extension) = first ? (NewBrowserNonce(), ChromeHost.Extension) : ReadBrowserPairing();
                 using var sha = SHA256.Create();
                 string channel = HexBytes(sha.ComputeHash(Encoding.UTF8.GetBytes(BrowserSchema + "|" + key))).Substring(0, 32);
-                using var pipe = OpenChromePipe("ReflexCore.Chrome.Browser." + channel);
+                using var pipe = OpenCurrentUserPipe("ReflexCore.Chrome.Browser." + channel);
                 using var close = timeout.Token.Register(() => pipe.Dispose());
                 code.Text = first ? key : "";
                 copyCode.Visibility = code.Visibility = first ? Visibility.Visible : Visibility.Collapsed;
@@ -347,6 +361,7 @@ public sealed partial class StudioWindow
                     : "Waiting for permission. Share the window summary in the paired Chrome toolbar within 60 seconds.";
                 BrowserImage selected = null;
                 if (imageReview) status.Text = "In Chrome, choose Media Hunter → Scan page. Select a PNG, JPEG or static WebP and click Send selection to Studio.";
+                logs.Record(OperationalEvent.ChromeWaiting);
                 var text = await ReceiveBrowserSummary(pipe, channel, key, extension, first, timeout.Token,
                     imageReview ? image => selected = image : null);
                 timeout.Token.ThrowIfCancellationRequested();
@@ -354,16 +369,20 @@ public sealed partial class StudioWindow
                 {
                     selectionBinding = MediaBinding(key, extension, ImageOrigin(selected));
                     selection = selected;
+                    logs.Record(OperationalEvent.ChromeImage);
                     preview.Text = text;
                     expiry.Start();
                     status.Text = "Save only images you can use. Queued downloads can continue after Studio closes. Stop queue cancels background work.";
                     return;
                 }
+                logs.Record(OperationalEvent.ChromeVerified);
                 result.Text = text;
                 status.Text = "Connected for this check. Refresh to see later changes.";
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
+                logs.Record(timeout.IsCancellationRequested ? OperationalEvent.ChromeCancelled :
+                    error is ChromeHost.SetupError ? OperationalEvent.ChromeSetupFailed : OperationalEvent.ChromeFailed);
                 status.Text = error is ChromeHost.SetupError ? error.Message : timeout.IsCancellationRequested ? "Check cancelled or expired." :
                     "Connection unconfirmed. Try Extension setup and repair → Repair link and check the selected profile.";
                 if (first && File.Exists(BrowserPairingPath))

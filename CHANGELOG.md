@@ -1,5 +1,8 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Compare a named metadata checkpoint with the latest indexed observation in File Intelligence → What changed?. Review changed paths and logical directory growth locally. No source file is modified.
+- Filter Chrome, Media Hunter and Delta events in Studio Logs. Explicitly enable Share activity with MCP for a bounded, on-demand developer summary while Studio is open.
+
 - Set High, Normal or Low on pending Media Hunter downloads from Agent or the expanded widget. The queue keeps arrival order within each level and shows the actual waiting position.
 
 - Connect Chrome from Studio Agent without a setup script or copying an extension ID. Verify the current-user host, approve a profile in Chrome and repair or remove the owned link from Studio.

@@ -107,9 +107,9 @@ public sealed partial class StudioWindow
         Sync();
     }
 
-    static NamedPipeServerStream OpenChromeHeadingPipe(string pairing) => OpenChromePipe(ChromeHeadingPipe + pairing);
+    static NamedPipeServerStream OpenChromeHeadingPipe(string pairing) => OpenCurrentUserPipe(ChromeHeadingPipe + pairing);
 
-    static NamedPipeServerStream OpenChromePipe(string name)
+    static NamedPipeServerStream OpenCurrentUserPipe(string name)
     {
         using var user = WindowsIdentity.GetCurrent();
         var security = new PipeSecurity();

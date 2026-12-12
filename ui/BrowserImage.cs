@@ -119,8 +119,11 @@ public sealed partial class StudioWindow
         }
     }
 
-    static async Task<string> SaveBrowserImage(string root, string url, string output, int width,
-        int height, CancellationToken token)
+    static Task<string> SaveBrowserImage(string root, string url, string output, int width,
+        int height, CancellationToken token) => SaveReviewedImage(root, url, output, width, height, token, null);
+
+    static async Task<string> SaveReviewedImage(string root, string url, string output, int width,
+        int height, CancellationToken token, Action<OperationalEvent> record)
     {
         const string uncertain = "Save unconfirmed. Use Check interrupted in Media Hunter queue before retrying.";
         string format = MediaFormat(url).name;
@@ -128,16 +131,19 @@ public sealed partial class StudioWindow
         string receipt = await MediaReply(root, "save-png", request, 1024, 45000, token);
         var json = new JavaScriptSerializer { MaxJsonLength = 1024, RecursionLimit = 3 };
         var result = json.Deserialize<Dictionary<string, object>>(receipt);
+        string Failed(string detail) { record?.Invoke(OperationalEvent.MediaFailed); return detail; }
         if (result == null || result.Count != 4 ||
             !result.TryGetValue("status", out var state) || state is not string status ||
             !result.TryGetValue("reason", out var detail) || detail is not string reason ||
             !result.TryGetValue("bytes", out var length) || length is not int bytes ||
             !result.TryGetValue("sha256", out var digest) || digest is not string hash)
-            return uncertain;
-        if (status == "cancelled") return "Save cancelled before publication.";
-        if (status == "failed") return "Save failed. " + reason;
-        if (bytes is < 1 or > 8388608 || !Regex.IsMatch(hash, @"\A[a-f0-9]{64}\z")) return uncertain;
+            return Failed(uncertain);
+        if (status == "cancelled") return Failed("Save cancelled before publication.");
+        if (status == "failed") return Failed("Save failed. " + reason);
+        if (bytes is < 1 or > 8388608 || !Regex.IsMatch(hash, @"\A[a-f0-9]{64}\z")) return Failed(uncertain);
         string label = status switch { "verified" => $"Verified {format}", "duplicate" => $"Matching {format} already exists", _ => "" };
-        return label == "" ? uncertain : $"{label} · {bytes:N0} bytes · SHA-256 {hash}\n{output}";
+        if (label == "") return Failed(uncertain);
+        record?.Invoke(status == "verified" ? OperationalEvent.MediaSaved : OperationalEvent.MediaDuplicate);
+        return $"{label} · {bytes:N0} bytes · SHA-256 {hash}\n{output}";
     }
 }

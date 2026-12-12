@@ -34,6 +34,7 @@ public sealed partial class StudioWindow
     {
         logs.Enabled = WidgetSettings.Bool(WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, LoggingSettings)),
             LoggingSetting, true);
+        LoadActivityBridge();
         csLobby.Log = logs;
         logs.Record(OperationalEvent.StudioStarted);
     }
@@ -51,6 +52,7 @@ public sealed partial class StudioWindow
                 WidgetSettings.Save(new Dictionary<string, object> { [LoggingSetting] = value },
                     new[] { LoggingSetting }, LoggingSettings);
                 logs.Enabled = value;
+                ChangeActivitySharing();
                 logFeedback.Text = value ? "Logging enabled." : "Logging disabled.";
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -89,6 +91,7 @@ public sealed partial class StudioWindow
         AddAction(LivingButton("Copy selected", () => CopyLogEntries(logList.SelectedItems.Cast<LogEntry>().OrderBy(entry => entry.Id))));
         AddAction(LivingButton("Copy all", () => CopyLogEntries(logs.Snapshot())));
         AddAction(LivingButton("Save log…", SaveOperationalLog));
+        AddAction(BuildActivityToggle());
         controls.Children.Add(actions);
 
         var filters = new WrapPanel();
@@ -101,7 +104,7 @@ public sealed partial class StudioWindow
             filters.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 12, 8),
                 Children = { Detail(caption, 12), selector } });
         }
-        AddFilter(logComponent, "Component", new[] { "All components", "Studio", "CS 1.6", "ReflexVision" });
+        AddFilter(logComponent, "Component", new[] { "All components", "Studio", "CS 1.6", "ReflexVision", "Chrome", "Media Hunter", "Delta" });
         AddFilter(logSeverity, "Severity", new[] { "All severities", "DEBUG", "INFO", "WARN", "ERROR", "FATAL" });
         logSearch.SetResourceReference(StyleProperty, "LivingInput");
         AutomationProperties.SetName(logSearch, "Search logs");
