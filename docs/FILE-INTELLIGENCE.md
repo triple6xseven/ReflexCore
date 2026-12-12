@@ -10,6 +10,18 @@ The summary covers all changes within the supported scope. Inspect up to 200 cha
 
 One checkpoint per scope fits up to 20,000 files and 4 MiB of serialized metadata in the existing local database. A save replaces the previous checkpoint only after confirmation and successful commit. **Forget checkpoint…** removes this metadata. It leaves the indexed folder alone. No file copies, recovery of old contents, model or MCP connection are required. Preview 5 predates Delta.
 
+### Match Batch outputs
+
+1. Index the destination folder itself. Open **What changed?**, name the checkpoint and choose **Save checkpoint** before converting.
+2. In **Agent → Reflex Batch**, enable **Keep verified results on Shelf for 24 hours**. Preview and convert WebP files to PNG in that folder.
+3. Return to File Intelligence and choose **Refresh scope**. In **What changed?**, choose **Match Batch outputs** and expand **Matched PNG files**.
+
+Only this explicit action reads the last saved run. Ordinary comparisons and **Compare on refresh** leave it alone. Studio checks that the same ordered list is still saved before showing the result. The short identifier distinguishes lists, including a saved prefix of an interrupted run. It cannot authorize another request.
+
+The local worker checks each receipt against the Windows user and run, the selected directory identity and the time interval between saving the checkpoint and the new observation. It matches only newly observed, unambiguous file identities with the exact output name, logical size and recorded creation and modification times. It checks all eligible changes, including entries beyond the first 200 rows. Partial coverage, a replacement at a previously observed path or ambiguous aliases cannot earn a match. **Unmatched** counts saved outputs without that evidence. **Other differences** counts observed changes that remain unattributed.
+
+Batch verified the image when it wrote the PNG. Delta only compares metadata. An independent edit that preserves observed metadata may be undetectable. For a fresh content check use **Check saved results** in Reflex Batch. One local list holds up to 16 outputs. The entire Delta request must fit 64 KiB. Expired, mixed, invalid or oversized lists are refused as a unit. The correlation is displayed in Studio. No receipts, filenames or list IDs are added to shared activity.
+
 File Intelligence is a Windows Studio workspace for searching a saved local metadata index and reviewing storage. Windows Preview 5 includes this workspace. The public Windows Preview 4 predates it. [Download Preview 5 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/ReflexCore-Setup-win-x64.exe).
 
 1. In Studio, open **File Intelligence**, select **Index folder or drive…**, and choose a folder on a fixed local drive.

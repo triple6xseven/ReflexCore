@@ -211,6 +211,49 @@ pub(super) fn issue(
     .seal(run)
 }
 
+// Delta consumes only the verified-at-publication stamp. Do not follow a
+// stored path, re-open an output or expose its folder or digest to the UI.
+pub(crate) struct SavedOutput {
+    pub(crate) name: String,
+    pub(crate) directory: Identity,
+    pub(crate) file: Identity,
+    pub(crate) created: u64,
+    pub(crate) modified: u64,
+    pub(crate) bytes: u64,
+    pub(crate) observed: u64,
+}
+
+pub(crate) fn saved_outputs(run: &str, references: &[String]) -> Option<Vec<SavedOutput>> {
+    if !valid_run(run) || !(1..=16).contains(&references.len()) {
+        return None;
+    }
+    let time = now()?;
+    let mut files = std::collections::BTreeSet::new();
+    let mut outputs = Vec::with_capacity(references.len());
+    for reference in references {
+        let record = Receipt::open(
+            Inspect {
+                run: run.to_owned(),
+                reference: reference.clone(),
+            },
+            time,
+        )?;
+        if record.stamp.file.0 != record.directory.0 || !files.insert(record.stamp.file) {
+            return None;
+        }
+        outputs.push(SavedOutput {
+            name: record.output.file_name()?.to_str()?.to_owned(),
+            directory: record.directory,
+            file: record.stamp.file,
+            created: record.stamp.created,
+            modified: record.stamp.modified,
+            bytes: record.stamp.bytes,
+            observed: record.observed,
+        });
+    }
+    Some(outputs)
+}
+
 fn execute() -> Option<Inspection> {
     let mut input = Vec::new();
     io::stdin()

@@ -40,7 +40,7 @@ $scratch = Join-Path $base ('studio-delta-' + $token)
 $marker = Join-Path $scratch '.owner'
 $exe = Join-Path $scratch 'StudioDeltaFixture.exe'
 $profile = Join-Path $scratch 'profile'
-$companion = Join-Path $scratch 'companion'
+$companion = Join-Path $profile 'companion'
 $scope = Join-Path $scratch 'source'
 $folder = Join-Path $scope 'build'
 $profileHome = Join-Path $profile 'ReflexCore'
@@ -76,7 +76,8 @@ try {
     if ($child.ExitCode -ne 0) { throw $errors.GetAwaiter().GetResult() }
     $witness = $response.GetAwaiter().GetResult() | ConvertFrom-Json
     if (!$witness.auto_compared -or !$witness.logs_verified -or !$witness.sources_preserved -or
-        $witness.net_logical_bytes -ne 12 -or !(Test-Path -LiteralPath $database -PathType Leaf)) {
+        $witness.net_logical_bytes -ne 12 -or $witness.batch_matches -ne 1 -or $witness.unattributed -ne 2 -or
+        !$witness.empty_list_checked -or !(Test-Path -LiteralPath $database -PathType Leaf)) {
         throw 'Studio Delta receipt is incomplete.'
     }
     for ($i=0; $i -lt $artifacts.Count; $i++) {
@@ -87,12 +88,13 @@ try {
         if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
         $child.Dispose()
     }
-    $directories = @($store,$profileHome,$profile,$companion,$folder,$scope,$scratch)
+    $directories = @($store,$profileHome,$companion,$profile,$folder,$scope,$scratch)
     foreach ($dir in $directories) {
         if (Test-Path -LiteralPath $dir) { Assert-OrdinaryDirectory $dir }
     }
     if ([IO.File]::ReadAllText($marker) -cne $token) { throw 'Fixture ownership changed. Retaining scratch.' }
     $files = @($exe,"$folder\notes.log","$folder\new.log","$scope\stable.txt","$companion\settings.json",
+               "$companion\batch-shelf-v1.json","$scope\delta.png","$scratch\delta.webp",
                $database,"$database-wal","$database-shm","$database-journal",$marker)
     foreach ($path in $files) {
         if ((Test-Path -LiteralPath $path) -and

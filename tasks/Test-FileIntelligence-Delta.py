@@ -10,12 +10,14 @@ import os
 from pathlib import Path
 import re
 import runpy
+import secrets
 import sqlite3
 import stat
 from types import SimpleNamespace
 
 
 LIVE = Path(__file__).with_name("Test-FileIntelligence-Live.py")
+BATCH = Path(__file__).with_name("Test-ReflexBatch.py")
 live = SimpleNamespace(**runpy.run_path(str(LIVE)))
 fixture = live.fixture
 require = fixture.require
@@ -53,11 +55,13 @@ def scan(workspace, exe, coverage="complete"):
     return scope
 
 
-def delta(workspace, exe, scope, action, baseline=None, *, name=None, reject=False, samples=None):
+def delta(workspace, exe, scope, action, baseline=None, *, name=None, reject=False, samples=None, batch=None):
     request = dict(scope=scope["id"], generation=scope["generation"], action=action,
                    baseline=baseline["id"] if baseline else None)
     if name is not None:
         request["name"] = name
+    if batch is not None:
+        request["batch"] = batch
     worker = fixture.Worker(workspace, exe, "delta", request)
     run = worker.finish()
     result = run["result"]
@@ -81,7 +85,7 @@ def delta(workspace, exe, scope, action, baseline=None, *, name=None, reject=Fal
             sample.update(read_transfer_bytes=counters[3], write_transfer_bytes=counters[4])
         samples.append(sample)
     saved = result["baseline"]
-    if action == "compare":
+    if action in ("compare", "compare_batch"):
         require(saved == baseline and isinstance(result["report"], dict), "Comparison lost its checkpoint")
         return result["report"]
     require(result["report"] is None, "A non-comparison unexpectedly included a report")
@@ -288,6 +292,74 @@ def bounded(workspace, exe):
         db_allocated_bytes=fixture.allocation_bytes(workspace.db),
     )
     workspace.report["samples"] = dict(save=saves, compare=compares)
+    batch_effects(workspace, exe, saved, latest)
+
+
+def batch_effects(workspace, exe, baseline, previous):
+    """Relate real, checked PNG publications to an explicit checkpoint. No private tokens in reports."""
+    batch = SimpleNamespace(**runpy.run_path(str(BATCH)))
+    root = workspace.source
+    run = secrets.token_hex(32)
+
+    def publish(name, folder=root):
+        source = workspace.outside / (name + ".webp")
+        workspace.write(source, batch.RGBA)
+        params = dict(source=str(source), folder=str(folder), action="preview", compression="balanced")
+        preview, _ = batch.invoke(workspace, exe, params)
+        require(preview["status"] == "ready", "Missing Batch preview")
+        item, _ = batch.invoke(workspace, exe, dict(params, action="convert", expected=preview["expected"], run=run))
+        png = folder / (name + ".png")
+        workspace.owned(png)
+        workspace.files[png] = fixture.identity(png, False)
+        require(item["status"] == "verified" and Path(item["output"]) == png and item["reference"]
+                and batch.read_png(png.read_bytes(), 256, 128, 4) == batch.stripes(4)
+                and source.read_bytes() == batch.RGBA, "Independent publication witness failed")
+        return png, item["reference"]
+
+    good, first = publish("z-verified-Ω")
+    swapped, second = publish("z-replaced")
+    changed, third = publish("z-changed")
+    aliased, fourth = publish("z-link")
+    _, elsewhere = publish("z-other", root / "group-01")
+    references = [first, second, third, fourth]
+    request = dict(run=run, references=references)
+    # No later indexed observation yet. A receipt must not label a previous scan.
+    delta(workspace, exe, previous, "compare_batch", baseline, batch=request, reject=True)
+    saved = workspace.outside / "original.png"
+    workspace.move(swapped, saved)
+    workspace.write(swapped, saved.read_bytes())
+    workspace.overwrite(changed, b"external edit")
+    workspace.hardlink(aliased, root / "z-alias.png")
+    before = sources(workspace)
+    latest = scan(workspace, exe)
+    plain = delta(workspace, exe, latest, "compare", baseline)
+    require("batch" not in plain and plain["total"] == 306 and plain["uncertain"] == 2 and
+            all(item["path"] != good.name for item in plain["rows"]), "Lost the bounded ordinary comparison")
+    measured = []
+    result = delta(workspace, exe, latest, "compare_batch", baseline, batch=request, samples=measured)
+    binding = hashlib.sha256("\n".join([run, *references]).encode("ascii")).hexdigest()
+    require(result.pop("batch") == dict(binding=binding, saved=4, matched=[good.name], unmatched=3,
+                                        unattributed=305) and result == plain,
+            "A replacement, edit, alias or concurrent change was attributed to Batch")
+    rejected = [None, dict(request, run=secrets.token_hex(32)), dict(request, references=[]),
+                dict(request, references=[first, first]), dict(request, references=[first, elsewhere]),
+                dict(request, references=[first, second[:-2]]), dict(request, references=references * 5)]
+    for invalid in rejected:
+        delta(workspace, exe, latest, "compare_batch", baseline, batch=invalid, reject=True)
+    delta(workspace, exe, latest, "compare", baseline, batch=request, reject=True)
+    delta(workspace, exe, latest, "save", baseline, name="Unexpected", batch=request, reject=True)
+    require(delta(workspace, exe, latest, "status") == baseline and sources(workspace) == before,
+            "A comparison changed the checkpoint or a generated object")
+    require(workspace.junction(workspace.outside, root / "skipped"), "Missing partial coverage witness")
+    partial_before = sources(workspace)
+    partial = scan(workspace, exe, "partial")
+    uncertain = delta(workspace, exe, partial, "compare_batch", baseline, batch=request)
+    require(uncertain["batch"] == dict(binding=binding, saved=4, matched=[], unmatched=4,
+                                         unattributed=uncertain["total"]) and sources(workspace) == partial_before,
+            "Partial coverage was used as proof or changed a generated object")
+    workspace.report["checks"]["batch_effects"] = dict(
+        matched=1, unmatched=3, unattributed=305, partial_matches=0, refused=len(rejected) + 3,
+        checkpoint_preserved=True, sources_preserved=True, beyond_page=True, single_sample=measured[0])
 
 
 def main():
@@ -302,7 +374,7 @@ def main():
         workspace.report.update(
             schema="reflexcore.file_intelligence.delta_qualification.v1",
             binary_sha256=fixture.sha256(exe), harness_sha256=fixture.sha256(Path(__file__).resolve()),
-            dependencies={p.name: fixture.sha256(p.resolve()) for p in (LIVE, live.HARNESS)},
+            dependencies={p.name: fixture.sha256(p.resolve()) for p in (LIVE, live.HARNESS, BATCH)},
             boundary="Each sample launches a fresh files delta process against cached NTFS observations. "
                      "One warm-up per action. Save replaces the prior checkpoint. Compare includes bounded "
                      "stdout. Scans and independent verification excluded. CPU is process time. Peak working "
