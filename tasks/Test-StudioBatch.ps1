@@ -19,6 +19,7 @@ $first = Join-Path $scratch 'first destination'
 $second = Join-Path $scratch 'second destination'
 $partial = Join-Path $scratch 'interrupted list'
 $complete = Join-Path $scratch 'saved list'
+$named = Join-Path $scratch 'named copies'
 $alpha = Join-Path $inputs 'alpha.webp'
 $plain = Join-Path $inputs 'plain.webp'
 $collision = Join-Path $first 'alpha.png'
@@ -113,7 +114,7 @@ Write-Host "Owned batch profile: $scratch"
 [void](New-Item -ItemType Directory -Path $scratch)
 try {
     [IO.File]::WriteAllText($marker, $stamp)
-    foreach ($dir in $settings,$inputs,$first,$second,$partial,$complete) { [void](New-Item -ItemType Directory -Path $dir) }
+    foreach ($dir in $settings,$inputs,$first,$second,$partial,$complete,$named) { [void](New-Item -ItemType Directory -Path $dir) }
     [IO.File]::WriteAllText("$settings\settings.json", '{"classic_clickthrough":true}')
     # Two lossless 2x1 fixtures, one with transparency and one opaque.
     [IO.File]::WriteAllBytes($alpha, [Convert]::FromBase64String('UklGRiQAAABXRUJQVlA4TBcAAAAvAQAAEA9wlPwrjHwC6n+AQYsKRPQ/AAA='))
@@ -187,6 +188,43 @@ try {
     Assert-BatchPixels 'plain.png' @(245,64,11,255,111,209,88,255) $secondRow.Text 42
     if (Test-Path -LiteralPath $shelf) { throw 'An ordinary conversion saved references.' }
 
+    $destination.Text = $named
+    $names = Wait-BatchControl $section 'PNG names'
+    if ($names.SelectedItem -cne 'Original name') { throw 'Naming must be opt-in.' }
+    $names.SelectedItem = 'Custom'
+    $pattern = Wait-BatchControl $section 'PNG name template'
+    $pattern.Text = 'page'
+    Invoke-BatchButton 'Preview conversion'
+    if ($convert.IsEnabled -or !$firstRow.Text.Contains('page.png') -or !$secondRow.Text.Contains('page.png') -or
+        !$status.Text.StartsWith('0 of 2 ready.')) { throw 'A duplicate output name was accepted.' }
+    $pattern.Text = '{name}-{width}x{height}'
+    Invoke-BatchButton 'Preview conversion'
+    if (!$convert.IsEnabled -or !$firstRow.Text.Contains('alpha-2x1.png') -or !$secondRow.Text.Contains('plain-2x1.png')) {
+        throw 'Dimension preview did not match the two sources.'
+    }
+    $pattern.Text = 'page-{n}-{name}'
+    if ($convert.IsEnabled) { throw 'An edited template retained approval.' }
+    Invoke-BatchButton 'Preview conversion'
+    if (!$convert.IsEnabled -or !$firstRow.Text.Contains('page-01-alpha.png')) { throw 'Missing indexed preview.' }
+    Invoke-BatchButton 'Move earlier plain.webp'
+    if ($convert.IsEnabled) { throw 'Reordering retained an approval.' }
+    $firstRow = Wait-BatchControl $section 'Batch result alpha.webp'
+    $secondRow = Wait-BatchControl $section 'Batch result plain.webp'
+    Invoke-BatchButton 'Preview conversion'
+    if (!$convert.IsEnabled -or !$firstRow.Text.Contains('page-02-alpha.png') -or
+        !$secondRow.Text.Contains('page-01-plain.png') -or [IO.Directory]::GetFileSystemEntries($named).Length) {
+        throw 'Unexpected order or a preview wrote an output.'
+    }
+    Invoke-BatchButton 'Convert to PNG'
+    Assert-BatchPixels 'page-02-alpha.png' @(80,40,10,127,99,33,45,255) $firstRow.Text 44 $named
+    Assert-BatchPixels 'page-01-plain.png' @(245,64,11,255,111,209,88,255) $secondRow.Text 42 $named
+    if ([IO.Directory]::GetFileSystemEntries($named).Length -ne 2) { throw 'Unplanned files.' }
+    Invoke-BatchButton 'Move later plain.webp'
+    $firstRow = Wait-BatchControl $section 'Batch result alpha.webp'
+    $secondRow = Wait-BatchControl $section 'Batch result plain.webp'
+    $names.SelectedItem = 'Original name'
+    Write-Host 'Batch names verified. Duplicate refused, order and template changes invalidated approval, both named outputs passed WIC.'
+
     # A collision on item 2 interrupts the list. Only item 1 may reach Shelf.
     $destination.Text = $partial
     $keep.IsChecked = $true
@@ -254,6 +292,7 @@ try {
     }
     $paths = @($alpha,$plain,$collision,"$second\alpha.png","$second\plain.png","$settings\settings.json",$shelf,
         "$complete\alpha.png","$complete\plain.png","$complete\original.png","$partial\alpha.png","$partial\plain.png")
+    $paths += @("$named\page-02-alpha.png","$named\page-01-plain.png")
     $extra = @()
     if ($WithCollections) {
         $media = "$scratch\ReflexCore\MediaHunter"
@@ -263,7 +302,7 @@ try {
         $paths += @("$scratch\ReflexCore\shelf-owner-v1.bin","$scratch\ReflexCore\Shelf\inventory.lock",
             "$scratch\ReflexCore\Shelf\inventory-0.bin","$scratch\ReflexCore\Shelf\inventory-1.bin")
     }
-    foreach ($path in (@($base,$scratch,$marker,$settings,$inputs,$first,$second,$partial,$complete) + $extra + $paths)) {
+    foreach ($path in (@($base,$scratch,$marker,$settings,$inputs,$first,$second,$partial,$complete,$named) + $extra + $paths)) {
         if ((Test-Path -LiteralPath $path) -and ((Get-Item -Force -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Fixture path was redirected. Retaining scratch.'
         }
@@ -273,7 +312,7 @@ try {
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }
     }
     foreach ($dir in $extra) { if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir, $false) } }
-    foreach ($dir in $settings,$inputs,$first,$second,$partial,$complete) {
+    foreach ($dir in $settings,$inputs,$first,$second,$partial,$complete,$named) {
         if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir, $false) }
     }
     Remove-Item -LiteralPath $marker

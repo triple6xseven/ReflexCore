@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -66,6 +67,18 @@ public sealed partial class StudioWindow
             ToolTip = "All settings are lossless. Small may take longer and a PNG can be larger than its source."
         };
         AutomationProperties.SetName(compression, "PNG compression");
+        var naming = new ComboBox
+        {
+            ItemsSource = new[] { "Original name", "01-name", "Name and size", "Custom" },
+            SelectedIndex = 0, MinWidth = 136, Margin = new Thickness(7, 0, 0, 0)
+        };
+        AutomationProperties.SetName(naming, "PNG names");
+        var custom = new StackPanel { Visibility = Visibility.Collapsed };
+        var pattern = new TextBox { MaxLength = 128, Text = "{n}-{name}" };
+        pattern.SetResourceReference(StyleProperty, "LivingInput");
+        AutomationProperties.SetName(pattern, "PNG name template");
+        Space(custom, pattern, 5);
+        Space(custom, Detail("Combine text with {name}, {n}, {width} or {height}. Numbering starts at 01. We add .png.", 12), 2);
         var status = Detail("");
         AutomationProperties.SetName(status, "Batch status");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
@@ -124,7 +137,12 @@ public sealed partial class StudioWindow
         var options = new WrapPanel();
         options.Children.Add(Detail("PNG compression"));
         options.Children.Add(compression);
+        var names = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0) };
+        names.Children.Add(Detail("PNG names"));
+        names.Children.Add(naming);
+        options.Children.Add(names);
         Space(panel, options, 6);
+        panel.Children.Add(custom);
         Space(panel, Detail("Up to 8 MiB and 8 megapixels per file. Animated files and color or orientation metadata are unsupported. PNG size may increase.", 12), 5);
         AutomationProperties.SetName(keep, keepLabel);
         Space(panel, keep, 6);
@@ -161,6 +179,12 @@ public sealed partial class StudioWindow
         Space(content, section, 4);
         output.TextChanged += (_, _) => InvalidatePreview();
         compression.SelectionChanged += (_, _) => InvalidatePreview();
+        naming.SelectionChanged += (_, _) =>
+        {
+            custom.Visibility = naming.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+            InvalidatePreview();
+        };
+        pattern.TextChanged += (_, _) => InvalidatePreview();
         stopReflexBatch = StopBatch;
         addShelfInput = input =>
         {
@@ -224,6 +248,17 @@ public sealed partial class StudioWindow
             catch (Exception error) when (PickerError(error)) { status.Text = "Enter the full path of a local output folder."; }
         }
 
+        void MoveInput(BatchInput input, int offset)
+        {
+            if (active != null) return;
+            int current = inputs.IndexOf(input), next = current + offset;
+            if (current < 0 || next < 0 || next >= inputs.Count) return;
+            inputs.RemoveAt(current);
+            inputs.Insert(next, input);
+            UpdateRows();
+            status.Text = $"Moved {Path.GetFileName(input.Path)} to {next + 1} of {inputs.Count}. Preview the new order.";
+        }
+
         void UpdateRows()
         {
             rows.Children.Clear();
@@ -238,7 +273,24 @@ public sealed partial class StudioWindow
                 DockPanel.SetDock(remove, Dock.Right);
                 remove.Margin = new Thickness(6, 0, 0, 0);
                 row.Children.Add(remove);
-                row.Children.Add(Detail(input.FromShelf ? "From Shelf · " + file : file, 12));
+                int position = details.Count + 1;
+                if (inputs.Count > 1)
+                {
+                    foreach (int offset in new[] { 1, -1 })
+                    {
+                        bool up = offset == -1;
+                        var move = LivingButton(up ? "↑" : "↓", () => MoveInput(input, offset));
+                        move.IsEnabled = up ? position > 1 : position < inputs.Count;
+                        move.ToolTip = up ? "Move earlier" : "Move later";
+                        AutomationProperties.SetName(move, (up ? "Move earlier" : "Move later") + " " + Path.GetFileName(file));
+                        move.Margin = new Thickness(4, 0, 0, 0);
+                        move.Padding = new Thickness(8, 2, 8, 2);
+                        move.MinWidth = 30;
+                        DockPanel.SetDock(move, Dock.Right);
+                        row.Children.Add(move);
+                    }
+                }
+                row.Children.Add(Detail($"{position}. " + (input.FromShelf ? "From Shelf · " : "") + file, 12));
                 Space(rows, row, 7);
                 var result = Detail("", 12);
                 AutomationProperties.SetName(result, "Batch result " + Path.GetFileName(file));
@@ -263,6 +315,7 @@ public sealed partial class StudioWindow
         {
             bool idle = active == null;
             source.IsEnabled = rows.IsEnabled = output.IsEnabled = compression.IsEnabled = drop.AllowDrop = idle;
+            naming.IsEnabled = pattern.IsEnabled = idle;
             keep.IsEnabled = check.IsEnabled = forget.IsEnabled = idle;
             clear.IsEnabled = idle && inputs.Count > 0;
             preview.IsEnabled = idle && inputs.Count > 0 && !String.IsNullOrWhiteSpace(output.Text);
@@ -358,6 +411,14 @@ public sealed partial class StudioWindow
                 folder = Char.ToUpperInvariant(folder[0]) + @":\" + String.Join(@"\",
                     folder.Substring(3).Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries));
             string mode = ((string)compression.SelectedItem).ToLowerInvariant();
+            string recipe = naming.SelectedIndex switch
+            {
+                0 => null,
+                1 => "{n}-{name}",
+                2 => "{name}-{width}x{height}",
+                _ => pattern.Text
+            };
+            var targets = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             progress.Maximum = inputs.Count;
             progress.Value = 0;
             foreach (var detail in details) detail.Text = "Waiting…";
@@ -381,15 +442,21 @@ public sealed partial class StudioWindow
                     var detail = details[i];
                     try
                     {
-                        var receipt = await BatchFile(projectRoot, inputs[i], folder, mode, publish ? approved[i] : null, shelf?.Run, cancel.Token);
+                        var receipt = await BatchFile(projectRoot, inputs[i], folder, mode, recipe, i + 1,
+                            publish ? approved[i] : null, shelf?.Run, cancel.Token);
                         if (receipt.Status == "failed") detail.Text = receipt.Reason;
                         else if (receipt.Status == "unconfirmed") detail.Text = "Unconfirmed. Check the output before retrying. " + receipt.Reason;
-                        else if (!publish && inputs.Count(item => String.Equals(Path.GetFileNameWithoutExtension(item.Path),
-                            Path.GetFileNameWithoutExtension(inputs[i].Path), StringComparison.OrdinalIgnoreCase)) > 1)
-                            detail.Text = "Another selection would create the same PNG. Remove one of these files.";
+                        else if (!publish && targets.TryGetValue(receipt.Output, out int other))
+                        {
+                            // Mark every colliding row, including the first one.
+                            if (ready[other] != null) passed--;
+                            ready[other] = null;
+                            details[other].Text = detail.Text = $"Both rows produce {Path.GetFileName(receipt.Output)}. Use a number or remove a file.";
+                        }
                         else
                         {
                             passed++;
+                            if (!publish) targets.Add(receipt.Output, i);
                             ready[i] = receipt;
                             string bytes = publish ? $" → {receipt.OutputBytes:N0} B" : "";
                             detail.Text = $"{(publish ? "Verified" : "Ready")} · {Path.GetFileName(receipt.Output)} · " +
@@ -452,7 +519,7 @@ public sealed partial class StudioWindow
     }
 
     static async Task<BatchReceipt> BatchFile(string root, BatchInput input, string folder, string compression,
-        BatchReceipt preview, string run, CancellationToken token)
+        string pattern, int position, BatchReceipt preview, string run, CancellationToken token)
     {
         string source = input.Path;
         object wireSource = input.FromShelf ? new
@@ -466,6 +533,7 @@ public sealed partial class StudioWindow
             ["action"] = preview == null ? "preview" : "convert"
         };
         if (preview != null) request.Add("expected", preview.Proof);
+        if (pattern != null) request.Add("naming", new { pattern, position });
         if (run != null) request.Add("run", run);
         const int limit = 256 * 1024;
         var codec = new JavaScriptSerializer { MaxJsonLength = limit, RecursionLimit = 3 };
@@ -492,9 +560,22 @@ public sealed partial class StudioWindow
             return new BatchReceipt { Status = status, Reason = reason };
         }
         const string sha256 = @"\A[a-f0-9]{64}\z";
+        string stem = Path.GetFileNameWithoutExtension(source);
+        // Independently check the exact leaf. Do not reinterpret braces
+        // arriving through the input filename as template tokens.
+        string rendered = pattern == null ? stem : Regex.Replace(pattern, @"\{(name|n|width|height)\}", m =>
+            m.Groups[1].Value switch
+            {
+                "name" => stem,
+                "n" => position.ToString("00", CultureInfo.InvariantCulture),
+                "width" => width.ToString(CultureInfo.InvariantCulture),
+                _ => height.ToString(CultureInfo.InvariantCulture)
+            });
+        if (rendered.Length == 0 || rendered.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidDataException();
         if (!Regex.IsMatch(proof, sha256) || sourceBytes is < 1 or > 8388608 ||
             width is < 1 or > 8192 || height is < 1 or > 8192 || width * height > 8000000 ||
-            output != Path.Combine(folder, Path.GetFileNameWithoutExtension(source) + ".png") ||
+            output != Path.Combine(folder, rendered + ".png") ||
             (preview == null ? status != "ready" || outputBytes != 0 || hash != "" :
                 status is not ("verified" or "unconfirmed") || outputBytes < 1 || !Regex.IsMatch(hash, sha256) ||
                 proof != preview.Proof || output != preview.Output || width != preview.Width ||

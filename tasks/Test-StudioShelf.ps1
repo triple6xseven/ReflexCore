@@ -185,6 +185,7 @@ try {
     $clear.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
     Send-ShelfSelection
     $panel = Open-OwnedShelf
+    $feedback = Wait-BatchControl $panel 'Shelf widget status'
     (Wait-BatchControl $panel 'Collection').SelectedItem = 'Design review'
     (Wait-BatchControl $panel 'Filter files').Text = 'plain.webp'
     Assert-ShelfRows @('plain.webp')
@@ -211,6 +212,10 @@ try {
     if ([IO.File]::ReadAllText($collision) -cne $ExpectedStamp) { throw 'Touched unrelated output.' }
     Write-Host 'Shelf to Batch verified. Preview alone wrote nothing. Revocation blocked publication. A fresh selection produced the expected pixels.'
     $panel = Open-OwnedShelf
+    # Sending to Batch closes the previous Shelf. Never accept a status
+    # from that detached visual tree as evidence for this new transfer.
+    $feedback = Wait-BatchControl $panel 'Shelf widget status'
+    if ([Windows.Window]::GetWindow($feedback) -ne $panel) { throw 'Wrong Shelf status owner.' }
     $box = Wait-BatchControl $panel 'Collection'
     $box.SelectedItem = 'Design review'
     (Wait-BatchControl $panel 'Filter files').Text = 'plain.webp'

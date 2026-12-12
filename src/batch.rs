@@ -1,5 +1,6 @@
 //! One explicitly selected WebP per child. A preview binds the source and
 //! destination. Only an exact conversion request may publish a new file.
+mod naming;
 pub(crate) mod shelf;
 use crate::{file_intelligence as files, local_files as local, task_integrity};
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,8 @@ struct Request {
     folder: PathBuf,
     compression: String,
     expected: Option<String>,
+    #[serde(default, deserialize_with = "naming::requested")]
+    naming: Option<naming::Template>,
     #[serde(default, deserialize_with = "requested_run")]
     run: Option<String>,
 }
@@ -344,18 +347,15 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     let parent = files::batch_folder(requested.parent().ok_or(REFUSED)?).map_err(|_| REFUSED)?;
     let folder = files::batch_folder(&req.folder).map_err(|_| REFUSED)?;
     let source = parent.path.join(name);
-    let output = folder.path.join(name).with_extension("png");
-    if !output
-        .file_name()
-        .and_then(|s| s.to_str())
-        .is_some_and(local::index_name)
-    {
-        return Err(REFUSED);
-    }
-    match local::open(&output, false, 1) {
-        Err(err) if err.kind() == io::ErrorKind::NotFound => (),
-        _ => return Err(EXISTS),
-    }
+    // Keep the original fast collision check and wire contract for the
+    // default path. A template can depend on the verified input dimensions.
+    let standard = if req.naming.is_none() {
+        Some(available_name(
+            folder.path.join(name).with_extension("png"),
+        )?)
+    } else {
+        None
+    };
     // Read attributes before content to reject placeholders, aliases and
     // oversize inputs. Keep the source and both ancestor chains pinned.
     let pin = local::open(&source, false, 1).map_err(|_| REFUSED)?;
@@ -388,6 +388,18 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
         return Err(STALE);
     }
     let digest = format!("{:x}", Sha256::digest(&bytes));
+    let output = match &req.naming {
+        Some(naming) => {
+            let (width, height, _) = inspect(&bytes)?;
+            let stem = requested
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or(INVALID)?;
+            let filename = naming.render(stem, width, height)?;
+            available_name(folder.path.join(filename))?
+        }
+        None => standard.ok_or(REFUSED)?,
+    };
     let mut proof = serde_json::to_vec(&(
         "reflexcore.webp-png.v1",
         &requested,
@@ -406,6 +418,11 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     .map_err(|_| REFUSED)?;
     if let Some(selected) = &selection {
         selected.bind(&digest, &mut proof)?;
+    }
+    if let Some(naming) = &req.naming {
+        // Distinct recipes can render the same name. Approval covers both.
+        serde_json::to_writer(&mut proof, &("reflexcore.png-naming.v1", naming))
+            .map_err(|_| REFUSED)?;
     }
     let expected = format!("{:x}", Sha256::digest(&proof));
     if convert && req.expected.as_ref() != Some(&expected) {
@@ -480,6 +497,20 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
         reply.reason = "Publication is unconfirmed. Inspect the destination before retrying.";
     }
     Ok(reply)
+}
+
+fn available_name(output: PathBuf) -> Checked<PathBuf> {
+    if !output
+        .file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(local::index_name)
+    {
+        return Err(REFUSED);
+    }
+    match local::open(&output, false, 1) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(output),
+        _ => Err(EXISTS),
+    }
 }
 
 fn execute() -> Checked<Reply> {

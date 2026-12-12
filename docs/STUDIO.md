@@ -54,6 +54,10 @@ A local caller can opt in to a reference for a verified conversion and pass the 
 
 ## Convert WebP images
 
+**Choose how to name the copies.** Keep **Original name** for the usual result, choose **01-name** for a numbered list or **Name and size** for pixel dimensions. Move a row up or down to change its number. Choose **Custom** to combine plain text with `{name}`, `{n}`, `{width}` and `{height}`. For example, the second item under `page-{n}-{width}x{height}` at 800 by 600 pixels becomes `page-02-800x600.png`. Leave off the extension. Only the new copies receive these names.
+
+Review the filenames in **Preview conversion**. Matching proposed names block the whole list. Add `{n}` to distinguish them. Changing the template or reordering the list requires another preview. During publication, a late collision still stops the batch and leaves completed files in place.
+
 Already collected a WebP? Select it in **Shelf** and choose **Add to Batch**. Studio checks the file, opens **Agent → Reflex Batch** and marks the row **From Shelf**. No output is created until you review the preview and choose **Convert to PNG**. To add another collected image, reopen Shelf and repeat.
 
 If you edit the inventory, remove a reference, replace the file or let it expire, Batch can refuse a previous selection. Remove the affected row from Batch, refresh Shelf and add the current item again. The owner revision covers all collections for that owner. Editing a different collection under the same owner also invalidates the selection.
@@ -63,6 +67,8 @@ In **Agent → Reflex Batch**, choose or drop up to 16 static WebP files. Select
 Each verified row means the PNG pixels matched the decoded image and the published file passed identity, length and digest checks. An interrupted or unconfirmed row needs inspection. **Stop batch** stops further work. Completed files stay in place. A collision stops conversion without replacing the existing file. Resolve the cause and preview the remaining files again.
 
 Use ordinary local inputs up to 8 MiB, 8 megapixels and 8,192 pixels per side. Animation, ICC profiles, EXIF, XMP, links and cloud placeholders are unsupported. The original files stay in place. Use **Logs → Batch** for progress events. This development feature is absent from Preview 5.
+
+For `batch webp-png`, omit `naming` for the original contract or use an object such as `"naming":{"pattern":"{n}-{name}","position":2}`. Use a 1-based position from 1 to 16. The [native renderer](../src/batch/naming.rs) accepts up to 128 UTF-16 code units in a template and one Windows filename up to 255 units including the extension. No path components, scripts or environment expansion. A source containing braces is literal. Repeat the identical template and position on conversion. The approval binds them even when another combination would give the same filename. The single-file command cannot predict collisions with other proposed requests. Studio checks the entire list before enabling conversion.
 
 The local `batch webp-png` input accepts either the existing explicit path or a Shelf object in `source`. Supply `owner`, `revision`, collection `id` and `item` from the exact selected inventory. Use a single UTF-8 JSON line on stdin and keep input open until the reply. Never include owner keys in command lines or logs. For conversion, repeat the same source, destination and compression with the preview's `expected` value. The proof binds the selected receipt and cannot be reused as approval for a path. The worker checks the pinned source and digest, then rechecks the owner revision and lease under the inventory lock at publication. The lock is released during image processing. See the [owned Windows acceptance](../tasks/Test-ShelfInventory.py).
 

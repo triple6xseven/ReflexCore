@@ -241,10 +241,13 @@ def qualify(workspace, exe, shelf_only):
     source, dest = workspace.source, workspace.outside
     last = {}
 
-    def request(path, action="preview", token=None, mode="balanced", refusal=None, cancel=False, run=None):
+    def request(path, action="preview", token=None, mode="balanced", refusal=None, cancel=False, run=None,
+                *, naming=..., filename=None):
         before = fixture.source_witness(source)
         outputs = fixture.source_witness(dest)
         params = dict(source=str(path), folder=str(dest), action=action, compression=mode)
+        if naming is not ...:
+            params["naming"] = naming
         if token is not None:
             params["expected"] = token
         if run is not None:
@@ -253,7 +256,7 @@ def qualify(workspace, exe, shelf_only):
         result, costs = invoke(workspace, exe, params, cancel=cancel)
         require(fixture.source_witness(source) == before, "Source tree or metadata changed")
         after = fixture.source_witness(dest)
-        png = dest / path.with_suffix(".png").name
+        png = dest / (filename or path.with_suffix(".png").name)
         if refusal or action == "preview":
             require(outputs == after, "Preview or refusal touched output files")
         else:
@@ -323,6 +326,29 @@ def qualify(workspace, exe, shelf_only):
     checks["convert_images_per_second"] = round(len(runs) * 1000 / sum(
         item["convert"]["process_ms"] for item in runs), 3)
     checks["verified"] = last
+    pattern = dict(pattern="book-{n}-{name}-{width}x{height}", position=4)
+    planned = "book-04-Résumé 透明-256x128.png"
+    preview, costs = request(patterned, naming=pattern, filename=planned)
+    # Neither a modified order nor a literal recipe emitting the very
+    # same name can reuse an approval from the original template.
+    for changed in (dict(pattern, position=5), dict(pattern=planned[:-4], position=4)):
+        request(patterned, "convert", preview["expected"], naming=changed, refusal="preview no longer matches")
+    for changed in ("../moved", r"..\moved", r"D:\moved", "LPT1", "x:stream", ".", "file."):
+        request(patterned, naming=dict(pattern=changed, position=1), refusal="Windows filename")
+    for changed in ("", "X.png", "{pos}", "{N}", "x{", "{name}}", " {n}", "x" * 129):
+        request(patterned, naming=dict(pattern=changed, position=1), refusal="Use plain text")
+    for changed in (dict(pattern, position=0), dict(pattern, position=17)):
+        request(patterned, naming=changed, refusal="Use plain text")
+    for malformed in (None, {}, "name", dict(pattern, suffix="X"), dict(pattern, position=True)):
+        request(patterned, naming=malformed, refusal="Expected one bounded")
+    approved, conversion = request(patterned, "convert", preview["expected"], naming=pattern, filename=planned)
+    output = dest / planned
+    pixels = read_png(output.read_bytes(), 256, 128, 4)
+    require(pixels == rgba and approved["sha256"] == fixture.sha256(output), "Named PNG mismatch")
+    request(patterned, naming=pattern, refusal="PNG already exists")
+    workspace.delete(output)
+    checks["naming"] = dict(preview=costs, conversion=conversion, pixel_sha256=hashlib.sha256(pixels).hexdigest(),
+                             approved=True, duplicate_refused=True, recipe_bound=True)
     workspace.persist()
     opaque, gray = source / "opaque.webp", source / "flat.webp"
     workspace.write(opaque, RGB)
