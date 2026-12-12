@@ -2,6 +2,7 @@
 mod changes;
 mod content;
 mod freshness;
+mod incremental;
 #[allow(dead_code)]
 #[path = "../../../src/local_files.rs"]
 mod local_files;
@@ -200,13 +201,15 @@ fn run() -> Result<()> {
             )?)?;
         }
         [mode, root, directory, scope_id, generation, revision, request] if mode == "monitor-run" => {
-            let start = match request.to_str() {
-                Some("start") => true,
-                Some("resume") => false,
-                _ => return Err("Expected start or resume".into()),
+            let (start, incremental) = match request.to_str() {
+                Some("start") => (true, false),
+                Some("resume") => (false, false),
+                Some("start-incremental") => (true, true),
+                Some("resume-incremental") => (false, true),
+                _ => return Err("Expected start, resume, start-incremental or resume-incremental".into()),
             };
             scope::monitor_run(
-                Path::new(root), Path::new(directory), positive(scope_id)?, positive(generation)?, nonnegative(revision)? as u64, start,
+                Path::new(root), Path::new(directory), positive(scope_id)?, positive(generation)?, nonnegative(revision)? as u64, start, incremental,
             )?;
         }
         [mode, directory, scope_id, generation] if mode == "retain" => {
@@ -240,7 +243,7 @@ fn run() -> Result<()> {
         }
         _ => {
             return Err(
-                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation> | scope-init <root> <directory> <scope> | advance <root> <directory> <scope> <expected-generation> | active <directory> <scope> | advance-changes <root> <directory> <scope> <expected-generation> | changes <directory> <scope> <generation> <offset> <limit> | watch-check <root> <directory> <scope> <expected-generation> | resume <root> <directory> <scope> <expected-generation> | monitor-status <root> <directory> <scope> | monitor-pause|monitor-stop <root> <directory> <scope> <revision> | monitor-run <root> <directory> <scope> <generation> <revision> <start|resume> | retain <directory> <scope> <expected-generation>".into(),
+                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation> | scope-init <root> <directory> <scope> | advance <root> <directory> <scope> <expected-generation> | active <directory> <scope> | advance-changes <root> <directory> <scope> <expected-generation> | changes <directory> <scope> <generation> <offset> <limit> | watch-check <root> <directory> <scope> <expected-generation> | resume <root> <directory> <scope> <expected-generation> | monitor-status <root> <directory> <scope> | monitor-pause|monitor-stop <root> <directory> <scope> <revision> | monitor-run <root> <directory> <scope> <generation> <revision> <start|resume|start-incremental|resume-incremental> | retain <directory> <scope> <expected-generation>".into(),
             )
         }
     }

@@ -1,7 +1,7 @@
 use crate::{
-    changes, freshness,
+    changes, freshness, incremental,
     monitor::{self, Control, Mode, Owner, Reason},
-    notifications::{ChangeBatch, Watcher},
+    notifications::{Change, ChangeBatch, Watcher},
 };
 use crate::{
     local_files, pair, publication::Destination, scan, store::Snapshot, windows_scan as windows,
@@ -23,6 +23,8 @@ const MAX_GENERATIONS: usize = 8;
 const KEEP_GENERATIONS: usize = 3;
 const WATCH_WINDOW: Duration = Duration::from_secs(30);
 const WATCH_TICK: Duration = Duration::from_millis(150);
+const EVENT_QUIET: Duration = Duration::from_millis(24);
+const MAX_WATCH_BATCHES: usize = 8;
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -348,14 +350,23 @@ pub(crate) fn advance(
     scope: i64,
     expected: i64,
 ) -> Result<scan::Receipt> {
-    advance_snapshot(root, path, scope, expected, false, None, false).map(|(receipt, _)| receipt)
+    advance_snapshot(root, path, scope, expected, None, Observation::Direct)
+        .map(|(receipt, _)| receipt)
 }
 
 pub(crate) fn resume(root: &Path, path: &Path, scope: i64, expected: i64) -> Result<scan::Receipt> {
     if expected <= 0 {
         return Err("Resume requires an existing FIDX generation".into());
     }
-    advance_snapshot(root, path, scope, expected, true, None, false).map(|(receipt, _)| receipt)
+    advance_snapshot(
+        root,
+        path,
+        scope,
+        expected,
+        None,
+        Observation::Watch { links: false },
+    )
+    .map(|(receipt, _)| receipt)
 }
 
 pub(crate) fn advance_changes(
@@ -364,7 +375,27 @@ pub(crate) fn advance_changes(
     scope: i64,
     expected: i64,
 ) -> Result<scan::Receipt> {
-    advance_snapshot(root, path, scope, expected, true, None, true).map(|(receipt, _)| receipt)
+    advance_snapshot(
+        root,
+        path,
+        scope,
+        expected,
+        None,
+        Observation::Watch { links: true },
+    )
+    .map(|(receipt, _)| receipt)
+}
+
+enum Observation {
+    Direct,
+    Watch {
+        links: bool,
+    },
+    Automatic {
+        watcher: Option<Watcher>,
+        changes: Option<Vec<Change>>,
+        late_retry: bool,
+    },
 }
 
 fn advance_snapshot(
@@ -372,9 +403,8 @@ fn advance_snapshot(
     path: &Path,
     scope: i64,
     expected: i64,
-    observe: bool,
     monitored_revision: Option<u64>,
-    link_witnesses: bool,
+    mut observation: Observation,
 ) -> Result<(scan::Receipt, Option<Watcher>)> {
     let dir = Scope::open(path)?;
     let (lease, binding) = dir.lease(scope)?;
@@ -392,17 +422,50 @@ fn advance_snapshot(
     let source = bound_source(root, &dir.path, &binding)?;
     drop(previous);
     drop(lease);
-    // A restart never assumes continuity. Establish the notification window
-    // before taking the complete replacement observation.
-    let mut watcher = if observe {
-        let watcher = Watcher::open(bound_source(root, &dir.path, &binding)?)?;
-        watch_ready(expected);
-        Some(watcher)
-    } else {
-        None
+    let may_retry = matches!(
+        observation,
+        Observation::Automatic {
+            late_retry: false,
+            ..
+        }
+    );
+    let (mut watcher, refresh) = match &mut observation {
+        Observation::Direct => (None, scan::Refresh::Full { links: false }),
+        Observation::Watch { links } => {
+            // A restart never assumes continuity. Queue the watch before the full scan.
+            let watcher = Watcher::open(bound_source(root, &dir.path, &binding)?)?;
+            watch_ready(expected);
+            (Some(watcher), scan::Refresh::Full { links: *links })
+        }
+        Observation::Automatic {
+            watcher,
+            changes,
+            late_retry,
+        } => {
+            let watcher = match watcher.take() {
+                Some(watcher) => watcher,
+                None => {
+                    let watcher = Watcher::open(bound_source(root, &dir.path, &binding)?)?;
+                    watch_ready(expected);
+                    watcher
+                }
+            };
+            (
+                Some(watcher),
+                scan::Refresh::Automatic {
+                    changes: changes.as_deref(),
+                    fallback: if *late_retry {
+                        "late_notification"
+                    } else {
+                        "notification_gap"
+                    },
+                },
+            )
+        }
     };
     let generation = expected.checked_add(1).ok_or("FIDX generation overflow")?;
     let mut commit = None;
+    let mut invalidated_before_commit = false;
     let result = scan::collect(
         source,
         current,
@@ -410,7 +473,7 @@ fn advance_snapshot(
         scope,
         generation,
         Some(binding.token),
-        link_witnesses,
+        refresh,
         || {
             let (lease, current_binding) = dir.lease(scope)?;
             if current_binding != binding
@@ -423,6 +486,8 @@ fn advance_snapshot(
             }
             if let Some(watcher) = watcher.as_mut() {
                 let hint = freshness::classify(watcher.wait(Duration::ZERO));
+                invalidated_before_commit =
+                    matches!(hint, freshness::Hint::Events | freshness::Hint::Gap);
                 freshness::require_quiet(hint)?;
             }
             commit = Some(lease);
@@ -430,6 +495,28 @@ fn advance_snapshot(
         },
     );
     drop(commit);
+    if may_retry && invalidated_before_commit && result.is_err() {
+        // The publish callback refused this exact stage before rename.
+        // Reopen the current pair and require a fresh authorized publication
+        // after a full scan on a newly armed watcher. Never retry Stop.
+        drop(watcher);
+        eprintln!(
+            "{}",
+            json!({"phase":"refresh_invalidated","generation":expected})
+        );
+        return advance_snapshot(
+            root,
+            path,
+            scope,
+            expected,
+            monitored_revision,
+            Observation::Automatic {
+                watcher: None,
+                changes: None,
+                late_retry: true,
+            },
+        );
+    }
     Ok((result?, watcher))
 }
 
@@ -531,6 +618,31 @@ pub(crate) fn monitor_control(
     )
 }
 
+// The same rearmed OS handle supplies every batch. Never plan from a
+// prefix of an interval that overflowed or exceeded the bounded drain.
+fn pending_changes(
+    mut batch: io::Result<ChangeBatch>,
+    mut next: impl FnMut() -> io::Result<ChangeBatch>,
+) -> io::Result<Option<Vec<Change>>> {
+    let mut pending = Vec::new();
+    for _ in 0..MAX_WATCH_BATCHES {
+        match batch? {
+            ChangeBatch::Idle if !pending.is_empty() => return Ok(Some(pending)),
+            ChangeBatch::Events(events)
+                if !events.is_empty()
+                    && events.len() <= incremental::MAX_EVENTS - pending.len() =>
+            {
+                pending.extend(events);
+            }
+            _ => return Ok(None),
+        }
+        batch = next();
+    }
+    // Preserve a watcher error even if the bounded drain has ended.
+    batch?;
+    Ok(None)
+}
+
 pub(crate) fn monitor_run(
     root: &Path,
     path: &Path,
@@ -538,6 +650,7 @@ pub(crate) fn monitor_run(
     generation: i64,
     revision: u64,
     start: bool,
+    incremental: bool,
 ) -> Result<()> {
     let dir = Scope::open(path)?;
     let (lease, binding) = dir.lease(scope)?;
@@ -566,9 +679,8 @@ pub(crate) fn monitor_run(
         path,
         scope,
         generation,
-        true,
         Some(request.revision),
-        false,
+        Observation::Watch { links: incremental },
     )?;
     let mut watcher = watcher.ok_or("FIDX watcher missing after reconciliation")?;
     let published = generation
@@ -579,7 +691,8 @@ pub(crate) fn monitor_run(
         return Err("The active FIDX generation changed after reconciliation".into());
     }
     let ready = require_monitor_request(&dir, &binding, request.revision)?;
-    let after = match watcher.wait(Duration::ZERO) {
+    let initial_hint = watcher.wait(Duration::ZERO);
+    let after = match &initial_hint {
         Ok(ChangeBatch::Idle) => ready.observation(Some(published), Reason::Watching),
         Ok(ChangeBatch::Events(events)) if !events.is_empty() => {
             ready.observation(None, Reason::Events)
@@ -590,15 +703,16 @@ pub(crate) fn monitor_run(
     let receipt = monitor_receipt(root, &dir, &binding, Some(published), after, true)?;
     drop(lease);
     crate::reply(receipt)?;
-    if after.reason != Reason::Watching {
+    if !incremental && after.reason != Reason::Watching {
         return Ok(());
     }
 
     let deadline = Instant::now() + WATCH_WINDOW;
+    let mut initial_hint = (after.reason != Reason::Watching).then_some(initial_hint);
     loop {
         let timeout = WATCH_TICK.min(deadline.saturating_duration_since(Instant::now()));
-        let hint = watcher.wait(timeout);
-        let (_lease, current_binding) = dir.lease(scope)?;
+        let hint = initial_hint.take().unwrap_or_else(|| watcher.wait(timeout));
+        let (lease, current_binding) = dir.lease(scope)?;
         if binding != current_binding {
             return Err("FIDX binding changed while monitoring".into());
         }
@@ -609,7 +723,7 @@ pub(crate) fn monitor_run(
         let reason = if dir.generations()?.last().copied() != Some(published) {
             Reason::GenerationChanged
         } else {
-            match hint {
+            match &hint {
                 Ok(ChangeBatch::Idle) if Instant::now() < deadline => continue,
                 Ok(ChangeBatch::Idle) => Reason::WatchExpired,
                 Ok(ChangeBatch::Events(events)) if !events.is_empty() => Reason::Events,
@@ -621,8 +735,63 @@ pub(crate) fn monitor_run(
         } else {
             Reason::SourceChanged
         };
-        monitor::save(&dir.path, current, current.observation(None, reason))?;
-        return Ok(());
+        if !incremental || !matches!(reason, Reason::Events | Reason::NotificationGap) {
+            monitor::save(&dir.path, current, current.observation(None, reason))?;
+            return Ok(());
+        }
+        // Keep enough capacity for both terminal observations and revocation.
+        monitor::admit(&dir.path, current)?;
+        monitor::save(
+            &dir.path,
+            current,
+            current.observation(None, Reason::Reconciling),
+        )?;
+        drop(lease);
+        let observation = match pending_changes(hint, || watcher.wait(EVENT_QUIET)) {
+            Ok(changes) => Observation::Automatic {
+                watcher: Some(watcher),
+                changes,
+                late_retry: false,
+            },
+            Err(_) => {
+                drop(watcher);
+                Observation::Automatic {
+                    watcher: None,
+                    changes: None,
+                    late_retry: false,
+                }
+            }
+        };
+        let (updated, next_watcher) = advance_snapshot(
+            root,
+            path,
+            scope,
+            published,
+            Some(request.revision),
+            observation,
+        )?;
+        let (lease, verified_binding) = dir.lease(scope)?;
+        if verified_binding != binding
+            || dir.generations()?.last().copied() != Some(updated.generation)
+        {
+            return Err("The active FIDX generation changed after reconciliation".into());
+        }
+        let current = require_monitor_request(&dir, &binding, request.revision)?;
+        // This experimental run owns one follow-up. Its committed result remains
+        // readable, but continuity ends when the worker retires.
+        let reason = match next_watcher
+            .ok_or("FIDX watcher missing after reconciliation")?
+            .wait(Duration::ZERO)
+        {
+            Ok(ChangeBatch::Idle) => Reason::WatchExpired,
+            Ok(ChangeBatch::Events(events)) if !events.is_empty() => Reason::Events,
+            _ => Reason::NotificationGap,
+        };
+        let after = current.observation(None, reason);
+        monitor::save(&dir.path, current, after)?;
+        let receipt = monitor_receipt(root, &dir, &binding, Some(updated.generation), after, true)?;
+        drop(lease);
+        return crate::reply(receipt);
     }
 }
 
@@ -660,4 +829,33 @@ pub(crate) fn retain(path: &Path, scope: i64, expected: i64) -> Result<Retention
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn modification(path: &str) -> ChangeBatch {
+        ChangeBatch::Events(vec![Change {
+            action: 3,
+            path: PathBuf::from(path),
+        }])
+    }
+
+    #[test]
+    fn discarded_notification_batch_forces_full_reconciliation() {
+        let first = || Ok(modification("left.txt"));
+        let mut batches = [modification("right.txt"), ChangeBatch::Idle].into_iter();
+        let events = pending_changes(first(), || Ok(batches.next().unwrap()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(pending_changes(first(), || Ok(ChangeBatch::Lost))
+            .unwrap()
+            .is_none());
+        assert!(pending_changes(first(), || Ok(modification("again.txt")))
+            .unwrap()
+            .is_none());
+        assert!(pending_changes(first(), || Err(io::Error::other("watch failed"))).is_err());
+    }
 }
