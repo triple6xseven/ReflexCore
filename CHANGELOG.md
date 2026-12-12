@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Review one same-origin direct PNG in Chrome and save it from Studio with bounded native decoding, no replacement and independent file readback.
+
 - Add an explicitly approved Chrome window summary in Studio Agent with one saved profile pairing, tab counts and optional active-page image and video measurements. The existing loopback heading task retains separate authorization.
 
 - Add an opt-in Studio task for an exact Chrome heading lookup and verified highlight on a user-bound local test page.

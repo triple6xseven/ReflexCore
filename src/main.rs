@@ -49,6 +49,8 @@ mod file_intelligence;
 mod local_files;
 #[cfg(windows)]
 mod chrome_heading;
+#[cfg(windows)]
+mod browser_media;
 mod legacy_demo;
 
 use std::env;
@@ -87,6 +89,7 @@ COMMANDS:
   flow <command>   Validate/run local UI automation scenarios
   agent <command>  Plan and run verified goal skills
   files <command>  Index and search an explicitly selected local folder (JSON stdin)
+  browser save-png  Save one explicitly approved direct PNG (Windows, JSON stdin)
   handoff <folder> <checklist.json> <new-report.json>  Verify a handoff folder
   unified <command>  Bounded CS16 goal coordinator (no SendInput)
   cs16 <command>   Inspect Counter-Strike 1.6 telemetry and benchmark offline rounds
@@ -111,6 +114,10 @@ The new, step, run, status, skills, mode and reset commands are legacy-demo alia
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
+    #[cfg(windows)]
+    if args == ["browser", "save-png"] {
+        return browser_media::run();
+    }
     #[cfg(windows)]
     if args.first().is_some_and(|argument| argument.starts_with("chrome-extension://")) {
         return chrome_heading::run(&args);

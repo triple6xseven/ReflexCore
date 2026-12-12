@@ -1,3 +1,5 @@
+import { enablePngReview } from "./png-review.js";
+
 const schema = "reflexcore.browser.v1";
 const storageKey = "studioWindowKey";
 const hex32 = /^[a-f0-9]{32}$/u;
@@ -83,7 +85,29 @@ function exchange(port, request, signal) {
   });
 }
 
-async function sendSummary(key, target, media, signal) {
+async function windowFields(target, media, signal) {
+  const sampled = Date.now();
+  const window = target.windowId, tab = target.id;
+  const inventory = await chrome.runtime.sendMessage({ operation: "window-counts", window, tab });
+  requireCheck(inventory && Number.isInteger(inventory.total) && inventory.total > 0 && inventory.total <= 10_000);
+  const { total, pinned, audible, discarded, grouped } = inventory;
+  signal.throwIfAborted();
+  const { images, videos, width, height, partial, document } = media ? await pageCounts(tab) :
+    { images: 0, videos: 0, width: 0, height: 0, partial: 0, document: "-" };
+  return { window, tab, total, pinned, audible, discarded, grouped, images, videos, width, height, partial, document, sampled };
+}
+
+async function checkTarget(target, signal) {
+  signal.throwIfAborted();
+  const current = await chrome.tabs.get(target.id);
+  requireCheck(current.windowId === target.windowId && current.active && !current.incognito &&
+    current.status === "complete" && !current.pendingUrl && current.url === target.url);
+  signal.throwIfAborted();
+}
+
+async function sendObservation(key, target, signal, operation, observe) {
+  const selecting = operation === "select_png";
+  requireCheck((selecting || operation === "observe") && typeof key === "string" && hex32.test(key));
   const channel = hex(await crypto.subtle.digest("SHA-256", encode(schema + "|" + key))).slice(0, 32);
   const mac = await crypto.subtle.importKey("raw", encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
   const challenge = hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -96,14 +120,7 @@ async function sendSummary(key, target, media, signal) {
     requireCheck(await crypto.subtle.verify("HMAC", mac, signature, message(role, request)));
     signal.throwIfAborted();
   }
-  async function checkTarget() {
-    signal.throwIfAborted();
-    const current = await chrome.tabs.get(target.id);
-    requireCheck(current.windowId === target.windowId && current.active && !current.incognito &&
-      current.status === "complete" && !current.pendingUrl && current.url === target.url);
-    signal.throwIfAborted();
-  }
-  await checkTarget();
+  await checkTarget(target, signal);
   const port = chrome.runtime.connectNative("com.reflexcore.chrome_local_page");
   const disconnect = () => port.disconnect();
   signal.addEventListener("abort", disconnect, { once: true });
@@ -111,23 +128,15 @@ async function sendSummary(key, target, media, signal) {
     const hello = await exchange(port, { schema, operation: "connect", channel, challenge, extension }, signal);
     const request = hello?.request;
     requireCheck(typeof request === "string" && hex32.test(request));
-    await checkProof(hello, "studio", request, 3);
-    await checkTarget();
-    const sampled = Date.now();
-    const window = target.windowId, tab = target.id;
-    const inventory = await chrome.runtime.sendMessage({ operation: "window-counts", window, tab });
-    requireCheck(inventory && Number.isInteger(inventory.total) && inventory.total > 0 && inventory.total <= 10_000);
-    const { total, pinned, audible, discarded, grouped } = inventory;
-    signal.throwIfAborted();
-    const { images, videos, width, height, partial, document } = media ? await pageCounts(tab) :
-      { images: 0, videos: 0, width: 0, height: 0, partial: 0, document: "-" };
-    const fields = { window, tab, total, pinned, audible, discarded, grouped, images, videos, width, height, partial, document, sampled };
-    const proof = hex(await crypto.subtle.sign("HMAC", mac, message("observe", request, Object.values(fields))));
-    await checkTarget();
-    const reply = await exchange(port, { schema, operation: "observe", request, ...fields, proof }, signal);
-    await checkProof(reply, "accepted", request, 4);
+    await checkProof(hello, selecting ? "select-png" : "studio", request, 3);
+    await checkTarget(target, signal);
+    const fields = await observe();
+    const proof = hex(await crypto.subtle.sign("HMAC", mac, message(operation, request, Object.values(fields))));
+    await checkTarget(target, signal);
+    const reply = await exchange(port, { schema, operation, request, ...fields, proof }, signal);
+    await checkProof(reply, selecting ? "selected" : "accepted", request, 4);
     requireCheck(reply.accepted === true);
-    await checkTarget();
+    await checkTarget(target, signal);
     return fields;
   } finally {
     signal.removeEventListener("abort", disconnect);
@@ -151,6 +160,8 @@ export function enableWindowCheck(tab) {
   let remembered;
   let pending;
   let closed = false;
+  const review = enablePngReview(tab, signal => checkTarget(tab, signal),
+    (signal, observe) => sendObservation(remembered, tab, signal, "select_png", observe));
   function show(message) {
     if (closed) return;
     code.disabled = Boolean(remembered || pending);
@@ -160,9 +171,12 @@ export function enableWindowCheck(tab) {
     cancel.hidden = !pending;
     forget.hidden = !remembered || Boolean(pending);
     status.textContent = message;
+    review(Boolean(remembered && !pending));
   }
   function stop() {
     closed = true;
+    document.getElementById("stop").disabled = true;
+    review(false);
     pending?.abort();
     remembered = undefined;
     code.value = "";
@@ -171,6 +185,7 @@ export function enableWindowCheck(tab) {
     status.textContent = "Check closed. Reopen the toolbar to start another.";
   }
   document.getElementById("browser-check").hidden = false;
+  document.getElementById("stop").disabled = false;
   document.getElementById("stop").addEventListener("click", stop);
   window.addEventListener("pagehide", stop, { once: true });
   chrome.tabs.onUpdated.addListener((id, change) => {
@@ -187,6 +202,7 @@ export function enableWindowCheck(tab) {
     if (closed || pending || !remembered) return;
     send.disabled = true;
     forget.disabled = true;
+    review(false);
     result.hidden = true;
     try {
       await chrome.storage.local.remove(storageKey);
@@ -217,7 +233,7 @@ export function enableWindowCheck(tab) {
       // Some browser API calls (e.g. a busy renderer) cannot be aborted.
       // Let the operator exit while their eventual replies are discarded.
       const counts = await Promise.race([
-        sendSummary(key, tab, includeMedia, signal),
+        sendObservation(key, tab, signal, "observe", () => windowFields(tab, includeMedia, signal)),
         new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true })),
       ]);
       signal.throwIfAborted();

@@ -87,7 +87,35 @@ public static class StudioChromeHeadingWitness
         return stage == 6 && pair.IsEnabled && !update.IsEnabled && !forget.IsEnabled;
     }
 
-    public static void Run(string heading, string expectedStatus, string runtime, int expectedTabs, bool refresh)
+    static bool CheckImageSelection(Window window, ref int stage)
+    {
+        var review = Find<Button>(window, "Review Chrome image");
+        var cancel = Find<Button>(window, "Cancel check");
+        var save = Find<Button>(window, "Save PNG\u2026");
+        if (review == null || cancel == null) return false;
+        if (stage == 1)
+        {
+            if (!review.IsEnabled || save?.IsEnabled == true)
+                throw new InvalidOperationException("The paired Studio did not require a fresh selection.");
+            Press(review);
+            stage = 2;
+        }
+        if (stage == 2 && cancel.IsEnabled)
+        {
+            Console.WriteLine("Browser image review ready.");
+            Console.Out.Flush();
+            stage = 3;
+        }
+        if (stage != 3 || cancel.IsEnabled || save?.IsEnabled != true) return false;
+        var result = Find<TextBlock>(window, "Chrome image selection");
+        if (result == null || !result.Text.Contains("64 \u00d7 32") || !result.Text.Contains("Quality unknown") ||
+            !result.Text.EndsWith("\n" + Environment.GetEnvironmentVariable("REFLEXCORE_EXPECTED_MEDIA_URL"), StringComparison.Ordinal))
+            throw new InvalidOperationException("Studio did not show the selected image and its quality limits.");
+        // A verified selection is not authorization to open a save dialog or write a file.
+        return true;
+    }
+
+    public static void Run(string heading, string expectedStatus, string runtime, int expectedTabs, bool refresh, bool reviewImage)
     {
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using (var tabs = new Forms.TabControl())
@@ -110,12 +138,21 @@ public static class StudioChromeHeadingWitness
                             throw new TimeoutException("Timed out at Studio Chrome fixture stage " + stage + ".");
                         if (stage == 0)
                         {
-                            string header = expectedTabs > 0 ? "Chrome window summary" : "Find a heading in Chrome";
+                            string header = expectedTabs > 0 || reviewImage ? "Chrome window summary" : "Find a heading in Chrome";
                             var section = Tree(window).OfType<Expander>().SingleOrDefault(element =>
                                 element.IsVisible && Equals(element.Header, header));
                             if (section == null) return;
                             section.IsExpanded = true;
                             stage = 1;
+                        }
+                        if (reviewImage)
+                        {
+                            if (!CheckImageSelection(window, ref stage)) return;
+                            Console.WriteLine("Studio verified the image selection without saving.");
+                            Console.Out.Flush();
+                            done.Set();
+                            window.Close();
+                            return;
                         }
                         if (expectedTabs > 0)
                         {

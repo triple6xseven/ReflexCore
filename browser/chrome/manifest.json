@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "ReflexCore Local Page",
-  "description": "Check window counts with Studio or highlight a heading on a local test page.",
-  "version": "0.2.0",
+  "description": "Review a PNG link, check window counts with Studio or highlight a heading on a local test page.",
+  "version": "0.3.0",
   "minimum_chrome_version": "106",
   "incognito": "not_allowed",
   "permissions": ["activeTab", "scripting", "nativeMessaging", "storage"],

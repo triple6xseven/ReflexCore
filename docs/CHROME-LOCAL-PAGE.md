@@ -2,14 +2,14 @@
 
 ## Check a Chrome window from Studio
 
-The development extension 0.2.0 adds a read-only window check. Preview 5 does not include it. Use [the current-user host setup](#run-the-chrome-heading-skill-from-studio) with the matching Studio folder and unpacked extension. Leave other host registrations intact. A new installation path can change the unpacked extension ID. Disable the old registration with its matching original folder and ID before enabling the new one.
+Extension 0.2.0 introduced a read-only window check. Development extension 0.3.0 adds manual PNG review and saving. Preview 5 does not include it. Use [the current-user host setup](#run-the-chrome-heading-skill-from-studio) with the matching Studio folder and unpacked extension. Leave other host registrations intact. A new installation path can change the unpacked extension ID. Disable the old registration with its matching original folder and ID before enabling the new one.
 
 1. In **Agent → Chrome window summary**, choose **Pair Chrome**. Keep the private key local.
 2. Open **ReflexCore Local Page** from the toolbar of a normal Chrome window. Paste the key under **Check this window**. Optionally select the media checkbox on an HTTPS or local test page. Click **Send window summary**.
 3. Studio shows the sampled tab count, pinned, audible, discarded and grouped counts, and the time. The categories can overlap. **Refresh summary** asks for a fresh toolbar approval without entering the key again.
 4. **Cancel check**, closing the panel or **Stop task** ends a pending request. **Forget pairing** in Studio and **Forget key** in the extension clear the saved connection. If a disconnect interrupts setup after one side saves, clear that side and pair again.
 
-Each check is a single sample. Studio never infers a live connection from saved settings. The optional scan covers up to 1,200 top-document elements. It counts loaded images and videos with visible layout, including off-screen elements. It skips editable or form content, reports partial traversal and uses the largest observed image by natural pixel area. This is neither original-file resolution nor a download. No titles, URLs, image data or cookies cross the native bridge.
+Each check is a single sample. Studio never infers a live connection from saved settings. The optional scan covers up to 1,200 top-document elements. It counts loaded images and videos with visible layout, including off-screen elements. It skips editable or form content, reports partial traversal and uses the largest observed image by natural pixel area. This is neither original-file resolution nor a download. Window summaries carry no titles, URLs, image data or cookies. A separate PNG selection sends exactly one reviewed image URL.
 
 ### Browser protocol and limits
 
@@ -18,6 +18,40 @@ The [toolbar](../browser/chrome/window-check.js) and its [event-driven worker](.
 The separate `reflexcore.browser.v1` exchange has fresh nonces on both sides. A derived channel selects a current-user pipe. [Studio](../ui/BrowserSummary.cs) checks the connecting executable path and both endpoints authenticate messages with HMAC-SHA256. The [native host](../src/chrome_heading/browser.rs) checks the registered extension origin, schema, request ID, bounds and age. It accepts one summary within five seconds of sampling and rejects future samples. Each frame is limited to 1,024 bytes. The browser has eight seconds for the exchange, Studio waits up to one minute for approval. A read already accepted can survive a late cancellation. No automatic replay, site grant or background collection is enabled.
 
 Use the [Windows witness](../tasks/Test-ChromeLocalPage.mjs) with `--studio` to compare Studio results with independently enumerated page targets and image layout, restart Studio, change the roster, cancel, refresh without media and forget the pairing. See [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging), [tabs permissions](https://developer.chrome.com/docs/extensions/reference/api/tabs), [extension storage](https://developer.chrome.com/docs/extensions/reference/api/storage) and [worker lifecycle](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle).
+
+## Save one PNG from Chrome
+
+Pair Studio and Chrome as above. This experimental Windows feature accepts a single image you are authorized to save.
+
+1. Choose **Agent → Chrome window summary → Review Chrome image** in Studio.
+2. On the desired page, open the Chrome toolbar extension. In **Media Hunter**, click **Scan page**. Optionally adjust **Minimum image width**. Choose a visible PNG by its dimensions and path, then click **Send selection to Studio**. This sends an address for review. It does not download the file.
+3. Review the displayed address within one minute. Click **Save PNG…** and choose a new local file name. The save operation sends one request to that address. An existing file is never overwritten. **Cancel check** or **Stop task** requests cancellation. A publication that already completed still needs its own readback.
+4. **Verified PNG** means the downloaded file passed decoding, dimension, size, file identity and SHA-256 checks. **Matching PNG already exists** reports a byte-identical file at that destination. For an unconfirmed result, inspect the destination before retrying.
+
+[Media Hunter](../browser/chrome/png-review.js) examines the active top document after an explicit scan. It lists up to 16 distinct, same-origin direct PNG addresses from the first 1,200 elements. The list excludes form and editable regions. The extension requires the same browser tab, document, original image element, resolved address and observed dimensions when sending a selection. The observation expires. The existing summary and heading exchanges cannot approve a download. This separate capability uses the paired channel with a distinct signed request and signed selection receipt.
+
+The [Rust worker](../src/browser_media.rs) accepts public HTTPS names on port 443 with a checked, pinned public IPv4 address, or an explicitly selected loopback test page at `http://127.0.0.1` with a port of at least 1024. It refuses redirects, credentials in URLs, query strings, fragments, encoded paths, proxies, dynamic headers and cross-origin discovery. Simple direct PNG paths only. The worker sends no browser cookies and does not retry. The native CLI accepts an explicit address from its local caller. Browser document consent is enforced at the Chrome and Studio entry points.
+
+The server can change its response after Chrome loads a page. **Quality unknown** means the browser dimensions are an observation, without proof of original quality or equality to Chrome's earlier bytes. A new fetch must return a static PNG with matching dimensions, at most 8 MiB, 8 million pixels and 8,192 pixels per axis. The Windows build uses the existing HTTP client with platform TLS and the Rust PNG decoder. It streams into an exclusive temporary file, validates it and publishes without replacement. A second handle confirms the final identity, size and digest. A hard process exit can leave a partial file. There is no automatic replay or cleanup of unknown files.
+
+### Window timing and failure evidence
+
+Chrome 158 on Windows, isolated profile, `20e7706`, 21 warm samples per window.
+The popup-to-worker inventory round trip had p50/p95 of 1.0/1.9 ms for 10 tabs,
+1.6/2.9 ms for 40 and 3.6/6.4 ms for 80. The independent page target roster
+matched. These measurements exclude WPF, IPC, page inspection and rendering.
+
+The same revision intermittently rejected a legitimate summary during the signed
+exchange. At one rejection the .NET Framework UTC clock was 7 ms behind the
+browser sample while precise Windows UTC was 5 ms ahead. Studio now checks
+precise Windows time. Both receivers still reject future samples and ages
+over five seconds. A saved pairing alone never proves freshness.
+
+### Native operation and qualification
+
+`reflexcore browser save-png` takes one UTF-8 JSON line with `url`, `output`, `width` and `height`. Keep stdin open until the single JSON receipt. Closing stdin or sending additional input requests cancellation. Interpret the receipt status, not just the exit code. The address and destination stay off the process command line.
+
+Use the Windows `--studio` witness described below to check selection, DOM replacement, owned loopback publication, matching and conflicting names, cancellation during a partial response, malformed data and redirect refusal. The WPF save helper is exercised separately against a generated output. The interactive file dialog, real external sites, authenticated resources, other formats, automatic collection, file indexing and original resolution require separate qualification.
 
 ## Local heading workflow
 

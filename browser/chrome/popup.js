@@ -65,7 +65,8 @@ function end(message) {
   filter.value = "";
   pairingCode.value = "";
   inspection = undefined;
-  stop.disabled = true;
+  // Stop also controls the window check, which can outlive a heading observation.
+  stop.disabled = document.getElementById("browser-check").hidden;
   status.textContent = message;
   if (target?.documentId) execute(target, "stop").catch(() => {});
 }
@@ -258,7 +259,7 @@ async function observe() {
     const url = tab?.url && new URL(tab.url);
     if (!url || tab.incognito || url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
         tab.status !== "complete" || tab.pendingUrl || !Number.isInteger(tab.id)) {
-      end("Choose a loaded test page on http://127.0.0.1 and open the extension again.");
+      end("Heading search is available on loaded http://127.0.0.1 test pages only.");
       return;
     }
     target = { tabId: tab.id, windowId: tab.windowId, url: url.href, session: crypto.randomUUID() };

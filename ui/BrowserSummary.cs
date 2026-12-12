@@ -33,17 +33,23 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(code, "Browser pairing code");
         var status = Detail("");
         var result = Detail("");
+        var preview = Detail("");
+        AutomationProperties.SetName(preview, "Chrome image selection");
+        BrowserImage selection = null;
+        var expiry = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         AutomationProperties.SetName(status, "Browser connection");
         AutomationProperties.SetName(result, "Browser window result");
         AutomationProperties.SetLiveSetting(result, AutomationLiveSetting.Polite);
         var buttons = new WrapPanel();
         CancellationTokenSource active = null;
-        Button pair = null, refresh = null, cancel = null, forget = null;
+        Button pair = null, refresh = null, cancel = null, forget = null, review = null, saveImage = null;
         pair = LivingButton("Pair Chrome", async () => await Check(true));
         refresh = LivingButton("Refresh summary", async () => await Check(false));
+        review = LivingButton("Review Chrome image", async () => await Check(false, true));
+        saveImage = LivingButton("Save PNG…", async () => await SaveSelection());
         cancel = LivingButton("Cancel check", () => active?.Cancel());
         forget = LivingButton("Forget pairing", Forget);
-        foreach (var button in new[] { pair, refresh, cancel, forget })
+        foreach (var button in new[] { pair, refresh, review, saveImage, cancel, forget })
         {
             button.Margin = new Thickness(0, 3, 8, 3);
             buttons.Children.Add(button);
@@ -53,12 +59,57 @@ public sealed partial class StudioWindow
             bool paired = File.Exists(BrowserPairingPath);
             cancel.IsEnabled = active != null;
             pair.IsEnabled = active == null && !paired;
-            refresh.IsEnabled = forget.IsEnabled = active == null && paired;
+            refresh.IsEnabled = forget.IsEnabled = review.IsEnabled = active == null && paired;
+            saveImage.IsEnabled = selection != null && active == null && paired;
+        }
+        void ClearSelection()
+        {
+            expiry.Stop();
+            selection = null;
+            preview.Text = "";
+            saveImage.IsEnabled = false;
+        }
+        async Task SaveSelection()
+        {
+            var image = selection;
+            if (active != null || image == null) return;
+            var picker = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save a new PNG without replacing existing files",
+                Filter = "PNG image (*.png)|*.png", FileName = "Chrome image.png", DefaultExt = ".png",
+                AddExtension = true, OverwritePrompt = false, CheckPathExists = true
+            };
+            try
+            {
+                if (picker.ShowDialog(this) != true) return;
+                if (image != selection || !image.Fresh || !File.Exists(BrowserPairingPath))
+                {
+                    ClearSelection();
+                    status.Text = "Review the image again before saving.";
+                    return;
+                }
+                using var task = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+                active = task;
+                ClearSelection();
+                Sync();
+                status.Text = "Downloading and verifying the selected PNG…";
+                status.Text = await SaveBrowserPng(projectRoot, image.Url, picker.FileName, image.Width, image.Height, task.Token);
+            }
+            catch (Exception error) when (BrowserCheckError(error) || error is System.Runtime.InteropServices.COMException)
+            {
+                status.Text = "Save unconfirmed. Check the destination before trying again.";
+            }
+            finally
+            {
+                active = null;
+                Sync();
+            }
         }
         void Forget()
         {
             if (active != null) return;
             result.Text = "";
+            ClearSelection();
             try
             {
                 ReadBrowserPairing();
@@ -72,13 +123,14 @@ public sealed partial class StudioWindow
             }
             Sync();
         }
-        async Task Check(bool first)
+        async Task Check(bool first, bool imageReview = false)
         {
             if (active != null) return;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             active = timeout;
             Sync();
             result.Text = "";
+            ClearSelection();
             try
             {
                 var (key, extension) = first ? (NewBrowserNonce(), "") : ReadBrowserPairing();
@@ -91,8 +143,19 @@ public sealed partial class StudioWindow
                 status.Text = first
                     ? "Pair one Chrome profile. Paste this private code in the toolbar extension and share the window summary within 60 seconds."
                     : "Waiting for permission. Share the window summary in the paired Chrome toolbar within 60 seconds.";
-                var text = await ReceiveBrowserSummary(pipe, channel, key, extension, timeout.Token);
+                BrowserImage selected = null;
+                if (imageReview) status.Text = "Open Media Hunter in the Chrome toolbar and choose a direct PNG for review.";
+                var text = await ReceiveBrowserSummary(pipe, channel, key, extension, timeout.Token,
+                    imageReview ? image => selected = image : null);
                 timeout.Token.ThrowIfCancellationRequested();
+                if (selected != null)
+                {
+                    selection = selected;
+                    preview.Text = text;
+                    expiry.Start();
+                    status.Text = "Save only images you can use. Saving requests this address without cookies and verifies a new local file.";
+                    return;
+                }
                 result.Text = text;
                 status.Text = "Connected for this check. Refresh to see later changes.";
             }
@@ -111,21 +174,32 @@ public sealed partial class StudioWindow
                 Sync();
             }
         }
-        stopBrowserSummary = () => active?.Cancel();
+        expiry.Tick += (_, _) =>
+        {
+            ClearSelection();
+            status.Text = "Image selection expired. Review it again to save.";
+        };
+        void StopCheck()
+        {
+            ClearSelection();
+            active?.Cancel();
+        }
+        stopBrowserSummary = StopCheck;
         section.Expanded += (_, _) =>
         {
             Sync();
             status.Text = refresh.IsEnabled ? "Paired. Refresh and approve in Chrome for a new observation."
                 : "Disconnected. Load the ReflexCore Local Page extension and enable its native host first.";
         };
-        section.Collapsed += (_, _) => active?.Cancel();
-        section.IsVisibleChanged += (_, _) => { if (!section.IsVisible) active?.Cancel(); };
-        Closed += (_, _) => active?.Cancel();
-        Space(panel, Detail("Count tabs in one window. Optionally inspect media dimensions in the active tab. No titles, URLs or browsing history are sent."), 4);
+        section.Collapsed += (_, _) => StopCheck();
+        section.IsVisibleChanged += (_, _) => { if (!section.IsVisible) StopCheck(); };
+        Closed += (_, _) => StopCheck();
+        Space(panel, Detail("Send counts only with Refresh summary. Review Chrome image separately requests one selected PNG address. Nothing downloads until you choose Save PNG."), 4);
         Space(panel, buttons, 4);
         Space(panel, status, 4);
         Space(panel, code, 4);
         Space(panel, result, 4);
+        Space(panel, preview, 4);
         Space(content, section, 4);
     }
 
@@ -185,8 +259,19 @@ public sealed partial class StudioWindow
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint pid);
 
+    // Framework UtcNow can lag a fresh Chromium epoch sample by a Windows clock tick.
+    // Keep the signed time and the strict no-future check in both receivers.
+    [DllImport("kernel32.dll")]
+    static extern void GetSystemTimePreciseAsFileTime(out long fileTime);
+
+    static DateTimeOffset BrowserUtcNow()
+    {
+        GetSystemTimePreciseAsFileTime(out long fileTime);
+        return new DateTimeOffset(DateTime.FromFileTimeUtc(fileTime));
+    }
+
     async Task<string> ReceiveBrowserSummary(NamedPipeServerStream pipe, string channel, string key,
-        string expectedExtension, CancellationToken token)
+        string expectedExtension, CancellationToken token, Action<BrowserImage> select)
     {
         await pipe.WaitForConnectionAsync(token);
         if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid)) throw new InvalidDataException();
@@ -208,27 +293,36 @@ public sealed partial class StudioWindow
         string binding = string.Join("|", channel, challenge, extension, request);
         using var mac = new HMACSHA256(Encoding.UTF8.GetBytes(key));
         string Sign(string text) => HexBytes(mac.ComputeHash(Encoding.UTF8.GetBytes(text)));
-        await WriteChromeFrame(pipe, json, new { schema = BrowserSchema, request, proof = Sign("studio|" + binding) }, token);
+        await WriteChromeFrame(pipe, json, new { schema = BrowserSchema, request, proof = Sign((select == null ? "studio|" : "select-png|") + binding) }, token);
         var observation = await ReadChromeFrame(pipe, json, token);
-        string[] fields = { "window", "tab", "total", "pinned", "audible", "discarded", "grouped", "images", "videos",
+        string[] fields = select != null
+            ? new[] { "window", "tab", "document", "width", "height", "sampled", "url" }
+            : new[] { "window", "tab", "total", "pinned", "audible", "discarded", "grouped", "images", "videos",
             "width", "height", "partial", "document", "sampled" };
         if (observation.Count != fields.Length + 4 || !observation.TryGetValue("schema", out schema) || !Equals(schema, BrowserSchema) ||
-            !observation.TryGetValue("operation", out operation) || !Equals(operation, "observe") ||
+            !observation.TryGetValue("operation", out operation) || !Equals(operation, select == null ? "observe" : "select_png") ||
             !observation.TryGetValue("request", out var id) || !Equals(id, request) ||
             !observation.TryGetValue("proof", out var signature) || signature is not string proof ||
             fields.Any(field => !observation.TryGetValue(field, out var value) ||
-                (field == "document" ? value is not string : value is not (int or long))))
+                (field is "document" or "url" ? value is not string : value is not (int or long))))
             throw new InvalidDataException();
         // The pinned Rust host enforces typed bounds. Check the exact signed values again after IPC.
         var body = string.Join("|", fields.Select(field => Convert.ToString(observation[field], CultureInfo.InvariantCulture)));
-        var expected = Sign("observe|" + binding + "|" + body);
+        var expected = Sign((select == null ? "observe|" : "select_png|") + binding + "|" + body);
         if (proof.Length != expected.Length) throw new InvalidDataException();
         int difference = 0;
         for (int i = 0; i < proof.Length; ++i) difference |= proof[i] ^ expected[i];
         var sampled = DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(observation["sampled"]));
-        var age = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - sampled.ToUnixTimeMilliseconds();
+        var age = BrowserUtcNow().ToUnixTimeMilliseconds() - sampled.ToUnixTimeMilliseconds();
         if (difference != 0 || age is < 0 or > 5000) throw new InvalidDataException();
         token.ThrowIfCancellationRequested();
+        if (select != null)
+        {
+            var image = new BrowserImage((string)observation["url"], (int)observation["width"], (int)observation["height"], sampled);
+            await WriteChromeFrame(pipe, json, new { schema = BrowserSchema, request, accepted = true, proof = Sign("selected|" + binding) }, token);
+            select(image);
+            return $"{image.Width} × {image.Height} · Quality unknown · Review expires in 60 seconds\n{image.Url}";
+        }
         if (expectedExtension == "") SaveBrowserPairing(key, extension);
         await WriteChromeFrame(pipe, json, new { schema = BrowserSchema, request, accepted = true, proof = Sign("accepted|" + binding) }, token);
         var media = Equals(observation["document"], "-") ? "Media not requested" :

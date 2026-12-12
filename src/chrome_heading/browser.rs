@@ -50,6 +50,42 @@ struct Observation {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+struct ImageSelection {
+    schema: String,
+    operation: String,
+    request: String,
+    window: u32,
+    tab: u32,
+    document: String,
+    width: u32,
+    height: u32,
+    sampled: u64,
+    url: String,
+    proof: String,
+}
+
+fn image_selection(bytes: &[u8], request: &str, now_ms: u64) -> Result<ImageSelection> {
+    let image: ImageSelection = decode(bytes)?;
+    if image.schema != SCHEMA
+        || image.operation != "select_png"
+        || image.request != request
+        || !valid_code(&image.document)
+        || !proof_shape(&image.proof)
+        || image.window > i32::MAX as u32
+        || image.tab > i32::MAX as u32
+        || !(1..=8192).contains(&image.width)
+        || !(1..=8192).contains(&image.height)
+        || image.width * image.height > 8_000_000
+        || !matches!(now_ms.checked_sub(image.sampled), Some(0..=5000))
+        || !crate::browser_media::valid_candidate(&image.url)
+    {
+        return Err("Invalid or stale image selection".into());
+    }
+    Ok(image)
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct Receipt {
     schema: String,
     request: String,
@@ -156,8 +192,11 @@ pub(super) fn run(
         .duration_since(UNIX_EPOCH)?
         .as_millis()
         .try_into()?;
-    let item = observation(&bytes, &task.request, now)?;
-    write_frame(&mut pipe, &serde_json::to_vec(&item)?)?;
+    let frame = match observation(&bytes, &task.request, now) {
+        Ok(item) => serde_json::to_vec(&item)?,
+        Err(_) => serde_json::to_vec(&image_selection(&bytes, &task.request, now)?)?,
+    };
+    write_frame(&mut pipe, &frame)?;
     let ack = receipt(&read_frame(&mut pipe)?, &task.request)?;
     write_frame(output, &serde_json::to_vec(&ack)?)
 }
@@ -170,6 +209,20 @@ mod tests {
     const ID: &str = "abcdefghijklmnopabcdefghijklmnop";
     const NONCE: &str = "0123456789abcdef0123456789abcdef";
     const NOW: u64 = 1_798_000_000_000;
+
+    #[test]
+    fn image_review_binds_request_age_document_and_simple_path() {
+        let mut item = json!({"schema":SCHEMA,"operation":"select_png","request":NONCE,
+            "window":1,"tab":12,"document":NONCE,"width":1000,"height":800,
+            "sampled":NOW,"url":"https://example.com/image.png","proof":"a".repeat(64)});
+        let wire = serde_json::to_vec(&item).unwrap();
+        assert!(image_selection(&wire, NONCE, NOW).is_ok());
+        assert!(observation(&wire, NONCE, NOW).is_err());
+        assert!(image_selection(&wire, NONCE, NOW + 5001).is_err());
+        assert!(image_selection(&wire, &"a".repeat(32), NOW).is_err());
+        item["url"] = json!("https://example.com/image.png?key=private");
+        assert!(image_selection(&serde_json::to_vec(&item).unwrap(), NONCE, NOW).is_err());
+    }
 
     #[test]
     fn only_a_strict_origin_bound_claim_can_select_the_browser_pipe() {

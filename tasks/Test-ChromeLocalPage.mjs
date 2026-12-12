@@ -3,12 +3,13 @@ import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { constants, createReadStream } from "node:fs";
-import { access, copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import * as zlib from "node:zlib";
 
 const args = process.argv.slice(2);
 assert.ok(args.length === 0 || (args.length === 1 && ["--studio", "--inventory"].includes(args[0])),
@@ -34,8 +35,32 @@ const image = (width, height) => "data:image/svg+xml;base64," + Buffer.from(
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="navy"/></svg>`
 ).toString("base64");
 const mediaFixture = fixture + '<img alt="Visible" src="' + image(64, 32) + '"><img hidden alt="Hidden" src="' + image(128, 64) + '">';
+const sample = exactStudio ? fixturePng() : null;
+let imageRequests = 0, redirectRequests = 0, malformedRequests = 0;
+let partialResponse;
 const server = createServer((request, response) => {
+  if (sample && request.url === "/slow.png") {
+    response.writeHead(200, { "Content-Type": "image/png", "Content-Length": sample.length });
+    response.write(sample.subarray(0, 40));
+    partialResponse = response;
+    return;
+  }
+  if (sample && request.url === "/redirect.png") {
+    redirectRequests++;
+    response.writeHead(302, { Location: "/sample.png" });
+    response.end();
+    return;
+  }
+  if (sample && (request.url === "/sample.png" || request.url === "/malformed.png")) {
+    if (request.url === "/sample.png") imageRequests++;
+    else malformedRequests++;
+    const body = request.url === "/sample.png" ? sample : sample.subarray(0, 40);
+    response.writeHead(200, { "Content-Type": "image/png", "Content-Length": body.length, "Cache-Control": "no-store" });
+    response.end(body);
+    return;
+  }
   const page = request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40)
+    : request.url === "/media" ? fixture + '<img id="photo" alt="Photo" src="/sample.png">'
     : request.url === "/summary" || request.url === "/refresh" ? mediaFixture
     : request.url === "/duplicate" ? fixture + '<h2 id="duplicate">Restore procedure</h2>' : fixture;
   const style = request.url === "/override" ? "<style>#restore{outline:none!important}</style>" : "";
@@ -95,6 +120,8 @@ try {
   assert.equal((await outline(page, "overview"))[1], "none");
 
   await popup.evaluate("document.querySelector('#stop').click()");
+  assert.equal(await popup.evaluate("document.querySelector('#stop').disabled"), true);
+  assert.equal(await popup.evaluate("document.querySelector('#browser-form').hidden"), true);
   await waitFor(() => status(popup), "Stopped. Open the extension again to start a new observation.");
   await waitFor(async () => (await outline(page, "restore"))[1], "none");
   assert.equal(await popup.evaluate("document.querySelector('#headings').children.length"), 0);
@@ -254,6 +281,7 @@ try {
     const before = await inspectWindow(first);
     await runStudio({ page: first, tabs: before });
     await access(stored);
+    await qualifySelection();
     const second = await openPage(origin + "/refresh");
     const after = await inspectWindow(second);
     assert.equal(after, before + 1, "The fixture must change the active window roster before refresh.");
@@ -264,6 +292,114 @@ try {
     await closePopup(forgotten);
     console.log(version.product + " verified window tabs " + before + " -> " + after +
       ", one visible 64x32 image, hidden exclusion, persisted pairing, cancel, media opt-out and forget.");
+    await qualifyDownloads(stagedHost);
+  }
+
+  async function qualifySelection() {
+    const picture = media => media.evaluate(`(() => {
+      const img = document.querySelector('#photo');
+      return img?.complete && img.naturalWidth === 64 && img.naturalHeight === 32 &&
+        img.currentSrc === location.origin + '/sample.png' && img.getClientRects().length > 0;
+    })()`);
+    const changed = await openPage(origin + "/media");
+    await waitFor(() => picture(changed), true);
+    const stale = await openPopup(changed);
+    await selectPicture(stale);
+    await changed.evaluate("const photo = document.querySelector('#photo'); photo.replaceWith(photo.cloneNode(true))");
+    await waitFor(() => picture(changed), true);
+    await stale.evaluate("document.querySelector('#png-send').click()");
+    await waitFor(() => imageStatus(stale), "The image changed. Scan this page again.");
+    await closePopup(stale);
+    await client.send("Target.closeTarget", { targetId: changed.id });
+    await waitFor(async () => !(await targets()).some(target => target.targetId === changed.id), true);
+    // Review a fresh document. Chrome loads the image once, review must not download another copy.
+    const before = imageRequests;
+    const media = await openPage(origin + "/media");
+    await waitFor(() => picture(media), true);
+    assert.equal(imageRequests, before + 1);
+    await runStudio({ page: media, review: true });
+    assert.equal(imageRequests, before + 1, "Review downloaded an image before Save.");
+    assert.equal(await picture(media), true);
+    await client.send("Target.closeTarget", { targetId: media.id });
+    await waitFor(async () => !(await targets()).some(target => target.targetId === media.id), true);
+    console.log("Verified image replacement refusal and Studio selection without fetching or opening Save.");
+  }
+
+  async function qualifyDownloads(host) {
+    const data = join(profile, "media-save");
+    const companion = join(data, "companion");
+    await mkdir(companion, { recursive: true });
+    const env = { ...process.env, LOCALAPPDATA: data, TEMP: data, TMP: data,
+      REFLEXCORE_COMPANION_DIRECTORY: companion, REFLEXCORE_FILE_INTELLIGENCE_DISABLED: "1",
+      REFLEXCORE_CHROME_WITNESS_ROOT: temporaryRegistration.runtime };
+    const invoke = async (endpoint, name, expected) => {
+      const output = join(data, name);
+      const request = exec(host, ["browser", "save-png"], {
+        cwd: data, env, windowsHide: true, signal: interrupt.signal, timeout: 38_000, maxBuffer: 16_384,
+      });
+      // EOF means cancellation. Keep stdin open until the native process has finished.
+      request.child.stdin.write(JSON.stringify({ url: origin + endpoint, output, width: 64, height: 32 }) + "\n");
+      const { stdout } = await request;
+      const result = JSON.parse(stdout);
+      assert.equal(result.status, expected);
+      return result;
+    };
+    const saved = join(data, "owned.png");
+    const receipt = await invoke("/sample.png", "owned.png", "verified");
+    assert.deepEqual(await readFile(saved), sample);
+    assert.equal(receipt.bytes, sample.length);
+    assert.equal(receipt.sha256.toLowerCase(), await sha256(saved));
+    const identity = async () => {
+      const { dev, ino, mtimeNs, birthtimeNs } = await stat(saved, { bigint: true });
+      return [dev, ino, mtimeNs, birthtimeNs];
+    };
+    const original = await identity();
+    await invoke("/sample.png", "owned.png", "duplicate");
+    assert.deepEqual(await identity(), original);
+    assert.deepEqual(await readFile(saved), sample);
+    const before = (await readdir(data)).sort();
+    const requests = imageRequests;
+    await invoke("/malformed.png", "malformed.png", "failed");
+    await invoke("/redirect.png", "redirect.png", "failed");
+    assert.equal(redirectRequests, 1);
+    assert.equal(malformedRequests, 1);
+    assert.equal(imageRequests, requests, "The native host followed a redirect.");
+    assert.deepEqual((await readdir(data)).sort(), before, "A rejected save left an output or stage.");
+    const conflict = join(data, "unrelated.png");
+    await writeFile(conflict, "owned collision", { flag: "wx" });
+    await invoke("/sample.png", "unrelated.png", "failed");
+    assert.equal(await readFile(conflict, "utf8"), "owned collision");
+    const untouched = (await readdir(data)).sort();
+    const cancelled = exec(host, ["browser", "save-png"], {
+      cwd: data, env, windowsHide: true, signal: interrupt.signal, timeout: 38_000, maxBuffer: 16_384,
+    });
+    cancelled.catch(() => {});
+    try {
+      cancelled.child.stdin.write(JSON.stringify({
+        url: origin + "/slow.png", output: join(data, "stop.png"), width: 64, height: 32,
+      }) + "\n");
+      await eventually(async () => partialResponse &&
+        (await readdir(data)).some(name => /^\.reflex-media-.+\.partial$/u.test(name)));
+      cancelled.child.stdin.end();
+      const { stdout } = await cancelled;
+      assert.equal(JSON.parse(stdout).status, "cancelled");
+      assert.deepEqual((await readdir(data)).sort(), untouched, "Cancellation left an artifact.");
+    } finally {
+      cancelled.child.stdin.end();
+      partialResponse?.destroy();
+      await cancelled.catch(() => {});
+    }
+    console.log("Verified native PNG bytes, digest, duplicate preservation, malformed response and redirect refusal.");
+    console.log("Verified unrelated name collision and cancellation with a partial stage.");
+
+    // Exercise the same WPF save method separately, with a generated target instead of a file dialog.
+    const script = fileURLToPath(new URL("./Test-StudioChromeHeading.ps1", import.meta.url));
+    const { stdout } = await exec(powershell, ["-NoProfile", "-NonInteractive", "-STA", "-File", script,
+      "-Studio", exactStudio.dll, "-SaveOwnedPngPort", String(server.address().port)],
+    { cwd: data, env, windowsHide: true, signal: interrupt.signal, timeout: 55_000 });
+    assert.match(stdout, /Studio save helper verified its generated PNG\./);
+    assert.deepEqual(await readFile(join(data, "wpf-owned.png")), sample);
+    console.log("Verified the WPF save helper against independent PNG bytes. No file dialog exercised.");
   }
 
   async function windowPages(page) {
@@ -286,18 +422,20 @@ try {
     return roster.length;
   }
 
-  async function runStudio({ page, heading, scenario, chromeStatus, studioStatus, witness, tabs, refresh = false }) {
-    const data = tabs ? temporaryRegistration.data : join(profile, "studio-" + scenario);
+  async function runStudio({ page, heading, scenario, chromeStatus, studioStatus, witness, tabs, refresh = false, review = false }) {
+    const data = tabs || review ? temporaryRegistration.data : join(profile, "studio-" + scenario);
     const companion = join(data, "companion");
     await mkdir(companion, { recursive: true });
     const script = fileURLToPath(new URL("./Test-StudioChromeHeading.ps1", import.meta.url));
-    const action = tabs ? ["-ExpectedTabs", String(tabs), ...(refresh ? ["-RefreshSummary"] : [])]
+    const action = review ? ["-ReviewImage"]
+      : tabs ? ["-ExpectedTabs", String(tabs), ...(refresh ? ["-RefreshSummary"] : [])]
       : ["-Heading", heading, "-ExpectedStatus", studioStatus];
     const studio = spawn(powershell, ["-NoProfile", "-NonInteractive", "-STA", "-File", script,
       "-Studio", exactStudio.dll, ...action], {
       cwd: data,
       env: { ...process.env, LOCALAPPDATA: data, TEMP: data, TMP: data, REFLEXCORE_COMPANION_DIRECTORY: companion,
-        REFLEXCORE_CHROME_WITNESS_ROOT: temporaryRegistration.runtime, REFLEXCORE_FILE_INTELLIGENCE_DISABLED: "1" },
+        REFLEXCORE_CHROME_WITNESS_ROOT: temporaryRegistration.runtime, REFLEXCORE_FILE_INTELLIGENCE_DISABLED: "1",
+        REFLEXCORE_EXPECTED_MEDIA_URL: origin + "/sample.png" },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -310,14 +448,19 @@ try {
     try {
       const code = await eventually(() => {
         interrupt.signal.throwIfAborted();
-        const pairing = refresh ? stdout.includes("Browser refresh ready.")
+        const pairing = review ? stdout.includes("Browser image review ready.")
+          : refresh ? stdout.includes("Browser refresh ready.")
           : stdout.match(/(?:Chrome|Browser) pairing code: ([a-f0-9]{32})(?:\r?\n|$)/)?.[1];
         if (!pairing && studio.exitCode !== null) throw new Error("Studio exited before starting the Chrome task.");
         return pairing;
       }, 25_000);
       const taskPopup = await openPopup(page);
       await waitFor(() => status(taskPopup), "Select a heading to highlight it for five seconds.");
-      if (tabs) {
+      if (review) {
+        await selectPicture(taskPopup);
+        await taskPopup.evaluate("document.querySelector('#png-send').click()");
+        await waitFor(() => imageStatus(taskPopup), "Studio received the selection for review.");
+      } else if (tabs) {
         await submitSummary(taskPopup, refresh ? null : code);
       } else {
         await submitStudioCode(taskPopup, code);
@@ -326,7 +469,9 @@ try {
       }
       const [exitCode] = await Promise.race([studioExit, delay(8_000, [], { ref: false })]);
       assert.equal(exitCode, 0, "Studio did not retire after verifying the Chrome task.");
-      if (tabs) {
+      if (review) {
+        assert.match(stdout, /Studio verified the image selection without saving\./);
+      } else if (tabs) {
         assert.match(stdout, refresh ? /Studio verified refresh and forgot the pairing\./
           : /Studio verified the paired window and opted-in image\./);
       } else {
@@ -495,6 +640,39 @@ function summaryStatus(popup) {
   return popup.evaluate("document.querySelector('#browser-status')?.textContent");
 }
 
+function fixturePng() {
+  const u32 = number => {
+    const bytes = Buffer.alloc(4);
+    bytes.writeUInt32BE(number);
+    return bytes;
+  };
+  const chunk = (type, bytes) => {
+    const record = Buffer.concat([Buffer.from(type), bytes]);
+    return Buffer.concat([u32(bytes.length), record, u32(zlib.crc32(record))]);
+  };
+  const header = Buffer.concat([u32(64), u32(32), Buffer.from([8, 2, 0, 0, 0])]);
+  // RGB, one filter byte at the start of each row.
+  const pixels = Buffer.alloc((1 + 64 * 3) * 32);
+  for (let row = 0; row < 32; row++) pixels[row * (1 + 64 * 3) + 1] = 255;
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header),
+    chunk("IDAT", zlib.deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+function imageStatus(popup) {
+  return popup.evaluate("document.querySelector('#png-status')?.textContent");
+}
+
+async function selectPicture(popup) {
+  await waitFor(() => summaryStatus(popup), "Paired. Waiting for your approval.");
+  await waitFor(() => imageStatus(popup), "Review a direct PNG from this page.");
+  await popup.evaluate("document.querySelector('#png-scan').click()");
+  await waitFor(() => imageStatus(popup), "Choose an image to send for review.");
+  assert.equal(await popup.evaluate("document.querySelectorAll('#png-results input[type=radio]').length"), 1);
+  assert.equal(await popup.evaluate("document.querySelector('#png-send').disabled"), true);
+  await popup.evaluate("document.querySelector('#png-results input[type=radio]').click()");
+  assert.equal(await popup.evaluate("document.querySelector('#png-send').disabled"), false);
+}
+
 async function submitSummary(popup, code) {
   await waitFor(() => summaryStatus(popup), code ? "Enter the pairing key from Studio." : "Paired. Waiting for your approval.");
   assert.equal(await popup.evaluate("document.querySelector('#browser-media').checked"), false);
@@ -506,20 +684,20 @@ async function submitSummary(popup, code) {
     assert.equal(await popup.evaluate("document.querySelector('#browser-code').value === ''"), true);
   }
   await popup.evaluate("document.querySelector('#browser-send').click()");
-  await waitFor(() => summaryStatus(popup), "Window summary verified by Studio.");
+  await waitFor(() => summaryStatus(popup), "Window summary verified by Studio.", 9_000);
   if (!code) {
     await popup.evaluate("document.querySelector('#browser-forget').click()");
     await waitFor(() => summaryStatus(popup), "Enter the pairing key from Studio.");
   }
 }
 
-async function waitFor(read, expected) {
+async function waitFor(read, expected, timeout) {
   let actual;
   try {
     await eventually(async () => {
       actual = await read();
       return actual === expected;
-    });
+    }, timeout);
   } catch (error) {
     if (actual === undefined) throw error;
     assert.equal(actual, expected);

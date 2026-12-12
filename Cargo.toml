@@ -32,6 +32,8 @@ features = [
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.43", features = ["bundled", "hooks"] }
 sha2 = "0.10"
+png = "0.18"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
 
 [profile.release]
 opt-level = 3
