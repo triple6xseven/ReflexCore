@@ -139,6 +139,9 @@ public sealed partial class StudioWindow
                 QueueSearch(false);
             });
             inspect = FileButton(resultActions, "Inspect metadata", () => _ = InspectResult(false));
+            toShelf = FileButton(resultActions, "Add to Shelf", () => _ = InspectResult(false, true));
+            toShelf.ToolTip = "Check a local file up to 64 MiB. Confirm in Shelf to read and hash it for a temporary reference.";
+            ToolTipService.SetShowOnDisabled(toShelf, true);
             copyPath = FileButton(resultActions, "Copy indexed path", CopyIndexedPath);
             openDirectory = FileButton(resultActions, "Show in Explorer", () => _ = InspectResult(true));
             openDirectory.ToolTip = "Verify the selected result and open its containing folder.";

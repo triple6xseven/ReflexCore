@@ -81,6 +81,10 @@ def invoke(workspace, exe, request, barrier=None):
     wire = json.dumps(request, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     env = os.environ | dict.fromkeys(("LOCALAPPDATA", "APPDATA", "TEMP", "TMP"), str(workspace.profile))
     env.pop("REFLEXCORE_QUEUE_MANIFEST", None)
+    if request.get("action") == "indexed":
+        workspace.verify_root()
+        require(workspace.profile.is_relative_to(workspace.root), "Expected an owned disposable index")
+        env.pop("REFLEXCORE_FILE_INTELLIGENCE_DISABLED", None)
     start = perf_counter()
     with subprocess.Popen([str(exe), "shelf", "inventory"], cwd=workspace.profile, env=env,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

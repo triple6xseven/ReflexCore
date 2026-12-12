@@ -856,7 +856,8 @@ fn index_parent(
         .map_err(|_| "The indexed parent is unavailable; refresh its scope".into())
 }
 
-struct PinnedEntry {
+pub(crate) struct PinnedEntry {
+    identified_root: bool,
     entry: Entry,
     matches_snapshot: bool,
     _root: local_files::Directory,
@@ -864,9 +865,89 @@ struct PinnedEntry {
     file: std::fs::File,
 }
 
+// Picking a search result is an explicit handoff. The request names the
+// displayed row, but never supplies a path for the byte reader to follow.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShelfSelection {
+    scope: i64,
+    generation: i64,
+    id: i64,
+    path: String,
+    volume_id: String,
+    file_id: String,
+    size_bytes: i64,
+    created_utc_ms: i64,
+    modified_utc_ms: i64,
+    attributes: u32,
+}
+
+impl ShelfSelection {
+    pub(crate) fn pin(&self) -> Result<PinnedEntry> {
+        const STALE: &str = "Refresh the selected indexed file.";
+        if self.id <= 0
+            || self.scope <= 0
+            || self.generation <= 0
+            || self.path.encode_utf16().count() > 1024
+            || self.volume_id.len() != 16
+            || self.file_id.len() != 32
+            || self.size_bytes < 0
+            || std::env::var_os("REFLEXCORE_FILE_INTELLIGENCE_DISABLED").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+        {
+            return Err(STALE.into());
+        }
+        let path = store::existing_path()?.ok_or(STALE)?;
+        let (_parent, _database, mut db) = store::open_read_only(&path)?;
+        let selected = inspect_pinned(
+            &mut db,
+            Inspect {
+                scope: self.scope,
+                generation: self.generation,
+                id: self.id,
+            },
+            1,
+        )?;
+        let row = &selected.entry;
+        if !selected.identified_root
+            || !selected.matches_snapshot
+            || row.kind != "file"
+            || row.path != self.path
+            || row.volume_id.as_ref() != Some(&self.volume_id)
+            || row.file_id.as_ref() != Some(&self.file_id)
+            || row.size_bytes != Some(self.size_bytes)
+            || row.created_utc_ms != Some(self.created_utc_ms)
+            || row.modified_utc_ms != Some(self.modified_utc_ms)
+            || row.attributes != self.attributes
+            || !batch_file(&selected.file)?
+        {
+            return Err(STALE.into());
+        }
+        Ok(selected)
+    }
+}
+
+impl PinnedEntry {
+    pub(crate) fn shelf_path(&self) -> &Path {
+        Path::new(&self.entry.path)
+    }
+
+    pub(crate) fn matches_shelf_handles(
+        &self,
+        parent: &std::fs::File,
+        file: &std::fs::File,
+    ) -> io::Result<bool> {
+        Ok(local_files::object_identity(parent)?
+            == local_files::object_identity(self.parent.index_handle()?)?
+            && local_files::object_identity(file)? == local_files::object_identity(&self.file)?)
+    }
+}
+
 fn inspect(db: &mut Connection, request: Inspect) -> Result<Json> {
     let inspected = inspect_pinned(db, request, 3)?;
-    Ok(json!({"entry":inspected.entry,"freshness":"fresh","matches_snapshot":inspected.matches_snapshot}))
+    Ok(
+        json!({"entry":inspected.entry,"freshness":"fresh","matches_snapshot":inspected.matches_snapshot}),
+    )
 }
 
 fn inspect_pinned(db: &mut Connection, request: Inspect, share: u32) -> Result<PinnedEntry> {
@@ -911,6 +992,7 @@ fn inspect_pinned(db: &mut Connection, request: Inspect, share: u32) -> Result<P
     current.file_id = id;
     current.volume_id = volume;
     Ok(PinnedEntry {
+        identified_root: scope.root_volume.is_some() && scope.root_file.is_some(),
         entry: current,
         matches_snapshot: matches,
         _root: root,
@@ -1012,7 +1094,10 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         return delta::run(&read_request()?);
     }
     if let [operation] = args {
-        if matches!(operation.as_str(), "agent-scopes" | "agent-search" | "agent-largest-log") {
+        if matches!(
+            operation.as_str(),
+            "agent-scopes" | "agent-search" | "agent-largest-log"
+        ) {
             return agent::run(operation, &read_request()?);
         }
         if operation == "agent-reveal" {

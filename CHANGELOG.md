@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Send an individual File Intelligence search result to Shelf. Select a collection and choose **Hash and add** to check the file and save a temporary reference.
+
 - Choose **Match Batch outputs** in **File Intelligence → What changed?** to see which new files match the last saved Batch run. Other differences stay unattributed. This comparison uses committed metadata and leaves files untouched.
 
 - Name PNG copies in **Agent → Reflex Batch** using the original filename, position or image dimensions. Move rows before converting and check for collisions in the preview. Originals stay in place.

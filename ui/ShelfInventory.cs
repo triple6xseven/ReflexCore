@@ -19,6 +19,14 @@ public sealed partial class StudioWindow
         public ShelfException(string message) : base(message) { }
     }
 
+    // This short-lived selection travels only to the owner's native child.
+    // It is a witness to compare, never a path for the reader to trust.
+    sealed class IndexedOffer
+    {
+        public long scope, generation, id, size_bytes, created_utc_ms, modified_utc_ms, attributes;
+        public string path, volume_id, file_id;
+    }
+
     sealed class ShelfItem
     {
         public string Id, Path, Kind;
@@ -81,6 +89,7 @@ public sealed partial class StudioWindow
                     _ when action == "check" => "Could not verify this file. It may have changed, moved or expired.",
                     _ when action == "import" => "Could not verify all saved results. Check the original Batch list and refresh Shelf.",
                     _ when action == "media" => "Download unavailable or changed. Check the file and refresh Media Hunter.",
+                    _ when action == "indexed" => "The file or index changed, or this file is unsupported. Dismiss, refresh the scope and select it again.",
                     _ => "Shelf could not confirm the change. Refresh and check access to the selected local files."
                 });
             var result = new ShelfInventory { Revision = Number(reply, "revision"), Collections = new ShelfCollection[groups.Length] };
@@ -167,7 +176,8 @@ public sealed partial class StudioWindow
         }
 
         public static async Task<ShelfInventory> Request(string root, string action, long revision,
-            string id, string item, string name, string[] paths, CancellationToken token, MediaQueueJob media = null)
+            string id, string item, string name, string[] paths, CancellationToken token, MediaQueueJob media = null,
+            IndexedOffer indexed = null)
         {
             try
             {
@@ -179,6 +189,9 @@ public sealed partial class StudioWindow
                     case "list": case "drop": break;
                     case "create": payload.Add("name", name); break;
                     case "check": case "remove": payload.Add("item", item); break;
+                    case "indexed" when indexed != null && media == null:
+                        payload.Add("selection", indexed);
+                        break;
                     case "media" when media?.Status == "verified":
                         payload.Add("job", new
                         {

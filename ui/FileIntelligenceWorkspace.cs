@@ -69,7 +69,7 @@ public sealed partial class StudioWindow
         readonly Queue<double> querySamples = new();
         readonly Button[] sections = new Button[DeltaSection + 1];
         readonly FrameworkElement[] views = new FrameworkElement[DeltaSection + 1];
-        Button add, refresh, stopIndex, remove, previous, next, inspect, copyPath, openDirectory;
+        Button add, refresh, stopIndex, remove, previous, next, inspect, copyPath, openDirectory, toShelf;
         CancellationTokenSource scan, removal, query, storage, inspection;
         Task<bool> scopeListing;
         bool shown, closed, listing, listLoaded, changingScopes, removing, scanInProgress;
@@ -643,7 +643,11 @@ public sealed partial class StudioWindow
             finally { if (storage == cancel) storage = null; }
         }
 
-        async Task InspectResult(bool open)
+        static bool CanOffer(Entry row) => row.kind == "file" && row.path?.Length <= 1024 &&
+            row.size_bytes is >= 0 and <= 67108864 && row.volume_id?.Length == 16 && row.file_id?.Length == 32 &&
+            row.created_utc_ms.HasValue && row.modified_utc_ms.HasValue;
+
+        async Task InspectResult(bool open, bool offer = false)
         {
             if (selected == null || page == null || results.SelectedItem is not Entry row || closed) return;
             var current = selected;
@@ -661,6 +665,28 @@ public sealed partial class StudioWindow
                     !String.Equals(details.entry.path, row.path, StringComparison.Ordinal))
                     throw new InvalidDataException("The current entry does not match the selected result.");
                 Entry entry = details.entry;
+                if (offer)
+                {
+                    if (cancel.IsCancellationRequested || !shown || section != 0 || current != selected ||
+                        current.generation != currentPage.generation) return;
+                    if (!details.matches_snapshot || !SameSearchEntry(row, entry) || !CanOffer(entry))
+                    {
+                        verified.Text = "The selected file changed or is unavailable. Refresh this scope and select it again.";
+                        return;
+                    }
+                    var choice = new IndexedOffer
+                    {
+                        scope = current.id, generation = currentPage.generation, id = entry.id, path = entry.path,
+                        volume_id = entry.volume_id, file_id = entry.file_id, size_bytes = entry.size_bytes.Value,
+                        created_utc_ms = entry.created_utc_ms.Value, modified_utc_ms = entry.modified_utc_ms.Value,
+                        attributes = entry.attributes
+                    };
+                    studio.ShowShelfWidget();
+                    verified.Text = studio.shelfWidget?.OfferIndexed(choice) == true
+                        ? "Choose a Shelf collection. Confirm to read and hash the selected file."
+                        : "Finish or dismiss the current Shelf request first.";
+                    return;
+                }
                 verified.Text = $"{(details.matches_snapshot ? "Fresh readback matches the snapshot" : "Fresh metadata differs from the snapshot")} · " +
                     $"{entry.path}\nLogical size {Size(entry.size_bytes)} · allocated size {Size(entry.allocation_bytes)} · " +
                     $"Created {Date(entry.created_utc_ms)} · Modified {Date(entry.modified_utc_ms)} · attributes 0x{entry.attributes:X}";
@@ -710,6 +736,8 @@ public sealed partial class StudioWindow
             next.IsEnabled = page?.total is long total && (long)offset + PageSize < total && offset <= Int32.MaxValue - PageSize;
             inspect.IsEnabled = copyPath.IsEnabled = openDirectory.IsEnabled =
                 page != null && results.SelectedItem is Entry;
+            toShelf.IsEnabled = page != null && selected?.generation == page.generation &&
+                results.SelectedItem is Entry row && CanOffer(row);
         }
 
         static string Date(long? value)

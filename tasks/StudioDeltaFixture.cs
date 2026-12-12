@@ -112,7 +112,7 @@ public static class StudioDeltaFixture
             else if (operation == "batch")
                 Require((string)input["source"] == Path.Combine(Environment.CurrentDirectory, "delta.webp") &&
                     (string)input["folder"] == scope, "Unexpected Batch input or destination.");
-            else Require(operation == "scopes" || operation == "search-preview", "Unexpected file operation.");
+            else Require(operation == "scopes" || operation == "search-preview" || operation == "inspect", "Unexpected file operation.");
 
             token.ThrowIfCancellationRequested();
             using (var worker = Process.Start(new ProcessStartInfo(native, operation == "batch" ? "batch webp-png" : "files " + operation)
@@ -191,6 +191,7 @@ public static class StudioDeltaFixture
         var wait = Stopwatch.StartNew();
         var refresh = new Stopwatch();
         var matchTimer = new Stopwatch();
+        var transfer = new Stopwatch();
         byte[] published = null;
         Exception failure = null;
         int stage = 0, index = 0;
@@ -198,7 +199,7 @@ public static class StudioDeltaFixture
         {
             for (int i = 0; i < 8; i++) tabs.TabPages.Add(new Forms.TabPage());
             var window = new StudioWindow(tabs, "", _ => { }, () => { }, () => "Idle",
-                Environment.CurrentDirectory, new StudioActions { FileIndex = Request }, false)
+                Directory.GetParent(native).Parent.Parent.FullName, new StudioActions { FileIndex = Request }, false)
             { ShowActivated = false, ShowInTaskbar = false };
             var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
             string Text(string name) => Named<TextBlock>(window, name)?.Text ?? "";
@@ -329,13 +330,63 @@ public static class StudioDeltaFixture
                     {
                         if (!Tree(window).OfType<Expander>().Any(e => e.IsVisible && e.IsExpanded &&
                             Equals(e.Header, "Matched PNG files") && (e.Content as TextBlock)?.Text == "delta.png")) return;
+                        Press(Named<Button>(window, "Search"));
+                        stage++;
+                        return;
+                    }
+                    if (stage == 10)
+                    {
+                        Named<TextBox>(window, "Search by name").Text = "delta.png";
+                        stage++;
+                        return;
+                    }
+                    if (stage == 11)
+                    {
+                        var results = Named<DataGrid>(window, "Indexed file search results");
+                        if (results?.Items.Count != 1) return;
+                        results.SelectedIndex = 0;
+                        if (Named<Button>(window, "Add to Shelf")?.IsEnabled != true) return;
+                        Press(Named<Button>(window, "Add to Shelf"));
+                        stage++;
+                        return;
+                    }
+                    var shelf = window.OwnedWindows.Cast<Window>().SingleOrDefault(w => w.Title == "Reflex Shelf");
+                    if (stage == 12)
+                    {
+                        if (shelf == null || Named<TextBlock>(shelf, "Pending indexed file")?.Text != "delta.png") return;
+                        var name = Named<TextBox>(shelf, "Collection name");
+                        if (name?.IsEnabled != true) return;
+                        name.Text = "Indexed images";
+                        Press(Named<Button>(shelf, "Create collection"));
+                        stage++;
+                        return;
+                    }
+                    if (stage == 13)
+                    {
+                        var accept = Named<Button>(shelf, "Hash and add indexed file");
+                        if (accept?.IsEnabled != true) return;
+                        Require(Named<ListBox>(shelf, "Shelf files").Items.Count == 0, "A pending offer inserted a reference.");
+                        transfer.Start();
+                        Press(accept);
+                        stage++;
+                        return;
+                    }
+                    if (stage == 14)
+                    {
+                        if (Named<ListBox>(shelf, "Shelf files")?.Items.Count != 1) return;
+                        var feedback = Named<TextBlock>(shelf, "Shelf widget status");
+                        Require(feedback.Text.StartsWith("Indexed file checked and added.") &&
+                            Tree(shelf).OfType<TextBlock>().Any(x => x.IsVisible && x.Text == "delta.png"),
+                            "Wrong file or unconfirmed Shelf result.");
+                        transfer.Stop();
+                        shelf.Close();
                         Press(Named<Button>(window, "Logs"));
                         stage++;
                         return;
                     }
                     var entries = Named<ListBox>(window, "Log entries");
                     if (entries == null) return;
-                    if (stage == 10)
+                    if (stage == 15)
                     {
                         Named<ComboBox>(window, "Component").SelectedItem = "Delta";
                         stage++;
@@ -360,7 +411,7 @@ public static class StudioDeltaFixture
             Require(Active.Wait(TimeSpan.FromSeconds(18)), "An owned native request did not retire.");
         }
         if (failure != null) throw failure;
-        Require(stage == 12 && scans == 3 && comparisons == 2 && matches == 1, "Missing or unexpected comparison.");
+        Require(stage == 17 && scans == 3 && comparisons == 2 && matches == 1, "Missing or unexpected comparison.");
         Require(File.ReadAllText(log) == "abcdefgh" && File.ReadAllText(added) == "1234567" &&
             File.ReadAllText(stable) == "keep" && Directory.GetFiles(scope).Length == 2 && Directory.GetFiles(Path.Combine(scope, "build")).Length == 2 &&
             File.ReadAllBytes(Path.Combine(scope, "delta.png")).SequenceEqual(published) &&
@@ -370,6 +421,7 @@ public static class StudioDeltaFixture
             auto_compared = true, scans, comparisons, net_logical_bytes = 12, rendered_rows = 2,
             filters_verified = true, logs_verified = true, sources_preserved = true,
             refresh_to_rendered_rows_ms = refresh.Elapsed.TotalMilliseconds,
+            indexed_reference = true, transfer_ms = transfer.Elapsed.TotalMilliseconds,
             batch_matches = matches, unattributed = 2, empty_list_checked = true, batch_match_ms = matchTimer.Elapsed.TotalMilliseconds
         }));
     }

@@ -45,6 +45,7 @@ $scope = Join-Path $scratch 'source'
 $folder = Join-Path $scope 'build'
 $profileHome = Join-Path $profile 'ReflexCore'
 $store = Join-Path $profileHome 'file-intelligence'
+$inventory = Join-Path $profileHome 'Shelf'
 $database = Join-Path $store 'index.sqlite3'
 Write-Host "Owned Delta fixture: $scratch"
 [void](New-Item -ItemType Directory -Path $scratch)
@@ -69,6 +70,7 @@ try {
     foreach ($key in 'LOCALAPPDATA','APPDATA','TEMP','TMP') { $start.EnvironmentVariables[$key] = $profile }
     $start.EnvironmentVariables['REFLEXCORE_COMPANION_DIRECTORY'] = $companion
     [void]$start.EnvironmentVariables.Remove('REFLEXCORE_QUEUE_MANIFEST')
+    [void]$start.EnvironmentVariables.Remove('REFLEXCORE_FILE_INTELLIGENCE_DISABLED')
     $child = [Diagnostics.Process]::Start($start)
     $response = $child.StandardOutput.ReadToEndAsync()
     $errors = $child.StandardError.ReadToEndAsync()
@@ -77,7 +79,7 @@ try {
     $witness = $response.GetAwaiter().GetResult() | ConvertFrom-Json
     if (!$witness.auto_compared -or !$witness.logs_verified -or !$witness.sources_preserved -or
         $witness.net_logical_bytes -ne 12 -or $witness.batch_matches -ne 1 -or $witness.unattributed -ne 2 -or
-        !$witness.empty_list_checked -or !(Test-Path -LiteralPath $database -PathType Leaf)) {
+        !$witness.empty_list_checked -or !$witness.indexed_reference -or !(Test-Path -LiteralPath $database -PathType Leaf)) {
         throw 'Studio Delta receipt is incomplete.'
     }
     for ($i=0; $i -lt $artifacts.Count; $i++) {
@@ -88,13 +90,14 @@ try {
         if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
         $child.Dispose()
     }
-    $directories = @($store,$profileHome,$companion,$profile,$folder,$scope,$scratch)
+    $directories = @($inventory,$store,$profileHome,$companion,$profile,$folder,$scope,$scratch)
     foreach ($dir in $directories) {
         if (Test-Path -LiteralPath $dir) { Assert-OrdinaryDirectory $dir }
     }
     if ([IO.File]::ReadAllText($marker) -cne $token) { throw 'Fixture ownership changed. Retaining scratch.' }
     $files = @($exe,"$folder\notes.log","$folder\new.log","$scope\stable.txt","$companion\settings.json",
                "$companion\batch-shelf-v1.json","$scope\delta.png","$scratch\delta.webp",
+               "$profileHome\shelf-owner-v1.bin","$inventory\inventory.lock","$inventory\inventory-0.bin","$inventory\inventory-1.bin",
                $database,"$database-wal","$database-shm","$database-journal",$marker)
     foreach ($path in $files) {
         if ((Test-Path -LiteralPath $path) -and

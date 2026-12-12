@@ -1,5 +1,11 @@
 # Reflex File Intelligence
 
+## Send one search result to Shelf
+
+In the development build, select a local file in **Search** and choose **Add to Shelf**. Studio checks the current metadata. In Shelf, select or create a collection. **Hash and add** authorizes a local read of the selected file. **Dismiss** leaves it out of the collection.
+
+The worker resolves the row against its committed scope and generation and checks the path, volume, file identity, size, attributes and timestamps. It checks the generation again after hashing. If the file or observation changes, refresh the scope and make a new selection. The reference lasts up to 24 hours. Only ordinary local files up to 64 MiB with a unique link and an eligible path are supported. A fresh digest describes the bytes observed at handoff. The earlier metadata scan did not check those bytes. The index receives no file content or digest. Preview 5 predates Shelf.
+
 ## What changed?
 
 On the development branch, open **File Intelligence**, select an indexed folder and choose **What changed?**. Type a short name and use **Save checkpoint**. After you run **Refresh scope**, choose **Compare changes**. With **Compare on refresh** checked, Studio can also compare newly committed observations for the selected scope after you open the checkpoint in this session. It starts no scans. This control is separate from Live monitoring.
