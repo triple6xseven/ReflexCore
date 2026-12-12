@@ -1,6 +1,7 @@
 """Verify an explicit selection on the interactive Windows desktop using owned files."""
 
 import argparse
+from datetime import date, datetime, time, timedelta
 import json
 import os
 from pathlib import Path
@@ -13,13 +14,17 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("runtime", type=Path)
 parser.add_argument("--allow-explorer", action="store_true", required=True,
                     help="Allow the witness to select a generated file on this desktop")
-exe = parser.parse_args().runtime.resolve(strict=True)
+parser.add_argument("--largest-log", action="store_true",
+                    help="Select the largest verified indexed log from the owned fixture")
+args = parser.parse_args()
+exe = args.runtime.resolve(strict=True)
 tasks = Path(__file__).resolve().parent
 fixture = SimpleNamespace(**runpy.run_path(str(tasks / "Test-FileIntelligence.py")))
 workspace = fixture.Workspace()
 workspace.report.update(
     schema="reflexcore.explorer.selection-live.v1",
     binary_sha256=fixture.sha256(exe),
+    search="largest_log" if args.largest_log else "filename",
 )
 workspace.persist()
 print(f"Qualification receipt: {workspace.report_path}", flush=True)
@@ -31,19 +36,36 @@ try:
     for label in ("Microsoft", "Windows", "Caches"):
         cache /= label
         workspace.mkdir(cache)
-    expected = workspace.source / "Explorer witness α.txt"
+    expected = workspace.source / ("Explorer witness α.LOG" if args.largest_log else "Explorer witness α.txt")
     decoy = workspace.outside / expected.name
     workspace.write(expected, b"Owned target")
     workspace.write(decoy, b"Same name in another folder")
+    if args.largest_log:
+        workspace.write(workspace.source / "smaller.log", b"Short")
     scope = fixture.invoke(workspace, exe, "scan", {"root": str(workspace.source)})["result"]
     context = {
         "scope": scope["id"], "generation": scope["generation"], "root": scope["root"],
         "scanned_utc_ms": scope["scanned_utc_ms"],
     }
-    found = fixture.invoke(workspace, exe, "agent-search", dict(context, name=expected.name, exact=True))["result"]
-    verified = found["verified"]
-    fixture.require(len(verified) == 1 and Path(verified[0]["path"]) == expected, "Wrong Agent search result")
-    target = dict(context, **{key: verified[0][key] for key in ("id", "path", "file_id", "volume_id")})
+    if args.largest_log:
+        today = date.today()
+        start, end = (int(datetime.combine(day, time.min).timestamp() * 1000)
+                      for day in (today, today + timedelta(days=1)))
+        found = fixture.invoke(workspace, exe, "agent-largest-log",
+                               dict(context, day_start_utc_ms=start, next_day_utc_ms=end))["result"]
+        observed = fixture.entry_stat(expected)
+        row = found["file"]
+        fixture.require(found["state"] == "verified" and found["total"] == 2 and row is not None
+                        and row["size_bytes"] == observed.st_size
+                        and row["modified_utc_ms"] == observed.st_mtime_ns // 1_000_000,
+                        "The verified largest log did not match independent file metadata")
+    else:
+        found = fixture.invoke(workspace, exe, "agent-search", dict(context, name=expected.name, exact=True))["result"]
+        verified = found["verified"]
+        fixture.require(len(verified) == 1, "The filename search did not return one verified file")
+        row = verified[0]
+    fixture.require(Path(row["path"]) == expected, "Wrong Agent search result")
+    target = dict(context, **{key: row[key] for key in ("id", "path", "file_id", "volume_id")})
     before = {path: fixture.source_witness(path) for path in (workspace.source, workspace.outside)}
     before_index = fixture.sha256(workspace.db)
 

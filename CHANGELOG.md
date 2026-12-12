@@ -9,6 +9,7 @@
 
 - Support a process-scoped Studio launch that leaves the file index and its live monitoring outside unrelated workspace checks.
 - Let Studio Agent find exact or partial filenames in a chosen indexed folder and show up to five independently verified paths.
+- Add **Find largest log today** to Studio Agent. Rank a selected indexed folder, verify the unique result's identity, size and modification time, then offer the existing explicit Explorer selection.
 - Add explicit whole-word content search for a bounded sample of indexed TXT and Markdown files, with verified file identity and visible coverage.
 - Let Studio Agent show a single verified file in Explorer on request and independently confirm its selection.
 - Qualify experimental FIDX search in an isolated Studio host and compare both native search paths on materialized Windows NTFS project trees. The shipping File Intelligence store is unchanged.
