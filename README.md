@@ -45,7 +45,7 @@ The broader architecture follows **observation → World State → decision → 
 ## Selected engineering evidence
 
 - **Desktop execution.** On an owned four-action Windows Forms fixture at `f013ada`, median latency was 1,090.35 ms with disposable workers and 877.42 ms with a session worker, 30 measured runs per mode on one laptop. This CPU-only test used zero model calls. [Measured results](docs/BENCHMARKS.md#reference-laptop-results) · [Native session method and runner](docs/BENCHMARKS.md#native-uia-execution-sessions)
-- **Development recovery.** Bridge 0.4.2 recovered one disposable task through two fresh Codex sessions, each with a distinct verified file write and a checked continuation. Comparative productivity and token savings remain unmeasured. [Bridge benchmark record](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#what-has-been-measured)
+- **Development recovery.** Bridge 0.4.2 resumed a verified task in two fresh Codex sessions. After more than two weeks of use, one operator reports quicker responses, less repeated context and consistent task focus across Codex accounts on the same PC. [Field report and separate recovery measurements](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report)
 
 See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, negative results, and measurement boundaries.
 
