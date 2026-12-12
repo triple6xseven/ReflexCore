@@ -48,6 +48,8 @@ mod file_intelligence;
 #[cfg(windows)]
 mod local_files;
 #[cfg(windows)]
+mod local_dpapi;
+#[cfg(windows)]
 mod batch;
 #[cfg(windows)]
 mod chrome_heading;
@@ -96,6 +98,7 @@ COMMANDS:
   browser queue-png | media-status | media-priority | recover-png | pause-media | resume-media | stop-media | run-media | auto-enable | auto-disable
   handoff <folder> <checklist.json> <new-report.json>  Verify a handoff folder
   batch webp-png    Preview or convert a selected static WebP into a new PNG (Windows, JSON stdin)
+  shelf inspect     Recheck a verified Batch PNG reference for one run (Windows, JSON stdin)
   unified <command>  Bounded CS16 goal coordinator (no SendInput)
   cs16 <command>   Inspect Counter-Strike 1.6 telemetry and benchmark offline rounds
   citadel-bridge serve  JSONL Rust Goal Agent for Citadel
@@ -123,6 +126,9 @@ fn main() -> Result<()> {
     if let [area, operation] = args.as_slice() {
         if area == "batch" && operation == "webp-png" {
             return batch::run();
+        }
+        if area == "shelf" && operation == "inspect" {
+            return batch::shelf::run();
         }
         if area == "browser" {
             return browser_media::command(operation);

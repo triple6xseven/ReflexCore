@@ -104,7 +104,7 @@ public sealed partial class StudioWindow
             filters.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 12, 8),
                 Children = { Detail(caption, 12), selector } });
         }
-        AddFilter(logComponent, "Component", new[] { "All components", "Studio", "CS 1.6", "ReflexVision", "Chrome", "Media Hunter", "Delta", "Batch" });
+        AddFilter(logComponent, "Component", new[] { "All components", "Studio", "CS 1.6", "ReflexVision", "Chrome", "Media Hunter", "Delta", "Batch", "Shelf" });
         AddFilter(logSeverity, "Severity", new[] { "All severities", "DEBUG", "INFO", "WARN", "ERROR", "FATAL" });
         logSearch.SetResourceReference(StyleProperty, "LivingInput");
         AutomationProperties.SetName(logSearch, "Search logs");

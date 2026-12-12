@@ -62,7 +62,12 @@ public sealed partial class StudioWindow
     static ProcessStartInfo MediaStart(string root, string operation) => new()
     {
         FileName = Path.Combine(root, "target", "release", "reflexcore.exe"),
-        Arguments = operation == "webp-png" ? "batch webp-png" : "browser " + operation,
+        Arguments = operation switch
+        {
+            "webp-png" => "batch webp-png",
+            "shelf-inspect" => "shelf inspect",
+            _ => "browser " + operation
+        },
         WorkingDirectory = root,
         CreateNoWindow = true,
         UseShellExecute = false

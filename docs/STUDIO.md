@@ -1,5 +1,15 @@
 # ReflexCore Studio
 
+## Recheck saved Batch results
+
+In **Agent → Reflex Batch**, select **Keep verified results on Shelf for 24 hours** before converting. Leave it unchecked for a one-time conversion. The first saved result of a new opted-in run replaces the previous list. A run that stops early can leave a shorter list of verified results.
+
+Use **Check saved results** to verify up to 16 PNGs again, including after reopening Studio. Each check validates the original output location, directory and file identities, timestamps, size and digest. An expired, missing, moved, replaced, linked or altered file can appear as unavailable. Shelf does not search for it elsewhere.
+
+**Forget references** clears the local list and keeps the images. Access expires 24 hours after each output is verified. Expiry does not erase the reference file. Studio keeps a single bounded list of opaque references with a private run key. No image bytes are stored in that list. Sharing activity with MCP exposes only Shelf event codes.
+
+A local caller can opt in to a reference for a verified conversion and pass the reference and run key privately to `shelf inspect` over standard input. Protect both values as private data. Windows user protection and a matching run key guard this handoff. Code already running as that user can access that user's settings. This first Shelf integration covers verified Batch PNGs only. Shared collections, a floating Shelf and general Agent inventories remain future work.
+
 ## Convert WebP images
 
 In **Agent → Reflex Batch**, choose or drop up to 16 static WebP files. Select an existing local output folder and a PNG compression setting. **Preview conversion** checks the inputs and proposed names without creating PNGs. Review the list, then choose **Convert to PNG**. Higher compression changes the encoding cost and size while preserving the decoded pixels.

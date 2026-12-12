@@ -3,60 +3,13 @@
 use super::*;
 use std::fs::{self, OpenOptions, TryLockError};
 use std::os::windows::fs::OpenOptionsExt;
-use windows::Win32::{
-    Foundation::{LocalFree, HLOCAL},
-    Security::Cryptography::{
-        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
-    },
-};
 
 pub(super) const ERROR: &str =
     "Media history unavailable. Check your Windows profile and free space.";
 const LIMIT: usize = 1024 * 1024;
 
 fn protect(input: &[u8], encrypt: bool) -> Checked<Vec<u8>> {
-    if input.is_empty() || input.len() > LIMIT {
-        return Err(ERROR);
-    }
-    let data = CRYPT_INTEGER_BLOB {
-        cbData: input.len() as u32,
-        pbData: input.as_ptr().cast_mut(),
-    };
-    let mut result = CRYPT_INTEGER_BLOB::default();
-    // DPAPI reads the borrowed input synchronously. Its output belongs to
-    // LocalAlloc. Never display a prompt from a background worker.
-    unsafe {
-        if encrypt {
-            CryptProtectData(
-                &data,
-                PCWSTR::null(),
-                None,
-                None,
-                None,
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut result,
-            )
-        } else {
-            CryptUnprotectData(
-                &data,
-                None,
-                None,
-                None,
-                None,
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut result,
-            )
-        }
-        .map_err(|_| ERROR)?;
-        if result.pbData.is_null() {
-            return Err(ERROR);
-        }
-        let length = result.cbData as usize;
-        let bytes = (length > 0 && length <= LIMIT)
-            .then(|| std::slice::from_raw_parts(result.pbData, length).to_vec());
-        let _ = LocalFree(Some(HLOCAL(result.pbData.cast())));
-        bytes.ok_or(ERROR)
-    }
+    crate::local_dpapi::protect(input, encrypt, None, LIMIT).ok_or(ERROR)
 }
 
 pub(super) struct Journal(scope::Directory);

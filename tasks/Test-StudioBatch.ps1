@@ -17,10 +17,13 @@ $marker = Join-Path $scratch '.owner'
 $inputs = Join-Path $scratch 'inputs'
 $first = Join-Path $scratch 'first destination'
 $second = Join-Path $scratch 'second destination'
+$partial = Join-Path $scratch 'interrupted list'
+$complete = Join-Path $scratch 'saved list'
 $alpha = Join-Path $inputs 'alpha.webp'
 $plain = Join-Path $inputs 'plain.webp'
 $collision = Join-Path $first 'alpha.png'
 $settings = Join-Path $scratch 'companion3d'
+$shelf = Join-Path $settings 'batch-shelf-v1.json'
 $old = @{}
 foreach ($key in 'LOCALAPPDATA','APPDATA','TEMP','TMP','REFLEXCORE_COMPANION_DIRECTORY','REFLEXCORE_FILE_INTELLIGENCE_DISABLED') {
     $old[$key] = [Environment]::GetEnvironmentVariable($key)
@@ -51,7 +54,27 @@ function Invoke-BatchButton([string]$Name) {
     $button = Wait-BatchControl $section $Name
     $button.BringIntoView()
     $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
-    [void](Wait-BatchControl $section 'Preview conversion')
+    if ($Name -in 'Check saved results','Forget references') {
+        [void](Wait-BatchControl $section 'Check saved results')
+    } else {
+        [void](Wait-BatchControl $section 'Preview conversion')
+    }
+}
+
+function Read-BatchShelf([int]$Count) {
+    $item = Get-Item -LiteralPath $shelf
+    if ($item.Length -gt 132KB -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Unexpected Shelf storage.'
+    }
+    $saved = [IO.File]::ReadAllText($shelf) | ConvertFrom-Json
+    if (@($saved.PSObject.Properties).Count -ne 2 -or $saved.run -cnotmatch '^[a-f0-9]{64}$' -or
+        $saved.references.Count -ne $Count) { throw 'Unexpected Shelf structure.' }
+    foreach ($ref in $saved.references) {
+        if ($ref.Length -gt 8192 -or $ref.Length % 2 -or $ref -cnotmatch '^[a-f0-9]+$') {
+            throw 'Unexpected Shelf data.'
+        }
+    }
+    return $saved.run
 }
 
 function Assert-BatchReady {
@@ -90,7 +113,7 @@ Write-Host "Owned batch profile: $scratch"
 [void](New-Item -ItemType Directory -Path $scratch)
 try {
     [IO.File]::WriteAllText($marker, $stamp)
-    foreach ($dir in $settings,$inputs,$first,$second) { [void](New-Item -ItemType Directory -Path $dir) }
+    foreach ($dir in $settings,$inputs,$first,$second,$partial,$complete) { [void](New-Item -ItemType Directory -Path $dir) }
     [IO.File]::WriteAllText("$settings\settings.json", '{"classic_clickthrough":true}')
     # Two lossless 2x1 fixtures, one with transparency and one opaque.
     [IO.File]::WriteAllBytes($alpha, [Convert]::FromBase64String('UklGRiQAAABXRUJQVlA4TBcAAAAvAQAAEA9wlPwrjHwC6n+AQYsKRPQ/AAA='))
@@ -119,6 +142,9 @@ try {
     $drop = Wait-BatchControl $section 'WebP input files'
     $destination = Wait-BatchControl $section 'Output folder'
     $status = Wait-BatchControl $section 'Batch status'
+    $keep = Wait-BatchControl $section 'Keep verified results on Shelf for 24 hours'
+    $shelfStatus = Wait-BatchControl $section 'Shelf status'
+    if ($keep.IsChecked -or (Test-Path -LiteralPath $shelf)) { throw 'Shelf must be opt-in.' }
     $convert = Find-BatchControl $section 'Convert to PNG'
     if (!$convert -or $convert.IsEnabled) { throw 'Convert must be disabled initially.' }
 
@@ -129,7 +155,7 @@ try {
         [Windows.DependencyObject], [Windows.Point])
     $constructor = [Windows.DragEventArgs].GetConstructor([Reflection.BindingFlags]'Instance,NonPublic', $null, $signature, $null)
     $eventArgs = $constructor.Invoke([object[]]@($payload.PSObject.BaseObject, [Windows.DragDropKeyStates]::None,
-        [Windows.DragDropEffects]::Copy, $drop.PSObject.BaseObject, [Windows.Point]::new()))
+        [Windows.DragDropEffects]::Copy, $drop.PSObject.BaseObject, [Windows.Point]::new(0.0, 0.0)))
     $eventArgs.RoutedEvent = [Windows.DragDrop]::DropEvent
     $drop.RaiseEvent($eventArgs)
     if ($eventArgs.Effects -ne [Windows.DragDropEffects]::Copy) { throw 'Studio refused the WebP drop.' }
@@ -159,6 +185,59 @@ try {
     }
     Assert-BatchPixels 'alpha.png' @(80,40,10,127,99,33,45,255) $firstRow.Text 44
     Assert-BatchPixels 'plain.png' @(245,64,11,255,111,209,88,255) $secondRow.Text 42
+    if (Test-Path -LiteralPath $shelf) { throw 'An ordinary conversion saved references.' }
+
+    # A collision on item 2 interrupts the list. Only item 1 may reach Shelf.
+    $destination.Text = $partial
+    $keep.IsChecked = $true
+    Assert-BatchReady
+    if (Test-Path -LiteralPath $shelf) { throw 'Preview issued a reference.' }
+    [IO.File]::WriteAllText("$partial\plain.png", $stamp)
+    Invoke-BatchButton 'Convert to PNG'
+    if ($keep.IsChecked -or !$status.Text.StartsWith('1 of 2 PNG files verified.') -or
+        [IO.File]::ReadAllText("$partial\plain.png") -cne $stamp) { throw 'Incorrect partial run.' }
+    $firstRun = Read-BatchShelf 1
+    Invoke-BatchButton 'Check saved results'
+    if (!$shelfStatus.Text.StartsWith('1 of 1 verified at ') -or
+        !(Wait-BatchControl $section 'Shelf item 1').Text.Contains("$partial\alpha.png")) {
+        throw "The verified prefix was unavailable. $($shelfStatus.Text)"
+    }
+
+    # Another explicitly enabled run must replace the list without merging.
+    $destination.Text = $complete
+    $keep.IsChecked = $true
+    Assert-BatchReady
+    if ((Read-BatchShelf 1) -cne $firstRun) { throw 'Preview changed the prior Shelf.' }
+    Invoke-BatchButton 'Convert to PNG'
+    if ($keep.IsChecked -or (Read-BatchShelf 2) -ceq $firstRun) { throw 'Run identity was reused.' }
+    Invoke-BatchButton 'Check saved results'
+    if (!$shelfStatus.Text.StartsWith('2 of 2 verified at ') -or
+        !(Wait-BatchControl $section 'Shelf item 1').Text.Contains("$complete\alpha.png") -or
+        !(Wait-BatchControl $section 'Shelf item 2').Text.Contains("$complete\plain.png")) {
+        throw "Did not verify both saved files. $($shelfStatus.Text)"
+    }
+    # Move the old object aside so its ID cannot be reused. Substitute the same bytes.
+    [IO.File]::Move("$complete\alpha.png","$complete\original.png")
+    [IO.File]::Copy("$complete\original.png","$complete\alpha.png")
+    $outputs = @(Get-FileHash -LiteralPath "$complete\alpha.png","$complete\plain.png","$complete\original.png","$partial\alpha.png")
+    if ($outputs[0].Hash -cne $outputs[2].Hash) { throw 'Replacement bytes differ.' }
+    Invoke-BatchButton 'Check saved results'
+    if (!$shelfStatus.Text.StartsWith('1 of 2 verified at ') -or
+        !(Wait-BatchControl $section 'Shelf item 1').Text.StartsWith('Item 1 unavailable.') -or
+        !(Wait-BatchControl $section 'Shelf item 2').Text.Contains("$complete\plain.png")) {
+        throw "Same-name substitution went undetected. $($shelfStatus.Text)"
+    }
+    Invoke-BatchButton 'Forget references'
+    if ((Test-Path -LiteralPath $shelf) -or $shelfStatus.Text -cne 'References forgotten. Files preserved.') {
+        throw "References were not forgotten. $($shelfStatus.Text)"
+    }
+    Invoke-BatchButton 'Check saved results'
+    if ($shelfStatus.Text -cne 'No saved references.' -or (Find-BatchControl $section 'Shelf item 1')) {
+        throw 'Forgotten references reappeared.'
+    }
+    foreach ($artifact in $outputs) {
+        if ((Get-FileHash -LiteralPath $artifact.Path).Hash -cne $artifact.Hash) { throw 'Shelf changed an output.' }
+    }
     foreach ($artifact in ($hashes + $sources)) {
         if ((Get-FileHash -LiteralPath $artifact.Path).Hash -cne $artifact.Hash) { throw 'Build or input changed.' }
     }
@@ -170,8 +249,9 @@ try {
     } finally {
         foreach ($key in $old.Keys) { [Environment]::SetEnvironmentVariable($key, $old[$key]) }
     }
-    $paths = @($alpha,$plain,$collision,"$second\alpha.png","$second\plain.png","$settings\settings.json")
-    foreach ($path in (@($base,$scratch,$marker,$settings,$inputs,$first,$second) + $paths)) {
+    $paths = @($alpha,$plain,$collision,"$second\alpha.png","$second\plain.png","$settings\settings.json",$shelf,
+        "$complete\alpha.png","$complete\plain.png","$complete\original.png","$partial\alpha.png","$partial\plain.png")
+    foreach ($path in (@($base,$scratch,$marker,$settings,$inputs,$first,$second,$partial,$complete) + $paths)) {
         if ((Test-Path -LiteralPath $path) -and ((Get-Item -Force -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Fixture path was redirected. Retaining scratch.'
         }
@@ -180,7 +260,7 @@ try {
     foreach ($path in $paths) {
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }
     }
-    foreach ($dir in $settings,$inputs,$first,$second) {
+    foreach ($dir in $settings,$inputs,$first,$second,$partial,$complete) {
         if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir, $false) }
     }
     Remove-Item -LiteralPath $marker
@@ -188,4 +268,5 @@ try {
 }
 [ordered]@{ studio=$hashes[0].Hash; native=$hashes[1].Hash; preview_no_writes=$true; compression_invalidated=$true;
     late_collision_stopped=$true; originals_preserved=$true; wic_verified=2; free_before=$before; free_after=$drive.AvailableFreeSpace;
+    shelf_opt_in=$true; partial_retained=$true; shelf_replaced=$true; same_bytes_refused=$true; forget_preserves_files=$true;
     scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json
