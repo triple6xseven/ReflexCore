@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,7 +30,7 @@ public sealed partial class StudioWindow
         readonly DispatcherTimer deltaDelay = new() { Interval = TimeSpan.FromMilliseconds(600) };
         readonly Dictionary<(long, string), DeltaBaseline> deltaKnown = new();
         readonly HashSet<(long, string)> deltaMuted = new();
-        Button deltaSave, deltaForget, deltaCompare, deltaReload;
+        Button deltaSave, deltaForget, deltaCompare, deltaReload, deltaBatch;
         CancellationTokenSource deltaWork;
         bool deltaWriting;
         (long id, string root) deltaKey;
@@ -43,6 +45,8 @@ public sealed partial class StudioWindow
             Space(body, deltaBefore, 2);
             var actions = new WrapPanel();
             deltaCompare = FileButton(actions, "Compare changes", () => _ = RunDelta("compare"), true);
+            deltaBatch = FileButton(actions, "Match Batch outputs", () => _ = RunDelta("compare_batch"));
+            deltaBatch.ToolTip = "Save a checkpoint of your output folder, keep verified Batch results on Shelf, then refresh this scope. Match the last saved run without reopening files.";
             deltaAuto.SetResourceReference(Control.ForegroundProperty, "Text");
             AutomationProperties.SetName(deltaAuto, "Compare on refresh");
             deltaAuto.ToolTip = "Compare new indexed observations of this scope during this Studio session. No scans are started.";
@@ -158,8 +162,9 @@ public sealed partial class StudioWindow
             deltaSave.IsEnabled = deltaName.IsEnabled && !String.IsNullOrWhiteSpace(deltaName.Text);
             deltaForget.IsEnabled = deltaAuto.IsEnabled = available && saved;
             deltaCompare.IsEnabled = available && eligible && saved && deltaState.baseline.generation < selected.generation;
+            deltaBatch.IsEnabled = deltaCompare.IsEnabled;
             deltaAuto.IsChecked = !deltaMuted.Contains(deltaKey);
-            deltaForget.Visibility = deltaAuto.Visibility = deltaCompare.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+            deltaForget.Visibility = deltaAuto.Visibility = deltaCompare.Visibility = deltaBatch.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
             deltaReload.Visibility = deltaState == null && available && !deltaDelay.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -171,7 +176,7 @@ public sealed partial class StudioWindow
             long generation = current.generation, scanned = current.scanned_utc_ms;
             string coverage = DeltaCoverage(current);
             var before = automatic ? deltaKnown[key] : deltaState?.baseline;
-            if (before == null && action is ("compare" or "forget")) return;
+            if (before == null && action is ("compare" or "compare_batch" or "forget")) return;
             string title = deltaName.Text.Trim();
             bool Current() => !closed && !closingMonitoring && key == deltaKey && selected?.generation == generation &&
                 selected.scanned_utc_ms == scanned && DeltaCoverage(selected) == coverage;
@@ -187,7 +192,7 @@ public sealed partial class StudioWindow
             using var cancel = new CancellationTokenSource();
             deltaWork = cancel;
             deltaWriting = writing;
-            if (action == "compare") before.attempted = generation;
+            if (action is "compare" or "compare_batch") before.attempted = generation;
             if (writing)
             {
                 studio.ClearDeltaReport();
@@ -196,6 +201,7 @@ public sealed partial class StudioWindow
             deltaStatus.Text = action switch
             {
                 "save" => "Saving indexed file metadata…", "forget" => "Forgetting the saved checkpoint…",
+                "compare_batch" => "Matching the last saved Batch run to this observation…",
                 "compare" => "Comparing indexed observations…", _ => "Checking the saved checkpoint…"
             };
             UpdateControls();
@@ -204,12 +210,36 @@ public sealed partial class StudioWindow
                 var request = new Dictionary<string, object> { ["scope"] = current.id, ["generation"] = generation,
                     ["action"] = action, ["baseline"] = action == "status" ? null : before?.id };
                 if (action == "save") request.Add("name", title);
+                BatchShelf list = null;
+                if (action == "compare_batch")
+                {
+                    if (automatic) throw new InvalidOperationException();
+                    list = await Task.Run(BatchShelf.Load, cancel.Token);
+                    cancel.Token.ThrowIfCancellationRequested();
+                    if (!Current()) return;
+                    if (list == null)
+                    {
+                        if (deltaState?.report is DeltaReport previous)
+                        {
+                            previous.batch = null;
+                            deltaResults.Children.Clear();
+                            if (shown && section == DeltaSection) RenderDelta(previous);
+                        }
+                        deltaStatus.Text = "No saved Batch run. In Reflex Batch, turn on “Keep verified results on Shelf for 24 hours” before converting.";
+                        return;
+                    }
+                    request.Add("batch", new { run = list.Run, references = list.References });
+                    if (Encoding.UTF8.GetByteCount(Json().Serialize(request)) >= 65536)
+                        throw new InvalidDataException("This saved list exceeds 64 KiB. Try a smaller Batch run.");
+                }
                 var state = await Run<DeltaState>("delta", request, cancel.Token);
+                if (list != null && !list.Matches(await Task.Run(BatchShelf.Load, cancel.Token)))
+                    throw new InvalidDataException("The saved Batch run changed. Match it again.");
                 cancel.Token.ThrowIfCancellationRequested();
                 if (!Current()) return;
                 if (state.scope != current.id || state.generation != generation || state.root != current.root ||
                     state.scanned_utc_ms != scanned || state.coverage != coverage ||
-                    !ValidDelta(state, action, before, title))
+                    !ValidDelta(state, action, before, title, list))
                     throw new InvalidDataException("The response did not match the requested observation.");
                 if (state.baseline == null) deltaKnown.Remove(key);
                 else
@@ -267,7 +297,7 @@ public sealed partial class StudioWindow
             }
         }
 
-        static bool ValidDelta(DeltaState state, string action, DeltaBaseline before, string title)
+        static bool ValidDelta(DeltaState state, string action, DeltaBaseline before, string title, BatchShelf list)
         {
             var saved = state.baseline;
             if (saved != null && (!Regex.IsMatch(saved.id ?? "", @"\A[a-f0-9]{56}\z") || saved.id.All(c => c == '0') ||
@@ -289,6 +319,7 @@ public sealed partial class StudioWindow
                 ["metadata"] = report.metadata, ["uncertain"] = report.uncertain
             };
             bool partial = saved.coverage != "complete" || state.coverage != "complete";
+            if ((action == "compare_batch") != (list != null) || !ValidBatchMatch(report, list, partial)) return false;
             if (counts.Values.Any(v => v < 0 || v > DeltaFileLimit * 2) ||
                 report.unchanged is < 0 or > DeltaFileLimit || report.total != counts.Values.Sum() ||
                 report.total + report.unchanged > DeltaFileLimit * 2 ||
@@ -303,6 +334,25 @@ public sealed partial class StudioWindow
                 report.growth.All(row => !String.IsNullOrEmpty(row?.directory) && row.bytes > 0);
         }
 
+        static bool ValidBatchMatch(DeltaReport report, BatchShelf list, bool partial)
+        {
+            var result = report.batch;
+            if (list == null) return result == null;
+            if (result?.matched == null || result.saved != list.References.Length ||
+                result.matched.Length > Math.Min(result.saved, report.added) ||
+                result.unmatched != result.saved - result.matched.Length ||
+                result.unattributed != report.total - result.matched.Length ||
+                (partial && result.matched.Length != 0)) return false;
+            using var sha = SHA256.Create();
+            string binding = HexBytes(sha.ComputeHash(Encoding.ASCII.GetBytes(list.Run + "\n" + String.Join("\n", list.References))));
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            return result.binding == binding && result.matched.All(name => !String.IsNullOrEmpty(name) &&
+                name.Length <= 255 && name.EndsWith(".png", StringComparison.Ordinal) && names.Add(name) &&
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Any(Char.IsControl) &&
+                (report.rows?.Any(row => row?.path == name && row.kind == "added") == true ||
+                    report.rows != null && report.rows.Length < report.total && report.rows.All(row => row?.path != name)));
+        }
+
         void RenderDelta(DeltaReport report)
         {
             deltaStatus.Text = $"{report.added:N0} added · {report.missing:N0} missing · {report.replaced:N0} replaced · " +
@@ -312,6 +362,16 @@ public sealed partial class StudioWindow
             var headline = Heading(net, 15);
             headline.TextWrapping = TextWrapping.Wrap;
             Space(deltaResults, headline, 4);
+            if (report.batch is BatchMatch batch)
+            {
+                var match = Heading($"Batch · {batch.matched.Length} of {batch.saved} matched · {batch.unmatched} unmatched · {batch.unattributed:N0} other differences", 15);
+                match.TextWrapping = TextWrapping.Wrap;
+                AutomationProperties.SetName(match, "Batch output matches");
+                Space(deltaResults, match, 6);
+                Space(deltaResults, Detail($"Saved list {batch.binding.Substring(0, 12)} · Verified when converted. Only new files with matching indexed identity, size and timestamps qualify. Contents were not checked again. Other changes remain unattributed.", 12), 3);
+                if (batch.matched.Length > 0)
+                    Space(deltaResults, new Expander { Header = "Matched PNG files", Content = Detail(String.Join("\n", batch.matched)) }, 4);
+            }
             Space(deltaResults, Detail("These observations cannot prove deletion, moves or content edits. Logical sizes may differ from space used on disk.", 12), 3);
             if (report.growth.Length > 0)
             {
@@ -413,6 +473,16 @@ public sealed partial class StudioWindow
             public long? net_bytes { get; set; }
             public DeltaRow[] rows { get; set; }
             public DirectoryGrowth[] growth { get; set; }
+            public BatchMatch batch { get; set; }
+        }
+
+        sealed class BatchMatch
+        {
+            public string binding { get; set; }
+            public int saved { get; set; } = -1;
+            public int unmatched { get; set; } = -1;
+            public int unattributed { get; set; } = -1;
+            public string[] matched { get; set; }
         }
 
         sealed class DirectoryGrowth

@@ -33,7 +33,7 @@ fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
 
-fn milliseconds(ticks: i64) -> Option<i64> {
+pub(super) fn milliseconds(ticks: i64) -> Option<i64> {
     (ticks > 0).then(|| ticks / 10_000 - FILETIME_UNIX_MS)
 }
 
@@ -114,7 +114,7 @@ pub(super) fn physical_file_id(identity: FileIdentity) -> (String, String) {
     (format!("{volume:016x}"), hex_id(id))
 }
 
-fn hex_id(id: [u8; 16]) -> String {
+pub(super) fn hex_id(id: [u8; 16]) -> String {
     use std::fmt::Write;
     let mut encoded = String::with_capacity(32);
     for byte in id {

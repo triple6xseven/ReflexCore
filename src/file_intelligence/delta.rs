@@ -24,6 +24,74 @@ struct Request {
     #[serde(deserialize_with = "Deserialize::deserialize")]
     baseline: Option<String>,
     name: Option<String>,
+    batch: Option<BatchRequest>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BatchRequest {
+    run: String,
+    references: Vec<String>,
+}
+
+struct Effects {
+    binding: String,
+    files: BTreeMap<String, crate::batch::shelf::SavedOutput>,
+}
+
+impl BatchRequest {
+    fn effects(&self, before: &Checkpoint, after: &Observation) -> Result<Effects> {
+        let outputs = crate::batch::shelf::saved_outputs(&self.run, &self.references).ok_or(
+            "The saved Batch list has expired or is invalid. Save verified outputs from a new run.",
+        )?;
+        let mut files = BTreeMap::new();
+        for output in outputs {
+            if format!("{:016x}", output.directory.0) != after.volume
+                || windows::hex_id(output.directory.1) != after.root_file
+            {
+                return Err(
+                    "Select the Batch destination folder itself as the indexed scope.".into(),
+                );
+            }
+            let observed = i64::try_from(output.observed)?;
+            if before.observation.scanned_utc_ms > before.saved_utc_ms
+                || before.saved_utc_ms >= observed
+                || observed >= after.scanned_utc_ms
+            {
+                return Err("Save the checkpoint before converting, then refresh the output folder after Batch completes.".into());
+            }
+            if files.insert(output.name.clone(), output).is_some() {
+                return Err("The saved Batch list contains duplicate output names.".into());
+            }
+        }
+        // Bind the reply to this exact ordered list without returning any
+        // capability or recording the run secret in the index.
+        let mut digest = Sha256::new();
+        digest.update(&self.run);
+        for reference in &self.references {
+            digest.update(b"\n");
+            digest.update(reference);
+        }
+        Ok(Effects {
+            binding: format!("{:x}", digest.finalize()),
+            files,
+        })
+    }
+}
+
+impl Effects {
+    fn matches(&self, path: &str, file: &Metadata) -> bool {
+        let Some(output) = self.files.get(path) else {
+            return false;
+        };
+        let converted = |ticks| i64::try_from(ticks).ok().and_then(windows::milliseconds);
+        file.id.as_deref() == Some(windows::hex_id(output.file.1).as_str())
+            && file.size == i64::try_from(output.bytes).ok()
+            && file.created.is_some()
+            && file.created == converted(output.created)
+            && file.modified.is_some()
+            && file.modified == converted(output.modified)
+    }
 }
 
 fn valid_name(name: &str) -> bool {
@@ -313,7 +381,7 @@ fn growth(old: &Identities, new: &Identities) -> Vec<Json> {
         .collect()
 }
 
-fn compare(before: &Observation, after: &Observation) -> Result<Json> {
+fn compare(before: &Observation, after: &Observation, effects: Option<&Effects>) -> Result<Json> {
     let old = Identities::new(before);
     let new = Identities::new(after);
     let complete = before.coverage == "complete" && after.coverage == "complete";
@@ -332,6 +400,7 @@ fn compare(before: &Observation, after: &Observation) -> Result<Json> {
     let mut detail_budget =
         (MAX_PREVIEW_BYTES - 256 * 1024).saturating_sub(serde_json::to_vec(&directories)?.len());
     let mut rows = Vec::new();
+    let mut matched = Vec::new();
     let mut counts = BTreeMap::from([
         ("added", 0),
         ("missing", 0),
@@ -365,6 +434,14 @@ fn compare(before: &Observation, after: &Observation) -> Result<Json> {
             _ => "uncertain",
         };
         *counts.entry(kind).or_default() += 1;
+        // The ordinary comparison already excludes partial coverage,
+        // replacements and ambiguous identities. Match across the full
+        // observation even if this path is outside the visible detail page.
+        if kind == "added"
+            && effects.is_some_and(|batch| b.is_some_and(|file| batch.matches(path, file)))
+        {
+            matched.push(*path);
+        }
         if kind != "unchanged" && rows.len() < MAX_PAGE as usize && detail_budget > 0 {
             let row = json!({"kind":kind,"path":path,"before":a.and_then(|m| m.size),"after":b.and_then(|m| m.size)});
             let size = serde_json::to_vec(&row)?.len() + 1;
@@ -379,6 +456,15 @@ fn compare(before: &Observation, after: &Observation) -> Result<Json> {
     report["net_bytes"] = json!(net);
     report["rows"] = Json::Array(rows);
     report["growth"] = Json::Array(directories);
+    if let Some(batch) = effects {
+        report["batch"] = json!({
+            "binding": batch.binding,
+            "saved": batch.files.len(),
+            "matched": matched,
+            "unmatched": batch.files.len() - matched.len(),
+            "unattributed": paths.len() - counts["unchanged"] - matched.len()
+        });
+    }
     Ok(report)
 }
 
@@ -391,10 +477,13 @@ impl Request {
         let valid = match self.action.as_str() {
             "status" => self.name.is_none() && self.baseline.is_none(),
             "save" => self.name.as_deref().is_some_and(valid_name),
-            "compare" | "forget" => self.name.is_none() && self.baseline.is_some(),
+            "compare" | "compare_batch" | "forget" => {
+                self.name.is_none() && self.baseline.is_some()
+            }
             _ => false,
         };
         if !valid
+            || (self.action == "compare_batch") != self.batch.is_some()
             || self.scope <= 0
             || self.generation <= 0
             || self.baseline.as_deref().is_some_and(|id| !identity(id, 56))
@@ -423,7 +512,7 @@ impl Request {
         if self.action != "status" && self.baseline.as_ref() != baseline.as_ref().map(|b| &b.id) {
             return Err(STALE.into());
         }
-        if matches!(self.action.as_str(), "save" | "compare") {
+        if matches!(self.action.as_str(), "save" | "compare" | "compare_batch") {
             if let Some(record) = &baseline {
                 let prior = &record.observation;
                 if scope.root_volume.as_ref() != Some(&prior.volume)
@@ -449,8 +538,9 @@ impl Request {
                     return Err(INVALID.into());
                 }
             }
-            "compare" => {
-                let prior = &baseline.as_ref().ok_or(STALE)?.observation;
+            "compare" | "compare_batch" => {
+                let checkpoint = baseline.as_ref().ok_or(STALE)?;
+                let prior = &checkpoint.observation;
                 if scope.generation <= prior.generation {
                     return Err("Refresh this scope to compare a newer observation.".into());
                 }
@@ -458,7 +548,12 @@ impl Request {
                 if serde_json::to_vec(&current)?.len() > MAX_DOCUMENT {
                     return Err(LIMIT.into());
                 }
-                report = compare(prior, &current)?;
+                let effects = self
+                    .batch
+                    .as_ref()
+                    .map(|request| request.effects(checkpoint, &current))
+                    .transpose()?;
+                report = compare(prior, &current, effects.as_ref())?;
             }
             "forget" => {
                 if tx.execute(
@@ -564,7 +659,7 @@ mod tests {
             ("same", 6, 40),
             (r"work\new", 7, 11),
         ]);
-        let result = compare(&old, &new)?;
+        let result = compare(&old, &new, None)?;
         for kind in ["added", "missing", "metadata", "unchanged", "replaced"] {
             assert_eq!(result[kind], 1);
         }
@@ -579,13 +674,13 @@ mod tests {
     fn shared_file_identity_is_counted_once_and_partial_coverage_has_no_net() -> Result<()> {
         let old = observation(&[("keep", 1, 100), ("missing", 2, 8)]);
         let mut new = observation(&[("keep", 1, 100), (r"nested\other", 1, 100), ("new", 3, 20)]);
-        let diff = compare(&old, &new)?;
+        let diff = compare(&old, &new, None)?;
         assert_eq!(diff["net_bytes"], 12);
         assert_eq!(diff["unchanged"], 1);
         assert_eq!(diff["uncertain"], 1);
         assert_eq!(diff["growth"], json!([{"directory":".","bytes":12}]));
         new.coverage = "partial".into();
-        let partial = compare(&old, &new)?;
+        let partial = compare(&old, &new, None)?;
         assert_eq!(partial["uncertain"], 3);
         assert_eq!(partial["missing"], 0);
         assert!(partial["net_bytes"].is_null());
@@ -594,7 +689,7 @@ mod tests {
             observation(&[("a", 0, 10)]),
             observation(&[("a", 1, 10), ("b", 1, 11)]),
         ] {
-            let result = compare(&old, &unknown)?;
+            let result = compare(&old, &unknown, None)?;
             assert!(result["net_bytes"].is_null());
             assert_eq!(result["growth"], json!([]));
         }

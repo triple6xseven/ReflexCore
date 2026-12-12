@@ -74,6 +74,8 @@ The local `batch webp-png` input accepts either the existing explicit path or a 
 
 Find the latest comparison under **File Intelligence → What changed?**. The [Delta guide](FILE-INTELLIGENCE.md#what-changed) explains the checkpoint and coverage limits. In **Logs**, select **Delta**, **Chrome** or **Media Hunter** to follow operations. Optional [local MCP activity sharing](MCP.md#read-current-studio-activity) lets a developer request recent event codes and counts while Studio is open. The tools work locally with sharing off.
 
+To check the effect of a conversion, save a checkpoint of the output folder first. Keep verified Batch results on Shelf, refresh the folder and choose [**Match Batch outputs**](FILE-INTELLIGENCE.md#match-batch-outputs). Studio separates matching additions from other changes. Automatic comparisons leave saved results alone.
+
 This guide describes the current development Studio. Start with [Getting Started](WINDOWS-DOWNLOADS.md) for the published Windows package. See the [screenshot gallery](SCREENSHOTS.md) for capture revisions.
 
 **CS 1.6 & Control** runs the owned loopback lobby in the Play section. Choose **Start local teammate**, open the client, join T or CT and press **H** in the game. Stop and restart stay in the same workspace. Learning shows the server's acknowledged mode and policy. New fits remain inactive pending independent comparison. Vision offers selected-window capture and an optional detached stream. Offline Practice and Shared Control are available from the advanced section. See the [owned lobby qualification](CS16-PLAYABLE-TEAMMATE.md) for tested behavior and limits.

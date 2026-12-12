@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Choose **Match Batch outputs** in **File Intelligence → What changed?** to see which new files match the last saved Batch run. Other differences stay unattributed. This comparison uses committed metadata and leaves files untouched.
+
 - Name PNG copies in **Agent → Reflex Batch** using the original filename, position or image dimensions. Move rows before converting and check for collisions in the preview. Originals stay in place.
 
 - Choose **Add to Shelf** on a verified Media Hunter result. Pick a collection and confirm **Add here** to recheck the original download and keep a temporary reference. No second download or file copy.

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -22,7 +23,7 @@ public static class StudioDeltaFixture
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     const string Title = "Before fixture build";
     static string native, scope;
-    static int scans, comparisons;
+    static int scans, comparisons, matches;
     static readonly CountdownEvent Active = new CountdownEvent(1);
 
     static void Require(bool ok, string error)
@@ -41,8 +42,10 @@ public static class StudioDeltaFixture
                 Path.GetFileName(root) == "studio-delta-" + args[2] &&
                 File.ReadAllText(Path.Combine(root, ".owner")) == args[2] &&
                 new[] { "LOCALAPPDATA", "APPDATA", "TEMP", "TMP" }.All(k => Environment.GetEnvironmentVariable(k) == profile) &&
-                Environment.GetEnvironmentVariable("REFLEXCORE_COMPANION_DIRECTORY") == Path.Combine(root, "companion") &&
-                !Directory.EnumerateFileSystemEntries(profile).Any(), "An empty isolated profile is required.");
+                Environment.GetEnvironmentVariable("REFLEXCORE_COMPANION_DIRECTORY") == Path.Combine(profile, "companion") &&
+                Directory.EnumerateFileSystemEntries(profile).Single() == Path.Combine(profile, "companion") &&
+                Directory.EnumerateFileSystemEntries(Path.Combine(profile, "companion")).Single() == Path.Combine(profile, "companion", "settings.json"),
+                "Only isolated Companion settings may preexist in the test profile.");
             var assembly = Assembly.LoadFrom(args[0]);
             AppDomain.CurrentDomain.AssemblyResolve += (_, e) => e.Name == assembly.FullName ? assembly : null;
             native = args[1];
@@ -95,19 +98,24 @@ public static class StudioDeltaFixture
             var input = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(request);
             if (operation == "scan")
             {
-                Require((string)input["root"] == scope && Interlocked.Increment(ref scans) <= 2,
+                Require((string)input["root"] == scope && Interlocked.Increment(ref scans) <= 3,
                         "Unexpected source or additional scan.");
             }
             else if (operation == "delta")
             {
                 string action = (string)input["action"];
-                Require(action == "status" || action == "save" || action == "compare", "Unexpected Delta operation.");
+                Require(action == "status" || action == "save" || action == "compare" || action == "compare_batch", "Unexpected Delta operation.");
+                Require((action == "compare_batch") == input.ContainsKey("batch"), "Unexpected transfer of Batch capabilities.");
+                if (action == "compare_batch") Interlocked.Increment(ref matches);
                 if (action == "compare") Interlocked.Increment(ref comparisons);
             }
+            else if (operation == "batch")
+                Require((string)input["source"] == Path.Combine(Environment.CurrentDirectory, "delta.webp") &&
+                    (string)input["folder"] == scope, "Unexpected Batch input or destination.");
             else Require(operation == "scopes" || operation == "search-preview", "Unexpected file operation.");
 
             token.ThrowIfCancellationRequested();
-            using (var worker = Process.Start(new ProcessStartInfo(native, "files " + operation)
+            using (var worker = Process.Start(new ProcessStartInfo(native, operation == "batch" ? "batch webp-png" : "files " + operation)
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,
@@ -139,6 +147,36 @@ public static class StudioDeltaFixture
         finally { Active.Signal(); }
     }
 
+    const string Image = "UklGRiQAAABXRUJQVlA4TBcAAAAvAQAAEA9wlPwrjHwC6n+AQYsKRPQ/AAA=";
+
+    static byte[] Publish(JavaScriptSerializer json)
+    {
+        string source = Path.Combine(Environment.CurrentDirectory, "delta.webp");
+        using (var stream = new FileStream(source, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            byte[] data = Convert.FromBase64String(Image);
+            stream.Write(data, 0, data.Length);
+        }
+        var key = new byte[32];
+        using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(key);
+        string run = BitConverter.ToString(key).Replace("-", "").ToLowerInvariant();
+        Dictionary<string, object> Invoke(object value) => json.Deserialize<Dictionary<string, object>>(
+            Request("batch", json.Serialize(value), CancellationToken.None, null));
+        var preview = Invoke(new { source, folder = scope, action = "preview", compression = "balanced" });
+        Require((string)preview["status"] == "ready", "Missing Batch preview.");
+        var receipt = Invoke(new { source, folder = scope, action = "convert", compression = "balanced",
+            expected = (string)preview["expected"], run });
+        string png = Path.Combine(scope, "delta.png");
+        Require((string)receipt["status"] == "verified" && (string)receipt["output"] == png, "Missing Batch receipt.");
+        var bytes = File.ReadAllBytes(png);
+        using (var sha = SHA256.Create())
+            Require(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant() ==
+                (string)receipt["sha256"], "Batch bytes differ from the receipt.");
+        string saved = json.Serialize(new { run, references = new[] { (string)receipt["reference"] } });
+        Write(Path.Combine(Environment.GetEnvironmentVariable("REFLEXCORE_COMPANION_DIRECTORY"), "batch-shelf-v1.json"), saved);
+        return bytes;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Run()
     {
@@ -152,6 +190,8 @@ public static class StudioDeltaFixture
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var wait = Stopwatch.StartNew();
         var refresh = new Stopwatch();
+        var matchTimer = new Stopwatch();
+        byte[] published = null;
         Exception failure = null;
         int stage = 0, index = 0;
         using (var tabs = new Forms.TabControl())
@@ -252,23 +292,60 @@ public static class StudioDeltaFixture
                     if (stage == 5)
                     {
                         if (grid?.Items.Count != 1 || !Visible(@"build\notes.log")) return;
+                        Press(Named<Button>(window, "Match Batch outputs"));
+                        stage++;
+                        return;
+                    }
+                    if (stage == 6)
+                    {
+                        if (!Text("Delta status").StartsWith("No saved Batch run.")) return;
+                        Require(matches == 0 && comparisons == 1, "An empty list sent an unauthorized comparison.");
+                        published = Publish(json);
+                        Press(Named<Button>(window, "Refresh scope"));
+                        stage++;
+                        return;
+                    }
+                    if (stage == 7)
+                    {
+                        if (grid?.Items.Count != 3 || !Text("Latest indexed observation").Contains("generation 3")) return;
+                        Require(matches == 0 && comparisons == 2 && Text("Batch output matches") == "",
+                            "An automatic comparison read the saved run.");
+                        matchTimer.Start();
+                        Press(Named<Button>(window, "Match Batch outputs"));
+                        stage++;
+                        return;
+                    }
+                    if (stage == 8)
+                    {
+                        if (Text("Batch output matches") == "") return;
+                        matchTimer.Stop();
+                        Require(Text("Batch output matches") == "Batch · 1 of 1 matched · 0 unmatched · 2 other differences" &&
+                            matches == 1 && grid?.Items.Count == 3, "The rendered task association was incorrect.");
+                        Tree(window).OfType<Expander>().Single(e => e.IsVisible && Equals(e.Header, "Matched PNG files")).IsExpanded = true;
+                        stage++;
+                        return;
+                    }
+                    if (stage == 9)
+                    {
+                        if (!Tree(window).OfType<Expander>().Any(e => e.IsVisible && e.IsExpanded &&
+                            Equals(e.Header, "Matched PNG files") && (e.Content as TextBlock)?.Text == "delta.png")) return;
                         Press(Named<Button>(window, "Logs"));
                         stage++;
                         return;
                     }
                     var entries = Named<ListBox>(window, "Log entries");
                     if (entries == null) return;
-                    if (stage == 6)
+                    if (stage == 10)
                     {
                         Named<ComboBox>(window, "Component").SelectedItem = "Delta";
                         stage++;
                         return;
                     }
-                    if (entries.Items.Count != 2) return;
+                    if (entries.Items.Count != 4) return;
                     var lines = Tree(entries).OfType<TextBlock>().Where(b => b.IsVisible).Select(b => b.Text).ToArray();
                     if (!lines.Any(s => s.Contains("DeltaSaved")) || !lines.Any(s => s.Contains("DeltaCompared"))) return;
                     Require(!lines.Any(s => s.Contains(scope) || s.Contains(Title) || s.Contains("notes.log") ||
-                        s.Contains("new.log")), "Logs exposed generated private values.");
+                        s.Contains("new.log") || s.Contains("delta.png") || s.Contains("references")), "Logs exposed generated private values.");
                     stage++;
                     window.Close();
                 }
@@ -283,14 +360,17 @@ public static class StudioDeltaFixture
             Require(Active.Wait(TimeSpan.FromSeconds(18)), "An owned native request did not retire.");
         }
         if (failure != null) throw failure;
-        Require(stage == 8 && scans == 2 && comparisons == 1, "The automatic comparison was absent or repeated.");
+        Require(stage == 12 && scans == 3 && comparisons == 2 && matches == 1, "Missing or unexpected comparison.");
         Require(File.ReadAllText(log) == "abcdefgh" && File.ReadAllText(added) == "1234567" &&
-            File.ReadAllText(stable) == "keep" && Directory.GetFiles(scope).Length == 1 && Directory.GetFiles(Path.Combine(scope, "build")).Length == 2,
+            File.ReadAllText(stable) == "keep" && Directory.GetFiles(scope).Length == 2 && Directory.GetFiles(Path.Combine(scope, "build")).Length == 2 &&
+            File.ReadAllBytes(Path.Combine(scope, "delta.png")).SequenceEqual(published) &&
+            File.ReadAllBytes("delta.webp").SequenceEqual(Convert.FromBase64String(Image)),
             "The fixture bytes or membership changed.");
         Console.WriteLine(json.Serialize(new {
             auto_compared = true, scans, comparisons, net_logical_bytes = 12, rendered_rows = 2,
             filters_verified = true, logs_verified = true, sources_preserved = true,
-            refresh_to_rendered_rows_ms = refresh.Elapsed.TotalMilliseconds
+            refresh_to_rendered_rows_ms = refresh.Elapsed.TotalMilliseconds,
+            batch_matches = matches, unattributed = 2, empty_list_checked = true, batch_match_ms = matchTimer.Elapsed.TotalMilliseconds
         }));
     }
 }
