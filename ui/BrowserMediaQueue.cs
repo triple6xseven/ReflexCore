@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Threading;
 
 namespace ReflexCore.Studio;
@@ -25,8 +26,8 @@ public sealed partial class StudioWindow
 
     internal sealed class MediaQueueJob
     {
-        public string Id, Name, Status, Reason, Priority;
-        public int Width, Height, Bytes, Position;
+        public string Id, Name, Status, Reason, Priority, Format, Channel;
+        public int Width, Height, Bytes, Position, Recent;
     }
 
     internal sealed class MediaQueueState
@@ -85,10 +86,16 @@ public sealed partial class StudioWindow
             Paused = paused, Jobs = new MediaQueueJob[jobs.Length] };
         for (int i = 0; i < jobs.Length; i++)
         {
-            if (jobs[i] is not Dictionary<string, object> row || row.Count != 9 ||
+            if (jobs[i] is not Dictionary<string, object> row || row.Count != 11 ||
                 !row.TryGetValue("id", out var identity) || identity is not string id ||
                 !Regex.IsMatch(id, @"\A[a-f0-9]{56}\z") || !ids.Add(id) ||
                 !row.TryGetValue("name", out var file) || file is not string name || String.IsNullOrWhiteSpace(name) ||
+                !row.TryGetValue("format", out var kind) || kind is not string format ||
+                format is not ("png" or "jpg" or "webp") ||
+                !(name.EndsWith("." + format, StringComparison.OrdinalIgnoreCase) ||
+                  (format == "jpg" && name.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase))) ||
+                !row.TryGetValue("channel", out var mode) || mode is not string channel ||
+                channel is not ("manual" or "queue" or "automatic") ||
                 !row.TryGetValue("status", out var stage) || stage is not string state ||
                 state is not ("queued" or "downloading" or "verifying" or "verified" or "duplicate" or
                     "interrupted" or "unconfirmed" or "cancelled" or "failed") ||
@@ -97,6 +104,7 @@ public sealed partial class StudioWindow
                 !row.TryGetValue("position", out var order) || order is not int position ||
                 (state == "queued" ? position < 1 || position > jobs.Length || !positions.Add(position)
                     : position != 0 || priority != "normal") ||
+                (state == "queued" && channel == "manual") ||
                 !row.TryGetValue("reason", out var detail) || detail is not string description ||
                 !row.TryGetValue("bytes", out var size) || size is not int bytes || bytes is < 0 or > 8388608 ||
                 (bytes == 0 && state is ("verified" or "duplicate")) ||
@@ -105,6 +113,8 @@ public sealed partial class StudioWindow
                 width * height > 8000000)
                 throw new InvalidDataException();
             report.Jobs[i] = new MediaQueueJob { Id = id, Name = name, Status = state, Reason = description,
+                Recent = i, Format = format == "jpg" ? "JPEG" : format == "webp" ? "WebP" : "PNG",
+                Channel = channel == "automatic" ? "Auto" : channel == "queue" ? "Queue" : "Manual",
                 Bytes = bytes, Width = width, Height = height, Priority = priority, Position = position };
         }
         if (positions.Any(n => n > positions.Count)) throw new InvalidDataException();
@@ -166,6 +176,118 @@ public sealed partial class StudioWindow
         return button;
     }
 
+    // Both surfaces narrow the local view of the most recent receipt. No
+    // queue commands or preference writes are issued while the user types.
+    sealed class QueueFilter : DockPanel
+    {
+        static readonly string[] Stages = { "All states", "Queued", "In progress", "Verified", "Needs review", "Duplicates", "Cancelled" };
+        readonly TextBox input = new() { MaxLength = 128, MinWidth = 65, Padding = new Thickness(7, 3, 5, 3), MinHeight = 28 };
+        readonly Button states;
+        readonly TextBlock count = Detail("", 12);
+        readonly Action changed;
+        int selected;
+
+        public QueueFilter(Action changed)
+        {
+            this.changed = changed;
+            Margin = new Thickness(0, 5, 0, 0);
+            states = Command("", OpenStates);
+            var clear = Command("×", Reset);
+            clear.ToolTip = "Clear media filters";
+            foreach (var button in new[] { clear, states })
+            {
+                button.SetResourceReference(StyleProperty, "LivingButton");
+                button.Padding = new Thickness(7, 3, 7, 3);
+                button.MinHeight = 28;
+                button.Margin = new Thickness(4, 0, 0, 0);
+                SetDock(button, Dock.Right);
+                Children.Add(button);
+            }
+            AutomationProperties.SetName(clear, "Clear media filters");
+            AutomationProperties.SetName(states, "Filter media by state");
+            states.Content = Stages[0] + " ▾";
+            states.ToolTip = "Only changes the displayed list. Download order stays the same.";
+            count.VerticalAlignment = VerticalAlignment.Center;
+            count.Margin = new Thickness(5, 0, 0, 0);
+            AutomationProperties.SetName(count, "Matching media jobs");
+            SetDock(count, Dock.Right);
+            Children.Add(count);
+            var editor = new Grid();
+            input.SetResourceReference(StyleProperty, "LivingInput");
+            input.SetBinding(Control.FontSizeProperty, new Binding("FontSize") {
+                RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Window), 1) });
+            AutomationProperties.SetName(input, "Filter media by filename");
+            input.ToolTip = "Find a filename or extension in this list. Escape clears filters.";
+            var hint = Detail("Filename", 12);
+            hint.TextWrapping = TextWrapping.NoWrap;
+            hint.TextTrimming = TextTrimming.CharacterEllipsis;
+            hint.Margin = new Thickness(8, 0, 3, 0);
+            hint.IsHitTestVisible = false;
+            hint.VerticalAlignment = VerticalAlignment.Center;
+            editor.Children.Add(input);
+            editor.Children.Add(hint);
+            Children.Add(editor);
+            input.TextChanged += (_, _) =>
+            {
+                hint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                changed();
+            };
+            input.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key != System.Windows.Input.Key.Escape) return;
+                e.Handled = true;
+                Reset();
+            };
+        }
+
+        public void FocusEditor() => input.Focus();
+
+        public void Reset()
+        {
+            selected = 0;
+            states.Content = Stages[0] + " ▾";
+            if (input.Text.Length == 0) changed();
+            else input.Clear();
+        }
+
+        void OpenStates()
+        {
+            if (Window.GetWindow(this) is not Window window) return;
+            var menu = new ContextMenu { PlacementTarget = states, Placement = PlacementMode.Bottom,
+                Style = (Style)FindResource("HistoryMenu"), FontFamily = window.FontFamily, FontSize = window.FontSize };
+            menu.Resources.MergedDictionaries.Add(window.Resources);
+            foreach (var stage in Stages)
+            {
+                var item = new MenuItem { Header = stage, IsChecked = stage == Stages[selected],
+                    Style = (Style)FindResource("HistoryItem") };
+                AutomationProperties.SetName(item, "Show " + stage);
+                item.Click += (_, _) =>
+                {
+                    selected = Array.IndexOf(Stages, stage);
+                    states.Content = stage + " ▾";
+                    changed();
+                };
+                menu.Items.Add(item);
+            }
+            states.ContextMenu = menu;
+            menu.IsOpen = true;
+        }
+
+        public bool Accept(string filename, string status) =>
+            filename.IndexOf(input.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0 && (selected switch
+            {
+                1 => status == "queued",
+                2 => status is "downloading" or "verifying",
+                3 => status == "verified",
+                4 => status is "interrupted" or "unconfirmed" or "failed",
+                5 => status == "duplicate",
+                6 => status == "cancelled",
+                _ => true
+            });
+
+        public void CountRows(int matching, int total) => count.Text = $"{matching}/{total}";
+    }
+
     (Expander Section, Action Show, Action Refresh) CreateMediaQueue(Action openChrome)
     {
         var panel = new StackPanel();
@@ -178,6 +300,23 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(automatic, "Automatic collection status");
         var rows = new StackPanel();
         var list = new ScrollViewer { MaxHeight = 250 };
+        var groups = new List<(MediaQueueJob Job, StackPanel Body)>();
+        var none = Detail("No matching downloads. Clear the filters to see the full queue.");
+        QueueFilter filter = null;
+        filter = new QueueFilter(Filter) { Visibility = Visibility.Collapsed };
+        void Filter()
+        {
+            int visible = 0;
+            foreach (var group in groups)
+            {
+                bool show = filter.Accept(group.Job.Name, group.Job.Status);
+                group.Body.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                if (show) visible++;
+            }
+            none.Visibility = groups.Count > 0 && visible == 0 ? Visibility.Visible : Visibility.Collapsed;
+            filter.CountRows(visible, groups.Count);
+            filter.Visibility = groups.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
         ConfigureScroll(list, rows);
         AutomationProperties.SetName(status, "Media queue status");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
@@ -212,6 +351,9 @@ public sealed partial class StudioWindow
         Space(panel, hint, 3);
         Space(panel, actions, 4);
         Space(panel, buttons, 0);
+        panel.Children.Add(filter);
+        none.Visibility = Visibility.Collapsed;
+        Space(panel, none, 3);
         Space(panel, list, 5);
 
         void Display(MediaQueueState state, string command)
@@ -237,8 +379,12 @@ public sealed partial class StudioWindow
                 hint.Text = "Add to Shelf rechecks the saved file. Choose a collection in Shelf and confirm Add here.";
             else hint.Text = "Pause waits for the current file. Stop queue cancels background jobs and turns off automatic collection.";
             rows.Children.Clear();
+            groups.Clear();
             foreach (var job in state.ByDownload)
             {
+                var body = new StackPanel();
+                groups.Add((job, body));
+                rows.Children.Add(body);
                 string size = job.Bytes > 0 ? $" · {job.Bytes:N0} bytes" : "";
                 string prefix = job.Position > 0 ? $"Queued #{job.Position}" : job.Status;
                 var name = Heading($"{prefix}   ·   {job.Name}", 13);
@@ -265,11 +411,12 @@ public sealed partial class StudioWindow
                     DockPanel.SetDock(action, Dock.Right);
                     row.Children.Add(action);
                     row.Children.Add(name);
-                    Space(rows, row, 5);
+                    Space(body, row, 5);
                 }
-                else Space(rows, name, 5);
-                Space(rows, Detail($"{job.Width} × {job.Height}{size}   {job.Reason}".TrimEnd(), 12), 1);
+                else Space(body, name, 5);
+                Space(body, Detail($"{job.Channel} · {job.Format} · {job.Width} × {job.Height}{size}   {job.Reason}".TrimEnd(), 12), 1);
             }
+            Filter();
         }
 
         async Task Update(string command, MediaQueueJob job = null, string priority = null)
@@ -310,6 +457,8 @@ public sealed partial class StudioWindow
                 if (request != sequence) return;
                 logs.Record(OperationalEvent.MediaFailed);
                 rows.Children.Clear();
+                groups.Clear();
+                Filter();
                 hint.Text = "Use Refresh queue to check the latest result before starting another download.";
                 automatic.Text = "Automatic collection · Unconfirmed";
                 status.Text = error is MediaCommandException ? error.Message :

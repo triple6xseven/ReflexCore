@@ -49,6 +49,12 @@ The server can change its response after Chrome loads a page. **Quality unknown*
 
 ## Media Hunter queue and recovery
 
+**Find a recent job.** In **Agent → Media Hunter queue**, type part of a filename or an extension and choose a state. Both filters apply together. **Needs review** includes interrupted, unconfirmed and failed jobs. The fraction shows visible rows out of at most 50 recent jobs. Clear with **×** or Escape. Each surface has its own temporary filter. Status totals, **Pause**, **Resume** and **Stop** still apply to the entire queue.
+
+Open **Show widget → View → Expanded** and choose **Filter**. Closing the filter shows all rows. Use column headers to sort the view, drag headers to rearrange them, or choose **View → Download order** to return to the worker's order. **Newest added first** and **Oldest added first** follow admission order. They do not refer to publication or completion times. The widget remembers visible columns, their order, explicit pixel widths and the primary sort. It discards search text on close.
+
+Use **View** to show the approved format, aspect ratio or **Added by**. Pixels sort by area, ratios by width divided by height. **Manual** is a direct save, **Queue** is a reviewed background job and **Auto** came from an authorized page watch. A waiting job shows requested dimensions. Only **verified** confirms the saved image. Bytes stay unknown until there is a size to report. The native status response includes `channel` and `format` alongside the job identity. This adds no browsing history or journal fields. Keep Studio and its native runtime together.
+
 **Keep a verified download handy.** In **Agent → Media Hunter queue**, choose **Add to Shelf** on the saved image. [Choose a collection and confirm in Shelf](STUDIO.md#collect-files-on-reflex-shelf). Duplicate, unfinished and unconfirmed results do not offer this action. **Dismiss** leaves both the file and collection untouched.
 
 The local `shelf inventory` command accepts a `media` request with the existing owner capability, revision and collection ID. Its `job` field contains the exact job ID, name, byte count, width and height displayed by the queue. The [native reader](../src/browser_media/queue.rs) resolves a single verified entry in the protected history. [Shelf](../src/batch/shelf/inventory.rs) checks the original directory and file identities, size and digest. An expired history row, a new copy under the same name or an edited file requires a new review. This operation never contacts the website, resumes the queue or indexes the file.

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -70,6 +71,12 @@ public sealed partial class StudioWindow
                 value => _ = owner.Update("media-priority", job, value));
             public string Name { get; }
             public int? Bytes { get; }
+            public string Format => job.Format;
+            public string Channel => job.Channel;
+            public int Recent => job.Recent;
+            public int Area => job.Width * job.Height;
+            public double Proportion => (double)job.Width / job.Height;
+            public string Ratio { get; }
             public string Pixels { get; }
             public string Detail { get; }
 
@@ -80,7 +87,10 @@ public sealed partial class StudioWindow
                 Name = job.Name;
                 Bytes = job.Bytes > 0 ? (int?)job.Bytes : null;
                 Pixels = $"{job.Width} × {job.Height}";
-                Detail = $"{job.Name}\n{job.Reason}";
+                int a = job.Width, b = job.Height;
+                while (b != 0) (a, b) = (b, a % b);
+                Ratio = $"{job.Width / a}:{job.Height / a}";
+                Detail = $"{job.Name}\n{job.Channel} · {job.Format} · {Pixels} · {Ratio}\n{job.Reason}".TrimEnd();
             }
         }
 
@@ -95,7 +105,9 @@ public sealed partial class StudioWindow
             HeadersVisibility = DataGridHeadersVisibility.Column, EnableRowVirtualization = true, GridLinesVisibility = DataGridGridLinesVisibility.None,
             BorderThickness = new Thickness(0), Margin = new Thickness(0, 8, 0, 0) };
         readonly WrapPanel controls = new() { Margin = new Thickness(0, 6, 0, 0) };
-        readonly Button toggle, stopQueue, view;
+        readonly Button toggle, stopQueue, view, find;
+        readonly QueueFilter filter;
+        string noJobs = "";
         readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(500) };
         readonly DispatcherTimer fullscreen = new() { Interval = TimeSpan.FromSeconds(1) };
         FileSystemWatcher watcher;
@@ -232,12 +244,15 @@ public sealed partial class StudioWindow
                 CellTemplate = new DataTemplate { VisualTree = statusCell }
             });
             foreach (var (label, property) in new[] {
-                ("File", "Name"), ("Bytes", "Bytes"), ("Pixels", "Pixels") })
+                ("File", "Name"), ("Bytes", "Bytes"), ("Pixels", "Pixels"),
+                ("Ratio", "Ratio"), ("Format", "Format"), ("Added by", "Channel") })
             {
                 var column = new DataGridTextColumn
                 {
                     Header = label, Binding = new Binding(property) { StringFormat = property == "Bytes" ? "{0:N0}" : null, TargetNullValue = "—" },
-                    MinWidth = property == "Name" ? 100 : 52, CanUserSort = property != "Pixels",
+                    MinWidth = property == "Name" ? 100 : 52,
+                    SortMemberPath = property == "Pixels" ? nameof(Row.Area)
+                        : property == "Ratio" ? nameof(Row.Proportion) : property,
                     Width = property == "Name" ? new DataGridLength(1, DataGridLengthUnitType.Star) : DataGridLength.Auto
                 };
                 // Leave room for the original format at narrow widths. The row
@@ -249,9 +264,13 @@ public sealed partial class StudioWindow
                             new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis),
                             new Setter(MaxHeightProperty, 40.0) }
                     };
-                if (!WidgetSettings.Bool(saved, label, true)) column.Visibility = Visibility.Collapsed;
+                if (!WidgetSettings.Bool(saved, label, property is "Name" or "Bytes" or "Pixels"))
+                    column.Visibility = Visibility.Collapsed;
                 table.Columns.Add(column);
             }
+            RestoreColumns(saved);
+            filter = new QueueFilter(ApplyFilter) { Visibility = Visibility.Collapsed };
+            table.Items.Filter = item => item is Row row && filter.Accept(row.Name, row.Status);
 
             var layout = new DockPanel { Margin = new Thickness(10, 7, 10, 9) };
             view = Command("View", ViewOptions);
@@ -260,6 +279,13 @@ public sealed partial class StudioWindow
             view.Content = "View  ▾";
             view.ToolTip = "Widget layout, columns and appearance";
             var stateLine = new DockPanel { Margin = new Thickness(2, 0, 0, 2) };
+            find = Command("Filter", () => ShowFilter(filter.Visibility != Visibility.Visible));
+            find.Style = (Style)Resources["LivingCaptionButton"];
+            find.Width = 58;
+            find.ToolTip = "Filter the displayed list by filename or status. Download order stays the same.";
+            AutomationProperties.SetName(find, "Toggle media filters");
+            DockPanel.SetDock(find, Dock.Right);
+            stateLine.Children.Add(find);
             stateLine.Children.Add(new System.Windows.Shapes.Ellipse {
                 Width = 7, Height = 7, Fill = (Brush)Resources["Accent"],
                 Margin = new Thickness(2, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center
@@ -267,6 +293,8 @@ public sealed partial class StudioWindow
             stateLine.Children.Add(status);
             DockPanel.SetDock(stateLine, Dock.Top);
             layout.Children.Add(stateLine);
+            DockPanel.SetDock(filter, Dock.Top);
+            layout.Children.Add(filter);
             toggle = Command("Pause", () => _ = Update(offerResume ? "resume-media" : "pause-media"));
             stopQueue = Command("Stop", () => _ = Update("stop-media"));
             toggle.IsEnabled = stopQueue.IsEnabled = false;
@@ -329,15 +357,33 @@ public sealed partial class StudioWindow
             Closed += (_, _) => { closed = true; refresh.Stop(); fullscreen.Stop(); watcher?.Dispose(); };
         }
 
+        void ShowFilter(bool open)
+        {
+            filter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            find.Content = open ? "Close" : "Filter";
+            if (!open) filter.Reset();
+            MinHeight = mode != 0 ? 0 : (open ? 240 : 202);
+            if (open) filter.FocusEditor();
+        }
+
+        void ApplyFilter()
+        {
+            table.Items.Refresh();
+            int count = table.Items.Count;
+            filter.CountRows(count, rows.Count);
+            empty.Text = rows.Count == 0 ? noJobs : "No matches. Clear filters to see all downloads.";
+            empty.Visibility = mode == 0 && count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            table.Visibility = mode == 0 && count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         void ChangeMode(int value)
         {
             if (IsLoaded && mode == 0 && WindowState == WindowState.Normal) expandedHeight = ActualHeight;
             mode = value is 1 or 2 ? value : 0;
             controls.Visibility = mode == 2 ? Visibility.Collapsed : Visibility.Visible;
             latest.Visibility = mode == 1 ? Visibility.Visible : Visibility.Collapsed;
-            table.Visibility = mode == 0 && rows.Count != 0 ? Visibility.Visible : Visibility.Collapsed;
-            empty.Visibility = mode == 0 && rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            MinHeight = mode == 0 ? 188 : 0;
+            find.Visibility = mode == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ShowFilter(false);
             SizeToContent = mode == 0 ? SizeToContent.Manual : SizeToContent.Height;
             ResizeMode = mode == 0 ? ResizeMode.CanResize : ResizeMode.NoResize;
             if (mode == 0) Height = expandedHeight;
@@ -373,12 +419,25 @@ public sealed partial class StudioWindow
             if (mode == 0)
             {
                 Divider();
+                var order = table.Items.SortDescriptions;
+                bool ByAdded(ListSortDirection direction) => order.Count == 1 &&
+                    order[0].PropertyName == nameof(Row.Recent) && order[0].Direction == direction;
+                Option("Download order", order.Count == 0, () => SortBy(null));
+                Option("Newest added first", ByAdded(ListSortDirection.Ascending), () => SortBy(nameof(Row.Recent)));
+                Option("Oldest added first", ByAdded(ListSortDirection.Descending),
+                    () => SortBy(nameof(Row.Recent), ListSortDirection.Descending));
+                Divider();
                 foreach (var column in table.Columns.Skip(1))
                 {
                     bool visible = column.Visibility == Visibility.Visible;
-                    Option("Show " + column.Header, visible, () => column.Visibility = visible ? Visibility.Collapsed : Visibility.Visible);
+                    Option("Show " + column.Header, visible, () =>
+                    {
+                        column.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
+                        if (visible && order.Any(key => key.PropertyName == column.SortMemberPath)) SortBy(null);
+                    });
                 }
             }
+            view.ContextMenu = menu;
             menu.IsOpen = true;
         }
 
@@ -400,6 +459,31 @@ public sealed partial class StudioWindow
                 Math.Min(height, area.Height), noActivationOrZOrder);
         }
 
+        void SortBy(string key, ListSortDirection direction = ListSortDirection.Ascending)
+        {
+            var order = table.Items.SortDescriptions;
+            order.Clear();
+            foreach (var column in table.Columns)
+                column.SortDirection = column.SortMemberPath == key ? direction : null;
+            if (key != null) order.Add(new SortDescription(key, direction));
+        }
+
+        void RestoreColumns(Dictionary<string, object> saved)
+        {
+            var columns = table.Columns;
+            var order = columns.OrderBy(column => WidgetSettings.Number(saved, "order." + column.Header, column.DisplayIndex)).ToArray();
+            for (int i = 0; i < order.Length; ++i)
+            {
+                var column = order[i];
+                column.DisplayIndex = i;
+                double width = WidgetSettings.Number(saved, "width." + column.Header, 0);
+                if (width >= column.MinWidth && width <= 1400) column.Width = new DataGridLength(width);
+            }
+            if (saved.TryGetValue("sort", out var item) && item is string key &&
+                (key == nameof(Row.Recent) || columns.Any(c => c.Visibility == Visibility.Visible && c.SortMemberPath == key)))
+                SortBy(key, WidgetSettings.Bool(saved, "descending") ? ListSortDirection.Descending : ListSortDirection.Ascending);
+        }
+
         void Remember()
         {
             if (WindowState != WindowState.Normal || !GetWindowRect(handle, out var rect)) return;
@@ -408,7 +492,22 @@ public sealed partial class StudioWindow
                 ["height"] = mode == 0 ? ActualHeight : expandedHeight, ["mode"] = mode,
                 ["large"] = FontSize > 12, ["top"] = Topmost, ["dim"] = Opacity < 1
             };
-            foreach (var column in table.Columns) saved[(string)column.Header] = column.Visibility == Visibility.Visible;
+            foreach (var column in table.Columns)
+            {
+                saved[(string)column.Header] = column.Visibility == Visibility.Visible;
+                saved["order." + column.Header] = column.DisplayIndex;
+                if (column.Width.IsAbsolute) saved["width." + column.Header] = column.Width.Value;
+            }
+            // Only keep the primary sort. Never persist search strings, names or row IDs.
+            if (table.Items.SortDescriptions.Count > 0)
+            {
+                var sort = table.Items.SortDescriptions[0];
+                if (sort.PropertyName == nameof(Row.Recent) || table.Columns.Any(c => c.SortMemberPath == sort.PropertyName))
+                {
+                    saved["sort"] = sort.PropertyName;
+                    saved["descending"] = sort.Direction == ListSortDirection.Descending;
+                }
+            }
             try
             {
                 if ((File.GetAttributes(Path.GetDirectoryName(preferences)) & FileAttributes.ReparsePoint) == 0)
@@ -519,11 +618,10 @@ public sealed partial class StudioWindow
                 var current = byDownload.FirstOrDefault();
                 latest.Text = current == null ? "Add an image from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
                 latest.ToolTip = current == null ? null : $"{current.Name}\n{current.Reason}";
-                empty.Text = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review an image." : report.Automatic;
-                empty.Visibility = mode == 0 && current == null ? Visibility.Visible : Visibility.Collapsed;
-                table.Visibility = mode == 0 && current != null ? Visibility.Visible : Visibility.Collapsed;
+                noJobs = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review an image." : report.Automatic;
                 rows.Clear();
                 foreach (var item in byDownload) rows.Add(new Row(this, item));
+                ApplyFilter();
                 follow = report.Active || (action && report.Warning == null);
                 Watch();
             }
@@ -532,7 +630,9 @@ public sealed partial class StudioWindow
                 if (closed || request != sequence) return;
                 rows.Clear();
                 latest.Text = "";
-                empty.Text = "";
+                latest.ToolTip = null;
+                noJobs = "";
+                ApplyFilter();
                 toggle.IsEnabled = false;
                 stopQueue.IsEnabled = true;
                 Describe(error is MediaCommandException ? error.Message : "Status unavailable. Refresh to retry.");
