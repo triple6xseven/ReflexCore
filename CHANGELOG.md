@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Turn on **View → Show Thumbnails** in the expanded Media Hunter widget to recognize completed downloads. Only visible verified images are read locally. Refresh checks them again.
+
 - See received bytes in Agent and the Media Hunter widget during longer saves. A percentage appears only when the server supplies a size. Verified output remains a separate result. The file column now yields room for dimensions at small widget widths.
 
 - Choose minimum width and height, shape, supported formats and an image limit for a Chrome page watch in Studio. Local Page 0.7.0 also filters a manual scan without changing the saved rule. Disable restrictive rules before downgrading.

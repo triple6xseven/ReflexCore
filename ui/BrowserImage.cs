@@ -98,9 +98,9 @@ public sealed partial class StudioWindow
             using var registration = token.Register(() => input.Dispose());
             bool exited = await Task.Run(() =>
             {
-                if (operation != "shelf-inventory") return worker.WaitForExit(timeout);
-                // Inventory closes stdin after one request. Watch the caller's
-                // lifetime separately. Never replay a possibly committed edit.
+                if (operation is not ("shelf-inventory" or "media-thumbnail")) return worker.WaitForExit(timeout);
+                // One-shot lookups close stdin after the request. The caller
+                // can still cancel a preview or abandon a committed edit.
                 var elapsed = Stopwatch.StartNew();
                 while (!worker.WaitForExit(100))
                 {

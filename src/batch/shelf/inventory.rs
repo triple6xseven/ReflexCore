@@ -448,8 +448,15 @@ enum Source<'a> {
     Indexed(&'a files::PinnedEntry),
 }
 
-fn observe(source: Source<'_>) -> Checked<(Receipt, Pin)> {
-    let path = match &source {
+struct PinnedSource {
+    directory: Identity,
+    output: PathBuf,
+    stamp: Stamp,
+    pin: Pin,
+}
+
+fn open_source(source: &Source<'_>) -> Checked<PinnedSource> {
+    let path = match source {
         Source::Dropped(path) => *path,
         Source::Download(p) => &p.output,
         Source::Indexed(selected) => selected.shelf_path(),
@@ -469,7 +476,7 @@ fn observe(source: Source<'_>) -> Checked<(Receipt, Pin)> {
         .parts();
     // Refuse a different object before opening a byte reader, including
     // an identical copy put back under the downloaded name.
-    if let Source::Indexed(selected) = &source {
+    if let Source::Indexed(selected) = source {
         if !selected
             .matches_shelf_handles(folder.index_handle().map_err(|_| UNAVAILABLE)?, &pin)
             .map_err(|_| UNAVAILABLE)?
@@ -477,17 +484,44 @@ fn observe(source: Source<'_>) -> Checked<(Receipt, Pin)> {
             return Err(UNAVAILABLE);
         }
     }
-    if let Source::Download(p) = &source {
+    if let Source::Download(p) = source {
         if p.directory != directory || p.file != stamp.file || p.bytes != stamp.bytes {
             return Err(UNAVAILABLE);
         }
     }
     let physical = local::physical(&pin).map_err(|_| UNAVAILABLE)?;
     eligible(&physical)?;
-    let mut file = local::open_for_readback(&output).map_err(|_| UNAVAILABLE)?;
+    let file = local::open_for_readback(&output).map_err(|_| UNAVAILABLE)?;
     if Stamp::capture(&file).as_ref() != Some(&stamp) {
         return Err(UNAVAILABLE);
     }
+    Ok(PinnedSource {
+        directory,
+        output,
+        stamp,
+        pin: (folder, file),
+    })
+}
+
+// The same checks as a download offered to Shelf, without creating an
+// inventory, storing a path, or reading a second copy for the digest.
+pub(crate) fn render_download(download: &Publication) -> Checked<serde_json::Value> {
+    let PinnedSource {
+        output,
+        stamp,
+        pin: (_folder, mut file),
+        ..
+    } = open_source(&Source::Download(download))?;
+    thumbnail::frame(&output, &stamp, &download.sha256, &mut file, (96, 64))
+}
+
+fn observe(source: Source<'_>) -> Checked<(Receipt, Pin)> {
+    let PinnedSource {
+        directory,
+        output,
+        stamp,
+        pin: (folder, mut file),
+    } = open_source(&source)?;
     let sha256 = digest_reader(&mut file, stamp.bytes).map_err(|_| UNAVAILABLE)?;
     if Stamp::capture(&file).as_ref() != Some(&stamp)
         || matches!(&source, Source::Download(p) if p.sha256 != sha256)

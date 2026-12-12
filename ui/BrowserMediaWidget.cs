@@ -60,9 +60,9 @@ public sealed partial class StudioWindow
         finally { listener.Unregister(null); }
     }
 
-    sealed class MediaWidget : Window
+    sealed partial class MediaWidget : Window
     {
-        sealed class Row
+        sealed partial class Row
         {
             readonly MediaWidget owner;
             readonly MediaQueueJob job;
@@ -275,6 +275,7 @@ public sealed partial class StudioWindow
                     column.Visibility = Visibility.Collapsed;
                 table.Columns.Add(column);
             }
+            InstallThumbnailColumn(saved);
             RestoreColumns(saved);
             filter = new QueueFilter(ApplyFilter) { Visibility = Visibility.Collapsed };
             table.Items.Filter = item => item is Row row && filter.Accept(row.Name, row.Status);
@@ -306,8 +307,8 @@ public sealed partial class StudioWindow
             stopQueue = Command("Stop", () => _ = Update("stop-media"));
             toggle.IsEnabled = stopQueue.IsEnabled = false;
             stopQueue.ToolTip = "Stop all background downloads and disable automatic collection.";
-            var reload = Command("Refresh", () => Schedule());
-            reload.ToolTip = "Read the queue again without downloading.";
+            var reload = Command("Refresh", () => { ClearThumbnails(); Schedule(); });
+            reload.ToolTip = "Read the queue and recheck visible previews without downloading.";
             var open = Command("Open Agent", OpenAgent);
             open.ToolTip = "Open Studio Agent to add an image or check interrupted saves.";
             foreach (var button in new[] { toggle, reload, open, stopQueue })
@@ -361,7 +362,7 @@ public sealed partial class StudioWindow
                 if (!closed && WindowState == WindowState.Normal) Place(saved);
             }
             Closing += (_, _) => Remember();
-            Closed += (_, _) => { closed = true; refresh.Stop(); fullscreen.Stop(); watcher?.Dispose(); };
+            Closed += (_, _) => { closed = true; ClearThumbnails(); refresh.Stop(); fullscreen.Stop(); watcher?.Dispose(); };
         }
 
         void ShowFilter(bool open)
@@ -442,6 +443,11 @@ public sealed partial class StudioWindow
                     Option("Show " + column.Header, visible, () =>
                     {
                         column.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
+                        if (column == thumbnails)
+                        {
+                            if (visible) ClearThumbnails();
+                            else ScheduleThumbnails();
+                        }
                         if (visible && order.Any(key => key.PropertyName == column.SortMemberPath)) SortBy(null);
                     });
                 }
@@ -630,6 +636,7 @@ public sealed partial class StudioWindow
                 latest.Text = current == null ? "Add an image from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
                 latest.ToolTip = current == null ? null : $"{current.Name}\n{current.Transfer ?? current.Reason}";
                 noJobs = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review an image." : report.Automatic;
+                TrimThumbnails(jobs);
                 rows.Clear();
                 foreach (var item in byDownload) rows.Add(new Row(this, item));
                 ApplyFilter();
@@ -639,6 +646,7 @@ public sealed partial class StudioWindow
             catch (Exception error) when (BrowserCheckError(error))
             {
                 if (closed || request != sequence) return;
+                ClearThumbnails();
                 rows.Clear();
                 latest.Text = "";
                 latest.ToolTip = null;

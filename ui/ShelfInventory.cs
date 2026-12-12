@@ -161,6 +161,27 @@ public sealed partial class StudioWindow
             if (data.Count != 10 || Number(data, "revision") != revision || Text(data, "id") != id ||
                 Text(data, "item") != item.Id || Number(data, "expires_utc_ms") != item.Expires ||
                 item.Expires <= BrowserUtcNow().ToUnixTimeMilliseconds()) throw new InvalidDataException();
+            return DecodePixels(data, token);
+        }
+
+        public static async Task<BitmapSource> DownloadPreview(string root, MediaQueueJob job, CancellationToken token)
+        {
+            if (job.Status != "verified" || job.Bytes <= 0) throw new InvalidDataException();
+            var codec = new JavaScriptSerializer { MaxJsonLength = 40 * 1024, RecursionLimit = 4 };
+            byte[] line = new UTF8Encoding(false, true).GetBytes(codec.Serialize(job.Selection()) + "\n");
+            if (line.Length > 8192) throw new InvalidDataException();
+            string reply = await MediaReply(root, "media-thumbnail", line, 40 * 1024, 8000, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (codec.DeserializeObject(reply) is not Dictionary<string, object> data ||
+                data.Count != 7 || Text(data, "status") != "preview" || Text(data, "id") != job.Id ||
+                Number(data, "source_width") != job.Width || Number(data, "source_height") != job.Height ||
+                Number(data, "width") > 96 || Number(data, "height") > 64) throw new InvalidDataException();
+            return DecodePixels(data, token).Bitmap;
+        }
+
+        static (BitmapSource Bitmap, int Width, int Height) DecodePixels(
+            Dictionary<string, object> data, CancellationToken token)
+        {
             long w = Number(data, "width"), h = Number(data, "height");
             long sourceW = Number(data, "source_width"), sourceH = Number(data, "source_height");
             if (w is < 1 or > 224 || h is < 1 or > 160 || sourceW < w || sourceH < h ||
@@ -193,11 +214,7 @@ public sealed partial class StudioWindow
                         payload.Add("selection", indexed);
                         break;
                     case "media" when media?.Status == "verified":
-                        payload.Add("job", new
-                        {
-                            id = media.Id, name = media.Name, bytes = media.Bytes,
-                            width = media.Width, height = media.Height
-                        });
+                        payload.Add("job", media.Selection());
                         break;
                     case "add":
                         if (paths == null || paths.Length is < 1 or > 16)

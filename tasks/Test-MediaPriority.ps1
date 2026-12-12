@@ -179,7 +179,55 @@ function Test-HeldImage {
             $null -ne $job[0].Progress -or $status.Text -match 'received' -or $listener.Pending()) {
             throw 'The verified widget did not replace progress with the final byte count.'
         }
-        return [ordered]@{received=40; total=135; widget_ms=$sample; agent=$true; verified=$true}
+        $readback = $false
+        $before = (Get-FileHash -LiteralPath "$queue\queue.bin").Hash
+        $column = @($table.Columns | Where-Object Header -ceq 'Thumbnails')[0]
+        if ($column.Visibility -ne 'Collapsed' -or $null -ne $job[0].Thumbnail) { throw 'Preview was not opt-in.' }
+        if (!$RequireSuppression) {
+            $viewButton = $type.GetField('view', $flags).GetValue($widget)
+            Invoke-ViewButton $viewButton
+            $choice = Wait-MediaControl $viewButton.ContextMenu 'Show Thumbnails'
+            $choice.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.MenuItem]::ClickEvent))
+            $viewButton.ContextMenu.IsOpen = $false
+            $table.ScrollIntoView($job[0], $column)
+            $clock.Restart()
+            do {
+                [void]$section.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle,[Action]{})
+                Start-Sleep -Milliseconds 40
+                $job = @($table.Items | Where-Object Name -ceq 'held.png')
+            } while ($clock.Elapsed.TotalSeconds -lt 9 -and ($job.Count -ne 1 -or $null -eq $job[0].Thumbnail))
+            $bitmap = $job[0].Thumbnail
+            if ($column.Visibility -ne 'Visible' -or $bitmap.PixelWidth -ne 64 -or $bitmap.PixelHeight -ne 32 -or
+                !$bitmap.IsFrozen -or $null -eq $column.GetCellContent($job[0])) { throw 'No bound visible preview.' }
+            $readback = $true
+        } else {
+            # Keep the protected desktop hidden. Test the exact native reply
+            # through the WPF decoder without triggering a visible row.
+            $parser = $window.GetType().GetNestedType('ShelfInventory', [Reflection.BindingFlags]::NonPublic)
+            $method = $parser.GetMethod('DownloadPreview', [Reflection.BindingFlags]'Static,Public')
+            $task = $method.Invoke($null, [object[]]@($root.PSObject.BaseObject, $job[0].Selection, [Threading.CancellationToken]::None))
+            $clock.Restart()
+            while (!$task.IsCompleted -and $clock.Elapsed.TotalSeconds -lt 12) {
+                [void]$section.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle,[Action]{})
+                Start-Sleep -Milliseconds 40
+            }
+            if (!$task.IsCompleted -or $widget.IsVisible -or $null -ne $job[0].Thumbnail) {
+                throw 'Expected independent preview decoding while widget stays hidden.'
+            }
+            $bitmap = $task.GetAwaiter().GetResult()
+        }
+        if ($bitmap.PixelWidth -ne 64 -or $bitmap.PixelHeight -ne 32 -or !$bitmap.IsFrozen) { throw 'Unexpected frame.' }
+        $pixels = [byte[]]::new(64*32*4)
+        $bitmap.CopyPixels($pixels, 64*4, 0)
+        for ($offset=0; $offset -lt $pixels.Length; $offset+=4) {
+            if ($pixels[$offset] -ne 102 -or $pixels[$offset+1] -ne 54 -or
+                $pixels[$offset+2] -ne 2 -or $pixels[$offset+3] -ne 255) { throw 'Unexpected pixel content.' }
+        }
+        if ($listener.Pending() -or (Get-FileHash -LiteralPath "$queue\queue.bin").Hash -cne $before -or
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($destination)) -cne [Convert]::ToBase64String($png)) {
+            throw 'Preview changed the queue or source or contacted the page.'
+        }
+        return [ordered]@{received=40; total=135; widget_ms=$sample; agent=$true; verified=$true; thumbnail_pixels=$true; visible_thumbnail=$readback}
     } finally {
         if ($client) { $client.Close() }
         $listener.Stop()
