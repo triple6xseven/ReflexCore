@@ -28,28 +28,51 @@ h2 {
   font-size: 1.05rem;
 }
 
-#browser-check {
+#browser-check,
+#png-review {
   padding: 12px 0 2px;
   margin-bottom: 12px;
   border-bottom: 1px solid GrayText;
 }
 
 .media-option,
-.browser-actions {
+.browser-actions,
+#png-results label {
   display: flex;
   align-items: start;
   gap: 8px;
   margin-top: 10px;
 }
 
-.browser-actions button {
+.browser-actions button,
+#png-review button {
   padding: 5px 8px;
 }
 
-#browser-media {
+#browser-media,
+#png-results input {
   flex: none;
   width: auto;
   margin-left: 0;
+}
+
+#png-list,
+#png-review button {
+  margin-top: 8px;
+}
+
+#png-review button {
+  margin-right: 4px;
+}
+
+#png-origin,
+#png-results {
+  overflow-wrap: anywhere;
+}
+
+#png-results {
+  max-height: 160px;
+  overflow-y: auto;
 }
 
 p {

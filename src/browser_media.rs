@@ -1,0 +1,592 @@
+//! Manual, single-file PNG save. Studio authorizes the selected document,
+//! its same-origin currentSrc and destination. The native worker independently
+//! restricts transport, publication and readback. It never uses browser cookies.
+use crate::{local_files as scope, task_integrity};
+use reqwest::{header, Client, StatusCode, Url};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read, Seek, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::os::windows::{ffi::OsStrExt, fs::MetadataExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::sync::watch;
+use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
+
+const REQUEST_LIMIT: usize = 8192;
+const BYTE_LIMIT: u64 = 8 * 1024 * 1024;
+const PIXEL_LIMIT: u64 = 8_000_000;
+const UNSAFE_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
+const CANCEL: &str = "Download cancelled.";
+const INVALID: &str = "Select a static PNG within the size and pixel limits.";
+const NETWORK: &str = "The image could not be retrieved directly.";
+const COLLISION: &str = "Choose a new PNG name. The destination already exists.";
+const TARGET: &str = "Choose an accessible local folder and a PNG file name.";
+const WRITE: &str = "The temporary image could not be saved or verified.";
+type Checked<T> = Result<T, &'static str>;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    url: String,
+    output: PathBuf,
+    width: u32,
+    height: u32,
+}
+
+#[derive(Serialize)]
+struct Reply {
+    status: &'static str,
+    bytes: u64,
+    sha256: String,
+    reason: &'static str,
+}
+
+impl Reply {
+    fn failure(reason: &'static str) -> Self {
+        Self {
+            status: if reason == CANCEL {
+                "cancelled"
+            } else {
+                "failed"
+            },
+            bytes: 0,
+            sha256: String::new(),
+            reason,
+        }
+    }
+}
+
+fn read_request(input: impl BufRead) -> Checked<Request> {
+    let bad = "Invalid image save request.";
+    let mut line = Vec::new();
+    input
+        .take(REQUEST_LIMIT as u64 + 1)
+        .read_until(b'\n', &mut line)
+        .map_err(|_| bad)?;
+    if line.len() > REQUEST_LIMIT
+        || line.last() != Some(&b'\n')
+        || line.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{')
+    {
+        return Err(bad);
+    }
+    let req: Request = serde_json::from_slice(&line).map_err(|_| bad)?;
+    if !(1..=8192).contains(&req.width)
+        || !(1..=8192).contains(&req.height)
+        || u64::from(req.width) * u64::from(req.height) > PIXEL_LIMIT
+    {
+        return Err(INVALID);
+    }
+    if !req
+        .output
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+    {
+        return Err(TARGET);
+    }
+    Ok(req)
+}
+
+pub(crate) fn valid_candidate(url: &str) -> bool {
+    source(url).is_ok()
+}
+
+fn source(value: &str) -> Checked<Url> {
+    // currentSrc is already an absolute, serialized URL. Refuse alternate
+    // spellings of loopback, userinfo, local names and signed/query URLs.
+    let bad = "Choose a direct public HTTPS image or an approved local test image.";
+    if value.len() > 480 || value.contains(['?', '#', '\\']) || !value.is_ascii() {
+        return Err(bad);
+    }
+    let url = Url::parse(value).map_err(|_| bad)?;
+    let host = url.host_str().ok_or(bad)?;
+    if value != url.as_str()
+        || !url.path().to_ascii_lowercase().ends_with(".png")
+        || !url
+            .path()
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'/' | b'_' | b'.' | b'-'))
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(bad);
+    }
+    if url.scheme() == "http" && host == "127.0.0.1" && url.port().is_some_and(|p| p >= 1024) {
+        return Ok(url);
+    }
+    let suffix = host.rsplit_once('.').ok_or(bad)?.1;
+    if url.scheme() != "https"
+        || url.port_or_known_default() != Some(443)
+        || host.parse::<IpAddr>().is_ok()
+        || host.len() > 253
+        || suffix.len() < 2
+        || !suffix.bytes().all(|c| c.is_ascii_alphabetic())
+        || matches!(
+            suffix,
+            "local"
+                | "localhost"
+                | "lan"
+                | "internal"
+                | "test"
+                | "invalid"
+                | "example"
+                | "onion"
+                | "arpa"
+                | "corp"
+                | "home"
+        )
+        || host.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+    {
+        return Err(bad);
+    }
+    Ok(url)
+}
+
+fn public_ipv4(ip: Ipv4Addr) -> bool {
+    !matches!(
+        ip.octets(),
+        [0 | 10 | 127 | 224..=255, ..]
+            | [100, 64..=127, ..]
+            | [169, 254, ..]
+            | [172, 16..=31, ..]
+            | [192, 0, 0 | 2, _]
+            | [192, 31, 196, _]
+            | [192, 52, 193, _]
+            | [192, 88, 99, _]
+            | [192, 168, ..]
+            | [192, 175, 48, _]
+            | [198, 18 | 19, ..]
+            | [198, 51, 100, _]
+            | [203, 0, 113, _]
+    )
+}
+
+fn pin(addresses: impl Iterator<Item = SocketAddr>) -> Checked<SocketAddr> {
+    let mut selected = None;
+    for address in addresses {
+        // Never dial an IPv6 result or fall back to another DNS answer.
+        let IpAddr::V4(ip) = address.ip() else {
+            continue;
+        };
+        if address.port() != 443 || !public_ipv4(ip) {
+            return Err(NETWORK);
+        }
+        selected.get_or_insert(address);
+    }
+    selected.ok_or(NETWORK)
+}
+
+fn check_headers(
+    status: StatusCode,
+    headers: &header::HeaderMap,
+    length: Option<u64>,
+) -> Checked<()> {
+    let mut types = headers.get_all(header::CONTENT_TYPE).iter();
+    if status != StatusCode::OK
+        || headers.contains_key(header::CONTENT_RANGE)
+        || headers.contains_key(header::CONTENT_ENCODING)
+        || !types
+            .next()
+            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"image/png"))
+        || types.next().is_some()
+        || length.is_some_and(|n| !(1..=BYTE_LIMIT).contains(&n))
+    {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
+async fn get(url: Url) -> Checked<reqwest::Response> {
+    let host = url.host_str().ok_or(NETWORK)?;
+    let mut client = Client::builder()
+        .http1_only()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(20));
+    let remote = if url.scheme() == "https" {
+        let address = pin(tokio::net::lookup_host((host, 443))
+            .await
+            .map_err(|_| NETWORK)?)?;
+        client = client.resolve(host, address);
+        address
+    } else {
+        SocketAddr::new(Ipv4Addr::LOCALHOST.into(), url.port().ok_or(NETWORK)?)
+    };
+    let response = client
+        .build()
+        .map_err(|_| NETWORK)?
+        .get(url)
+        .header(header::ACCEPT, "image/png")
+        .header(header::ACCEPT_ENCODING, "identity")
+        .send()
+        .await
+        .map_err(|_| NETWORK)?;
+    if response.remote_addr() != Some(remote) {
+        return Err(NETWORK);
+    }
+    check_headers(
+        response.status(),
+        response.headers(),
+        response.content_length(),
+    )?;
+    Ok(response)
+}
+
+fn destination(path: &Path) -> Checked<(scope::Directory, PathBuf)> {
+    let parent =
+        scope::Directory::owned_parent(path.parent().ok_or(TARGET)?).map_err(|_| TARGET)?;
+    parent
+        .check_index_path(UNSAFE_ATTRIBUTES)
+        .map_err(|_| TARGET)?;
+    let (_, output) = scope::target(path).map_err(|_| TARGET)?;
+    let name: Vec<_> = parent
+        .path
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let mut available = 0;
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(name.as_ptr()), Some(&mut available), None, None) }
+        .map_err(|_| TARGET)?;
+    if available < BYTE_LIMIT + 64 * 1024 {
+        return Err("Free space is below the image staging budget.");
+    }
+    Ok((parent, output))
+}
+
+fn active(stop: &watch::Receiver<()>) -> Checked<()> {
+    if stop.has_changed().unwrap_or(true) {
+        Err(CANCEL)
+    } else {
+        Ok(())
+    }
+}
+
+// Decode one row at a time. Validate IHDR before allocating output buffers
+// and consume through IEND, so a valid prefix cannot hide a truncated image.
+fn check_png(
+    mut source: impl BufRead + Seek,
+    width: u32,
+    height: u32,
+    stop: &watch::Receiver<()>,
+) -> Checked<()> {
+    let mut options = png::DecodeOptions::default();
+    options.set_ignore_checksums(false);
+    options.set_skip_ancillary_crc_failures(false);
+    options.set_ignore_iccp_chunk(true);
+    options.set_ignore_text_chunk(true);
+    let mut decoder = png::Decoder::new_with_options(&mut source, options);
+    decoder.set_limits(png::Limits {
+        bytes: 16 * 1024 * 1024,
+    });
+    let head = decoder.read_header_info().map_err(|_| INVALID)?;
+    if (head.width, head.height) != (width, height) {
+        return Err("The downloaded image dimensions do not match the observed image.");
+    }
+    let mut image = decoder.read_info().map_err(|_| INVALID)?;
+    if image.info().animation_control.is_some() || image.info().frame_control.is_some() {
+        return Err(INVALID);
+    }
+    while image.next_row().map_err(|_| INVALID)?.is_some() {
+        active(stop)?;
+    }
+    image.finish().map_err(|_| INVALID)?;
+    drop(image);
+    if !source.fill_buf().map_err(|_| INVALID)?.is_empty() {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
+struct Witness {
+    bytes: u64,
+    sha256: String,
+}
+
+impl Witness {
+    fn verify(&self, path: &Path, id: scope::FileIdentity) -> Checked<File> {
+        // The separate reader shares all rights with the still-held writer.
+        // The writer's share mode continues to deny writes and replacement.
+        let file = scope::open(path, true, 7).map_err(|_| WRITE)?;
+        self.verify_file(file, id)
+    }
+
+    fn verify_file(&self, mut file: File, id: scope::FileIdentity) -> Checked<File> {
+        let metadata = file.metadata().map_err(|_| WRITE)?;
+        if metadata.file_attributes() & UNSAFE_ATTRIBUTES != 0
+            || metadata.len() != self.bytes
+            || scope::file_identity(&file).map_err(|_| WRITE)? != id
+        {
+            return Err(WRITE);
+        }
+        let mut hash = Sha256::new();
+        let mut buf = [0; 32768];
+        let mut left = self.bytes as usize;
+        while left > 0 {
+            let count = left.min(buf.len());
+            file.read_exact(&mut buf[..count]).map_err(|_| WRITE)?;
+            hash.update(&buf[..count]);
+            left -= count;
+        }
+        if file.read(&mut [0]).map_err(|_| WRITE)? != 0
+            || format!("{:x}", hash.finalize()) != self.sha256
+        {
+            return Err(WRITE);
+        }
+        file.rewind().map_err(|_| WRITE)?;
+        Ok(file)
+    }
+
+    fn reply(self, status: &'static str, reason: &'static str) -> Reply {
+        Reply {
+            status,
+            bytes: self.bytes,
+            sha256: self.sha256,
+            reason,
+        }
+    }
+}
+
+async fn save(req: Request, stop: &watch::Receiver<()>) -> Checked<Reply> {
+    let url = source(&req.url)?;
+    let (_parent, output) = destination(&req.output)?;
+    active(stop)?;
+    let mut response = get(url).await?;
+    active(stop)?;
+    let expected = response.content_length();
+    let scratch = output.with_file_name(format!(
+        ".reflex-media-{}.partial",
+        task_integrity::run_id()
+    ));
+    let mut stage = scope::StagedFile::create(scratch).map_err(|_| WRITE)?;
+    let identity = scope::file_identity(&stage.file).map_err(|_| WRITE)?;
+    let mut hash = Sha256::new();
+    let mut bytes = 0u64;
+    while let Some(block) = response.chunk().await.map_err(|_| NETWORK)? {
+        active(stop)?;
+        bytes = bytes
+            .checked_add(block.len() as u64)
+            .filter(|n| *n <= BYTE_LIMIT)
+            .ok_or(INVALID)?;
+        stage.file.write_all(&block).map_err(|_| WRITE)?;
+        hash.update(&block);
+    }
+    if bytes == 0 || expected.is_some_and(|n| n != bytes) {
+        return Err(INVALID);
+    }
+    active(stop)?;
+    stage.file.sync_all().map_err(|_| WRITE)?;
+    let witness = Witness {
+        bytes,
+        sha256: format!("{:x}", hash.finalize()),
+    };
+    let file = witness.verify(&stage.path, identity)?;
+    check_png(BufReader::new(file), req.width, req.height, stop)?;
+    active(stop)?;
+    // Inspect an existing name only on the exact authorized path. Never
+    // hydrate offline cloud files, replace a collision or follow a reparse point.
+    match scope::open(&output, false, 1) {
+        Ok(pin) => {
+            let metadata = pin.metadata().map_err(|_| COLLISION)?;
+            if metadata.file_attributes() & UNSAFE_ATTRIBUTES != 0 || metadata.len() != bytes {
+                return Err(COLLISION);
+            }
+            let existing = scope::file_identity(&pin).map_err(|_| COLLISION)?;
+            let file = scope::open_for_readback(&output).map_err(|_| COLLISION)?;
+            witness.verify_file(file, existing).map_err(|_| COLLISION)?;
+            active(stop)?;
+            return Ok(witness.reply("duplicate", "An identical PNG already exists."));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => return Err(COLLISION),
+    }
+    active(stop)?;
+    stage
+        .publish(&output)
+        .map_err(|_| "The PNG could not be published. Check the destination.")?;
+    // No cancellation point after publication. Account for the effect even
+    // if the caller disconnected while Windows was completing the rename.
+    if witness.verify(&output, identity).is_err() {
+        let mut reply =
+            Reply::failure("Publication is unconfirmed. Inspect the destination before retrying.");
+        reply.status = "unconfirmed";
+        return Ok(reply);
+    }
+    Ok(witness.reply("verified", "Saved and verified the selected PNG."))
+}
+
+fn execute() -> Checked<Reply> {
+    let req = read_request(io::stdin().lock())?;
+    let (signal, stop) = watch::channel(());
+    let mut disconnected = stop.clone();
+    // Closing stdin or sending any further byte revokes outstanding work.
+    // The command is a single-use child process, never a resident worker.
+    std::thread::Builder::new()
+        .spawn(move || {
+            let _ = io::stdin().lock().read(&mut [0u8; 1]);
+            let _ = signal.send(());
+        })
+        .map_err(|_| "Could not monitor cancellation.")?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "Could not start the download worker.")?;
+    let reply = runtime.block_on(async {
+        tokio::select! {
+            biased;
+            _ = disconnected.changed() => Err(CANCEL),
+            _ = tokio::time::sleep(Duration::from_secs(30)) => Err("Image download timed out."),
+            result = save(req, &stop) => result,
+        }
+    });
+    runtime.shutdown_timeout(Duration::from_millis(100));
+    reply
+}
+
+pub(crate) fn run() -> crate::Result<()> {
+    let reply = execute().unwrap_or_else(Reply::failure);
+    let mut out = io::stdout().lock();
+    serde_json::to_writer(&mut out, &reply)?;
+    writeln!(out)?;
+    out.flush()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn only_direct_png_sources_and_explicit_owned_loopback_ports() {
+        for url in [
+            "https://img.example.org/image-1.0.PNG",
+            "http://127.0.0.1:1024/assets/a_b.png",
+        ] {
+            assert!(valid_candidate(url), "{url}");
+        }
+        for url in [
+            "http://example.org/a.png",
+            "http://127.0.0.1:80/a.png",
+            "http://127.1:8080/a.png",
+            "http://127.0.0.1/a.png",
+            "http://localhost:9000/a.png",
+            "https://127.0.0.1/a.png",
+            "https://[::1]/a.png",
+            "https://8.8.8.8/a.png",
+            "https://host.local/a.png",
+            "https://host.example.org:8000/a.png",
+            "https://user@img.example.org/a.png",
+            "https://img.example.org/a.png?x=1",
+            "https://img.example.org/a.png#part",
+            "https://img.example.org/a%2Fb.png",
+            "https://img.example.org/a/../b.png",
+            "https://img.example.org/a.png.exe",
+            "data:image/png;base64,",
+        ] {
+            assert!(!valid_candidate(url), "{url}");
+        }
+        assert!(!valid_candidate(&format!(
+            "https://example.org/{}.png",
+            "x".repeat(480)
+        )));
+    }
+
+    #[test]
+    fn public_dns_requires_a_pinned_public_ipv4_and_refuses_mixed_answers() {
+        let public: SocketAddr = "8.8.8.8:443".parse().unwrap();
+        assert_eq!(pin([public].into_iter()).unwrap(), public);
+        for address in [
+            "10.1.1.1:443",
+            "127.0.0.1:443",
+            "100.64.10.11:443",
+            "172.31.0.1:443",
+            "169.254.169.254:443",
+            "192.0.2.1:443",
+            "192.168.1.3:443",
+            "198.18.1.2:443",
+            "203.0.113.1:443",
+            "224.0.0.1:443",
+            "255.255.255.255:443",
+            "8.8.4.4:80",
+        ] {
+            assert!(pin([public, address.parse().unwrap()].into_iter()).is_err());
+        }
+        assert!(pin(["[::1]:443".parse().unwrap()].into_iter()).is_err());
+    }
+
+    #[test]
+    fn only_complete_identity_png_responses_under_the_cap() {
+        let mut headers = header::HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("image/png"),
+        );
+        assert!(check_headers(StatusCode::OK, &headers, None).is_ok());
+        assert!(check_headers(StatusCode::OK, &headers, Some(BYTE_LIMIT)).is_ok());
+        assert!(check_headers(StatusCode::OK, &headers, Some(BYTE_LIMIT + 1)).is_err());
+        assert!(check_headers(StatusCode::FOUND, &headers, Some(123)).is_err());
+        assert!(check_headers(StatusCode::PARTIAL_CONTENT, &headers, Some(123)).is_err());
+        headers.append(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("image/png"),
+        );
+        assert!(check_headers(StatusCode::OK, &headers, None).is_err());
+        headers.insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("text/html"),
+        );
+        assert!(check_headers(StatusCode::OK, &headers, None).is_err());
+    }
+
+    #[test]
+    fn request_limits_and_strict_shape() {
+        let valid = r#"{"url":"https://example.org/a.png","output":"C:\\tmp\\a.png","width":4000,"height":2000}"#;
+        assert!(read_request(format!("{valid}\n").as_bytes()).is_ok());
+        assert!(read_request(valid.as_bytes()).is_err());
+        for malformed in [
+            valid.replace("4000", "4001"),
+            valid.replace("2000", "0"),
+            valid.replace("4000", "8193"),
+            valid.replace("a.png", "a.exe"),
+            valid.replace("4000", r#"4000,"extra":0"#),
+            valid.replace("4000", r#"4000,"width":1"#),
+            format!("{:width$}{valid}", "", width = REQUEST_LIMIT),
+        ] {
+            assert!(read_request(format!("{malformed}\n").as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn independent_png_decode_rejects_bad_dimensions_truncation_and_trailing_bytes() {
+        let mut bytes = vec![];
+        {
+            let mut writer = png::Encoder::new(&mut bytes, 1, 1).write_header().unwrap();
+            writer.write_image_data(&[127]).unwrap();
+        }
+        let (signal, stop) = watch::channel(());
+        assert!(check_png(Cursor::new(&bytes), 1, 1, &stop).is_ok());
+        assert!(check_png(Cursor::new(&bytes), 2, 1, &stop).is_err());
+        assert!(check_png(Cursor::new(&bytes[..bytes.len() - 1]), 1, 1, &stop).is_err());
+        bytes.push(0);
+        assert!(check_png(Cursor::new(&bytes), 1, 1, &stop).is_err());
+        bytes.pop();
+        let mut damaged = bytes.clone();
+        damaged[29] ^= 1;
+        assert!(check_png(Cursor::new(&damaged), 1, 1, &stop).is_err());
+        signal.send(()).unwrap();
+        assert_eq!(check_png(Cursor::new(&bytes), 1, 1, &stop), Err(CANCEL));
+    }
+}

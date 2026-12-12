@@ -34,6 +34,26 @@
     <p id="browser-status" role="status">Checking local pairing…</p>
     <p id="browser-result" hidden></p>
   </section>
+  <section id="png-review" hidden aria-labelledby="png-title">
+    <h2 id="png-title">Media Hunter</h2>
+    <p>Scan visible PNGs on this site. Only the address you choose and its dimensions go to Studio for review.</p>
+    <button id="png-scan" type="button">Scan page</button>
+    <div id="png-list" hidden>
+      <label for="png-size">Minimum image width</label>
+      <select id="png-size">
+        <option value="0">Any width</option>
+        <option value="640">640 px</option>
+        <option value="1280">1280 px</option>
+        <option value="1920">1920 px</option>
+        <option value="2560">2560 px</option>
+      </select>
+      <p id="png-origin"></p>
+      <div id="png-results" role="radiogroup" aria-label="PNG addresses"></div>
+      <button id="png-send" type="button" disabled>Send selection to Studio</button>
+    </div>
+    <button id="png-cancel" type="button" hidden>Cancel</button>
+    <p id="png-status" role="status"></p>
+  </section>
   <h2>Find a section</h2>
   <p id="status" role="status">Reading the selected loopback page…</p>
   <div id="results" hidden>
