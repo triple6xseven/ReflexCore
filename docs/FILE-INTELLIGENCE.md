@@ -19,6 +19,20 @@ files and partial coverage remain visible. Cancellation and a changed snapshot
 prevent publishing stale results. Search stays within the selected snapshot
 and uses no model.
 
+When exactly one file is verified, Agent offers **Show in Explorer**. This
+explicit step rechecks the index generation and physical file identity. The
+worker holds the file and directory handles during the request and reads the
+active Windows Explorer view to confirm the exact selection. An existing
+selection can be confirmed without sending another request. A cancelled or
+unconfirmed result may have changed Explorer. Check the selection before
+trying again. The worker never closes Explorer or retries a dispatched request.
+
+The [interactive Explorer fixture](../tasks/Test-ExplorerSelection.py) tests
+selection and a separate Shell readback in a generated folder. Run it on
+the Windows desktop with the release runtime and the
+**--allow-explorer** switch. The fixture can close only a new window for the
+exact test folder after corroborating its selection.
+
 Development builds with **Content** offer explicit whole-word search in the
 selected indexed folder. Enter one to eight distinct keywords and choose
 **Search content**. A file must contain all the keywords. The search samples

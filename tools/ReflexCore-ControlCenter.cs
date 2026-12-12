@@ -1623,7 +1623,7 @@ namespace ReflexCore.Control
             switch(command)
             {
                 case "scan": case "search": case "search-preview": case "scopes": case "storage": case "remove": case "inspect":
-                case "agent-scopes": case "agent-search":
+                case "agent-scopes": case "agent-search": case "agent-reveal":
                 case "content":
                 case "monitor": case "watch": break;
                 default: throw new ArgumentException("Unsupported file index command.");

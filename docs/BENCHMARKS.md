@@ -1,5 +1,18 @@
 # Windows acceptance measurements
 
+## Agent Explorer selection
+
+An interactive Windows fixture indexed one generated text file and kept a
+same-name decoy in another folder. After an explicit request, native Shell
+selection readback and a separate Shell Automation witness both confirmed
+the exact file. A second request recognized the existing verified selection.
+The fixture closed the new Explorer window and verified unchanged source and
+index hashes. The noninteractive Agent fixture independently refused a
+mismatched path and volume, equal-bytes replacement, and an obsolete
+generation. This is a functional check of the exercised Explorer
+configuration. It is not a timing or general Windows Shell compatibility
+benchmark. [Interactive fixture](../tasks/Test-ExplorerSelection.py).
+
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
 ## File Intelligence isolated Studio and real NTFS comparison

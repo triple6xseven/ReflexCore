@@ -46,6 +46,13 @@ def qualify(workspace, exe):
     paths = {Path(row["path"]) for row in found["verified"]}
     fixture.require(found["total"] == 2 and found["unconfirmed"] == 0 and paths == {target, duplicate},
                     "The Agent picked an ambiguous result or read a file in a different scope")
+    verified = next(row for row in found["verified"] if Path(row["path"]) == target)
+    reveal = {key: request(scope, target.name)[key]
+              for key in ("scope", "generation", "root", "scanned_utc_ms")}
+    reveal.update({key: verified[key] for key in ("id", "path", "file_id", "volume_id")})
+    for bad in (dict(reveal, path=str(unrelated)), dict(reveal, volume_id="0000000000000000")):
+        fixture.invoke(workspace, exe, "agent-reveal", bad, success=False)
+    checks["explorer_refuses_wrong_path_and_volume"] = True
     checks["multiple_verified_candidates_and_scope_isolation"] = True
     contained = search("recovery", exact=False)
     fixture.require(contained["total"] == 1 and Path(contained["verified"][0]["path"]).name == "Recovery notes.txt",
@@ -76,9 +83,12 @@ def qualify(workspace, exe):
                     "A replacement with identical bytes inherited the indexed file's verified identity")
     fixture.require(fixture.source_witness(workspace.source) == changed, "Verification wrote to the replaced source")
     checks["same_name_same_bytes_replacement_refused"] = True
+    fixture.invoke(workspace, exe, "agent-reveal", reveal, success=False)
     fixture.invoke(workspace, exe, "scan", {"root": str(workspace.source)})
     fixture.invoke(workspace, exe, "agent-search", request(scope, target.name), success=False)
+    fixture.invoke(workspace, exe, "agent-reveal", reveal, success=False)
     checks["superseded_generation_refused"] = True
+    checks["explorer_refuses_replaced_object_and_stale_generation"] = True
 
     cancelled = fixture.Worker(workspace, exe, "agent-search", None)
     cancelled.stop()

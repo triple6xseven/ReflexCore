@@ -7,6 +7,7 @@
 
 - Let Studio Agent find exact or partial filenames in a chosen indexed folder and show up to five independently verified paths.
 - Add explicit whole-word content search for a bounded sample of indexed TXT and Markdown files, with verified file identity and visible coverage.
+- Let Studio Agent show a single verified file in Explorer on request and independently confirm its selection.
 - Qualify experimental FIDX search in an isolated Studio host and compare both native search paths on materialized Windows NTFS project trees. The shipping File Intelligence store is unchanged.
 
 - Add an experimental FIDX monitor request that can re-enumerate affected directories under a continuous watch and falls back to a full scan when evidence is incomplete.
