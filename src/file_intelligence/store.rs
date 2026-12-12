@@ -8,6 +8,14 @@ const APPLICATION_ID: i64 = 0x52434649;
 const SCHEMA_VERSION: i64 = 1;
 
 pub(super) fn path() -> Result<PathBuf> {
+    resolve_path(true)?.ok_or_else(|| "Local file index directory unavailable".into())
+}
+
+pub(super) fn existing_path() -> Result<Option<PathBuf>> {
+    resolve_path(false)
+}
+
+fn resolve_path(create: bool) -> Result<Option<PathBuf>> {
     let local = PathBuf::from(
         std::env::var_os("LOCALAPPDATA").ok_or("Local application data unavailable")?,
     );
@@ -15,19 +23,46 @@ pub(super) fn path() -> Result<PathBuf> {
     parent.check_index_path(windows::UNSAFE_ATTRIBUTES)?;
     for segment in ["ReflexCore", "file-intelligence"] {
         let next = parent.path.join(segment);
-        match fs::create_dir(&next) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.into()),
+        if create {
+            match fs::create_dir(&next) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+        } else if let Err(error) = fs::symlink_metadata(&next) {
+            if error.kind() == io::ErrorKind::NotFound {
+                return Ok(None);
+            }
+            return Err(error.into());
         }
         let child = local_files::Directory::owned_parent(&next)?;
         child.check_index_path(windows::UNSAFE_ATTRIBUTES)?;
         parent = child;
     }
-    Ok(parent.path.join("index.sqlite3"))
+    let path = parent.path.join("index.sqlite3");
+    if !create {
+        if let Err(error) = fs::symlink_metadata(&path) {
+            if error.kind() == io::ErrorKind::NotFound {
+                return Ok(None);
+            }
+            return Err(error.into());
+        }
+    }
+    Ok(Some(path))
 }
 
 pub(super) fn open(path: &Path) -> Result<(local_files::Directory, File, Connection)> {
+    open_with_access(path, false)
+}
+
+pub(super) fn open_read_only(path: &Path) -> Result<(local_files::Directory, File, Connection)> {
+    open_with_access(path, true)
+}
+
+fn open_with_access(
+    path: &Path,
+    read_only: bool,
+) -> Result<(local_files::Directory, File, Connection)> {
     let parent =
         local_files::Directory::owned_parent(path.parent().ok_or("Missing index directory")?)?;
     parent.check_index_path(windows::UNSAFE_ATTRIBUTES)?;
@@ -53,21 +88,28 @@ pub(super) fn open(path: &Path) -> Result<(local_files::Directory, File, Connect
     }
     // Pin the exact main file across SQLite open and writes. The directory
     // pin above protects the private namespace's ancestors.
-    let pin = match OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .share_mode(3)
-        .custom_flags(0x0020_0000)
-        .open(path)
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => OpenOptions::new()
+    let pin_existing = || {
+        OpenOptions::new()
             .read(true)
             .share_mode(3)
             .custom_flags(0x0020_0000)
-            .open(path)?,
-        Err(error) => return Err(error.into()),
+            .open(path)
+    };
+    let pin = if read_only {
+        pin_existing()?
+    } else {
+        match OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .share_mode(3)
+            .custom_flags(0x0020_0000)
+            .open(path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => pin_existing()?,
+            Err(error) => return Err(error.into()),
+        }
     };
     if !unique_link(&pin)?
         || !pin.metadata()?.is_file()
@@ -77,11 +119,14 @@ pub(super) fn open(path: &Path) -> Result<(local_files::Directory, File, Connect
     }
     use rusqlite::OpenFlags;
     use std::os::windows::fs::MetadataExt;
+    let access = if read_only {
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+    } else {
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+    };
     let mut db = Connection::open_with_flags(
         path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        access | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
 
     db.busy_timeout(Duration::from_millis(900))?;
@@ -90,7 +135,7 @@ pub(super) fn open(path: &Path) -> Result<(local_files::Directory, File, Connect
     db.pragma_update(None, "cache_size", -8192)?;
     db.pragma_update(None, "temp_store", 1)?;
     let (id, version) = header(&db)?;
-    if (id, version) == (0, 0) {
+    if !read_only && (id, version) == (0, 0) {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version == 0 {
