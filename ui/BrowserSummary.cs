@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -28,6 +27,7 @@ public sealed partial class StudioWindow
     {
         var panel = new StackPanel();
         var section = new Expander { Header = "Chrome window summary", Content = panel };
+        var mediaQueue = CreateMediaQueue();
         var code = new TextBox { IsReadOnly = true, Visibility = Visibility.Collapsed };
         code.SetResourceReference(StyleProperty, "LivingInput");
         AutomationProperties.SetName(code, "Browser pairing code");
@@ -42,14 +42,16 @@ public sealed partial class StudioWindow
         AutomationProperties.SetLiveSetting(result, AutomationLiveSetting.Polite);
         var buttons = new WrapPanel();
         CancellationTokenSource active = null;
-        Button pair = null, refresh = null, cancel = null, forget = null, review = null, saveImage = null;
+        Button pair = null, refresh = null, cancel = null, forget = null, review = null, saveImage = null, queueImage = null;
         pair = LivingButton("Pair Chrome", async () => await Check(true));
         refresh = LivingButton("Refresh summary", async () => await Check(false));
         review = LivingButton("Review Chrome image", async () => await Check(false, true));
-        saveImage = LivingButton("Save PNG…", async () => await SaveSelection());
+        saveImage = LivingButton("Save PNG…", async () => await SaveSelection(false));
+        queueImage = LivingButton("Queue PNG…", async () => await SaveSelection(true));
+        queueImage.ToolTip = "Choose a destination and allow this download to continue after Studio closes.";
         cancel = LivingButton("Cancel check", () => active?.Cancel());
         forget = LivingButton("Forget pairing", Forget);
-        foreach (var button in new[] { pair, refresh, review, saveImage, cancel, forget })
+        foreach (var button in new[] { pair, refresh, review, saveImage, queueImage, cancel, forget })
         {
             button.Margin = new Thickness(0, 3, 8, 3);
             buttons.Children.Add(button);
@@ -60,22 +62,23 @@ public sealed partial class StudioWindow
             cancel.IsEnabled = active != null;
             pair.IsEnabled = active == null && !paired;
             refresh.IsEnabled = forget.IsEnabled = review.IsEnabled = active == null && paired;
-            saveImage.IsEnabled = selection != null && active == null && paired;
+            queueImage.IsEnabled = saveImage.IsEnabled = selection != null && active == null && paired;
         }
         void ClearSelection()
         {
             expiry.Stop();
             selection = null;
             preview.Text = "";
-            saveImage.IsEnabled = false;
+            queueImage.IsEnabled = saveImage.IsEnabled = false;
         }
-        async Task SaveSelection()
+        async Task SaveSelection(bool background)
         {
             var image = selection;
             if (active != null || image == null) return;
             var picker = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Save a new PNG without replacing existing files",
+                Title = background ? "Queue a background download without replacing existing files"
+                    : "Save a new PNG without replacing existing files",
                 Filter = "PNG image (*.png)|*.png", FileName = "Chrome image.png", DefaultExt = ".png",
                 AddExtension = true, OverwritePrompt = false, CheckPathExists = true
             };
@@ -92,12 +95,31 @@ public sealed partial class StudioWindow
                 active = task;
                 ClearSelection();
                 Sync();
+                if (background)
+                {
+                    // Closing a review can cancel a foreground save. A submitted
+                    // queue request instead has the queue's own Stop control.
+                    cancel.IsEnabled = false;
+                    status.Text = "Adding the approved download to Media Hunter…";
+                    var request = PngRequest(image.Url, picker.FileName, image.Width, image.Height);
+                    var state = await MediaCommand(projectRoot, "queue-png", request);
+                    status.Text = state.Paused ? "Queued. Select Resume in Media Hunter queue to download."
+                        : "Added to Media Hunter queue. Check the queue for the verified result.";
+                    mediaQueue.Show();
+                    return;
+                }
                 status.Text = "Downloading and verifying the selected PNG…";
                 status.Text = await SaveBrowserPng(projectRoot, image.Url, picker.FileName, image.Width, image.Height, task.Token);
+                mediaQueue.Refresh();
+            }
+            catch (MediaCommandException error)
+            {
+                status.Text = error.Message;
             }
             catch (Exception error) when (BrowserCheckError(error) || error is System.Runtime.InteropServices.COMException)
             {
-                status.Text = "Save unconfirmed. Check the destination before trying again.";
+                status.Text = background ? "Queue request unconfirmed. Refresh Media Hunter queue before retrying."
+                    : "Save unconfirmed. Use Check interrupted in Media Hunter queue before retrying.";
             }
             finally
             {
@@ -153,7 +175,7 @@ public sealed partial class StudioWindow
                     selection = selected;
                     preview.Text = text;
                     expiry.Start();
-                    status.Text = "Save only images you can use. Saving requests this address without cookies and verifies a new local file.";
+                    status.Text = "Save only images you can use. Queue PNG keeps the request locally and can download after Studio closes. Use Stop queue to cancel.";
                     return;
                 }
                 result.Text = text;
@@ -194,16 +216,17 @@ public sealed partial class StudioWindow
         section.Collapsed += (_, _) => StopCheck();
         section.IsVisibleChanged += (_, _) => { if (!section.IsVisible) StopCheck(); };
         Closed += (_, _) => StopCheck();
-        Space(panel, Detail("Send counts only with Refresh summary. Review Chrome image separately requests one selected PNG address. Nothing downloads until you choose Save PNG."), 4);
+        Space(panel, Detail("Refresh summary sends counts only. Review Chrome image lets you check one PNG address before choosing Save PNG or Queue PNG."), 4);
         Space(panel, buttons, 4);
         Space(panel, status, 4);
         Space(panel, code, 4);
         Space(panel, result, 4);
         Space(panel, preview, 4);
         Space(content, section, 4);
+        Space(content, mediaQueue.Section, 4);
     }
 
-    static bool BrowserCheckError(Exception error) => error is IOException or InvalidDataException or OperationCanceledException
+    internal static bool BrowserCheckError(Exception error) => error is IOException or InvalidDataException or OperationCanceledException
         or UnauthorizedAccessException or InvalidOperationException or ArgumentException or Win32Exception
         or CryptographicException or System.Security.SecurityException or NotSupportedException;
 

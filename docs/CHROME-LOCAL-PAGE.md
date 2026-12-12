@@ -34,6 +34,19 @@ The [Rust worker](../src/browser_media.rs) accepts public HTTPS names on port 44
 
 The server can change its response after Chrome loads a page. **Quality unknown** means the browser dimensions are an observation, without proof of original quality or equality to Chrome's earlier bytes. A new fetch must return a static PNG with matching dimensions, at most 8 MiB, 8 million pixels and 8,192 pixels per axis. The Windows build uses the existing HTTP client with platform TLS and the Rust PNG decoder. It streams into an exclusive temporary file, validates it and publishes without replacement. A second handle confirms the final identity, size and digest. A hard process exit can leave a partial file. There is no automatic replay or cleanup of unknown files.
 
+## Media Hunter queue and recovery
+
+This experimental Windows workflow requires the matching development Studio and native runtime. Preview 5 does not contain it.
+
+1. Review an image as above. **Save PNG…** still saves immediately. **Queue PNG…** approves one background transfer to the name you choose. It can finish after Studio closes. The queue checks the original directory identity again before fetching.
+2. Open **Agent → Media Hunter queue**. **Refresh queue** shows up to 50 recent requests. **Pause** lets the current file finish and holds pending jobs across restarts. **Resume** starts approved pending work. **Stop queue** cancels pending jobs and asks the current background save to stop before publication. A completed publication still gets checked. The manual save has its own cancellation control.
+3. After an interruption choose **Check interrupted**. It checks the original directory, volume and file ID, byte count, SHA-256 and PNG dimensions with a new reader. It never requests the URL, publishes a partial or deletes anything. A matching name or even identical bytes in a replacement file cannot establish success. **Interrupted** before publication requires a new review. **Unconfirmed** means inspect the destination before trying again. A receipt records an observation at the time of verification.
+4. **Show widget** opens a separate queue view near the bottom right. Drag or resize it and choose a compact or expanded view. The widget can remain open after Studio closes. Hiding it has no effect on work. Stop background jobs explicitly before an update.
+
+The [Rust queue](../src/browser_media/queue.rs) runs one approved background job at a time and exits on pause or exhaustion. The worker claims a Windows file lock. A hard exit releases ownership. Only a fresh enqueue or Resume starts pending work. A lost active transfer is never replayed. A [current-user protected journal](../src/browser_media/journal.rs) in LocalAppData under ReflexCore/MediaHunter binds the approved destination and staged identity before the final rename. Only unstarted jobs need a URL. Status output omits URLs and full paths. Old terminal entries rotate at capacity. Pending or unresolved publications are protected. A corrupt journal blocks work. A forced exit can leave a private encrypted scratch file or a partial image. No power-loss durability guarantee, byte-range restart, automatic page monitoring, thumbnail cache or personal-profile access is implied.
+
+The native queue accepts the same one-line input for `browser queue-png` and separate commands `browser media-status`, `browser recover-png`, `browser pause-media`, `browser resume-media` and `browser stop-media`. Studio starts `browser run-media` after an unpaused enqueue or Resume. It does not require the widget.
+
 ### Window timing and failure evidence
 
 Chrome 158 on Windows, isolated profile, `20e7706`, 21 warm samples per window.

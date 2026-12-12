@@ -1,0 +1,266 @@
+"""Check native PNG recovery and queue controls with a disposable Windows profile."""
+
+import argparse
+from collections import Counter
+from contextlib import contextmanager
+import ctypes
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import struct
+import subprocess
+import tempfile
+from threading import Event, Thread
+import time
+import zlib
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def png(color):
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    header = struct.pack(">IIBBBBB", 64, 32, 8, 2, 0, 0, 0)
+    pixels = (b"\x00" + bytes(color) * 64) * 32
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def staged_length(path):
+    # Directory metadata can lag while a writer holds its exclusive write
+    # and rename authority. Read live length via a sharing attributes handle.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_uint,
+                                   ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p]
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    kernel.GetFileSizeEx.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_longlong)]
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.CreateFileW(str(path), 0x80, 7, None, 3, 0x00200000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = ctypes.c_longlong()
+        if not kernel.GetFileSizeEx(handle, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return size.value
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def qualify(exe, work):
+    profile = work / "profile"
+    folder = work / "images"
+    profile.mkdir()
+    folder.mkdir()
+    env = dict(os.environ, LOCALAPPDATA=str(profile), TEMP=str(work), TMP=str(work),
+               REFLEXCORE_FILE_INTELLIGENCE_DISABLED="1")
+    options = dict(cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
+    base = [str(exe), "browser"]
+    samples = {"/red.png": png((230, 40, 35)), "/blue.png": png((15, 60, 200))}
+    samples["/slow.png"] = samples["/red.png"]
+    calls = Counter()
+    release = Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            calls[self.path] += 1
+            if self.path not in samples or "Cookie" in self.headers or "Authorization" in self.headers:
+                self.send_error(403)
+                return
+            image = samples[self.path]
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(image)))
+            self.end_headers()
+            if self.path == "/slow.png":
+                self.wfile.write(image[:40])
+                self.wfile.flush()
+                release.wait(timeout=15)
+                return
+            self.wfile.write(image)
+
+    def wire(name, source):
+        data = dict(url=f"http://127.0.0.1:{server.server_port}/{source}.png",
+                    output=str(folder / name), width=64, height=32)
+        return (json.dumps(data) + "\n").encode()
+
+    def control(command, data=b""):
+        child = subprocess.run([*base, command], input=data, timeout=35, **options)
+        require(child.returncode == 0 and not child.stderr, f"{command} worker failed")
+        if command == "run-media":
+            return
+        response = json.loads(child.stdout)
+        require(response["status"] == "ok", f"{command} refused: {response['reason']}")
+        return response
+
+    def job(response, name):
+        matches = [item for item in response["jobs"] if item["name"] == name]
+        require(len(matches) == 1, f"Expected one job for {name}")
+        return matches[0]
+
+    @contextmanager
+    def manual(name, source):
+        # Keep stdin open until the native receipt or intentional cancellation.
+        release.clear()
+        previous = set(folder.iterdir())
+        with subprocess.Popen([*base, "save-png"], stdin=subprocess.PIPE, **options) as child:
+            try:
+                child.stdin.write(wire(name, source))
+                child.stdin.flush()
+                if source == "slow":
+                    deadline = time.monotonic() + 8
+                    while True:
+                        created = set(folder.glob(".reflex-media-*.partial")) - previous
+                        if len(created) == 1:
+                            stage, = created
+                            if staged_length(stage) == 40:
+                                break
+                        require(child.poll() is None and time.monotonic() < deadline,
+                                "The owned writer never staged the partial response")
+                        time.sleep(0.02)
+                    require(not (folder / name).exists(), "Published an incomplete image")
+                yield child
+            finally:
+                release.set()
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+
+    def receipt(child, status):
+        child.wait(timeout=10)
+        require(child.returncode == 0 and not child.stderr.read(), "Manual save worker failed")
+        result = json.loads(child.stdout.read())
+        require(result["status"] == status, f"Expected {status}, received {result['status']}")
+        return result
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            target = folder / "first.png"
+            red = samples["/red.png"]
+            with manual(target.name, "red") as child:
+                result = receipt(child, "verified")
+            require(target.read_bytes() == red and result["sha256"] == digest(red)
+                    and result["bytes"] == len(red), "Incorrect save or receipt")
+            original = target.stat()
+            for source, status in (("red", "duplicate"), ("blue", "failed")):
+                with manual(target.name, source) as child:
+                    receipt(child, status)
+                require(os.path.samestat(original, target.stat()) and target.read_bytes() == red,
+                        "Existing destination was changed or replaced")
+
+            with manual("cancel.png", "slow") as child:
+                child.stdin.close()
+                receipt(child, "cancelled")
+            require(set(folder.iterdir()) == {target}, "Cancellation left an effect")
+
+            unrelated = folder / ".reflex-media-unrelated.partial"
+            unrelated.write_bytes(b"fixture-owned unrelated data")
+            before = unrelated.stat()
+            with manual("crash.png", "slow") as child:
+                child.kill()
+                require(child.wait(timeout=5) != 0, "Transfer was not terminated")
+            staged, = set(folder.iterdir()) - {target, unrelated}
+            partial = staged.stat()
+            require(staged.name.endswith(".partial") and staged.read_bytes() == red[:40],
+                    "Unexpected crash effect")
+            interrupted = job(control("recover-png"), "crash.png")
+            require(interrupted["status"] == "interrupted", "Pre-publication loss misclassified")
+            require(job(control("recover-png"), "crash.png") == interrupted,
+                    "Repeated recovery changed the receipt")
+            require(os.path.samestat(partial, staged.stat()) and staged.read_bytes() == red[:40],
+                    "Recovery changed the incomplete stage")
+            require(not (folder / "crash.png").exists()
+                    and calls == Counter({"/red.png": 2, "/blue.png": 1, "/slow.png": 2}),
+                    "Recovery silently replayed or published a transfer")
+            require(os.path.samestat(before, unrelated.stat())
+                    and unrelated.read_bytes() == b"fixture-owned unrelated data",
+                    "Recovery modified an unrelated partial file")
+
+            expected = calls.copy()
+            require(control("pause-media")["paused"], "Queue did not pause")
+            pending = {"queued-red.png": "red", "queued-blue.png": "blue"}
+            for name, source in pending.items():
+                control("queue-png", wire(name, source))
+            control("run-media")
+            paused = control("media-status")
+            require(paused["paused"] and not paused["active"] and calls == expected,
+                    "Paused queue fetched data or lost its state")
+            ids = {name: job(paused, name)["id"] for name in pending}
+            require(len(set(ids.values())) == 2 and all(
+                job(paused, n)["status"] == "queued" and not (folder / n).exists() for n in pending),
+                    "Pending jobs have ambiguous identities or premature outputs")
+            require(not control("resume-media")["paused"], "Queue did not resume")
+            control("run-media")
+            done = control("media-status")
+            for name, source in pending.items():
+                path = f"/{source}.png"
+                expected[path] += 1
+                item = job(done, name)
+                require(item["id"] == ids[name] and item["status"] == "verified"
+                        and item["bytes"] == len(samples[path])
+                        and (folder / name).read_bytes() == samples[path],
+                        f"Queued publication did not match {name}")
+            control("pause-media")
+            control("queue-png", wire("stopped.png", "blue"))
+            control("stop-media")
+            control("resume-media")
+            control("run-media")
+            final = control("media-status")
+            require(not final["active"] and job(final, "stopped.png")["status"] == "cancelled"
+                    and not (folder / "stopped.png").exists() and calls == expected,
+                    "Cancelled or completed work was replayed")
+            return dict(downloads=dict(calls), png_sha256={k: digest(v) for k, v in samples.items()},
+                        interrupted=interrupted["status"], verified_queue=len(ids),
+                        duplicate_preserved=True, collision_preserved=True, stopped=True)
+        finally:
+            release.set()
+            server.shutdown()
+            thread.join(timeout=3)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exe", type=Path, required=True)
+    args = parser.parse_args()
+    require(os.name == "nt", "Windows is required")
+    exe = args.exe.resolve(strict=True)
+    parent = Path(os.environ["LOCALAPPDATA"]) / "ReflexCore" / "testing"
+    require(parent.resolve() == parent, "Refusing redirected scratch root")
+    parent.mkdir(parents=True, exist_ok=True)
+    require(parent.resolve(strict=True) == parent, "Scratch root changed")
+    work = Path(tempfile.mkdtemp(prefix="media-recovery-", dir=parent))
+    identity = work.stat()
+    print(f"Owned test root: {work}", flush=True)
+    try:
+        result = qualify(exe, work)
+    finally:
+        require(work.parent == parent and work.resolve(strict=True) == work
+                and os.path.samestat(identity, work.stat()), "Scratch directory identity changed")
+        for entry in work.rglob("*"):
+            require(not entry.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                    "Refusing to clean redirected entries")
+        shutil.rmtree(work)
+        require(not work.exists(), "Scratch cleanup failed")
+    print(json.dumps(dict(result, native_sha256=digest(exe.read_bytes()), removed=True)))
+
+
+if __name__ == "__main__":
+    main()

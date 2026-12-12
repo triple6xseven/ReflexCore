@@ -1,5 +1,9 @@
 # Windows acceptance measurements
 
+## PNG publication and queue
+
+Run `py -3 -B tasks/Test-BrowserMediaRecovery.py --exe target/release/reflexcore.exe` on Windows. Use only its generated folder and local HTTP origin. Count actual requests and independently read output identity and bytes, including cancellation, forced exit, duplicate, conflict, pause and fresh-process resume. The Rust test `verify_exact_publication_only_after_owner_loss` terminates a child on either side of the final rename and tests replacement with identical bytes, changed bytes, a switched directory, repeated recovery and corrupted state. These checks do not measure public network speed or guarantee power-loss recovery. Run the existing isolated Chrome witness separately for the paired Studio controls.
+
 ## Browser window inventory
 
 Run `node tasks/Test-ChromeLocalPage.mjs --inventory` on a Windows machine with an isolated Chrome fixture. Sample 10, 40 and 80 real tabs including lightweight blank tabs. Verify the window membership independently before and after each series. Record the first observation separately, then the median and nearest-rank p95 of 21 popup-to-worker requests. This measures the tab API and extension messaging. It excludes user approval, WPF startup, Native Messaging, media scanning, fixture preparation and CDP overhead. The first call at each scale does not guarantee a cold worker. Use `--studio` separately to test the signed end-to-end exchange.

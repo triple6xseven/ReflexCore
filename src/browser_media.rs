@@ -1,7 +1,11 @@
-//! Manual, single-file PNG save. Studio authorizes the selected document,
+//! Individually approved PNG transfers. Studio authorizes the selected document,
 //! its same-origin currentSrc and destination. The native worker independently
 //! restricts transport, publication and readback. It never uses browser cookies.
+mod journal;
+mod queue;
 use crate::{local_files as scope, task_integrity};
+pub(crate) use queue::command;
+use queue::{Queue, MAX_JOBS};
 use reqwest::{header, Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -26,7 +30,7 @@ const TARGET: &str = "Choose an accessible local folder and a PNG file name.";
 const WRITE: &str = "The temporary image could not be saved or verified.";
 type Checked<T> = Result<T, &'static str>;
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     url: String,
@@ -359,17 +363,20 @@ impl Witness {
     }
 }
 
-async fn save(req: Request, stop: &watch::Receiver<()>) -> Checked<Reply> {
+async fn save(
+    journal: &journal::Journal,
+    job: &queue::Job,
+    stop: &watch::Receiver<()>,
+) -> Checked<Reply> {
+    let req = &job.request;
     let url = source(&req.url)?;
-    let (_parent, output) = destination(&req.output)?;
+    let (parent, output) = destination(&req.output)?;
+    job.check_parent(&parent)?;
     active(stop)?;
     let mut response = get(url).await?;
     active(stop)?;
     let expected = response.content_length();
-    let scratch = output.with_file_name(format!(
-        ".reflex-media-{}.partial",
-        task_integrity::run_id()
-    ));
+    let scratch = output.with_file_name(format!(".reflex-media-{}.partial", job.id));
     let mut stage = scope::StagedFile::create(scratch).map_err(|_| WRITE)?;
     let identity = scope::file_identity(&stage.file).map_err(|_| WRITE)?;
     let mut hash = Sha256::new();
@@ -413,9 +420,8 @@ async fn save(req: Request, stop: &watch::Receiver<()>) -> Checked<Reply> {
         Err(_) => return Err(COLLISION),
     }
     active(stop)?;
-    stage
-        .publish(&output)
-        .map_err(|_| "The PNG could not be published. Check the destination.")?;
+    queue::seal(journal, &job.id, identity, &witness)?;
+    queue::publish(journal, &job.id, &mut stage, &output, stop)?;
     // No cancellation point after publication. Account for the effect even
     // if the caller disconnected while Windows was completing the rename.
     if witness.verify(&output, identity).is_err() {
@@ -443,19 +449,27 @@ fn execute() -> Checked<Reply> {
         .enable_all()
         .build()
         .map_err(|_| "Could not start the download worker.")?;
+    active(&stop)?;
+    let journal = journal::Journal::open()?;
+    let (_lease, job) = queue::manual(&journal, req)?;
     let reply = runtime.block_on(async {
         tokio::select! {
             biased;
             _ = disconnected.changed() => Err(CANCEL),
             _ = tokio::time::sleep(Duration::from_secs(30)) => Err("Image download timed out."),
-            result = save(req, &stop) => result,
+            result = save(&journal, &job, &stop) => result,
         }
     });
     runtime.shutdown_timeout(Duration::from_millis(100));
-    reply
+    Ok(queue::finish(&journal, &job.id, reply).unwrap_or_else(|_| {
+        let mut reply =
+            Reply::failure("Receipt unavailable. Check interrupted saves before retrying.");
+        reply.status = "unconfirmed";
+        reply
+    }))
 }
 
-pub(crate) fn run() -> crate::Result<()> {
+fn run() -> crate::Result<()> {
     let reply = execute().unwrap_or_else(Reply::failure);
     let mut out = io::stdout().lock();
     serde_json::to_writer(&mut out, &reply)?;

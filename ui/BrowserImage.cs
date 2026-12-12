@@ -27,56 +27,49 @@ public sealed partial class StudioWindow
         public bool Fresh => (BrowserUtcNow() - sampled).TotalSeconds is >= 0 and <= 60;
     }
 
-    // The operator has seen the address and selected an output. Browser data
-    // stays off the command line. The native worker owns all file operations.
-    static async Task<string> SaveBrowserPng(string root, string url, string output, int width,
-        int height, CancellationToken token)
+    // Only the operator's reviewed image and chosen output travel over stdin.
+    static byte[] PngRequest(string url, string output, int width, int height)
     {
-        const string uncertain = "Save unconfirmed. Check the destination before trying again.";
-        var json = new JavaScriptSerializer { MaxJsonLength = 8192, RecursionLimit = 3 };
+        var json = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 3 };
         byte[] line = Encoding.UTF8.GetBytes(json.Serialize(new { url, output, width, height }) + "\n");
-        if (line.Length > 8192) return "Choose a shorter file path.";
-        var start = new ProcessStartInfo
-        {
-            FileName = Path.Combine(root, "target", "release", "reflexcore.exe"),
-            Arguments = "browser save-png",
-            WorkingDirectory = root,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
+        if (line.Length > 8192) throw new MediaCommandException("Choose a shorter file path.");
+        return line;
+    }
+
+    static ProcessStartInfo MediaStart(string root, string operation) => new()
+    {
+        FileName = Path.Combine(root, "target", "release", "reflexcore.exe"),
+        Arguments = "browser " + operation,
+        WorkingDirectory = root,
+        CreateNoWindow = true,
+        UseShellExecute = false
+    };
+
+    static async Task<string> MediaReply(string root, string operation, byte[] request,
+        int limit, int timeout, CancellationToken token)
+    {
+        var start = MediaStart(root, operation);
+        start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
+        start.StandardOutputEncoding = start.StandardErrorEncoding = Encoding.UTF8;
         token.ThrowIfCancellationRequested();
-        using var worker = Process.Start(start);
+        using var worker = Process.Start(start) ?? throw new IOException();
         var input = worker.StandardInput.BaseStream;
         try
         {
-            var response = worker.StandardOutput.ReadLineAsync();
-            var errors = worker.StandardError.ReadToEndAsync();
-            await input.WriteAsync(line, 0, line.Length, token);
-            await input.FlushAsync(token);
-            // EOF requests cooperative cancellation. A completed publication can still win the race.
+            var response = ReadText(worker.StandardOutput, limit);
+            var errors = ReadText(worker.StandardError, 4096);
+            if (request != null)
+            {
+                await input.WriteAsync(request, 0, request.Length, token);
+                await input.FlushAsync(token);
+            }
+            // Only a foreground save holds stdin open for cooperative cancellation.
+            if (operation != "save-png") input.Dispose();
             using var registration = token.Register(() => input.Dispose());
-            bool exited = await Task.Run(() => worker.WaitForExit(45000));
+            bool exited = await Task.Run(() => worker.WaitForExit(timeout));
             if (!exited || worker.ExitCode != 0 || !String.IsNullOrEmpty(await errors))
-                return uncertain;
-            string receipt = await response;
-            if (String.IsNullOrEmpty(receipt) || receipt.Length > 1024) return uncertain;
-            var result = json.Deserialize<Dictionary<string, object>>(receipt);
-            if (result == null || result.Count != 4 ||
-                !result.TryGetValue("status", out var state) || state is not string status ||
-                !result.TryGetValue("reason", out var detail) || detail is not string reason ||
-                !result.TryGetValue("bytes", out var length) || length is not int bytes ||
-                !result.TryGetValue("sha256", out var digest) || digest is not string hash)
-                return uncertain;
-            if (status == "cancelled") return "Save cancelled before publication.";
-            if (status == "failed") return "Save failed. " + reason;
-            if (bytes is < 1 or > 8388608 || !Regex.IsMatch(hash, @"\A[a-f0-9]{64}\z")) return uncertain;
-            string label = status switch { "verified" => "Verified PNG", "duplicate" => "Matching PNG already exists", _ => "" };
-            return label == "" ? uncertain : $"{label} · {bytes:N0} bytes · SHA-256 {hash}\n{output}";
+                throw new IOException();
+            return await response;
         }
         finally
         {
@@ -88,5 +81,39 @@ public sealed partial class StudioWindow
                 await Task.Run(() => worker.WaitForExit(2000));
             }
         }
+
+        static async Task<string> ReadText(StreamReader stream, int max)
+        {
+            var buffer = new char[4096];
+            var text = new StringBuilder();
+            int read;
+            while ((read = await stream.ReadAsync(buffer, 0, buffer.Length)) != 0)
+            {
+                if (text.Length + read > max) throw new InvalidDataException();
+                text.Append(buffer, 0, read);
+            }
+            return text.ToString();
+        }
+    }
+
+    static async Task<string> SaveBrowserPng(string root, string url, string output, int width,
+        int height, CancellationToken token)
+    {
+        const string uncertain = "Save unconfirmed. Use Check interrupted in Media Hunter queue before retrying.";
+        var request = PngRequest(url, output, width, height);
+        string receipt = await MediaReply(root, "save-png", request, 1024, 45000, token);
+        var json = new JavaScriptSerializer { MaxJsonLength = 1024, RecursionLimit = 3 };
+        var result = json.Deserialize<Dictionary<string, object>>(receipt);
+        if (result == null || result.Count != 4 ||
+            !result.TryGetValue("status", out var state) || state is not string status ||
+            !result.TryGetValue("reason", out var detail) || detail is not string reason ||
+            !result.TryGetValue("bytes", out var length) || length is not int bytes ||
+            !result.TryGetValue("sha256", out var digest) || digest is not string hash)
+            return uncertain;
+        if (status == "cancelled") return "Save cancelled before publication.";
+        if (status == "failed") return "Save failed. " + reason;
+        if (bytes is < 1 or > 8388608 || !Regex.IsMatch(hash, @"\A[a-f0-9]{64}\z")) return uncertain;
+        string label = status switch { "verified" => "Verified PNG", "duplicate" => "Matching PNG already exists", _ => "" };
+        return label == "" ? uncertain : $"{label} · {bytes:N0} bytes · SHA-256 {hash}\n{output}";
     }
 }
