@@ -292,6 +292,7 @@ public sealed partial class StudioWindow
         {
             StopIndex();
             removal?.Cancel();
+            contentSearch?.Cancel();
             stopBeforeRestore = true;
             var validScopes = scopes.ItemsSource as Scope[] ?? Array.Empty<Scope>();
             foreach (var scope in validScopes)
