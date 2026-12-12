@@ -240,7 +240,7 @@ pub(super) fn size(path: &Path) -> u64 {
         .sum()
 }
 
-fn unique_link(file: &File) -> io::Result<bool> {
+pub(super) fn unique_link(file: &File) -> io::Result<bool> {
     use ::windows::Win32::{
         Foundation::HANDLE,
         Storage::FileSystem::{FileStandardInfo, GetFileInformationByHandleEx, FILE_STANDARD_INFO},

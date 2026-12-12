@@ -19,6 +19,22 @@ files and partial coverage remain visible. Cancellation and a changed snapshot
 prevent publishing stale results. Search stays within the selected snapshot
 and uses no model.
 
+Development builds with **Content** offer explicit whole-word search in the
+selected indexed folder. Enter one to eight distinct keywords and choose
+**Search content**. A file must contain all the keywords. The search samples
+the first 16 indexed TXT and Markdown files ordered by indexed entry ID and
+reads at most 64 KiB per file. It reports how many files it checked, any skipped
+files and whether more files were outside the sample. This is keyword search.
+The source text stays local. Studio shows matching paths and keyword counts.
+
+The worker holds the selected scope and each parent by handle, verifies file
+identity and current metadata, and reads only the inspected object. It skips
+hard-link aliases, unsupported text and files whose identity or metadata has
+changed. Results record what was read during the request. A new search or
+changed index generation retires the previous display. The keyword rules
+are shared with the [FIDX content experiment](../experiments/file-intelligence-native/README.md#selected-text-content).
+This command reuses the saved metadata index and needs no new index or model.
+
 Combining an extension with a location uses an optional index over the selected scope and its directories. Earlier databases keep their existing search behavior until the next successful snapshot prepares the index. The first page and exact match count use the same snapshot generation.
 
 Studio can show ordered results while the exact count is running. **Counting matches…** indicates that the current rows are available and the total is pending. A superseded search is cancelled. If counting fails after a page is shown, those cached rows remain visible and next-page navigation waits for a verified total.
