@@ -217,15 +217,24 @@ public sealed partial class StudioWindow
             table.ItemsSource = rows;
             AutomationProperties.SetName(table, "Recent media jobs");
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-            foreach (var (label, property, width) in new[] {
-                ("Status", "Status", 98), ("File", "Name", 0), ("Bytes", "Bytes", 80), ("Pixels", "Pixels", 94) })
+            foreach (var (label, property) in new[] {
+                ("Status", "Status"), ("File", "Name"), ("Bytes", "Bytes"), ("Pixels", "Pixels") })
             {
                 var column = new DataGridTextColumn
                 {
                     Header = label, Binding = new Binding(property) { StringFormat = property == "Bytes" ? "{0:N0}" : null, TargetNullValue = "—" },
-                    MinWidth = 65, CanUserSort = property != "Pixels",
-                    Width = width == 0 ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(width)
+                    MinWidth = property == "Name" ? 100 : 52, CanUserSort = property != "Pixels",
+                    Width = property == "Name" ? new DataGridLength(1, DataGridLengthUnitType.Star) : DataGridLength.Auto
                 };
+                // Leave room for the original format at narrow widths. The row
+                // tooltip retains the full name for exceptionally long paths.
+                if (property == "Name")
+                    column.ElementStyle = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle)
+                    {
+                        Setters = { new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap),
+                            new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis),
+                            new Setter(MaxHeightProperty, 40.0) }
+                    };
                 if (label != "Status" && !WidgetSettings.Bool(saved, label, true)) column.Visibility = Visibility.Collapsed;
                 table.Columns.Add(column);
             }
@@ -493,7 +502,7 @@ public sealed partial class StudioWindow
                 Describe($"{state}  ·  {queued} queued  ·  {jobs.Count(item => item.Status == "verified")} verified");
                 var current = jobs.FirstOrDefault(item => item.Status is "downloading" or "verifying") ?? jobs.FirstOrDefault();
                 latest.Text = current == null ? "Add an image from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
-                latest.ToolTip = current?.Reason;
+                latest.ToolTip = current == null ? null : $"{current.Name}\n{current.Reason}";
                 empty.Text = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review an image." : report.Automatic;
                 empty.Visibility = mode == 0 && current == null ? Visibility.Visible : Visibility.Collapsed;
                 table.Visibility = mode == 0 && current != null ? Visibility.Visible : Visibility.Collapsed;
