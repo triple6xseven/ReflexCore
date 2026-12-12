@@ -74,7 +74,7 @@ public sealed partial class StudioWindow
             header.Children.Add(status);
 
             var sectionBar = new WrapPanel { Margin = new Thickness(0, 8, 0, 2) };
-            string[] names = { "Search", "Storage", "Activity", "Statistics & Settings", "Content" };
+            string[] names = { "Search", "Storage", "Activity", "Statistics & Settings", "Content", "What changed?" };
             for (int i = 0; i < names.Length; i++)
             {
                 int index = i;
@@ -88,6 +88,7 @@ public sealed partial class StudioWindow
             views[2] = InformationView("Index activity", scanSummary, liveActivityText);
             views[3] = BuildStatistics();
             views[ContentSection] = BuildContentSearch();
+            views[DeltaSection] = BuildDelta();
             sectionView.Content = views[0];
             frame.Children.Add(sectionView);
             UpdateControls();
@@ -165,7 +166,7 @@ public sealed partial class StudioWindow
             return studio.LivingCard(search);
         }
 
-        void BuildResultsTable()
+        static Style ConfigureFileGrid(DataGrid results, string label)
         {
             results.Margin = new Thickness(0, 5, 0, 0);
             results.IsReadOnly = true;
@@ -187,7 +188,7 @@ public sealed partial class StudioWindow
             results.SetResourceReference(DataGrid.AlternatingRowBackgroundProperty, "SurfaceInset");
             VirtualizingPanel.SetVirtualizationMode(results, VirtualizationMode.Recycling);
             ScrollViewer.SetCanContentScroll(results, true);
-            AutomationProperties.SetName(results, "Indexed file search results");
+            AutomationProperties.SetName(results, label);
 
             var header = new Style(typeof(DataGridColumnHeader));
             header.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("Text")));
@@ -203,7 +204,12 @@ public sealed partial class StudioWindow
             chosen.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("Text")));
             rowStyle.Triggers.Add(chosen);
             results.RowStyle = rowStyle;
+            return textStyle;
+        }
 
+        void BuildResultsTable()
+        {
+            var textStyle = ConfigureFileGrid(results, "Indexed file search results");
             Column("Name", "name", "name", new DataGridLength(1, DataGridLengthUnitType.Star), 110);
             Column("Location", "directory", "path", new DataGridLength(1.25, DataGridLengthUnitType.Star), 135);
             Column("Size", nameof(Entry.DisplaySize), "size", new DataGridLength(94), 70);
@@ -294,7 +300,8 @@ public sealed partial class StudioWindow
         {
             var actions = new WrapPanel();
             remove = FileButton(actions, "Remove scope from index", () => _ = RemoveScope());
-            remove.ToolTip = "Remove cached metadata for the selected scope. The source files stay in place.";
+            remove.ToolTip = "Remove the selected scope and its Delta checkpoint. The source files stay in place.";
+            actions.Children.Add(Detail("Removing a scope also forgets its Delta checkpoint."));
             return InformationView("File index statistics", statistics, actions);
         }
 

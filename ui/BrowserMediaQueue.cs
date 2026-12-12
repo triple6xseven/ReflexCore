@@ -275,12 +275,25 @@ public sealed partial class StudioWindow
                 var state = job == null ? await MediaCommand(projectRoot, command)
                     : await ChangeMediaPriority(projectRoot, job, priority);
                 if (request != sequence) return;
+                ReportMedia(state);
+                if (state.Warning != null) logs.Record(OperationalEvent.MediaFailed);
+                else if (command != "media-status") logs.Record(command switch
+                {
+                    "media-priority" => OperationalEvent.MediaPriority,
+                    "pause-media" => OperationalEvent.MediaPaused,
+                    "resume-media" => OperationalEvent.MediaResumed,
+                    "stop-media" => OperationalEvent.MediaStopped,
+                    "recover-png" => OperationalEvent.MediaRecovery,
+                    "auto-disable" => OperationalEvent.MediaDisabled,
+                    _ => OperationalEvent.MediaChanged
+                });
                 Display(state, command);
                 if (Visible() && (state.Active || followLaunch)) refresh.Start();
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
                 if (request != sequence) return;
+                logs.Record(OperationalEvent.MediaFailed);
                 rows.Children.Clear();
                 hint.Text = "Use Refresh queue to check the latest result before starting another download.";
                 automatic.Text = "Automatic collection · Unconfirmed";

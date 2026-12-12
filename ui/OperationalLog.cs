@@ -8,6 +8,34 @@ namespace ReflexCore.Studio;
 internal enum OperationalEvent
 {
     StudioStarted,
+    ChromeConnecting,
+    ChromeRegistered,
+    ChromeRepair,
+    ChromeRemoved,
+    ChromeDisconnected,
+    ChromeWaiting,
+    ChromeVerified,
+    ChromeImage,
+    ChromeCancelled,
+    ChromeSetupFailed,
+    ChromeFailed,
+    MediaSave,
+    MediaSaved,
+    MediaDuplicate,
+    MediaQueued,
+    MediaRule,
+    MediaFailed,
+    MediaPriority,
+    MediaChanged,
+    MediaRecovery,
+    MediaPaused,
+    MediaResumed,
+    MediaStopped,
+    MediaDisabled,
+    DeltaSaved,
+    DeltaCompared,
+    DeltaForgotten,
+    DeltaFailed,
     LobbyStarting,
     LobbyReady,
     LobbyStopRequested,
@@ -50,6 +78,34 @@ internal sealed class OperationalLog
         var (severity, component, message) = evt switch
         {
             OperationalEvent.StudioStarted => ("INFO", "Studio", "Studio started."),
+            OperationalEvent.ChromeConnecting => ("INFO", "Chrome", "Registering the current-user link and waiting for profile approval."),
+            OperationalEvent.ChromeRegistered => ("INFO", "Chrome", "Verified the native host registration. Profile approval is still required."),
+            OperationalEvent.ChromeRepair => ("INFO", "Chrome", "Checked and registered the local Chrome link."),
+            OperationalEvent.ChromeRemoved => ("INFO", "Chrome", "Removed the current Chrome link."),
+            OperationalEvent.ChromeDisconnected => ("INFO", "Chrome", "Forgot the local profile pairing."),
+            OperationalEvent.ChromeWaiting => ("INFO", "Chrome", "Waiting for an approved browser observation."),
+            OperationalEvent.ChromeVerified => ("INFO", "Chrome", "Verified a signed Chrome window summary."),
+            OperationalEvent.ChromeImage => ("INFO", "Chrome", "Verified the signed selection. A download still needs approval."),
+            OperationalEvent.ChromeCancelled => ("INFO", "Chrome", "Browser check cancelled or expired."),
+            OperationalEvent.ChromeSetupFailed => ("WARN", "Chrome", "Host setup did not verify. Check Extension setup and repair."),
+            OperationalEvent.ChromeFailed => ("WARN", "Chrome", "The browser operation was not confirmed. Check the profile and pairing."),
+            OperationalEvent.MediaSave => ("INFO", "Media Hunter", "Saving and verifying a reviewed image."),
+            OperationalEvent.MediaDuplicate => ("INFO", "Media Hunter", "Verified an identical existing image. Nothing replaced."),
+            OperationalEvent.MediaSaved => ("INFO", "Media Hunter", "Verified the saved image."),
+            OperationalEvent.MediaQueued => ("INFO", "Media Hunter", "Received approval for a queued image."),
+            OperationalEvent.MediaRule => ("INFO", "Media Hunter", "Registered a bounded rule. Waiting for page approval."),
+            OperationalEvent.MediaFailed => ("WARN", "Media Hunter", "Media operation unconfirmed. Check the queue before retrying."),
+            OperationalEvent.MediaPriority => ("INFO", "Media Hunter", "Updated a waiting download priority."),
+            OperationalEvent.MediaChanged => ("INFO", "Media Hunter", "Observed a change in the download queue."),
+            OperationalEvent.MediaRecovery => ("INFO", "Media Hunter", "Checked interrupted publications. Inspect individual receipts."),
+            OperationalEvent.MediaPaused => ("INFO", "Media Hunter", "Pending downloads paused."),
+            OperationalEvent.MediaResumed => ("INFO", "Media Hunter", "Approved pending downloads can resume."),
+            OperationalEvent.MediaStopped => ("INFO", "Media Hunter", "Stop requested. Check final download receipts."),
+            OperationalEvent.MediaDisabled => ("INFO", "Media Hunter", "Automatic collection disabled."),
+            OperationalEvent.DeltaSaved => ("INFO", "Delta", "Saved the selected committed metadata checkpoint."),
+            OperationalEvent.DeltaCompared => ("INFO", "Delta", "Compared the saved checkpoint with a later observation."),
+            OperationalEvent.DeltaForgotten => ("INFO", "Delta", "Removed checkpoint metadata from the index."),
+            OperationalEvent.DeltaFailed => ("WARN", "Delta", "Comparison or checkpoint unavailable. Check the selected scope and generation."),
             OperationalEvent.LobbyStarting => ("INFO", "CS 1.6", "Starting the owned local lobby."),
             OperationalEvent.LobbyReady => ("INFO", "CS 1.6", "The owned local lobby reported ready."),
             OperationalEvent.LobbyStopRequested => ("INFO", "CS 1.6", "Stop requested for the owned local lobby."),
@@ -93,6 +149,8 @@ internal sealed class LogEntry
         string message, Guid? session, long? durationMs)
     {
         Id = id;
+        Event = evt;
+        Utc = time;
         Severity = severity;
         Component = component;
         Line = time.ToString("yyyy-MM-dd HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) + "  " +
@@ -102,6 +160,8 @@ internal sealed class LogEntry
     }
 
     internal long Id { get; }
+    internal OperationalEvent Event { get; }
+    internal DateTime Utc { get; }
     public string Severity { get; }
     public string Component { get; }
     public string Line { get; }

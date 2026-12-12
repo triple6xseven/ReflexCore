@@ -24,6 +24,8 @@ jobs:
           python -B tasks/Test-FileIntelligence-SearchSession.py target/release/reflexcore.exe
       - name: Verify atomic File Intelligence scope maintenance
         run: python -B tasks/Test-FileIntelligence-Scope.py target/release/reflexcore.exe
+      - name: Verify Delta checkpoints, scope identity and owned NTFS changes
+        run: python -B tasks/Test-FileIntelligence-Delta.py target/release/reflexcore.exe
       - name: Verify Agent indexed search and fresh file identity
         run: python -B tasks/Test-AgentIndexedSearch.py target/release/reflexcore.exe
       - name: Verify scoped File Intelligence content search

@@ -160,6 +160,7 @@ public sealed partial class StudioWindow : Window
             }catch(System.IO.IOException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
              catch(UnauthorizedAccessException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
             mcpToggle.Put(System.IO.File.Exists(mcpEnabledPath));
+            ChangeActivitySharing();
             UpdateMcpLabel();
         };
         var mcpSettings=LivingButton("MCP settings",()=>ShowMcpSettings(mcpSettingsPath));

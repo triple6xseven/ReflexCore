@@ -1,5 +1,6 @@
 mod agent;
 mod content;
+mod delta;
 mod explorer;
 mod keywords;
 mod live;
@@ -993,6 +994,9 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         println!("{output}");
         return Ok(());
     }
+    if matches!(args, [operation] if operation == "delta") {
+        return delta::run(&read_request()?);
+    }
     if let [operation] = args {
         if matches!(operation.as_str(), "agent-scopes" | "agent-search" | "agent-largest-log") {
             return agent::run(operation, &read_request()?);
@@ -1020,7 +1024,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                 operation.as_str()
             }
             _ => return Err(
-                "Expected files scan, search, search-preview, search-session, scopes, inspect, storage, remove, monitor, or watch"
+                "Expected files scan, search, search-preview, search-session, scopes, inspect, storage, delta, remove, monitor, or watch"
                     .into(),
             ),
         };

@@ -1,5 +1,15 @@
 # Reflex File Intelligence
 
+## What changed?
+
+On the development branch, open **File Intelligence**, select an indexed folder and choose **What changed?**. Type a short name and use **Save checkpoint**. After you run **Refresh scope**, choose **Compare changes**. With **Compare on refresh** checked, Studio can also compare newly committed observations for the selected scope after you open the checkpoint in this session. It starts no scans. This control is separate from Live monitoring.
+
+Reflex Delta compares the checkpoint with a newer observation of the same identified root. Both times and coverage refer to indexed observations. A missing entry is a difference between two snapshots. An identity found under another name can be a hard link, so both names remain uncertain. A changed identity at the same path counts as a replacement. A metadata change does not establish a content edit.
+
+The summary covers all changes within the supported scope. Inspect up to 200 changed entries and up to 20 direct directory size changes. Logical bytes count each file identity once. Incomplete coverage or unreliable identities can suppress size totals. Free space, physical allocation and the process responsible for a change cannot be inferred.
+
+One checkpoint per scope fits up to 20,000 files and 4 MiB of serialized metadata in the existing local database. A save replaces the previous checkpoint only after confirmation and successful commit. **Forget checkpoint…** removes this metadata. It leaves the indexed folder alone. No file copies, recovery of old contents, model or MCP connection are required. Preview 5 predates Delta.
+
 File Intelligence is a Windows Studio workspace for searching a saved local metadata index and reviewing storage. Windows Preview 5 includes this workspace. The public Windows Preview 4 predates it. [Download Preview 5 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/ReflexCore-Setup-win-x64.exe).
 
 1. In Studio, open **File Intelligence**, select **Index folder or drive…**, and choose a folder on a fixed local drive.

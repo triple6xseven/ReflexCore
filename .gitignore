@@ -69,6 +69,9 @@
 !/tasks/Test-Handoff.ps1
 !/tasks/Test-FileIntelligence.py
 !/tasks/Test-FileIntelligence-Live.py
+!/tasks/Test-FileIntelligence-Delta.py
+!/tasks/Test-StudioDelta.ps1
+!/tasks/StudioDeltaFixture.cs
 !/tasks/Test-FileIntelligence-Preview.py
 !/tasks/Test-FileIntelligence-SearchSession.py
 !/tasks/Test-FileIntelligence-Scope.py

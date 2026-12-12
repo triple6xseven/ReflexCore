@@ -172,14 +172,83 @@ namespace ReflexCore.Bridge
                 Tool("compare_combat_runs","Compare a completed baseline and candidate from the same controlled scenario and suite.",
                     new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"}),
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
+                    Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter and Delta counts. No files, paths or scanning.",new[]{"packet"}),
                     Tool("get_usage_status","Read the local usage snapshot. Pass refresh to query the signed-in account.",new[]{"packet"},null,new[]{"refresh"}),
                     Tool("get_validation_evidence","Check the local development release against current build inputs.",new[]{"build","profile","worktree_recovery_test","runtime_build","runtime_composition"},null,new[]{"cwd","branch","historical_head"})} : new object[0]).ToArray();
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint pid);
+
+        object StudioActivity()
+        {
+            // Developer-only, passive read from the exact running installation.
+            // There is no request body and no way to start Studio or run a scan.
+            try
+            {
+                var marker=Path.Combine(root,"data","bridge","supervisor-Studio.txt");
+                var record=new FileInfo(marker);
+                if(!record.Exists || record.Length<1 || record.Length>256 ||
+                    (record.Attributes & FileAttributes.ReparsePoint)!=0) throw new IOException();
+                var text=File.ReadAllText(marker);
+                var fields=text.Split(' ');
+                Guid generation;
+                int pid;
+                long ticks;
+                if(fields.Length!=4 || fields[0]!="reflexcore.supervisor.v1" ||
+                    !Int32.TryParse(fields[1],out pid) || pid<=0 || !Int64.TryParse(fields[2],out ticks) ||
+                    !Guid.TryParseExact(fields[3],"N",out generation)) throw new IOException();
+                using(var studio=Process.GetProcessById(pid))
+                using(var self=Process.GetCurrentProcess())
+                using(var pipe=new System.IO.Pipes.NamedPipeClientStream(".","ReflexCore.Studio.Activity."+generation.ToString("N"),
+                    System.IO.Pipes.PipeDirection.In,System.IO.Pipes.PipeOptions.Asynchronous,
+                    System.Security.Principal.TokenImpersonationLevel.Identification))
+                {
+                    if(studio.HasExited || studio.SessionId!=self.SessionId ||
+                        studio.StartTime.ToUniversalTime().Ticks!=ticks ||
+                        !String.Equals(studio.MainModule.FileName,Path.Combine(root,"ui","bin","Release","net48","ReflexCore.StudioHost.exe"),
+                            StringComparison.OrdinalIgnoreCase)) throw new IOException();
+                    pipe.Connect(500);
+                    uint server;
+                    if(!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out server) || server!=(uint)pid)
+                        throw new IOException();
+                    var bytes=new byte[16385];
+                    var clock=Stopwatch.StartNew();
+                    int used=0;
+                    while(used<bytes.Length)
+                    {
+                        var read=pipe.ReadAsync(bytes,used,bytes.Length-used);
+                        var ms=1500-(int)clock.ElapsedMilliseconds;
+                        if(ms<=0 || !read.Wait(ms)) throw new IOException();
+                        if(read.Result==0) break;
+                        used+=read.Result;
+                    }
+                    if(used==0 || used==bytes.Length || studio.HasExited || File.ReadAllText(marker)!=text ||
+                        !File.Exists(Path.Combine(settings,"mcp.enabled"))) throw new IOException();
+                    var result=Object(json.DeserializeObject(new UTF8Encoding(false,true).GetString(bytes,0,used)));
+                    if(result.Count!=6 || !Equals(Get(result,"generation"),fields[3]) ||
+                        !Equals(Get(result,"schema"),"reflexcore.studio.activity.v1") ||
+                        !(Get(result,"events") is object[]) || ((object[])result["events"]).Length>32 ||
+                        !(Get(result,"sampled_utc_ms") is long)) throw new IOException();
+                    long now=(DateTime.UtcNow.Ticks-621355968000000000L)/10000;
+                    long age=now-(long)result["sampled_utc_ms"];
+                    if(age<0 || age>3000) throw new IOException();
+                    return new {packet=result};
+                }
+            }
+            catch(Exception)
+            {
+                return new {packet=new {state="unavailable",next_action="Open the installed Studio and enable MCP, logging and Share activity with MCP. Then retry."}};
+            }
         }
 
         object Call(string name,Dictionary<string,object> args)
         {
             switch(name)
             {
+                case "get_studio_activity":
+                    if(!developerTools || args.Count!=0)throw new ArgumentException("Only a local activity read is supported.");
+                    return StudioActivity();
                 case "get_development_context":
                 case "get_checkpoint":
                 case "get_usage_status":

@@ -67,8 +67,8 @@ public sealed partial class StudioWindow
         readonly StackPanel storageContent = new();
         readonly ContentControl sectionView = new();
         readonly Queue<double> querySamples = new();
-        readonly Button[] sections = new Button[ContentSection + 1];
-        readonly FrameworkElement[] views = new FrameworkElement[ContentSection + 1];
+        readonly Button[] sections = new Button[DeltaSection + 1];
+        readonly FrameworkElement[] views = new FrameworkElement[DeltaSection + 1];
         Button add, refresh, stopIndex, remove, previous, next, inspect, copyPath, openDirectory;
         CancellationTokenSource scan, removal, query, storage, inspection;
         Task<bool> scopeListing;
@@ -127,6 +127,7 @@ public sealed partial class StudioWindow
             storage?.Cancel();
             inspection?.Cancel();
             contentSearch?.Cancel();
+            StopDelta();
         }
 
         static JavaScriptSerializer Json() => new() { MaxJsonLength = JsonLimit, RecursionLimit = 16 };
@@ -227,6 +228,7 @@ public sealed partial class StudioWindow
             offset = 0;
             verified.Text = "";
             PresentMonitoring();
+            DeltaScopeChanged();
             if (shown) ShowSection(section);
             UpdateControls();
         }
@@ -251,6 +253,10 @@ public sealed partial class StudioWindow
             else storage?.Cancel();
             if (index != 0) inspection?.Cancel();
             if (index == 2 || index == 3) RenderScopeStats();
+            if (index == DeltaSection && deltaState == null && deltaWork == null && !deltaDelay.IsEnabled)
+                _ = RunDelta("status");
+            else if (index == DeltaSection && deltaState?.report is DeltaReport report && deltaResults.Children.Count == 0)
+                RenderDelta(report);
         }
 
         async Task ScanFolder(string root)
@@ -367,6 +373,8 @@ public sealed partial class StudioWindow
                         if (FindScope(target.id) == null)
                         {
                             monitorActivity.Remove(target.id);
+                            deltaKnown.Remove((target.id, target.root));
+                            deltaMuted.Remove((target.id, target.root));
                             status.Text = "Scope metadata is no longer in the index.";
                         }
                         else status.Text = failure ?? "The scope is still listed in the index.";
@@ -689,11 +697,13 @@ public sealed partial class StudioWindow
         void UpdateControls()
         {
             if (closed || add == null) return;
-            bool available = !closingMonitoring && scan == null && !removing && !listing && monitorChanges.Count == 0;
+            bool available = !closingMonitoring && scan == null && !removing && !listing && !deltaWriting && monitorChanges.Count == 0;
+            scopes.IsEnabled = !deltaWriting;
             add.IsEnabled = available;
             refresh.IsEnabled = remove.IsEnabled = available && selected != null;
             UpdateMonitoringControls();
             UpdateContentControls();
+            UpdateDeltaControls();
             PresentIndexProgress();
             stopIndex.IsEnabled = scan != null && !scan.IsCancellationRequested;
             previous.IsEnabled = page != null && offset > 0;
