@@ -88,6 +88,65 @@ pub(super) struct Job {
     sha256: String,
 }
 
+// A caller can repeat the visible queue row, never supply a path or digest.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MediaSelection {
+    id: String,
+    name: String,
+    bytes: u64,
+    width: u32,
+    height: u32,
+}
+
+pub(crate) struct Publication {
+    pub output: PathBuf,
+    pub directory: Identity,
+    pub file: Identity,
+    pub bytes: u64,
+    pub sha256: String,
+}
+
+impl MediaSelection {
+    pub(crate) fn retained(&self, home: &Path) -> Checked<Publication> {
+        if !valid_job_id(&self.id) || !(1..=BYTE_LIMIT).contains(&self.bytes) {
+            return Err(ERROR);
+        }
+        // Take a single read-only view. Release the queue lock before any
+        // source access. A retained completion still needs a fresh file check.
+        Journal::at(home)?.with(false, |queue| {
+            let mut matching = queue.jobs.iter().filter(|j| j.id == self.id);
+            let job = matching.next().ok_or(ERROR)?;
+            let request = &job.request;
+            if matching.next().is_some()
+                || job.status != "verified"
+                || job.cancelled
+                || job.bytes != self.bytes
+                || request.output.file_name().and_then(|f| f.to_str()) != Some(self.name.as_str())
+                || request.width != self.width
+                || request.height != self.height
+                || job.sha256.len() != 64
+            {
+                return Err(ERROR);
+            }
+            Ok(Publication {
+                output: request.output.clone(),
+                directory: job.folder,
+                file: job.stage.ok_or(ERROR)?,
+                bytes: job.bytes,
+                sha256: job.sha256.clone(),
+            })
+        })
+    }
+}
+
+fn valid_job_id(id: &str) -> bool {
+    id.len() == 56
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+}
+
 fn folder_id(folder: &scope::Directory) -> Checked<Identity> {
     let dir = folder.index_handle().map_err(|_| TARGET)?;
     Ok(scope::object_identity(dir).map_err(|_| TARGET)?.parts())
@@ -441,12 +500,7 @@ fn control(operation: &str) -> Checked<Value> {
     };
     let change = if operation == "media-priority" {
         let change: PriorityChange = read_input(io::stdin().lock(), "Invalid priority request.")?;
-        if change.id.len() != 56
-            || !change
-                .id
-                .bytes()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-        {
+        if !valid_job_id(&change.id) {
             return Err("Invalid download identifier.");
         }
         Some(change)

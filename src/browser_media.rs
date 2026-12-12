@@ -7,7 +7,7 @@ pub(crate) use photo::decode_jpeg;
 mod queue;
 use crate::{local_files as scope, task_integrity};
 use photo::Format;
-pub(crate) use queue::{automatic::watch_page, command};
+pub(crate) use queue::{automatic::watch_page, command, MediaSelection, Publication};
 use queue::{Queue, MAX_JOBS};
 use reqwest::{header, Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};

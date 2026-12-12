@@ -49,6 +49,10 @@ The server can change its response after Chrome loads a page. **Quality unknown*
 
 ## Media Hunter queue and recovery
 
+**Keep a verified download handy.** In **Agent → Media Hunter queue**, choose **Add to Shelf** on the saved image. [Choose a collection and confirm in Shelf](STUDIO.md#collect-files-on-reflex-shelf). Duplicate, unfinished and unconfirmed results do not offer this action. **Dismiss** leaves both the file and collection untouched.
+
+The local `shelf inventory` command accepts a `media` request with the existing owner capability, revision and collection ID. Its `job` field contains the exact job ID, name, byte count, width and height displayed by the queue. The [native reader](../src/browser_media/queue.rs) resolves a single verified entry in the protected history. [Shelf](../src/batch/shelf/inventory.rs) checks the original directory and file identities, size and digest. An expired history row, a new copy under the same name or an edited file requires a new review. This operation never contacts the website, resumes the queue or indexes the file.
+
 This experimental Windows workflow requires the matching development Studio and native runtime. Preview 5 does not contain it.
 
 1. Review an image as above. **Save image…** still saves immediately. **Queue image…** approves one background transfer to the name you choose. It can finish after Studio closes. The queue checks the original directory identity again before fetching.

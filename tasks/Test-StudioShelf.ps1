@@ -47,6 +47,59 @@ function Assert-ShelfPicture([byte[]]$Pixels) {
     return $view
 }
 
+function New-OwnedDownload {
+    # Serve exactly one generated WebP on an ephemeral loopback port. The
+    # ordinary native writer must create the receipt that Studio later uses.
+    $image = [IO.File]::ReadAllBytes($plain)
+    $output = Join-Path $inputs 'download.webp'
+    $server = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $client = $worker = $null
+    try {
+        $server.Start(1)
+        $incoming = $server.AcceptTcpClientAsync()
+        $info = [Diagnostics.ProcessStartInfo]::new($exe,'browser save-png')
+        $info.WorkingDirectory = $scratch
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardInput = $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+        $worker = [Diagnostics.Process]::Start($info)
+        $request = @{url="http://127.0.0.1:$($server.LocalEndpoint.Port)/download.webp";output=$output;width=2;height=1}
+        $wire = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Compress) + [char]10)
+        $worker.StandardInput.BaseStream.Write($wire,0,$wire.Length)
+        $worker.StandardInput.BaseStream.Flush()
+        if (!$incoming.Wait(8000)) { throw 'The local image request did not arrive.' }
+        $client = $incoming.Result
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = $stream.WriteTimeout = 4000
+        $reader = [IO.StreamReader]::new($stream,[Text.Encoding]::ASCII)
+        if ($reader.ReadLine() -cne 'GET /download.webp HTTP/1.1') { throw 'Unexpected request.' }
+        for ($count=0; $count -lt 32; $count++) {
+            $line = $reader.ReadLine()
+            if ($null -eq $line -or $line -match '^(Cookie|Authorization):') { throw 'Invalid fixture header.' }
+            if (!$line.Length) { break }
+        }
+        if ($count -ge 32) { throw 'Unexpected headers.' }
+        $headers = @('HTTP/1.1 200 OK','Content-Type: image/webp',"Content-Length: $($image.Length)",'Connection: close','','')
+        $head = [Text.Encoding]::ASCII.GetBytes(($headers -join ([char]13 + [string][char]10)))
+        $stream.Write($head,0,$head.Length)
+        $stream.Write($image,0,$image.Length)
+        $client.Close()
+        if (!$worker.WaitForExit(12000) -or $worker.ExitCode) { throw 'The fixture writer did not finish.' }
+        $result = $worker.StandardOutput.ReadToEnd() | ConvertFrom-Json
+        if ($result.status -cne 'verified' -or (Get-FileHash $output).Hash -cne (Get-FileHash $plain).Hash) {
+            throw 'The owned browser download did not verify.'
+        }
+    } finally {
+        $server.Stop()
+        if ($client) { $client.Close() }
+        if ($worker) {
+            if (!$worker.HasExited) { $worker.StandardInput.Close() }
+            if (!$worker.WaitForExit(3000)) { $worker.Kill(); $worker.WaitForExit() }
+            $worker.Dispose()
+        }
+    }
+}
+
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $inputsAndPngs = @(Get-FileHash -LiteralPath $alpha,$plain,"$complete\alpha.png","$complete\plain.png")
 $panel = Open-OwnedShelf
@@ -171,6 +224,37 @@ try {
         if ((Get-FileHash -LiteralPath $asset.Path).Hash -cne $asset.Hash) { throw 'Shelf changed an input or output.' }
     }
     Write-Host "Shelf controls verified. Open to ready $openMs ms. Two collections, four references, filter, check, compact, reopen, remove, preservation."
+
+    New-OwnedDownload
+    $downloadJournal = "$scratch\ReflexCore\MediaHunter\queue.bin"
+    $digest = (Get-FileHash $downloadJournal).Hash
+    $queue = Wait-BatchControl $window 'Media Hunter queue'
+    $queue.IsExpanded = $true
+    $show = Wait-BatchControl $queue 'Add to Shelf: download.webp'
+    Invoke-ShelfControl 'Compact'
+    $show.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    [void](Wait-BatchControl $panel 'Add download to collection')
+    if ((Wait-BatchControl $panel 'Pending download').Text -cne 'download.webp') { throw 'Wrong media review.' }
+    Invoke-ShelfControl 'Dismiss download'
+    Assert-ShelfRows @()
+    (Wait-BatchControl $queue 'Add to Shelf: download.webp').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Invoke-ShelfControl 'New collection'
+    (Wait-BatchControl $panel 'Collection name').Text = 'Downloads'
+    Invoke-ShelfControl 'Create collection'
+    Assert-ShelfRows @()
+    Invoke-ShelfControl 'Add download to collection'
+    Assert-ShelfRows @('download.webp')
+    if ($box.SelectedItem -cne 'Downloads' -or !$feedback.Text.StartsWith('Download verified') -or
+        (Find-BatchControl $panel 'Pending download')) { throw 'The media offer was not consumed once.' }
+    [void](Assert-ShelfPicture @(245,64,11,255,111,209,88,255))
+    $box.SelectedItem = 'Empty'
+    Assert-ShelfRows @()
+    $box.SelectedItem = 'Downloads'
+    Assert-ShelfRows @('download.webp')
+    $queue.IsExpanded = $false
+    if ($digest -cne (Get-FileHash $downloadJournal).Hash -or
+        (Get-FileHash "$inputs\download.webp").Hash -cne (Get-FileHash $plain).Hash) { throw 'Media handoff modified the source.' }
+    Write-Host 'Shelf download verified. Real queue row, compact offer, dismiss, new collection, explicit confirmation, selected pixels and unchanged publication.'
 } finally {
     if ($panel -and $panel.IsVisible) { $panel.Close() }
 }

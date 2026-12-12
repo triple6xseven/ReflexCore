@@ -72,6 +72,86 @@ def jpeg_sample():
         "AAAD//2Q==")
 
 
+def check_shelf(exe, profile, folder, options, calls, status, waiting, lookup):
+    """Freeze a real queue row and independently challenge each part of the transfer."""
+    secret = os.urandom(32).hex()
+    before = calls.copy()
+    journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
+    saved = journal.read_bytes()
+
+    def selection(row):
+        return {key: row[key] for key in ("id", "name", "bytes", "width", "height")}
+
+    def inventory(action, expected="ok", **payload):
+        wire = json.dumps(dict(action=action, owner=secret, **payload)).encode()
+        child = subprocess.run([str(exe), "shelf", "inventory"], input=wire, timeout=15, **options)
+        require(child.returncode == 0 and not child.stderr and secret.encode() not in child.stdout,
+                "Shelf transport or secret exposure")
+        state = json.loads(child.stdout)
+        require(state["status"] == expected, f"Shelf {action} expected {expected}, got {state['status']}")
+        return state
+
+    created = inventory("create", revision=0, name="From browser")
+    cid = created["collections"][0]["id"]
+    target = dict(id=cid, revision=created["revision"])
+    row = selection(lookup(status, "photo.webp"))
+    require(lookup(waiting, "photo.webp")["id"] == row["id"] and lookup(waiting, "photo.webp")["bytes"] == 0,
+            "The pending download and publication must share an exact job ID")
+    invalid = [dict(row, id="f" * 56), dict(row, name="saved.webp"), dict(row, width=65),
+               dict(row, height=33), dict(row, bytes=row["bytes"] + 1)]
+    for kind in ("duplicate", "cancelled", "failed"):
+        denied = next(item for item in status["jobs"] if item["status"] == kind)
+        invalid.append(selection(denied))
+    for candidate in invalid:
+        inventory("media", "unavailable", job=candidate, **target)
+    inventory("media", "invalid", job=dict(row, path=str(folder / row["name"])), **target)
+    inventory("media", "conflict", job=row, id=cid, revision=0)
+
+    download = folder / row["name"]
+    held = folder / "held.webp"
+    old = download.stat()
+    original = download.read_bytes()
+    download.rename(held)
+    inventory("media", "unavailable", job=row, **target)
+    download.write_bytes(original)
+    require(not os.path.samestat(old, download.stat()), "Expected distinct file identity")
+    inventory("media", "unavailable", job=row, **target)
+    download.unlink()
+    held.rename(download)
+    # Keep the original file but replace its parent. A digest and file ID
+    # alone cannot establish the approved directory.
+    prior = folder.with_name("prior")
+    folder.rename(prior)
+    folder.mkdir()
+    (prior / download.name).rename(download)
+    require(os.path.samestat(old, download.stat()), "Expected stable identity across directory move")
+    inventory("media", "unavailable", job=row, **target)
+    download.rename(prior / download.name)
+    folder.rmdir()
+    prior.rename(folder)
+    download.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    inventory("media", "unavailable", job=row, **target)
+    download.write_bytes(original)
+    require(os.path.samestat(old, download.stat()) and inventory("list") == created,
+            "Failed offers changed the collection or released an unexpected file")
+    started = time.perf_counter()
+    state = inventory("media", job=row, **target)
+    elapsed = round((time.perf_counter() - started) * 1000, 3)
+    [item] = state["collections"][0]["items"]
+    require(item["path"] == str(download) and item["bytes"] == len(original) and item["kind"] == "file"
+            and state["revision"] == created["revision"] + 1, "Wrong Shelf reference")
+    key = dict(id=cid, revision=state["revision"])
+    inventory("media", "invalid", job=row, **key)
+    inventory("media", "conflict", job=row, **target)
+    checked = inventory("check", item=item["id"], **key)
+    image = inventory("thumbnail", "preview", item=item["id"], **key)
+    require(checked == state and inventory("list") == state and image["source_width"] == row["width"]
+            and image["source_height"] == row["height"] and download.read_bytes() == original
+            and calls == before and journal.read_bytes() == saved, "Readback, network or journal drift")
+    return dict(added=1, refused=len(invalid) + 8, process_ms=elapsed, thumbnail=True,
+                journal_preserved=True, download_preserved=True, extra_requests=0)
+
+
 def qualify(exe, work):
     profile = work / "profile"
     folder = work / "images"
@@ -368,7 +448,8 @@ def qualify(exe, work):
                 require(job(recovered, name)["status"] == "verified"
                         and (folder / name).read_bytes() == samples["/" + name],
                         "Photo queue or recovery returned incorrect results")
-            return dict(active_stop=True, downloads=dict(calls), priority_http_order=observed,
+            shelf = check_shelf(exe, profile, folder, options, calls, recovered, waiting, job)
+            return dict(active_stop=True, downloads=dict(calls), priority_http_order=observed, shelf=shelf,
                         photo_manual=3, photo_rejections=6, photo_queue=2,
                         photo_sha256={"jpg": digest(jpeg), "webp": digest(webp)},
                         png_sha256={k: digest(v) for k, v in samples.items() if k.endswith(".png")},

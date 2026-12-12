@@ -43,6 +43,10 @@ public sealed partial class StudioWindow
         readonly DockPanel browse = new(), create = new(), confirm = new(), tools = new();
         readonly TextBlock prompt = Label("", 13), selectedPath = Label("", 12, "Sub");
         readonly TextBlock status = Detail("", 12), empty = Detail("");
+        readonly DockPanel incoming = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 7, 0, 0) };
+        readonly TextBlock download = Label("", 13);
+        readonly Button accept;
+        MediaQueueJob pending;
         readonly ListBox files = new();
         readonly DropArea drop = new();
         readonly Button mode, refresh, start, save, cancel, delete, import, check, copy, remove, batch, preview;
@@ -179,6 +183,16 @@ public sealed partial class StudioWindow
             Place(tools, find, Dock.Left);
             tools.Children.Add(filter);
             toolbar.Children.Add(tools);
+
+            var dismiss = ActionButton("Dismiss", DismissDownload, "Dismiss download");
+            accept = ActionButton("Add here", () => _ = Run("media"), "Add download to collection", true);
+            Place(incoming, dismiss, Dock.Right);
+            Place(incoming, accept, Dock.Right);
+            download.TextTrimming = TextTrimming.CharacterEllipsis;
+            download.TextWrapping = TextWrapping.NoWrap;
+            AutomationProperties.SetName(download, "Pending download");
+            incoming.Children.Add(download);
+            toolbar.Children.Add(incoming);
 
             AutomationProperties.SetName(status, "Shelf widget status");
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
@@ -344,8 +358,30 @@ public sealed partial class StudioWindow
             FitScreen();
         }
 
+        public bool OfferDownload(MediaQueueJob job)
+        {
+            if (closed || job?.Status != "verified" || (pending != null && pending.Id != job.Id)) return false;
+            pending = job;
+            if (compact) ToggleSize();
+            download.Text = job.Name;
+            download.ToolTip = $"{job.Name}\n{job.Width} × {job.Height} px · {job.Bytes:N0} bytes\nJob {job.Id}";
+            if (active == null && browse.IsVisible) status.Text = DropHint();
+            EnableActions();
+            return true;
+        }
+
+        void DismissDownload()
+        {
+            pending = null;
+            download.Text = "";
+            download.ToolTip = null;
+            if (browse.IsVisible) status.Text = DropHint();
+            EnableActions();
+        }
+
         string DropHint() => collection?.Items.Length == 32
             ? "Collection full. Remove a reference to make room."
+            : pending != null ? "Choose a collection and select Add here to recheck this download."
             : "Drop up to 16 local files · 64 MiB each · 24 h maximum";
 
         void Edit(DockPanel panel)
@@ -355,7 +391,6 @@ public sealed partial class StudioWindow
             browse.Visibility = panel == browse ? Visibility.Visible : Visibility.Collapsed;
             create.Visibility = panel == create ? Visibility.Visible : Visibility.Collapsed;
             confirm.Visibility = panel == confirm ? Visibility.Visible : Visibility.Collapsed;
-            tools.Visibility = collection != null && panel == browse && !compact ? Visibility.Visible : Visibility.Collapsed;
             start.Visibility = delete.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             actions.Visibility = collection != null && panel == browse ? Visibility.Visible : Visibility.Collapsed;
             cancel.Visibility = collection == null ? Visibility.Collapsed : Visibility.Visible;
@@ -378,7 +413,14 @@ public sealed partial class StudioWindow
         void EnableActions()
         {
             bool idle = active == null;
-            mode.IsEnabled = refresh.IsEnabled = idle;
+            mode.IsEnabled = idle && pending == null;
+            refresh.IsEnabled = idle;
+            incoming.Visibility = pending == null ? Visibility.Collapsed : Visibility.Visible;
+            incoming.IsEnabled = idle;
+            tools.Visibility = collection != null && browse.Visibility == Visibility.Visible && !compact && pending == null
+                ? Visibility.Visible : Visibility.Collapsed;
+            accept.IsEnabled = idle && pending != null && browse.Visibility == Visibility.Visible &&
+                collection != null && collection.Items.Length < 32;
             browse.IsEnabled = create.IsEnabled = confirm.IsEnabled = tools.IsEnabled = idle && snapshot != null;
             start.IsEnabled = snapshot != null && snapshot.Collections.Length < 16;
             delete.IsEnabled = collection != null;
@@ -487,6 +529,7 @@ public sealed partial class StudioWindow
                 _ = Run("list");
             else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None &&
                 collection != null && !browse.IsVisible) Edit(browse);
+            else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && pending != null) DismissDownload();
             else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None &&
                 name.IsKeyboardFocused && save.IsEnabled) _ = Run("create");
             else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control &&
@@ -555,7 +598,7 @@ public sealed partial class StudioWindow
                     studio.logs.Record(OperationalEvent.ShelfPreviewShown);
                     return;
                 }
-                var next = await ShelfInventory.Request(root, action, revision, id, item?.Id, title, paths, timeout.Token);
+                var next = await ShelfInventory.Request(root, action, revision, id, item?.Id, title, paths, timeout.Token, pending);
                 if (closed) return;
                 timeout.Token.ThrowIfCancellationRequested();
                 if (action == "check")
@@ -582,7 +625,17 @@ public sealed partial class StudioWindow
                 }
                 else
                 {
-                    if (action != "list") studio.logs.Record(OperationalEvent.ShelfInventoryChanged);
+                    if (action == "media")
+                    {
+                        var updated = next.Collections.FirstOrDefault(c => c.Id == id);
+                        var added = updated?.Items.Where(i => !collection.Items.Any(old => old.Id == i.Id)).ToArray();
+                        if (added == null || added.Length != 1 || updated.Items.Length != collection.Items.Length + 1 ||
+                            added[0].Kind != "file" || FileName(added[0]) != pending.Name || added[0].Bytes != pending.Bytes)
+                            throw new ShelfException("Download reference unconfirmed. Refresh Shelf before retrying.");
+                        DismissDownload();
+                        studio.logs.Record(OperationalEvent.ShelfDownloadAdded);
+                    }
+                    else if (action != "list") studio.logs.Record(OperationalEvent.ShelfInventoryChanged);
                     Apply(next, action, title);
                 }
             }
@@ -613,7 +666,7 @@ public sealed partial class StudioWindow
             string selected = Selected?.Id;
             if (action == "create")
                 target = next.Collections.FirstOrDefault(c => c.Name == title)?.Id;
-            if (action is "add" or "import")
+            if (action is "add" or "import" or "media")
                 selected = next.Collections.FirstOrDefault(c => c.Id == target)?.Items
                     .FirstOrDefault(i => !collection.Items.Any(old => old.Id == i.Id))?.Id;
             snapshot = next;
@@ -625,7 +678,7 @@ public sealed partial class StudioWindow
                 collections.ItemsSource = next.Collections.Select(c => c.Name).ToArray();
                 var current = next.Collections.FirstOrDefault(c => c.Id == target) ?? next.Collections.FirstOrDefault();
                 collections.SelectedIndex = current == null ? -1 : Array.IndexOf(next.Collections, current);
-                SelectCollection(current, selected, current?.Id != collection?.Id || action is "add" or "import");
+                SelectCollection(current, selected, current?.Id != collection?.Id || action is "add" or "import" or "media");
             }
             finally { updating = false; }
             status.Text = action switch
@@ -633,6 +686,7 @@ public sealed partial class StudioWindow
                 "remove" => "Reference removed. The file stays in place.",
                 "drop" => "Collection deleted. Files stay in place.",
                 "import" => "Saved Batch imported. Drag a file out to copy it.",
+                "media" => "Download verified and added. The original stays in place.",
                 "add" => "Files added. Drag a file out to copy it.",
                 _ => status.Text
             };
