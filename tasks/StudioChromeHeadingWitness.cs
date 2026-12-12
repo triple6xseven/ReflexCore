@@ -142,6 +142,35 @@ public static class StudioChromeHeadingWitness
             !result.Text.Contains("64 \u00d7 32") || !result.Text.Contains("Quality unknown") ||
             !result.Text.EndsWith("\n" + url, StringComparison.Ordinal))
             throw new InvalidOperationException("Studio did not show the selected image and its quality limits.");
+        // The draft must work without touching a folder or activating collection.
+        Press(automatic);
+        window.UpdateLayout();
+        var width = Find<TextBox>(window, "Min width (px)");
+        var height = Find<TextBox>(window, "Min height (px)");
+        var shape = Find<ComboBox>(window, "Image shape");
+        var formats = Find<ComboBox>(window, "Image formats");
+        var limit = Find<TextBox>(window, "Max images");
+        var choose = Find<Button>(window, "Choose folder and review\u2026");
+        var summary = Find<TextBlock>(window, "Collection filter summary");
+        if (width?.Text != "64" || height?.Text != "1" || shape?.SelectedIndex != 0 ||
+            formats?.SelectedIndex != 0 || limit?.Text != "16" || choose?.IsEnabled != true || summary == null)
+            throw new InvalidOperationException("The initial collection rule did not match the reviewed image.");
+        limit.Text = "17";
+        if (choose.IsEnabled) throw new InvalidOperationException("A rule exceeded its image budget.");
+        limit.Text = "5";
+        width.Text = "2560";
+        height.Text = "1440";
+        shape.SelectedIndex = 1;
+        formats.SelectedIndex = 1;
+        if (!choose.IsEnabled || !summary.Text.Contains("landscape") ||
+            !summary.Text.Contains("PNG only") || !summary.Text.Contains("5 images"))
+            throw new InvalidOperationException("Missing the approved rule limits.");
+        height.Text = "4000";
+        if (choose.IsEnabled) throw new InvalidOperationException("An impossible size reached folder selection.");
+        Press(Find<Button>(window, "Close filters"));
+        window.UpdateLayout();
+        if (width.IsVisible || !save.IsEnabled || !automatic.IsEnabled)
+            throw new InvalidOperationException("Closing filters affected the image review.");
         // A verified selection is not authorization to open a save dialog or write a file.
         return true;
     }

@@ -1,0 +1,114 @@
+using System;
+using System.Globalization;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    // Capture a draft once. Confirmation and the signed site approval use the same values.
+    sealed class PageRule
+    {
+        internal readonly int Width, Height, Limit;
+        internal readonly string Shape;
+        internal readonly bool Photos;
+        internal PageRule(int width, int height, int limit, string shape, bool photos)
+        {
+            Width = width;
+            Height = height;
+            Limit = limit;
+            Shape = shape;
+            Photos = photos;
+        }
+
+        internal string Summary => $"At least {Width:N0} × {Height:N0} px · {(Shape == "any" ? "any shape" : Shape)} · " +
+            (Photos ? "PNG, JPEG, static WebP" : "PNG only") + $" · up to {Limit} " + (Limit == 1 ? "image" : "images");
+    }
+
+    (StackPanel Panel, Action<int> Open) CreatePageRuleEditor(Func<PageRule, Task> confirm)
+    {
+        var panel = new StackPanel { Visibility = Visibility.Collapsed };
+        var fields = new WrapPanel();
+        void Field(string name, FrameworkElement control)
+        {
+            AutomationProperties.SetName(control, name);
+            var group = new StackPanel { Margin = new Thickness(0, 3, 10, 4) };
+            group.Children.Add(Detail(name, 12));
+            Space(group, control, 3);
+            fields.Children.Add(group);
+        }
+        TextBox NumberField(string name, int digits)
+        {
+            var box = new TextBox { MinWidth = 94, MaxLength = digits };
+            box.SetResourceReference(StyleProperty, "LivingInput");
+            Field(name, box);
+            return box;
+        }
+        var width = NumberField("Min width (px)", 4);
+        var height = NumberField("Min height (px)", 4);
+        var shape = new ComboBox { ItemsSource = new[] { "Any", "Landscape", "Portrait", "Square" }, MinWidth = 116 };
+        Field("Image shape", shape);
+        var formats = new ComboBox { ItemsSource = new[] { "All supported", "PNG only" }, MinWidth = 139 };
+        Field("Image formats", formats);
+        var limit = NumberField("Max images", 2);
+        var note = Detail("");
+        AutomationProperties.SetName(note, "Collection filter summary");
+        AutomationProperties.SetLiveSetting(note, AutomationLiveSetting.Polite);
+        PageRule draft = null;
+        var choose = LivingButton("Choose folder and review…", async () =>
+        {
+            if (draft != null) await confirm(draft);
+        });
+        void Validate()
+        {
+            draft = null;
+            choose.IsEnabled = false;
+            bool Number(TextBox field, int max, out int n) => int.TryParse(field.Text, NumberStyles.None,
+                CultureInfo.InvariantCulture, out n) && n > 0 && n <= max;
+            if (!Number(width, 8192, out int w) || !Number(height, 8192, out int h) ||
+                !Number(limit, 16, out int count) || shape.SelectedIndex < 0 || formats.SelectedIndex < 0)
+            {
+                note.Text = "Enter 1–8,192 pixels on each side and a limit of 1–16 images.";
+                return;
+            }
+            int x = w, y = h;
+            string kind = ((string)shape.SelectedItem).ToLowerInvariant();
+            if (kind == "landscape") x = Math.Max(x, y + 1);
+            if (kind == "portrait") y = Math.Max(y, x + 1);
+            if (kind == "square") x = y = Math.Max(x, y);
+            if (x > 8192 || y > 8192 || x * y > 8_000_000)
+            {
+                note.Text = "No image of that shape fits the 8 million pixel limit. Lower the minimum size.";
+                return;
+            }
+            draft = new PageRule(w, h, count, kind, formats.SelectedIndex == 0);
+            note.Text = draft.Summary;
+            choose.IsEnabled = true;
+        }
+        foreach (var box in new[] { width, height, limit }) box.TextChanged += (_, _) => Validate();
+        foreach (var list in new[] { shape, formats }) list.SelectionChanged += (_, _) => Validate();
+        Space(panel, Heading("Collect from this site", 15), 6);
+        Space(panel, fields, 4);
+        Space(panel, note, 3);
+        var buttons = new WrapPanel();
+        choose.Margin = new Thickness(0, 0, 8, 3);
+        buttons.Children.Add(choose);
+        buttons.Children.Add(LivingButton("Close filters", () => panel.Visibility = Visibility.Collapsed));
+        Space(panel, buttons, 5);
+        void Open(int selectedWidth)
+        {
+            width.Text = selectedWidth.ToString(CultureInfo.InvariantCulture);
+            height.Text = "1";
+            limit.Text = "16";
+            shape.SelectedIndex = formats.SelectedIndex = 0;
+            Validate();
+            panel.Visibility = Visibility.Visible;
+            panel.UpdateLayout();
+            panel.BringIntoView();
+        }
+        return (panel, Open);
+    }
+}

@@ -39,14 +39,21 @@
     <p>Choose a visible PNG, JPEG or WebP from this site. Studio checks the format on save. Still images only.</p>
     <button id="png-scan" type="button">Scan page</button>
     <div id="png-list" hidden>
-      <label for="png-size">Minimum image width</label>
-      <select id="png-size">
-        <option value="0">Any width</option>
-        <option value="640">640 px</option>
-        <option value="1280">1280 px</option>
-        <option value="1920">1920 px</option>
-        <option value="2560">2560 px</option>
-      </select>
+      <fieldset id="png-filters">
+        <legend>Filter this scan</legend>
+        <div>
+          <label>Min width · px<input id="png-size" type="number" inputmode="numeric" min="1" max="8192" placeholder="Any"></label>
+          <label>Min height · px<input id="png-height" type="number" inputmode="numeric" min="1" max="8192" placeholder="Any"></label>
+          <label>Shape<select id="png-shape">
+            <option value="any">Any shape</option><option value="landscape">Landscape</option>
+            <option value="portrait">Portrait</option><option value="square">Square</option>
+          </select></label>
+          <label>File type<select id="png-format">
+            <option value="any">All supported</option><option>PNG</option><option>JPEG</option><option>WebP</option>
+          </select></label>
+        </div>
+        <button type="button" id="png-clear">Clear filters</button>
+      </fieldset>
       <p id="png-origin"></p>
       <div id="png-results" role="radiogroup" aria-label="Image addresses"></div>
       <button id="png-send" type="button" disabled>Send selection to Studio</button>

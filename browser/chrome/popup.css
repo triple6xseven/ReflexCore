@@ -65,6 +65,24 @@ h2 {
   margin-right: 4px;
 }
 
+#png-filters {
+  margin: 0 0 8px;
+  padding: 6px 9px 9px;
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+  border-radius: 9px;
+  min-width: 0;
+}
+
+#png-filters div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+#png-filters label {
+  min-width: 0;
+}
+
 #png-origin,
 #png-results {
   overflow-wrap: anywhere;
@@ -80,6 +98,7 @@ p {
 }
 
 input,
+select,
 li button {
   box-sizing: border-box;
   width: 100%;

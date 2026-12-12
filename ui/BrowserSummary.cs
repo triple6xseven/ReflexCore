@@ -46,6 +46,7 @@ public sealed partial class StudioWindow
         CancellationTokenSource active = null;
         Button pair = null, refresh = null, cancel = null, forget = null, review = null, saveImage = null, queueImage = null;
         Button automatic = null;
+        (StackPanel Panel, Action<int> Open) editor = default;
         var mediaQueue = CreateMediaQueue(() =>
         {
             // Return to the right step without sending a request or losing a current review.
@@ -117,8 +118,14 @@ public sealed partial class StudioWindow
         saveImage = LivingButton("Save image…", async () => await SaveSelection(false));
         queueImage = LivingButton("Queue image…", async () => await SaveSelection(true));
         queueImage.ToolTip = "Choose a destination and allow this download to continue after Studio closes.";
-        automatic = LivingButton("Set up auto collection…", async () => await ConfigureAutomatic());
-        automatic.ToolTip = "Use the reviewed site's address and this image's width as the minimum. Chrome approval is also required.";
+        editor = CreatePageRuleEditor(ConfigureAutomatic);
+        automatic = LivingButton("Set up auto collection…", () =>
+        {
+            if (selection == null || active != null) return;
+            if (editor.Panel.IsVisible) editor.Panel.Visibility = Visibility.Collapsed;
+            else editor.Open(selection.Width);
+        });
+        automatic.ToolTip = "Choose dimensions, shape, formats and a collection limit for this site. Chrome approval is required.";
         cancel = LivingButton("Cancel check", () => active?.Cancel());
         forget = LivingButton("Forget pairing", async () => await Forget());
         refresh.ToolTip = "Request fresh tab counts from the paired Chrome window.";
@@ -141,12 +148,14 @@ public sealed partial class StudioWindow
             remove.IsEnabled = active == null && !paired;
             refresh.IsEnabled = forget.IsEnabled = review.IsEnabled = active == null && paired;
             automatic.IsEnabled = queueImage.IsEnabled = saveImage.IsEnabled = selection != null && active == null && paired;
+            editor.Panel.IsEnabled = automatic.IsEnabled;
         }
         void ClearSelection()
         {
             expiry.Stop();
             selection = null;
             selectionBinding = null;
+            editor.Panel.Visibility = Visibility.Collapsed;
             preview.Text = "";
             automatic.IsEnabled = queueImage.IsEnabled = saveImage.IsEnabled = false;
         }
@@ -160,7 +169,7 @@ public sealed partial class StudioWindow
             status.Text = "The pairing or image review changed. Review the image again.";
             return false;
         }
-        async Task ConfigureAutomatic()
+        async Task ConfigureAutomatic(PageRule filters)
         {
             var image = selection;
             if (active != null || image == null) return;
@@ -176,8 +185,8 @@ public sealed partial class StudioWindow
                 var owner = new StudioDialogOwner(new System.Windows.Interop.WindowInteropHelper(this).Handle);
                 if (picker.ShowDialog(owner) != Forms.DialogResult.OK || !StillApproved(image, out _)) return;
                 string folder = picker.SelectedPath;
-                string details = $"Site   {origin}\nFolder   {folder}\nMinimum width   {image.Width:N0} pixels\n\n" +
-                    "Allow up to 16 direct PNG, JPEG or static WebP images from this site on one top-level page for up to 30 minutes. " +
+                string details = $"Site   {origin}\nFolder   {folder}\n{filters.Summary}\n\n" +
+                    "Allow collection on one top-level page for up to 30 minutes. " +
                     "Downloads can continue after Studio closes. Existing files are never replaced.\n\n" +
                     "This replaces any existing rule and cancels its pending downloads. " +
                     "To start, you must also choose Watch this page in Chrome.\n\nEnable this rule?";
@@ -186,7 +195,8 @@ public sealed partial class StudioWindow
                 if (!StillApproved(image, out var extension)) return;
                 var json = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 3 };
                 var request = Encoding.UTF8.GetBytes(json.Serialize(new {
-                    origin, folder, min_width = image.Width, extension, token = selectionBinding, include_photos = true
+                    origin, folder, min_width = filters.Width, extension, token = selectionBinding, include_photos = filters.Photos,
+                    filter = new { min_height = filters.Height, shape = filters.Shape, max_images = filters.Limit }
                 }) + "\n");
                 if (request.Length > 8192) throw new MediaCommandException("Choose a shorter folder path.");
                 using var task = new CancellationTokenSource();
@@ -427,6 +437,7 @@ public sealed partial class StudioWindow
         Space(panel, result, 4);
         Space(panel, preview, 4);
         Space(panel, imageActions, 4);
+        Space(panel, editor.Panel, 4);
         Space(content, section, 4);
         Space(content, mediaQueue.Section, 4);
     }

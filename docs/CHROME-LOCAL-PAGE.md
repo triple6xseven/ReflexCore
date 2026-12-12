@@ -8,7 +8,7 @@ Use [the priority check](../tasks/Test-MediaPriority.ps1) with `-RuntimeRoot` on
 
 ## Check a Chrome window from Studio
 
-The development build includes ReflexCore Local Page 0.6.1. Preview 5 predates the browser bridge. Use a normal window in a Chrome profile you control. No PowerShell or extension ID entry is needed for a new connection.
+The development build includes ReflexCore Local Page 0.7.0. Preview 5 predates the browser bridge. Use a normal window in a Chrome profile you control. No PowerShell or extension ID entry is needed for a new connection.
 
 1. Open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**. In Chrome at `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and paste the path into the folder picker. Pin **ReflexCore Local Page**. Do this once for the matching extension folder. Chrome requires this [manual installation step](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
 2. In Studio choose **Connect Chrome**. This registers the matching native host for the current Windows user, verifies the registration and starts a private pairing request. Opening the panel alone changes nothing. No other profile is selected automatically.
@@ -37,7 +37,7 @@ Use the [Windows witness](../tasks/Test-ChromeLocalPage.mjs) with `--studio` to 
 Pair Studio and Chrome as above. This experimental Windows feature accepts a single image you are authorized to save.
 
 1. Choose **Agent → Chrome window summary → Review Chrome image** in Studio.
-2. On the desired page, open the Chrome toolbar extension. In **Media Hunter**, click **Scan page**. Optionally adjust **Minimum image width**. Choose a visible image by its dimensions and path, then click **Send selection to Studio**. This sends an address for review. It does not download the file.
+2. On the desired page, open the Chrome toolbar extension. In **Media Hunter**, click **Scan page**. Use **Filter this scan** to narrow the results by minimum width, minimum height, shape and file type. Filters apply to the bounded list already observed. Changing one clears your selection. Choose an image by dimensions and path, then click **Send selection to Studio**. This sends an address for review. It does not download the file.
 3. Review the displayed address within one minute. Click **Save image…** and choose a new local file name. The save operation sends one request to that address. An existing file is never overwritten. **Cancel check** or **Stop task** requests cancellation. A publication that already completed still needs its own readback.
 4. **Verified** followed by the format means the downloaded file passed decoding, dimension, size, file identity and SHA-256 checks. **Matching JPEG already exists**, for example, reports a byte-identical file at that destination. For an unconfirmed result, inspect the destination before retrying.
 
@@ -88,7 +88,11 @@ The command names retain their original `-png` suffix for compatibility across a
 
 Automatic collection starts **off**. A previous PNG-only rule stays limited to PNG. To include JPEG and static WebP, confirm a new rule in the matching Studio and start a new watch in Chrome. Use only a page and images you have permission to save. A Chrome pairing by itself gives no download permission.
 
-1. Use the paired **Review Chrome image** workflow above. In Studio choose **Set up auto collection…** while the review is fresh. Pick an existing local folder. Check the displayed origin and minimum width (the selected image width) and confirm. This replaces any earlier rule and cancels its pending automatic transfers.
+For five landscape images at least 2560 × 1440, enter **2560**, **1440**, **Landscape** and **5**. The rule counts distinct accepted addresses, including downloads that later fail. Check the **verified** count separately. Square images match neither Landscape nor Portrait. Chrome filters the selected pixels locally and Rust enforces the same limits before queue admission. These are size and shape checks. No subject recognition runs.
+
+**Compatibility.** Keep Studio, its native host and the unpacked extension together. The current build reads previous rules with the original height, shape and budget defaults. Before downgrading, drain wanted jobs and choose **Disable auto** in the updated build. A restrictive rule adds fields that older builds reject to avoid silently broadening collection.
+
+1. Use the paired **Review Chrome image** workflow above. In Studio choose **Set up auto collection…** while the review is fresh. The initial minimum width comes from the selected image. Set the minimum height, shape, formats and a limit of 1–16 images. Choose **Choose folder and review…** and select an existing local folder. Confirm the site, folder and rule. Replacing an earlier rule cancels its pending automatic transfers.
 2. On the desired page of that exact origin, open the Chrome extension and choose **Watch this page**. You can close the popup and Studio. A visible, matching image already on the page or loaded later can enter the queue. Open the toolbar again to check the watch. An address sent to Studio is not a verified download.
 3. Open **Agent → Media Hunter queue → Refresh queue** or **Show widget**. Only **verified** confirms the output. Names use `rc-` and a short URL digest. A rule accepts up to 16 different direct image addresses in 30 minutes. Once observed, a repeated address does not trigger a retry in this rule. Different addresses can return identical bytes.
 4. **Stop watching** in Chrome ends observation. **Disable auto** in Studio revokes the rule and requests cancellation of its unfinished automatic transfers. **Stop queue** additionally cancels queued background work. Pausing holds pending work after the current file. A paused or disabled rule refuses further admissions. Reopen the toolbar and start watching again after a pause, navigation, disconnect or browser restart. A disconnected transfer may need **Check interrupted**.
