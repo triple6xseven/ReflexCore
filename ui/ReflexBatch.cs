@@ -248,7 +248,7 @@ public sealed partial class StudioWindow
             if (closeAfterStop)
             {
                 closeAfterStop = false;
-                Dispatcher.BeginInvoke(new Action(Close));
+                _ = Dispatcher.BeginInvoke(new Action(Close));
             }
         }
 

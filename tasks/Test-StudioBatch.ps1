@@ -155,7 +155,7 @@ try {
         [Windows.DependencyObject], [Windows.Point])
     $constructor = [Windows.DragEventArgs].GetConstructor([Reflection.BindingFlags]'Instance,NonPublic', $null, $signature, $null)
     $eventArgs = $constructor.Invoke([object[]]@($payload.PSObject.BaseObject, [Windows.DragDropKeyStates]::None,
-        [Windows.DragDropEffects]::Copy, $drop.PSObject.BaseObject, [Windows.Point]::new()))
+        [Windows.DragDropEffects]::Copy, $drop.PSObject.BaseObject, [Windows.Point]::new(0.0, 0.0)))
     $eventArgs.RoutedEvent = [Windows.DragDrop]::DropEvent
     $drop.RaiseEvent($eventArgs)
     if ($eventArgs.Effects -ne [Windows.DragDropEffects]::Copy) { throw 'Studio refused the WebP drop.' }
