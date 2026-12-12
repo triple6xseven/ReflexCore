@@ -28,7 +28,7 @@ public static class StudioChromeHeadingWitness
 
     static bool CheckWindowSummary(Window window, int tabs, bool refresh, ref int stage)
     {
-        var pair = Find<Button>(window, "Pair Chrome");
+        var pair = Find<Button>(window, "Connect Chrome");
         var update = Find<Button>(window, "Refresh summary");
         var cancel = Find<Button>(window, "Cancel check");
         var forget = Find<Button>(window, "Forget pairing");
@@ -39,6 +39,28 @@ public static class StudioChromeHeadingWitness
                 throw new InvalidOperationException("Unexpected Studio pairing state on startup.");
             Press(refresh ? update : pair);
             stage = 2;
+        }
+        var setup = Environment.GetEnvironmentVariable("REFLEXCORE_CHROME_WITNESS_SETUP");
+        if (setup == "conflict")
+        {
+            if (Find<TextBox>(window, "Browser pairing code") != null || update.IsEnabled)
+                throw new InvalidOperationException("The conflicting host exposed a pairing request.");
+            return pair.IsEnabled && !cancel.IsEnabled &&
+                Find<TextBlock>(window, "Browser connection")?.Text ==
+                "Another Chrome host or manifest uses this name. Keep the existing setup or remove it with its original installer.";
+        }
+        if (setup == "register")
+        {
+            if (stage == 2 && cancel.IsEnabled && Find<TextBox>(window, "Browser pairing code")?.Text.Length == 32)
+            {
+                if (update.IsEnabled || forget.IsEnabled)
+                    throw new InvalidOperationException("Registration was mistaken for a verified pairing.");
+                Press(cancel);
+                stage = 3;
+            }
+            return stage == 3 && !cancel.IsEnabled && pair.IsEnabled && !update.IsEnabled && !forget.IsEnabled &&
+                Find<TextBox>(window, "Browser pairing code") == null &&
+                Find<TextBlock>(window, "Browser connection")?.Text == "Check cancelled or expired.";
         }
         if (refresh && stage == 2 && cancel.IsEnabled)
         {
@@ -166,7 +188,9 @@ public static class StudioChromeHeadingWitness
                         if (expectedTabs > 0)
                         {
                             if (!CheckWindowSummary(window, expectedTabs, refresh, ref stage)) return;
-                            Console.WriteLine(refresh ? "Studio verified refresh and forgot the pairing." :
+                            Console.WriteLine(!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("REFLEXCORE_CHROME_WITNESS_SETUP"))
+                                ? "Studio completed the host setup check without pairing."
+                                : refresh ? "Studio verified refresh and forgot the pairing." :
                                 "Studio verified the paired window and opted-in image.");
                             Console.Out.Flush();
                             done.Set();

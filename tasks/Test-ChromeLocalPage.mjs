@@ -24,6 +24,9 @@ const exactStudio = args[0] === "--studio" ? {
 const localAppData = await realpath(process.env.LOCALAPPDATA);
 const chrome = process.env.REFLEXCORE_CHROME_EXECUTABLE || join(localAppData, "Google", "Chrome", "Application", "chrome.exe");
 const extensionPath = fileURLToPath(new URL("../browser/chrome/", import.meta.url));
+const manifestKey = JSON.parse(await readFile(join(extensionPath, "manifest.json"), "utf8")).key;
+const expectedId = createHash("sha256").update(Buffer.from(manifestKey, "base64")).digest("hex")
+  .slice(0, 32).replace(/./g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
 const parent = join(localAppData, "ReflexCore", "testing", "chrome-extension");
 await access(chrome);
 await mkdir(parent, { recursive: true });
@@ -120,6 +123,7 @@ try {
 
   const version = await client.send("Browser.getVersion");
   const { id } = await client.send("Extensions.loadUnpacked", { path: resolve(extensionPath) });
+  assert.equal(id, expectedId, "Chrome loaded a different extension identity.");
   const popupUrl = "chrome-extension://" + id + "/popup.html";
   const page = await openPage(origin + "/");
 
@@ -262,8 +266,36 @@ try {
     await mkdir(release, { recursive: true });
     await copyFile(exactStudio.host, stagedHost, constants.COPYFILE_EXCL);
     assert.equal(await sha256(stagedHost), await sha256(exactStudio.host), "The staged host must match the exact build.");
+    const installed = join(runtime, "browser", "chrome");
+    await mkdir(installed, { recursive: true });
+    for (const file of ["manifest.json", "popup.css", "popup.html", "popup.js", "document.js", "window-check.js",
+      "window-inventory.js", "png-review.js", "png-watch.js"]) {
+      const source = join(extensionPath, file), copy = join(installed, file);
+      await copyFile(source, copy, constants.COPYFILE_EXCL);
+      assert.equal(await sha256(copy), await sha256(source));
+    }
+
+    // The test profile is isolated, but Chrome's native host registration is shared by this Windows user.
+    // Refuse existing bindings before touching the name. Only Studio may provision the test host.
+    await checkRegistration(false);
+    const manifest = join(data, "ReflexCore", "chrome-local-page-host.json");
+    const stored = join(data, "ReflexCore", "browser-window-v1.bin");
     temporaryRegistration = { id, data, runtime };
-    await nativeRegistration("Enable", temporaryRegistration);
+    const marker = JSON.stringify({ fixture: randomUUID() });
+    await writeFile(manifest, marker, { flag: "wx" });
+    const tabs = (await windowPages(page)).length;
+    await runStudio({ tabs, setup: "conflict" });
+    await checkRegistration(false);
+    assert.equal(await readFile(manifest, "utf8"), marker);
+    await rm(manifest);
+    await runStudio({ tabs, setup: "register" });
+    await checkRegistration(true);
+    assert.deepEqual(JSON.parse(await readFile(manifest, "utf8")), {
+      name: "com.reflexcore.chrome_local_page", description: "ReflexCore Studio Chrome heading skill",
+      path: stagedHost, type: "stdio", allowed_origins: ["chrome-extension://" + id + "/"],
+    });
+    await assert.rejects(access(stored), { code: "ENOENT" });
+    console.log("Verified Studio Connect Chrome, conflicting manifest preservation, exact host and origin, cancellation before pairing.");
 
     const studioPage = await openPage(origin + "/studio");
     const taskPopup = await openPopup(studioPage);
@@ -299,7 +331,6 @@ try {
     console.log(version.product + " verified Studio pairing, computed browser highlight, Studio receipt, missing pairing, absent heading and ambiguous heading.");
 
     // Both clients restart their UI. Only their owned profile and local pairing persist.
-    const stored = join(data, "ReflexCore", "browser-window-v1.bin");
     await assert.rejects(access(stored), { code: "ENOENT" });
     const first = await openPage(origin + "/summary");
     const before = await inspectWindow(first);
@@ -620,7 +651,7 @@ try {
   }
 
   async function runStudio({ page, heading, scenario, chromeStatus, studioStatus, witness, tabs,
-    refresh = false, review = false, imagePath = "/sample.png" }) {
+    refresh = false, review = false, imagePath = "/sample.png", setup = "" }) {
     const data = tabs || review ? temporaryRegistration.data : join(profile, "studio-" + scenario);
     const companion = join(data, "companion");
     await mkdir(companion, { recursive: true });
@@ -633,7 +664,7 @@ try {
       cwd: data,
       env: { ...process.env, LOCALAPPDATA: data, TEMP: data, TMP: data, REFLEXCORE_COMPANION_DIRECTORY: companion,
         REFLEXCORE_CHROME_WITNESS_ROOT: temporaryRegistration.runtime, REFLEXCORE_FILE_INTELLIGENCE_DISABLED: "1",
-        REFLEXCORE_EXPECTED_MEDIA_URL: origin + imagePath },
+        REFLEXCORE_EXPECTED_MEDIA_URL: origin + imagePath, REFLEXCORE_CHROME_WITNESS_SETUP: setup },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -644,6 +675,12 @@ try {
     const studioExit = once(studio, "close");
     studioExit.catch(() => {});
     try {
+      if (setup) {
+        const [exitCode] = await Promise.race([studioExit, delay(45_000, [], { ref: false })]);
+        assert.equal(exitCode, 0, "Studio host check failed: " + setup);
+        assert.match(stdout, /Studio completed the host setup check without pairing\./);
+        return;
+      }
       const code = await eventually(() => {
         interrupt.signal.throwIfAborted();
         const pairing = review ? stdout.includes("Browser image review ready.")
@@ -747,7 +784,10 @@ try {
       assert.ok(exited, "Owned Chrome process did not exit");
     }
   }
-  if (temporaryRegistration) await nativeRegistration("Disable", temporaryRegistration);
+  if (temporaryRegistration && await checkRegistration()) {
+    await removeTestHost(temporaryRegistration);
+    await checkRegistration(false);
+  }
   const owned = await realpath(profile);
   assert.equal(owned, profile, "The Chrome test profile was redirected");
   assert.equal(dirname(owned), parent, "The Chrome test profile is outside the owned scratch directory");
@@ -809,14 +849,45 @@ async function exactArtifact(variable) {
   return realpath(process.env[variable]);
 }
 
-async function nativeRegistration(action, { id, data, runtime }) {
+async function checkRegistration(expected) {
+  const command = String.raw`
+    $ErrorActionPreference = 'Stop'
+    $name = 'Software\Google\Chrome\NativeMessagingHosts\com.reflexcore.chrome_local_page'
+    $found = $false
+    foreach ($hive in 'LocalMachine','CurrentUser') {
+      foreach ($view in 'Registry32','Registry64') {
+        $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+        try {
+          $key = $root.OpenSubKey($name)
+          if (!$key) { continue }
+          try {
+            if ($hive -ne 'CurrentUser' -or $key.ValueCount -ne 1 -or $key.SubKeyCount -or
+                $key.GetValue('') -cne $env:REFLEXCORE_EXPECTED_HOST -or $key.GetValueKind('') -ne 'String') {
+              throw 'The Chrome host name is already in use. Leave the existing setup intact.'
+            }
+            if ($view -eq 'Registry64') { $found = $true }
+          } finally { $key.Dispose() }
+        } finally { $root.Dispose() }
+      }
+    }
+    $found | ConvertTo-Json`;
+  const { stdout } = await exec(powershell, ["-NoProfile", "-NonInteractive", "-Command", command], {
+    env: { ...process.env, REFLEXCORE_EXPECTED_HOST: join(registrationData, "ReflexCore", "chrome-local-page-host.json") },
+    timeout: 15_000, windowsHide: true,
+  });
+  const found = JSON.parse(stdout.trim());
+  if (expected !== undefined) assert.equal(found, expected, "Unexpected current-user host registration.");
+  return found;
+}
+
+async function removeTestHost({ id, data, runtime }) {
   const script = fileURLToPath(new URL("../tools/Set-ReflexCoreChromeHeading.ps1", import.meta.url));
   const { stdout } = await exec(powershell, ["-NoProfile", "-NonInteractive", "-File", script,
-    "-Action", action, "-ExtensionId", id, "-RuntimeRoot", runtime], {
+    "-Action", "Disable", "-ExtensionId", id, "-RuntimeRoot", runtime], {
     env: { ...process.env, LOCALAPPDATA: data }, timeout: 15_000, windowsHide: true,
   });
   assert.deepEqual(JSON.parse(stdout.trim()), {
-    host: "com.reflexcore.chrome_local_page", enabled: action === "Enable", extension_id: id,
+    host: "com.reflexcore.chrome_local_page", enabled: false, extension_id: id,
   });
 }
 

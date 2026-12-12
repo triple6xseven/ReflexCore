@@ -2,12 +2,19 @@
 
 ## Check a Chrome window from Studio
 
-Extension 0.2.0 introduced a read-only window check. Development extension 0.3.0 adds manual PNG review and saving. Version 0.4.0 adds an optional one-page PNG watch. Version 0.5.0 adds JPEG and static WebP to review, queue and page watch. Preview 5 does not include these features. Use [the current-user host setup](#run-the-chrome-heading-skill-from-studio) with the matching Studio folder and unpacked extension. Leave other host registrations intact. A new installation path can change the unpacked extension ID. Disable the old registration with its matching original folder and ID before enabling the new one.
+The development build includes ReflexCore Local Page 0.6.0. Preview 5 predates the browser bridge. Use a normal window in a Chrome profile you control. No PowerShell or extension ID entry is needed for a new connection.
 
-1. In **Agent → Chrome window summary**, choose **Pair Chrome**. Keep the private key local.
-2. Open **ReflexCore Local Page** from the toolbar of a normal Chrome window. Paste the key under **Check this window**. Optionally select the media checkbox on an HTTPS or local test page. Click **Send window summary**.
-3. Studio shows the sampled tab count, pinned, audible, discarded and grouped counts, and the time. The categories can overlap. **Refresh summary** asks for a fresh toolbar approval without entering the key again.
-4. **Cancel check**, closing the panel or **Stop task** ends a pending request. **Forget pairing** in Studio and **Forget key** in the extension clear the saved connection. If a disconnect interrupts setup after one side saves, clear that side and pair again.
+1. Open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**. In Chrome at `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and paste the path into the folder picker. Pin **ReflexCore Local Page**. Do this once for the matching extension folder. Chrome requires this [manual installation step](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
+2. In Studio choose **Connect Chrome**. This registers the matching native host for the current Windows user, verifies the registration and starts a private pairing request. Opening the panel alone changes nothing. No other profile is selected automatically.
+3. Choose **Copy pairing code**. Within 60 seconds, open the extension on an ordinary page, paste the private code under **Check this window** and choose **Send window summary**. Keep the key private. Clipboard managers may retain copied values. You can also enter the code by hand.
+4. Studio displays the observation time and counts of tabs, pinned, audible, discarded and grouped tabs. Categories can overlap. **Refresh summary** asks for new toolbar approval without entering the key again. A registered host is not evidence that Chrome responded.
+5. **Cancel check**, closing the panel or **Stop task** ends a pending request. It leaves the host registered. To disconnect use **Forget pairing** in Studio and **Forget key** in Chrome. If one side saved during an interruption, clear it before pairing again.
+
+### Repair or remove the link
+
+**Extension setup and repair → Repair link** checks this installation's host. To unregister it, forget the pairing and choose **Remove link**. Remove the extension separately in Chrome if desired. Neither operation changes other Chrome extensions. If the unpacked folder moved, load the matching folder again in Chrome.
+
+[Studio registration](../ui/ChromeHost.cs) uses a [fixed unpacked ID](https://developer.chrome.com/docs/extensions/reference/manifest/key) and [one allowed origin](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The public key stabilizes the ID across installation folders. The ID cannot authenticate a user or an extension build. Only load trusted files. Studio checks both Windows registry views and refuses a system registration, extra values, unexpected paths or a foreign manifest. It can retarget the exact preceding managed host for the same ID when both installation receipts agree. Other setups, including the path-derived ID used before 0.6.0, must be removed with their original setup tool before connecting. For an older manual registration, use the original `tools/Set-ReflexCoreChromeHeading.ps1` with `-Action Disable`, its original `-ExtensionId` and `-RuntimeRoot`.
 
 Each check is a single sample. Studio never infers a live connection from saved settings. The optional scan covers up to 1,200 top-document elements. It counts loaded images and videos with visible layout, including off-screen elements. It skips editable or form content, reports partial traversal and uses the largest observed image by natural pixel area. This is neither original-file resolution nor a download. Window summaries carry no titles, URLs, image data or cookies. A separate image selection sends exactly one reviewed image URL.
 
@@ -115,12 +122,8 @@ On Windows, Chrome 158.0.8127.108 passed the toolbar grant, direct-popup refusal
 
 The development Studio supports one exact heading lookup on a user-bound
 loopback page. Build Studio and the Rust runtime from the same revision.
-Load `browser/chrome` in an isolated Chrome development profile and note its ID from
-**Manage Extensions**. Run the host setup once from PowerShell:
-
-```powershell
-.\tools\Set-ReflexCoreChromeHeading.ps1 -Action Enable -ExtensionId <extension-id> -RuntimeRoot .
-```
+Use [Connect Chrome](#check-a-chrome-window-from-studio) to register the host.
+If you only need the heading check, cancel the pending window summary after registration.
 
 For a quick manual check, start an owned page from a terminal with Node.js.
 Open the printed address in the isolated Chrome profile and use
@@ -146,8 +149,7 @@ server.listen(0, "127.0.0.1", () => console.log("http://127.0.0.1:" + server.add
    reads the actual outline. An absent, ambiguous, or replaced target
    leaves the task without a confirmed highlight.
 
-Use the same script with **Disable**, the same extension ID and runtime root
-to remove that setup. It refuses to modify a different existing registration.
+Use [Remove link](#repair-or-remove-the-link) to unregister this setup.
 The host is opt-in and registered for the current Windows user. It allows one
 exact extension ID. Each run uses a random single-connection pairing code
 and a current-user local named pipe with a 60-second lifetime. The extension
