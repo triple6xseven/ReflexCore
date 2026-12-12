@@ -66,6 +66,7 @@ public sealed partial class StudioWindow
         {
             "webp-png" => "batch webp-png",
             "shelf-inspect" => "shelf inspect",
+            "shelf-inventory" => "shelf inventory",
             _ => "browser " + operation
         },
         WorkingDirectory = root,
@@ -95,7 +96,19 @@ public sealed partial class StudioWindow
             // cancellation lease. Queue control requests close it immediately.
             if (operation is not ("save-png" or "webp-png")) input.Dispose();
             using var registration = token.Register(() => input.Dispose());
-            bool exited = await Task.Run(() => worker.WaitForExit(timeout));
+            bool exited = await Task.Run(() =>
+            {
+                if (operation != "shelf-inventory") return worker.WaitForExit(timeout);
+                // Inventory closes stdin after one request. Watch the caller's
+                // lifetime separately. Never replay a possibly committed edit.
+                var elapsed = Stopwatch.StartNew();
+                while (!worker.WaitForExit(100))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (elapsed.ElapsedMilliseconds >= timeout) return false;
+                }
+                return true;
+            });
             if (!exited || worker.ExitCode != 0 || !String.IsNullOrEmpty(await errors))
                 throw new IOException();
             return await response;

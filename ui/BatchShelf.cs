@@ -70,15 +70,18 @@ public sealed partial class StudioWindow
                 throw new InvalidDataException();
         }
 
-        // Pin ordinary ancestor directories while checking or replacing this
-        // one dedicated settings file. Read-only checks never create a folder.
-        static BatchShelf Access(bool save, Func<string, BatchShelf> operation)
+        // Pin ordinary ancestors for the two private settings files. The
+        // inventory capability follows the Windows user across Studio updates.
+        static BatchShelf Access(bool save, Func<string, BatchShelf> operation) =>
+            Access(save, false, operation);
+
+        static T Access<T>(bool save, bool inventory, Func<string, T> operation) where T : class
         {
             lock (Gate)
             {
-                string folder = Path.GetFullPath(WidgetSettings.Folder).TrimEnd('\\');
                 string home = Path.GetFullPath(Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)).TrimEnd('\\');
+                string folder = inventory ? Path.Combine(home, "ReflexCore") : Path.GetFullPath(WidgetSettings.Folder).TrimEnd('\\');
                 if (!folder.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase) || folder.StartsWith(@"\\") ||
                     new DriveInfo(Path.GetPathRoot(folder)).DriveType != DriveType.Fixed) throw new InvalidDataException();
                 var pins = new List<SafeFileHandle>();
@@ -95,11 +98,56 @@ public sealed partial class StudioWindow
                         if (!save && pin.IsInvalid && code is 2 or 3) return null;
                         Validate(pin, true);
                     }
-                    return operation(Path.Combine(folder, Name));
+                    return operation(Path.Combine(folder, inventory ? "shelf-owner-v1.bin" : Name));
                 }
                 finally { foreach (var pin in pins) pin.Dispose(); }
             }
         }
+
+        // A task caller must bring its own independent secret. The widget
+        // never accepts a caller-supplied owner or resolves owners by name.
+        public static string InventoryOwner() => Access<string>(true, true, path =>
+        {
+            byte[] domain = Utf8.GetBytes("reflexcore.studio.shelf.owner.v1");
+            string ReadKey()
+            {
+                using var file = CreateFile(path, 0x80000000, 1, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
+                if (file.IsInvalid && Marshal.GetLastWin32Error() == 2) return null;
+                Validate(file, false);
+                using var stream = new FileStream(file, FileAccess.Read);
+                if (stream.Length is < 1 or > 4096) throw new InvalidDataException();
+                using var reader = new BinaryReader(stream);
+                byte[] blob = reader.ReadBytes((int)stream.Length);
+                if (blob.Length != stream.Length) throw new InvalidDataException();
+                var key = ProtectedData.Unprotect(blob, domain, DataProtectionScope.CurrentUser);
+                if (key.Length != 32 || key.All(value => value == 0)) throw new InvalidDataException();
+                return HexBytes(key);
+            }
+            string existing = ReadKey();
+            if (existing != null) return existing;
+            using var generator = RandomNumberGenerator.Create();
+            byte[] secret = new byte[32];
+            generator.GetBytes(secret);
+            byte[] encrypted = ProtectedData.Protect(secret, domain, DataProtectionScope.CurrentUser);
+            string pending = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            using (var file = CreateFile(pending, 0x40010080, 0, IntPtr.Zero, 1, OpenLink, IntPtr.Zero))
+            using (var stream = new FileStream(file, FileAccess.Write))
+            {
+                bool published = false;
+                try
+                {
+                    Validate(file, false);
+                    stream.Write(encrypted, 0, encrypted.Length);
+                    stream.Flush(true);
+                    Publish(file, path, false);
+                    published = true;
+                }
+                finally { if (!published) Remove(file); }
+            }
+            string current = ReadKey();
+            if (current != HexBytes(secret)) throw new IOException();
+            return current;
+        });
 
         static BatchShelf Read(string path, bool forget = false)
         {

@@ -99,6 +99,7 @@ COMMANDS:
   handoff <folder> <checklist.json> <new-report.json>  Verify a handoff folder
   batch webp-png    Preview or convert a selected static WebP into a new PNG (Windows, JSON stdin)
   shelf inspect     Recheck a verified Batch PNG reference for one run (Windows, JSON stdin)
+  shelf inventory   Manage private task collections and recheck file references (Windows, JSON stdin)
   unified <command>  Bounded CS16 goal coordinator (no SendInput)
   cs16 <command>   Inspect Counter-Strike 1.6 telemetry and benchmark offline rounds
   citadel-bridge serve  JSONL Rust Goal Agent for Citadel
@@ -129,6 +130,9 @@ fn main() -> Result<()> {
         }
         if area == "shelf" && operation == "inspect" {
             return batch::shelf::run();
+        }
+        if area == "shelf" && operation == "inventory" {
+            return batch::shelf::inventory::run();
         }
         if area == "browser" {
             return browser_media::command(operation);

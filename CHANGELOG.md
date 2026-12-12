@@ -1,5 +1,8 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Group local files and verified Batch PNGs in temporary Shelf collections. Open the floating window from Agent or Companion & Widgets. Headless tasks can keep separate inventories, check references and explicitly share a verified item.
+- Exercise interruption before and after the saved Batch list is published. Restart reads the last complete list and ignores uncommitted output.
+
 - Opt in to save references to verified Batch PNGs for 24 hours. Check the latest saved run on this PC or forget the references. Shelf never removes your output files.
 
 - Agent → Reflex Batch previews up to 16 selected static WebP images and creates new PNGs after review. Studio verifies pixels and reports each result. The optional local activity read now includes Batch counters.

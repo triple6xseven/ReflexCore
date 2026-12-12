@@ -1,5 +1,38 @@
 # ReflexCore Studio
 
+## Collect files on Reflex Shelf
+
+1. In **Agent → Reflex Batch** or **Companion & Widgets**, choose **Show Shelf**. The floating window belongs to Studio. Keep Studio open while you work.
+2. Name a collection, choose **Create**, then drag up to 16 ordinary local files into the window. **Import last Batch** checks and imports the latest explicitly saved PNG list. Failed imports leave the collection unchanged. **New** starts another collection.
+3. Filter by filename or use **Compact** and **On top**. **Check file** verifies the current object. **Copy path** and dragging out recheck it before handoff. The destination decides when to use that path. Studio cannot guarantee it stays unchanged afterwards.
+4. **Remove** forgets one reference. **Delete…** asks before removing the collection. Original files stay in place. The separate **Forget references** action in Batch affects its last saved run only.
+
+The list shows previously observed files. Use **F5** for a fresh list and **Ctrl+C** on a selected row to verify and copy its path. These shortcuts apply inside Shelf. If another task made an edit or a request ended without confirmation, refresh before retrying.
+
+Collections expire after 24 hours. An imported file keeps the earlier expiry. Removal of expired records occurs on subsequent access. You can have 16 collections with up to 32 references each. Choose regular files up to 64 MiB on fixed local drives. Folders, links, cloud placeholders and certain protected locations are excluded. The local store requires NTFS. The [native inventory contract](#shelf-for-local-tasks) describes shared limits.
+
+Preview 5 predates Shelf. Collections use local references without a model, an index scan or background transfers. The window does not yet support text, URLs, image previews, global shortcuts, tray activation or pinned retention.
+
+### Shelf for local tasks
+
+Use [`reflexcore shelf inventory`](../src/batch/shelf/inventory.rs) with one JSON object over UTF-8 standard input. Close input after writing. Keep each independently generated, nonzero 32-byte owner secret private. Encode it as 64 lowercase hex characters. Bind it to one authorized task run and retain it privately to resume. Never put secrets in command lines, logs, model inputs or source control. The Studio widget keeps its own Windows-protected key.
+
+| Action | Additional fields beyond `action` and `owner` | Effect |
+|---|---|---|
+| `list` | None | Return one owner's collections and current revision. Previously observed items may have changed on disk. |
+| `create` | `revision`, `name` | Create an empty collection with a unique name up to 48 characters. |
+| `add` | `revision`, `id`, `paths` | Observe selected absolute paths as a group. Keep file and folder identities, size, timestamps and digest. |
+| `import` | `revision`, `id`, `run`, `references` | Revalidate a Batch run and its selected PNG references. |
+| `check` | `revision`, `id`, `item` | Verify a single item at the time of this call. |
+| `share` | `revision`, `id`, `item`, `target`, `name` | Recheck one file and publish a reference to a new collection for another owner. |
+| `remove`, `drop` | `revision`, `id` and, for `remove`, `item` | Forget an item or a collection. |
+
+Use the returned collection ID, item ID and revision. A successful response contains `status: ok`, `revision` and `collections`. Conflicts require a fresh list. A trusted local controller must already hold both owner secrets and explicit sharing permission to use `share`. Never give a sender another task's owner key. Sharing updates both revisions without extending the lease. A collection grants no execution authority. No model or external MCP client receives this inventory automatically.
+
+The [store](../src/batch/shelf/inventory/store.rs) serializes publications, protects each owner separately with Windows DPAPI and binds the encrypted record to its file and directory. It admits up to 64 owner records including retained revisions, 1,024 references overall and 4 MiB per encrypted generation. The request and response limits are 256 KiB and 1 MiB. A slot can expire after 24 hours without edits. Always generate a new secret for a new task. This assumes trusted software under the same Windows account.
+
+A reader accepts a single validated generation or the newer of two adjacent validated generations. Incomplete stages are never listed. Corrupt committed state blocks updates. Preserve unrecognized files for inspection. Three occupied unverified staging slots can block writes. There is no power-loss guarantee. Rolling back Studio leaves the new inventory separate from the existing Batch list.
+
 ## Recheck saved Batch results
 
 In **Agent → Reflex Batch**, select **Keep verified results on Shelf for 24 hours** before converting. Leave it unchecked for a one-time conversion. The first saved result of a new opted-in run replaces the previous list. A run that stops early can leave a shorter list of verified results.
@@ -8,7 +41,7 @@ Use **Check saved results** to verify up to 16 PNGs again, including after reope
 
 **Forget references** clears the local list and keeps the images. Access expires 24 hours after each output is verified. Expiry does not erase the reference file. Studio keeps a single bounded list of opaque references with a private run key. No image bytes are stored in that list. Sharing activity with MCP exposes only Shelf event codes.
 
-A local caller can opt in to a reference for a verified conversion and pass the reference and run key privately to `shelf inspect` over standard input. Protect both values as private data. Windows user protection and a matching run key guard this handoff. Code already running as that user can access that user's settings. This first Shelf integration covers verified Batch PNGs only. Shared collections, a floating Shelf and general Agent inventories remain future work.
+A local caller can opt in to a reference for a verified conversion and pass the reference and run key privately to `shelf inspect` over standard input. Protect both values as private data. Windows user protection and a matching run key guard this handoff. A process interrupted before replacement can leave an ignored temporary list. After restart, check the last committed list. Studio refuses to overwrite or forget a malformed list.
 
 ## Convert WebP images
 

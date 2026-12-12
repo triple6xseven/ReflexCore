@@ -71,6 +71,9 @@
 !/tasks/Test-FileIntelligence-Live.py
 !/tasks/Test-ReflexBatch.py
 !/tasks/Test-StudioBatch.ps1
+!/tasks/Test-ShelfInterruption.py
+!/tasks/Test-ShelfInventory.py
+!/tasks/Test-StudioShelf.ps1
 !/tasks/Test-FileIntelligence-Delta.py
 !/tasks/Test-StudioDelta.ps1
 !/tasks/StudioDeltaFixture.cs

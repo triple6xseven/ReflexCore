@@ -1,5 +1,5 @@
-//! One current-user, run-bound reference to a verified Batch output.
-//! The caller retains the capability. There is no catalogue or path lookup.
+//! Run-bound Batch receipts remain independent of optional task collections.
+pub(crate) mod inventory;
 use super::*;
 use crate::local_dpapi;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,7 +27,7 @@ struct Inspection {
     expires_utc_ms: u64,
 }
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Stamp {
     file: Identity,
@@ -54,7 +54,7 @@ impl Stamp {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Receipt {
     schema: String,
@@ -141,7 +141,9 @@ impl Receipt {
         Some(record)
     }
 
-    fn inspect(self) -> Option<Inspection> {
+    // Keep the containing directory and the read handle pinned through any
+    // subsequent collection commit. Both callers use the same content check.
+    fn verify(&self) -> Option<(local::Directory, File)> {
         let folder = files::batch_folder(self.output.parent()?).ok()?;
         if local::object_identity(folder.index_handle().ok()?)
             .ok()?
@@ -164,6 +166,11 @@ impl Receipt {
         {
             return None;
         }
+        Some((folder, file))
+    }
+
+    fn inspect(self) -> Option<Inspection> {
+        let _verified = self.verify()?;
         Some(Inspection {
             status: "verified",
             output: self.output,

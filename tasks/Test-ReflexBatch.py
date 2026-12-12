@@ -3,6 +3,7 @@ import argparse
 from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
+from ctypes import wintypes
 import hashlib
 import json
 import os
@@ -12,7 +13,7 @@ import runpy
 import secrets
 import struct
 import subprocess
-from time import perf_counter, time_ns
+from time import perf_counter
 from types import SimpleNamespace
 import zlib
 
@@ -137,6 +138,15 @@ def invoke(workspace, exe, request, *, cancel=False, inspect=False):
             fixture.owned_worker_shutdown(workspace)
 
 
+def windows_utc_ms():
+    # Python 3.12 time_ns uses a coarser clock on Windows. The end sample
+    # can lag the receipt even when taken after process exit. Keep strict bounds.
+    filetime = wintypes.FILETIME()
+    ctypes.windll.kernel32.GetSystemTimePreciseAsFileTime(ctypes.byref(filetime))
+    ticks = (filetime.dwHighDateTime << 32) | filetime.dwLowDateTime
+    return (ticks - 116_444_736_000_000_000) // 10_000
+
+
 def qualify_shelf(workspace, exe, batch):
     """Keep run capabilities and opaque references in memory, never in the evidence."""
     source = workspace.source / "Shelf résumé.WebP"
@@ -147,9 +157,9 @@ def qualify_shelf(workspace, exe, batch):
     batch(source, "convert", preview["expected"], "small", refusal="preview no longer matches",
           run=secrets.token_hex(32))
     run = secrets.token_hex(32)
-    started_ms = time_ns() // 1_000_000
+    started_ms = windows_utc_ms()
     receipt, _ = batch(source, "convert", preview["expected"], run=run)
-    ended_ms = time_ns() // 1_000_000
+    ended_ms = windows_utc_ms()
     reference = receipt["reference"]
     require(re.fullmatch(r"(?:[a-f0-9]{2}){1,4096}", reference), "Missing or invalid Shelf reference")
     png = output.read_bytes()
@@ -176,7 +186,9 @@ def qualify_shelf(workspace, exe, batch):
         else:
             if issued is None:
                 issued = reply["observed_utc_ms"]
-                require(started_ms <= issued <= ended_ms, "Observation outside the publication window")
+                checks["publication_utc_ms"] = [started_ms, issued, ended_ms]
+                require(started_ms <= issued <= ended_ms,
+                        f"Observation outside the publication window: {started_ms} <= {issued} <= {ended_ms}")
             require(reply == dict(status="verified", output=str(output), sha256=digest, output_bytes=len(png),
                                   observed_utc_ms=issued, expires_utc_ms=issued + 86_400_000),
                     "Shelf artifact identity or lifetime changed")

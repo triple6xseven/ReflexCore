@@ -19,6 +19,8 @@ jobs:
         run: python -B tasks/Test-BrowserMediaRecovery.py --exe target/release/reflexcore.exe
       - name: Check preview and WebP to PNG conversion with an independent pixel decoder
         run: python -B tasks/Test-ReflexBatch.py target/release/reflexcore.exe
+      - name: Check task isolation and revalidate Shelf references on owned files
+        run: python -B tasks/Test-ShelfInventory.py target/release/reflexcore.exe
       - name: Verify reusable File Intelligence search on owned Windows fixtures
         run: |
           python -B tasks/Test-FileIntelligence-Preview.py target/release/reflexcore.exe
@@ -176,6 +178,8 @@ jobs:
         run: |
           dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
+          python -B tasks/Test-ShelfInterruption.py .
+          if ($LASTEXITCODE -ne 0) { throw 'Interrupted Shelf publication failed' }
           ./tasks/Test-CS16LobbyControls.ps1
           ./tasks/Test-CS16LobbyStartup.ps1
           ./tasks/Test-CS16OwnerMatch.ps1 -StudioAssembly ./ui/bin/Release/net48/ReflexCore.Studio.dll
