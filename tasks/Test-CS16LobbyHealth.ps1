@@ -70,7 +70,9 @@ try {
         $ServiceRoot = Join-Path $parent ([guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($ServiceRoot)
         $portFile = Join-Path $ServiceRoot 'port'
-        $source = '$sock=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,0));[IO.File]::WriteAllText(''{0}'',[string]$sock.Client.LocalEndPoint.Port); Start-Sleep -Seconds 30'
+        # Publish only a closed file. On a busy Windows runner the parent can
+        # otherwise see the name while WriteAllText still owns the handle.
+        $source = '$sock=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback,0));$path=''{0}'';[IO.File]::WriteAllText($path+''.tmp'',[string]$sock.Client.LocalEndPoint.Port);[IO.File]::Move($path+''.tmp'',$path); Start-Sleep -Seconds 30'
         $source = $source -f $portFile.Replace("'","''")
         $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($source))
         $child = Start-Process powershell.exe -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $encoded" -WindowStyle Hidden -PassThru
