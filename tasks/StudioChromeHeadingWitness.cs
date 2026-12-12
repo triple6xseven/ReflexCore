@@ -93,12 +93,14 @@ public static class StudioChromeHeadingWitness
         var cancel = Find<Button>(window, "Cancel check");
         var save = Find<Button>(window, "Save PNG\u2026");
         var queue = Find<Button>(window, "Queue PNG\u2026");
-        if (queue == null || !Tree(window).OfType<Expander>().Any(e => Equals(e.Header, "Media Hunter queue")))
+        var automatic = Find<Button>(window, "Set up auto collection\u2026");
+        // Expansion updates IsVisible during layout. Use the existing dispatcher deadline for all controls.
+        if (review == null || cancel == null || save == null || queue == null || automatic == null) return false;
+        if (!Tree(window).OfType<Expander>().Any(e => e.IsVisible && Equals(e.Header, "Media Hunter queue")))
             throw new InvalidOperationException("The media queue is missing.");
-        if (review == null || cancel == null) return false;
         if (stage == 1)
         {
-            if (!review.IsEnabled || save?.IsEnabled == true || queue.IsEnabled)
+            if (!review.IsEnabled || save?.IsEnabled == true || queue.IsEnabled || automatic.IsEnabled)
                 throw new InvalidOperationException("The paired Studio did not require a fresh selection.");
             Press(review);
             stage = 2;
@@ -109,7 +111,7 @@ public static class StudioChromeHeadingWitness
             Console.Out.Flush();
             stage = 3;
         }
-        if (stage != 3 || cancel.IsEnabled || save?.IsEnabled != true || !queue.IsEnabled) return false;
+        if (stage != 3 || cancel.IsEnabled || save?.IsEnabled != true || !queue.IsEnabled || !automatic.IsEnabled) return false;
         var result = Find<TextBlock>(window, "Chrome image selection");
         if (result == null || !result.Text.Contains("64 \u00d7 32") || !result.Text.Contains("Quality unknown") ||
             !result.Text.EndsWith("\n" + Environment.GetEnvironmentVariable("REFLEXCORE_EXPECTED_MEDIA_URL"), StringComparison.Ordinal))

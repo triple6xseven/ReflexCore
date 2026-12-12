@@ -17,7 +17,7 @@ struct Request {
     outcome: Option<String>,
 }
 
-fn read_frame(reader: &mut impl Read) -> Result<Vec<u8>> {
+pub(crate) fn read_frame(reader: &mut impl Read) -> Result<Vec<u8>> {
     let mut length = [0; 4];
     reader.read_exact(&mut length)?;
     let length = u32::from_le_bytes(length) as usize;
@@ -29,7 +29,7 @@ fn read_frame(reader: &mut impl Read) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn write_frame(writer: &mut impl Write, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_frame(writer: &mut impl Write, bytes: &[u8]) -> Result<()> {
     if !(1..=LIMIT).contains(&bytes.len()) {
         return Err("Invalid Chrome frame length".into());
     }
@@ -65,6 +65,12 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let claim = read_frame(&mut input)?;
+    if serde_json::from_slice::<serde_json::Value>(&claim).ok()
+        .and_then(|value| value.get("schema").cloned())
+        .is_some_and(|schema| schema == "reflexcore.watch.v1")
+    {
+        return crate::browser_media::watch_page(id, &claim, &mut input, &mut output);
+    }
     let Ok(first) = serde_json::from_slice::<Request>(&claim) else {
         // The browser protocol has a distinct schema and pipe. A heading
         // claim cannot be used to authorize a window observation.

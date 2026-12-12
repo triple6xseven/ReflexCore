@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Let an explicitly authorized Chrome page submit matching PNGs to Media Hunter after the popup closes. The optional watch limits downloads by origin, width, time and address count. Disable it in the queue.
+
 - Add interrupted PNG verification and a bounded Media Hunter queue to Studio Agent. Pause, resume or stop approved background work and view recent results in a separate WPF widget.
 
 - Review one same-origin direct PNG in Chrome and save it from Studio with bounded native decoding, no replacement and independent file readback.

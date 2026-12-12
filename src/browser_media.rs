@@ -4,7 +4,7 @@
 mod journal;
 mod queue;
 use crate::{local_files as scope, task_integrity};
-pub(crate) use queue::command;
+pub(crate) use queue::{automatic::watch_page, command};
 use queue::{Queue, MAX_JOBS};
 use reqwest::{header, Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
