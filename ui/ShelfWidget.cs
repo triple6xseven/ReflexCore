@@ -47,6 +47,8 @@ public sealed partial class StudioWindow
         readonly TextBlock download = Label("", 13);
         readonly Button accept;
         MediaQueueJob pending;
+        IndexedOffer indexed;
+        bool Offering => pending != null || indexed != null;
         readonly ListBox files = new();
         readonly DropArea drop = new();
         readonly Button mode, refresh, start, save, cancel, delete, import, check, copy, remove, batch, preview;
@@ -185,7 +187,7 @@ public sealed partial class StudioWindow
             toolbar.Children.Add(tools);
 
             var dismiss = ActionButton("Dismiss", DismissDownload, "Dismiss download");
-            accept = ActionButton("Add here", () => _ = Run("media"), "Add download to collection", true);
+            accept = ActionButton("Add here", () => _ = Run(indexed == null ? "media" : "indexed"), "Add download to collection", true);
             Place(incoming, dismiss, Dock.Right);
             Place(incoming, accept, Dock.Right);
             download.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -360,7 +362,7 @@ public sealed partial class StudioWindow
 
         public bool OfferDownload(MediaQueueJob job)
         {
-            if (closed || job?.Status != "verified" || (pending != null && pending.Id != job.Id)) return false;
+            if (closed || indexed != null || job?.Status != "verified" || (pending != null && pending.Id != job.Id)) return false;
             pending = job;
             if (compact) ToggleSize();
             download.Text = job.Name;
@@ -370,9 +372,30 @@ public sealed partial class StudioWindow
             return true;
         }
 
+        public bool OfferIndexed(IndexedOffer choice)
+        {
+            if (closed || choice == null || Offering) return false;
+            indexed = choice;
+            if (compact) ToggleSize();
+            download.Text = System.IO.Path.GetFileName(choice.path);
+            download.ToolTip = $"{choice.path}\n{choice.size_bytes:N0} bytes · generation {choice.generation}";
+            accept.Content = "Hash and add";
+            accept.ToolTip = "Read this local file and save its verified reference for up to 24 hours. The file stays in place.";
+            AutomationProperties.SetName(accept, "Hash and add indexed file");
+            AutomationProperties.SetName(download, "Pending indexed file");
+            if (active == null && browse.IsVisible) status.Text = DropHint();
+            EnableActions();
+            return true;
+        }
+
         void DismissDownload()
         {
             pending = null;
+            indexed = null;
+            accept.Content = "Add here";
+            accept.ToolTip = null;
+            AutomationProperties.SetName(accept, "Add download to collection");
+            AutomationProperties.SetName(download, "Pending download");
             download.Text = "";
             download.ToolTip = null;
             if (browse.IsVisible) status.Text = DropHint();
@@ -381,6 +404,7 @@ public sealed partial class StudioWindow
 
         string DropHint() => collection?.Items.Length == 32
             ? "Collection full. Remove a reference to make room."
+            : indexed != null ? "Hash and add reads this file locally and keeps a reference for up to 24 hours."
             : pending != null ? "Choose a collection and select Add here to recheck this download."
             : "Drop up to 16 local files · 64 MiB each · 24 h maximum";
 
@@ -413,13 +437,13 @@ public sealed partial class StudioWindow
         void EnableActions()
         {
             bool idle = active == null;
-            mode.IsEnabled = idle && pending == null;
+            mode.IsEnabled = idle && !Offering;
             refresh.IsEnabled = idle;
-            incoming.Visibility = pending == null ? Visibility.Collapsed : Visibility.Visible;
+            incoming.Visibility = Offering ? Visibility.Visible : Visibility.Collapsed;
             incoming.IsEnabled = idle;
-            tools.Visibility = collection != null && browse.Visibility == Visibility.Visible && !compact && pending == null
+            tools.Visibility = collection != null && browse.Visibility == Visibility.Visible && !compact && !Offering
                 ? Visibility.Visible : Visibility.Collapsed;
-            accept.IsEnabled = idle && pending != null && browse.Visibility == Visibility.Visible &&
+            accept.IsEnabled = idle && Offering && browse.Visibility == Visibility.Visible &&
                 collection != null && collection.Items.Length < 32;
             browse.IsEnabled = create.IsEnabled = confirm.IsEnabled = tools.IsEnabled = idle && snapshot != null;
             start.IsEnabled = snapshot != null && snapshot.Collections.Length < 16;
@@ -529,7 +553,7 @@ public sealed partial class StudioWindow
                 _ = Run("list");
             else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None &&
                 collection != null && !browse.IsVisible) Edit(browse);
-            else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && pending != null) DismissDownload();
+            else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && Offering) DismissDownload();
             else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None &&
                 name.IsKeyboardFocused && save.IsEnabled) _ = Run("create");
             else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control &&
@@ -575,6 +599,7 @@ public sealed partial class StudioWindow
                 "list" => "Reading Shelf…",
                 "import" => "Rechecking saved Batch results…",
                 "add" => "Checking the dropped files…",
+                "indexed" => "Checking the indexed selection and hashing the file…",
                 "thumbnail" => "Checking the selected image…",
                 "check" => output == "drag" ? "Checking file… Keep holding to drag." : "Checking file…",
                 _ => "Updating collection…"
@@ -598,7 +623,7 @@ public sealed partial class StudioWindow
                     studio.logs.Record(OperationalEvent.ShelfPreviewShown);
                     return;
                 }
-                var next = await ShelfInventory.Request(root, action, revision, id, item?.Id, title, paths, timeout.Token, pending);
+                var next = await ShelfInventory.Request(root, action, revision, id, item?.Id, title, paths, timeout.Token, pending, indexed);
                 if (closed) return;
                 timeout.Token.ThrowIfCancellationRequested();
                 if (action == "check")
@@ -625,15 +650,17 @@ public sealed partial class StudioWindow
                 }
                 else
                 {
-                    if (action == "media")
+                    if (action is "media" or "indexed")
                     {
                         var updated = next.Collections.FirstOrDefault(c => c.Id == id);
                         var added = updated?.Items.Where(i => !collection.Items.Any(old => old.Id == i.Id)).ToArray();
                         if (added == null || added.Length != 1 || updated.Items.Length != collection.Items.Length + 1 ||
-                            added[0].Kind != "file" || FileName(added[0]) != pending.Name || added[0].Bytes != pending.Bytes)
-                            throw new ShelfException("Download reference unconfirmed. Refresh Shelf before retrying.");
+                            added[0].Kind != "file" || (action == "indexed"
+                                ? added[0].Path != indexed.path || added[0].Bytes != indexed.size_bytes
+                                : FileName(added[0]) != pending.Name || added[0].Bytes != pending.Bytes))
+                            throw new ShelfException("Reference unconfirmed. Refresh Shelf before retrying.");
                         DismissDownload();
-                        studio.logs.Record(OperationalEvent.ShelfDownloadAdded);
+                        studio.logs.Record(action == "indexed" ? OperationalEvent.ShelfIndexedAdded : OperationalEvent.ShelfDownloadAdded);
                     }
                     else if (action != "list") studio.logs.Record(OperationalEvent.ShelfInventoryChanged);
                     Apply(next, action, title);
@@ -666,7 +693,7 @@ public sealed partial class StudioWindow
             string selected = Selected?.Id;
             if (action == "create")
                 target = next.Collections.FirstOrDefault(c => c.Name == title)?.Id;
-            if (action is "add" or "import" or "media")
+            if (action is "add" or "import" or "media" or "indexed")
                 selected = next.Collections.FirstOrDefault(c => c.Id == target)?.Items
                     .FirstOrDefault(i => !collection.Items.Any(old => old.Id == i.Id))?.Id;
             snapshot = next;
@@ -678,7 +705,7 @@ public sealed partial class StudioWindow
                 collections.ItemsSource = next.Collections.Select(c => c.Name).ToArray();
                 var current = next.Collections.FirstOrDefault(c => c.Id == target) ?? next.Collections.FirstOrDefault();
                 collections.SelectedIndex = current == null ? -1 : Array.IndexOf(next.Collections, current);
-                SelectCollection(current, selected, current?.Id != collection?.Id || action is "add" or "import" or "media");
+                SelectCollection(current, selected, current?.Id != collection?.Id || action is "add" or "import" or "media" or "indexed");
             }
             finally { updating = false; }
             status.Text = action switch
@@ -687,6 +714,7 @@ public sealed partial class StudioWindow
                 "drop" => "Collection deleted. Files stay in place.",
                 "import" => "Saved Batch imported. Drag a file out to copy it.",
                 "media" => "Download verified and added. The original stays in place.",
+                "indexed" => "Indexed file checked and added. The original stays in place.",
                 "add" => "Files added. Drag a file out to copy it.",
                 _ => status.Text
             };

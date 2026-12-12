@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 LIVE = Path(__file__).with_name("Test-FileIntelligence-Live.py")
 BATCH = Path(__file__).with_name("Test-ReflexBatch.py")
+INVENTORY = Path(__file__).with_name("Test-ShelfInventory.py")
 live = SimpleNamespace(**runpy.run_path(str(LIVE)))
 fixture = live.fixture
 require = fixture.require
@@ -360,6 +361,67 @@ def batch_effects(workspace, exe, baseline, previous):
     workspace.report["checks"]["batch_effects"] = dict(
         matched=1, unmatched=3, unattributed=305, partial_matches=0, refused=len(rejected) + 3,
         checkpoint_preserved=True, sources_preserved=True, beyond_page=True, single_sample=measured[0])
+    indexed_transfer(workspace, exe, good, aliased)
+
+
+def indexed_transfer(workspace, exe, png, alias):
+    shelf = SimpleNamespace(**runpy.run_path(str(INVENTORY)))
+    folder = workspace.profile / "ReflexCore" / "Shelf"
+    owner = secrets.token_hex(32)
+    current = scan(workspace, exe, "partial")
+
+    def selection(path):
+        result = fixture.page(workspace, exe, current, dict(name=path.name, exact=True))["result"]
+        require(result["total"] == 1 and result["rows"][0]["path"] == str(path),
+                "Could not locate the generated search result")
+        row = result["rows"][0]
+        fields = ("id", "path", "file_id", "volume_id", "size_bytes", "created_utc_ms", "modified_utc_ms", "attributes")
+        return dict(scope=current["id"], generation=current["generation"], **{key: row[key] for key in fields})
+
+    def submit(action, **args):
+        return shelf.invoke(workspace, exe, dict(owner=owner, action=action, **args))
+
+    try:
+        snapshot, _ = submit("create", name="Indexed test", revision=0)
+        target = snapshot["collections"][0]["id"]
+        request = selection(png)
+        original = sources(workspace)
+        current = scan(workspace, exe, "partial")
+        fresh = selection(png)
+        attempts = [request, selection(alias), dict(fresh, id=fresh["id"] + 1),
+                    dict(fresh, volume_id="0" * 16), dict(fresh, file_id="0" * 32),
+                    dict(fresh, path=str(workspace.outside / "original.png")),
+                    dict(fresh, size_bytes=fresh["size_bytes"] + 1),
+                    dict(fresh, modified_utc_ms=fresh["modified_utc_ms"] - 1)]
+        for stale in attempts:
+            response, _ = submit("indexed", revision=snapshot["revision"], id=target, selection=stale)
+            require(response["status"] == "unavailable", "Unproven indexed selection was accepted")
+        require(submit("list")[0] == snapshot, "Refusal changed the collection")
+        result, costs = submit("indexed", revision=snapshot["revision"], id=target, selection=fresh)
+        require(result["status"] == "ok" and result["revision"] == snapshot["revision"] + 1,
+                "Fresh selection was not accepted")
+        items = result["collections"][0]["items"]
+        require(len(items) == 1 and items[0]["path"] == str(png) and items[0]["bytes"] == png.stat().st_size
+                and submit("check", revision=result["revision"], id=target, item=items[0]["id"])[0] == result
+                and sources(workspace) == original, "Transfer readback or source preservation failed")
+        old = workspace.outside / "transferred.png"
+        workspace.move(png, old)
+        workspace.write(png, old.read_bytes())
+        swapped = sources(workspace)
+        require(submit("indexed", revision=result["revision"], id=target, selection=fresh)[0]["status"] == "unavailable"
+                and submit("check", revision=result["revision"], id=target, item=items[0]["id"])[0]["status"] == "unavailable"
+                and submit("list")[0] == result and sources(workspace) == swapped,
+                "Same-byte replacement inherited selection or receipt identity")
+        workspace.report["checks"]["indexed_transfer"] = dict(added=1, refused=len(attempts) + 2,
+            sources_preserved=True, new_generation_required=True, replacement_refused=True, single_sample=costs)
+    finally:
+        if folder.exists():
+            workspace.directories[folder] = fixture.identity(folder, True)
+            for path, st in fixture.nodes(folder):
+                require(path.parent == folder and stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and
+                        re.fullmatch(r"inventory\.lock|inventory-[01]\.bin|\.pending-[012]\.bin", path.name),
+                        "Unexpected Shelf artifact")
+                workspace.files[path] = fixture.identity(path, False)
 
 
 def main():
@@ -374,7 +436,7 @@ def main():
         workspace.report.update(
             schema="reflexcore.file_intelligence.delta_qualification.v1",
             binary_sha256=fixture.sha256(exe), harness_sha256=fixture.sha256(Path(__file__).resolve()),
-            dependencies={p.name: fixture.sha256(p.resolve()) for p in (LIVE, live.HARNESS, BATCH)},
+            dependencies={p.name: fixture.sha256(p.resolve()) for p in (LIVE, live.HARNESS, BATCH, INVENTORY)},
             boundary="Each sample launches a fresh files delta process against cached NTFS observations. "
                      "One warm-up per action. Save replaces the prior checkpoint. Compare includes bounded "
                      "stdout. Scans and independent verification excluded. CPU is process time. Peak working "

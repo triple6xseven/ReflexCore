@@ -138,6 +138,12 @@ enum Command {
         id: String,
         job: MediaSelection,
     },
+    Indexed {
+        owner: String,
+        revision: u64,
+        id: String,
+        selection: files::ShelfSelection,
+    },
     Import {
         owner: String,
         revision: u64,
@@ -187,6 +193,9 @@ impl Command {
                 owner, revision, ..
             }
             | Self::Media {
+                owner, revision, ..
+            }
+            | Self::Indexed {
                 owner, revision, ..
             }
             | Self::Import {
@@ -433,7 +442,18 @@ fn eligible(path: &Path) -> Checked<()> {
 
 type Pin = (local::Directory, File);
 
-fn observe(path: &Path, publication: Option<&Publication>) -> Checked<(Receipt, Pin)> {
+enum Source<'a> {
+    Dropped(&'a Path),
+    Download(&'a Publication),
+    Indexed(&'a files::PinnedEntry),
+}
+
+fn observe(source: Source<'_>) -> Checked<(Receipt, Pin)> {
+    let path = match &source {
+        Source::Dropped(path) => *path,
+        Source::Download(p) => &p.output,
+        Source::Indexed(selected) => selected.shelf_path(),
+    };
     eligible(path)?;
     let folder = files::batch_folder(path.parent().ok_or(UNAVAILABLE)?).map_err(|_| UNAVAILABLE)?;
     let output = folder.path.join(file_name(path)?);
@@ -449,10 +469,18 @@ fn observe(path: &Path, publication: Option<&Publication>) -> Checked<(Receipt, 
         .parts();
     // Refuse a different object before opening a byte reader, including
     // an identical copy put back under the downloaded name.
-    if publication
-        .is_some_and(|p| p.directory != directory || p.file != stamp.file || p.bytes != stamp.bytes)
-    {
-        return Err(UNAVAILABLE);
+    if let Source::Indexed(selected) = &source {
+        if !selected
+            .matches_shelf_handles(folder.index_handle().map_err(|_| UNAVAILABLE)?, &pin)
+            .map_err(|_| UNAVAILABLE)?
+        {
+            return Err(UNAVAILABLE);
+        }
+    }
+    if let Source::Download(p) = &source {
+        if p.directory != directory || p.file != stamp.file || p.bytes != stamp.bytes {
+            return Err(UNAVAILABLE);
+        }
     }
     let physical = local::physical(&pin).map_err(|_| UNAVAILABLE)?;
     eligible(&physical)?;
@@ -462,7 +490,7 @@ fn observe(path: &Path, publication: Option<&Publication>) -> Checked<(Receipt, 
     }
     let sha256 = digest_reader(&mut file, stamp.bytes).map_err(|_| UNAVAILABLE)?;
     if Stamp::capture(&file).as_ref() != Some(&stamp)
-        || publication.is_some_and(|p| p.sha256 != sha256)
+        || matches!(&source, Source::Download(p) if p.sha256 != sha256)
     {
         return Err(UNAVAILABLE);
     }
@@ -513,7 +541,7 @@ fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
         Command::Add { id, paths, .. } => {
             let c = view.collection(id)?;
             for input in paths {
-                let (r, pin) = observe(Path::new(input), None)?;
+                let (r, pin) = observe(Source::Dropped(Path::new(input)))?;
                 pins.push(pin);
                 c.insert(r)?;
             }
@@ -521,7 +549,17 @@ fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
         Command::Media { id, job, .. } => {
             let c = view.collection(id)?;
             let publication = job.retained(home).map_err(|_| UNAVAILABLE)?;
-            let (r, pin) = observe(&publication.output, Some(&publication))?;
+            let (r, pin) = observe(Source::Download(&publication))?;
+            pins.push(pin);
+            c.insert(r)?;
+        }
+        Command::Indexed { id, selection, .. } => {
+            let c = view.collection(id)?;
+            let selected = selection.pin().map_err(|_| UNAVAILABLE)?;
+            let (r, pin) = observe(Source::Indexed(&selected))?;
+            // A watcher can publish a new generation during the digest.
+            // Require a second current lookup while the source stays pinned.
+            let _current = selection.pin().map_err(|_| UNAVAILABLE)?;
             pins.push(pin);
             c.insert(r)?;
         }

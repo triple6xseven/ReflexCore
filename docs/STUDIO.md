@@ -2,6 +2,8 @@
 
 ## Collect files on Reflex Shelf
 
+**From a search.** In **File Intelligence → Search**, select a result and choose [**Add to Shelf**](FILE-INTELLIGENCE.md#send-one-search-result-to-shelf). Select a collection, then choose **Hash and add** to read that file locally and keep a reference. Dismiss the offer to cancel. A refreshed index or a changed file can require a new selection.
+
 1. Right-click the ReflexCore tray icon and choose **Open Shelf**. The tray starts Studio if needed. Inside Studio, choose **Show Shelf** in **Agent → Reflex Batch** or **Companion & Widgets**. Keep Studio open while you work.
 2. Name a collection, choose **Create**, then drag up to 16 ordinary local files into the window. **Import last Batch** checks and imports the latest explicitly saved PNG list. Failed imports leave the collection unchanged. **New** starts another collection.
 3. Filter by filename or use **Compact** and **On top**. **Check file** verifies the current object. **Copy path** and dragging out recheck it before handoff. The destination decides when to use that path. Studio cannot guarantee it stays unchanged afterwards.
