@@ -62,6 +62,24 @@ const server = createServer((request, response) => {
     response.end(body);
     return;
   }
+  if (sample && /^\/same-(first|second|changed|different)\.png$/u.test(request.url)) {
+    if (request.headers.accept === "image/png") automaticFetches.push(request.url);
+    const body = request.url === "/same-different.png" ? fixturePng(56) : sample;
+    response.writeHead(200, { "Content-Type": "image/png", "Content-Length": body.length, "Cache-Control": "no-store" });
+    response.end(body);
+    return;
+  }
+  if (sample && /^\/limit-(known|stream)-(low|high|exact)\.png$/u.test(request.url)) {
+    if (request.headers.accept === "image/png") automaticFetches.push(request.url);
+    const body = request.url.endsWith("-low.png") ? fixturePng(24)
+      : request.url.endsWith("-high.png") ? fixturePng(256, 128) : sample;
+    const headers = { "Content-Type": "image/png", "Cache-Control": "no-store" };
+    if (request.url.startsWith("/limit-known-")) headers["Content-Length"] = body.length;
+    response.writeHead(200, headers);
+    response.write(body.subarray(0, 40));
+    response.end(body.subarray(40));
+    return;
+  }
   if (sample && request.url === "/slow.png") {
     response.writeHead(200, { "Content-Type": "image/png", "Content-Length": sample.length });
     response.write(sample.subarray(0, 40));
@@ -571,6 +589,96 @@ try {
       assert.deepEqual(automaticFetches, ["/dynamic.png", "/sample.jpeg", "/sample.webp", "/wide.png"]);
       assert.equal((await command("auto-disable")).automatic, "Off");
       console.log("Verified the Studio filter draft, shape, minimum height, 2x width and one-image watch limit.");
+
+      await page.evaluate("document.querySelectorAll('img').forEach(node => node.remove())");
+      assert.ok(fixturePng(24).length < sample.length && sample.length < fixturePng(256, 128).length);
+      const previousFiles = await readdir(folder);
+      const files = { min: sample.length, max: sample.length };
+      const limited = await command("auto-enable", { origin, folder, min_width: 1, extension: id, token, files,
+        filter: { min_height: 1, shape: "any", max_images: 6 } });
+      assert.ok(limited.automatic.includes(sample.length + "–" + sample.length + " bytes"));
+      const watching = await openPopup(page);
+      await watchButton(watching, "#png-watch", "Watching this page.");
+      await closePopup(watching);
+      const expectedDownloads = [...previousFiles];
+      const expectedRequests = [...automaticFetches];
+      for (const delivery of ["known", "stream"]) {
+        for (const [kind, w, h] of [["low", 24, 32], ["high", 256, 128], ["exact", 64, 32]]) {
+          const route = "/limit-" + delivery + "-" + kind + ".png";
+          const output = "rc-" + createHash("sha256").update(origin + route).digest("hex").slice(0, 16) + ".png";
+          await insert(route, w, 1, h);
+          expectedRequests.push(route);
+          let found;
+          await eventually(async () => {
+            const report = await command("media-status");
+            found = report.jobs.find(job => job.name === output);
+            return !report.active && found && ["skipped", "failed", "verified"].includes(found.status);
+          }, 12000);
+          assert.equal(found.channel, "automatic");
+          assert.equal(found.status, kind === "exact" ? "verified" : "skipped");
+          assert.equal(found.bytes, kind === "exact" ? sample.length : 0);
+          if (kind === "exact") {
+            expectedDownloads.push(output);
+            assert.deepEqual(await readFile(join(folder, output)), sample);
+          } else {
+            assert.ok(found.reason.includes(kind === "low" ? "minimum" : "maximum"));
+          }
+          assert.deepEqual((await readdir(folder)).sort(), expectedDownloads.sort());
+          assert.deepEqual(automaticFetches, expectedRequests);
+        }
+      }
+      assert.ok((await command("media-status")).automatic.startsWith("Expired or complete."));
+      assert.equal((await command("auto-disable")).automatic, "Off");
+      console.log("Verified automatic size rules for six exact, short and long PNG responses with and without a declared length.");
+
+      await page.evaluate("document.querySelectorAll('img').forEach(node => node.remove())");
+      const unique = await command("auto-enable", { origin, folder, min_width: 1, extension: id, token,
+        files: { min: 1, max: 8388608, skip_identical: true },
+        filter: { min_height: 1, shape: "any", max_images: 4 } });
+      assert.ok(unique.automatic.includes("skip identical copies"));
+      const separate = await openPopup(page);
+      await watchButton(separate, "#png-watch", "Watching this page.");
+      await closePopup(separate);
+      const independent = async (label, expected, width = 64) => {
+        const path = "/same-" + label + ".png";
+        const output = "rc-" + createHash("sha256").update(origin + path).digest("hex").slice(0, 16) + ".png";
+        await insert(path, width);
+        expectedRequests.push(path);
+        let job;
+        await eventually(async () => {
+          const report = await command("media-status");
+          job = report.jobs.find(row => row.name === output);
+          return !report.active && job && ["duplicate", "verified", "failed"].includes(job.status);
+        }, 12_000);
+        assert.equal(job.status, expected);
+        if (expected === "verified") {
+          expectedDownloads.push(output);
+          assert.deepEqual(await readFile(join(folder, output)), fixturePng(width));
+        } else {
+          assert.ok(job.reason.includes("No additional file"));
+        }
+        assert.deepEqual(automaticFetches, expectedRequests);
+        assert.deepEqual((await readdir(folder)).sort(), expectedDownloads.sort());
+        return join(folder, output);
+      };
+      // Earlier watches contain these exact bytes. They are outside this approval.
+      const firstInWatch = await independent("first", "verified");
+      const beforeDuplicate = await stat(firstInWatch, { bigint: true });
+      await independent("second", "duplicate");
+      const afterDuplicate = await stat(firstInWatch, { bigint: true });
+      assert.equal(afterDuplicate.ino, beforeDuplicate.ino);
+      assert.equal(afterDuplicate.mtimeNs, beforeDuplicate.mtimeNs);
+      assert.deepEqual(await readFile(firstInWatch), sample);
+      // Same file ID and length, different contents. Never trust a historical receipt alone.
+      const changed = Buffer.from(sample);
+      changed[changed.length - 1] ^= 1;
+      await writeFile(firstInWatch, changed);
+      assert.equal((await stat(firstInWatch, { bigint: true })).ino, beforeDuplicate.ino);
+      await independent("changed", "verified");
+      await independent("different", "verified", 56);
+      assert.deepEqual(await readFile(firstInWatch), changed);
+      assert.equal((await command("auto-disable")).automatic, "Off");
+      console.log("Verified watch-scoped SHA-256 deduplication, separate approvals and fresh readback after a same-size edit.");
     } finally {
       if (!interrupt.signal.aborted && (await command("media-status")).automatic !== "Off") await command("auto-disable");
     }

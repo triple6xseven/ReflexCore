@@ -104,7 +104,7 @@ public sealed partial class StudioWindow
                 channel is not ("manual" or "queue" or "automatic") ||
                 !row.TryGetValue("status", out var stage) || stage is not string state ||
                 state is not ("queued" or "downloading" or "verifying" or "cancelling" or "verified" or "duplicate" or
-                    "interrupted" or "unconfirmed" or "cancelled" or "failed") ||
+                    "interrupted" or "unconfirmed" or "cancelled" or "failed" or "skipped") ||
                 !row.TryGetValue("priority", out var rank) || rank is not string priority ||
                 priority is not ("high" or "normal" or "low") ||
                 !row.TryGetValue("position", out var order) || order is not int position ||
@@ -115,6 +115,7 @@ public sealed partial class StudioWindow
                 !row.TryGetValue("reason", out var detail) || detail is not string description ||
                 !row.TryGetValue("bytes", out var size) || size is not int bytes || bytes is < 0 or > 8388608 ||
                 (bytes == 0 && state is ("verified" or "duplicate")) ||
+                (state == "skipped" && (channel != "automatic" || bytes != 0)) ||
                 !row.TryGetValue("width", out var x) || x is not int width || width is < 1 or > 8192 ||
                 !row.TryGetValue("height", out var y) || y is not int height || height is < 1 or > 8192 ||
                 width * height > 8000000)
@@ -213,7 +214,7 @@ public sealed partial class StudioWindow
     // queue commands or preference writes are issued while the user types.
     sealed class QueueFilter : DockPanel
     {
-        static readonly string[] Stages = { "All states", "Queued", "In progress", "Verified", "Needs review", "Duplicates", "Cancelled" };
+        static readonly string[] Stages = { "All states", "Queued", "In progress", "Verified", "Needs review", "Duplicates", "Cancelled", "Skipped" };
         readonly TextBox input = new() { MaxLength = 128, MinWidth = 65, Padding = new Thickness(7, 3, 5, 3), MinHeight = 28 };
         readonly Button states;
         readonly TextBlock count = Detail("", 12);
@@ -315,6 +316,7 @@ public sealed partial class StudioWindow
                 4 => status is "interrupted" or "unconfirmed" or "failed",
                 5 => status == "duplicate",
                 6 => status == "cancelled",
+                7 => status == "skipped",
                 _ => true
             });
 
@@ -408,6 +410,8 @@ public sealed partial class StudioWindow
                 hint.Text = "Choose Watch this page in Chrome. Use Refresh queue or Show widget to see new saves.";
             else if (state.Jobs.Length == 0 && state.Automatic == "Off")
                 hint.Text = "Open Chrome tools → Review Chrome image. Send a selection from the extension, then choose Queue image.";
+            else if (state.Jobs.FirstOrDefault()?.Status == "skipped")
+                hint.Text = "Skipped by your size rule. Use the Skipped filter to see which files were excluded.";
             else if (state.Jobs.Any(job => job.Status == "verified"))
                 hint.Text = "Add to Shelf rechecks the saved file. Choose a collection in Shelf and confirm Add here.";
             else hint.Text = "Pause waits for the current file. Stop queue cancels background jobs and turns off automatic collection.";

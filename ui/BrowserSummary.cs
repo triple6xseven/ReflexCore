@@ -125,7 +125,7 @@ public sealed partial class StudioWindow
             if (editor.Panel.IsVisible) editor.Panel.Visibility = Visibility.Collapsed;
             else editor.Open(selection.Width);
         });
-        automatic.ToolTip = "Choose dimensions, shape, formats and a collection limit for this site. Chrome approval is required.";
+        automatic.ToolTip = "Choose dimensions, file size, shape, formats and a collection limit for this site. Chrome approval is required.";
         cancel = LivingButton("Cancel check", () => active?.Cancel());
         forget = LivingButton("Forget pairing", async () => await Forget());
         refresh.ToolTip = "Request fresh tab counts from the paired Chrome window.";
@@ -187,6 +187,7 @@ public sealed partial class StudioWindow
                 string folder = picker.SelectedPath;
                 string details = $"Site   {origin}\nFolder   {folder}\n{filters.Summary}\n\n" +
                     "Allow collection on one top-level page for up to 30 minutes. " +
+                    "Each accepted link counts toward the limit, even if its file size is outside the chosen range. " +
                     "Downloads can continue after Studio closes. Existing files are never replaced.\n\n" +
                     "This replaces any existing rule and cancels its pending downloads. " +
                     "To start, you must also choose Watch this page in Chrome.\n\nEnable this rule?";
@@ -196,6 +197,7 @@ public sealed partial class StudioWindow
                 var json = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 3 };
                 var request = Encoding.UTF8.GetBytes(json.Serialize(new {
                     origin, folder, min_width = filters.Width, extension, token = selectionBinding, include_photos = filters.Photos,
+                    files = new { min = filters.MinimumBytes, max = filters.MaximumBytes, skip_identical = filters.SkipIdentical },
                     filter = new { min_height = filters.Height, shape = filters.Shape, max_images = filters.Limit }
                 }) + "\n");
                 if (request.Length > 8192) throw new MediaCommandException("Choose a shorter folder path.");

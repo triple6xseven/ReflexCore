@@ -26,12 +26,64 @@ const BYTE_LIMIT: u64 = 8 * 1024 * 1024;
 const PIXEL_LIMIT: u64 = 8_000_000;
 const UNSAFE_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
 const CANCEL: &str = "Download cancelled.";
+const BELOW_MINIMUM: &str = "Below the rule's minimum file size.";
+const ABOVE_MAXIMUM: &str = "Above the rule's maximum file size.";
 const INVALID: &str = "Choose a complete, static PNG, JPEG or WebP up to 8 MiB and 8 megapixels.";
 const NETWORK: &str = "The image could not be retrieved directly.";
 const COLLISION: &str = "Choose a new name. The destination already exists.";
 const TARGET: &str = "Choose an accessible local folder and keep the original image format.";
 const WRITE: &str = "The temporary image could not be saved or verified.";
 type Checked<T> = Result<T, &'static str>;
+
+// Only the approved watch can narrow the existing transfer ceiling.
+// Manual and explicitly queued saves use the established limits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileFilter {
+    min: u64,
+    max: u64,
+    #[serde(default)]
+    skip_identical: bool,
+}
+
+impl Default for FileFilter {
+    fn default() -> Self {
+        Self {
+            min: 1,
+            max: BYTE_LIMIT,
+            skip_identical: false,
+        }
+    }
+}
+
+impl FileFilter {
+    fn unrestricted(&self) -> bool {
+        *self == Self::default()
+    }
+    fn valid(self) -> bool {
+        self.min > 0 && self.min <= self.max && self.max <= BYTE_LIMIT
+    }
+    fn label(self) -> String {
+        let mut detail = if self.min > 1 || self.max < BYTE_LIMIT {
+            format!(" · {}–{} bytes", self.min, self.max)
+        } else {
+            String::new()
+        };
+        if self.skip_identical {
+            detail.push_str(" · skip identical copies in this watch");
+        }
+        detail
+    }
+    fn check(self, bytes: u64) -> Checked<()> {
+        if bytes < self.min {
+            Err(BELOW_MINIMUM)
+        } else if bytes > self.max {
+            Err(ABOVE_MAXIMUM)
+        } else {
+            Ok(())
+        }
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,6 +107,8 @@ impl Reply {
         Self {
             status: if reason == CANCEL {
                 "cancelled"
+            } else if matches!(reason, BELOW_MINIMUM | ABOVE_MAXIMUM) {
+                "skipped"
             } else {
                 "failed"
             },
@@ -366,6 +420,7 @@ async fn save(
     journal: &journal::Journal,
     job: &queue::Job,
     stop: &watch::Receiver<()>,
+    files: FileFilter,
 ) -> Checked<Reply> {
     let req = &job.request;
     let (url, format) = req.source()?;
@@ -375,6 +430,10 @@ async fn save(
     let mut response = get(url, format).await?;
     active(stop)?;
     let expected = response.content_length();
+    // A header may rule an image out before staging. It cannot admit one.
+    if let Some(bytes) = expected {
+        files.check(bytes)?;
+    }
     let scratch = output.with_file_name(format!(".reflex-media-{}.partial", job.id));
     let mut stage = scope::StagedFile::create(scratch).map_err(|_| WRITE)?;
     let identity = scope::file_identity(&stage.file).map_err(|_| WRITE)?;
@@ -388,6 +447,9 @@ async fn save(
                     .checked_add(block.len() as u64)
                     .filter(|n| *n <= BYTE_LIMIT)
                     .ok_or(INVALID)?;
+                if bytes > files.max {
+                    return Err(ABOVE_MAXIMUM);
+                }
                 stage.file.write_all(&block).map_err(|_| WRITE)?;
                 hash.update(&block);
             }
@@ -409,6 +471,7 @@ async fn save(
         return Err(INVALID);
     }
     active(stop)?;
+    files.check(bytes)?;
     stage.file.sync_all().map_err(|_| WRITE)?;
     let witness = Witness {
         bytes,
@@ -435,6 +498,12 @@ async fn save(
         Err(_) => return Err(COLLISION),
     }
     active(stop)?;
+    if files.skip_identical && queue::same_watch_copy(journal, job, &witness, stop)? {
+        return Ok(witness.reply(
+            "duplicate",
+            "Same bytes verified in this watch. No additional file saved.",
+        ));
+    }
     queue::seal(journal, &job.id, identity, &witness)?;
     queue::publish(journal, &job.id, &mut stage, &output, stop)?;
     // No cancellation point after publication. Account for the effect even
@@ -472,7 +541,7 @@ fn execute() -> Checked<Reply> {
             biased;
             _ = disconnected.changed() => Err(CANCEL),
             _ = tokio::time::sleep(Duration::from_secs(30)) => Err("Image download timed out."),
-            result = save(&journal, &job, &stop) => result,
+            result = save(&journal, &job, &stop, FileFilter::default()) => result,
         }
     });
     runtime.shutdown_timeout(Duration::from_millis(100));

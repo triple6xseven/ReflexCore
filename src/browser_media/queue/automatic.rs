@@ -91,6 +91,9 @@ struct Settings {
     // must decline the journal rather than silently broaden a user's consent.
     #[serde(default, skip_serializing_if = "Filter::unrestricted")]
     filter: Filter,
+    // Chrome has no trusted byte count. Only the download worker can apply this.
+    #[serde(default, skip_serializing_if = "FileFilter::unrestricted")]
+    files: FileFilter,
     // Input consent is persisted on Rule, outside the older strict settings object.
     #[serde(default, skip_serializing)]
     include_photos: bool,
@@ -145,6 +148,7 @@ pub(super) fn rule(reader: impl BufRead) -> Checked<Rule> {
             .bytes()
             .all(|c| (b'a'..=b'p').contains(&c))
         || !settings.filter.fits(settings.min_width)
+        || !settings.files.valid()
     {
         return Err(REFUSED);
     }
@@ -166,11 +170,25 @@ impl Rule {
             .checked_sub(self.started)
             .is_some_and(|age| age < LIFETIME)
             && self.settings.filter.fits(self.settings.min_width)
+            && self.settings.files.valid()
             && self.seen.len() < self.settings.filter.max_images
     }
 }
 
 impl Queue {
+    // Capture the exact rule under the same queue lease as dispatch. The
+    // acceptance budget can be spent while approved downloads are still waiting.
+    pub(super) fn approved_files(&self, job: &Job) -> Checked<FileFilter> {
+        let Some(id) = &job.rule else {
+            return Ok(FileFilter::default());
+        };
+        let rule = self.automatic.as_ref().ok_or(REFUSED)?;
+        if &rule.id != id || job.folder != rule.folder || !rule.settings.files.valid() {
+            return Err(REFUSED);
+        }
+        Ok(rule.settings.files)
+    }
+
     pub(super) fn auto_label(&self) -> String {
         match &self.automatic {
             None => "Off".to_owned(),
@@ -178,7 +196,7 @@ impl Queue {
                 "Expired or complete. Set up a new rule to collect more.".to_owned()
             }
             Some(r) => format!(
-                "{} · {} · width ≥ {} px · height ≥ {} px · {} · {}/{} accepted · {} min left · {}",
+                "{} · {} · width ≥ {} px · height ≥ {} px · {}{} · {}/{} accepted · {} min left · {}",
                 r.settings.origin,
                 if r.include_photos {
                     "PNG, JPEG, WebP"
@@ -188,6 +206,7 @@ impl Queue {
                 r.settings.min_width,
                 r.settings.filter.min_height,
                 r.settings.filter.label(),
+                r.settings.files.label(),
                 r.seen.len(),
                 r.settings.filter.max_images,
                 LIFETIME
@@ -545,6 +564,18 @@ mod tests {
             assert!(rule(format!("{upgraded}\n").as_bytes()).is_err());
         }
         upgraded["filter"] = json!({"min_height":32, "shape":"landscape", "max_images":1});
+        for invalid in [
+            json!({"min":0,"max":1}),
+            json!({"min":2,"max":1}),
+            json!({"min":1,"max":BYTE_LIMIT+1}),
+            json!({"min":1}),
+            json!({"min":1,"max":2,"unknown":true}),
+            json!(null),
+        ] {
+            upgraded["files"] = invalid;
+            assert!(rule(format!("{upgraded}\n").as_bytes()).is_err());
+        }
+        upgraded["files"] = json!({"min":500000,"max":1000000,"skip_identical":true});
         let mut limited = Queue::default();
         limited.automatic = Some(rule(format!("{upgraded}\n").as_bytes()).unwrap());
         let (limited_id, ready) = limited.authorize(&ext, &start).unwrap();
@@ -564,6 +595,18 @@ mod tests {
             serde_json::from_value(serde_json::to_value(limited).unwrap()).unwrap();
         assert!(saved.accept(&limited_id, &start, image(1)).is_err());
         assert_eq!(saved.jobs.len(), 1);
+        let range = saved.approved_files(&saved.jobs[0]).unwrap();
+        assert!(range.skip_identical);
+        assert_eq!(range.check(499999), Err(BELOW_MINIMUM));
+        assert_eq!(range.check(500000), Ok(()));
+        assert_eq!(range.check(1000000), Ok(()));
+        assert_eq!(range.check(1000001), Err(ABOVE_MAXIMUM));
+        let mut stale = saved.jobs[0].clone();
+        stale.rule = Some("gone".into());
+        assert!(saved.approved_files(&stale).is_err());
+        saved.disable_automatic();
+        assert_eq!(saved.jobs[0].status, "cancelled");
+        assert!(saved.approved_files(&saved.jobs[0]).is_err());
         assert_eq!(fs::read_dir(target).unwrap().count(), 0);
     }
 

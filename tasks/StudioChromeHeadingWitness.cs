@@ -150,6 +150,11 @@ public static class StudioChromeHeadingWitness
         var shape = Find<ComboBox>(window, "Image shape");
         var formats = Find<ComboBox>(window, "Image formats");
         var limit = Find<TextBox>(window, "Max images");
+        var minimum = Find<TextBox>(window, "Min size (kB)");
+        var maximum = Find<TextBox>(window, "Max size (kB)");
+        var skip = Find<CheckBox>(window, "Skip identical copies");
+        if (skip?.IsChecked != false) throw new InvalidOperationException("Identical files require explicit opt-in.");
+        if (minimum?.Text != "" || maximum?.Text != "") throw new InvalidOperationException("Unexpected file size restriction.");
         var choose = Find<Button>(window, "Choose folder and review\u2026");
         var summary = Find<TextBlock>(window, "Collection filter summary");
         if (width?.Text != "64" || height?.Text != "1" || shape?.SelectedIndex != 0 ||
@@ -158,6 +163,18 @@ public static class StudioChromeHeadingWitness
         limit.Text = "17";
         if (choose.IsEnabled) throw new InvalidOperationException("A rule exceeded its image budget.");
         limit.Text = "5";
+        minimum.Text = "500";
+        maximum.Text = "499";
+        if (choose.IsEnabled) throw new InvalidOperationException("An inverted byte range was accepted.");
+        maximum.Text = "8389";
+        if (choose.IsEnabled) throw new InvalidOperationException("The upper bound exceeded the transfer limit.");
+        maximum.Text = "500";
+        if (!choose.IsEnabled || !summary.Text.Contains("≥ 500 kB") || !summary.Text.Contains("≤ 500 kB"))
+            throw new InvalidOperationException("The file size draft did not match the two fields.");
+        skip.IsChecked = true;
+        if (!summary.Text.Contains("skip identical copies")) throw new InvalidOperationException("The choice did not reach review.");
+        maximum.Clear();
+        if (!choose.IsEnabled || summary.Text.Contains("≤ 500 kB")) throw new InvalidOperationException("Stale byte limit.");
         width.Text = "2560";
         height.Text = "1440";
         shape.SelectedIndex = 1;
