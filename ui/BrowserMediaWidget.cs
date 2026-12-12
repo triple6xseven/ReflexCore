@@ -256,7 +256,7 @@ public sealed partial class StudioWindow
                     Header = label, Binding = new Binding(property) { StringFormat = property == "Bytes" ? "{0:N0}" : null, TargetNullValue = "—" },
                     // The star column yields to pixel dimensions and the
                     // vertical scrollbar at the minimum window width.
-                    MinWidth = property == "Name" ? 72 : 52,
+                    MinWidth = property switch { "Name" => 72, "Pixels" => 66, _ => 52 },
                     SortMemberPath = property == "Pixels" ? nameof(Row.Area)
                         : property == "Progress" ? nameof(Row.Percent)
                         : property == "Ratio" ? nameof(Row.Proportion) : property,
