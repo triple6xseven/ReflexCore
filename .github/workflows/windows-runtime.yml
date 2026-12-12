@@ -22,6 +22,10 @@ jobs:
           python -B tasks/Test-FileIntelligence-SearchSession.py target/release/reflexcore.exe
       - name: Verify atomic File Intelligence scope maintenance
         run: python -B tasks/Test-FileIntelligence-Scope.py target/release/reflexcore.exe
+      - name: Verify Agent indexed search and fresh file identity
+        run: python -B tasks/Test-AgentIndexedSearch.py target/release/reflexcore.exe
+      - name: Verify scoped File Intelligence content search
+        run: python -B tasks/Test-FileIntelligence-Content.py target/release/reflexcore.exe
       - name: Qualify native File Intelligence and shared read-only scan
         run: |
           $manifest = 'experiments/file-intelligence-native/Cargo.toml'
@@ -37,6 +41,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $runtimeDigest = (Get-FileHash -LiteralPath $runtime).Hash
           python -B tasks/Test-FidxDirectScan.py $candidate $runtime --sha256 $digest --baseline-sha256 $runtimeDigest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tasks/Test-FidxContent.py $candidate $runtime --sha256 $digest --baseline-sha256 $runtimeDigest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($case in 'ActiveGeneration', 'Freshness', 'Lifecycle', 'Changes', 'DirectoryRefresh') {
             python -B "tasks/Test-Fidx$case.py" $candidate --sha256 $digest

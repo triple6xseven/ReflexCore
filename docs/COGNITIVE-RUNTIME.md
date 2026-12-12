@@ -39,8 +39,11 @@ fresh metadata for an exact indexed object. Studio reads bounded pages from the
 same SQLite snapshot that backs storage analysis. Cache generation, root
 identity, coverage and checked file identity are distinct from an outcome or
 learned preference. Use the [File Intelligence contract](FILE-INTELLIGENCE.md)
-when adding another consumer. The general Agent has no implicit access to this
-index.
+when adding another consumer. The Agent's deterministic indexed-file workflow
+uses the native search and inspection operations after the operator chooses
+one saved scope. A verified path is a fresh read-only observation. Broader
+queries require refinement before verification, and file replacement or a
+changed snapshot prevents stale acceptance.
 
 ## 0.8.3 universal skill foundation
 

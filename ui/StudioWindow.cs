@@ -216,7 +216,7 @@ public sealed partial class StudioWindow : Window
         }
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
-        var stopper=LivingButton("■  Stop task",()=>{fileWorkspace?.StopAllFileWork();stop();});
+        var stopper=LivingButton("■  Stop task",()=>{stopAgentSearch?.Invoke();fileWorkspace?.StopAllFileWork();stop();});
         stopper.ToolTip="Stop the current agent task, indexing and live monitoring";
         StudioText.SetBaseSize(stage,12);stage.Margin=new Thickness(12,0,16,0);stage.VerticalAlignment=VerticalAlignment.Center;stage.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         var find=LivingButton("Find action",ShowCommandPalette);find.ToolTip="Find an action (Ctrl+K)";

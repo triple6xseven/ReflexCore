@@ -1,3 +1,7 @@
+mod agent;
+mod content;
+mod explorer;
+mod keywords;
 mod live;
 mod notifications;
 mod scan_walk;
@@ -343,7 +347,7 @@ fn remove_scope(db: &mut Connection, request: Remove) -> Result<bool> {
     removal
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Search {
     scope: i64,
@@ -822,7 +826,35 @@ fn live_scope(scope: &Scope) -> Result<local_files::Directory> {
     Ok(root)
 }
 
+fn index_parent(
+    root: &local_files::Directory,
+    entry: &Entry,
+    relative: &str,
+) -> Result<local_files::Directory> {
+    if !local_files::index_name(&entry.name) || windows::excluded(&entry.name)
+        || Path::new(relative).components().any(|part| !matches!(
+            part, Component::Normal(name) if name.to_str().is_some_and(|name| local_files::index_name(name) && !windows::excluded(name))))
+    {
+        return Err("Entry cannot be read within the selected scope".into());
+    }
+    windows::scope(&root.path.join(relative))
+        .map_err(|_| "The indexed parent is unavailable; refresh its scope".into())
+}
+
+struct PinnedEntry {
+    entry: Entry,
+    matches_snapshot: bool,
+    _root: local_files::Directory,
+    parent: local_files::Directory,
+    file: std::fs::File,
+}
+
 fn inspect(db: &mut Connection, request: Inspect) -> Result<Json> {
+    let inspected = inspect_pinned(db, request, 3)?;
+    Ok(json!({"entry":inspected.entry,"freshness":"fresh","matches_snapshot":inspected.matches_snapshot}))
+}
+
+fn inspect_pinned(db: &mut Connection, request: Inspect, share: u32) -> Result<PinnedEntry> {
     let tx = db.transaction()?;
     let scope = load_scope(&tx, request.scope)?;
     if request.generation != scope.generation {
@@ -837,15 +869,8 @@ fn inspect(db: &mut Connection, request: Inspect) -> Result<Json> {
         .optional()?
         .ok_or("Indexed entry not found")?;
     let root = live_scope(&scope)?;
-    if !local_files::index_name(&current.name) || windows::excluded(&current.name)
-        || Path::new(&relative).components().any(|part| !matches!(
-            part, Component::Normal(name) if name.to_str().is_some_and(|name| local_files::index_name(name) && !windows::excluded(name))))
-    {
-        return Err("Entry cannot be read within the selected scope".into());
-    }
-    let parent = windows::scope(&root.path.join(&relative))
-        .map_err(|_| "The indexed parent is unavailable; refresh its scope")?;
-    let file = local_files::open(&parent.path.join(&current.name), false, 3)
+    let parent = index_parent(&root, &current, &relative)?;
+    let file = local_files::open(&parent.path.join(&current.name), false, share)
         .map_err(|_| "The indexed file is unavailable; refresh its scope")?;
     let observation = windows::observe_handle(current.name.clone(), &file)?;
     let identity = local_files::object_identity(&file)
@@ -870,7 +895,13 @@ fn inspect(db: &mut Connection, request: Inspect) -> Result<Json> {
     current.attributes = observation.attributes;
     current.file_id = id;
     current.volume_id = volume;
-    Ok(json!({"entry":current,"freshness":"fresh","matches_snapshot":matches}))
+    Ok(PinnedEntry {
+        entry: current,
+        matches_snapshot: matches,
+        _root: root,
+        parent,
+        file,
+    })
 }
 
 fn storage(db: &mut Connection, id: i64) -> Result<Json> {
@@ -956,6 +987,19 @@ fn until_input_closes() -> Arc<AtomicBool> {
 pub(crate) fn run(args: &[String]) -> Result<()> {
     if matches!(args, [operation] if operation == "search-session") {
         return search_session::run();
+    }
+    if matches!(args, [operation] if operation == "content") {
+        let output = content::query(&read_request()?)?;
+        println!("{output}");
+        return Ok(());
+    }
+    if let [operation] = args {
+        if matches!(operation.as_str(), "agent-scopes" | "agent-search") {
+            return agent::run(operation, &read_request()?);
+        }
+        if operation == "agent-reveal" {
+            return explorer::run(&read_request()?);
+        }
     }
     let operation =
         match args {
