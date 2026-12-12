@@ -80,6 +80,7 @@ public sealed partial class StudioWindow
                     "invalid" => "Check for duplicate files and unsupported names.",
                     _ when action == "check" => "Could not verify this file. It may have changed, moved or expired.",
                     _ when action == "import" => "Could not verify all saved results. Check the original Batch list and refresh Shelf.",
+                    _ when action == "media" => "Download unavailable or changed. Check the file and refresh Media Hunter.",
                     _ => "Shelf could not confirm the change. Refresh and check access to the selected local files."
                 });
             var result = new ShelfInventory { Revision = Number(reply, "revision"), Collections = new ShelfCollection[groups.Length] };
@@ -166,7 +167,7 @@ public sealed partial class StudioWindow
         }
 
         public static async Task<ShelfInventory> Request(string root, string action, long revision,
-            string id, string item, string name, string[] paths, CancellationToken token)
+            string id, string item, string name, string[] paths, CancellationToken token, MediaQueueJob media = null)
         {
             try
             {
@@ -178,6 +179,13 @@ public sealed partial class StudioWindow
                     case "list": case "drop": break;
                     case "create": payload.Add("name", name); break;
                     case "check": case "remove": payload.Add("item", item); break;
+                    case "media" when media?.Status == "verified":
+                        payload.Add("job", new
+                        {
+                            id = media.Id, name = media.Name, bytes = media.Bytes,
+                            width = media.Width, height = media.Height
+                        });
+                        break;
                     case "add":
                         if (paths == null || paths.Length is < 1 or > 16)
                             throw new ShelfException("Drop 1 to 16 local files at a time.");

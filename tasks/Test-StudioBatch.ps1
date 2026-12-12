@@ -256,7 +256,9 @@ try {
         "$complete\alpha.png","$complete\plain.png","$complete\original.png","$partial\alpha.png","$partial\plain.png")
     $extra = @()
     if ($WithCollections) {
-        $extra = @("$scratch\ReflexCore\Shelf","$scratch\ReflexCore")
+        $media = "$scratch\ReflexCore\MediaHunter"
+        $extra = @("$scratch\ReflexCore\Shelf",$media,"$scratch\ReflexCore")
+        $paths += @("$inputs\download.webp","$media\queue.bin","$media\worker.lock","$media\manual.lock","$media\journal.lock")
         $paths += "$first\plain.png"
         $paths += @("$scratch\ReflexCore\shelf-owner-v1.bin","$scratch\ReflexCore\Shelf\inventory.lock",
             "$scratch\ReflexCore\Shelf\inventory-0.bin","$scratch\ReflexCore\Shelf\inventory-1.bin")

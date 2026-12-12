@@ -1,6 +1,7 @@
 //! Each request carries the owner's capability. Only explicit add/import,
 //! check, thumbnail, share and bound Batch requests open files. Listing reports prior observations.
 use super::*;
+use crate::browser_media::{MediaSelection, Publication};
 use serde_json::json;
 use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 
@@ -131,6 +132,12 @@ enum Command {
         id: String,
         paths: Vec<String>,
     },
+    Media {
+        owner: String,
+        revision: u64,
+        id: String,
+        job: MediaSelection,
+    },
     Import {
         owner: String,
         revision: u64,
@@ -177,6 +184,9 @@ impl Command {
                 owner, revision, ..
             }
             | Self::Add {
+                owner, revision, ..
+            }
+            | Self::Media {
                 owner, revision, ..
             }
             | Self::Import {
@@ -423,7 +433,7 @@ fn eligible(path: &Path) -> Checked<()> {
 
 type Pin = (local::Directory, File);
 
-fn observe(path: &Path) -> Checked<(Receipt, Pin)> {
+fn observe(path: &Path, publication: Option<&Publication>) -> Checked<(Receipt, Pin)> {
     eligible(path)?;
     let folder = files::batch_folder(path.parent().ok_or(UNAVAILABLE)?).map_err(|_| UNAVAILABLE)?;
     let output = folder.path.join(file_name(path)?);
@@ -432,6 +442,18 @@ fn observe(path: &Path) -> Checked<(Receipt, Pin)> {
     if stamp.bytes > MAX_FILE {
         return Err(LIMIT);
     }
+    let directory = folder
+        .index_handle()
+        .and_then(local::object_identity)
+        .map_err(|_| UNAVAILABLE)?
+        .parts();
+    // Refuse a different object before opening a byte reader, including
+    // an identical copy put back under the downloaded name.
+    if publication
+        .is_some_and(|p| p.directory != directory || p.file != stamp.file || p.bytes != stamp.bytes)
+    {
+        return Err(UNAVAILABLE);
+    }
     let physical = local::physical(&pin).map_err(|_| UNAVAILABLE)?;
     eligible(&physical)?;
     let mut file = local::open_for_readback(&output).map_err(|_| UNAVAILABLE)?;
@@ -439,17 +461,15 @@ fn observe(path: &Path) -> Checked<(Receipt, Pin)> {
         return Err(UNAVAILABLE);
     }
     let sha256 = digest_reader(&mut file, stamp.bytes).map_err(|_| UNAVAILABLE)?;
-    if Stamp::capture(&file).as_ref() != Some(&stamp) {
+    if Stamp::capture(&file).as_ref() != Some(&stamp)
+        || publication.is_some_and(|p| p.sha256 != sha256)
+    {
         return Err(UNAVAILABLE);
     }
     let observed = now().ok_or(UNAVAILABLE)?;
     let receipt = Receipt {
         schema: FILE_SCHEMA.into(),
-        directory: folder
-            .index_handle()
-            .and_then(local::object_identity)
-            .map_err(|_| UNAVAILABLE)?
-            .parts(),
+        directory,
         output,
         stamp,
         sha256,
@@ -493,10 +513,17 @@ fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
         Command::Add { id, paths, .. } => {
             let c = view.collection(id)?;
             for input in paths {
-                let (r, pin) = observe(Path::new(input))?;
+                let (r, pin) = observe(Path::new(input), None)?;
                 pins.push(pin);
                 c.insert(r)?;
             }
+        }
+        Command::Media { id, job, .. } => {
+            let c = view.collection(id)?;
+            let publication = job.retained(home).map_err(|_| UNAVAILABLE)?;
+            let (r, pin) = observe(&publication.output, Some(&publication))?;
+            pins.push(pin);
+            c.insert(r)?;
         }
         Command::Import {
             id,

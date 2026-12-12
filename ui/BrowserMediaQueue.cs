@@ -233,6 +233,8 @@ public sealed partial class StudioWindow
                 hint.Text = "Choose Watch this page in Chrome. Use Refresh queue or Show widget to see new saves.";
             else if (state.Jobs.Length == 0 && state.Automatic == "Off")
                 hint.Text = "Open Chrome tools → Review Chrome image. Send a selection from the extension, then choose Queue image.";
+            else if (state.Jobs.Any(job => job.Status == "verified"))
+                hint.Text = "Add to Shelf rechecks the saved file. Choose a collection in Shelf and confirm Add here.";
             else hint.Text = "Pause waits for the current file. Stop queue cancels background jobs and turns off automatic collection.";
             rows.Children.Clear();
             foreach (var job in state.ByDownload)
@@ -242,13 +244,26 @@ public sealed partial class StudioWindow
                 var name = Heading($"{prefix}   ·   {job.Name}", 13);
                 name.TextWrapping = TextWrapping.Wrap;
                 name.ToolTip = "Job " + job.Id;
-                if (job.Position > 0)
+                if (job.Position > 0 || job.Status == "verified")
                 {
                     var row = new DockPanel();
-                    var priority = PriorityButton(this, job, false, value => _ = Update("media-priority", job, value));
-                    priority.Margin = new Thickness(8, 0, 0, 0);
-                    DockPanel.SetDock(priority, Dock.Right);
-                    row.Children.Add(priority);
+                    Button action;
+                    if (job.Position > 0)
+                        action = PriorityButton(this, job, false, value => _ = Update("media-priority", job, value));
+                    else
+                    {
+                        action = LivingButton("Add to Shelf", () =>
+                        {
+                            ShowShelfWidget();
+                            if (!shelfWidget.OfferDownload(job))
+                                hint.Text = "Finish or dismiss the current Shelf selection first.";
+                        });
+                        action.ToolTip = "Choose a collection and check this download again. The file stays in place.";
+                        AutomationProperties.SetName(action, "Add to Shelf: " + job.Name);
+                    }
+                    action.Margin = new Thickness(8, 0, 0, 0);
+                    DockPanel.SetDock(action, Dock.Right);
+                    row.Children.Add(action);
                     row.Children.Add(name);
                     Space(rows, row, 5);
                 }

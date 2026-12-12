@@ -7,6 +7,8 @@
 3. Filter by filename or use **Compact** and **On top**. **Check file** verifies the current object. **Copy path** and dragging out recheck it before handoff. The destination decides when to use that path. Studio cannot guarantee it stays unchanged afterwards.
 4. **Remove** forgets one reference. **Delete…** asks before removing the collection. Original files stay in place. The separate **Forget references** action in Batch affects its last saved run only.
 
+**From a browser download.** Go to **Agent → Media Hunter queue**, then choose **Add to Shelf** on a verified image. Check the filename in Shelf. Select a collection, or create one with **New → Create**, then choose **Add here**. The checked image is selected for you. **Dismiss** closes the offer. If verification fails, check the original file and refresh the queue. Moving an image to a different folder invalidates this handoff. No new download starts.
+
 **See the image before handing it off.** In expanded Shelf, select a PNG, JPEG or WebP and choose **Preview**. With focus in the file list, **Space** shows or hides the preview. **Esc** hides it. Changing selection, refreshing or closing the window discards the bitmap. Listing a collection never triggers image decoding.
 
 The [local reader](../src/batch/shelf/inventory/thumbnail.rs) rechecks file identity, size, timestamps and digest. The time shown is the last check. Changes made outside Shelf after that check are not monitored. Use Preview again for a new observation. Static images are limited to 8 MiB, 8 megapixels and 8,192 pixels per side. Batch WebP restrictions apply. The small preview shows stored pixels and may differ from a viewer that applies orientation or color profiles.
