@@ -19,6 +19,10 @@
 
 - Qualify read-only What changed comparison for the standalone FIDX experiment, with paged details, explicit hard-link uncertainty, and partial-coverage safeguards.
 
+## Unreleased - Chrome Local Page
+
+- Add an experimental Chrome toolbar popup for owned loopback pages. Filter visible headings, highlight one with computed-style readback, and revoke the bound document observation with Stop.
+
 ## Unreleased - Private Reflex team sizes
 
 - Keep the selected private server isolation preference when starting a trusted LAN lobby. Verify the isolated server against the selected LAN address and port.
