@@ -294,11 +294,24 @@ def qualify(exe, work):
                     receipt(child, "failed")
                 require(set(folder.iterdir()) == previous and not (folder / name).exists(),
                         "Rejected image was published or left an incomplete file")
-            for name in ("photo.jpg", "photo.webp"):
+            # Stop above is persistent. Foreground saves must not resume a
+            # background worker or grant an implicit retry of cancelled jobs.
+            photos = ("photo.jpg", "photo.webp")
+            before = calls.copy()
+            for name in photos:
                 control("queue-png", wire(name, name))
             control("run-media")
+            waiting = control("media-status")
+            require(waiting["paused"] and not waiting["active"] and calls == before
+                    and all(job(waiting, name)["status"] == "queued"
+                            and not (folder / name).exists() for name in photos),
+                    "A photo escaped the stopped queue")
+            require(not control("resume-media")["paused"], "Photo queue did not resume")
+            control("run-media")
             recovered = control("recover-png")
-            for name in ("photo.jpg", "photo.webp"):
+            require(calls == before + Counter("/" + name for name in photos),
+                    "Unexpected request or retry while resuming photos")
+            for name in photos:
                 require(job(recovered, name)["status"] == "verified"
                         and (folder / name).read_bytes() == samples["/" + name],
                         "Photo queue or recovery returned incorrect results")
