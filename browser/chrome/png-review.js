@@ -1,6 +1,6 @@
 // An isolated-world lease keeps only the exact DOM nodes in the current document.
 // The popup holds the review list. Neither side persists a media address.
-export function inspectPngs(action, session, origin, index, includePhotos) {
+export function inspectPngs(action, session, origin, index, includePhotos, filter) {
   const name = "__reflexCorePngReviewV1";
   const old = globalThis[name];
   function release() {
@@ -51,9 +51,14 @@ export function inspectPngs(action, session, origin, index, includePhotos) {
     return { width, height, url };
   }
   if (action === "watch") {
-    // The isolated page gets a width threshold, never the rule secret, output
+    // The isolated page gets only dimensions and shape, never the rule secret, output
     // folder, or native session. One credit from the worker admits one image.
     const port = chrome.runtime.connect({ name: "png-watch-page" });
+    function matches(item) {
+      if (!item || item.width < index || item.height < filter.min_height) return false;
+      const shape = item.width === item.height ? "square" : item.width > item.height ? "landscape" : "portrait";
+      return filter.shape === "any" || filter.shape === shape;
+    }
     const seen = new Set(), roots = new Set(), pending = [];
     let ready = false, closed = false, timer;
     function inspect() {
@@ -69,7 +74,7 @@ export function inspectPngs(action, session, origin, index, includePhotos) {
           for (let node = root; node && left > 0 && batch.seen.size < 16; node = walker.nextNode()) {
             left--;
             const item = candidate(node, batch);
-            if (!item || item.width < index) continue;
+            if (!matches(item)) continue;
             pending.push(node);
             batch.seen.add(item.url);
           }
@@ -80,7 +85,7 @@ export function inspectPngs(action, session, origin, index, includePhotos) {
       while (pending.length) {
         const sampled = Date.now();
         const item = candidate(pending.shift());
-        if (!item || item.width < index || seen.has(item.url)) continue;
+        if (!matches(item) || seen.has(item.url)) continue;
         ready = false;
         seen.add(item.url);
         port.postMessage({ ...item, sampled });
@@ -203,7 +208,11 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
   const scan = document.getElementById("png-scan");
   const send = document.getElementById("png-send");
   const cancel = document.getElementById("png-cancel");
-  const size = document.getElementById("png-size");
+  const filters = document.getElementById("png-filters");
+  const width = document.getElementById("png-size");
+  const height = document.getElementById("png-height");
+  const shape = document.getElementById("png-shape");
+  const type = document.getElementById("png-format");
   const list = document.getElementById("png-list");
   const results = document.getElementById("png-results");
   const changed = "The image changed. Scan this page again.";
@@ -242,7 +251,7 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
     list.hidden = true;
     scan.disabled = false;
     send.disabled = true;
-    size.disabled = false;
+    filters.disabled = false;
     cancel.hidden = true;
     status.textContent = message;
   }
@@ -253,8 +262,17 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
     results.replaceChildren();
     send.disabled = true;
     state.selected = undefined;
+    if (!width.validity.valid || !height.validity.valid ||
+        Number(width.value) * Number(height.value) > 8_000_000) {
+      status.textContent = "Use whole pixels up to 8192 per side and 8 million pixels in total.";
+      return;
+    }
     state.items.forEach((item, index) => {
-      if (item.width < Number(size.value)) return;
+      if (item.width < Number(width.value) || item.height < Number(height.value)) return;
+      const orientation = item.width === item.height ? "square" : item.width > item.height ? "landscape" : "portrait";
+      if (shape.value !== "any" && shape.value !== orientation) return;
+      const format = /\.png$/iu.test(item.url) ? "PNG" : /\.webp$/iu.test(item.url) ? "WebP" : "JPEG";
+      if (type.value !== "any" && type.value !== format) return;
       const label = document.createElement("label");
       const radio = document.createElement("input");
       radio.type = "radio";
@@ -264,16 +282,20 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
         state.selected = index;
         send.disabled = false;
       });
-      const format = /\.png$/iu.test(item.url) ? "PNG" : /\.webp$/iu.test(item.url) ? "WebP" : "JPEG";
       label.append(radio, format + " · " + item.width + " × " + item.height + " · " + item.url.slice(page.origin.length));
       results.append(label);
     });
     status.textContent = (results.childElementCount ? "Choose an image to send for review." :
-      "No images match this width.") + (state.partial ? " Page scan reached its limit." : "") +
+      "No images match these filters in this scan.") + (state.partial ? " Page scan reached its limit." : "") +
       (state.unavailable ? " Some image dimensions were unavailable." : "");
   }
 
-  size.addEventListener("change", render);
+  filters.addEventListener("input", render);
+  document.getElementById("png-clear").addEventListener("click", () => {
+    width.value = height.value = "";
+    shape.value = type.value = "any";
+    render();
+  });
   cancel.addEventListener("click", () => clear("Review closed. Check Studio for any selection already sent."));
   scan.addEventListener("click", async () => {
     if (root.hidden || scan.disabled) return;
@@ -311,7 +333,7 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
     const state = current;
     if (!state || state.sending || send.disabled || !Number.isInteger(state.selected)) return;
     state.sending = true;
-    scan.disabled = size.disabled = send.disabled = true;
+    scan.disabled = filters.disabled = send.disabled = true;
     for (const radio of results.querySelectorAll("input")) radio.disabled = true;
     status.textContent = "Checking the selected image…";
     const { signal } = state.controller;

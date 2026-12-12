@@ -53,10 +53,11 @@ const server = createServer((request, response) => {
     response.end(body);
     return;
   }
-  if (sample && ["/dynamic.png", "/narrow.png", "/disabled.png"].includes(request.url)) {
+  if (sample && ["/dynamic.png", "/narrow.png", "/disabled.png", "/small.png", "/square.png", "/short.png", "/wide.png", "/extra.png"].includes(request.url)) {
     // The Rust writer sends this exact Accept value. Chrome's own image loads are separate.
     if (request.headers.accept === "image/png") automaticFetches.push(request.url);
-    const body = request.url === "/narrow.png" ? narrow : sample;
+    const body = request.url === "/narrow.png" ? narrow : request.url === "/small.png" ? fixturePng(24)
+      : request.url === "/square.png" ? fixturePng(32) : request.url === "/short.png" ? fixturePng(64, 24) : sample;
     response.writeHead(200, { "Content-Type": "image/png", "Content-Length": body.length, "Cache-Control": "no-store" });
     response.end(body);
     return;
@@ -421,7 +422,7 @@ try {
       }, expected, 10_000);
     };
     const page = await openPage(origin + "/watch");
-    const insert = async (path, expectedWidth = 64, density = 1) => {
+    const insert = async (path, expectedWidth = 64, density = 1, expectedHeight = 32) => {
       // Only the fixture page changes. No extension calls after the popup has closed.
       const observed = await page.evaluate(`(async () => {
         const node = new Image();
@@ -432,7 +433,7 @@ try {
         return [node.currentSrc, node.naturalWidth, node.naturalHeight,
           node.getClientRects().length > 0, document.visibilityState];
       })()`, true);
-      assert.deepEqual(observed, [origin + path, expectedWidth / density, 32 / density, true, "visible"]);
+      assert.deepEqual(observed, [origin + path, expectedWidth / density, expectedHeight / density, true, "visible"]);
     };
 
     const baseline = await command("media-status");
@@ -547,6 +548,29 @@ try {
       assert.deepEqual(automaticFetches, ["/dynamic.png", "/sample.jpeg", "/sample.webp"]);
       assert.equal((await command("auto-disable")).automatic, "Off");
       console.log("Verified PNG-only rule isolation and explicit JPEG and WebP watch with exact byte readback.");
+
+      await page.evaluate("document.querySelectorAll('img').forEach(node => node.remove())");
+      const filter = { min_height: 32, shape: "landscape", max_images: 1 };
+      const state = await command("auto-enable", { origin, folder, min_width: 20, extension: id, token, filter });
+      assert.ok(state.automatic.includes("landscape") && state.automatic.includes("0/1 accepted"));
+      await insert("/small.png", 24);
+      await insert("/square.png", 32);
+      await insert("/short.png", 64, 1, 24);
+      const filtered = await openPopup(page);
+      await watchButton(filtered, "#png-watch", "Watching this page.");
+      await closePopup(filtered);
+      await insert("/wide.png", 64, 2);
+      await insert("/extra.png");
+      const wide = "rc-" + createHash("sha256").update(origin + "/wide.png").digest("hex").slice(0, 16) + ".png";
+      await eventually(async () => {
+        const report = await command("media-status");
+        return !report.active && report.automatic.startsWith("Expired or complete.") &&
+          report.jobs.some(job => job.name === wide && job.status === "verified");
+      }, 12_000);
+      assert.deepEqual(await readFile(join(folder, wide)), sample);
+      assert.deepEqual(automaticFetches, ["/dynamic.png", "/sample.jpeg", "/sample.webp", "/wide.png"]);
+      assert.equal((await command("auto-disable")).automatic, "Off");
+      console.log("Verified the Studio filter draft, shape, minimum height, 2x width and one-image watch limit.");
     } finally {
       if (!interrupt.signal.aborted && (await command("media-status")).automatic !== "Off") await command("auto-disable");
     }
@@ -927,7 +951,7 @@ function summaryStatus(popup) {
   return popup.evaluate("document.querySelector('#browser-status')?.textContent");
 }
 
-function fixturePng(width = 64) {
+function fixturePng(width = 64, height = 32) {
   const u32 = number => {
     const bytes = Buffer.alloc(4);
     bytes.writeUInt32BE(number);
@@ -937,10 +961,10 @@ function fixturePng(width = 64) {
     const record = Buffer.concat([Buffer.from(type), bytes]);
     return Buffer.concat([u32(bytes.length), record, u32(zlib.crc32(record))]);
   };
-  const header = Buffer.concat([u32(width), u32(32), Buffer.from([8, 2, 0, 0, 0])]);
+  const header = Buffer.concat([u32(width), u32(height), Buffer.from([8, 2, 0, 0, 0])]);
   // RGB, one filter byte at the start of each row.
-  const pixels = Buffer.alloc((1 + width * 3) * 32);
-  for (let row = 0; row < 32; row++) pixels[row * (1 + width * 3) + 1] = 255;
+  const pixels = Buffer.alloc((1 + width * 3) * height);
+  for (let row = 0; row < height; row++) pixels[row * (1 + width * 3) + 1] = 255;
   return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header),
     chunk("IDAT", zlib.deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]);
 }
@@ -959,6 +983,21 @@ async function selectPicture(popup) {
   assert.equal(await popup.evaluate("document.querySelector('#png-send').disabled"), true);
   await popup.evaluate("document.querySelector('#png-results input[type=radio]').click()");
   assert.equal(await popup.evaluate("document.querySelector('#png-send').disabled"), false);
+  const checked = await popup.evaluate(`(() => {
+    const result = () => document.querySelectorAll("#png-results input").length;
+    const apply = (id, value) => {
+      const field = document.getElementById(id);
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return result();
+    };
+    const counts = [apply("png-shape", "portrait"), apply("png-shape", "landscape"),
+      apply("png-height", "33"), apply("png-height", "32"), apply("png-size", "65")];
+    document.getElementById("png-clear").click();
+    return [...counts, result(), document.getElementById("png-send").disabled];
+  })()`);
+  assert.deepEqual(checked, [0, 1, 0, 1, 0, 1, true], "Filtering must clear a stale selection.");
+  await popup.evaluate("document.querySelector('#png-results input[type=radio]').click()");
 }
 
 async function submitSummary(popup, code) {
