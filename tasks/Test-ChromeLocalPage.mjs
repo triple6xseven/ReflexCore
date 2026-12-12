@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { access, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { access, copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const args = process.argv.slice(2);
+assert.ok(args.length === 0 || (args.length === 1 && args[0] === "--studio"), "Use --studio to test exact Studio and native-host artifacts.");
+const powershell = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+const exec = promisify(execFile);
+const exactStudio = args.length === 1 ? {
+  dll: await exactArtifact("REFLEXCORE_CHROME_STUDIO_DLL"),
+  host: await exactArtifact("REFLEXCORE_CHROME_HOST_EXE"),
+} : null;
 
 const localAppData = await realpath(process.env.LOCALAPPDATA);
 const chrome = process.env.REFLEXCORE_CHROME_EXECUTABLE || join(localAppData, "Google", "Chrome", "Application", "chrome.exe");
@@ -18,7 +30,8 @@ assert.equal(await realpath(parent), parent, "The Chrome test directory was redi
 const fixture = '<h1 id="overview">Overview</h1><h2 id="restore">Restore procedure<span hidden>Private fixture text</span><textarea>Fixture form value</textarea><select><option>Fixture selected value</option></select><span contenteditable>Editable fixture value</span></h2>' +
   '<h2 hidden>Hidden heading</h2><a href="#restore">Recovery link</a><a href="#hidden" hidden>Hidden link</a>';
 const server = createServer((request, response) => {
-  const page = request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40) : fixture;
+  const page = request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40)
+    : request.url === "/duplicate" ? fixture + '<h2 id="duplicate">Restore procedure</h2>' : fixture;
   const style = request.url === "/override" ? "<style>#restore{outline:none!important}</style>" : "";
   response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
   response.end("<!doctype html><meta charset=utf-8>" + style + page);
@@ -29,6 +42,7 @@ console.log("Owned Chrome profile:", profile);
 let client;
 let browser;
 let browserExit;
+let temporaryRegistration;
 const interrupt = new AbortController();
 const cancel = () => interrupt.abort(new Error("Chrome fixture cancelled"));
 process.once("SIGINT", cancel);
@@ -138,6 +152,97 @@ try {
 
   console.log(version.product + " verified toolbar grant, bounded visible observation, filtering, highlight, independent readback, Stop, node replacement, same-document and same-origin navigation, popup loss, unverified effect, and tab closure.");
 
+  if (exactStudio) await qualifyStudio();
+
+  async function qualifyStudio() {
+    assert.match(id, /^[a-p]{32}$/);
+    const data = join(profile, "registration-data");
+    const runtime = join(profile, "runtime");
+    const release = join(runtime, "target", "release");
+    const stagedHost = join(release, "reflexcore.exe");
+    await mkdir(join(data, "ReflexCore"), { recursive: true });
+    await mkdir(release, { recursive: true });
+    await copyFile(exactStudio.host, stagedHost, constants.COPYFILE_EXCL);
+    assert.equal(await sha256(stagedHost), await sha256(exactStudio.host), "The staged host must match the exact build.");
+    temporaryRegistration = { id, data, runtime };
+    await nativeRegistration("Enable", temporaryRegistration);
+
+    const studioPage = await openPage(origin + "/studio");
+    const taskPopup = await openPopup(studioPage);
+    await waitFor(() => status(taskPopup), "Select a heading to highlight it for five seconds.");
+    await submitStudioCode(taskPopup, randomUUID().replaceAll("-", ""));
+    await waitFor(() => status(taskPopup), "Studio task unavailable. Check the pairing code and connection.");
+    assert.equal((await outline(studioPage, "restore"))[1], "none");
+    await closePopup(taskPopup);
+
+    await runStudioHeading({ page: studioPage, heading: "Restore procedure", scenario: "positive",
+      chromeStatus: "Studio task verified. Heading highlighted.", studioStatus: "Chrome confirmed the heading highlight.",
+      witness: async () => {
+        assert.deepEqual(await outline(studioPage, "restore"), ["rgb(11, 109, 238)", "solid", "3px"]);
+        assert.equal((await outline(studioPage, "overview"))[1], "none");
+      } });
+    await waitFor(async () => (await outline(studioPage, "restore"))[1], "none");
+
+    await runStudioHeading({ page: studioPage, heading: "No such heading", scenario: "absent",
+      chromeStatus: "No heading matched the Studio task.", studioStatus: "The heading was not found on the bound page.",
+      witness: async () => assert.equal((await outline(studioPage, "restore"))[1], "none") });
+
+    const duplicate = await openPage(origin + "/duplicate");
+    await runStudioHeading({ page: duplicate, heading: "restore PROCEDURE", scenario: "ambiguous",
+      chromeStatus: "Multiple headings matched the Studio task.", studioStatus: "More than one heading matched. Nothing was highlighted.",
+      witness: async () => {
+        assert.equal((await outline(duplicate, "restore"))[1], "none");
+        assert.equal((await outline(duplicate, "duplicate"))[1], "none");
+      } });
+    console.log(version.product + " verified Studio pairing, computed browser highlight, Studio receipt, missing pairing, absent heading and ambiguous heading.");
+  }
+
+  async function runStudioHeading({ page, heading, scenario, chromeStatus, studioStatus, witness }) {
+    const data = join(profile, "studio-" + scenario);
+    const companion = join(data, "companion");
+    await mkdir(companion, { recursive: true });
+    const script = fileURLToPath(new URL("./Test-StudioChromeHeading.ps1", import.meta.url));
+    const studio = spawn(powershell, ["-NoProfile", "-NonInteractive", "-STA", "-File", script,
+      "-Studio", exactStudio.dll, "-Heading", heading, "-ExpectedStatus", studioStatus], {
+      cwd: data,
+      env: { ...process.env, LOCALAPPDATA: data, TEMP: data, TMP: data, REFLEXCORE_COMPANION_DIRECTORY: companion },
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let stdout = "";
+    let stderr = "";
+    studio.stdout.setEncoding("utf8").on("data", chunk => { stdout = (stdout + chunk).slice(-16_384); });
+    studio.stderr.setEncoding("utf8").on("data", chunk => { stderr = (stderr + chunk).slice(-16_384); });
+    const studioExit = once(studio, "close");
+    studioExit.catch(() => {});
+    try {
+      const code = await eventually(() => {
+        interrupt.signal.throwIfAborted();
+        const pairing = stdout.match(/Chrome pairing code: ([a-f0-9]{32})(?:\r?\n|$)/)?.[1];
+        if (!pairing && studio.exitCode !== null) throw new Error("Studio exited before creating a pairing code.");
+        return pairing;
+      }, 25_000);
+      const taskPopup = await openPopup(page);
+      await waitFor(() => status(taskPopup), "Select a heading to highlight it for five seconds.");
+      await submitStudioCode(taskPopup, code);
+      await waitFor(() => status(taskPopup), chromeStatus);
+      await witness();
+      const [exitCode] = await Promise.race([studioExit, delay(8_000, [], { ref: false })]);
+      assert.equal(exitCode, 0, "Studio did not retire after verifying the heading.");
+      assert.match(stdout, scenario === "positive" ? /Studio verified the Chrome heading\./
+        : /Studio observed the expected refusal\./);
+      await closePopup(taskPopup);
+    } catch (error) {
+      const diagnostics = (stdout + stderr).replace(/[a-f0-9]{32}/gi, "[redacted pairing code]").trim();
+      if (diagnostics) console.error(diagnostics);
+      throw error;
+    } finally {
+      if (studio.exitCode === null && studio.signalCode === null) studio.kill();
+      const exited = await Promise.race([studioExit.then(() => true, () => true), delay(3000, false, { ref: false })]);
+      assert.ok(exited, "Owned Studio fixture did not exit");
+    }
+  }
+
   async function targets() {
     return (await client.send("Target.getTargets", { filter: [{ exclude: false }] })).targetInfos;
   }
@@ -197,6 +302,7 @@ try {
       assert.ok(exited, "Owned Chrome process did not exit");
     }
   }
+  if (temporaryRegistration) await nativeRegistration("Disable", temporaryRegistration);
   const owned = await realpath(profile);
   assert.equal(owned, profile, "The Chrome test profile was redirected");
   assert.equal(dirname(owned), parent, "The Chrome test profile is outside the owned scratch directory");
@@ -243,14 +349,44 @@ function connect(browser, signal) {
   };
 }
 
-async function eventually(read) {
-  const deadline = Date.now() + 6000;
+async function eventually(read, timeout = 6000) {
+  const deadline = Date.now() + timeout;
   do {
     const result = await read();
     if (result) return result;
     await delay(50);
   } while (Date.now() < deadline);
   throw new Error("Browser fixture did not reach the expected state");
+}
+
+async function exactArtifact(variable) {
+  assert.ok(process.env[variable], variable + " must identify the exact tested artifact.");
+  return realpath(process.env[variable]);
+}
+
+async function nativeRegistration(action, { id, data, runtime }) {
+  const script = fileURLToPath(new URL("../tools/Set-ReflexCoreChromeHeading.ps1", import.meta.url));
+  const { stdout } = await exec(powershell, ["-NoProfile", "-NonInteractive", "-File", script,
+    "-Action", action, "-ExtensionId", id, "-RuntimeRoot", runtime], {
+    env: { ...process.env, LOCALAPPDATA: data }, timeout: 15_000, windowsHide: true,
+  });
+  assert.deepEqual(JSON.parse(stdout.trim()), {
+    host: "com.reflexcore.chrome_local_page", enabled: action === "Enable", extension_id: id,
+  });
+}
+
+async function sha256(file) {
+  const digest = createHash("sha256");
+  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return digest.digest("hex");
+}
+
+function submitStudioCode(popup, code) {
+  return popup.evaluate(`(() => {
+    document.querySelector('#studio-form').parentElement.open = true;
+    document.querySelector('#pairing-code').value = ${JSON.stringify(code)};
+    document.querySelector('#studio-run').click();
+  })()`);
 }
 
 async function waitFor(read, expected) {

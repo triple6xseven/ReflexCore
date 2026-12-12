@@ -15,16 +15,48 @@ export function pageRequest(request) {
   function label(element) {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     let value = "";
-    for (let count = 0; count < 48 && value.length < maxLabel; count++) {
+    let complete = false;
+    for (let count = 0; count < 48; count++) {
       const node = walker.nextNode();
-      if (!node) break;
+      if (!node) {
+        complete = true;
+        break;
+      }
       const parent = node.parentElement;
       if (!parent.closest("input, textarea, select, option, button, [contenteditable]") &&
           parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
-        value += node.nodeValue.slice(0, maxLabel - value.length);
+        const remaining = maxLabel - value.length;
+        value += node.nodeValue.slice(0, remaining);
+        if (node.nodeValue.length > remaining) break;
       }
     }
-    return value.replace(/\s+/gu, " ").trim();
+    return { text: value.replace(/\s+/gu, " ").trim(), complete };
+  }
+
+  function scan() {
+    const headings = [];
+    const links = [];
+    const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
+    let complete = false;
+    let exactHeadings = true;
+    for (let count = 0; count < maxElements; count++) {
+      const element = walker.nextNode();
+      if (!element) {
+        complete = true;
+        break;
+      }
+      const tag = element.tagName;
+      const isHeading = /^H[1-6]$/u.test(tag);
+      const isLink = tag === "A" && element.hasAttribute("href");
+      if ((!isHeading && !isLink) || !visible(element)) continue;
+      const { text, complete: exact } = label(element);
+      if (isHeading && !exact) exactHeadings = false;
+      if (!text) continue;
+      const items = isHeading ? headings : links;
+      if (items.length >= maxItems) break;
+      items.push({ element, text });
+    }
+    return { headings, links, complete, exactHeadings };
   }
 
   function stop(state) {
@@ -50,43 +82,33 @@ export function pageRequest(request) {
 
   if (operation === "observe") {
     if (state) stop(state);
-    const headings = [];
-    const links = [];
-    const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
-    let complete = false;
-    for (let count = 0; count < maxElements; count++) {
-      const element = walker.nextNode();
-      if (!element) {
-        complete = true;
-        break;
-      }
-      const tag = element.tagName;
-      const isHeading = /^H[1-6]$/u.test(tag);
-      const isLink = tag === "A" && element.hasAttribute("href");
-      if ((!isHeading && !isLink) || !visible(element)) continue;
-      const text = label(element);
-      if (!text) continue;
-      const items = isHeading ? headings : links;
-      if (items.length >= maxItems) break;
-      items.push({ element, text });
-    }
+    const { headings, links, complete, exactHeadings } = scan();
     state = { session, headings, expires: performance.now() + 60_000 };
     state.pageHide = () => stop(state);
     state.timer = setTimeout(() => stop(state), 60_000);
     window.addEventListener("pagehide", state.pageHide, { once: true });
     globalThis[stateKey] = state;
-    return { headings: headings.map(item => item.text), links: links.map(item => item.text), complete };
+    return { headings: headings.map(item => item.text), links: links.map(item => item.text), complete, exactHeadings };
   }
 
   if (state?.session !== session || performance.now() >= state.expires) {
     throw new Error("Observation expired");
   }
   const picked = Number.isInteger(heading) ? state.headings[heading] : undefined;
-  if (!picked?.element.isConnected || !visible(picked.element) || label(picked.element) !== picked.text) {
+  if (!picked?.element.isConnected || !visible(picked.element) || label(picked.element).text !== picked.text) {
     throw new Error("Heading changed");
   }
 
-  if (operation === "highlight") {
+  if (operation === "check-exact" || operation === "highlight-exact" || operation === "verify-exact") {
+    const current = scan();
+    const matches = current.headings.filter(item => item.text.toLowerCase() === picked.text.toLowerCase());
+    if (!current.complete || !current.exactHeadings || matches.length !== 1 || matches[0].element !== picked.element) {
+      return false;
+    }
+    if (operation === "check-exact") return true;
+  }
+
+  if (operation === "highlight" || operation === "highlight-exact") {
     state.animation?.cancel();
     const before = getComputedStyle(picked.element);
     if (before.outlineColor === outline && before.outlineStyle === "solid" && before.outlineWidth === "3px") {
@@ -96,7 +118,7 @@ export function pageRequest(request) {
     state.animation = picked.element.animate([style, style], { duration: 5000 });
     return true;
   }
-  if (operation === "verify") {
+  if (operation === "verify" || operation === "verify-exact") {
     const style = getComputedStyle(picked.element);
     return state.animation?.effect?.target === picked.element && state.animation.playState === "running" &&
       style.outlineColor === outline && style.outlineStyle === "solid" && style.outlineWidth === "3px";

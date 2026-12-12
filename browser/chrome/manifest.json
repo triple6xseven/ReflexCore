@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "minimum_chrome_version": "106",
   "incognito": "not_allowed",
-  "permissions": ["activeTab", "scripting"],
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
   "action": {
     "default_title": "ReflexCore Local Page",
     "default_popup": "popup.html"

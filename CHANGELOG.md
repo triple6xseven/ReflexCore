@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Add an opt-in Studio task for an exact Chrome heading lookup and verified highlight on a user-bound local test page.
+
 - Batch exact continuation details through the guarded local Observer and provide compact verified Discover output. Older Observers retain the paged path. Keep checkpoint, evidence, Git and prompt verification.
 - Set developer QA for owned games and desktop applications as the first commercialization hypothesis. Record candidate control profiles, independent test oracles and qualification criteria.
 
