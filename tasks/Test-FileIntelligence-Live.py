@@ -41,6 +41,7 @@ def policy(workspace, exe, scope, mode):
                     f"Wrong persisted monitoring mode: {response}")
     saved, _ = fixture.current_scope(workspace, exe, scope)
     fixture.require(saved["monitoring"] == mode, "Independent mode readback disagrees")
+    return saved
 
 
 def stop_worker(worker, scope, by_eof=True):
@@ -251,17 +252,24 @@ def qualify(workspace, exe, burst):
     checks["directory_move_and_descendants"]["transient_sharing_conflicts"] = conflicts
     workspace.persist()
 
-    policy(workspace, exe, scope, "paused")
+    # An already admitted writer can commit before Pause obtains the write
+    # transaction. Bind the freeze to the acknowledged, independently read
+    # paused generation, not the earlier notification witness.
+    paused = policy(workspace, exe, scope, "paused")
     checks["pause"] = stop_worker(watch, scope, by_eof=False)
-    paused_page = page
+    checks["pause"]["generation_before_request"] = page["generation"]
+    checks["pause"]["acknowledged_generation"] = paused["generation"]
+    fixture.require(paused["generation"] >= page["generation"], "Pause lost the committed scope")
     changed_paused = left / "paused-change.txt"
     workspace.write(changed_paused, b"generated while paused")
     workspace.overwrite(original, b"changed through the first alias during pause" * 4)
     still_paused = fixture.invoke(workspace, exe, "search", {
         "scope": scope, "name": changed_paused.name, "exact": True,
     })["result"]
-    fixture.require(still_paused["generation"] == paused_page["generation"] and still_paused["total"] == 0,
-                    "Paused watcher unexpectedly published the external change")
+    checks["pause"]["after_change_generation"] = still_paused["generation"]
+    checks["pause"]["paused_file_matches"] = still_paused["total"]
+    fixture.require(still_paused["generation"] == paused["generation"] and still_paused["total"] == 0,
+                    "The acknowledged paused generation or its contents changed")
     policy(workspace, exe, scope, "enabled")
     began = time.perf_counter()
     watch = fixture.Worker(workspace, exe, "watch", {"scope": scope})
