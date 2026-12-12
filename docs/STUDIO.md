@@ -7,11 +7,15 @@
 3. Filter by filename or use **Compact** and **On top**. **Check file** verifies the current object. **Copy path** and dragging out recheck it before handoff. The destination decides when to use that path. Studio cannot guarantee it stays unchanged afterwards.
 4. **Remove** forgets one reference. **Delete…** asks before removing the collection. Original files stay in place. The separate **Forget references** action in Batch affects its last saved run only.
 
+**See the image before handing it off.** In expanded Shelf, select a PNG, JPEG or WebP and choose **Preview**. With focus in the file list, **Space** shows or hides the preview. **Esc** hides it. Changing selection, refreshing or closing the window discards the bitmap. Listing a collection never triggers image decoding.
+
+The [local reader](../src/batch/shelf/inventory/thumbnail.rs) rechecks file identity, size, timestamps and digest. The time shown is the last check. Changes made outside Shelf after that check are not monitored. Use Preview again for a new observation. Static images are limited to 8 MiB, 8 megapixels and 8,192 pixels per side. Batch WebP restrictions apply. The small preview shows stored pixels and may differ from a viewer that applies orientation or color profiles.
+
 The list shows previously observed files. Use **F5** for a fresh list and **Ctrl+C** on a selected row to verify and copy its path. These shortcuts apply inside Shelf. If another task made an edit or a request ended without confirmation, refresh before retrying.
 
 Collections expire after 24 hours. An imported file keeps the earlier expiry. Removal of expired records occurs on subsequent access. You can have 16 collections with up to 32 references each. Choose regular files up to 64 MiB on fixed local drives. Folders, links, cloud placeholders and certain protected locations are excluded. The local store requires NTFS. The [native inventory contract](#shelf-for-local-tasks) describes shared limits.
 
-Preview 5 predates Shelf. Collections use local references without a model, an index scan or background transfers. The window does not yet support text, URLs, image previews, global shortcuts or pinned retention.
+Preview 5 predates Shelf. Collections use local references without a model, an index scan or background transfers. The window does not yet support text, URLs, global shortcuts or pinned retention.
 
 ### Shelf for local tasks
 
@@ -24,10 +28,13 @@ Use [`reflexcore shelf inventory`](../src/batch/shelf/inventory.rs) with one JSO
 | `add` | `revision`, `id`, `paths` | Observe selected absolute paths as a group. Keep file and folder identities, size, timestamps and digest. |
 | `import` | `revision`, `id`, `run`, `references` | Revalidate a Batch run and its selected PNG references. |
 | `check` | `revision`, `id`, `item` | Verify a single item at the time of this call. |
+| `thumbnail` | `revision`, `id`, `item` | Check one image, decode privately, then recheck the selected receipt and lease. |
 | `share` | `revision`, `id`, `item`, `target`, `name` | Recheck one file and publish a reference to a new collection for another owner. |
 | `remove`, `drop` | `revision`, `id` and, for `remove`, `item` | Forget an item or a collection. |
 
-Use the returned collection ID, item ID and revision. A successful response contains `status: ok`, `revision` and `collections`. Conflicts require a fresh list. A trusted local controller must already hold both owner secrets and explicit sharing permission to use `share`. Never give a sender another task's owner key. Sharing updates both revisions without extending the lease. A collection grants no execution authority. No model or external MCP client receives this inventory automatically.
+Use the returned collection ID, item ID and revision. Successful inventory calls contain `status: ok`, `revision` and `collections`. Only `thumbnail` uses a separate success reply. It returns `status: preview`, `revision`, `id`, `item`, `expires_utc_ms`, `source_width`, `source_height`, `width`, `height` and `pbgra` (base64 premultiplied BGRA, at most 224 × 160 pixels). Discard responses after a selection change or expiry. Do not retain pixels or send them to logs.
+
+Conflicts require a fresh list. A trusted local controller must already hold both owner secrets and explicit sharing permission to use `share`. Never give a sender another task's owner key. Sharing updates both revisions without extending the lease. A collection grants no execution authority. No model or external MCP client receives this inventory automatically.
 
 The [store](../src/batch/shelf/inventory/store.rs) serializes publications, protects each owner separately with Windows DPAPI and binds the encrypted record to its file and directory. It admits up to 64 owner records including retained revisions, 1,024 references overall and 4 MiB per encrypted generation. The request and response limits are 256 KiB and 1 MiB. A slot can expire after 24 hours without edits. Always generate a new secret for a new task. This assumes trusted software under the same Windows account.
 

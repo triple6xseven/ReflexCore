@@ -60,6 +60,18 @@ def staged_length(path):
         kernel.CloseHandle(handle)
 
 
+def jpeg_sample():
+    # Solid 64 x 32 RGB samples encoded offline with Pillow. No image library
+    # or network dependency for the Windows acceptance harness.
+    return base64.b64decode(
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHB"
+        "wgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIy"
+        "MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAgAEADASIAAhEBAx"
+        "EB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAA"
+        "AAAAAAAAAAAAAAb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCYCiR4AAAAAAAAAA"
+        "AAAD//2Q==")
+
+
 def qualify(exe, work):
     profile = work / "profile"
     folder = work / "images"
@@ -72,15 +84,7 @@ def qualify(exe, work):
     base = [str(exe), "browser"]
     samples = {"/red.png": png((230, 40, 35)), "/blue.png": png((15, 60, 200))}
     samples["/slow.png"] = samples["/red.png"]
-    # Solid 64 x 32 RGB samples encoded offline with Pillow. No image library
-    # or network dependency for the Windows acceptance harness.
-    jpeg = base64.b64decode(
-        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHB"
-        "wgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIy"
-        "MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAgAEADASIAAhEBAx"
-        "EB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAA"
-        "AAAAAAAAAAAAAAb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCYCiR4AAAAAAAAAA"
-        "AAAD//2Q==")
+    jpeg = jpeg_sample()
     webp = base64.b64decode(
         "UklGRkwAAABXRUJQVlA4IEAAAACQAwCdASpAACAAPm02mEikIyKhJAgAgA2JZwB2APwAAEEaSMNAAP"
         "6uF//+IZ6PUvD///OwWqs32v9YQcI4AAAA")

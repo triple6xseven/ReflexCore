@@ -143,7 +143,7 @@ impl Receipt {
 
     // Keep the containing directory and the read handle pinned through any
     // subsequent collection commit. Both callers use the same content check.
-    fn verify(&self) -> Option<(local::Directory, File)> {
+    fn pin(&self) -> Option<(local::Directory, File)> {
         let folder = files::batch_folder(self.output.parent()?).ok()?;
         if local::object_identity(folder.index_handle().ok()?)
             .ok()?
@@ -158,9 +158,13 @@ impl Receipt {
         if Stamp::capture(&pin)? != self.stamp {
             return None;
         }
-        let mut file = local::open_for_readback(&self.output).ok()?;
-        if Stamp::capture(&file)? != self.stamp
-            || digest_reader(&mut file, self.stamp.bytes).ok()? != self.sha256
+        let file = local::open_for_readback(&self.output).ok()?;
+        (Stamp::capture(&file)? == self.stamp).then_some((folder, file))
+    }
+
+    fn verify(&self) -> Option<(local::Directory, File)> {
+        let (folder, mut file) = self.pin()?;
+        if digest_reader(&mut file, self.stamp.bytes).ok()? != self.sha256
             || Stamp::capture(&file)? != self.stamp
             || !(self.observed..self.expires).contains(&now()?)
         {

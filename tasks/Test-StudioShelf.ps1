@@ -31,6 +31,22 @@ function Assert-ShelfRows([string[]]$Names) {
     }
 }
 
+function Assert-ShelfPicture([byte[]]$Pixels) {
+    if (Find-BatchControl $panel 'Selected image preview') { throw 'Previewed without a request.' }
+    Invoke-ShelfControl 'Preview image'
+    $view = Wait-BatchControl $panel 'Selected image preview'
+    $bitmap = $view.Source
+    if (!$bitmap.IsFrozen -or $bitmap.PixelWidth -ne 2 -or $bitmap.PixelHeight -ne 1 -or
+        $bitmap.Format -ne [Windows.Media.PixelFormats]::Pbgra32 -or
+        !$feedback.Text.Contains('Preview checked')) { throw 'Unexpected Shelf image.' }
+    $actual = [byte[]]::new(8)
+    $bitmap.CopyPixels($actual, 8, 0)
+    if ([Convert]::ToBase64String($actual) -cne [Convert]::ToBase64String($Pixels)) {
+        throw 'Incorrect premultiplied thumbnail colors.'
+    }
+    return $view
+}
+
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $inputsAndPngs = @(Get-FileHash -LiteralPath $alpha,$plain,"$complete\alpha.png","$complete\plain.png")
 $panel = Open-OwnedShelf
@@ -59,9 +75,28 @@ try {
     if ((Find-BatchControl $panel 'Add to Batch').IsVisible) { throw 'Batch offered an incompatible PNG.' }
     Invoke-ShelfControl 'Check file'
     if (!$feedback.Text.StartsWith('File verified.')) { throw 'Unconfirmed PNG.' }
+    $picture = Assert-ShelfPicture @(40,20,5,127,99,33,45,255)
+    $search.Text = 'plain.webp'
+    if ($picture.Source -or $picture.IsVisible) { throw 'Stale preview after a selection change.' }
+    $picture = Assert-ShelfPicture @(245,64,11,255,111,209,88,255)
+    Invoke-ShelfControl 'Hide image preview'
+    if ($picture.Source -or $picture.IsVisible) { throw 'Hidden preview retained its bitmap.' }
+    $picture = Assert-ShelfPicture @(245,64,11,255,111,209,88,255)
+    Invoke-ShelfControl 'Refresh Shelf'
+    if ($picture.Source -or $picture.IsVisible) { throw 'Refresh retained the previous bitmap.' }
+    $search.Text = 'plain.webp'
+    $request = Wait-BatchControl $panel 'Preview image'
+    $request.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    # No dispatcher yield. Change selection while the native check is outstanding.
+    $list = Find-BatchControl $panel 'Shelf files'
+    $list.SelectedIndex = -1
+    [void](Wait-BatchControl $panel 'Refresh Shelf')
+    if ($picture.Source -or $picture.IsVisible) { throw 'Superseded preview painted late.' }
+    Write-Host 'Shelf previews verified. Explicit PNG and WebP, premultiplied pixels, hide, refresh and superseded request.'
     $search.Clear()
     Invoke-ShelfControl 'Compact'
     [void](Wait-BatchControl $panel 'Expand')
+    if (Find-BatchControl $panel 'Preview image') { throw 'Compact view should retain space for file selection.' }
     if ($panel.Width -gt 368 -or $panel.Height -gt 270) { throw 'Compact size mismatch.' }
     Invoke-ShelfControl 'Expand'
     Invoke-ShelfControl 'New collection'

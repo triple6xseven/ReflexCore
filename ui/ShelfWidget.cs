@@ -45,7 +45,10 @@ public sealed partial class StudioWindow
         readonly TextBlock status = Detail("", 12), empty = Detail("");
         readonly ListBox files = new();
         readonly DropArea drop = new();
-        readonly Button mode, refresh, start, save, cancel, delete, import, check, copy, remove, batch;
+        readonly Button mode, refresh, start, save, cancel, delete, import, check, copy, remove, batch, preview;
+        readonly Image picture = new() { Visibility = Visibility.Collapsed, Stretch = Stretch.Uniform };
+        readonly ColumnDefinition imageColumn = new() { Width = new GridLength(0) };
+        bool previewing;
         readonly WrapPanel actions = new();
         readonly Dictionary<string, string> lastCheck = new();
         readonly DispatcherTimer expiry = new() { Interval = TimeSpan.FromSeconds(10) };
@@ -197,15 +200,27 @@ public sealed partial class StudioWindow
             Place(body, actions, Dock.Bottom);
             selectedPath.TextTrimming = TextTrimming.CharacterEllipsis;
             selectedPath.Margin = new Thickness(1, 5, 1, 0);
-            Place(body, selectedPath, Dock.Bottom);
+            var selection = new DockPanel();
+            preview = ActionButton("Preview", TogglePreview, "Preview image");
+            preview.ToolTip = "Check and preview this image (Space in the file list)";
+            Place(selection, preview, Dock.Right);
+            selection.Children.Add(selectedPath);
+            Place(body, selection, Dock.Bottom);
 
             files.SetResourceReference(StyleProperty, "LivingQueueList");
             AutomationProperties.SetName(files, "Shelf files");
             empty.TextAlignment = TextAlignment.Center;
             empty.Margin = new Thickness(12);
             var well = new Grid();
+            well.ColumnDefinitions.Add(new ColumnDefinition());
+            well.ColumnDefinitions.Add(imageColumn);
             well.Children.Add(files);
             well.Children.Add(empty);
+            AutomationProperties.SetName(picture, "Selected image preview");
+            picture.Margin = new Thickness(6, 4, 4, 4);
+            RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+            Grid.SetColumn(picture, 1);
+            well.Children.Add(picture);
             drop.Child = well;
             drop.Padding = new Thickness(4);
             drop.Margin = new Thickness(0, 8, 0, 0);
@@ -227,7 +242,7 @@ public sealed partial class StudioWindow
             // workflow together and reach the caption controls at the end.
             int order = 0;
             foreach (var control in new Control[] { collections, start, delete, name, save, cancel,
-                keep, erase, filter, import, files, copy, batch, check, remove,
+                keep, erase, filter, import, files, preview, copy, batch, check, remove,
                 pin, mode, refresh, close }) control.TabIndex = order++;
 
             collections.SelectionChanged += (_, _) =>
@@ -239,8 +254,20 @@ public sealed partial class StudioWindow
             filter.TextChanged += (_, _) => { if (!updating) ShowFiles(Selected?.Id); };
             files.SelectionChanged += (_, _) =>
             {
+                ClearPreview();
+                if (previewing) active?.Cancel();
                 if (active == null && Selected != null && browse.IsVisible) status.Text = DropHint();
                 EnableActions();
+            };
+            files.PreviewKeyDown += (_, e) =>
+            {
+                if (Keyboard.Modifiers != ModifierKeys.None || e.IsRepeat || active != null) return;
+                if ((e.Key == Key.Space || (e.Key == Key.Escape && picture.Source != null)) &&
+                    preview.IsVisible && preview.IsEnabled)
+                {
+                    e.Handled = true;
+                    TogglePreview();
+                }
             };
             KeyDown += Shortcuts;
             files.PreviewMouseLeftButtonDown += StartGesture;
@@ -266,6 +293,7 @@ public sealed partial class StudioWindow
             Closed += (_, _) =>
             {
                 closed = true;
+                ClearPreview();
                 expiry.Stop();
                 active?.Cancel();
             };
@@ -322,6 +350,7 @@ public sealed partial class StudioWindow
 
         void Edit(DockPanel panel)
         {
+            ClearPreview();
             if (collection == null && snapshot != null) panel = create;
             browse.Visibility = panel == browse ? Visibility.Visible : Visibility.Collapsed;
             create.Visibility = panel == create ? Visibility.Visible : Visibility.Collapsed;
@@ -360,11 +389,23 @@ public sealed partial class StudioWindow
             remove.IsEnabled = idle && item != null;
             check.IsEnabled = copy.IsEnabled = remove.IsEnabled && !Expired(item);
             bool webp = item?.Kind == "file" && item.Path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
+            bool image = webp || (item != null && (item.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+                item.Path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                item.Path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)));
+            bool supported = image && item.Bytes is > 0 and <= 8388608;
+            if (picture.Source != null && (!supported || Expired(item))) ClearPreview();
+            preview.Visibility = image && !compact && browse.Visibility == Visibility.Visible
+                ? Visibility.Visible : Visibility.Collapsed;
+            preview.IsEnabled = supported && check.IsEnabled;
+            preview.ToolTip = supported ? "Check and preview this image (Space in the file list)"
+                : "Preview supports images from 1 byte to 8 MiB.";
+            ToolTipService.SetShowOnDisabled(preview, true);
             batch.Visibility = webp ? Visibility.Visible : Visibility.Collapsed;
             batch.IsEnabled = webp && check.IsEnabled && item.Bytes is > 0 and <= 8388608;
             batch.Content = compact ? "Batch" : "Add to Batch";
             AutomationProperties.SetName(batch, "Add to Batch");
-            selectedPath.Visibility = item == null || compact ? Visibility.Collapsed : Visibility.Visible;
+            selectedPath.Visibility = item == null || compact || browse.Visibility != Visibility.Visible
+                ? Visibility.Collapsed : Visibility.Visible;
             selectedPath.Text = item?.Path ?? "";
             selectedPath.ToolTip = item?.Path;
         }
@@ -454,28 +495,66 @@ public sealed partial class StudioWindow
             e.Handled = true;
         }
 
+        void ClearPreview()
+        {
+            if (picture.Source == null) return;
+            picture.Source = null;
+            picture.Visibility = Visibility.Collapsed;
+            imageColumn.Width = new GridLength(0);
+            preview.Content = "Preview";
+            AutomationProperties.SetName(preview, "Preview image");
+            status.Text = DropHint();
+        }
+
+        void TogglePreview()
+        {
+            if (picture.Source != null) ClearPreview();
+            else if (active == null && preview.IsEnabled && preview.IsVisible) _ = Run("thumbnail");
+        }
+
         async Task Run(string action, string[] paths = null, string output = null)
         {
             if (closed || active != null || (snapshot == null && action != "list")) return;
             var studio = (StudioWindow)Owner;
-            var item = action is "check" or "remove" ? Selected : null;
-            if ((action is "check" or "remove") && item == null) return;
+            ClearPreview();
+            bool single = action is "check" or "remove" or "thumbnail";
+            var item = single ? Selected : null;
+            if (single && item == null) return;
             string id = action is "create" or "list" ? null : collection?.Id;
             string title = action == "create" ? name.Text.Trim() : null;
             long revision = action == "list" ? 0 : snapshot.Revision;
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
             active = timeout;
+            previewing = action == "thumbnail";
             EnableActions();
             status.Text = action switch
             {
                 "list" => "Reading Shelf…",
                 "import" => "Rechecking saved Batch results…",
                 "add" => "Checking the dropped files…",
+                "thumbnail" => "Checking the selected image…",
                 "check" => output == "drag" ? "Checking file… Keep holding to drag." : "Checking file…",
                 _ => "Updating collection…"
             };
             try
             {
+                if (previewing)
+                {
+                    var result = await ShelfInventory.Preview(root, revision, id, item, timeout.Token);
+                    if (closed) return;
+                    timeout.Token.ThrowIfCancellationRequested();
+                    if (Selected != item || collection?.Id != id || snapshot.Revision != revision || Expired(item))
+                        throw new ShelfException("Selection changed. Choose Preview again.");
+                    picture.Source = result.Bitmap;
+                    picture.Visibility = Visibility.Visible;
+                    imageColumn.Width = new GridLength(0.9, GridUnitType.Star);
+                    preview.Content = "Hide";
+                    AutomationProperties.SetName(preview, "Hide image preview");
+                    lastCheck[item.Id] = $"Checked {DateTime.Now:T}";
+                    status.Text = $"{result.Width} × {result.Height} px · Preview checked {DateTime.Now:T}";
+                    studio.logs.Record(OperationalEvent.ShelfPreviewShown);
+                    return;
+                }
                 var next = await ShelfInventory.Request(root, action, revision, id, item?.Id, title, paths, timeout.Token);
                 if (closed) return;
                 timeout.Token.ThrowIfCancellationRequested();
@@ -507,7 +586,12 @@ public sealed partial class StudioWindow
                     Apply(next, action, title);
                 }
             }
-            catch (Exception error) when (error is ShelfException || BrowserCheckError(error) || error is ExternalException)
+            catch (OperationCanceledException) when (previewing && !closed && Selected != item)
+            {
+                status.Text = DropHint();
+            }
+            catch (Exception error) when (error is ShelfException || BrowserCheckError(error) ||
+                error is ExternalException or OverflowException or FormatException)
             {
                 if (closed) return;
                 studio.logs.Record(OperationalEvent.ShelfInventoryFailed);
@@ -517,6 +601,7 @@ public sealed partial class StudioWindow
             }
             finally
             {
+                previewing = false;
                 active = null;
                 if (!closed) UpdateChecks();
             }

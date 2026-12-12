@@ -7,6 +7,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ReflexCore.Studio;
 
@@ -117,6 +119,52 @@ public sealed partial class StudioWindow
             return result;
         }
 
+        static async Task<object> Send(string root, Dictionary<string, object> payload, int limit, CancellationToken token)
+        {
+            payload.Add("owner", await Task.Run(BatchShelf.InventoryOwner, token).ConfigureAwait(false));
+            var codec = new JavaScriptSerializer { MaxJsonLength = Math.Max(256 * 1024, limit), RecursionLimit = 8 };
+            byte[] wire = new UTF8Encoding(false, true).GetBytes(codec.Serialize(payload) + "\n");
+            if (wire.Length > 256 * 1024) throw new InvalidDataException();
+            var result = await MediaReply(root, "shelf-inventory", wire, limit, 45000, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return codec.DeserializeObject(result);
+        }
+
+        public static async Task<(BitmapSource Bitmap, int Width, int Height)> Preview(
+            string root, long revision, string id, ShelfItem item, CancellationToken token)
+        {
+            var payload = new Dictionary<string, object>
+            {
+                ["action"] = "thumbnail", ["revision"] = revision, ["id"] = id, ["item"] = item.Id
+            };
+            if (await Send(root, payload, 160 * 1024, token).ConfigureAwait(false) is not Dictionary<string, object> data)
+                throw new InvalidDataException();
+            string state = Text(data, "status");
+            if (state != "preview")
+                throw new ShelfException(state switch
+                {
+                    "unsupported" => "Can't preview this image. Use a static PNG, WebP or JPEG up to 8 MiB and 8 MP.",
+                    "busy" => "Shelf is busy. Try Preview again in a moment.",
+                    "conflict" => "Shelf changed. Refresh and select the image again.",
+                    _ => "Can't verify this file. It may have changed, moved or expired."
+                });
+            if (data.Count != 10 || Number(data, "revision") != revision || Text(data, "id") != id ||
+                Text(data, "item") != item.Id || Number(data, "expires_utc_ms") != item.Expires ||
+                item.Expires <= BrowserUtcNow().ToUnixTimeMilliseconds()) throw new InvalidDataException();
+            long w = Number(data, "width"), h = Number(data, "height");
+            long sourceW = Number(data, "source_width"), sourceH = Number(data, "source_height");
+            if (w is < 1 or > 224 || h is < 1 or > 160 || sourceW < w || sourceH < h ||
+                sourceW > 8192 || sourceH > 8192 || sourceW * sourceH > 8000000) throw new InvalidDataException();
+            string encoded = Text(data, "pbgra");
+            if (encoded.Length != ((w * h * 4 + 2) / 3) * 4) throw new InvalidDataException();
+            byte[] pixels = Convert.FromBase64String(encoded);
+            if (pixels.Length != w * h * 4) throw new InvalidDataException();
+            token.ThrowIfCancellationRequested();
+            var bitmap = BitmapSource.Create((int)w, (int)h, 96, 96, PixelFormats.Pbgra32, null, pixels, (int)w * 4);
+            bitmap.Freeze();
+            return (bitmap, (int)sourceW, (int)sourceH);
+        }
+
         public static async Task<ShelfInventory> Request(string root, string action, long revision,
             string id, string item, string name, string[] paths, CancellationToken token)
         {
@@ -143,13 +191,8 @@ public sealed partial class StudioWindow
                         break;
                     default: throw new InvalidDataException();
                 }
-                payload.Add("owner", await Task.Run(BatchShelf.InventoryOwner, token).ConfigureAwait(false));
-                var codec = new JavaScriptSerializer { MaxJsonLength = Limit, RecursionLimit = 8 };
-                var wire = new UTF8Encoding(false, true).GetBytes(codec.Serialize(payload) + "\n");
-                if (wire.Length > 256 * 1024) throw new InvalidDataException();
-                var result = await MediaReply(root, "shelf-inventory", wire, Limit, 45000, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                return Parse(codec.DeserializeObject(result), action, id, item, revision);
+                var result = await Send(root, payload, Limit, token).ConfigureAwait(false);
+                return Parse(result, action, id, item, revision);
             }
             catch (Exception error) when (BrowserCheckError(error) || error is OverflowException or FormatException)
             {
