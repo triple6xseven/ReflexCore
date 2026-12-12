@@ -87,7 +87,9 @@ def qualify(exe, work):
     samples.update({"/photo.jpg": jpeg, "/photo.jpeg": jpeg, "/photo.webp": webp,
                     "/wrong.jpg": webp, "/wrong.webp": jpeg, "/mime.webp": webp,
                     "/short.jpg": jpeg[:72], "/short.webp": webp[:42]})
+    samples.update({"/green.png": png((12, 144, 14)), "/amber.png": png((214, 137, 13))})
     calls = Counter()
+    requests = []
     release = Event()
 
     class Handler(BaseHTTPRequestHandler):
@@ -96,6 +98,7 @@ def qualify(exe, work):
 
         def do_GET(self):
             calls[self.path] += 1
+            requests.append(self.path)
             if self.path not in samples or "Cookie" in self.headers or "Authorization" in self.headers:
                 self.send_error(403)
                 return
@@ -119,14 +122,19 @@ def qualify(exe, work):
                     output=str(folder / name), width=64, height=32)
         return (json.dumps(data) + "\n").encode()
 
-    def control(command, data=b""):
+    def control(command, data=b"", expect="ok"):
         child = subprocess.run([*base, command], input=data, timeout=35, **options)
         require(child.returncode == 0 and not child.stderr, f"{command} worker failed")
         if command == "run-media":
             return
         response = json.loads(child.stdout)
-        require(response["status"] == "ok", f"{command} refused: {response['reason']}")
+        require(response["status"] == expect,
+                f"{command} expected {expect}, got {response['status']}: {response['reason']}")
         return response
+
+    def priority(identity, tier, expect="ok", **extra):
+        body = json.dumps(dict(id=identity, priority=tier, **extra)) + "\n"
+        return control("media-priority", body.encode(), expect)
 
     def job(response, name):
         matches = [item for item in response["jobs"] if item["name"] == name]
@@ -215,7 +223,8 @@ def qualify(exe, work):
 
             expected = calls.copy()
             require(control("pause-media")["paused"], "Queue did not pause")
-            pending = {"queued-red.png": "red", "queued-blue.png": "blue"}
+            pending = {"queued-red.png": "red", "queued-blue.png": "blue",
+                       "queued-green.png": "green", "queued-amber.png": "amber"}
             for name, source in pending.items():
                 control("queue-png", wire(name, source))
             control("run-media")
@@ -223,27 +232,58 @@ def qualify(exe, work):
             require(paused["paused"] and not paused["active"] and calls == expected,
                     "Paused queue fetched data or lost its state")
             ids = {name: job(paused, name)["id"] for name in pending}
-            require(len(set(ids.values())) == 2 and all(
-                job(paused, n)["status"] == "queued" and not (folder / n).exists() for n in pending),
+            require(len(set(ids.values())) == len(pending) and all(
+                job(paused, n)["status"] == "queued" and not (folder / n).exists()
+                and job(paused, n)["priority"] == "normal" and job(paused, n)["position"] == rank
+                for rank, n in enumerate(pending, 1)),
                     "Pending jobs have ambiguous identities or premature outputs")
+            # Reverse the priority edit order within High. Ties still use
+            # admission order. New CLI processes independently read the queue.
+            priority(ids["queued-amber.png"], "high")
+            priority(ids["queued-blue.png"], "high")
+            priority(ids["queued-red.png"], "low")
+            journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
+            original_state = journal.read_bytes()
+            priority(ids["queued-red.png"], "urgent", "failed")
+            priority(ids["queued-red.png"], {"high": None}, "failed")
+            priority(ids["queued-red.png"], "high", "failed", force=True)
+            priority("0" * 56, "high", "failed")
+            priority(interrupted["id"], "high", "failed")
+            require(journal.read_bytes() == original_state, "Rejected edit rewrote the journal")
+            edited = control("media-status")
+            schedule = ["blue", "amber", "green", "red"]
+            require(edited["paused"] and not edited["active"] and calls == expected
+                    and [j["id"] for j in edited["jobs"]] == [j["id"] for j in paused["jobs"]]
+                    and all(job(edited, f"queued-{color}.png")["position"] == i
+                            for i, color in enumerate(schedule, 1)),
+                    "Changing priority started a job, reordered history or reported the wrong position")
             require(not control("resume-media")["paused"], "Queue did not resume")
+            start = len(requests)
             control("run-media")
+            observed = requests[start:]
+            require(observed == [f"/{color}.png" for color in schedule],
+                    "Actual HTTP order did not follow priority and FIFO")
             done = control("media-status")
+            priority(ids["queued-red.png"], "high", "failed")
             for name, source in pending.items():
                 path = f"/{source}.png"
                 expected[path] += 1
                 item = job(done, name)
                 require(item["id"] == ids[name] and item["status"] == "verified"
+                        and item["position"] == 0 and item["priority"] == "normal"
                         and item["bytes"] == len(samples[path])
                         and (folder / name).read_bytes() == samples[path],
                         f"Queued publication did not match {name}")
             control("pause-media")
-            control("queue-png", wire("stopped.png", "blue"))
+            queued = control("queue-png", wire("stopped.png", "blue"))
+            priority(job(queued, "stopped.png")["id"], "high")
             control("stop-media")
             control("resume-media")
             control("run-media")
             final = control("media-status")
             require(not final["active"] and job(final, "stopped.png")["status"] == "cancelled"
+                    and job(final, "stopped.png")["priority"] == "normal"
+                    and job(final, "stopped.png")["position"] == 0
                     and not (folder / "stopped.png").exists() and calls == expected,
                     "Cancelled or completed work was replayed")
             # Stop must reach an active background transfer without waiting
@@ -258,7 +298,15 @@ def qualify(exe, work):
                         require(worker.poll() is None and time.monotonic() < deadline,
                                 "Background transfer never staged data")
                         time.sleep(0.03)
-                    require(control("media-status")["active"], "Missing active lease")
+                    active = control("media-status")
+                    require(active["active"], "Missing active lease")
+                    priority(job(active, "active-stop.png")["id"], "low", "failed")
+                    queued = control("queue-png", wire("waiting.png", "amber"))
+                    changed = priority(job(queued, "waiting.png")["id"], "high")
+                    require(job(changed, "active-stop.png")["status"] == "downloading"
+                            and job(changed, "waiting.png")["position"] == 1
+                            and job(changed, "waiting.png")["priority"] == "high",
+                            "Pending override displaced the active worker")
                     control("run-media")
                     require(worker.poll() is None, "A competing launch displaced the active worker")
                     control("stop-media")
@@ -271,6 +319,7 @@ def qualify(exe, work):
             expected["/slow.png"] += 1
             final = control("media-status")
             require(not final["active"] and job(final, "active-stop.png")["status"] == "cancelled"
+                    and job(final, "waiting.png")["status"] == "cancelled"
                     and set(folder.iterdir()) == live_before and calls == expected,
                     "Concurrent ownership, stop or stage cleanup failed")
             for name, source in (("saved.jpg", "photo.jpeg"), ("saved.jpeg", "photo.jpg"),
@@ -315,7 +364,7 @@ def qualify(exe, work):
                 require(job(recovered, name)["status"] == "verified"
                         and (folder / name).read_bytes() == samples["/" + name],
                         "Photo queue or recovery returned incorrect results")
-            return dict(active_stop=True, downloads=dict(calls),
+            return dict(active_stop=True, downloads=dict(calls), priority_http_order=observed,
                         photo_manual=3, photo_rejections=6, photo_queue=2,
                         photo_sha256={"jpg": digest(jpeg), "webp": digest(webp)},
                         png_sha256={k: digest(v) for k, v in samples.items() if k.endswith(".png")},

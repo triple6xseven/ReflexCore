@@ -64,8 +64,10 @@ impl Reply {
     }
 }
 
-fn read_request(input: impl BufRead) -> Checked<Request> {
-    let bad = "Invalid image save request.";
+fn read_input<T: serde::de::DeserializeOwned>(
+    input: impl BufRead,
+    bad: &'static str,
+) -> Checked<T> {
     let mut line = Vec::new();
     input
         .take(REQUEST_LIMIT as u64 + 1)
@@ -77,7 +79,11 @@ fn read_request(input: impl BufRead) -> Checked<Request> {
     {
         return Err(bad);
     }
-    let req: Request = serde_json::from_slice(&line).map_err(|_| bad)?;
+    serde_json::from_slice(&line).map_err(|_| bad)
+}
+
+fn read_request(input: impl BufRead) -> Checked<Request> {
+    let req: Request = read_input(input, "Invalid image save request.")?;
     req.source()?;
     Ok(req)
 }

@@ -1,6 +1,43 @@
 use super::*;
 use std::fs;
 
+#[test]
+fn priority_only_persists_for_pending_overrides() {
+    let id = task_integrity::run_id();
+    let folder: Identity = (1, [0; 16]);
+    let legacy = json!({"version":1,"paused":true,"jobs":[{
+        "id":id, "folder":folder, "background":true, "cancelled":false,
+        "request":{"url":"http://127.0.0.1:8081/approved.png","output":"out.png","width":1,"height":1},
+        "status":"queued", "reason":"", "stage":null, "bytes":0, "sha256":""
+    }]});
+    let mut queue: Queue = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&queue).unwrap(), legacy);
+    let change = |priority| PriorityChange {
+        id: id.clone(),
+        priority,
+    };
+    queue.reprioritize(change(Priority::High)).unwrap();
+    let saved = serde_json::to_value(&queue).unwrap();
+    assert_eq!(saved["jobs"][0]["priority"], "high");
+    let mut reopened: Queue = serde_json::from_value(saved).unwrap();
+    reopened.reprioritize(change(Priority::Normal)).unwrap();
+    assert_eq!(serde_json::to_value(&reopened).unwrap(), legacy);
+    for status in ["downloading", "cancelled"] {
+        let mut job = queue.jobs[0].clone();
+        let mut baseline = reopened.jobs[0].clone();
+        job.update(status, "");
+        baseline.update(status, "");
+        let cleared = serde_json::to_value(job).unwrap();
+        assert!(cleared.get("priority").is_none());
+        assert_eq!(cleared, serde_json::to_value(baseline).unwrap());
+    }
+    queue.jobs[0].rule = Some(task_integrity::run_id());
+    queue.disable_automatic();
+    assert_eq!(queue.jobs[0].status, "cancelled");
+    assert!(queue.jobs[0].priority.is_normal());
+    assert!(queue.reprioritize(change(Priority::High)).is_err());
+}
+
 fn sample(name: &str) -> Vec<u8> {
     let mut bytes = vec![];
     if name.ends_with(".webp") {

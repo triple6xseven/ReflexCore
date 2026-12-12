@@ -63,15 +63,20 @@ public sealed partial class StudioWindow
     {
         sealed class Row
         {
-            public string Status { get; }
+            readonly MediaWidget owner;
+            readonly MediaQueueJob job;
+            public string Status => job.Status;
+            public object StatusCell => job.Position == 0 ? (object)Status : PriorityButton(owner, job, true,
+                value => _ = owner.Update("media-priority", job, value));
             public string Name { get; }
             public int? Bytes { get; }
             public string Pixels { get; }
             public string Detail { get; }
 
-            public Row(MediaQueueJob job)
+            public Row(MediaWidget owner, MediaQueueJob job)
             {
-                Status = job.Status;
+                this.owner = owner;
+                this.job = job;
                 Name = job.Name;
                 Bytes = job.Bytes > 0 ? (int?)job.Bytes : null;
                 Pixels = $"{job.Width} × {job.Height}";
@@ -217,8 +222,17 @@ public sealed partial class StudioWindow
             table.ItemsSource = rows;
             AutomationProperties.SetName(table, "Recent media jobs");
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+            // Reuse the status cell for pending actions without widening the widget.
+            // Sorting changes only this view. The badge shows the actual download order.
+            var statusCell = new FrameworkElementFactory(typeof(ContentControl));
+            statusCell.SetValue(FocusableProperty, false);
+            statusCell.SetBinding(ContentControl.ContentProperty, new Binding(nameof(Row.StatusCell)));
+            table.Columns.Add(new DataGridTemplateColumn {
+                Header = "Status", SortMemberPath = nameof(Row.Status), MinWidth = 52,
+                CellTemplate = new DataTemplate { VisualTree = statusCell }
+            });
             foreach (var (label, property) in new[] {
-                ("Status", "Status"), ("File", "Name"), ("Bytes", "Bytes"), ("Pixels", "Pixels") })
+                ("File", "Name"), ("Bytes", "Bytes"), ("Pixels", "Pixels") })
             {
                 var column = new DataGridTextColumn
                 {
@@ -235,7 +249,7 @@ public sealed partial class StudioWindow
                             new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis),
                             new Setter(MaxHeightProperty, 40.0) }
                     };
-                if (label != "Status" && !WidgetSettings.Bool(saved, label, true)) column.Visibility = Visibility.Collapsed;
+                if (!WidgetSettings.Bool(saved, label, true)) column.Visibility = Visibility.Collapsed;
                 table.Columns.Add(column);
             }
 
@@ -477,18 +491,19 @@ public sealed partial class StudioWindow
             status.ToolTip = message;
         }
 
-        async Task Update(string operation)
+        async Task Update(string operation, MediaQueueJob job = null, string priority = null)
         {
             if (closed) return;
             if (updating && operation == "media-status") { dirty = true; return; }
             int request = ++sequence;
             updating = true;
             bool action = operation != "media-status";
-            if (action) toggle.IsEnabled = stopQueue.IsEnabled = false;
+            if (action) toggle.IsEnabled = stopQueue.IsEnabled = table.IsEnabled = false;
             bool follow = false;
             try
             {
-                var report = await MediaCommand(root, operation);
+                var report = job == null ? await MediaCommand(root, operation)
+                    : await ChangeMediaPriority(root, job, priority);
                 if (closed || request != sequence) return;
                 var jobs = report.Jobs;
                 int queued = jobs.Count(item => item.Status == "queued");
@@ -499,16 +514,17 @@ public sealed partial class StudioWindow
                 toggle.ToolTip = offerResume ? "Continue approved jobs" : "Pause after this download";
                 toggle.IsEnabled = stopQueue.IsEnabled = true;
                 string state = report.Paused ? (report.Active ? "Pausing" : "Paused") : report.Active ? "Running" : "Idle";
-                Describe($"{state}  ·  {queued} queued  ·  {jobs.Count(item => item.Status == "verified")} verified");
-                var current = jobs.FirstOrDefault(item => item.Status is "downloading" or "verifying") ?? jobs.FirstOrDefault();
+                Describe(report.Warning ?? $"{state}  ·  {queued} queued  ·  {jobs.Count(item => item.Status == "verified")} verified");
+                var byDownload = report.ByDownload.ToArray();
+                var current = byDownload.FirstOrDefault();
                 latest.Text = current == null ? "Add an image from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
                 latest.ToolTip = current == null ? null : $"{current.Name}\n{current.Reason}";
                 empty.Text = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review an image." : report.Automatic;
                 empty.Visibility = mode == 0 && current == null ? Visibility.Visible : Visibility.Collapsed;
                 table.Visibility = mode == 0 && current != null ? Visibility.Visible : Visibility.Collapsed;
                 rows.Clear();
-                foreach (var job in jobs) rows.Add(new Row(job));
-                follow = report.Active || action;
+                foreach (var item in byDownload) rows.Add(new Row(this, item));
+                follow = report.Active || (action && report.Warning == null);
                 Watch();
             }
             catch (Exception error) when (BrowserCheckError(error))
@@ -526,6 +542,7 @@ public sealed partial class StudioWindow
                 if (!closed && request == sequence)
                 {
                     updating = false;
+                    table.IsEnabled = true;
                     if (dirty || follow) Schedule(dirty || action ? 500 : 4000);
                     dirty = false;
                 }

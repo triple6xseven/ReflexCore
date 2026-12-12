@@ -25,6 +25,7 @@
 !/tasks/Measure-StudioShell.ps1
 !/tasks/Test-BrowserMediaRecovery.py
 !/tasks/Test-MediaWidgetLayout.ps1
+!/tasks/Test-MediaPriority.ps1
 !/tasks/Test-Citadel.ps1
 !/tasks/Test-CS16CombatFixture.ps1
 !/tasks/Test-CS16AutoRoute.ps1

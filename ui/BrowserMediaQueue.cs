@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 
 namespace ReflexCore.Studio;
@@ -23,21 +25,26 @@ public sealed partial class StudioWindow
 
     internal sealed class MediaQueueJob
     {
-        public string Id, Name, Status, Reason;
-        public int Width, Height, Bytes;
+        public string Id, Name, Status, Reason, Priority;
+        public int Width, Height, Bytes, Position;
     }
 
     internal sealed class MediaQueueState
     {
-        public string Reason, Automatic;
+        public string Reason, Automatic, Warning;
         public bool Active, Paused;
         public MediaQueueJob[] Jobs;
+
+        // A view over native positions. Keep recent history in receipt order.
+        public IEnumerable<MediaQueueJob> ByDownload => Jobs.OrderBy(job =>
+            job.Status is "downloading" or "verifying" ? 0 : job.Position > 0 ? job.Position : int.MaxValue);
     }
 
     internal static async Task<MediaQueueState> MediaCommand(string root, string operation, byte[] request = null)
     {
         if (operation is not ("media-status" or "recover-png" or "queue-png" or "auto-enable" or "auto-disable" or
-            "pause-media" or "resume-media" or "stop-media") || (operation is "queue-png" or "auto-enable") != (request != null))
+            "pause-media" or "resume-media" or "stop-media" or "media-priority") ||
+            (operation is "queue-png" or "auto-enable" or "media-priority") != (request != null))
             throw new ArgumentException();
         const int limit = 128 * 1024;
         var reply = await MediaReply(root, operation, request, limit, operation == "recover-png" ? 60000 : 10000, default);
@@ -73,17 +80,23 @@ public sealed partial class StudioWindow
             throw new InvalidDataException();
         if (Equals(status, "failed")) throw new MediaCommandException(reason);
         var ids = new HashSet<string>();
+        var positions = new HashSet<int>();
         var report = new MediaQueueState { Reason = reason, Automatic = automatic, Active = active,
             Paused = paused, Jobs = new MediaQueueJob[jobs.Length] };
         for (int i = 0; i < jobs.Length; i++)
         {
-            if (jobs[i] is not Dictionary<string, object> row || row.Count != 7 ||
+            if (jobs[i] is not Dictionary<string, object> row || row.Count != 9 ||
                 !row.TryGetValue("id", out var identity) || identity is not string id ||
                 !Regex.IsMatch(id, @"\A[a-f0-9]{56}\z") || !ids.Add(id) ||
                 !row.TryGetValue("name", out var file) || file is not string name || String.IsNullOrWhiteSpace(name) ||
                 !row.TryGetValue("status", out var stage) || stage is not string state ||
                 state is not ("queued" or "downloading" or "verifying" or "verified" or "duplicate" or
                     "interrupted" or "unconfirmed" or "cancelled" or "failed") ||
+                !row.TryGetValue("priority", out var rank) || rank is not string priority ||
+                priority is not ("high" or "normal" or "low") ||
+                !row.TryGetValue("position", out var order) || order is not int position ||
+                (state == "queued" ? position < 1 || position > jobs.Length || !positions.Add(position)
+                    : position != 0 || priority != "normal") ||
                 !row.TryGetValue("reason", out var detail) || detail is not string description ||
                 !row.TryGetValue("bytes", out var size) || size is not int bytes || bytes is < 0 or > 8388608 ||
                 (bytes == 0 && state is ("verified" or "duplicate")) ||
@@ -92,9 +105,65 @@ public sealed partial class StudioWindow
                 width * height > 8000000)
                 throw new InvalidDataException();
             report.Jobs[i] = new MediaQueueJob { Id = id, Name = name, Status = state, Reason = description,
-                Bytes = bytes, Width = width, Height = height };
+                Bytes = bytes, Width = width, Height = height, Priority = priority, Position = position };
         }
+        if (positions.Any(n => n > positions.Count)) throw new InvalidDataException();
         return report;
+    }
+
+    static async Task<MediaQueueState> ChangeMediaPriority(string root, MediaQueueJob job, string priority)
+    {
+        if (job.Status != "queued" || priority is not ("high" or "normal" or "low"))
+            throw new InvalidDataException();
+        var json = new JavaScriptSerializer().Serialize(new { id = job.Id, priority });
+        try
+        {
+            var state = await MediaCommand(root, "media-priority", Encoding.UTF8.GetBytes(json + "\n"));
+            if (!state.Jobs.Any(j => j.Id == job.Id && j.Status == "queued" && j.Priority == priority))
+                throw new InvalidDataException();
+            return state;
+        }
+        catch (Exception error) when (BrowserCheckError(error))
+        {
+            // A worker can claim this ID while the menu is open. Never replay a
+            // write against a row index, filename or substitute download.
+            var fresh = await MediaCommand(root, "media-status");
+            fresh.Warning = error is MediaCommandException ? error.Message : "Priority unconfirmed. Check the refreshed queue.";
+            return fresh;
+        }
+    }
+
+    static Button PriorityButton(Window owner, MediaQueueJob job, bool compact, Action<string> change)
+    {
+        string label = job.Priority == "high" ? "High" : job.Priority == "low" ? "Low" : "Normal";
+        var button = new Button
+        {
+            Content = compact ? $"#{job.Position} · {label} ▾" : $"Priority · {label} ▾",
+            Padding = new Thickness(7, 3, 7, 3), MinHeight = 27,
+            ToolTip = $"#{job.Position} in queue · {label} priority\nChange the waiting order. The current download continues."
+        };
+        button.SetResourceReference(StyleProperty, "LivingButton");
+        AutomationProperties.SetName(button, $"Priority for {job.Name}, {label}, queue position {job.Position}");
+        button.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom,
+                FontFamily = owner.FontFamily, FontSize = owner.FontSize };
+            menu.Resources.MergedDictionaries.Add(owner.Resources);
+            menu.SetResourceReference(StyleProperty, "HistoryMenu");
+            foreach (string option in new[] { "High", "Normal", "Low" })
+            {
+                string value = option.ToLowerInvariant();
+                var item = new MenuItem { Header = (value == job.Priority ? "✓  " : "     ") + option + " priority",
+                    IsChecked = value == job.Priority };
+                item.SetResourceReference(StyleProperty, "HistoryItem");
+                AutomationProperties.SetName(item, option + " priority");
+                item.Click += (_, _) => { if (value != job.Priority) change(value); };
+                menu.Items.Add(item);
+            }
+            button.ContextMenu = menu;
+            menu.IsOpen = true;
+        };
+        return button;
     }
 
     (Expander Section, Action Show, Action Refresh) CreateMediaQueue(Action openChrome)
@@ -115,6 +184,7 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(list, "Recent image saves");
         var refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         bool busy = false, pending = false, justQueued = false;
+        int sequence = 0;
         bool Visible() => panel.IsVisible && WindowState != WindowState.Minimized;
         var actions = new WrapPanel();
         foreach (var button in new[] {
@@ -152,10 +222,12 @@ public sealed partial class StudioWindow
                 $"{queued} queued · {state.Jobs.Count(job => job.Status == "verified")} verified · {state.Jobs.Length} recent";
             status.Text = $"{mode} · {count}";
             automatic.Text = $"Automatic collection · {state.Automatic} · Checked at {DateTime.Now:T}";
-            if (command != "media-status") hint.Text = state.Reason;
+            if (command != "media-status") hint.Text = state.Warning ?? state.Reason;
             else if (state.Jobs.Any(job => job.Status is "interrupted" or "unconfirmed"))
                 hint.Text = state.Active ? "Let the current save finish, then choose Check interrupted."
                     : "Check interrupted verifies saved files without downloading. Inspect unconfirmed files before retrying.";
+            else if (queued > 0) hint.Text = "Priority changes the waiting order. Equal priorities run oldest first." +
+                (state.Paused ? " Choose Resume to continue." : "");
             else if (state.Paused) hint.Text = "Choose Resume to allow pending jobs. Cancelled jobs stay cancelled.";
             else if (state.Automatic.EndsWith("Waiting for Chrome", StringComparison.Ordinal))
                 hint.Text = "Choose Watch this page in Chrome. Use Refresh queue or Show widget to see new saves.";
@@ -163,35 +235,52 @@ public sealed partial class StudioWindow
                 hint.Text = "Open Chrome tools → Review Chrome image. Send a selection from the extension, then choose Queue image.";
             else hint.Text = "Pause waits for the current file. Stop queue cancels background jobs and turns off automatic collection.";
             rows.Children.Clear();
-            foreach (var job in state.Jobs)
+            foreach (var job in state.ByDownload)
             {
                 string size = job.Bytes > 0 ? $" · {job.Bytes:N0} bytes" : "";
-                var name = Heading($"{job.Status}   ·   {job.Name}", 13);
+                string prefix = job.Position > 0 ? $"Queued #{job.Position}" : job.Status;
+                var name = Heading($"{prefix}   ·   {job.Name}", 13);
                 name.TextWrapping = TextWrapping.Wrap;
                 name.ToolTip = "Job " + job.Id;
-                Space(rows, name, 5);
+                if (job.Position > 0)
+                {
+                    var row = new DockPanel();
+                    var priority = PriorityButton(this, job, false, value => _ = Update("media-priority", job, value));
+                    priority.Margin = new Thickness(8, 0, 0, 0);
+                    DockPanel.SetDock(priority, Dock.Right);
+                    row.Children.Add(priority);
+                    row.Children.Add(name);
+                    Space(rows, row, 5);
+                }
+                else Space(rows, name, 5);
                 Space(rows, Detail($"{job.Width} × {job.Height}{size}   {job.Reason}".TrimEnd(), 12), 1);
             }
         }
 
-        async Task Update(string command)
+        async Task Update(string command, MediaQueueJob job = null, string priority = null)
         {
-            if (busy) { pending = true; return; }
+            // A priority menu opened before a poll can supersede that read.
+            if (busy && (job == null || !rows.IsEnabled)) { pending = true; return; }
+            int request = ++sequence;
             busy = true;
             bool followLaunch = justQueued || command == "resume-media";
             justQueued = false;
             refresh.Stop();
             buttons.IsEnabled = false;
+            rows.IsEnabled = command == "media-status";
             if (command != "media-status" || status.Text.Length == 0) status.Text = command == "recover-png"
                 ? "Verifying interrupted saves…" : "Checking the queue…";
             try
             {
-                var state = await MediaCommand(projectRoot, command);
+                var state = job == null ? await MediaCommand(projectRoot, command)
+                    : await ChangeMediaPriority(projectRoot, job, priority);
+                if (request != sequence) return;
                 Display(state, command);
                 if (Visible() && (state.Active || followLaunch)) refresh.Start();
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
+                if (request != sequence) return;
                 rows.Children.Clear();
                 hint.Text = "Use Refresh queue to check the latest result before starting another download.";
                 automatic.Text = "Automatic collection · Unconfirmed";
@@ -200,9 +289,12 @@ public sealed partial class StudioWindow
             }
             finally
             {
-                busy = false;
-                buttons.IsEnabled = true;
-                if (pending) { pending = false; Refresh(); }
+                if (request == sequence)
+                {
+                    busy = false;
+                    rows.IsEnabled = buttons.IsEnabled = true;
+                    if (pending) { pending = false; Refresh(); }
+                }
             }
         }
 
