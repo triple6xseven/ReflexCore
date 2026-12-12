@@ -2,6 +2,75 @@
 
 See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
 
+## File Intelligence isolated Studio and real NTFS comparison
+
+A read-only test host used the canonical WPF assembly, a separate local
+profile, and a sealed FIDX generation. It navigated to File Intelligence,
+displayed the expected exact-name row before the final count, accepted the
+terminal result, and displayed an empty later search. The host supplied the
+scope list from the native receipt and deliberately held terminal delivery
+until the row was realized. UI timing from that barrier is a diagnostic
+observation. The final WPF trial used 733 indexed project entries. Source
+digests matched before and after the test.
+
+The direct Windows comparison uses a pinned public Git tree and 125 locked
+Cargo packages materialized as regular files on NTFS. The larger tree
+contains four independent materializations of the same bytes. This keeps
+the content and name mix stable while varying scale. The SQLite runtime
+is the canonical v144 binary and FIDX is the v168 bounded-scan experiment.
+Both read the same physical tree. Their ordered search rows and exact
+counts matched for all measured workloads. The fixture independently
+checked coverage, filter membership, metadata and source preservation.
+Both engines excluded the same SDK credential-named subtrees. The small
+benchmark completed its native query pairs before an initial WPF test
+timed out on an outdated automation label. The corrected visual check
+ran separately.
+
+Windows 11 build 26300, Ryzen 5 4600H, 8 GiB installed RAM. Twelve warm
+pairs on the single corpus and 21 on the quadruple corpus followed one
+discarded warm-up per workload. The table shows nearest-rank p95 for the
+quadruple corpus. Timings include request/reply transport. The cache stayed
+warm and cold exact refers to a fresh process, including full FIDX
+validation. Each index build is a single observation, measured separately
+from search.
+
+| Search on the quadruple corpus | Exact matches | SQLite first page / terminal | FIDX first page / terminal |
+| --- | ---: | ---: | ---: |
+| Warm exact filename | 508 | 6.84 / 9.04 ms | 1.45 / 2.03 ms |
+| Fresh-process exact filename | 508 | 39.54 / 41.33 ms | 39.91 / 40.36 ms |
+| Warm common substring | 5,716 | 9.32 / 17.55 ms | 1.54 / 3.84 ms |
+| Warm rare substring | 4 | 12.05 / 17.76 ms | 1.83 / 1.96 ms |
+| Warm no match | 0 | 11.80 / 17.13 ms | 1.57 / 1.72 ms |
+| Warm extension and size ranking | 24,912 | 7.62 / 35.02 ms | 2.72 / 3.84 ms |
+
+| Corpus | Indexed files / entries | SQLite build / FIDX build | SQLite disk / FIDX disk |
+| --- | ---: | ---: | ---: |
+| Single | 9,028 / 11,072 | 454 / 296 ms | 2.24 / 1.76 MiB |
+| Quadruple | 36,112 / 44,291 | 1796 / 1275 ms | 9.03 / 7.16 MiB |
+
+| Quadruple-corpus memory, SQLite / FIDX | Warm common | Fresh-process exact |
+| --- | ---: | ---: |
+| Median current working set | 9.20 / 13.02 MiB | 8.84 / 12.67 MiB |
+| Maximum lifetime peak working set | 10.98 / 13.32 MiB | 9.25 / 12.93 MiB |
+| Median private commit | 2.21 / 1.66 MiB | 1.66 / 1.09 MiB |
+
+The disk measurement covers allocated SQLite files and the allocated
+FIDX snapshot before search. The FIDX scope manifest is additional.
+Working set includes resident mapped pages. Private commit measures
+process-owned committed memory separately.
+
+Run [Measure-FidxRealComparison.py](../tasks/Measure-FidxRealComparison.py)
+with the two pinned executable hashes, the frozen Git revision, and
+the matching local Cargo archive cache. Use
+one or four copies and optionally add the pinned Studio assembly for
+a single-copy WPF check. Use the project-only profile to reproduce the
+733-entry UI test. [Raw timing, CPU, page faults and memory samples](benchmarks/fidx-studio-real-ntfs-windows.json).
+
+This qualification covers snapshot search and the displayed read-only
+Studio results. Migration, the production Studio transport, live scope
+management, cancellation and safe scope removal remain cutover gates.
+The larger corpus is still below the FIDX experimental scan ceiling.
+
 ## File Intelligence refresh of affected NTFS directories
 
 The experimental FIDX monitor opts in through the existing monitor command.

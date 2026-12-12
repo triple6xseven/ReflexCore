@@ -68,6 +68,14 @@ engineering memory and Tip-Top, and learning ledgers. Replacing the File
 Intelligence store leaves those independent storage contracts in place.
 Full unattended monitoring, migration and Studio adoption remain pending.
 
+An isolated Windows harness hosts the canonical Studio assembly and routes
+only its scope listing and search to a sealed experimental FIDX generation.
+Studio displayed a provisional row, accepted its exact count and displayed
+the empty result for a later query. The canonical installation still opens
+its SQLite index. The test adapter supplies scope identity from the FIDX
+receipt and cannot refresh, monitor, migrate, or remove scopes.
+[Isolated Studio and real NTFS comparison](BENCHMARKS.md#file-intelligence-isolated-studio-and-real-ntfs-comparison).
+
 
 ## Stored observations
 
