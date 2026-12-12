@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Use Studio styling for the Media Hunter title bar, menu and controls. Restore the compact widget position on restart. Add direct links between the widget, Agent and Chrome review.
+
 - Let an explicitly authorized Chrome page submit matching PNGs to Media Hunter after the popup closes. The optional watch limits downloads by origin, width, time and address count. Disable it in the queue.
 
 - Add interrupted PNG verification and a bounded Media Hunter queue to Studio Agent. Pause, resume or stop approved background work and view recent results in a separate WPF widget.
