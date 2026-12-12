@@ -26,6 +26,7 @@ try {
     Require ($old -and $old.IsLive()) 'Matching supervisor was unavailable'
     Require (!([ReflexCore.Bridge.SupervisorEndpoint]::Resolve($b,'Tray'))) 'An empty runtime borrowed a tray'
     Require (!$old.Request('Models')) 'Tray accepted a Studio command'
+    Require (!$old.Request('Shelf')) 'Tray accepted the Studio Shelf command'
     $aMarker=Join-Path $a $marker
     $record=[IO.File]::ReadAllText($aMarker)
     [IO.File]::Copy($aMarker,(Join-Path $b $marker))

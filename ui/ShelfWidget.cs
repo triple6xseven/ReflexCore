@@ -21,8 +21,9 @@ public sealed partial class StudioWindow
 {
     ShelfWidget shelfWidget;
 
-    void ShowShelfWidget()
+    public void ShowShelfWidget()
     {
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         if (shelfWidget == null)
         {
             shelfWidget = new ShelfWidget(this);
@@ -31,6 +32,7 @@ public sealed partial class StudioWindow
         if (!shelfWidget.IsVisible) shelfWidget.Show();
         if (shelfWidget.WindowState == WindowState.Minimized) shelfWidget.WindowState = WindowState.Normal;
         shelfWidget.FitScreen();
+        if (!shelfWidget.IsActive) shelfWidget.Activate();
     }
 
     sealed class ShelfWidget : Window

@@ -2,7 +2,7 @@
 
 ## Collect files on Reflex Shelf
 
-1. In **Agent → Reflex Batch** or **Companion & Widgets**, choose **Show Shelf**. The floating window belongs to Studio. Keep Studio open while you work.
+1. Right-click the ReflexCore tray icon and choose **Open Shelf**. The tray starts Studio if needed. Inside Studio, choose **Show Shelf** in **Agent → Reflex Batch** or **Companion & Widgets**. Keep Studio open while you work.
 2. Name a collection, choose **Create**, then drag up to 16 ordinary local files into the window. **Import last Batch** checks and imports the latest explicitly saved PNG list. Failed imports leave the collection unchanged. **New** starts another collection.
 3. Filter by filename or use **Compact** and **On top**. **Check file** verifies the current object. **Copy path** and dragging out recheck it before handoff. The destination decides when to use that path. Studio cannot guarantee it stays unchanged afterwards.
 4. **Remove** forgets one reference. **Delete…** asks before removing the collection. Original files stay in place. The separate **Forget references** action in Batch affects its last saved run only.
@@ -11,7 +11,7 @@ The list shows previously observed files. Use **F5** for a fresh list and **Ctrl
 
 Collections expire after 24 hours. An imported file keeps the earlier expiry. Removal of expired records occurs on subsequent access. You can have 16 collections with up to 32 references each. Choose regular files up to 64 MiB on fixed local drives. Folders, links, cloud placeholders and certain protected locations are excluded. The local store requires NTFS. The [native inventory contract](#shelf-for-local-tasks) describes shared limits.
 
-Preview 5 predates Shelf. Collections use local references without a model, an index scan or background transfers. The window does not yet support text, URLs, image previews, global shortcuts, tray activation or pinned retention.
+Preview 5 predates Shelf. Collections use local references without a model, an index scan or background transfers. The window does not yet support text, URLs, image previews, global shortcuts or pinned retention.
 
 ### Shelf for local tasks
 
@@ -137,6 +137,8 @@ Use the arrow above **MCP settings** to go back. The arrow stays visible when th
 
 
 ## Logs
+
+Select **Tray** in the component filter to check for delayed status updates, queue or display interruptions and recovery. A delayed status can arrive after a task finishes. Check **Queue & History** for its receipt before trying the task again. Studio can only observe a delay in status publication once the tray can write again.
 
 Open **Logs** under **Engineering** to inspect Studio startup, owned CS 1.6 lobby transitions and ReflexVision capture. Filter by **ReflexVision** to see capture start, the first fresh preview frame, detached preview opening and terminal reasons. Preview events use a generated session ID and elapsed time. Window titles, process details and frame data stay out of the log. **Enable logging** is on by default and persists across Studio restarts. Disabling it stops recording new optional events. Execution receipts, safety data and recovery records follow their existing retention rules.
 
