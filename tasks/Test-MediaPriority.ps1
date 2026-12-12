@@ -88,14 +88,14 @@ function Invoke-ViewButton($Control) {
     [void]$Control.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{})
 }
 
-function Wait-WidgetRows {
+function Wait-WidgetRows([int]$ExpectedRows = 2) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
         [void]$section.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{})
         Start-Sleep -Milliseconds 40
     } while ($watch.Elapsed.TotalSeconds -lt 12 -and
-        ($table.Items.Count -ne 2 -or $type.GetField('updating',$flags).GetValue($widget)))
-    if ($table.Items.Count -ne 2) { throw 'Expected two paused widget jobs.' }
+        ($table.Items.Count -ne $ExpectedRows -or $type.GetField('updating',$flags).GetValue($widget)))
+    if ($table.Items.Count -ne $ExpectedRows) { throw "Expected $ExpectedRows retained widget jobs." }
     if ($RequireSuppression) {
         if ($widget.IsVisible -or !$type.GetField('suppressed',$flags).GetValue($widget)) { throw 'Expected fullscreen suppression.' }
         [void]$type.GetMethod('Reveal',$flags).Invoke($widget,$null)
@@ -335,7 +335,12 @@ try {
     $widget = $constructor.Invoke([object[]]@($root.PSObject.BaseObject, $ownedHome.PSObject.BaseObject, $theme.PSObject.BaseObject))
     $widget.Show()
     $table = $type.GetField('table',$flags).GetValue($widget)
-    Wait-WidgetRows
+    # Stop retains the first two approvals, even when a new job later uses
+    # the same filename. The widget must agree with the entire history.
+    if ($after.jobs.Count -ne 3 -or @($after.jobs | Where-Object status -cne 'cancelled').Count) {
+        throw 'Expected all three cancelled receipts before the manual save.'
+    }
+    Wait-WidgetRows 3
     $progress = Test-HeldImage
     foreach ($artifact in $hashes) {
         if ((Get-FileHash -LiteralPath $artifact.Path).Hash -cne $artifact.Hash) { throw 'Build changed.' }
