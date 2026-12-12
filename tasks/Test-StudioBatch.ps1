@@ -1,5 +1,5 @@
 # Windows PowerShell 5.1 -STA. Use built or installed protected main on an interactive desktop.
-param([Parameter(Mandatory)][string]$RuntimeRoot)
+param([Parameter(Mandatory)][string]$RuntimeRoot, [switch]$WithCollections)
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start with -STA.' }
 $root = (Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
@@ -216,6 +216,9 @@ try {
         !(Wait-BatchControl $section 'Shelf item 2').Text.Contains("$complete\plain.png")) {
         throw "Did not verify both saved files. $($shelfStatus.Text)"
     }
+    if ($WithCollections) {
+        & "$PSScriptRoot\Test-StudioShelf.ps1" -ExpectedStamp $stamp
+    }
     # Move the old object aside so its ID cannot be reused. Substitute the same bytes.
     [IO.File]::Move("$complete\alpha.png","$complete\original.png")
     [IO.File]::Copy("$complete\original.png","$complete\alpha.png")
@@ -251,7 +254,13 @@ try {
     }
     $paths = @($alpha,$plain,$collision,"$second\alpha.png","$second\plain.png","$settings\settings.json",$shelf,
         "$complete\alpha.png","$complete\plain.png","$complete\original.png","$partial\alpha.png","$partial\plain.png")
-    foreach ($path in (@($base,$scratch,$marker,$settings,$inputs,$first,$second,$partial,$complete) + $paths)) {
+    $extra = @()
+    if ($WithCollections) {
+        $extra = @("$scratch\ReflexCore\Shelf","$scratch\ReflexCore")
+        $paths += @("$scratch\ReflexCore\shelf-owner-v1.bin","$scratch\ReflexCore\Shelf\inventory.lock",
+            "$scratch\ReflexCore\Shelf\inventory-0.bin","$scratch\ReflexCore\Shelf\inventory-1.bin")
+    }
+    foreach ($path in (@($base,$scratch,$marker,$settings,$inputs,$first,$second,$partial,$complete) + $extra + $paths)) {
         if ((Test-Path -LiteralPath $path) -and ((Get-Item -Force -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Fixture path was redirected. Retaining scratch.'
         }
@@ -260,6 +269,7 @@ try {
     foreach ($path in $paths) {
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }
     }
+    foreach ($dir in $extra) { if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir, $false) } }
     foreach ($dir in $settings,$inputs,$first,$second,$partial,$complete) {
         if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir, $false) }
     }
@@ -269,4 +279,4 @@ try {
 [ordered]@{ studio=$hashes[0].Hash; native=$hashes[1].Hash; preview_no_writes=$true; compression_invalidated=$true;
     late_collision_stopped=$true; originals_preserved=$true; wic_verified=2; free_before=$before; free_after=$drive.AvailableFreeSpace;
     shelf_opt_in=$true; partial_retained=$true; shelf_replaced=$true; same_bytes_refused=$true; forget_preserves_files=$true;
-    scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json
+    collections=[bool]$WithCollections; scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json

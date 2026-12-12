@@ -119,13 +119,13 @@ public sealed partial class StudioWindow
         forget = LivingButton("Forget references", () => _ = ReviewShelf(true));
         AutomationProperties.SetName(shelfStatus, "Shelf status");
         AutomationProperties.SetLiveSetting(shelfStatus, AutomationLiveSetting.Polite);
-        foreach (var button in new[] { check, forget })
+        foreach (var button in new[] { LivingButton("Show Shelf", ShowShelfWidget, true), check, forget })
         {
             button.Margin = new Thickness(0, 0, 7, 4);
             shelfActions.Children.Add(button);
         }
         Space(panel, Heading("Shelf", 15), 9);
-        Space(panel, Detail("Check the last saved batch on this PC. Access expires 24 hours after each PNG is created. Forget removes local references only. Your files stay in place.", 12), 3);
+        Space(panel, Detail("Show Shelf to collect local files or import saved results. Check and Forget apply only to the last saved Batch list. Your files stay in place.", 12), 3);
         Space(panel, shelfActions, 5);
         Space(panel, shelfStatus, 2);
         Space(panel, new ScrollViewer { Content = shelfRows, MaxHeight = 180, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 4);

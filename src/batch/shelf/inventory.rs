@@ -1,0 +1,482 @@
+//! Each request carries the owner's capability. Only explicit add/import,
+//! check and share requests open files. Listing reports prior observations.
+use super::*;
+use serde_json::json;
+use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+
+mod store;
+
+const FILE_SCHEMA: &str = "reflexcore.shelf.file.v1";
+const MAX_FILE: u64 = 64 * 1024 * 1024;
+const MAX_INPUT: usize = 256 * 1024;
+const MAX_REPLY: usize = 1024 * 1024;
+const COLLECTIONS: usize = 16;
+const ITEMS: usize = 32;
+const INVALID: &str = "invalid";
+const MISSING: &str = "missing";
+const UNAVAILABLE: &str = "unavailable";
+const LIMIT: &str = "limit";
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum Command {
+    List {
+        owner: String,
+    },
+    Create {
+        owner: String,
+        revision: u64,
+        name: String,
+    },
+    Add {
+        owner: String,
+        revision: u64,
+        id: String,
+        paths: Vec<String>,
+    },
+    Import {
+        owner: String,
+        revision: u64,
+        id: String,
+        run: String,
+        references: Vec<String>,
+    },
+    Check {
+        owner: String,
+        revision: u64,
+        id: String,
+        item: String,
+    },
+    Remove {
+        owner: String,
+        revision: u64,
+        id: String,
+        item: String,
+    },
+    Drop {
+        owner: String,
+        revision: u64,
+        id: String,
+    },
+    Share {
+        owner: String,
+        revision: u64,
+        id: String,
+        item: String,
+        target: String,
+        name: String,
+    },
+}
+
+impl Command {
+    fn scope(&self) -> Checked<(&str, Option<u64>)> {
+        let (owner, revision) = match self {
+            Self::List { owner } => (owner, None),
+            Self::Create {
+                owner, revision, ..
+            }
+            | Self::Check {
+                owner, revision, ..
+            }
+            | Self::Add {
+                owner, revision, ..
+            }
+            | Self::Import {
+                owner, revision, ..
+            }
+            | Self::Remove {
+                owner, revision, ..
+            }
+            | Self::Drop {
+                owner, revision, ..
+            }
+            | Self::Share {
+                owner, revision, ..
+            } => (owner, Some(*revision)),
+        };
+        if !valid_run(owner) {
+            return Err(INVALID);
+        }
+        match self {
+            Self::Import { run, .. } if !valid_run(run) || run == owner => return Err(INVALID),
+            Self::Share { target, .. } if !valid_run(target) || target == owner => {
+                return Err(INVALID)
+            }
+            Self::Add { paths: inputs, .. }
+            | Self::Import {
+                references: inputs, ..
+            } => {
+                if inputs.is_empty() {
+                    return Err(INVALID);
+                }
+                if inputs.len() > 16 {
+                    return Err(LIMIT);
+                }
+            }
+            _ => (),
+        }
+        Ok((owner, revision))
+    }
+}
+
+fn random_id() -> Checked<String> {
+    let mut bytes = [0; 16];
+    if unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.0 < 0 {
+        return Err(UNAVAILABLE);
+    }
+    Ok(format!("{:032x}", u128::from_le_bytes(bytes)))
+}
+
+fn validate_id(id: &str) -> Checked<()> {
+    (id.len() == 32 && lower_hex(id))
+        .then_some(())
+        .ok_or(INVALID)
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name == name.trim()
+        && name.chars().count() <= 48
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c,'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Item {
+    id: String,
+    receipt: Receipt,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Collection {
+    id: String,
+    name: String,
+    expires: u64,
+    items: Vec<Item>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct View {
+    revision: u64,
+    collections: Vec<Collection>,
+}
+
+impl View {
+    fn create(&mut self, name: &str, time: u64) -> Checked<&mut Collection> {
+        if !valid_name(name)
+            || self
+                .collections
+                .iter()
+                .any(|c| c.name.to_uppercase() == name.to_uppercase())
+        {
+            return Err(INVALID);
+        }
+        if self.collections.len() >= COLLECTIONS {
+            return Err(LIMIT);
+        }
+        self.collections.push(Collection {
+            id: random_id()?,
+            name: name.to_owned(),
+            expires: time.checked_add(LIFETIME_MS).ok_or(UNAVAILABLE)?,
+            items: vec![],
+        });
+        self.collections.last_mut().ok_or(UNAVAILABLE)
+    }
+
+    fn collection(&mut self, id: &str) -> Checked<&mut Collection> {
+        validate_id(id)?;
+        self.collections
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or(MISSING)
+    }
+
+    fn prune(&mut self, time: u64) -> bool {
+        let count = self.collections.len();
+        self.collections.retain(|c| c.expires > time);
+        let mut changed = self.collections.len() != count;
+        for c in &mut self.collections {
+            let count = c.items.len();
+            c.items.retain(|item| item.receipt.expires > time);
+            changed |= count != c.items.len();
+        }
+        changed
+    }
+
+    fn deadline(&self) -> u64 {
+        self.collections.iter().fold(u64::MAX, |until, c| {
+            c.items.iter().fold(until.min(c.expires), |until, item| {
+                until.min(item.receipt.expires)
+            })
+        })
+    }
+
+    fn reply(&self) -> Checked<Vec<u8>> {
+        let collections: Vec<_> = self
+            .collections
+            .iter()
+            .map(|c| {
+                let items: Vec<_> = c
+                    .items
+                    .iter()
+                    .map(|i| {
+                        let r = &i.receipt;
+                        let kind = if r.schema == SCHEMA {
+                            "batch_png"
+                        } else {
+                            "file"
+                        };
+                        json!({
+                            "id":i.id, "kind":kind, "path":r.output, "bytes":r.stamp.bytes,
+                            "observed_utc_ms":r.observed, "expires_utc_ms":r.expires
+                        })
+                    })
+                    .collect();
+                json!({"id":c.id,"name":c.name,"items":items})
+            })
+            .collect();
+        let data = serde_json::to_vec(
+            &json!({"status":"ok","revision":self.revision,"collections":collections}),
+        )
+        .map_err(|_| UNAVAILABLE)?;
+        if data.len() >= MAX_REPLY {
+            return Err(LIMIT);
+        }
+        Ok(data)
+    }
+}
+
+impl Collection {
+    fn insert(&mut self, mut receipt: Receipt) -> Checked<()> {
+        if self.items.len() >= ITEMS {
+            return Err(LIMIT);
+        }
+        if self.items.iter().any(|i| {
+            i.receipt.stamp.file == receipt.stamp.file
+                || i.receipt.output.to_string_lossy().to_uppercase()
+                    == receipt.output.to_string_lossy().to_uppercase()
+        }) {
+            return Err(INVALID);
+        }
+        receipt.expires = receipt.expires.min(self.expires);
+        self.items.push(Item {
+            id: random_id()?,
+            receipt,
+        });
+        Ok(())
+    }
+
+    fn index(&self, id: &str) -> Checked<usize> {
+        validate_id(id)?;
+        self.items.iter().position(|i| i.id == id).ok_or(MISSING)
+    }
+
+    fn find(&self, id: &str) -> Checked<&Receipt> {
+        Ok(&self.items[self.index(id)?].receipt)
+    }
+}
+
+fn file_name(path: &Path) -> Checked<&str> {
+    let text = path.to_str().ok_or(UNAVAILABLE)?;
+    if text.len() > 1024 {
+        return Err(LIMIT);
+    }
+    if !path.is_absolute()
+        || text.ends_with(['\\', '/'])
+        || text.split(['\\', '/']).any(|s| matches!(s, "." | ".."))
+    {
+        return Err(UNAVAILABLE);
+    }
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .filter(|s| local::index_name(s))
+        .ok_or(UNAVAILABLE)
+}
+
+// Check both the selected name and Windows' normalized spelling, including
+// aliases, before acquiring content. batch_folder also checks the ancestors.
+fn eligible(path: &Path) -> Checked<()> {
+    let name = file_name(path)?.to_ascii_lowercase();
+    if matches!(
+        name.as_str(),
+        ".git-credentials"
+            | ".env"
+            | ".netrc"
+            | "_netrc"
+            | "credentials"
+            | "id_rsa"
+            | "id_ed25519"
+            | "login data"
+            | "cookies"
+            | "ntuser.dat"
+    ) || name.starts_with(".env.")
+        || name.ends_with(".key")
+        || name.ends_with(".pfx")
+        || name.ends_with(".pem")
+    {
+        return Err(UNAVAILABLE);
+    }
+    Ok(())
+}
+
+type Pin = (local::Directory, File);
+
+fn observe(path: &Path) -> Checked<(Receipt, Pin)> {
+    eligible(path)?;
+    let folder = files::batch_folder(path.parent().ok_or(UNAVAILABLE)?).map_err(|_| UNAVAILABLE)?;
+    let output = folder.path.join(file_name(path)?);
+    let pin = local::open(&output, false, 1).map_err(|_| UNAVAILABLE)?;
+    let stamp = Stamp::capture(&pin).ok_or(UNAVAILABLE)?;
+    if stamp.bytes > MAX_FILE {
+        return Err(LIMIT);
+    }
+    let physical = local::physical(&pin).map_err(|_| UNAVAILABLE)?;
+    eligible(&physical)?;
+    let mut file = local::open_for_readback(&output).map_err(|_| UNAVAILABLE)?;
+    if Stamp::capture(&file).as_ref() != Some(&stamp) {
+        return Err(UNAVAILABLE);
+    }
+    let sha256 = digest_reader(&mut file, stamp.bytes).map_err(|_| UNAVAILABLE)?;
+    if Stamp::capture(&file).as_ref() != Some(&stamp) {
+        return Err(UNAVAILABLE);
+    }
+    let observed = now().ok_or(UNAVAILABLE)?;
+    let receipt = Receipt {
+        schema: FILE_SCHEMA.into(),
+        directory: folder
+            .index_handle()
+            .and_then(local::object_identity)
+            .map_err(|_| UNAVAILABLE)?
+            .parts(),
+        output,
+        stamp,
+        sha256,
+        observed,
+        expires: observed.checked_add(LIFETIME_MS).ok_or(UNAVAILABLE)?,
+    };
+    Ok((receipt, (folder, file)))
+}
+
+fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
+    let (owner, revision) = command.scope()?;
+    let (mut journal, mut data) = store::Journal::open(home)?;
+    let time = now().ok_or(UNAVAILABLE)?;
+    let mut dirty = data.prune(time);
+    let mut view = data.read(owner)?;
+    if revision.is_some_and(|r| r != view.revision) {
+        return Err("conflict");
+    }
+    let expired = view.prune(time);
+    // Let list expose the new revision first. Never return a successful
+    // check against a different snapshot than the one the caller chose.
+    if expired && revision.is_some() {
+        return Err("conflict");
+    }
+    let mut pins = Vec::new();
+    let mutation = !matches!(command, Command::List { .. } | Command::Check { .. });
+    match &command {
+        Command::List { .. } => (),
+        Command::Create { name, .. } => {
+            view.create(name, time)?;
+        }
+        Command::Add { id, paths, .. } => {
+            let c = view.collection(id)?;
+            for input in paths {
+                let (r, pin) = observe(Path::new(input))?;
+                pins.push(pin);
+                c.insert(r)?;
+            }
+        }
+        Command::Import {
+            id,
+            run,
+            references,
+            ..
+        } => {
+            let c = view.collection(id)?;
+            for reference in references {
+                let r = Receipt::open(
+                    Inspect {
+                        run: run.clone(),
+                        reference: reference.clone(),
+                    },
+                    time,
+                )
+                .ok_or(UNAVAILABLE)?;
+                file_name(&r.output)?;
+                pins.push(r.verify().ok_or(UNAVAILABLE)?);
+                c.insert(r)?;
+            }
+        }
+        Command::Check { id, item, .. } | Command::Share { id, item, .. } => {
+            let r = view.collection(id)?.find(item)?;
+            pins.push(r.verify().ok_or(UNAVAILABLE)?);
+            if let Command::Share { target, name, .. } = &command {
+                let mut recipient = data.read(target)?;
+                recipient.prune(time);
+                let collection = recipient.create(name, time)?;
+                collection.expires = r.expires;
+                collection.insert(r.clone())?;
+                data.write(target, &mut recipient, time, true)?;
+            }
+        }
+        Command::Remove { id, item, .. } => {
+            let c = view.collection(id)?;
+            let index = c.index(item)?;
+            c.items.remove(index);
+        }
+        Command::Drop { id, .. } => {
+            view.collection(id)?;
+            view.collections.retain(|c| c.id != *id);
+        }
+    }
+    if mutation || expired {
+        data.write(owner, &mut view, time, mutation)?;
+        dirty = true;
+    }
+    let reply = view.reply()?;
+    let deadline = view.deadline();
+    if dirty {
+        journal.commit(&mut data, time, deadline)?;
+    } else if now().ok_or(UNAVAILABLE)? >= deadline {
+        return Err(UNAVAILABLE);
+    }
+    Ok(reply)
+}
+
+fn execute() -> Checked<Vec<u8>> {
+    let mut input = Vec::new();
+    io::stdin()
+        .lock()
+        .take(MAX_INPUT as u64 + 1)
+        .read_to_end(&mut input)
+        .map_err(|_| INVALID)?;
+    if input.len() > MAX_INPUT {
+        return Err(LIMIT);
+    }
+    if input.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(INVALID);
+    }
+    let request = serde_json::from_slice(&input).map_err(|_| INVALID)?;
+    let home = std::env::var_os("LOCALAPPDATA").ok_or(UNAVAILABLE)?;
+    process(request, Path::new(&home))
+}
+
+pub(crate) fn run() -> crate::Result<()> {
+    let result = execute().unwrap_or_else(|status| {
+        json!({"status":status,"revision":0,"collections":[]})
+            .to_string()
+            .into_bytes()
+    });
+    let mut output = io::stdout().lock();
+    output.write_all(&result)?;
+    writeln!(output)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
