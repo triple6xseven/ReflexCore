@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -34,6 +35,8 @@ public sealed partial class StudioWindow
         public string path { get; set; }
         public string file_id { get; set; }
         public string volume_id { get; set; }
+        public long? size_bytes { get; set; }
+        public long? modified_utc_ms { get; set; }
     }
 
     sealed class ExplorerResult
@@ -60,11 +63,53 @@ public sealed partial class StudioWindow
         public VerifiedAgentFile[] verified { get; set; }
     }
 
+    sealed class AgentLogResult
+    {
+        public long scope { get; set; }
+        public long generation { get; set; }
+        public long scanned_utc_ms { get; set; }
+        public string root { get; set; }
+        public string coverage { get; set; }
+        public long day_start_utc_ms { get; set; }
+        public long next_day_utc_ms { get; set; }
+        public long? total { get; set; }
+        public string state { get; set; }
+        public VerifiedAgentFile file { get; set; }
+    }
+
+    const string FindLargestLog = "Find largest log today";
+    static readonly string[] AgentLogCommands =
+    {
+        FindLargestLog, "Find the largest log today", "Find the largest log modified today",
+        "Найди самый большой лог за сегодня", "Найди самый большой лог, изменённый сегодня"
+    };
+
     static readonly (string Prefix, bool Exact)[] AgentFileCommands =
     {
         ("Find file ", true), ("Find the file ", true), ("Найди файл ", true),
         ("Find filenames containing ", false), ("Найди файлы по имени ", false)
     };
+
+    static (long Start, long End) AgentLocalDay()
+    {
+        var local = TimeZoneInfo.Local;
+        var today = DateTime.SpecifyKind(DateTime.Today, DateTimeKind.Unspecified);
+        long Midnight(DateTime boundary)
+        {
+            if (local.IsInvalidTime(boundary))
+                throw new InvalidOperationException("The selected local day has no valid midnight.");
+            var offset = local.IsAmbiguousTime(boundary) ?
+                local.GetAmbiguousTimeOffsets(boundary).Max() : local.GetUtcOffset(boundary);
+            return new DateTimeOffset(boundary, offset).ToUnixTimeMilliseconds();
+        }
+        return (Midnight(today), Midnight(today.AddDays(1)));
+    }
+
+    static string AgentLocalTime(long value) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(value).LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
+
+    static bool IsVerifiedAgentFile(VerifiedAgentFile item) => item != null && item.id > 0 &&
+        !String.IsNullOrEmpty(item.path) && !String.IsNullOrEmpty(item.file_id) && !String.IsNullOrEmpty(item.volume_id);
 
     Func<string, bool> AddAgentIndexedSearch(StackPanel content, TextBox input)
     {
@@ -83,12 +128,14 @@ public sealed partial class StudioWindow
         var buttons = new WrapPanel();
         string name = "";
         bool exact = false;
+        bool largestLog = false;
         CancellationTokenSource active = null;
         VerifiedAgentFile pendingReveal = null;
+        (long Start, long End)? revealDay = null;
 
         var cancel = LivingButton("Cancel current step", () => active?.Cancel());
         cancel.Margin = new Thickness(8, 0, 0, 0);
-        Button run = null, reveal = null;
+        Button run = null, reveal = null, latestLog = null;
         void Sync()
         {
             cancel.IsEnabled = active != null;
@@ -96,6 +143,7 @@ public sealed partial class StudioWindow
             run.IsEnabled = active == null && scopeChoice.SelectedItem is AgentScope;
             reveal.IsEnabled = active == null && pendingReveal != null;
             reveal.Visibility = pendingReveal == null ? Visibility.Collapsed : Visibility.Visible;
+            if (latestLog != null) latestLog.IsEnabled = active == null;
         }
         async Task WithWorker(Func<CancellationToken, Task> work, bool exploring = false)
         {
@@ -108,7 +156,7 @@ public sealed partial class StudioWindow
             {
                 status.Text = exploring ? "Explorer selection unconfirmed. Check Explorer." : "Search cancelled.";
             }
-            catch (Exception error) when (error is IOException or InvalidOperationException or ArgumentException or
+            catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or ArgumentException or
                 UnauthorizedAccessException or AggregateException or System.ComponentModel.Win32Exception)
             {
                 status.Text = exploring ? "Explorer selection unconfirmed. Check Explorer before trying again." :
@@ -128,12 +176,77 @@ public sealed partial class StudioWindow
             return json.Deserialize<T>(output);
         }, token);
 
+        bool KnownLogRankingGap(AgentScope scope) =>
+            fileWorkspace?.HasLogRankingGap(scope.id, scope.generation, scope.root, scope.scanned_utc_ms,
+                scope.coverage) == true;
+
+        async Task SearchLargestLog(AgentScope scope, CancellationToken token)
+        {
+            if (KnownLogRankingGap(scope))
+            {
+                status.Text = "Wait for the folder monitor to finish reconciling, or refresh the folder.";
+                return;
+            }
+            var day = AgentLocalDay();
+            var request = new { scope = scope.id, scope.generation, scope.root, scope.scanned_utc_ms,
+                day_start_utc_ms = day.Start, next_day_utc_ms = day.End };
+            var result = await Read<AgentLogResult>("agent-largest-log", request, token);
+            token.ThrowIfCancellationRequested();
+            if (KnownLogRankingGap(scope))
+            {
+                status.Text = "Wait for the folder monitor to finish reconciling, or refresh the folder.";
+                return;
+            }
+            if (result == null || result.scope != scope.id || result.generation != scope.generation ||
+                result.root != scope.root || result.scanned_utc_ms != scope.scanned_utc_ms ||
+                result.coverage != scope.coverage || result.day_start_utc_ms != day.Start ||
+                result.next_day_utc_ms != day.End || day != AgentLocalDay())
+                throw new InvalidDataException("Agent log search returned a mismatched observation.");
+
+            var file = result.file;
+            switch (result.state)
+            {
+                case "verified" when scope.coverage == "complete" && result.total >= 1 && IsVerifiedAgentFile(file) &&
+                    file.size_bytes >= 0 && file.modified_utc_ms >= day.Start && file.modified_utc_ms < day.End &&
+                    scope.scanned_utc_ms >= day.Start && scope.scanned_utc_ms < day.End:
+                    status.Text = $"Largest indexed log modified today{Environment.NewLine}{file.path}{Environment.NewLine}" +
+                        $"{file.size_bytes.Value:N0} bytes · Modified {AgentLocalTime(file.modified_utc_ms.Value)}{Environment.NewLine}" +
+                        $"{result.total:N0} matching log(s) · Snapshot {AgentLocalTime(scope.scanned_utc_ms)}";
+                    pendingReveal = file;
+                    revealDay = day;
+                    break;
+                case "none" when file == null && result.total == 0:
+                    status.Text = "No .log files modified today in this snapshot.";
+                    break;
+                case "tie" when file == null && result.total >= 2:
+                    status.Text = "More than one indexed log has the largest size. No single file can be selected.";
+                    break;
+                case "partial" when file == null && result.total == null && scope.coverage == "partial":
+                    status.Text = "The selected folder has partial index coverage. Refresh it before ranking logs.";
+                    break;
+                case "stale" when file == null && result.total == null:
+                    status.Text = "The selected snapshot is out of date for this check. Refresh the folder and preview again.";
+                    break;
+                case "unconfirmed" when file == null && result.total >= 1:
+                    status.Text = "The largest indexed log could not be verified. Refresh the folder and try again.";
+                    break;
+                default:
+                    throw new InvalidDataException("Agent log search returned an invalid result.");
+            }
+        }
+
         run = LivingButton("Search and verify", async () =>
         {
             if (!(scopeChoice.SelectedItem is AgentScope scope)) return;
             pendingReveal = null;
-            var request = new { scope = scope.id, scope.generation, scope.root, scope.scanned_utc_ms, name, exact };
+            revealDay = null;
             status.Text = "Searching the selected index and verifying its matches…";
+            if (largestLog)
+            {
+                await WithWorker(token => SearchLargestLog(scope, token));
+                return;
+            }
+            var request = new { scope = scope.id, scope.generation, scope.root, scope.scanned_utc_ms, name, exact };
             await WithWorker(async token =>
             {
                 var result = await Read<AgentFileResult>("agent-search", request, token);
@@ -142,8 +255,7 @@ public sealed partial class StudioWindow
                     result.root != scope.root || result.scanned_utc_ms != scope.scanned_utc_ms ||
                     result.coverage != scope.coverage || result.total < 0 ||
                     result.verification_limit != 5 || result.unconfirmed < 0 || result.verified == null ||
-                    result.verified.Any(item => item == null || item.id < 1 || String.IsNullOrEmpty(item.path) ||
-                        String.IsNullOrEmpty(item.file_id) || String.IsNullOrEmpty(item.volume_id)) ||
+                    result.verified.Any(item => !IsVerifiedAgentFile(item)) ||
                     result.verified.Select(item => item.id).Distinct().Count() != result.verified.Length ||
                     result.verified.Length + (long)result.unconfirmed !=
                         (result.total <= result.verification_limit ? result.total : 0))
@@ -167,17 +279,30 @@ public sealed partial class StudioWindow
         {
             if (active != null || pendingReveal == null || scopeChoice.SelectedItem is not AgentScope scope) return;
             var file = pendingReveal;
+            var day = revealDay;
             pendingReveal = null;
+            revealDay = null;
             status.Text = "Rechecking the file and waiting for Explorer…";
             var request = new { scope = scope.id, scope.generation, scope.root, scope.scanned_utc_ms,
                 file.id, file.path, file.file_id, file.volume_id };
             await WithWorker(async token =>
             {
+                if (day.HasValue && day.Value != AgentLocalDay())
+                {
+                    status.Text = "The local day changed. Search again before showing this file in Explorer.";
+                    return;
+                }
+                if (day.HasValue && KnownLogRankingGap(scope))
+                {
+                    status.Text = "The folder monitor has a pending update. Search again before showing this file in Explorer.";
+                    return;
+                }
                 var result = await Read<ExplorerResult>("agent-reveal", request, token);
                 token.ThrowIfCancellationRequested();
                 if (result == null || result.scope != scope.id || result.generation != scope.generation ||
                     result.root != scope.root || result.scanned_utc_ms != scope.scanned_utc_ms ||
-                    result.id != file.id || result.path != file.path)
+                    result.id != file.id || result.path != file.path ||
+                    (day.HasValue && (day.Value != AgentLocalDay() || KnownLogRankingGap(scope))))
                     throw new InvalidDataException("Explorer returned a mismatched observation.");
                 status.Text = result.confirmation switch
                 {
@@ -210,15 +335,16 @@ public sealed partial class StudioWindow
         Space(panel, scopeChoice, 5);
         Space(panel, buttons, 4);
         Space(panel, status, 5);
-        Space(content, panel, 4);
         Sync();
-        return brief =>
+        bool PreviewFileRequest(string brief)
         {
+            bool logRequest = AgentLogCommands.Contains(brief.TrimEnd('.', '!', '?'), StringComparer.OrdinalIgnoreCase);
             var command = AgentFileCommands.FirstOrDefault(entry =>
                 brief.StartsWith(entry.Prefix, StringComparison.OrdinalIgnoreCase));
-            if (command.Prefix == null) return false;
+            if (!logRequest && command.Prefix == null) return false;
             if (active != null) return true;
-            name = brief.Substring(command.Prefix.Length).Trim();
+            largestLog = logRequest;
+            name = logRequest ? "" : brief.Substring(command.Prefix.Length).Trim();
             if (name.Length >= 2 && name[0] == '"' && name[name.Length - 1] == '"')
                 name = name.Substring(1, name.Length - 2).Trim();
             exact = command.Exact;
@@ -239,6 +365,16 @@ public sealed partial class StudioWindow
                     "Choose the indexed folder to search.";
             });
             return true;
-        };
+        }
+        latestLog = LivingButton(FindLargestLog, () =>
+        {
+            if (active != null) return;
+            input.Text = FindLargestLog;
+            PreviewFileRequest(FindLargestLog);
+        });
+        latestLog.HorizontalAlignment = HorizontalAlignment.Left;
+        Space(content, latestLog, 4);
+        Space(content, panel, 4);
+        return PreviewFileRequest;
     }
 }
