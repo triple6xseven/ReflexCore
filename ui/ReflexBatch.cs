@@ -17,13 +17,42 @@ namespace ReflexCore.Studio;
 public sealed partial class StudioWindow
 {
     Action stopReflexBatch;
+    Func<BatchInput, bool> addShelfInput;
+
+    sealed class BatchInput
+    {
+        internal readonly string Path, Collection, Item;
+        internal readonly long Revision;
+        internal bool FromShelf => Collection != null;
+
+        internal BatchInput(string path, string collection = null, string item = null, long revision = 0)
+        {
+            Path = path;
+            Collection = collection;
+            Item = item;
+            Revision = revision;
+        }
+    }
+
+    string OfferShelfFile(ShelfItem item, string collection, long revision)
+    {
+        if (item == null || string.IsNullOrEmpty(collection) || revision <= 0 ||
+            item.Kind != "file" || item.Bytes is < 1 or > 8388608 ||
+            !item.Path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
+            return "Choose a local WebP up to 8 MiB.";
+        SelectPage(0);
+        if (addShelfInput == null || !addShelfInput(new BatchInput(item.Path, collection, item.Id, revision)))
+            return "Batch is busy, full or already contains this file. Check the list in Agent.";
+        logs.Record(OperationalEvent.ShelfBatchAdded);
+        return null;
+    }
 
     void AddReflexBatch(StackPanel content)
     {
         const int limit = 16;
         var panel = new StackPanel();
         var section = new Expander { Header = "Reflex Batch", Content = panel };
-        var inputs = new List<string>();
+        var inputs = new List<BatchInput>();
         var details = new List<TextBlock>();
         var rows = new StackPanel();
         var inputLabel = Detail("");
@@ -133,6 +162,16 @@ public sealed partial class StudioWindow
         output.TextChanged += (_, _) => InvalidatePreview();
         compression.SelectionChanged += (_, _) => InvalidatePreview();
         stopReflexBatch = StopBatch;
+        addShelfInput = input =>
+        {
+            if (active != null || inputs.Count >= limit || inputs.Any(i =>
+                string.Equals(i.Path, input.Path, StringComparison.OrdinalIgnoreCase))) return false;
+            inputs.Add(input);
+            section.IsExpanded = true;
+            UpdateRows();
+            Dispatcher.BeginInvoke(new Action(() => { output.BringIntoView(); output.Focus(); }));
+            return true;
+        };
         Closing += (_, e) =>
         {
             if (active == null || e.Cancel) return;
@@ -161,12 +200,12 @@ public sealed partial class StudioWindow
             if (files.Length > limit - inputs.Count || files.Any(path => String.IsNullOrEmpty(path) ||
                 path.Length > 32767 || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 ||
                 !path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)) ||
-                inputs.Concat(files).Distinct(StringComparer.OrdinalIgnoreCase).Count() != inputs.Count + files.Length)
+                inputs.Select(i => i.Path).Concat(files).Distinct(StringComparer.OrdinalIgnoreCase).Count() != inputs.Count + files.Length)
             {
                 status.Text = "Nothing added. Choose up to 16 distinct WebP files in total.";
                 return false;
             }
-            inputs.AddRange(files);
+            inputs.AddRange(files.Select(file => new BatchInput(file)));
             UpdateRows();
             return true;
         }
@@ -189,16 +228,17 @@ public sealed partial class StudioWindow
         {
             rows.Children.Clear();
             details.Clear();
-            foreach (string file in inputs)
+            foreach (var input in inputs)
             {
+                string file = input.Path;
                 var row = new DockPanel();
-                var remove = LivingButton("Remove", () => { inputs.Remove(file); UpdateRows(); });
+                var remove = LivingButton("Remove", () => { inputs.Remove(input); UpdateRows(); });
                 remove.ToolTip = "Remove from this list only.";
                 AutomationProperties.SetName(remove, "Remove from batch " + Path.GetFileName(file));
                 DockPanel.SetDock(remove, Dock.Right);
                 remove.Margin = new Thickness(6, 0, 0, 0);
                 row.Children.Add(remove);
-                row.Children.Add(Detail(file, 12));
+                row.Children.Add(Detail(input.FromShelf ? "From Shelf · " + file : file, 12));
                 Space(rows, row, 7);
                 var result = Detail("", 12);
                 AutomationProperties.SetName(result, "Batch result " + Path.GetFileName(file));
@@ -337,15 +377,15 @@ public sealed partial class StudioWindow
                 }
                 for (int i = 0; i < inputs.Count && !cancel.IsCancellationRequested; i++)
                 {
-                    status.Text = $"{(publish ? "Converting" : "Checking")} {i + 1} of {inputs.Count} · {Path.GetFileName(inputs[i])}";
+                    status.Text = $"{(publish ? "Converting" : "Checking")} {i + 1} of {inputs.Count} · {Path.GetFileName(inputs[i].Path)}";
                     var detail = details[i];
                     try
                     {
                         var receipt = await BatchFile(projectRoot, inputs[i], folder, mode, publish ? approved[i] : null, shelf?.Run, cancel.Token);
                         if (receipt.Status == "failed") detail.Text = receipt.Reason;
                         else if (receipt.Status == "unconfirmed") detail.Text = "Unconfirmed. Check the output before retrying. " + receipt.Reason;
-                        else if (!publish && inputs.Count(item => String.Equals(Path.GetFileNameWithoutExtension(item),
-                            Path.GetFileNameWithoutExtension(inputs[i]), StringComparison.OrdinalIgnoreCase)) > 1)
+                        else if (!publish && inputs.Count(item => String.Equals(Path.GetFileNameWithoutExtension(item.Path),
+                            Path.GetFileNameWithoutExtension(inputs[i].Path), StringComparison.OrdinalIgnoreCase)) > 1)
                             detail.Text = "Another selection would create the same PNG. Remove one of these files.";
                         else
                         {
@@ -411,12 +451,18 @@ public sealed partial class StudioWindow
         public bool Alpha;
     }
 
-    static async Task<BatchReceipt> BatchFile(string root, string source, string folder, string compression,
+    static async Task<BatchReceipt> BatchFile(string root, BatchInput input, string folder, string compression,
         BatchReceipt preview, string run, CancellationToken token)
     {
+        string source = input.Path;
+        object wireSource = input.FromShelf ? new
+        {
+            owner = await Task.Run(BatchShelf.InventoryOwner, token),
+            revision = input.Revision, id = input.Collection, item = input.Item
+        } : source;
         var request = new Dictionary<string, object>
         {
-            ["source"] = source, ["folder"] = folder, ["compression"] = compression,
+            ["source"] = wireSource, ["folder"] = folder, ["compression"] = compression,
             ["action"] = preview == null ? "preview" : "convert"
         };
         if (preview != null) request.Add("expected", preview.Proof);

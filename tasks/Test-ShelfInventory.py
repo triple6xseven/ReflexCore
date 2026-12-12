@@ -20,6 +20,7 @@ batch = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name("Test-Refl
 fixture, require = batch.fixture, batch.require
 DAY_MS = 86_400_000
 PNG_NAME = "Batch résumé.png"
+BOUND_NAME = "Shelf selection Ω.png"
 
 
 def register_outputs(workspace):
@@ -41,7 +42,7 @@ def register_outputs(workspace):
             known = (path.parent == shelf and re.fullmatch(
                 r"inventory\.lock|inventory-[01]\.bin|\.pending-[012]\.bin", path.name))
             if path.parent == workspace.outside:
-                known = path.name == PNG_NAME or re.fullmatch(r"\.reflex-batch-[0-9a-f]{56}\.partial", path.name)
+                known = path.name in (PNG_NAME, BOUND_NAME) or re.fullmatch(r"\.reflex-batch-[0-9a-f]{56}\.partial", path.name)
             require(known and stat.S_ISREG(st.st_mode) and st.st_nlink == 1, "Unrecognized runtime output")
             workspace.files[path] = fixture.identity(path, False)
     return shelf
@@ -145,6 +146,70 @@ def measure(workspace, exe, owner, snapshot, item, private):
                           for key in rows[0] if all(row[key] is not None for row in rows)}
     require(before == fixture.source_witness(shelf), "Read-only commands changed the store")
     workspace.persist()
+
+
+def check_batch_input(workspace, exe):
+    """A previous preview cannot authorize a different object, input route or collection."""
+    secret = secrets.token_hex(32)
+    original = workspace.source / Path(BOUND_NAME).with_suffix(".webp")
+    moved = workspace.source / "held.webp"
+    output = workspace.outside / BOUND_NAME
+    workspace.write(original, batch.RGBA)
+
+    def update(action, revision, **args):
+        state, _ = invoke(workspace, exe, dict(owner=secret, action=action, revision=revision, **args))
+        require(state["status"] == "ok" and state["revision"] == revision + 1, "Failed to prepare item")
+        return state
+
+    cid = update("create", 0, name="Batch inputs")["collections"][0]["id"]
+
+    def add(revision):
+        saved = update("add", revision, id=cid, paths=[str(original)])
+        [item] = saved["collections"][0]["items"]
+        return dict(owner=secret, revision=saved["revision"], id=cid, item=item["id"])
+
+    def request(source, expected=None, status="failed"):
+        job = dict(action="preview", source=source, folder=str(workspace.outside), compression="fast")
+        if expected is not None:
+            job.update(action="convert", expected=expected)
+        reply, cost = batch.invoke(workspace, exe, job)
+        require(reply["status"] == status and secret not in json.dumps(reply), "Incorrect bound Batch result")
+        if status != "verified":
+            require(not output.exists() and not list(workspace.outside.glob(".reflex-batch-*.partial")),
+                    "Preview or refusal published output or leaked a partial")
+        return reply, cost
+
+    chosen = add(1)
+    direct, _ = request(str(original), status="ready")
+    preview, _ = request(chosen, status="ready")
+    token = preview["expected"]
+    require(token != direct["expected"], "No route binding")
+    request(str(original), token)
+    request(chosen, direct["expected"])
+    request(dict(chosen, owner=secrets.token_hex(32)))
+    request(dict(chosen, path=str(original)))
+    request(dict(chosen, revision=3))
+    workspace.move(original, moved)
+    workspace.write(original, batch.RGBA)
+    require(workspace.files[original] != workspace.files[moved], "Same-byte replacement has the original ID")
+    request(chosen)
+    request(chosen, token)
+    workspace.delete(original)
+    workspace.move(moved, original)
+    update("remove", 2, id=cid, item=chosen["item"])
+    request(chosen, token)
+    fresh = add(3)
+    request(dict(chosen, revision=fresh["revision"]))
+    request(fresh, token)
+    baseline = fixture.source_witness(workspace.source)
+    confirmed, first = request(fresh, status="ready")
+    saved, conversion = request(fresh, confirmed["expected"], "verified")
+    register_outputs(workspace)
+    require(saved["sha256"] == fixture.sha256(output) and saved["output"] == str(output)
+            and batch.read_png(output.read_bytes(), 256, 128, 4) == batch.stripes(4)
+            and baseline == fixture.source_witness(workspace.source), "Shelf output failed independent readback")
+    workspace.report["checks"]["batch_input"] = dict(verified=True, refused=10,
+        preview_ms=first["process_ms"], conversion_ms=conversion["process_ms"], preserved=True)
 
 
 def qualify(workspace, exe):
@@ -321,6 +386,8 @@ def qualify(workspace, exe):
     require(len(last["collections"]) == 16 and call("list") == last and call("list", who=recipient) == received,
             "Quota failure changed either owner")
 
+    check_batch_input(workspace, exe)
+    require(call("list") == last and call("list", who=recipient) == received, "Batch affected an unrelated task")
     shelf = register_outputs(workspace)
     with (shelf / "inventory.lock").open("rb"):
         call("list", expect="busy")

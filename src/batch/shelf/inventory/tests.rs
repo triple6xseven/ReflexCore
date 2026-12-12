@@ -26,19 +26,22 @@ fn commands_do_not_accept_implicit_permissions() {
 
 #[test]
 fn sharing_can_only_shorten_a_lease() {
-    let mut origin = View::default();
+    let mut origin = View {
+        revision: 3,
+        ..Default::default()
+    };
     let source = origin.create("Résumé", 100).unwrap();
     source
         .insert(Receipt {
             schema: FILE_SCHEMA.into(),
             directory: (1, [1; 16]),
-            output: PathBuf::from(r"C:\Owned\file.txt"),
+            output: PathBuf::from(r"C:\Owned\file.webp"),
             stamp: Stamp {
                 file: (1, [2; 16]),
                 physical: [3; 32],
                 created: 10,
                 modified: 20,
-                bytes: 0,
+                bytes: 42,
             },
             sha256: "ad".repeat(32),
             observed: 101,
@@ -59,7 +62,18 @@ fn sharing_can_only_shorten_a_lease() {
     assert!(!target.prune(99 + LIFETIME_MS));
     assert!(target.prune(100 + LIFETIME_MS));
     assert!(target.collections[0].items.is_empty());
-    assert!(origin.prune(100 + LIFETIME_MS));
+    let mut selection = Selection {
+        owner: "ca".repeat(32),
+        revision: 2,
+        id: source.id.clone(),
+        item: source.items[0].id.clone(),
+    };
+    assert!(selection.admit(&mut origin, 101).is_err());
+    selection.revision = 3;
+    assert!(selection.admit(&mut origin, 100).is_err());
+    assert!(selection.admit(&mut origin, 101).is_ok());
+    assert!(selection.admit(&mut origin, 99 + LIFETIME_MS).is_ok());
+    assert!(selection.admit(&mut origin, 100 + LIFETIME_MS).is_err());
     assert!(origin.collections.is_empty());
 }
 

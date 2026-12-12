@@ -56,6 +56,7 @@ try {
     $search = Wait-BatchControl $panel 'Filter files'
     $search.Text = 'ALPHA.PNG'
     Assert-ShelfRows @('alpha.png')
+    if ((Find-BatchControl $panel 'Add to Batch').IsVisible) { throw 'Batch offered an incompatible PNG.' }
     Invoke-ShelfControl 'Check file'
     if (!$feedback.Text.StartsWith('File verified.')) { throw 'Unconfirmed PNG.' }
     $search.Clear()
@@ -78,6 +79,53 @@ try {
     Assert-ShelfRows @('alpha.png','alpha.webp','plain.png','plain.webp')
     (Wait-BatchControl $panel 'Filter files').Text = 'plain.webp'
     Assert-ShelfRows @('plain.webp')
+    function Send-ShelfSelection {
+        $button = Wait-BatchControl $panel 'Add to Batch'
+        $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        $elapsed = [Diagnostics.Stopwatch]::StartNew()
+        while ($panel.IsVisible -and $elapsed.Elapsed.TotalSeconds -lt 12) {
+            [void]$section.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle,[Action]{})
+            Start-Sleep -Milliseconds 40
+        }
+        if ($panel.IsVisible -or !$section.IsExpanded -or $convert.IsEnabled) { throw 'Unexpected Shelf transfer state.' }
+        $destination.Text = $first
+        Invoke-BatchButton 'Preview conversion'
+        if (!$convert.IsEnabled -or (Test-Path "$first\plain.png")) { throw "Shelf preview did not verify. $($status.Text)" }
+    }
+
+    $clear = Wait-BatchControl $section 'Clear list'
+    $clear.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Send-ShelfSelection
+    $panel = Open-OwnedShelf
+    (Wait-BatchControl $panel 'Collection').SelectedItem = 'Design review'
+    (Wait-BatchControl $panel 'Filter files').Text = 'plain.webp'
+    Assert-ShelfRows @('plain.webp')
+    Invoke-ShelfControl 'Remove reference'
+    Invoke-BatchButton 'Convert to PNG'
+    if ((Test-Path "$first\plain.png") -or $convert.IsEnabled -or
+        !(Wait-BatchControl $section 'Batch result plain.webp').Text.StartsWith('Shelf changed')) {
+        throw 'A revoked input could still publish or did not show a clear refusal.'
+    }
+    $clear.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    $selection.SetData([Windows.DataFormats]::FileDrop, [string[]]@($plain), $false)
+    $target = Wait-BatchControl $panel 'Drop local files'
+    $dropEvent = $constructor.Invoke([object[]]@($selection.PSObject.BaseObject, [Windows.DragDropKeyStates]::None,
+        [Windows.DragDropEffects]::Copy, $target.PSObject.BaseObject, [Windows.Point]::new(0.0, 0.0)))
+    $dropEvent.RoutedEvent = [Windows.DragDrop]::PreviewDropEvent
+    $target.RaiseEvent($dropEvent)
+    [void](Wait-BatchControl $panel 'Refresh Shelf')
+    (Wait-BatchControl $panel 'Filter files').Text = 'plain.webp'
+    Assert-ShelfRows @('plain.webp')
+    Send-ShelfSelection
+    Invoke-BatchButton 'Convert to PNG'
+    $bound = Wait-BatchControl $section 'Batch result plain.webp'
+    Assert-BatchPixels 'plain.png' @(245,64,11,255,111,209,88,255) $bound.Text 42 $first
+    if ([IO.File]::ReadAllText($collision) -cne $ExpectedStamp) { throw 'Touched unrelated output.' }
+    Write-Host 'Shelf to Batch verified. Preview alone wrote nothing. Revocation blocked publication. A fresh selection produced the expected pixels.'
+    $panel = Open-OwnedShelf
+    $box = Wait-BatchControl $panel 'Collection'
+    $box.SelectedItem = 'Design review'
+    (Wait-BatchControl $panel 'Filter files').Text = 'plain.webp'
     Invoke-ShelfControl 'Remove reference'
     (Wait-BatchControl $panel 'Filter files').Clear()
     Assert-ShelfRows @('alpha.png','alpha.webp','plain.png')
