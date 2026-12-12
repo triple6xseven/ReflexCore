@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Set optional minimum and maximum file sizes for automatic Chrome image collection. Media Hunter shows excluded downloads under **Skipped**. Choose whether to skip identical files already saved in this watch. Existing files stay untouched.
+
 - Turn on **View → Show Thumbnails** in the expanded Media Hunter widget to recognize completed downloads. Only visible verified images are read locally. Refresh checks them again.
 
 - See received bytes in Agent and the Media Hunter widget during longer saves. A percentage appears only when the server supplies a size. Verified output remains a separate result. The file column now yields room for dimensions at small widget widths.

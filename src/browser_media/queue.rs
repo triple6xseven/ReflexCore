@@ -258,7 +258,7 @@ impl Job {
         Some(json!({"received":info.len(), "expected":transfer.expected}))
     }
 
-    fn matches_publication(&self) -> Checked<()> {
+    fn checked_publication(&self) -> Checked<(scope::Directory, File)> {
         let path = &self.request.output;
         let parent =
             scope::Directory::owned_parent(path.parent().ok_or(TARGET)?).map_err(|_| TARGET)?;
@@ -280,6 +280,11 @@ impl Job {
         };
         let reader = scope::open_for_readback(path).map_err(|_| WRITE)?;
         let file = witness.verify_file(reader, id)?;
+        Ok((parent, file))
+    }
+
+    fn matches_publication(&self) -> Checked<()> {
+        let (_folder, file) = self.checked_publication()?;
         let (_tx, stop) = watch::channel(());
         self.request.check_image(file, &stop)
     }
@@ -333,7 +338,12 @@ impl Queue {
                 .position(|j| {
                     matches!(
                         j.status.as_str(),
-                        "verified" | "duplicate" | "failed" | "cancelled" | "interrupted"
+                        "verified"
+                            | "duplicate"
+                            | "failed"
+                            | "cancelled"
+                            | "interrupted"
+                            | "skipped"
                     )
                 })
                 .ok_or("Media history is full. Check interrupted saves or finish queued files.")?;
@@ -473,6 +483,54 @@ pub(super) fn observe_transfer(
     });
 }
 
+// Only an earlier verified save in this exact watch and folder can
+// suppress a new publication. Compare the digest of the newly verified
+// stage to the retained receipt and to fresh bytes outside the queue lock.
+pub(super) fn same_watch_copy(
+    journal: &Journal,
+    job: &Job,
+    witness: &Witness,
+    stop: &watch::Receiver<()>,
+) -> Checked<bool> {
+    let rule = job.rule.as_ref().ok_or(ERROR)?;
+    let previous = journal.with(false, |q| {
+        q.job(&job.id)?.require_active()?;
+        Ok(q.jobs
+            .iter()
+            .rev()
+            .filter(|old| {
+                old.id != job.id
+                    && old.rule.as_ref() == Some(rule)
+                    && old.folder == job.folder
+                    && old.status == "verified"
+                    && !old.cancelled
+                    && old.bytes == witness.bytes
+                    && old.sha256 == witness.sha256
+            })
+            .cloned()
+            .collect::<Vec<_>>())
+    })?;
+    for saved in previous {
+        active(stop)?;
+        // The first file might be missing, changed, or replaced under the
+        // same name. Preserve the new download if there is no fresh proof.
+        if let Ok((_folder, _file)) = saved.checked_publication() {
+            return journal.with(false, |q| {
+                q.job(&job.id)?.require_active()?;
+                active(stop)?;
+                Ok(q.jobs.iter().any(|entry| {
+                    entry.id == saved.id
+                        && entry.status == "verified"
+                        && entry.stage == saved.stage
+                        && entry.rule == saved.rule
+                        && entry.sha256 == saved.sha256
+                }))
+            });
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn seal(
     journal: &Journal,
     id: &str,
@@ -574,10 +632,11 @@ fn drain(journal: &Journal) -> Checked<()> {
             }
             if !queue.paused {
                 if let Some(&next) = queue.pending_order().first() {
+                    let files = queue.approved_files(&queue.jobs[next])?;
                     let job = &mut queue.jobs[next];
                     let current = job.clone();
                     job.update("downloading", "Downloading approved image.");
-                    return Ok(Some(current));
+                    return Ok(Some((current, files)));
                 }
             }
             // Relinquish ownership before unlocking the queue, so no enqueue
@@ -585,7 +644,7 @@ fn drain(journal: &Journal) -> Checked<()> {
             drop(lease.take());
             Ok(None)
         })?;
-        let Some(job) = item else { break };
+        let Some((job, files)) = item else { break };
         let (_tx, stop) = watch::channel(());
         let reply = runtime.block_on(async {
             let cancellation = async {
@@ -600,7 +659,7 @@ fn drain(journal: &Journal) -> Checked<()> {
                 biased;
                 result = cancellation => result,
                 _ = tokio::time::sleep(Duration::from_secs(30)) => Err("Image download timed out."),
-                result = save(journal, &job, &stop) => result
+                result = save(journal, &job, &stop, files) => result
             }
         });
         finish(journal, &job.id, reply)?;

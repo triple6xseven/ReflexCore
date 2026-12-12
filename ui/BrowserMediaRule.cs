@@ -12,20 +12,28 @@ public sealed partial class StudioWindow
     // Capture a draft once. Confirmation and the signed site approval use the same values.
     sealed class PageRule
     {
-        internal readonly int Width, Height, Limit;
+        internal readonly int Width, Height, Limit, MinimumBytes, MaximumBytes;
+        internal readonly bool SkipIdentical;
         internal readonly string Shape;
         internal readonly bool Photos;
-        internal PageRule(int width, int height, int limit, string shape, bool photos)
+        internal PageRule(int width, int height, int limit, string shape, bool photos, int lower, int upper, bool skipIdentical)
         {
             Width = width;
             Height = height;
             Limit = limit;
             Shape = shape;
             Photos = photos;
+            MinimumBytes = lower;
+            MaximumBytes = upper;
+            SkipIdentical = skipIdentical;
         }
 
+        string SizeLabel => (MinimumBytes > 1 ? $" · ≥ {MinimumBytes / 1000:N0} kB" : "") +
+            (MaximumBytes < 8388608 ? $" · ≤ {MaximumBytes / 1000:N0} kB" : "");
+
         internal string Summary => $"At least {Width:N0} × {Height:N0} px · {(Shape == "any" ? "any shape" : Shape)} · " +
-            (Photos ? "PNG, JPEG, static WebP" : "PNG only") + $" · up to {Limit} " + (Limit == 1 ? "image" : "images");
+            (Photos ? "PNG, JPEG, static WebP" : "PNG only") + SizeLabel + $" · up to {Limit} " + (Limit == 1 ? "image" : "images") +
+            (SkipIdentical ? " · skip identical copies in this watch" : "");
     }
 
     (StackPanel Panel, Action<int> Open) CreatePageRuleEditor(Func<PageRule, Task> confirm)
@@ -54,6 +62,13 @@ public sealed partial class StudioWindow
         var formats = new ComboBox { ItemsSource = new[] { "All supported", "PNG only" }, MinWidth = 139 };
         Field("Image formats", formats);
         var limit = NumberField("Max images", 2);
+        var minimum = NumberField("Min size (kB)", 8);
+        var maximum = NumberField("Max size (kB)", 8);
+        minimum.ToolTip = maximum.ToolTip = "Optional. 1 kB is 1,000 bytes. Leave both blank for the normal 8 MiB limit.";
+        var skip = new CheckBox { Content = "Skip identical copies in this watch", IsChecked = false,
+            ToolTip = "Check identical bytes against a retained save in this watch. This can prevent a second file after the download." };
+        skip.SetResourceReference(Control.ForegroundProperty, "Text");
+        AutomationProperties.SetName(skip, "Skip identical copies");
         var note = Detail("");
         AutomationProperties.SetName(note, "Collection filter summary");
         AutomationProperties.SetLiveSetting(note, AutomationLiveSetting.Polite);
@@ -84,14 +99,25 @@ public sealed partial class StudioWindow
                 note.Text = "No image of that shape fits the 8 million pixel limit. Lower the minimum size.";
                 return;
             }
-            draft = new PageRule(w, h, count, kind, formats.SelectedIndex == 0);
+            int Bound(TextBox field, int fallback) => field.Text.Length == 0 ? fallback :
+                Number(field, 8388, out int n) ? n * 1000 : 0;
+            int lower = Bound(minimum, 1), upper = Bound(maximum, 8388608);
+            if (lower == 0 || upper < lower)
+            {
+                note.Text = "Use 1–8,388 kB or leave size blank. Maximum must be at least the minimum.";
+                return;
+            }
+            draft = new PageRule(w, h, count, kind, formats.SelectedIndex == 0, lower, upper, skip.IsChecked == true);
             note.Text = draft.Summary;
             choose.IsEnabled = true;
         }
-        foreach (var box in new[] { width, height, limit }) box.TextChanged += (_, _) => Validate();
+        foreach (var box in new[] { width, height, limit, minimum, maximum }) box.TextChanged += (_, _) => Validate();
+        skip.Checked += (_, _) => Validate();
+        skip.Unchecked += (_, _) => Validate();
         foreach (var list in new[] { shape, formats }) list.SelectionChanged += (_, _) => Validate();
         Space(panel, Heading("Collect from this site", 15), 6);
         Space(panel, fields, 4);
+        Space(panel, skip, 4);
         Space(panel, note, 3);
         var buttons = new WrapPanel();
         choose.Margin = new Thickness(0, 0, 8, 3);
@@ -103,6 +129,9 @@ public sealed partial class StudioWindow
             width.Text = selectedWidth.ToString(CultureInfo.InvariantCulture);
             height.Text = "1";
             limit.Text = "16";
+            minimum.Clear();
+            maximum.Clear();
+            skip.IsChecked = false;
             shape.SelectedIndex = formats.SelectedIndex = 0;
             Validate();
             panel.Visibility = Visibility.Visible;
