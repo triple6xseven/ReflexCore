@@ -246,7 +246,7 @@ export function enableWindowCheck(tab) {
       ].join(" · ");
       if (includeMedia) {
         result.textContent += ". " + counts.images + " images · " + counts.videos + " videos";
-        if (counts.width) result.textContent += " · largest image " + counts.width + " × " + counts.height;
+        if (counts.width) result.textContent += " · largest image " + counts.width + " × " + counts.height + " CSS px";
         if (counts.partial) result.textContent += " (partial scan)";
       }
       result.hidden = false;

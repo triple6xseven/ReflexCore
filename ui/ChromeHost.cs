@@ -64,7 +64,7 @@ internal static class ChromeHost
             var contents = Fields(Path.Combine(folder, "manifest.json"));
             if (contents == null || !contents.TryGetValue("key", out var value) || value is not string key ||
                 !contents.TryGetValue("manifest_version", out var mv) || !Equals(mv, 3) ||
-                !contents.TryGetValue("version", out var version) || !Equals(version, "0.6.0"))
+                !contents.TryGetValue("version", out var version) || !Equals(version, "0.6.1"))
                 throw new SetupError(InvalidPackage);
             using var sha = SHA256.Create();
             byte[] digest = sha.ComputeHash(Convert.FromBase64String(key));

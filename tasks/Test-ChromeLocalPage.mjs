@@ -83,6 +83,7 @@ const server = createServer((request, response) => {
   }
   const page = request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40)
     : request.url === "/media" ? fixture + '<img id="photo" alt="Photo" src="/sample.png">'
+    : request.url === "/density" ? fixture + '<img id="photo" alt="Photo" width="16" srcset="/sample.png 2x">'
     : request.url === "/summary" || request.url === "/refresh" ? mediaFixture
     : request.url === "/duplicate" ? fixture + '<h2 id="duplicate">Restore procedure</h2>' : fixture;
   const style = request.url === "/override" ? "<style>#restore{outline:none!important}</style>" : "";
@@ -352,9 +353,9 @@ try {
   }
 
   async function qualifySelection() {
-    const picture = media => media.evaluate(`(() => {
+    const picture = (media, density = 1) => media.evaluate(`(() => {
       const img = document.querySelector('#photo');
-      return img?.complete && img.naturalWidth === 64 && img.naturalHeight === 32 &&
+      return img?.complete && img.naturalWidth === 64 / ${density} && img.naturalHeight === 32 / ${density} &&
         img.currentSrc === location.origin + '/sample.png' && img.getClientRects().length > 0;
     })()`);
     const changed = await openPage(origin + "/media");
@@ -368,16 +369,32 @@ try {
     await closePopup(stale);
     await client.send("Target.closeTarget", { targetId: changed.id });
     await waitFor(async () => !(await targets()).some(target => target.targetId === changed.id), true);
-    // Review a fresh document. Chrome loads the image once, review must not download another copy.
-    const before = imageRequests;
-    const media = await openPage(origin + "/media");
-    await waitFor(() => picture(media), true);
-    assert.equal(imageRequests, before + 1);
-    await runStudio({ page: media, review: true });
-    assert.equal(imageRequests, before + 1, "Review downloaded an image before Save.");
-    assert.equal(await picture(media), true);
-    await client.send("Target.closeTarget", { targetId: media.id });
-    await waitFor(async () => !(await targets()).some(target => target.targetId === media.id), true);
+    // The same bytes must reach Studio as 64x32 even if density gives 32x16 and layout gives 16x8.
+    for (const [path, density] of [["/media", 1], ["/density", 2]]) {
+      const before = imageRequests;
+      const media = await openPage(origin + path);
+      await waitFor(() => picture(media, density), true);
+      assert.equal(imageRequests, before + 1);
+      if (density === 2) {
+        assert.equal(await media.evaluate("document.querySelector('#photo').width"), 16);
+        const panel = await openPopup(media);
+        await selectPicture(panel);
+        await media.evaluate("document.querySelector('#photo').srcset = '/narrow.png 2x'");
+        await waitFor(() => media.evaluate("document.querySelector('#photo').naturalWidth"), 28);
+        await panel.evaluate("document.querySelector('#png-send').click()");
+        await waitFor(() => imageStatus(panel), "The image changed. Scan this page again.");
+        await closePopup(panel);
+        await media.evaluate("document.querySelector('#photo').srcset = '/sample.png 2x'");
+        await waitFor(() => picture(media, density), true);
+      }
+      const loaded = imageRequests;
+      await runStudio({ page: media, review: true });
+      assert.equal(imageRequests, loaded, "Review downloaded an image before Save.");
+      assert.equal(await picture(media, density), true);
+      await client.send("Target.closeTarget", { targetId: media.id });
+      await waitFor(async () => !(await targets()).some(target => target.targetId === media.id), true);
+    }
+    console.log("Verified 64x32 selected pixels through Studio for plain and 2x srcset PNG with one Chrome request each.");
     console.log("Verified image replacement refusal and Studio selection without fetching or opening Save.");
   }
 
@@ -404,17 +421,18 @@ try {
       }, expected, 10_000);
     };
     const page = await openPage(origin + "/watch");
-    const insert = async (path, expectedWidth = 64) => {
+    const insert = async (path, expectedWidth = 64, density = 1) => {
       // Only the fixture page changes. No extension calls after the popup has closed.
       const observed = await page.evaluate(`(async () => {
         const node = new Image();
-        node.src = ${JSON.stringify(path)};
+        if (${density} === 2) node.srcset = ${JSON.stringify(path)} + " 2x";
+        else node.src = ${JSON.stringify(path)};
         document.body.append(node);
         await node.decode();
         return [node.currentSrc, node.naturalWidth, node.naturalHeight,
           node.getClientRects().length > 0, document.visibilityState];
       })()`, true);
-      assert.deepEqual(observed, [origin + path, expectedWidth, 32, true, "visible"]);
+      assert.deepEqual(observed, [origin + path, expectedWidth / density, 32 / density, true, "visible"]);
     };
 
     const baseline = await command("media-status");
@@ -440,7 +458,7 @@ try {
     }
     for (const imagePath of ["/sample.jpg", "/sample.jpeg", "/sample.webp"]) {
       await page.evaluate("document.querySelectorAll('img').forEach(node => node.remove())");
-      await insert(imagePath);
+      await insert(imagePath, 64, imagePath === "/sample.jpg" ? 1 : 2);
       const requests = photoRequests.length;
       await runStudio({ page, review: true, imagePath });
       assert.equal(photoRequests.length, requests, "Studio fetched a photo during selection.");
@@ -469,7 +487,7 @@ try {
       const name = "rc-" + createHash("sha256").update(origin + "/dynamic.png").digest("hex").slice(0, 16) + ".png";
       const file = join(folder, name);
       await insert("/narrow.png", 56);
-      await insert("/dynamic.png");
+      await insert("/dynamic.png", 64, 2);
       await eventually(async () => (await readdir(folder)).includes(name), 15_000);
       const verifyOnce = async () => {
         const report = await command("media-status");
@@ -937,6 +955,7 @@ async function selectPicture(popup) {
   await popup.evaluate("document.querySelector('#png-scan').click()");
   await waitFor(() => imageStatus(popup), "Choose an image to send for review.");
   assert.equal(await popup.evaluate("document.querySelectorAll('#png-results input[type=radio]').length"), 1);
+  assert.match(await popup.evaluate("document.querySelector('#png-results label').textContent"), / · 64 × 32 · /u);
   assert.equal(await popup.evaluate("document.querySelector('#png-send').disabled"), true);
   await popup.evaluate("document.querySelector('#png-results input[type=radio]').click()");
   assert.equal(await popup.evaluate("document.querySelector('#png-send').disabled"), false);
