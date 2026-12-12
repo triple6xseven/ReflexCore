@@ -1,19 +1,161 @@
 """Verify the Agent's indexed file search against owned NTFS sources."""
 
 import argparse
+from contextlib import closing
+from datetime import date, datetime, time, timedelta
+import os
 from pathlib import Path
 import runpy
+import sqlite3
 from types import SimpleNamespace
 
 
 fixture = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name("Test-FileIntelligence.py"))))
 
 
-def request(scope, name, exact=True):
+def selection(scope):
     return {
         "scope": scope["id"], "generation": scope["generation"], "root": scope["root"],
-        "scanned_utc_ms": scope["scanned_utc_ms"], "name": name, "exact": exact,
+        "scanned_utc_ms": scope["scanned_utc_ms"],
     }
+
+
+def request(scope, name, exact=True):
+    return dict(selection(scope), name=name, exact=exact)
+
+
+def local_day():
+    day = date.today()
+    return tuple(int(datetime.combine(boundary, time.min).timestamp() * 1000)
+                 for boundary in (day, day + timedelta(days=1)))
+
+
+def qualify_largest_log(workspace, exe):
+    checks = workspace.report["checks"]
+    start, end = local_day()
+    logs = workspace.source / "logs"
+    other = workspace.outside / "logs"
+    partial = workspace.source / "partial"
+    empty = workspace.source / "old-logs"
+    for folder in (logs, other, partial, empty):
+        workspace.mkdir(folder)
+
+    def stamp(path, modified_ms):
+        workspace.owned(path)
+        prior = fixture.entry_stat(path)
+        fixture.require((prior.st_dev, prior.st_ino) == workspace.files[path],
+                        "A test timestamp update lost file identity")
+        os.utime(fixture.long_path(path), ns=(prior.st_atime_ns, modified_ms * 1_000_000))
+        observed = fixture.entry_stat(path)
+        fixture.require((observed.st_dev, observed.st_ino) == workspace.files[path]
+                        and observed.st_mtime_ns // 1_000_000 == modified_ms,
+                        "Fixture timestamp or identity readback did not agree")
+        return observed
+
+    def log(path, length, modified_ms):
+        workspace.write(path, b"x" * length)
+        return stamp(path, modified_ms)
+
+    def scan(folder):
+        return fixture.invoke(workspace, exe, "scan", {"root": str(folder)})["result"]
+
+    def rank(scope, **overrides):
+        query = dict(selection(scope), day_start_utc_ms=start, next_day_utc_ms=end)
+        return fixture.invoke(workspace, exe, "agent-largest-log", query | overrides)["result"]
+
+    winner = logs / "startup.LOG"
+    runner_up = logs / "worker.log"
+    expected = log(winner, 240, start)
+    log(runner_up, 91, start + 1)
+    log(logs / "yesterday.log", 501, start - 1)
+    log(logs / "next-day.log", 600, end)
+    log(logs / "last-millisecond.log", 5, end - 1)
+    log(logs / "today.txt", 700, start)
+    workspace.mkdir(logs / "directory.log")
+    log(other / "external.log", 800, start)
+    log(empty / "historic.log", 1, start - 1)
+    log(partial / "visible.log", 30, start)
+    workspace.mkdir(partial / ".ssh")
+    workspace.write(partial / ".ssh" / "fixture-only.log", b"Generated excluded data")
+    scan(other)
+    partial_scope = scan(partial)
+    empty_scope = scan(empty)
+    scope = scan(logs)
+
+    before_sources = {root: fixture.source_witness(root) for root in (workspace.source, workspace.outside)}
+    before_index = fixture.sha256(workspace.db)
+    result = rank(scope)
+    independently_ranked = sorted(
+        (st.st_size, str(path)) for path, st in fixture.nodes(logs)
+        if path.is_file() and path.suffix.casefold() == ".log"
+        and start <= st.st_mtime_ns // 1_000_000 < end
+    )
+    fixture.require(result["state"] == "verified" and result["total"] == len(independently_ranked) == 3
+                    and result["file"]["path"] == independently_ranked[-1][1] == str(winner)
+                    and result["file"]["size_bytes"] == expected.st_size
+                    and result["file"]["modified_utc_ms"] == expected.st_mtime_ns // 1_000_000
+                    and result["file"]["file_id"] and result["file"]["volume_id"],
+                    "The indexed maximum disagreed with the independent filesystem readback")
+    fixture.require(result["scope"] == scope["id"] and result["generation"] == scope["generation"]
+                    and result["day_start_utc_ms"] == start and result["next_day_utc_ms"] == end,
+                    "The maximum is not bound to the selected scope, generation and day")
+    checks["largest_log_verified_with_today_boundaries_and_scope"] = True
+    missing = rank(empty_scope)
+    partial_result = rank(partial_scope)
+    fixture.require(missing["state"] == "none" and missing["total"] == 0 and missing["file"] is None,
+                    "An empty rank returned a file")
+    fixture.require(partial_scope["coverage"] == "partial" and partial_result["state"] == "partial"
+                    and partial_result["total"] is None and partial_result["file"] is None,
+                    "Partial coverage was treated as a verified maximum")
+    checks["largest_log_partial_and_empty_return_no_file"] = True
+    fixture.require(fixture.sha256(workspace.db) == before_index
+                    and all(fixture.source_witness(root) == evidence for root, evidence in before_sources.items()),
+                    "Read-only ranking changed the test index or source")
+    checks["largest_log_preserved_source_and_index"] = True
+
+    reveal = dict(selection(scope), **{key: result["file"][key] for key in ("id", "path", "file_id", "volume_id")})
+    workspace.overwrite(winner, b"x" * 241)
+    stamp(winner, start)
+    result = rank(scope)
+    fixture.require(result["state"] == "unconfirmed" and result["file"] is None,
+                    "A changed winner inherited a verified result or fell through to the next log")
+    fixture.invoke(workspace, exe, "agent-reveal", reveal, success=False)
+    workspace.overwrite(winner, b"x" * 240)
+    stamp(winner, start + 1)
+    result = rank(scope)
+    fixture.require(result["state"] == "unconfirmed" and result["file"] is None,
+                    "An unchanged-size file with a changed timestamp was reported verified")
+    fixture.invoke(workspace, exe, "agent-reveal", reveal, success=False)
+    workspace.move(winner, logs / "original.bak")
+    log(winner, 240, start)
+    result = rank(scope)
+    fixture.require(result["state"] == "unconfirmed" and result["file"] is None,
+                    "A same-size, same-time replacement inherited the original identity")
+    fixture.invoke(workspace, exe, "agent-reveal", reveal, success=False)
+    checks["largest_log_size_timestamp_and_identity_rechecked"] = True
+
+    log(logs / "same-size.log", 240, start + 10)
+    latest = scan(logs)
+    invalid = dict(selection(scope), day_start_utc_ms=start, next_day_utc_ms=end)
+    fixture.invoke(workspace, exe, "agent-largest-log", invalid, success=False)
+    fixture.invoke(workspace, exe, "agent-largest-log",
+                   dict(selection(latest), day_start_utc_ms=start, next_day_utc_ms=start), success=False)
+    result = rank(latest)
+    fixture.require(result["state"] == "tie" and result["total"] == 4 and result["file"] is None,
+                    "A tied maximum returned an arbitrary winner")
+    checks["largest_log_tie_and_superseded_snapshot_refused"] = True
+
+    workspace.verify_root()
+    fixture.require(fixture.entry_stat(workspace.db).st_nlink == 1, "The fixture index has an alias")
+    with closing(sqlite3.connect(workspace.db)) as db:
+        with db:
+            fixture.require(db.execute("UPDATE scope SET scanned_ms=? WHERE id=? AND generation=?",
+                                       (start - 1, latest["id"], latest["generation"])).rowcount == 1,
+                            "Could not seed an old observation in the owned test index")
+    stale = rank(dict(latest, scanned_utc_ms=start - 1))
+    fixture.require(stale["state"] == "stale" and stale["total"] is None and stale["file"] is None,
+                    "A previous-day snapshot claimed a current-day result")
+    checks["largest_log_previous_day_reported_stale"] = True
 
 
 def qualify(workspace, exe):
@@ -47,8 +189,7 @@ def qualify(workspace, exe):
     fixture.require(found["total"] == 2 and found["unconfirmed"] == 0 and paths == {target, duplicate},
                     "The Agent picked an ambiguous result or read a file in a different scope")
     verified = next(row for row in found["verified"] if Path(row["path"]) == target)
-    reveal = {key: request(scope, target.name)[key]
-              for key in ("scope", "generation", "root", "scanned_utc_ms")}
+    reveal = selection(scope)
     reveal.update({key: verified[key] for key in ("id", "path", "file_id", "volume_id")})
     for bad in (dict(reveal, path=str(unrelated)), dict(reveal, volume_id="0000000000000000")):
         fixture.invoke(workspace, exe, "agent-reveal", bad, success=False)
@@ -95,6 +236,7 @@ def qualify(workspace, exe):
     result = cancelled.finish()
     fixture.require(result["exit"] != 0 and not result["result"], "Closed request produced an Agent observation")
     checks["owner_closed_before_request"] = True
+    qualify_largest_log(workspace, exe)
 
 
 def main():

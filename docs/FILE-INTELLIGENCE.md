@@ -19,6 +19,21 @@ files and partial coverage remain visible. Cancellation and a changed snapshot
 prevent publishing stale results. Search stays within the selected snapshot
 and uses no model.
 
+For a size check, select **Agent → Find largest log today**, choose an indexed
+folder, and select **Search and verify**. The result shows the unique largest
+indexed `.log` modified during the current local day, its verified path, size
+and modification time, the matching log count, and the snapshot time. The
+worker reopens the ranked file to check its identity and metadata without
+reading contents. The same task can be previewed from **Ask Reflex** with
+**Find the largest log modified today**.
+
+The ranking describes the saved snapshot. Refresh the folder if it changed.
+A previous-day snapshot, partial coverage, a known monitoring gap, equal
+maximum sizes, and a changed top result cannot produce a selectable file. The search does not
+silently pick the next candidate. If the date changes before selection,
+search again. An explicit **Show in Explorer** uses the same protected
+selection path as filename search.
+
 When exactly one file is verified, Agent offers **Show in Explorer**. This
 explicit step rechecks the index generation and physical file identity. The
 worker holds the file and directory handles during the request and reads the
@@ -31,7 +46,10 @@ The [interactive Explorer fixture](../tasks/Test-ExplorerSelection.py) tests
 selection and a separate Shell readback in a generated folder. Run it on
 the Windows desktop with the release runtime and the
 **--allow-explorer** switch. The fixture can close only a new window for the
-exact test folder after corroborating its selection.
+exact test folder after corroborating its selection. Add **--largest-log** to
+exercise the ranked result. The [native Agent checks](../tasks/Test-AgentIndexedSearch.py)
+cover the day boundaries, scope isolation, ties, stale and partial
+snapshots, size and timestamp changes, and same-path replacement.
 
 Development builds with **Content** offer explicit whole-word search in the
 selected indexed folder. Enter one to eight distinct keywords and choose

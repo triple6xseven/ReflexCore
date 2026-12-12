@@ -994,7 +994,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     if let [operation] = args {
-        if matches!(operation.as_str(), "agent-scopes" | "agent-search") {
+        if matches!(operation.as_str(), "agent-scopes" | "agent-search" | "agent-largest-log") {
             return agent::run(operation, &read_request()?);
         }
         if operation == "agent-reveal" {
