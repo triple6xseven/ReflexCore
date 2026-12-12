@@ -117,6 +117,7 @@ pub(crate) struct MediaSelection {
     height: u32,
 }
 
+#[derive(PartialEq)]
 pub(crate) struct Publication {
     pub output: PathBuf,
     pub directory: Identity,
@@ -609,6 +610,24 @@ fn drain(journal: &Journal) -> Checked<()> {
 }
 
 fn control(operation: &str) -> Checked<Value> {
+    if operation == "media-thumbnail" {
+        let selection: MediaSelection = read_input(io::stdin().lock(), "Invalid preview request.")?;
+        let home = std::env::var_os("LOCALAPPDATA").ok_or(ERROR)?;
+        let home = Path::new(&home);
+        let download = selection.retained(home)?;
+        // Release the queue lease while reading and decoding the pinned
+        // source. A concurrent eviction invalidates the response.
+        let mut frame = crate::batch::shelf::inventory::render_download(&download)
+            .map_err(|_| "Cannot verify the saved image.")?;
+        if frame["source_width"] != selection.width
+            || frame["source_height"] != selection.height
+            || selection.retained(home)? != download
+        {
+            return Err("Refresh the queue and select the image again.");
+        }
+        frame["id"] = Value::String(selection.id);
+        return Ok(frame);
+    }
     let journal = Journal::open()?;
     let add = if operation == "queue-png" {
         Some(Job::approve(read_request(io::stdin().lock())?, true)?)

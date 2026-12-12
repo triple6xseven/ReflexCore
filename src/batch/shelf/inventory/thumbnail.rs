@@ -95,7 +95,8 @@ fn decode(ext: &str, bytes: Vec<u8>) -> Checked<Image> {
 
 // Average whole source regions in premultiplied space. A fully transparent
 // pixel cannot bleed color into a neighboring opaque pixel.
-fn scale(image: &Image) -> Checked<(usize, usize, Vec<u8>)> {
+fn scale(image: &Image, bounds: (usize, usize)) -> Checked<(usize, usize, Vec<u8>)> {
+    let (max_width, max_height) = bounds;
     let (w, h) = (image.width as usize, image.height as usize);
     let channels = 3 + usize::from(image.alpha);
     if w == 0
@@ -107,12 +108,12 @@ fn scale(image: &Image) -> Checked<(usize, usize, Vec<u8>)> {
     {
         return Err(UNSUPPORTED);
     }
-    let (tw, th) = if w <= MAX_WIDTH && h <= MAX_HEIGHT {
+    let (tw, th) = if w <= max_width && h <= max_height {
         (w, h)
-    } else if w * MAX_HEIGHT >= h * MAX_WIDTH {
-        (MAX_WIDTH, (h * MAX_WIDTH + w / 2) / w)
+    } else if w * max_height >= h * max_width {
+        (max_width, (h * max_width + w / 2) / w)
     } else {
-        ((w * MAX_HEIGHT + h / 2) / h, MAX_HEIGHT)
+        ((w * max_height + h / 2) / h, max_height)
     };
     let (tw, th) = (tw.max(1), th.max(1));
     let mut result = Vec::with_capacity(tw * th * 4);
@@ -139,10 +140,14 @@ fn scale(image: &Image) -> Checked<(usize, usize, Vec<u8>)> {
     Ok((tw, th, result))
 }
 
-pub(super) fn render(selected: Selected) -> Checked<Vec<u8>> {
-    let r = &selected.receipt;
-    let suffix = r
-        .output
+pub(super) fn frame(
+    output: &Path,
+    stamp: &Stamp,
+    digest: &str,
+    file: &mut File,
+    bounds: (usize, usize),
+) -> Checked<serde_json::Value> {
+    let suffix = output
         .extension()
         .and_then(|v| v.to_str())
         .ok_or(UNSUPPORTED)?
@@ -150,25 +155,43 @@ pub(super) fn render(selected: Selected) -> Checked<Vec<u8>> {
     if !matches!(suffix.as_str(), "png" | "webp" | "jpg" | "jpeg") {
         return Err(UNSUPPORTED);
     }
-    let (_parent, mut file) = r.pin().ok_or(UNAVAILABLE)?;
-    let mut bytes = Vec::with_capacity(r.stamp.bytes as usize);
-    (&mut file)
-        .take(r.stamp.bytes + 1)
+    let mut bytes = Vec::with_capacity(stamp.bytes as usize);
+    (&mut *file)
+        .take(stamp.bytes + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| UNAVAILABLE)?;
-    if bytes.len() as u64 != r.stamp.bytes
-        || format!("{:x}", Sha256::digest(&bytes)) != r.sha256
-        || Stamp::capture(&file).as_ref() != Some(&r.stamp)
+    if bytes.len() as u64 != stamp.bytes
+        || format!("{:x}", Sha256::digest(&bytes)) != digest
+        || Stamp::capture(file).as_ref() != Some(stamp)
     {
         return Err(UNAVAILABLE);
     }
     let image = decode(&suffix, bytes)?;
-    let (width, height, pixels) = scale(&image)?;
-    let data=serde_json::to_vec(&json!({
-        "status":"preview","id":selected.key.id,"item":selected.key.item,"revision":selected.key.revision,
-        "expires_utc_ms":r.expires, "width":width,"height":height,
+    let (width, height, pixels) = scale(&image, bounds)?;
+    if Stamp::capture(file).as_ref() != Some(stamp) {
+        return Err(UNAVAILABLE);
+    }
+    Ok(json!({
+        "status":"preview","width":width,"height":height,
         "source_width":image.width,"source_height":image.height,"pbgra":STANDARD.encode(pixels)
-    })).map_err(|_| UNAVAILABLE)?;
+    }))
+}
+
+pub(super) fn render(selected: Selected) -> Checked<Vec<u8>> {
+    let r = &selected.receipt;
+    let (_parent, mut file) = r.pin().ok_or(UNAVAILABLE)?;
+    let mut preview = frame(
+        &r.output,
+        &r.stamp,
+        &r.sha256,
+        &mut file,
+        (MAX_WIDTH, MAX_HEIGHT),
+    )?;
+    preview["id"] = json!(selected.key.id);
+    preview["item"] = json!(selected.key.item);
+    preview["revision"] = json!(selected.key.revision);
+    preview["expires_utc_ms"] = json!(r.expires);
+    let data = serde_json::to_vec(&preview).map_err(|_| UNAVAILABLE)?;
     if data.len() > 160 * 1024 || Stamp::capture(&file).as_ref() != Some(&r.stamp) {
         return Err(UNAVAILABLE);
     }
@@ -187,7 +210,8 @@ mod tests {
             alpha: true,
             pixels: pair.repeat(224),
         };
-        let (w, h, p) = scale(&image).unwrap();
+        let shelf = (MAX_WIDTH, MAX_HEIGHT);
+        let (w, h, p) = scale(&image, shelf).unwrap();
         assert_eq!((w, h), (224, 1));
         assert_eq!(p, [100, 25, 0, 128].repeat(224));
         let tall = Image {
@@ -196,13 +220,23 @@ mod tests {
             alpha: false,
             pixels: [1, 2, 3].repeat(8192),
         };
-        assert_eq!(scale(&tall).unwrap(), (1, 160, [3, 2, 1, 255].repeat(160)));
-        assert!(scale(&Image {
-            width: 1,
-            height: 1,
-            alpha: false,
-            pixels: vec![]
-        })
+        assert_eq!(
+            scale(&tall, shelf).unwrap(),
+            (1, 160, [3, 2, 1, 255].repeat(160))
+        );
+        assert_eq!(
+            scale(&tall, (96, 64)).unwrap(),
+            (1, 64, [3, 2, 1, 255].repeat(64))
+        );
+        assert!(scale(
+            &Image {
+                width: 1,
+                height: 1,
+                alpha: false,
+                pixels: vec![]
+            },
+            shelf
+        )
         .is_err());
     }
 }

@@ -91,6 +91,31 @@ def check_shelf(exe, profile, folder, options, calls, status, waiting, lookup):
         require(state["status"] == expected, f"Shelf {action} expected {expected}, got {state['status']}")
         return state
 
+    def preview(selected, allow=False):
+        body = json.dumps(selected).encode() + b"\n"
+        child = subprocess.run([str(exe), "browser", "media-thumbnail"], input=body, timeout=15, **options)
+        require(child.returncode == 0 and not child.stderr and len(child.stdout) < 40 * 1024,
+                "Unbounded preview or transport failure")
+        rendered = json.loads(child.stdout)
+        if not allow:
+            require(rendered["status"] == "failed" and "pbgra" not in rendered, "Unverified thumbnail")
+            return
+        require(rendered["status"] == "preview" and rendered["id"] == selected["id"]
+                and set(rendered) == {"status", "id", "width", "height", "source_width", "source_height", "pbgra"}
+                and rendered["source_width"] == selected["width"] and rendered["source_height"] == selected["height"]
+                and 0 < rendered["width"] <= 96 and 0 < rendered["height"] <= 64,
+                "Unexpected preview identity, dimensions or extra fields")
+        pixels = base64.b64decode(rendered["pbgra"], validate=True)
+        require(len(pixels) == rendered["width"] * rendered["height"] * 4, "Malformed pixels")
+        return pixels
+
+    def verified(name):
+        return selection(next(item for item in status["jobs"] if item["name"] == name and item["status"] == "verified"))
+
+    require(preview(verified("first.png"), True) == bytes([35, 40, 230, 255]) * 64 * 32,
+            "The widget did not read the known RGB fixture")
+    preview(verified("photo.jpg"), True)
+    webp_pixels = preview(verified("photo.webp"), True)
     created = inventory("create", revision=0, name="From browser")
     cid = created["collections"][0]["id"]
     target = dict(id=cid, revision=created["revision"])
@@ -102,8 +127,11 @@ def check_shelf(exe, profile, folder, options, calls, status, waiting, lookup):
     for kind in ("duplicate", "cancelled", "failed"):
         denied = next(item for item in status["jobs"] if item["status"] == kind)
         invalid.append(selection(denied))
+    preview(selection(lookup(waiting, "photo.webp")))
     for candidate in invalid:
+        preview(candidate)
         inventory("media", "unavailable", job=candidate, **target)
+    preview(dict(row, path=str(folder / row["name"])))
     inventory("media", "invalid", job=dict(row, path=str(folder / row["name"])), **target)
     inventory("media", "conflict", job=row, id=cid, revision=0)
 
@@ -112,9 +140,11 @@ def check_shelf(exe, profile, folder, options, calls, status, waiting, lookup):
     old = download.stat()
     original = download.read_bytes()
     download.rename(held)
+    preview(row)
     inventory("media", "unavailable", job=row, **target)
     download.write_bytes(original)
     require(not os.path.samestat(old, download.stat()), "Expected distinct file identity")
+    preview(row)
     inventory("media", "unavailable", job=row, **target)
     download.unlink()
     held.rename(download)
@@ -125,11 +155,13 @@ def check_shelf(exe, profile, folder, options, calls, status, waiting, lookup):
     folder.mkdir()
     (prior / download.name).rename(download)
     require(os.path.samestat(old, download.stat()), "Expected stable identity across directory move")
+    preview(row)
     inventory("media", "unavailable", job=row, **target)
     download.rename(prior / download.name)
     folder.rmdir()
     prior.rename(folder)
     download.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    preview(row)
     inventory("media", "unavailable", job=row, **target)
     download.write_bytes(original)
     require(os.path.samestat(old, download.stat()) and inventory("list") == created,
@@ -145,6 +177,8 @@ def check_shelf(exe, profile, folder, options, calls, status, waiting, lookup):
     inventory("media", "conflict", job=row, **target)
     checked = inventory("check", item=item["id"], **key)
     image = inventory("thumbnail", "preview", item=item["id"], **key)
+    require(base64.b64decode(image["pbgra"], validate=True) == webp_pixels,
+            "Shelf and widget disagreed on a small image")
     require(checked == state and inventory("list") == state and image["source_width"] == row["width"]
             and image["source_height"] == row["height"] and download.read_bytes() == original
             and calls == before and journal.read_bytes() == saved, "Readback, network or journal drift")

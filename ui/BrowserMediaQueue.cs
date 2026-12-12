@@ -29,6 +29,7 @@ public sealed partial class StudioWindow
         public string Id, Name, Status, Reason, Priority, Format, Channel;
         public int Width, Height, Bytes, Position, Recent;
         public int? Received, Expected;
+        public object Selection() => new { id = Id, name = Name, bytes = Bytes, width = Width, height = Height };
         public int? Percent => Expected.HasValue ? Received * 100 / Expected : null;
         public string Transfer => Received.HasValue ? Expected.HasValue
             ? $"{Percent}% received · {Received:N0} / {Expected:N0} bytes"

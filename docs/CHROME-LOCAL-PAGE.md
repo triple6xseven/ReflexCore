@@ -51,6 +51,10 @@ The server can change its response after Chrome loads a page. **Quality unknown*
 
 ## Media Hunter queue and recovery
 
+**Recognize a saved image.** Choose **Agent → Media Hunter queue → Show widget**, switch to **View → Expanded**, then open **View** again and select **Show Thumbnails**. The setting is off by default. A picture shows a local file at the last successful check. A dash means the saved file could not be verified or decoded. Choose **Refresh** to check visible rows again. A verified download receipt describes the original save, even if the file has since moved.
+
+The widget requests one visible verified job at a time. Rust checks the retained job, folder and file identities, size, digest and dimensions, then returns at most 96 × 64 pixels. It accepts no path from the widget. Pending rows have no preview. Hiding the column, minimizing the window or leaving Expanded clears the preview cache. At most 50 previews fit in memory, with up to 1.18 MiB of decoded pixel data in that cache. The decoder and UI use additional memory. Opening the preview makes no web request, writes no image cache and adds nothing to Shelf.
+
 **Monitor a save.** Expand **Agent → Media Hunter queue** or choose **Show widget**. For a transfer still receiving data after a second, the worker can report the bytes written so far. The widget shows this in its summary. In **View → Expanded**, enable **Progress** to compare rows. When the source provides a length, the percentage describes the bytes received, including at 100%. Wait for **verified** before using the file. A missing length gives bytes alone. A quick transfer may go straight to its result.
 
 The worker records the temporary file identity once in the existing protected queue. A status read samples the open file only for a live transfer with the same destination folder and stage identity. Missing measurements, cancellations and owner loss do not supply a percentage. The progress hint cannot authorize publication or recovery. Finish or stop downloads and use **Check interrupted** before returning to an older build that cannot read in-flight hints.
