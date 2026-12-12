@@ -1,6 +1,7 @@
 """Exercise Shelf inventory with isolated Windows profiles and generated files. Python 3.12+."""
 
 import argparse
+import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -98,8 +99,14 @@ def invoke(workspace, exe, request, barrier=None):
                 child.wait(timeout=5)
             workspace.active_workers.discard(child)
     result = json.loads(raw.decode("utf-8"), object_pairs_hook=batch.unique_fields)
+    if request.get("action") == "thumbnail" and result.get("status") == "preview":
+        require(set(result) == {"status", "id", "item", "revision", "expires_utc_ms", "width", "height",
+                                "source_width", "source_height", "pbgra"} and len(raw) < 160 * 1024
+                and all(result[k] == request[k] for k in ("id", "item", "revision"))
+                and request["owner"] not in json.dumps(result), "Thumbnail leaked data or targeted another item")
+        return result, costs
     require(set(result) == {"status", "revision", "collections"} and type(result["revision"]) is int
-            and result["status"] in ("ok", "invalid", "conflict", "limit", "missing", "busy", "unavailable")
+            and result["status"] in ("ok", "invalid", "conflict", "limit", "missing", "busy", "unavailable", "unsupported")
             and isinstance(result["collections"], list), "Unexpected Shelf envelope")
     if result["status"] != "ok":
         require(result["revision"] == 0 and result["collections"] == [], "Failure leaked inventory data")
@@ -130,14 +137,19 @@ def measure(workspace, exe, owner, snapshot, item, private):
         raw = path.read_bytes()
         require(not any(text.encode(enc) in raw for text in private for enc in ("utf-8", "utf-16le")),
                 "Private Shelf data found in plaintext")
-    samples = workspace.report["samples"] = {"list": [], "check": []}
+    samples = workspace.report["samples"] = {"list": [], "check": [], "thumbnail": []}
+    [original] = [row for c in snapshot["collections"] for row in c["items"] if row["id"] == item["item"]]
     for pair in range(22):
         for action, rows in samples.items():
-            request = dict(action=action, owner=owner)
-            if action == "check":
-                request.update(revision=snapshot["revision"], **item)
-            result, metrics = invoke(workspace, exe, request)
-            require(result == snapshot, f"{action} failed to return the same inventory")
+            selection = dict(owner=owner, revision=snapshot["revision"], **item)
+            if action == "thumbnail":
+                pixels, metrics = check_image(workspace, exe, selection, original, 256, 128)
+                require(hashlib.sha256(pixels).hexdigest() == checks["png_preview"]["pixel_digest"],
+                        "Preview no longer matched the admitted item")
+            else:
+                request = dict(action=action, **(selection if action == "check" else {"owner": owner}))
+                result, metrics = invoke(workspace, exe, request)
+                require(result == snapshot, f"{action} failed to return the same inventory")
             if pair:
                 rows.append(metrics)
     for action, rows in samples.items():
@@ -146,6 +158,61 @@ def measure(workspace, exe, owner, snapshot, item, private):
                           for key in rows[0] if all(row[key] is not None for row in rows)}
     require(before == fixture.source_witness(shelf), "Read-only commands changed the store")
     workspace.persist()
+
+
+def check_image(workspace, exe, key, item, width, height):
+    preview, costs = invoke(workspace, exe, dict(action="thumbnail", **key))
+    require(preview["status"] == "preview" and preview["expires_utc_ms"] == item["expires_utc_ms"]
+            and (preview["source_width"], preview["source_height"]) == (width, height),
+            "Thumbnail was not bound to the selected source")
+    pixels = base64.b64decode(preview["pbgra"], validate=True)
+    if width == 256:
+        require((preview["width"], preview["height"]) == (224, 112), "Wrong downscaled dimensions")
+        src = batch.stripes(4)
+        # Independent points where a complete source pixel maps to one output pixel.
+        for x, y in ((0, 0), (1, 0), (2, 0), (3, 0), (5, 5), (8, 8), (220, 110)):
+            offset = 4 * (y * 128 // 112 * width + x * 256 // 224)
+            r, g, b, a = src[offset:offset+4]
+            expected = bytes(round(c * a / 255) for c in (b, g, r, 255))
+            target = 4 * (y * 224 + x)
+            require(pixels[target:target+4] == expected, "Thumbnail color or alpha mismatch")
+    else:
+        require((preview["width"], preview["height"]) == (width, height), "Unexpected upscaling")
+    require(len(pixels) == preview["width"] * preview["height"] * 4, "Unexpected pixel payload")
+    return pixels, costs
+
+
+def check_local_previews(workspace, exe, webp, webp_key):
+    media = runpy.run_path(str(Path(__file__).with_name("Test-BrowserMediaRecovery.py")))
+    jpeg = media["jpeg_sample"]()
+    files = [("RGB.jpg", jpeg), ("cut.jpeg", jpeg[:72]), ("wrong.webp", jpeg),
+             ("trailing.png", media["png"]((10, 20, 30)) + b"trailing"), ("sample.txt", b"no")]
+    for name, data in files:
+        workspace.write(workspace.source / name, data)
+    secret = secrets.token_hex(32)
+    created, _ = invoke(workspace, exe, dict(action="create", owner=secret, revision=0, name="Preview"))
+    cid = created["collections"][0]["id"]
+    group, _ = invoke(workspace, exe, dict(action="add", owner=secret, revision=1, id=cid,
+                                          paths=[str(workspace.source / name) for name, _ in files]))
+    items = {Path(it["path"]).name: it for it in group["collections"][0]["items"]}
+    def select(name):
+        return dict(owner=secret, revision=2, id=cid, item=items[name]["id"])
+    before = fixture.source_witness(workspace.source), fixture.source_witness(workspace.profile)
+    jpeg_pixels, jpeg_cost = check_image(workspace, exe, select("RGB.jpg"), items["RGB.jpg"], 64, 32)
+    # Windows GDI+ independently reads R48 G149 B191. Allow integer rounding across JPEG decoders.
+    require(all(abs(v - (191, 149, 48, 255)[i % 4]) <= 2 for i, v in enumerate(jpeg_pixels)), "JPEG mismatch")
+    original, webp_cost = check_image(workspace, exe, webp_key, webp, 256, 128)
+    require(hashlib.sha256(original).hexdigest() == workspace.report["checks"]["png_preview"]["pixel_digest"],
+            "The same image decoded differently from verified Batch PNG and WebP")
+    cases = [select(name) for name, _ in files[1:]]
+    cases += [dict(webp_key, owner=secret), dict(webp_key, revision=1), dict(webp_key, item=items["RGB.jpg"]["id"])]
+    for case in cases:
+        denied, _ = invoke(workspace, exe, dict(action="thumbnail", **case))
+        require(denied["status"] in ("unavailable", "conflict", "unsupported"), "Unsafe thumbnail returned")
+    require(before == (fixture.source_witness(workspace.source), fixture.source_witness(workspace.profile)),
+            "Preview changed source or inventory")
+    workspace.report["checks"]["local_previews"] = dict(webp=webp_cost, jpeg=jpeg_cost, preserved=True,
+                                                        refused=len(cases), max_response_bytes=160 * 1024)
 
 
 def check_batch_input(workspace, exe):
@@ -180,6 +247,8 @@ def check_batch_input(workspace, exe):
         return reply, cost
 
     chosen = add(1)
+    state, _ = invoke(workspace, exe, dict(owner=secret, action="list"))
+    check_local_previews(workspace, exe, state["collections"][0]["items"][0], chosen)
     direct, _ = request(str(original), status="ready")
     preview, _ = request(chosen, status="ready")
     token = preview["expected"]
@@ -192,11 +261,15 @@ def check_batch_input(workspace, exe):
     workspace.move(original, moved)
     workspace.write(original, batch.RGBA)
     require(workspace.files[original] != workspace.files[moved], "Same-byte replacement has the original ID")
+    denied, _ = invoke(workspace, exe, dict(action="thumbnail", **chosen))
+    require(denied["status"] == "unavailable", "Returned preview of a replacement file")
     request(chosen)
     request(chosen, token)
     workspace.delete(original)
     workspace.move(moved, original)
     update("remove", 2, id=cid, item=chosen["item"])
+    denied, _ = invoke(workspace, exe, dict(action="thumbnail", **chosen))
+    require(denied["status"] == "conflict", "Revoked thumbnail remained available")
     request(chosen, token)
     fresh = add(3)
     request(dict(chosen, revision=fresh["revision"]))
@@ -273,6 +346,9 @@ def qualify(workspace, exe):
     require(call("list") == created, "Refused requests partially changed inventory")
     imported = call("import", 1, id=cid, references=[reference], run=run)
     [imported_item] = imported["collections"][0]["items"]
+    pixels, cost = check_image(workspace, exe, dict(owner=owner, id=cid, revision=2, item=imported_item["id"]),
+                               imported_item, 256, 128)
+    checks["png_preview"] = dict(pixel_digest=hashlib.sha256(pixels).hexdigest(), **cost)
     selected = dict(id=cid, item=check_id(imported_item["id"]))
     require(imported_item == dict(id=selected["item"], path=str(png), bytes=png.stat().st_size,
             kind="batch_png", observed_utc_ms=observed, expires_utc_ms=observed + DAY_MS),
@@ -418,8 +494,8 @@ def main():
         print(f"Owned test root: {workspace.root}\nQualification receipt: {workspace.report_path}", flush=True)
         workspace.report.update(schema="reflexcore.shelf.inventory.qualification.v1",
                                 binary_sha256=fixture.sha256(exe), harness_sha256=fixture.sha256(Path(__file__)),
-                                method="21 fresh-process list and check pairs after one warmup pair. "
-                                       "31 generated files and one imported 256x128 PNG. Check targets the PNG. "
+                                method="21 fresh-process list, check and thumbnail sets after one warmup set. "
+                                       "31 generated files and one imported 256x128 PNG. Check and preview target the PNG. "
                                        "Launch through pipe readback and exit. Disk excludes directory metadata.")
         workspace.persist()
         qualify(workspace, exe)

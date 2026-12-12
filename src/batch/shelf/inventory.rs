@@ -1,10 +1,11 @@
 //! Each request carries the owner's capability. Only explicit add/import,
-//! check, share and bound Batch requests open files. Listing reports prior observations.
+//! check, thumbnail, share and bound Batch requests open files. Listing reports prior observations.
 use super::*;
 use serde_json::json;
 use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 
 mod store;
+mod thumbnail;
 
 const FILE_SCHEMA: &str = "reflexcore.shelf.file.v1";
 const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -22,7 +23,7 @@ const RESELECT: &str =
 
 // Batch receives an explicit item capability instead of a path hint. The
 // owner key travels through the native input pipe, never the command line.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::batch) struct Selection {
     owner: String,
@@ -52,7 +53,7 @@ impl Selection {
             .collection(&self.id)
             .and_then(|c| c.find(&self.item))
             .map_err(|_| RESELECT)?;
-        if entry.schema != FILE_SCHEMA
+        if (entry.schema != FILE_SCHEMA && entry.schema != SCHEMA)
             || !(entry.observed..entry.expires).contains(&time)
             || !(1..=MAX_SOURCE).contains(&entry.stamp.bytes)
         {
@@ -68,6 +69,9 @@ impl Selection {
         validate_id(&self.id).map_err(|_| RESELECT)?;
         validate_id(&self.item).map_err(|_| RESELECT)?;
         let receipt = self.current(|entry| Ok(entry.clone()))?;
+        if receipt.schema != FILE_SCHEMA {
+            return Err(RESELECT);
+        }
         Ok((receipt.output.clone(), Selected { key: self, receipt }))
     }
 }
@@ -112,6 +116,7 @@ impl Selected {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    Thumbnail(Selection),
     List {
         owner: String,
     },
@@ -164,6 +169,7 @@ impl Command {
     fn scope(&self) -> Checked<(&str, Option<u64>)> {
         let (owner, revision) = match self {
             Self::List { owner } => (owner, None),
+            Self::Thumbnail(key) => (&key.owner, Some(key.revision)),
             Self::Create {
                 owner, revision, ..
             }
@@ -471,6 +477,15 @@ fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
     let mut pins = Vec::new();
     let mutation = !matches!(command, Command::List { .. } | Command::Check { .. });
     match &command {
+        Command::Thumbnail(key) => {
+            let receipt = key.admit(&mut view, time).map_err(|_| UNAVAILABLE)?.clone();
+            // Release the journal before opening the source or decoding.
+            drop(journal);
+            return thumbnail::render(Selected {
+                key: key.clone(),
+                receipt,
+            });
+        }
         Command::List { .. } => (),
         Command::Create { name, .. } => {
             view.create(name, time)?;

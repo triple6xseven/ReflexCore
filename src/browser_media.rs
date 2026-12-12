@@ -3,6 +3,7 @@
 //! restricts transport, publication and readback. It never uses browser cookies.
 mod journal;
 mod photo;
+pub(crate) use photo::decode_jpeg;
 mod queue;
 use crate::{local_files as scope, task_integrity};
 use photo::Format;

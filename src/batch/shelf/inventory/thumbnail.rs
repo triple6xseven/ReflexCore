@@ -1,0 +1,208 @@
+//! Explicit, ephemeral preview. Only bounded premultiplied pixels leave this
+//! child. No path, owner capability, original bytes or metadata is returned.
+use super::*;
+use base64::{engine::general_purpose::STANDARD, Engine};
+
+const UNSUPPORTED: &str = "unsupported";
+const MAX_WIDTH: usize = 224;
+const MAX_HEIGHT: usize = 160;
+
+fn png_image(bytes: &[u8]) -> Checked<Image> {
+    let mut input = Cursor::new(bytes);
+    let mut options = png::DecodeOptions::default();
+    options.set_ignore_checksums(false);
+    options.set_skip_ancillary_crc_failures(false);
+    let mut decoder = png::Decoder::new_with_options(&mut input, options);
+    decoder.set_limits(png::Limits {
+        bytes: 16 * 1024 * 1024,
+    });
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(true);
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(|_| UNSUPPORTED)?;
+    let info = reader.info();
+    let (width, height) = (info.width, info.height);
+    if width == 0
+        || height == 0
+        || width > 8192
+        || height > 8192
+        || u64::from(width) * u64::from(height) > 8_000_000
+        || info.animation_control.is_some()
+        || info.frame_control.is_some()
+    {
+        return Err(UNSUPPORTED);
+    }
+    let count = reader
+        .output_buffer_size()
+        .filter(|n| *n <= 32_000_000)
+        .ok_or(UNSUPPORTED)?;
+    let mut pixels = vec![0; count];
+    let frame = reader.next_frame(&mut pixels).map_err(|_| UNSUPPORTED)?;
+    reader.finish().map_err(|_| UNSUPPORTED)?;
+    drop(reader);
+    if input.position() != bytes.len() as u64
+        || (width, height) != (frame.width, frame.height)
+        || frame.bit_depth != png::BitDepth::Eight
+        || frame.buffer_size() != count
+    {
+        return Err(UNSUPPORTED);
+    }
+    let alpha = matches!(
+        frame.color_type,
+        png::ColorType::Rgba | png::ColorType::GrayscaleAlpha
+    );
+    if matches!(
+        frame.color_type,
+        png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha
+    ) {
+        let n = width as usize * height as usize;
+        let stride = 3 + usize::from(alpha);
+        pixels.resize(n * stride, 0);
+        for i in (0..n).rev() {
+            let at = i * (1 + usize::from(alpha));
+            let gray = pixels[at];
+            if alpha {
+                pixels[i * stride + 3] = pixels[at + 1];
+            }
+            pixels[i * stride..i * stride + 3].fill(gray);
+        }
+    }
+    Ok(Image {
+        width,
+        height,
+        alpha,
+        pixels,
+    })
+}
+
+fn decode(ext: &str, bytes: Vec<u8>) -> Checked<Image> {
+    match ext {
+        "webp" => Image::decode(bytes).map_err(|_| UNSUPPORTED),
+        "png" => png_image(&bytes),
+        "jpg" | "jpeg" => {
+            let (width, height, pixels) =
+                crate::browser_media::decode_jpeg(&bytes, None).map_err(|_| UNSUPPORTED)?;
+            Ok(Image {
+                width,
+                height,
+                alpha: false,
+                pixels,
+            })
+        }
+        _ => Err(UNSUPPORTED),
+    }
+}
+
+// Average whole source regions in premultiplied space. A fully transparent
+// pixel cannot bleed color into a neighboring opaque pixel.
+fn scale(image: &Image) -> Checked<(usize, usize, Vec<u8>)> {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let channels = 3 + usize::from(image.alpha);
+    if w == 0
+        || h == 0
+        || w > 8192
+        || h > 8192
+        || w * h > 8_000_000
+        || image.pixels.len() != w * h * channels
+    {
+        return Err(UNSUPPORTED);
+    }
+    let (tw, th) = if w <= MAX_WIDTH && h <= MAX_HEIGHT {
+        (w, h)
+    } else if w * MAX_HEIGHT >= h * MAX_WIDTH {
+        (MAX_WIDTH, (h * MAX_WIDTH + w / 2) / w)
+    } else {
+        ((w * MAX_HEIGHT + h / 2) / h, MAX_HEIGHT)
+    };
+    let (tw, th) = (tw.max(1), th.max(1));
+    let mut result = Vec::with_capacity(tw * th * 4);
+    for y in 0..th {
+        let (top, bottom) = (y * h / th, (y + 1) * h / th);
+        for x in 0..tw {
+            let (left, right) = (x * w / tw, (x + 1) * w / tw);
+            let mut sum = [0u64; 4];
+            for row in top..bottom {
+                let pixels =
+                    &image.pixels[(row * w + left) * channels..(row * w + right) * channels];
+                for p in pixels.chunks_exact(channels) {
+                    let a = if image.alpha { u64::from(p[3]) } else { 255 };
+                    for c in 0..3 {
+                        sum[c] += u64::from(p[2 - c]) * a;
+                    }
+                    sum[3] += 255 * a;
+                }
+            }
+            let divisor = 255 * ((bottom - top) * (right - left)) as u64;
+            result.extend(sum.map(|v| ((v + divisor / 2) / divisor) as u8));
+        }
+    }
+    Ok((tw, th, result))
+}
+
+pub(super) fn render(selected: Selected) -> Checked<Vec<u8>> {
+    let r = &selected.receipt;
+    let suffix = r
+        .output
+        .extension()
+        .and_then(|v| v.to_str())
+        .ok_or(UNSUPPORTED)?
+        .to_ascii_lowercase();
+    if !matches!(suffix.as_str(), "png" | "webp" | "jpg" | "jpeg") {
+        return Err(UNSUPPORTED);
+    }
+    let (_parent, mut file) = r.pin().ok_or(UNAVAILABLE)?;
+    let mut bytes = Vec::with_capacity(r.stamp.bytes as usize);
+    (&mut file)
+        .take(r.stamp.bytes + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| UNAVAILABLE)?;
+    if bytes.len() as u64 != r.stamp.bytes
+        || format!("{:x}", Sha256::digest(&bytes)) != r.sha256
+        || Stamp::capture(&file).as_ref() != Some(&r.stamp)
+    {
+        return Err(UNAVAILABLE);
+    }
+    let image = decode(&suffix, bytes)?;
+    let (width, height, pixels) = scale(&image)?;
+    let data=serde_json::to_vec(&json!({
+        "status":"preview","id":selected.key.id,"item":selected.key.item,"revision":selected.key.revision,
+        "expires_utc_ms":r.expires, "width":width,"height":height,
+        "source_width":image.width,"source_height":image.height,"pbgra":STANDARD.encode(pixels)
+    })).map_err(|_| UNAVAILABLE)?;
+    if data.len() > 160 * 1024 || Stamp::capture(&file).as_ref() != Some(&r.stamp) {
+        return Err(UNAVAILABLE);
+    }
+    selected.while_current(|| Ok(data)).map_err(|_| "conflict")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bounded_premultiplied_samples() {
+        let pair = [255, 0, 0, 0, 0, 50, 200, 255];
+        let image = Image {
+            width: 448,
+            height: 1,
+            alpha: true,
+            pixels: pair.repeat(224),
+        };
+        let (w, h, p) = scale(&image).unwrap();
+        assert_eq!((w, h), (224, 1));
+        assert_eq!(p, [100, 25, 0, 128].repeat(224));
+        let tall = Image {
+            width: 1,
+            height: 8192,
+            alpha: false,
+            pixels: [1, 2, 3].repeat(8192),
+        };
+        assert_eq!(scale(&tall).unwrap(), (1, 160, [3, 2, 1, 255].repeat(160)));
+        assert!(scale(&Image {
+            width: 1,
+            height: 1,
+            alpha: false,
+            pixels: vec![]
+        })
+        .is_err());
+    }
+}

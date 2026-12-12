@@ -81,11 +81,21 @@ impl Request {
 }
 
 fn jpeg(bytes: &[u8], width: u32, height: u32) -> Checked<()> {
+    decode_jpeg(bytes, Some((width, height))).map(|_| ())
+}
+
+// Download verification binds the exact dimensions approved in Chrome.
+// Shelf derives dimensions only from the selected, reverified file.
+pub(crate) fn decode_jpeg(
+    bytes: &[u8],
+    expected: Option<(u32, u32)>,
+) -> Checked<(u32, u32, Vec<u8>)> {
     use zune_jpeg::{zune_core::options::DecoderOptions, JpegDecoder};
 
     if !bytes.starts_with(&[0xff, 0xd8]) || !bytes.ends_with(&[0xff, 0xd9]) {
         return Err(INVALID);
     }
+    let (width, height) = expected.unwrap_or((8192, 8192));
     let options = DecoderOptions::default()
         .set_strict_mode(true)
         .set_max_width(width as usize)
@@ -94,14 +104,19 @@ fn jpeg(bytes: &[u8], width: u32, height: u32) -> Checked<()> {
     let mut input = Cursor::new(bytes);
     let mut decoder = JpegDecoder::new_with_options(&mut input, options);
     decoder.decode_headers().map_err(|_| INVALID)?;
-    if decoder.dimensions() != Some((width as usize, height as usize)) {
+    let (w, h) = decoder.dimensions().ok_or(INVALID)?;
+    if w == 0
+        || h == 0
+        || (w as u64) * (h as u64) > PIXEL_LIMIT
+        || expected.is_some_and(|(x, y)| (w, h) != (x as usize, y as usize))
+    {
         return Err(INVALID);
     }
-    decoder.decode().map_err(|_| INVALID)?;
+    let pixels = decoder.decode().map_err(|_| INVALID)?;
     if input.position() != bytes.len() as u64 {
         return Err(INVALID);
     }
-    Ok(())
+    Ok((w as u32, h as u32, pixels))
 }
 
 fn le32(field: &[u8]) -> Checked<u32> {
