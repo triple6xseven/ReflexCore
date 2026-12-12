@@ -11,10 +11,11 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const args = process.argv.slice(2);
-assert.ok(args.length === 0 || (args.length === 1 && args[0] === "--studio"), "Use --studio to test exact Studio and native-host artifacts.");
+assert.ok(args.length === 0 || (args.length === 1 && ["--studio", "--inventory"].includes(args[0])),
+  "Choose --studio for exact Studio and host artifacts or --inventory to time the owned browser window.");
 const powershell = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 const exec = promisify(execFile);
-const exactStudio = args.length === 1 ? {
+const exactStudio = args[0] === "--studio" ? {
   dll: await exactArtifact("REFLEXCORE_CHROME_STUDIO_DLL"),
   host: await exactArtifact("REFLEXCORE_CHROME_HOST_EXE"),
 } : null;
@@ -29,8 +30,13 @@ assert.equal(await realpath(parent), parent, "The Chrome test directory was redi
 
 const fixture = '<h1 id="overview">Overview</h1><h2 id="restore">Restore procedure<span hidden>Private fixture text</span><textarea>Fixture form value</textarea><select><option>Fixture selected value</option></select><span contenteditable>Editable fixture value</span></h2>' +
   '<h2 hidden>Hidden heading</h2><a href="#restore">Recovery link</a><a href="#hidden" hidden>Hidden link</a>';
+const image = (width, height) => "data:image/svg+xml;base64," + Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="navy"/></svg>`
+).toString("base64");
+const mediaFixture = fixture + '<img alt="Visible" src="' + image(64, 32) + '"><img hidden alt="Hidden" src="' + image(128, 64) + '">';
 const server = createServer((request, response) => {
   const page = request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40)
+    : request.url === "/summary" || request.url === "/refresh" ? mediaFixture
     : request.url === "/duplicate" ? fixture + '<h2 id="duplicate">Restore procedure</h2>' : fixture;
   const style = request.url === "/override" ? "<style>#restore{outline:none!important}</style>" : "";
   response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
@@ -153,6 +159,47 @@ try {
   console.log(version.product + " verified toolbar grant, bounded visible observation, filtering, highlight, independent readback, Stop, node replacement, same-document and same-origin navigation, popup loss, unverified effect, and tab closure.");
 
   if (exactStudio) await qualifyStudio();
+  if (args[0] === "--inventory") await qualifyInventory();
+
+  async function qualifyInventory() {
+    // Sample inside the popup. This excludes fixture setup, CDP and the Studio/native handshake.
+    async function sample() {
+      const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!active?.active || active.incognito) throw new Error("Missing owned active tab");
+      const request = { operation: "window-counts", window: active.windowId, tab: active.id };
+      const start = performance.now();
+      const counts = await chrome.runtime.sendMessage(request);
+      return { elapsed: performance.now() - start, counts };
+    }
+    for (const size of [10, 40, 80]) {
+      const current = await windowPages(page);
+      assert.ok(current.length <= size);
+      for (let i = current.length; i < size; i++) {
+        await client.send("Target.createTarget", { url: "about:blank", background: true });
+      }
+      const before = await windowPages(page);
+      assert.equal(before.length, size);
+      const panel = await openPopup(page);
+      await waitFor(() => status(panel), "Select a heading to highlight it for five seconds.");
+      const timings = [];
+      for (let i = 0; i < 22; i++) {
+        const { elapsed, counts } = await panel.evaluate("(" + sample.toString() + ")()", true);
+        assert.ok(Number.isFinite(elapsed) && elapsed >= 0);
+        assert.equal(counts?.total, before.length);
+        assert.deepEqual(Object.keys(counts).sort(), ["audible", "discarded", "grouped", "pinned", "total"]);
+        for (const count of Object.values(counts)) assert.ok(Number.isInteger(count) && count >= 0 && count <= size);
+        timings.push(elapsed);
+      }
+      await closePopup(panel);
+      assert.deepEqual(await windowPages(page), before);
+      const first = timings.shift();
+      const sorted = [...timings].sort((a, b) => a - b);
+      const percentile = fraction => sorted[Math.ceil(sorted.length * fraction) - 1];
+      console.log(JSON.stringify({ operation: "window-counts", browser: version.product, tabs: size,
+        boundary: "popup to MV3 worker round trip", first_ms: first, p50_ms: percentile(0.5),
+        p95_ms: percentile(0.95), warm_ms: timings }));
+    }
+  }
 
   async function qualifyStudio() {
     assert.match(id, /^[a-p]{32}$/);
@@ -172,10 +219,14 @@ try {
     await waitFor(() => status(taskPopup), "Select a heading to highlight it for five seconds.");
     await submitStudioCode(taskPopup, randomUUID().replaceAll("-", ""));
     await waitFor(() => status(taskPopup), "Studio task unavailable. Check the pairing code and connection.");
+    await waitFor(() => summaryStatus(taskPopup), "Enter the pairing key from Studio.");
+    await taskPopup.evaluate("document.querySelector('#browser-code').value = " +
+      JSON.stringify(randomUUID().replaceAll("-", "")) + "; document.querySelector('#browser-send').click()");
+    await waitFor(() => summaryStatus(taskPopup), "Studio unavailable. Check the pairing key and start a window check.");
     assert.equal((await outline(studioPage, "restore"))[1], "none");
     await closePopup(taskPopup);
 
-    await runStudioHeading({ page: studioPage, heading: "Restore procedure", scenario: "positive",
+    await runStudio({ page: studioPage, heading: "Restore procedure", scenario: "positive",
       chromeStatus: "Studio task verified. Heading highlighted.", studioStatus: "Chrome confirmed the heading highlight.",
       witness: async () => {
         assert.deepEqual(await outline(studioPage, "restore"), ["rgb(11, 109, 238)", "solid", "3px"]);
@@ -183,29 +234,70 @@ try {
       } });
     await waitFor(async () => (await outline(studioPage, "restore"))[1], "none");
 
-    await runStudioHeading({ page: studioPage, heading: "No such heading", scenario: "absent",
+    await runStudio({ page: studioPage, heading: "No such heading", scenario: "absent",
       chromeStatus: "No heading matched the Studio task.", studioStatus: "The heading was not found on the bound page.",
       witness: async () => assert.equal((await outline(studioPage, "restore"))[1], "none") });
 
     const duplicate = await openPage(origin + "/duplicate");
-    await runStudioHeading({ page: duplicate, heading: "restore PROCEDURE", scenario: "ambiguous",
+    await runStudio({ page: duplicate, heading: "restore PROCEDURE", scenario: "ambiguous",
       chromeStatus: "Multiple headings matched the Studio task.", studioStatus: "More than one heading matched. Nothing was highlighted.",
       witness: async () => {
         assert.equal((await outline(duplicate, "restore"))[1], "none");
         assert.equal((await outline(duplicate, "duplicate"))[1], "none");
       } });
     console.log(version.product + " verified Studio pairing, computed browser highlight, Studio receipt, missing pairing, absent heading and ambiguous heading.");
+
+    // Both clients restart their UI. Only their owned profile and local pairing persist.
+    const stored = join(data, "ReflexCore", "browser-window-v1.bin");
+    await assert.rejects(access(stored), { code: "ENOENT" });
+    const first = await openPage(origin + "/summary");
+    const before = await inspectWindow(first);
+    await runStudio({ page: first, tabs: before });
+    await access(stored);
+    const second = await openPage(origin + "/refresh");
+    const after = await inspectWindow(second);
+    assert.equal(after, before + 1, "The fixture must change the active window roster before refresh.");
+    await runStudio({ page: second, tabs: after, refresh: true });
+    await assert.rejects(access(stored), { code: "ENOENT" });
+    const forgotten = await openPopup(second);
+    await waitFor(() => summaryStatus(forgotten), "Enter the pairing key from Studio.");
+    await closePopup(forgotten);
+    console.log(version.product + " verified window tabs " + before + " -> " + after +
+      ", one visible 64x32 image, hidden exclusion, persisted pairing, cancel, media opt-out and forget.");
   }
 
-  async function runStudioHeading({ page, heading, scenario, chromeStatus, studioStatus, witness }) {
-    const data = join(profile, "studio-" + scenario);
+  async function windowPages(page) {
+    // Witness the roster through Chrome page targets independently of the tabs API.
+    const windowId = async targetId => (await client.send("Browser.getWindowForTarget", { targetId })).windowId;
+    const active = await windowId(page.id);
+    assert.ok(Number.isInteger(active));
+    const pages = (await targets()).filter(target => target.type === "page");
+    assert.ok(pages.some(target => target.targetId === page.id));
+    const windows = await Promise.all(pages.map(target => windowId(target.targetId)));
+    return pages.filter((_, index) => windows[index] === active).map(target => target.targetId).sort();
+  }
+
+  async function inspectWindow(page) {
+    const roster = await windowPages(page);
+    await waitFor(() => page.evaluate("document.readyState"), "complete");
+    const observed = await page.evaluate(
+      "[...document.images].map(img => [img.naturalWidth, img.naturalHeight, img.getClientRects().length > 0])");
+    assert.deepEqual(observed, [[64, 32, true], [128, 64, false]]);
+    return roster.length;
+  }
+
+  async function runStudio({ page, heading, scenario, chromeStatus, studioStatus, witness, tabs, refresh = false }) {
+    const data = tabs ? temporaryRegistration.data : join(profile, "studio-" + scenario);
     const companion = join(data, "companion");
     await mkdir(companion, { recursive: true });
     const script = fileURLToPath(new URL("./Test-StudioChromeHeading.ps1", import.meta.url));
+    const action = tabs ? ["-ExpectedTabs", String(tabs), ...(refresh ? ["-RefreshSummary"] : [])]
+      : ["-Heading", heading, "-ExpectedStatus", studioStatus];
     const studio = spawn(powershell, ["-NoProfile", "-NonInteractive", "-STA", "-File", script,
-      "-Studio", exactStudio.dll, "-Heading", heading, "-ExpectedStatus", studioStatus], {
+      "-Studio", exactStudio.dll, ...action], {
       cwd: data,
-      env: { ...process.env, LOCALAPPDATA: data, TEMP: data, TMP: data, REFLEXCORE_COMPANION_DIRECTORY: companion },
+      env: { ...process.env, LOCALAPPDATA: data, TEMP: data, TMP: data, REFLEXCORE_COMPANION_DIRECTORY: companion,
+        REFLEXCORE_CHROME_WITNESS_ROOT: temporaryRegistration.runtime, REFLEXCORE_FILE_INTELLIGENCE_DISABLED: "1" },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -218,19 +310,29 @@ try {
     try {
       const code = await eventually(() => {
         interrupt.signal.throwIfAborted();
-        const pairing = stdout.match(/Chrome pairing code: ([a-f0-9]{32})(?:\r?\n|$)/)?.[1];
-        if (!pairing && studio.exitCode !== null) throw new Error("Studio exited before creating a pairing code.");
+        const pairing = refresh ? stdout.includes("Browser refresh ready.")
+          : stdout.match(/(?:Chrome|Browser) pairing code: ([a-f0-9]{32})(?:\r?\n|$)/)?.[1];
+        if (!pairing && studio.exitCode !== null) throw new Error("Studio exited before starting the Chrome task.");
         return pairing;
       }, 25_000);
       const taskPopup = await openPopup(page);
       await waitFor(() => status(taskPopup), "Select a heading to highlight it for five seconds.");
-      await submitStudioCode(taskPopup, code);
-      await waitFor(() => status(taskPopup), chromeStatus);
-      await witness();
+      if (tabs) {
+        await submitSummary(taskPopup, refresh ? null : code);
+      } else {
+        await submitStudioCode(taskPopup, code);
+        await waitFor(() => status(taskPopup), chromeStatus);
+        await witness();
+      }
       const [exitCode] = await Promise.race([studioExit, delay(8_000, [], { ref: false })]);
-      assert.equal(exitCode, 0, "Studio did not retire after verifying the heading.");
-      assert.match(stdout, scenario === "positive" ? /Studio verified the Chrome heading\./
-        : /Studio observed the expected refusal\./);
+      assert.equal(exitCode, 0, "Studio did not retire after verifying the Chrome task.");
+      if (tabs) {
+        assert.match(stdout, refresh ? /Studio verified refresh and forgot the pairing\./
+          : /Studio verified the paired window and opted-in image\./);
+      } else {
+        assert.match(stdout, scenario === "positive" ? /Studio verified the Chrome heading\./
+          : /Studio observed the expected refusal\./);
+      }
       await closePopup(taskPopup);
     } catch (error) {
       const diagnostics = (stdout + stderr).replace(/[a-f0-9]{32}/gi, "[redacted pairing code]").trim();
@@ -249,8 +351,8 @@ try {
 
   async function attach(id) {
     const { sessionId } = await client.send("Target.attachToTarget", { targetId: id, flatten: true });
-    const evaluate = async expression => {
-      const result = await client.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId);
+    const evaluate = async (expression, awaitPromise = false) => {
+      const result = await client.send("Runtime.evaluate", { expression, awaitPromise, returnByValue: true }, sessionId);
       assert.equal(result.exceptionDetails, undefined, "Fixture evaluation failed");
       return result.result.value;
     };
@@ -387,6 +489,28 @@ function submitStudioCode(popup, code) {
     document.querySelector('#pairing-code').value = ${JSON.stringify(code)};
     document.querySelector('#studio-run').click();
   })()`);
+}
+
+function summaryStatus(popup) {
+  return popup.evaluate("document.querySelector('#browser-status')?.textContent");
+}
+
+async function submitSummary(popup, code) {
+  await waitFor(() => summaryStatus(popup), code ? "Enter the pairing key from Studio." : "Paired. Waiting for your approval.");
+  assert.equal(await popup.evaluate("document.querySelector('#browser-media').checked"), false);
+  if (code) {
+    await popup.evaluate("document.querySelector('#browser-code').value = " + JSON.stringify(code) +
+      "; document.querySelector('#browser-media').click()");
+    assert.equal(await popup.evaluate("document.querySelector('#browser-media').checked"), true);
+  } else {
+    assert.equal(await popup.evaluate("document.querySelector('#browser-code').value === ''"), true);
+  }
+  await popup.evaluate("document.querySelector('#browser-send').click()");
+  await waitFor(() => summaryStatus(popup), "Window summary verified by Studio.");
+  if (!code) {
+    await popup.evaluate("document.querySelector('#browser-forget').click()");
+    await waitFor(() => summaryStatus(popup), "Enter the pairing key from Studio.");
+  }
 }
 
 async function waitFor(read, expected) {

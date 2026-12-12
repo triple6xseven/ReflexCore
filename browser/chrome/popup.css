@@ -23,6 +23,35 @@ h1 {
   font-size: 1.15rem;
 }
 
+h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+#browser-check {
+  padding: 12px 0 2px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid GrayText;
+}
+
+.media-option,
+.browser-actions {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.browser-actions button {
+  padding: 5px 8px;
+}
+
+#browser-media {
+  flex: none;
+  width: auto;
+  margin-left: 0;
+}
+
 p {
   margin: 10px 0;
 }

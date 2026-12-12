@@ -1,3 +1,5 @@
+mod browser;
+
 use crate::Result;
 use serde::Deserialize;
 use std::fs::OpenOptions;
@@ -20,7 +22,7 @@ fn read_frame(reader: &mut impl Read) -> Result<Vec<u8>> {
     reader.read_exact(&mut length)?;
     let length = u32::from_le_bytes(length) as usize;
     if !(1..=LIMIT).contains(&length) {
-        return Err("Invalid Chrome heading frame length".into());
+        return Err("Invalid Chrome frame length".into());
     }
     let mut bytes = vec![0; length];
     reader.read_exact(&mut bytes)?;
@@ -28,6 +30,9 @@ fn read_frame(reader: &mut impl Read) -> Result<Vec<u8>> {
 }
 
 fn write_frame(writer: &mut impl Write, bytes: &[u8]) -> Result<()> {
+    if !(1..=LIMIT).contains(&bytes.len()) {
+        return Err("Invalid Chrome frame length".into());
+    }
     writer.write_all(&(bytes.len() as u32).to_le_bytes())?;
     writer.write_all(bytes)?;
     writer.flush()?;
@@ -60,7 +65,11 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let claim = read_frame(&mut input)?;
-    let first: Request = serde_json::from_slice(&claim)?;
+    let Ok(first) = serde_json::from_slice::<Request>(&claim) else {
+        // The browser protocol has a distinct schema and pipe. A heading
+        // claim cannot be used to authorize a window observation.
+        return browser::run(id, &claim, &mut input, &mut output);
+    };
     if first.operation != "claim" || !valid_code(&first.code) || first.outcome.is_some() {
         return Err("Expected one explicit Chrome heading pairing code".into());
     }

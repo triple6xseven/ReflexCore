@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Add an explicitly approved Chrome window summary in Studio Agent with one saved profile pairing, tab counts and optional active-page image and video measurements. The existing loopback heading task retains separate authorization.
+
 - Add an opt-in Studio task for an exact Chrome heading lookup and verified highlight on a user-bound local test page.
 
 - Batch exact continuation details through the guarded local Observer and provide compact verified Discover output. Older Observers retain the paged path. Keep checkpoint, evidence, Git and prompt verification.

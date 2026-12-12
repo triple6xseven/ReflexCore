@@ -107,7 +107,9 @@ public sealed partial class StudioWindow
         Sync();
     }
 
-    static NamedPipeServerStream OpenChromeHeadingPipe(string pairing)
+    static NamedPipeServerStream OpenChromeHeadingPipe(string pairing) => OpenChromePipe(ChromeHeadingPipe + pairing);
+
+    static NamedPipeServerStream OpenChromePipe(string name)
     {
         using var user = WindowsIdentity.GetCurrent();
         var security = new PipeSecurity();
@@ -115,7 +117,7 @@ public sealed partial class StudioWindow
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
             PipeAccessRights.FullControl, AccessControlType.Deny));
         security.AddAccessRule(new PipeAccessRule(user.User, PipeAccessRights.FullControl, AccessControlType.Allow));
-        return new NamedPipeServerStream(ChromeHeadingPipe + pairing, PipeDirection.InOut, 1,
+        return new NamedPipeServerStream(name, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, security);
     }
 
@@ -126,12 +128,12 @@ public sealed partial class StudioWindow
         var claim = await ReadChromeHeadingRequest(pipe, json, pairing, token);
         if (claim.Count != 2 || !Equals(claim["operation"], "claim"))
             throw new InvalidDataException("Expected a Chrome heading claim.");
-        await WriteChromeHeadingReply(pipe, json, new { schema = ChromeHeadingSchema, query }, token);
+        await WriteChromeFrame(pipe, json, new { schema = ChromeHeadingSchema, query }, token);
         var next = await ReadChromeHeadingRequest(pipe, json, pairing, token);
         bool authorized = next.Count == 2 && Equals(next["operation"], "authorize");
         if (authorized)
         {
-            await WriteChromeHeadingReply(pipe, json, new { schema = ChromeHeadingSchema, authorized = true }, token);
+            await WriteChromeFrame(pipe, json, new { schema = ChromeHeadingSchema, authorized = true }, token);
             next = await ReadChromeHeadingRequest(pipe, json, pairing, token);
         }
         if (next.Count != 3 || !Equals(next["operation"], "complete") ||
@@ -139,12 +141,21 @@ public sealed partial class StudioWindow
             outcome is not ("highlighted" or "ambiguous" or "not_found" or "unconfirmed" or "stopped") ||
             (outcome == "highlighted" && !authorized))
             throw new InvalidDataException("Invalid Chrome heading outcome.");
-        await WriteChromeHeadingReply(pipe, json, new { schema = ChromeHeadingSchema, accepted = true }, token);
+        await WriteChromeFrame(pipe, json, new { schema = ChromeHeadingSchema, accepted = true }, token);
         return outcome;
     }
 
     static async Task<Dictionary<string, object>> ReadChromeHeadingRequest(Stream stream, JavaScriptSerializer json,
         string pairing, CancellationToken token)
+    {
+        var request = await ReadChromeFrame(stream, json, token);
+        if (!request.TryGetValue("code", out var code) || !Equals(code, pairing) || !request.ContainsKey("operation"))
+            throw new InvalidDataException("Invalid Chrome heading pairing.");
+        return request;
+    }
+
+    static async Task<Dictionary<string, object>> ReadChromeFrame(Stream stream, JavaScriptSerializer json,
+        CancellationToken token)
     {
         var header = new byte[4];
         await ReadChromeHeadingBytes(stream, header, token);
@@ -153,10 +164,7 @@ public sealed partial class StudioWindow
         var payload = new byte[length];
         await ReadChromeHeadingBytes(stream, payload, token);
         var request = json.Deserialize<Dictionary<string, object>>(new UTF8Encoding(false, true).GetString(payload));
-        if (request == null || !request.TryGetValue("code", out var code) || !Equals(code, pairing) ||
-            !request.ContainsKey("operation"))
-            throw new InvalidDataException("Invalid Chrome heading pairing.");
-        return request;
+        return request ?? throw new InvalidDataException("Missing Chrome message.");
     }
 
     static async Task ReadChromeHeadingBytes(Stream stream, byte[] bytes, CancellationToken token)
@@ -169,7 +177,7 @@ public sealed partial class StudioWindow
         }
     }
 
-    static async Task WriteChromeHeadingReply(Stream stream, JavaScriptSerializer json, object reply, CancellationToken token)
+    static async Task WriteChromeFrame(Stream stream, JavaScriptSerializer json, object reply, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(reply));
