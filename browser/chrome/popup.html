@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ReflexCore Local Page</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Find a section</h1>
+    <button id="stop" type="button" disabled>Stop</button>
+  </header>
+  <p id="status" role="status">Reading the selected loopback page…</p>
+  <div id="results" hidden>
+    <label for="filter">Search headings</label>
+    <input id="filter" type="search" maxlength="100" placeholder="Enter text from a heading">
+    <ul id="headings" aria-label="Headings to highlight"></ul>
+    <details id="links-panel">
+      <summary>Visible links</summary>
+      <ul id="links"></ul>
+    </details>
+  </div>
+</body>
+</html>
