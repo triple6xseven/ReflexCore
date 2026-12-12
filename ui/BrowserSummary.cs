@@ -574,7 +574,7 @@ public sealed partial class StudioWindow
         await WriteChromeFrame(pipe, json, new { schema = BrowserSchema, request, accepted = true, proof = Sign("accepted|" + binding) }, token);
         var media = Equals(observation["document"], "-") ? "Media not requested" :
             $"Images: {observation["images"]} · Videos: {observation["videos"]}" +
-            (Equals(observation["width"], 0) ? "" : $" · Largest image: {observation["width"]} × {observation["height"]}") +
+            (Equals(observation["width"], 0) ? "" : $" · Largest image: {observation["width"]} × {observation["height"]} CSS px") +
             (Equals(observation["partial"], 1) ? " · Partial scan" : "");
         return $"Tabs: {observation["total"]} · Pinned: {observation["pinned"]} · Audible: {observation["audible"]} · " +
             $"Discarded: {observation["discarded"]} · Grouped: {observation["grouped"]}\n{media}\n" +

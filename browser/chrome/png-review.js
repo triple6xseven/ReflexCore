@@ -15,17 +15,40 @@ export function inspectPngs(action, session, origin, index, includePhotos) {
     return null;
   }
   if (window !== top || location.origin !== origin || document.visibilityState !== "visible") return null;
-  function candidate(node) {
+  let unavailable = false;
+  function candidate(node, batch) {
     if (!(node instanceof HTMLImageElement) || !node.isConnected || node.ownerDocument !== document ||
         !node.complete || node.isContentEditable || node.closest("form, button, select, [contenteditable]")) return null;
-    const { naturalWidth: width, naturalHeight: height, currentSrc: url } = node;
-    if (!url || url.length > 480 || !url.startsWith(origin + "/") ||
+    const url = node.currentSrc;
+    if (!url || batch?.seen.has(url) || url.length > 480 || !url.startsWith(origin + "/") ||
         !/^\/[a-z0-9._/-]*[a-z0-9._-]\.(?:png|jpe?g|webp)$/iu.test(url.slice(origin.length)) || /[^\x21-\x7e]/u.test(url) ||
         (action === "watch" && includePhotos !== true && !/\.png$/iu.test(url)) ||
-        !width || !height || width > 8192 || height > 8192 || width * height > 8_000_000 ||
+        !node.naturalWidth || !node.naturalHeight ||
         !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
     const box = node.getBoundingClientRect();
-    return box.width > 0 && box.height > 0 ? { width, height, url } : null;
+    if (!(box.width > 0 && box.height > 0)) return null;
+    let { naturalWidth: width, naturalHeight: height } = node;
+    if (node.hasAttribute("srcset") || node.parentElement instanceof HTMLPictureElement) {
+      // naturalWidth is density-corrected. Read only the decoded, selected image.
+      // The visible rectangle excludes codec padding. No alternative URL is loaded.
+      if (batch && batch.probes++ >= 32) {
+        unavailable = true;
+        return null;
+      }
+      let frame;
+      try {
+        frame = new VideoFrame(node, { timestamp: 0 });
+        ({ width, height } = frame.visibleRect);
+      } catch {
+        unavailable = true;
+        return null;
+      } finally {
+        frame?.close();
+      }
+    }
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
+        width > 8192 || height > 8192 || width * height > 8_000_000) return null;
+    return { width, height, url };
   }
   if (action === "watch") {
     // The isolated page gets a width threshold, never the rule secret, output
@@ -38,19 +61,19 @@ export function inspectPngs(action, session, origin, index, includePhotos) {
       if (closed || !ready || document.visibilityState !== "visible") return;
       if (location.origin !== origin || window !== top) return end();
       if (!pending.length && roots.size) {
-        const found = new Set(seen);
+        const batch = { seen: new Set(seen), probes: 0 };
         let left = 1200;
         for (const root of roots) {
           if (!root.isConnected) continue;
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-          for (let node = root; node && left > 0 && found.size < 16; node = walker.nextNode()) {
+          for (let node = root; node && left > 0 && batch.seen.size < 16; node = walker.nextNode()) {
             left--;
-            const item = candidate(node);
-            if (!item || item.width < index || found.has(item.url)) continue;
+            const item = candidate(node, batch);
+            if (!item || item.width < index) continue;
             pending.push(node);
-            found.add(item.url);
+            batch.seen.add(item.url);
           }
-          if (!left || found.size >= 16) break;
+          if (!left || batch.seen.size >= 16) break;
         }
         roots.clear();
       }
@@ -118,19 +141,19 @@ export function inspectPngs(action, session, origin, index, includePhotos) {
   if (action !== "scan") return null;
   old?.release();
   const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
-  const items = [], nodes = [], seen = new Set();
+  const items = [], nodes = [], batch = { seen: new Set(), probes: 0 };
   for (let visited = 0; visited < 1200 && nodes.length < 16; visited++) {
     const node = walker.nextNode();
     if (!node) break;
-    const item = candidate(node);
-    if (!item || seen.has(item.url)) continue;
-    seen.add(item.url);
+    const item = candidate(node, batch);
+    if (!item) continue;
+    batch.seen.add(item.url);
     items.push(item);
     nodes.push(node);
   }
   globalThis[name] = { session, nodes, release, expires: performance.now() + 60_000, timer: setTimeout(release, 60_000) };
   window.addEventListener("pagehide", release, { once: true });
-  return { items, partial: Boolean(walker.nextNode()) };
+  return { items, partial: Boolean(walker.nextNode()), unavailable };
 }
 
 export function eligiblePage(page) {
@@ -246,7 +269,8 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
       results.append(label);
     });
     status.textContent = (results.childElementCount ? "Choose an image to send for review." :
-      "No images match this width.") + (state.partial ? " Page scan reached its limit." : "");
+      "No images match this width.") + (state.partial ? " Page scan reached its limit." : "") +
+      (state.unavailable ? " Some image dimensions were unavailable." : "");
   }
 
   size.addEventListener("change", render);
@@ -265,12 +289,14 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
       await checkTarget(state.controller.signal);
       if (state !== current) return;
       if (!response?.items?.length) {
-        clear(response?.partial ? "No eligible images in the scanned area." : "No eligible visible images on this page.");
+        clear(response?.unavailable ? "Could not verify image dimensions. Try again after the page loads." :
+          response?.partial ? "No eligible images in the scanned area." : "No eligible visible images on this page.");
         return;
       }
       clearTimeout(state.timer);
       state.items = response.items;
       state.partial = response.partial;
+      state.unavailable = response.unavailable;
       state.timer = setTimeout(() => clear("Review expired. Scan this page again."), 60_000);
       origin.textContent = page.origin;
       list.hidden = false;

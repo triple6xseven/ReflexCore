@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Chrome Local Page 0.6.1 uses the selected image's decoded pixel size for responsive image review and automatic width checks. A `2x` image no longer fails save verification simply because Chrome reports a smaller CSS size. The window summary labels its measurements in CSS pixels.
+
 - Choose **Cancel this download** for a single queued or downloading Media Hunter image. Other jobs can continue. The application distinguishes a pending request from worker confirmation.
 
 - Filter recent Media Hunter jobs by filename and state in Agent and the expanded widget. Arrange columns, compare image sizes and return to **Download order** without changing job priorities.
