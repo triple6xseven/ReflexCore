@@ -182,6 +182,28 @@ public static class StudioChromeHeadingWitness
         if (!choose.IsEnabled || !summary.Text.Contains("landscape") ||
             !summary.Text.Contains("PNG only") || !summary.Text.Contains("5 images"))
             throw new InvalidOperationException("Missing the approved rule limits.");
+        var wide = Find<Button>(window, "QHD wallpaper");
+        var phone = Find<Button>(window, "Phone wallpaper");
+        var reset = Find<Button>(window, "Reset minimums");
+        maximum.Text = "400";
+        Press(wide);
+        if (choose.IsEnabled || maximum.Text != "400") throw new InvalidOperationException("Conflicting maximum was lost.");
+        maximum.Text = "700";
+        Press(phone);
+        if (!choose.IsEnabled || width.Text != "1080" || height.Text != "1920" ||
+            shape.SelectedIndex != 2 || minimum.Text != "" || !summary.Text.Contains("portrait"))
+            throw new InvalidOperationException("Portrait minimums did not reach review.");
+        Press(reset);
+        if (!choose.IsEnabled || width.Text != "64" || height.Text != "1" || shape.SelectedIndex != 0 ||
+            minimum.Text != "" || maximum.Text != "700" || skip.IsChecked != true ||
+            formats.SelectedIndex != 1 || limit.Text != "5")
+            throw new InvalidOperationException("Reset changed an unrelated approval field.");
+        Press(wide);
+        if (!choose.IsEnabled || width.Text != "2560" || height.Text != "1440" ||
+            shape.SelectedIndex != 1 || minimum.Text != "500" || maximum.Text != "700" ||
+            !summary.Text.Contains("≥ 500 kB") || !summary.Text.Contains("≤ 700 kB") ||
+            !summary.Text.Contains("PNG only") || !summary.Text.Contains("5 images") || skip.IsChecked != true)
+            throw new InvalidOperationException("The wallpaper draft changed unrelated limits.");
         height.Text = "4000";
         if (choose.IsEnabled) throw new InvalidOperationException("An impossible size reached folder selection.");
         Press(Find<Button>(window, "Close filters"));

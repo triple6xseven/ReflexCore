@@ -115,7 +115,31 @@ public sealed partial class StudioWindow
         skip.Checked += (_, _) => Validate();
         skip.Unchecked += (_, _) => Validate();
         foreach (var list in new[] { shape, formats }) list.SelectionChanged += (_, _) => Validate();
+        // Presets change only the draft. Keep the operator's format, upper
+        // size bound, duplicate choice and link budget intact, even on reset.
+        int reviewedWidth = 1;
+        var sizes = new WrapPanel();
+        void Size(string title, string description, int w, int h, int aspect, string kb)
+        {
+            var button = LivingButton(title, () =>
+            {
+                width.Text = (w == 0 ? reviewedWidth : w).ToString(CultureInfo.InvariantCulture);
+                height.Text = h.ToString(CultureInfo.InvariantCulture);
+                shape.SelectedIndex = aspect;
+                minimum.Text = kb;
+                Validate();
+            });
+            button.Margin = new Thickness(0, 0, 6, 4);
+            button.ToolTip = description;
+            AutomationProperties.SetName(button, title);
+            AutomationProperties.SetHelpText(button, description);
+            sizes.Children.Add(button);
+        }
+        Size("QHD wallpaper", "Landscape, at least 2560 × 1440 pixels and 500 kB.", 2560, 1440, 1, "500");
+        Size("Phone wallpaper", "Portrait, at least 1080 × 1920 pixels. Clears the minimum file size.", 1080, 1920, 2, "");
+        Size("Reset minimums", "Restore the reviewed width, any height and shape, and no minimum file size.", 0, 1, 0, "");
         Space(panel, Heading("Collect from this site", 15), 6);
+        Space(panel, sizes, 5);
         Space(panel, fields, 4);
         Space(panel, skip, 4);
         Space(panel, note, 3);
@@ -126,6 +150,7 @@ public sealed partial class StudioWindow
         Space(panel, buttons, 5);
         void Open(int selectedWidth)
         {
+            reviewedWidth = selectedWidth;
             width.Text = selectedWidth.ToString(CultureInfo.InvariantCulture);
             height.Text = "1";
             limit.Text = "16";
