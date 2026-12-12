@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "ReflexCore Local Page",
-  "description": "Review a PNG link, check window counts with Studio or highlight a heading on a local test page.",
-  "version": "0.3.0",
+  "description": "Review or watch direct PNGs on an approved page, check window counts or highlight a local test heading with Studio.",
+  "version": "0.4.0",
   "minimum_chrome_version": "106",
   "incognito": "not_allowed",
   "permissions": ["activeTab", "scripting", "nativeMessaging", "storage"],
-  "background": { "service_worker": "window-inventory.js" },
+  "background": { "service_worker": "window-inventory.js", "type": "module" },
   "action": {
     "default_title": "ReflexCore Local Page",
     "default_popup": "popup.html"

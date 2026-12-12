@@ -29,19 +29,21 @@ public sealed partial class StudioWindow
 
     internal sealed class MediaQueueState
     {
-        public string Reason;
+        public string Reason, Automatic;
         public bool Active, Paused;
         public MediaQueueJob[] Jobs;
     }
 
     internal static async Task<MediaQueueState> MediaCommand(string root, string operation, byte[] request = null)
     {
-        if (operation is not ("media-status" or "recover-png" or "queue-png" or
-            "pause-media" or "resume-media" or "stop-media") || (operation == "queue-png") != (request != null))
+        if (operation is not ("media-status" or "recover-png" or "queue-png" or "auto-enable" or "auto-disable" or
+            "pause-media" or "resume-media" or "stop-media") || (operation is "queue-png" or "auto-enable") != (request != null))
             throw new ArgumentException();
         const int limit = 128 * 1024;
         var reply = await MediaReply(root, operation, request, limit, operation == "recover-png" ? 60000 : 10000, default);
         var state = DecodeMediaState(reply);
+        if (((operation is "auto-disable" or "stop-media") && state.Automatic != "Off") ||
+            (operation == "auto-enable" && state.Automatic is ("Off" or "Unknown"))) throw new InvalidDataException();
         if (!state.Paused && operation is ("queue-png" or "resume-media"))
         {
             // The native queue owns the lock, stop state and lifetime. Closing a view
@@ -61,16 +63,18 @@ public sealed partial class StudioWindow
     internal static MediaQueueState DecodeMediaState(string reply)
     {
         var json = new JavaScriptSerializer { MaxJsonLength = 128 * 1024, RecursionLimit = 6 };
-        if (json.DeserializeObject(reply) is not Dictionary<string, object> data || data.Count != 5 ||
+        if (json.DeserializeObject(reply) is not Dictionary<string, object> data || data.Count != 6 ||
             !data.TryGetValue("status", out var status) || status is not ("ok" or "failed") ||
             !data.TryGetValue("reason", out var message) || message is not string reason ||
+            !data.TryGetValue("automatic", out var rule) || rule is not string automatic || String.IsNullOrWhiteSpace(automatic) ||
             !data.TryGetValue("active", out var worker) || worker is not bool active ||
             !data.TryGetValue("paused", out var hold) || hold is not bool paused ||
             !data.TryGetValue("jobs", out var rows) || rows is not object[] jobs || jobs.Length > 50)
             throw new InvalidDataException();
         if (Equals(status, "failed")) throw new MediaCommandException(reason);
         var ids = new HashSet<string>();
-        var report = new MediaQueueState { Reason = reason, Active = active, Paused = paused, Jobs = new MediaQueueJob[jobs.Length] };
+        var report = new MediaQueueState { Reason = reason, Automatic = automatic, Active = active,
+            Paused = paused, Jobs = new MediaQueueJob[jobs.Length] };
         for (int i = 0; i < jobs.Length; i++)
         {
             if (jobs[i] is not Dictionary<string, object> row || row.Count != 7 ||
@@ -99,6 +103,8 @@ public sealed partial class StudioWindow
         var section = new Expander { Header = "Media Hunter queue", Content = panel };
         var buttons = new WrapPanel();
         var status = Detail("");
+        var automatic = Detail("");
+        AutomationProperties.SetName(automatic, "Automatic collection status");
         var rows = new StackPanel();
         var list = new ScrollViewer { MaxHeight = 250 };
         ConfigureScroll(list, rows);
@@ -110,7 +116,8 @@ public sealed partial class StudioWindow
         bool Visible() => panel.IsVisible && WindowState != WindowState.Minimized;
         foreach (var (title, command) in new[] {
             ("Refresh queue", "media-status"), ("Check interrupted", "recover-png"),
-            ("Pause", "pause-media"), ("Resume", "resume-media"), ("Stop queue", "stop-media") })
+            ("Pause", "pause-media"), ("Resume", "resume-media"), ("Disable auto", "auto-disable"),
+            ("Stop queue", "stop-media") })
         {
             var button = LivingButton(title, async () => await Update(command));
             button.Margin = new Thickness(0, 3, 8, 3);
@@ -119,8 +126,9 @@ public sealed partial class StudioWindow
         var widget = LivingButton("Show widget", () => ShowMediaWidget());
         widget.Margin = new Thickness(0, 3, 8, 3);
         buttons.Children.Add(widget);
-        Space(panel, Detail("Choose Queue PNG in Chrome window summary to download in the background. Pause waits for the current file. Stop queue cancels background work only."), 4);
+        Space(panel, Detail("Pause waits for the current file. Disable auto cancels automatic collection. Stop queue also cancels manually queued downloads. Foreground Save PNG runs separately."), 4);
         Space(panel, buttons, 4);
+        Space(panel, automatic, 3);
         Space(panel, Detail("Check interrupted verifies saved files without downloading again. Review the image again to retry."), 3);
         Space(panel, status, 5);
         Space(panel, list, 5);
@@ -133,6 +141,7 @@ public sealed partial class StudioWindow
             string count = state.Jobs.Length == 0 ? "No recent saves" :
                 $"{state.Jobs.Count(job => job.Status == "queued")} queued · {state.Jobs.Length} recent saves";
             status.Text = $"{mode} · {count}   {state.Reason}".TrimEnd();
+            automatic.Text = $"Automatic collection · {state.Automatic} · Checked at {DateTime.Now:T}";
             rows.Children.Clear();
             foreach (var job in state.Jobs)
             {
@@ -164,6 +173,7 @@ public sealed partial class StudioWindow
             catch (Exception error) when (BrowserCheckError(error))
             {
                 rows.Children.Clear();
+                automatic.Text = "Automatic collection · Unconfirmed";
                 status.Text = error is MediaCommandException ? error.Message :
                     "Could not confirm the queue state. Refresh before retrying.";
             }
