@@ -87,9 +87,9 @@ function Assert-BatchReady {
     }
 }
 
-function Assert-BatchPixels([string]$Name, [byte[]]$Expected, [string]$Row, [int]$SourceLength) {
+function Assert-BatchPixels([string]$Name, [byte[]]$Expected, [string]$Row, [int]$SourceLength, [string]$Folder=$second) {
     # Decode the published files with WIC, independently of the Rust PNG verifier.
-    $stream = [IO.File]::OpenRead((Join-Path $second $Name))
+    $stream = [IO.File]::OpenRead((Join-Path $Folder $Name))
     try {
         $decoder = [Windows.Media.Imaging.PngBitmapDecoder]::new($stream,
             [Windows.Media.Imaging.BitmapCreateOptions]'PreservePixelFormat,IgnoreColorProfile',
@@ -257,6 +257,7 @@ try {
     $extra = @()
     if ($WithCollections) {
         $extra = @("$scratch\ReflexCore\Shelf","$scratch\ReflexCore")
+        $paths += "$first\plain.png"
         $paths += @("$scratch\ReflexCore\shelf-owner-v1.bin","$scratch\ReflexCore\Shelf\inventory.lock",
             "$scratch\ReflexCore\Shelf\inventory-0.bin","$scratch\ReflexCore\Shelf\inventory-1.bin")
     }

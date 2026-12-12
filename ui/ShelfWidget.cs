@@ -45,7 +45,7 @@ public sealed partial class StudioWindow
         readonly TextBlock status = Detail("", 12), empty = Detail("");
         readonly ListBox files = new();
         readonly DropArea drop = new();
-        readonly Button mode, refresh, start, save, cancel, delete, import, check, copy, remove;
+        readonly Button mode, refresh, start, save, cancel, delete, import, check, copy, remove, batch;
         readonly WrapPanel actions = new();
         readonly Dictionary<string, string> lastCheck = new();
         readonly DispatcherTimer expiry = new() { Interval = TimeSpan.FromSeconds(10) };
@@ -187,7 +187,9 @@ public sealed partial class StudioWindow
             copy.ToolTip = "Check again and copy the path (Ctrl+C in the file list)";
             remove = ActionButton("Remove", () => _ = Run("remove"), "Remove reference");
             remove.ToolTip = "Remove this reference. The file stays in place.";
-            foreach (var button in new[] { copy, check, remove })
+            batch = ActionButton("Add to Batch", () => _ = Run("check", output: "batch"));
+            batch.ToolTip = "Check this WebP and add it to the conversion list in Agent. Review before publishing.";
+            foreach (var button in new[] { copy, batch, check, remove })
             {
                 button.Margin = new Thickness(0, 6, 6, 0);
                 actions.Children.Add(button);
@@ -225,7 +227,7 @@ public sealed partial class StudioWindow
             // workflow together and reach the caption controls at the end.
             int order = 0;
             foreach (var control in new Control[] { collections, start, delete, name, save, cancel,
-                keep, erase, filter, import, files, copy, check, remove,
+                keep, erase, filter, import, files, copy, batch, check, remove,
                 pin, mode, refresh, close }) control.TabIndex = order++;
 
             collections.SelectionChanged += (_, _) =>
@@ -357,6 +359,11 @@ public sealed partial class StudioWindow
             var item = Selected;
             remove.IsEnabled = idle && item != null;
             check.IsEnabled = copy.IsEnabled = remove.IsEnabled && !Expired(item);
+            bool webp = item?.Kind == "file" && item.Path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
+            batch.Visibility = webp ? Visibility.Visible : Visibility.Collapsed;
+            batch.IsEnabled = webp && check.IsEnabled && item.Bytes is > 0 and <= 8388608;
+            batch.Content = compact ? "Batch" : "Add to Batch";
+            AutomationProperties.SetName(batch, "Add to Batch");
             selectedPath.Visibility = item == null || compact ? Visibility.Collapsed : Visibility.Visible;
             selectedPath.Text = item?.Path ?? "";
             selectedPath.ToolTip = item?.Path;
@@ -481,7 +488,18 @@ public sealed partial class StudioWindow
                     lastCheck[item.Id] = $"Checked {DateTime.Now:T}";
                     status.Text = Selected?.Id == item.Id ? "File verified. Copying or dragging checks it again."
                         : "Previous selection verified. Check the current selection separately.";
-                    if (output != null) Transfer(verified, output);
+                    if (output == "batch")
+                    {
+                        if (Selected?.Id != item.Id || collection?.Id != id || snapshot.Revision != revision)
+                        {
+                            status.Text = "Selection changed. Choose the file again.";
+                            return;
+                        }
+                        var problem = studio.OfferShelfFile(verified, id, revision);
+                        if (problem == null) Close();
+                        else status.Text = problem;
+                    }
+                    else if (output != null) Transfer(verified, output);
                 }
                 else
                 {

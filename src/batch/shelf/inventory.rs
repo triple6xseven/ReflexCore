@@ -1,5 +1,5 @@
 //! Each request carries the owner's capability. Only explicit add/import,
-//! check and share requests open files. Listing reports prior observations.
+//! check, share and bound Batch requests open files. Listing reports prior observations.
 use super::*;
 use serde_json::json;
 use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
@@ -16,6 +16,98 @@ const INVALID: &str = "invalid";
 const MISSING: &str = "missing";
 const UNAVAILABLE: &str = "unavailable";
 const LIMIT: &str = "limit";
+
+const RESELECT: &str =
+    "Shelf changed or is unavailable. Remove this input and add it again from Shelf.";
+
+// Batch receives an explicit item capability instead of a path hint. The
+// owner key travels through the native input pipe, never the command line.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::batch) struct Selection {
+    owner: String,
+    revision: u64,
+    id: String,
+    item: String,
+}
+
+pub(in crate::batch) struct Selected {
+    key: Selection,
+    receipt: Receipt,
+}
+
+impl Selection {
+    fn current<T>(&self, use_item: impl FnOnce(&Receipt) -> Checked<T>) -> Checked<T> {
+        let home = std::env::var_os("LOCALAPPDATA").ok_or(RESELECT)?;
+        let (_guard, data) = store::Journal::open(Path::new(&home)).map_err(|_| RESELECT)?;
+        let mut view = data.read(&self.owner).map_err(|_| RESELECT)?;
+        use_item(self.admit(&mut view, now().ok_or(RESELECT)?)?)
+    }
+
+    fn admit<'a>(&self, view: &'a mut View, time: u64) -> Checked<&'a Receipt> {
+        if view.revision != self.revision || view.prune(time) {
+            return Err(RESELECT);
+        }
+        let entry = view
+            .collection(&self.id)
+            .and_then(|c| c.find(&self.item))
+            .map_err(|_| RESELECT)?;
+        if entry.schema != FILE_SCHEMA
+            || !(entry.observed..entry.expires).contains(&time)
+            || !(1..=MAX_SOURCE).contains(&entry.stamp.bytes)
+        {
+            return Err(RESELECT);
+        }
+        Ok(entry)
+    }
+
+    pub(in crate::batch) fn resolve(self) -> Checked<(PathBuf, Selected)> {
+        if !valid_run(&self.owner) || self.revision == 0 {
+            return Err(RESELECT);
+        }
+        validate_id(&self.id).map_err(|_| RESELECT)?;
+        validate_id(&self.item).map_err(|_| RESELECT)?;
+        let receipt = self.current(|entry| Ok(entry.clone()))?;
+        Ok((receipt.output.clone(), Selected { key: self, receipt }))
+    }
+}
+
+impl Selected {
+    // Check attributes before Batch reads bytes from the pinned input.
+    pub(in crate::batch) fn check(&self, parent: Identity, file: &File) -> Checked<()> {
+        if parent != self.receipt.directory
+            || Stamp::capture(file).as_ref() != Some(&self.receipt.stamp)
+        {
+            return Err(RESELECT);
+        }
+        Ok(())
+    }
+
+    pub(in crate::batch) fn bind(&self, digest: &str, proof: &mut Vec<u8>) -> Checked<()> {
+        if digest != self.receipt.sha256 {
+            return Err(RESELECT);
+        }
+        serde_json::to_writer(
+            proof,
+            &("reflexcore.shelf.input.v1", &self.key, &self.receipt),
+        )
+        .map_err(|_| RESELECT)
+    }
+
+    // Do not block inventory edits during decoding or compression. Serialize
+    // the final authorization check and publication with remove/drop.
+    pub(in crate::batch) fn while_current<T>(
+        &self,
+        apply: impl FnOnce() -> Checked<T>,
+    ) -> Checked<T> {
+        self.key.current(|latest| {
+            if latest != &self.receipt {
+                return Err(RESELECT);
+            }
+            apply()
+        })
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]

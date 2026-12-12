@@ -26,10 +26,17 @@ const MISMATCH: &str = "PNG readback did not match the decoded source.";
 const CANCEL: &str = "Cancelled before publication.";
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum Source {
+    Local(PathBuf),
+    Shelf(shelf::inventory::Selection),
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     action: String,
-    source: PathBuf,
+    source: Source,
     folder: PathBuf,
     compression: String,
     expected: Option<String>,
@@ -315,21 +322,26 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     {
         return Err("A Shelf run is only valid on an approved conversion.");
     }
-    let name = req
-        .source
+    let (requested, selection) = match req.source {
+        Source::Local(path) => (path, None),
+        Source::Shelf(key) => {
+            let (path, selected) = key.resolve()?;
+            (path, Some(selected))
+        }
+    };
+    let name = requested
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or(REFUSED)?;
     if !local::index_name(name)
-        || !req
-            .source
+        || !requested
             .extension()
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("webp"))
     {
         return Err(INVALID);
     }
-    let parent = files::batch_folder(req.source.parent().ok_or(REFUSED)?).map_err(|_| REFUSED)?;
+    let parent = files::batch_folder(requested.parent().ok_or(REFUSED)?).map_err(|_| REFUSED)?;
     let folder = files::batch_folder(&req.folder).map_err(|_| REFUSED)?;
     let source = parent.path.join(name);
     let output = folder.path.join(name).with_extension("png");
@@ -348,6 +360,16 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     // oversize inputs. Keep the source and both ancestor chains pinned.
     let pin = local::open(&source, false, 1).map_err(|_| REFUSED)?;
     let identity = ordinary(&pin)?;
+    let directory_id = |dir: &local::Directory| {
+        dir.index_handle()
+            .and_then(local::object_identity)
+            .map(|id| id.parts())
+            .map_err(|_| REFUSED)
+    };
+    let parent_id = directory_id(&parent)?;
+    if let Some(selected) = &selection {
+        selected.check(parent_id, &pin)?;
+    }
     let metadata = pin.metadata().map_err(|_| REFUSED)?;
     let length = metadata.len();
     if !(1..=MAX_SOURCE).contains(&length) {
@@ -365,20 +387,14 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     if bytes.len() as u64 != length {
         return Err(STALE);
     }
-    let directory_id = |dir: &local::Directory| {
-        dir.index_handle()
-            .and_then(local::object_identity)
-            .map(|id| id.parts())
-            .map_err(|_| REFUSED)
-    };
     let digest = format!("{:x}", Sha256::digest(&bytes));
-    let proof = serde_json::to_vec(&(
+    let mut proof = serde_json::to_vec(&(
         "reflexcore.webp-png.v1",
-        &req.source,
+        &requested,
         &req.folder,
         &output,
         &req.compression,
-        directory_id(&parent)?,
+        parent_id,
         directory_id(&folder)?,
         identity.parts(),
         length,
@@ -388,6 +404,9 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
         metadata.file_attributes(),
     ))
     .map_err(|_| REFUSED)?;
+    if let Some(selected) = &selection {
+        selected.bind(&digest, &mut proof)?;
+    }
     let expected = format!("{:x}", Sha256::digest(&proof));
     if convert && req.expected.as_ref() != Some(&expected) {
         return Err(STALE);
@@ -411,6 +430,9 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
         ..Default::default()
     };
     if !convert {
+        if let Some(selected) = &selection {
+            selected.while_current(|| active(stop))?;
+        }
         return Ok(reply);
     }
     let scratch = folder.path.join(format!(
@@ -431,8 +453,16 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     if readback(&source, identity, length)?.1 != digest {
         return Err(STALE);
     }
-    active(stop)?;
-    stage.publish(&reply.output).map_err(|_| EXISTS)?;
+    let mut publish = || {
+        active(stop)?;
+        stage.publish(&reply.output).map_err(|_| EXISTS)
+    };
+    if let Some(selected) = &selection {
+        selected.check(parent_id, &pin)?;
+        selected.while_current(publish)?;
+    } else {
+        publish()?;
+    }
     // Publication is the commit boundary. Do not retry, remove or report
     // cancellation after it, even if the owner disconnects during readback.
     let published = readback(&reply.output, stage_id, reply.output_bytes);
