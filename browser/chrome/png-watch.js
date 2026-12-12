@@ -90,7 +90,8 @@ function next(watch) {
   if (watch.seen.size >= 16 || !watch.remaining) return end(watch, "Watch limit reached. Check the queue in Studio.");
   expect(watch, "observing");
   watch.page.postMessage("next");
-  show("Watching this page. " + watch.seen.size + " sent · " + watch.remaining + " slots left in the Studio rule.");
+  show("Watching this page. " + watch.seen.size + " sent · " + watch.remaining + " slots left in the Studio rule." +
+    (watch.includePhotos ? "" : " PNG only. Set up collection again in Studio to include JPEG and WebP."));
 }
 
 async function receive(watch, reply) {
@@ -101,12 +102,14 @@ async function receive(watch, reply) {
     check(reply.status === "ready" && watch.remaining > 0 && Number.isInteger(reply.min_width) &&
       reply.min_width > 0 && reply.min_width <= 8192);
     watch.minimum = reply.min_width;
+    // Omitted on hosts and saved rules that only authorize PNG.
+    watch.includePhotos = reply.include_photos === true;
     expect(watch, "binding", 8_000);
     await checkTab(watch);
     active(watch);
     const [bound, extra] = await chrome.scripting.executeScript({
       target: { tabId: watch.tab, documentIds: [watch.document] }, world: "ISOLATED",
-      func: inspectPngs, args: ["watch", null, watch.origin, watch.minimum],
+      func: inspectPngs, args: ["watch", null, watch.origin, watch.minimum, watch.includePhotos],
     });
     check(!extra && bound?.frameId === 0 && bound.documentId === watch.document && bound.result === true);
     return;
@@ -130,7 +133,8 @@ async function submit(watch, item) {
   expect(watch, "checking", 5_000);
   const { url, width, height, sampled } = item;
   check(typeof url === "string" && url.startsWith(watch.origin + "/") && url.length <= 480 &&
-    /^\/[a-z0-9._/-]+\.png$/iu.test(url.slice(watch.origin.length)) && !/[^\x21-\x7e]/u.test(url) &&
+    /^\/[a-z0-9._/-]*[a-z0-9._-]\.(?:png|jpe?g|webp)$/iu.test(url.slice(watch.origin.length)) && !/[^\x21-\x7e]/u.test(url) &&
+    (watch.includePhotos || /\.png$/iu.test(url)) &&
     Number.isInteger(width) && width >= watch.minimum && width <= 8192 &&
     Number.isInteger(height) && height > 0 && height <= 8192 && width * height <= 8_000_000 &&
     watch.seen.size < 16 && !watch.seen.has(url) && Number.isSafeInteger(sampled));
@@ -142,7 +146,7 @@ async function submit(watch, item) {
   expect(watch, "submitted", 8_000);
   watch.native.postMessage({ schema, operation: "png", session: watch.session, tab: watch.tab,
     document: watch.document, sampled, url, width, height });
-  show("Watching this page. Sent a PNG address. Check the result in Studio.");
+  show("Watching this page. Sent an image address. Check the result in Studio.");
 }
 
 function control(port, request) {

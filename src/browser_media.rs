@@ -1,9 +1,11 @@
-//! Individually approved PNG transfers. Studio authorizes the selected document,
+//! Approved static image transfers. Studio authorizes the selected document,
 //! its same-origin currentSrc and destination. The native worker independently
 //! restricts transport, publication and readback. It never uses browser cookies.
 mod journal;
+mod photo;
 mod queue;
 use crate::{local_files as scope, task_integrity};
+use photo::Format;
 pub(crate) use queue::{automatic::watch_page, command};
 use queue::{Queue, MAX_JOBS};
 use reqwest::{header, Client, StatusCode, Url};
@@ -23,10 +25,10 @@ const BYTE_LIMIT: u64 = 8 * 1024 * 1024;
 const PIXEL_LIMIT: u64 = 8_000_000;
 const UNSAFE_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
 const CANCEL: &str = "Download cancelled.";
-const INVALID: &str = "Select a static PNG within the size and pixel limits.";
+const INVALID: &str = "Choose a complete, static PNG, JPEG or WebP up to 8 MiB and 8 megapixels.";
 const NETWORK: &str = "The image could not be retrieved directly.";
-const COLLISION: &str = "Choose a new PNG name. The destination already exists.";
-const TARGET: &str = "Choose an accessible local folder and a PNG file name.";
+const COLLISION: &str = "Choose a new name. The destination already exists.";
+const TARGET: &str = "Choose an accessible local folder and keep the original image format.";
 const WRITE: &str = "The temporary image could not be saved or verified.";
 type Checked<T> = Result<T, &'static str>;
 
@@ -76,20 +78,7 @@ fn read_request(input: impl BufRead) -> Checked<Request> {
         return Err(bad);
     }
     let req: Request = serde_json::from_slice(&line).map_err(|_| bad)?;
-    if !(1..=8192).contains(&req.width)
-        || !(1..=8192).contains(&req.height)
-        || u64::from(req.width) * u64::from(req.height) > PIXEL_LIMIT
-    {
-        return Err(INVALID);
-    }
-    if !req
-        .output
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
-    {
-        return Err(TARGET);
-    }
+    req.source()?;
     Ok(req)
 }
 
@@ -97,7 +86,7 @@ pub(crate) fn valid_candidate(url: &str) -> bool {
     source(url).is_ok()
 }
 
-fn source(value: &str) -> Checked<Url> {
+fn source(value: &str) -> Checked<(Url, Format)> {
     // currentSrc is already an absolute, serialized URL. Refuse alternate
     // spellings of loopback, userinfo, local names and signed/query URLs.
     let bad = "Choose a direct public HTTPS image or an approved local test image.";
@@ -106,8 +95,9 @@ fn source(value: &str) -> Checked<Url> {
     }
     let url = Url::parse(value).map_err(|_| bad)?;
     let host = url.host_str().ok_or(bad)?;
+    let name = url.path().rsplit('/').next().ok_or(bad)?;
+    let format = Format::from_path(Path::new(name)).map_err(|_| bad)?;
     if value != url.as_str()
-        || !url.path().to_ascii_lowercase().ends_with(".png")
         || !url
             .path()
             .bytes()
@@ -118,7 +108,7 @@ fn source(value: &str) -> Checked<Url> {
         return Err(bad);
     }
     if url.scheme() == "http" && host == "127.0.0.1" && url.port().is_some_and(|p| p >= 1024) {
-        return Ok(url);
+        return Ok((url, format));
     }
     let suffix = host.rsplit_once('.').ok_or(bad)?.1;
     if url.scheme() != "https"
@@ -153,7 +143,7 @@ fn source(value: &str) -> Checked<Url> {
     {
         return Err(bad);
     }
-    Ok(url)
+    Ok((url, format))
 }
 
 fn public_ipv4(ip: Ipv4Addr) -> bool {
@@ -191,6 +181,7 @@ fn pin(addresses: impl Iterator<Item = SocketAddr>) -> Checked<SocketAddr> {
 }
 
 fn check_headers(
+    format: Format,
     status: StatusCode,
     headers: &header::HeaderMap,
     length: Option<u64>,
@@ -201,7 +192,7 @@ fn check_headers(
         || headers.contains_key(header::CONTENT_ENCODING)
         || !types
             .next()
-            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"image/png"))
+            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(format.mime().as_bytes()))
         || types.next().is_some()
         || length.is_some_and(|n| !(1..=BYTE_LIMIT).contains(&n))
     {
@@ -210,7 +201,7 @@ fn check_headers(
     Ok(())
 }
 
-async fn get(url: Url) -> Checked<reqwest::Response> {
+async fn get(url: Url, format: Format) -> Checked<reqwest::Response> {
     let host = url.host_str().ok_or(NETWORK)?;
     let mut client = Client::builder()
         .http1_only()
@@ -232,7 +223,7 @@ async fn get(url: Url) -> Checked<reqwest::Response> {
         .build()
         .map_err(|_| NETWORK)?
         .get(url)
-        .header(header::ACCEPT, "image/png")
+        .header(header::ACCEPT, format.mime())
         .header(header::ACCEPT_ENCODING, "identity")
         .send()
         .await
@@ -241,6 +232,7 @@ async fn get(url: Url) -> Checked<reqwest::Response> {
         return Err(NETWORK);
     }
     check_headers(
+        format,
         response.status(),
         response.headers(),
         response.content_length(),
@@ -369,11 +361,11 @@ async fn save(
     stop: &watch::Receiver<()>,
 ) -> Checked<Reply> {
     let req = &job.request;
-    let url = source(&req.url)?;
+    let (url, format) = req.source()?;
     let (parent, output) = destination(&req.output)?;
     job.check_parent(&parent)?;
     active(stop)?;
-    let mut response = get(url).await?;
+    let mut response = get(url, format).await?;
     active(stop)?;
     let expected = response.content_length();
     let scratch = output.with_file_name(format!(".reflex-media-{}.partial", job.id));
@@ -400,7 +392,7 @@ async fn save(
         sha256: format!("{:x}", hash.finalize()),
     };
     let file = witness.verify(&stage.path, identity)?;
-    check_png(BufReader::new(file), req.width, req.height, stop)?;
+    req.check_image(file, stop)?;
     active(stop)?;
     // Inspect an existing name only on the exact authorized path. Never
     // hydrate offline cloud files, replace a collision or follow a reparse point.
@@ -414,7 +406,7 @@ async fn save(
             let file = scope::open_for_readback(&output).map_err(|_| COLLISION)?;
             witness.verify_file(file, existing).map_err(|_| COLLISION)?;
             active(stop)?;
-            return Ok(witness.reply("duplicate", "An identical PNG already exists."));
+            return Ok(witness.reply("duplicate", "An identical image already exists."));
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(_) => return Err(COLLISION),
@@ -430,7 +422,7 @@ async fn save(
         reply.status = "unconfirmed";
         return Ok(reply);
     }
-    Ok(witness.reply("verified", "Saved and verified the selected PNG."))
+    Ok(witness.reply("verified", "Saved and verified the selected image."))
 }
 
 fn execute() -> Checked<Reply> {
@@ -484,9 +476,12 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn only_direct_png_sources_and_explicit_owned_loopback_ports() {
+    fn only_direct_image_sources_and_explicit_owned_loopback_ports() {
         for url in [
             "https://img.example.org/image-1.0.PNG",
+            "https://img.example.org/photo.JPG",
+            "https://img.example.org/photo.jpeg",
+            "https://img.example.org/pic.WeBp",
             "http://127.0.0.1:1024/assets/a_b.png",
         ] {
             assert!(valid_candidate(url), "{url}");
@@ -508,6 +503,9 @@ mod tests {
             "https://img.example.org/a%2Fb.png",
             "https://img.example.org/a/../b.png",
             "https://img.example.org/a.png.exe",
+            "https://img.example.org/a.gif",
+            "https://img.example.org/a.jpg/",
+            "https://img.example.org/a.webp?key=private",
             "data:image/png;base64,",
         ] {
             assert!(!valid_candidate(url), "{url}");
@@ -542,27 +540,47 @@ mod tests {
     }
 
     #[test]
-    fn only_complete_identity_png_responses_under_the_cap() {
+    fn only_complete_single_type_responses_matching_the_image_format_under_the_cap() {
         let mut headers = header::HeaderMap::new();
+        for expected in [Format::Jpeg, Format::Webp, Format::Png] {
+            headers.insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static(expected.mime()),
+            );
+            for claimed in [Format::Jpeg, Format::Webp, Format::Png] {
+                assert_eq!(
+                    check_headers(claimed, StatusCode::OK, &headers, Some(123)).is_ok(),
+                    claimed == expected
+                );
+            }
+        }
         headers.insert(
             header::CONTENT_TYPE,
             header::HeaderValue::from_static("image/png"),
         );
-        assert!(check_headers(StatusCode::OK, &headers, None).is_ok());
-        assert!(check_headers(StatusCode::OK, &headers, Some(BYTE_LIMIT)).is_ok());
-        assert!(check_headers(StatusCode::OK, &headers, Some(BYTE_LIMIT + 1)).is_err());
-        assert!(check_headers(StatusCode::FOUND, &headers, Some(123)).is_err());
-        assert!(check_headers(StatusCode::PARTIAL_CONTENT, &headers, Some(123)).is_err());
+        assert!(check_headers(Format::Png, StatusCode::OK, &headers, None).is_ok());
+        assert!(check_headers(Format::Png, StatusCode::OK, &headers, Some(BYTE_LIMIT)).is_ok());
+        assert!(
+            check_headers(Format::Png, StatusCode::OK, &headers, Some(BYTE_LIMIT + 1)).is_err()
+        );
+        assert!(check_headers(Format::Png, StatusCode::FOUND, &headers, Some(123)).is_err());
+        assert!(check_headers(
+            Format::Png,
+            StatusCode::PARTIAL_CONTENT,
+            &headers,
+            Some(123)
+        )
+        .is_err());
         headers.append(
             header::CONTENT_TYPE,
             header::HeaderValue::from_static("image/png"),
         );
-        assert!(check_headers(StatusCode::OK, &headers, None).is_err());
+        assert!(check_headers(Format::Png, StatusCode::OK, &headers, None).is_err());
         headers.insert(
             header::CONTENT_TYPE,
             header::HeaderValue::from_static("text/html"),
         );
-        assert!(check_headers(StatusCode::OK, &headers, None).is_err());
+        assert!(check_headers(Format::Png, StatusCode::OK, &headers, None).is_err());
     }
 
     #[test]
@@ -570,11 +588,17 @@ mod tests {
         let valid = r#"{"url":"https://example.org/a.png","output":"C:\\tmp\\a.png","width":4000,"height":2000}"#;
         assert!(read_request(format!("{valid}\n").as_bytes()).is_ok());
         assert!(read_request(valid.as_bytes()).is_err());
+        let alias = valid
+            .replacen("a.png", "x.JPEG", 1)
+            .replace("a.png", "x.jpg");
+        assert!(read_request(format!("{alias}\n").as_bytes()).is_ok());
         for malformed in [
             valid.replace("4000", "4001"),
             valid.replace("2000", "0"),
             valid.replace("4000", "8193"),
             valid.replace("a.png", "a.exe"),
+            valid.replacen("a.png", "a.jpg", 1),
+            valid.replacen("a.png", "a.webp", 1),
             valid.replace("4000", r#"4000,"extra":0"#),
             valid.replace("4000", r#"4000,"width":1"#),
             format!("{:width$}{valid}", "", width = REQUEST_LIMIT),

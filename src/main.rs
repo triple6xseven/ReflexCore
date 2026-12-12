@@ -89,7 +89,7 @@ COMMANDS:
   flow <command>   Validate/run local UI automation scenarios
   agent <command>  Plan and run verified goal skills
   files <command>  Index and search an explicitly selected local folder (JSON stdin)
-  browser save-png  Save one explicitly approved direct PNG (Windows, JSON stdin)
+  browser save-png  Save one approved PNG, JPEG or static WebP (Windows, JSON stdin)
   browser queue-png | media-status | recover-png | pause-media | resume-media | stop-media | run-media | auto-enable | auto-disable
   handoff <folder> <checklist.json> <new-report.json>  Verify a handoff folder
   unified <command>  Bounded CS16 goal coordinator (no SendInput)

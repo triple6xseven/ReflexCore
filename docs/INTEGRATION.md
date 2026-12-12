@@ -4,7 +4,7 @@ The development baseline is qualified main. The integration branch records the e
 
 ## Current status
 
-[Browser Intelligence](CHROME-LOCAL-PAGE.md) enters through Studio Agent and the unpacked Chrome extension. Window observations and local heading effects use separate pipes and authorizations. The bounded window summary is outside the saved-text skill admission contract. No automatic download, filesystem indexing or remote MCP access follows from a browser pairing. [One-page PNG collection](CHROME-LOCAL-PAGE.md#automatically-collect-pngs-from-one-page) requires a separate folder and origin grant in Studio and a fresh toolbar action. The native queue shares the same publication and recovery logic with manual downloads.
+[Browser Intelligence](CHROME-LOCAL-PAGE.md) enters through Studio Agent and the unpacked Chrome extension. Window observations and local heading effects use separate pipes and authorizations. The bounded window summary is outside the saved-text skill admission contract. No automatic download, filesystem indexing or remote MCP access follows from a browser pairing. [One-page image collection](CHROME-LOCAL-PAGE.md#automatically-collect-images-from-one-page) requires a separate folder and origin grant in Studio and a fresh toolbar action. The native queue shares the same publication and recovery logic with manual downloads.
 
 [Windows Preview 4](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4) was built from `bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53`. The [technical overview](TECHNICAL-OVERVIEW.md) explains the present execution path and the research program.
 

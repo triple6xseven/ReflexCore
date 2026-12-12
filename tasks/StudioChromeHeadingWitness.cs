@@ -91,8 +91,8 @@ public static class StudioChromeHeadingWitness
     {
         var review = Find<Button>(window, "Review Chrome image");
         var cancel = Find<Button>(window, "Cancel check");
-        var save = Find<Button>(window, "Save PNG\u2026");
-        var queue = Find<Button>(window, "Queue PNG\u2026");
+        var save = Find<Button>(window, "Save image\u2026");
+        var queue = Find<Button>(window, "Queue image\u2026");
         var automatic = Find<Button>(window, "Set up auto collection\u2026");
         // Expansion updates IsVisible during layout. Use the existing dispatcher deadline for all controls.
         if (review == null || cancel == null || save == null || queue == null || automatic == null) return false;
@@ -113,8 +113,12 @@ public static class StudioChromeHeadingWitness
         }
         if (stage != 3 || cancel.IsEnabled || save?.IsEnabled != true || !queue.IsEnabled || !automatic.IsEnabled) return false;
         var result = Find<TextBlock>(window, "Chrome image selection");
-        if (result == null || !result.Text.Contains("64 \u00d7 32") || !result.Text.Contains("Quality unknown") ||
-            !result.Text.EndsWith("\n" + Environment.GetEnvironmentVariable("REFLEXCORE_EXPECTED_MEDIA_URL"), StringComparison.Ordinal))
+        string url = Environment.GetEnvironmentVariable("REFLEXCORE_EXPECTED_MEDIA_URL");
+        string expected = Regex.IsMatch(url, @"\.jpe?g$", RegexOptions.IgnoreCase) ? "JPEG"
+            : url.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "WebP" : "PNG";
+        if (result == null || !result.Text.StartsWith("Expected " + expected + " ", StringComparison.Ordinal) ||
+            !result.Text.Contains("64 \u00d7 32") || !result.Text.Contains("Quality unknown") ||
+            !result.Text.EndsWith("\n" + url, StringComparison.Ordinal))
             throw new InvalidOperationException("Studio did not show the selected image and its quality limits.");
         // A verified selection is not authorization to open a save dialog or write a file.
         return true;

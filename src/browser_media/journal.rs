@@ -1,5 +1,5 @@
 //! Windows current-user journal. Only this small application-owned file can
-//! be replaced. The PNG writer always uses a separate no-replace handle.
+//! be replaced. The image writer always uses a separate no-replace handle.
 use super::*;
 use std::fs::{self, OpenOptions, TryLockError};
 use std::os::windows::fs::OpenOptionsExt;

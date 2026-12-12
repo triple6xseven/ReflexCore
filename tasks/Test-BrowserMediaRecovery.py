@@ -1,6 +1,7 @@
-"""Check native PNG recovery and queue controls with a disposable Windows profile."""
+"""Check native image recovery and queue controls with a disposable Windows profile."""
 
 import argparse
+import base64
 from collections import Counter
 from contextlib import contextmanager
 import ctypes
@@ -71,6 +72,21 @@ def qualify(exe, work):
     base = [str(exe), "browser"]
     samples = {"/red.png": png((230, 40, 35)), "/blue.png": png((15, 60, 200))}
     samples["/slow.png"] = samples["/red.png"]
+    # Solid 64 x 32 RGB samples encoded offline with Pillow. No image library
+    # or network dependency for the Windows acceptance harness.
+    jpeg = base64.b64decode(
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHB"
+        "wgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIy"
+        "MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAgAEADASIAAhEBAx"
+        "EB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAA"
+        "AAAAAAAAAAAAAAb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCYCiR4AAAAAAAAAA"
+        "AAAD//2Q==")
+    webp = base64.b64decode(
+        "UklGRkwAAABXRUJQVlA4IEAAAACQAwCdASpAACAAPm02mEikIyKhJAgAgA2JZwB2APwAAEEaSMNAAP"
+        "6uF//+IZ6PUvD///OwWqs32v9YQcI4AAAA")
+    samples.update({"/photo.jpg": jpeg, "/photo.jpeg": jpeg, "/photo.webp": webp,
+                    "/wrong.jpg": webp, "/wrong.webp": jpeg, "/mime.webp": webp,
+                    "/short.jpg": jpeg[:72], "/short.webp": webp[:42]})
     calls = Counter()
     release = Event()
 
@@ -85,7 +101,9 @@ def qualify(exe, work):
                 return
             image = samples[self.path]
             self.send_response(200)
-            self.send_header("Content-Type", "image/png")
+            mime = {".webp": "image/webp", ".jpeg": "image/jpeg", ".jpg": "image/jpeg"}
+            self.send_header("Content-Type", "image/jpeg" if self.path == "/mime.webp"
+                             else mime.get(Path(self.path).suffix, "image/png"))
             self.send_header("Content-Length", str(len(image)))
             self.end_headers()
             if self.path == "/slow.png":
@@ -96,7 +114,8 @@ def qualify(exe, work):
             self.wfile.write(image)
 
     def wire(name, source):
-        data = dict(url=f"http://127.0.0.1:{server.server_port}/{source}.png",
+        address = source if "." in source else source + ".png"
+        data = dict(url=f"http://127.0.0.1:{server.server_port}/{address}",
                     output=str(folder / name), width=64, height=32)
         return (json.dumps(data) + "\n").encode()
 
@@ -254,7 +273,52 @@ def qualify(exe, work):
             require(not final["active"] and job(final, "active-stop.png")["status"] == "cancelled"
                     and set(folder.iterdir()) == live_before and calls == expected,
                     "Concurrent ownership, stop or stage cleanup failed")
-            return dict(active_stop=True, downloads=dict(calls), png_sha256={k: digest(v) for k, v in samples.items()},
+            for name, source in (("saved.jpg", "photo.jpeg"), ("saved.jpeg", "photo.jpg"),
+                                 ("saved.webp", "photo.webp")):
+                with manual(name, source) as child:
+                    result = receipt(child, "verified")
+                data = samples["/" + source]
+                artifact = folder / name
+                require(artifact.read_bytes() == data and result["sha256"] == digest(data)
+                        and result["bytes"] == len(data), "Photo changed during publication")
+                prior = artifact.stat()
+                with manual(name, source) as child:
+                    receipt(child, "duplicate")
+                require(os.path.samestat(prior, artifact.stat()) and artifact.read_bytes() == data,
+                        "Duplicate photo replaced an existing file")
+            for name, source in (("wrong.jpg", "wrong.jpg"), ("wrong.webp", "wrong.webp"),
+                                 ("mime.webp", "mime.webp"), ("short.jpg", "short.jpg"),
+                                 ("short.webp", "short.webp"), ("renamed.png", "photo.webp")):
+                previous = set(folder.iterdir())
+                with manual(name, source) as child:
+                    receipt(child, "failed")
+                require(set(folder.iterdir()) == previous and not (folder / name).exists(),
+                        "Rejected image was published or left an incomplete file")
+            # Stop above is persistent. Foreground saves must not resume a
+            # background worker or grant an implicit retry of cancelled jobs.
+            photos = ("photo.jpg", "photo.webp")
+            before = calls.copy()
+            for name in photos:
+                control("queue-png", wire(name, name))
+            control("run-media")
+            waiting = control("media-status")
+            require(waiting["paused"] and not waiting["active"] and calls == before
+                    and all(job(waiting, name)["status"] == "queued"
+                            and not (folder / name).exists() for name in photos),
+                    "A photo escaped the stopped queue")
+            require(not control("resume-media")["paused"], "Photo queue did not resume")
+            control("run-media")
+            recovered = control("recover-png")
+            require(calls == before + Counter("/" + name for name in photos),
+                    "Unexpected request or retry while resuming photos")
+            for name in photos:
+                require(job(recovered, name)["status"] == "verified"
+                        and (folder / name).read_bytes() == samples["/" + name],
+                        "Photo queue or recovery returned incorrect results")
+            return dict(active_stop=True, downloads=dict(calls),
+                        photo_manual=3, photo_rejections=6, photo_queue=2,
+                        photo_sha256={"jpg": digest(jpeg), "webp": digest(webp)},
+                        png_sha256={k: digest(v) for k, v in samples.items() if k.endswith(".png")},
                         interrupted=interrupted["status"], verified_queue=len(ids),
                         duplicate_preserved=True, collision_preserved=True, stopped=True)
         finally:

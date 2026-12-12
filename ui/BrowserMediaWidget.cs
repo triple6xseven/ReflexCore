@@ -217,15 +217,24 @@ public sealed partial class StudioWindow
             table.ItemsSource = rows;
             AutomationProperties.SetName(table, "Recent media jobs");
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-            foreach (var (label, property, width) in new[] {
-                ("Status", "Status", 98), ("File", "Name", 0), ("Bytes", "Bytes", 80), ("Pixels", "Pixels", 94) })
+            foreach (var (label, property) in new[] {
+                ("Status", "Status"), ("File", "Name"), ("Bytes", "Bytes"), ("Pixels", "Pixels") })
             {
                 var column = new DataGridTextColumn
                 {
                     Header = label, Binding = new Binding(property) { StringFormat = property == "Bytes" ? "{0:N0}" : null, TargetNullValue = "—" },
-                    MinWidth = 65, CanUserSort = property != "Pixels",
-                    Width = width == 0 ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(width)
+                    MinWidth = property == "Name" ? 100 : 52, CanUserSort = property != "Pixels",
+                    Width = property == "Name" ? new DataGridLength(1, DataGridLengthUnitType.Star) : DataGridLength.Auto
                 };
+                // Leave room for the original format at narrow widths. The row
+                // tooltip retains the full name for exceptionally long paths.
+                if (property == "Name")
+                    column.ElementStyle = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle)
+                    {
+                        Setters = { new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap),
+                            new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis),
+                            new Setter(MaxHeightProperty, 40.0) }
+                    };
                 if (label != "Status" && !WidgetSettings.Bool(saved, label, true)) column.Visibility = Visibility.Collapsed;
                 table.Columns.Add(column);
             }
@@ -293,13 +302,13 @@ public sealed partial class StudioWindow
                 fullscreen.Start();
                 _ = Update("media-status");
             };
-            // SizeToContent can move a compact or indicator window to the
-            // Windows cascade position after Loaded. Restore the saved pixel
-            // bounds once after the first layout, never on later queue updates.
-            if (mode != 0) ContentRendered += RestoreAutoSizedPosition;
-            void RestoreAutoSizedPosition(object sender, EventArgs args)
+            // Windows can still apply its cascade position after Loaded,
+            // including on the resizable table. Reapply the saved pixel bounds
+            // once after the initial render, never on later queue updates.
+            ContentRendered += RestoreInitialPosition;
+            void RestoreInitialPosition(object sender, EventArgs args)
             {
-                ContentRendered -= RestoreAutoSizedPosition;
+                ContentRendered -= RestoreInitialPosition;
                 if (!closed && WindowState == WindowState.Normal) Place(saved);
             }
             Closing += (_, _) => Remember();
@@ -492,9 +501,9 @@ public sealed partial class StudioWindow
                 string state = report.Paused ? (report.Active ? "Pausing" : "Paused") : report.Active ? "Running" : "Idle";
                 Describe($"{state}  ·  {queued} queued  ·  {jobs.Count(item => item.Status == "verified")} verified");
                 var current = jobs.FirstOrDefault(item => item.Status is "downloading" or "verifying") ?? jobs.FirstOrDefault();
-                latest.Text = current == null ? "Add a PNG from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
-                latest.ToolTip = current?.Reason;
-                empty.Text = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review a PNG." : report.Automatic;
+                latest.Text = current == null ? "Add an image from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
+                latest.ToolTip = current == null ? null : $"{current.Name}\n{current.Reason}";
+                empty.Text = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review an image." : report.Automatic;
                 empty.Visibility = mode == 0 && current == null ? Visibility.Visible : Visibility.Collapsed;
                 table.Visibility = mode == 0 && current != null ? Visibility.Visible : Visibility.Collapsed;
                 rows.Clear();

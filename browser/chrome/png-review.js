@@ -1,6 +1,6 @@
 // An isolated-world lease keeps only the exact DOM nodes in the current document.
 // The popup holds the review list. Neither side persists a media address.
-export function inspectPngs(action, session, origin, index) {
+export function inspectPngs(action, session, origin, index, includePhotos) {
   const name = "__reflexCorePngReviewV1";
   const old = globalThis[name];
   function release() {
@@ -20,7 +20,8 @@ export function inspectPngs(action, session, origin, index) {
         !node.complete || node.isContentEditable || node.closest("form, button, select, [contenteditable]")) return null;
     const { naturalWidth: width, naturalHeight: height, currentSrc: url } = node;
     if (!url || url.length > 480 || !url.startsWith(origin + "/") ||
-        !/^\/[a-z0-9._/-]+\.png$/iu.test(url.slice(origin.length)) || /[^\x21-\x7e]/u.test(url) ||
+        !/^\/[a-z0-9._/-]*[a-z0-9._-]\.(?:png|jpe?g|webp)$/iu.test(url.slice(origin.length)) || /[^\x21-\x7e]/u.test(url) ||
+        (action === "watch" && includePhotos !== true && !/\.png$/iu.test(url)) ||
         !width || !height || width > 8192 || height > 8192 || width * height > 8_000_000 ||
         !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
     const box = node.getBoundingClientRect();
@@ -183,7 +184,7 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
   const list = document.getElementById("png-list");
   const results = document.getElementById("png-results");
   const changed = "The image changed. Scan this page again.";
-  const prompt = "Review a direct PNG from this page.";
+  const prompt = "Review an image from this page.";
   let current;
 
   async function inspect(state, action, index = -1) {
@@ -240,7 +241,8 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
         state.selected = index;
         send.disabled = false;
       });
-      label.append(radio, item.width + " × " + item.height + " · " + item.url.slice(page.origin.length));
+      const format = /\.png$/iu.test(item.url) ? "PNG" : /\.webp$/iu.test(item.url) ? "WebP" : "JPEG";
+      label.append(radio, format + " · " + item.width + " × " + item.height + " · " + item.url.slice(page.origin.length));
       results.append(label);
     });
     status.textContent = (results.childElementCount ? "Choose an image to send for review." :
@@ -263,7 +265,7 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
       await checkTarget(state.controller.signal);
       if (state !== current) return;
       if (!response?.items?.length) {
-        clear(response?.partial ? "No direct PNGs in the scanned area." : "No eligible visible PNGs on this page.");
+        clear(response?.partial ? "No eligible images in the scanned area." : "No eligible visible images on this page.");
         return;
       }
       clearTimeout(state.timer);
@@ -311,7 +313,7 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
       await sendSelection(signal, verify);
       if (state === current) clear("Studio received the selection for review.");
     } catch {
-      if (state === current) clear(invalid ? changed : "No confirmation. Start PNG review in Studio and scan again.");
+      if (state === current) clear(invalid ? changed : "No confirmation. Choose Review Chrome image in Studio and scan again.");
     } finally {
       clearTimeout(timer);
     }

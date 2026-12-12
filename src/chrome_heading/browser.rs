@@ -220,6 +220,10 @@ mod tests {
         assert!(observation(&wire, NONCE, NOW).is_err());
         assert!(image_selection(&wire, NONCE, NOW + 5001).is_err());
         assert!(image_selection(&wire, &"a".repeat(32), NOW).is_err());
+        for suffix in ["jpg", "JPEG", "webp"] {
+            item["url"] = json!(format!("https://example.com/image.{suffix}"));
+            assert!(image_selection(&serde_json::to_vec(&item).unwrap(), NONCE, NOW).is_ok());
+        }
         item["url"] = json!("https://example.com/image.png?key=private");
         assert!(image_selection(&serde_json::to_vec(&item).unwrap(), NONCE, NOW).is_err());
     }
