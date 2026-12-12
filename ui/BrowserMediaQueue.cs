@@ -38,14 +38,14 @@ public sealed partial class StudioWindow
 
         // A view over native positions. Keep recent history in receipt order.
         public IEnumerable<MediaQueueJob> ByDownload => Jobs.OrderBy(job =>
-            job.Status is "downloading" or "verifying" ? 0 : job.Position > 0 ? job.Position : int.MaxValue);
+            job.Status is "downloading" or "verifying" or "cancelling" ? 0 : job.Position > 0 ? job.Position : int.MaxValue);
     }
 
     internal static async Task<MediaQueueState> MediaCommand(string root, string operation, byte[] request = null)
     {
         if (operation is not ("media-status" or "recover-png" or "queue-png" or "auto-enable" or "auto-disable" or
-            "pause-media" or "resume-media" or "stop-media" or "media-priority") ||
-            (operation is "queue-png" or "auto-enable" or "media-priority") != (request != null))
+            "pause-media" or "resume-media" or "stop-media" or "media-priority" or "cancel-media") ||
+            (operation is "queue-png" or "auto-enable" or "media-priority" or "cancel-media") != (request != null))
             throw new ArgumentException();
         const int limit = 128 * 1024;
         var reply = await MediaReply(root, operation, request, limit, operation == "recover-png" ? 60000 : 10000, default);
@@ -97,14 +97,15 @@ public sealed partial class StudioWindow
                 !row.TryGetValue("channel", out var mode) || mode is not string channel ||
                 channel is not ("manual" or "queue" or "automatic") ||
                 !row.TryGetValue("status", out var stage) || stage is not string state ||
-                state is not ("queued" or "downloading" or "verifying" or "verified" or "duplicate" or
+                state is not ("queued" or "downloading" or "verifying" or "cancelling" or "verified" or "duplicate" or
                     "interrupted" or "unconfirmed" or "cancelled" or "failed") ||
                 !row.TryGetValue("priority", out var rank) || rank is not string priority ||
                 priority is not ("high" or "normal" or "low") ||
                 !row.TryGetValue("position", out var order) || order is not int position ||
                 (state == "queued" ? position < 1 || position > jobs.Length || !positions.Add(position)
                     : position != 0 || priority != "normal") ||
-                (state == "queued" && channel == "manual") ||
+                (state is "queued" or "cancelling" && channel == "manual") ||
+                (state == "cancelling" && !active) ||
                 !row.TryGetValue("reason", out var detail) || detail is not string description ||
                 !row.TryGetValue("bytes", out var size) || size is not int bytes || bytes is < 0 or > 8388608 ||
                 (bytes == 0 && state is ("verified" or "duplicate")) ||
@@ -121,15 +122,20 @@ public sealed partial class StudioWindow
         return report;
     }
 
-    static async Task<MediaQueueState> ChangeMediaPriority(string root, MediaQueueJob job, string priority)
+    static async Task<MediaQueueState> EditMediaJob(string root, string operation, MediaQueueJob job, string priority)
     {
-        if (job.Status != "queued" || priority is not ("high" or "normal" or "low"))
+        var cancel = operation == "cancel-media";
+        if (cancel ? job.Channel == "Manual" || job.Status is not ("queued" or "downloading") || priority != null :
+            operation != "media-priority" || job.Status != "queued" || priority is not ("high" or "normal" or "low"))
             throw new InvalidDataException();
-        var json = new JavaScriptSerializer().Serialize(new { id = job.Id, priority });
+        var json = new JavaScriptSerializer().Serialize(cancel
+            ? (object)new { id = job.Id, status = job.Status } : new { id = job.Id, priority });
         try
         {
-            var state = await MediaCommand(root, "media-priority", Encoding.UTF8.GetBytes(json + "\n"));
-            if (!state.Jobs.Any(j => j.Id == job.Id && j.Status == "queued" && j.Priority == priority))
+            var state = await MediaCommand(root, operation, Encoding.UTF8.GetBytes(json + "\n"));
+            if (!state.Jobs.Any(j => j.Id == job.Id && j.Name == job.Name && j.Channel == job.Channel &&
+                (cancel ? j.Status == (job.Status == "queued" ? "cancelled" : "cancelling") :
+                    j.Status == "queued" && j.Priority == priority)))
                 throw new InvalidDataException();
             return state;
         }
@@ -138,29 +144,33 @@ public sealed partial class StudioWindow
             // A worker can claim this ID while the menu is open. Never replay a
             // write against a row index, filename or substitute download.
             var fresh = await MediaCommand(root, "media-status");
-            fresh.Warning = error is MediaCommandException ? error.Message : "Priority unconfirmed. Check the refreshed queue.";
+            fresh.Warning = error is MediaCommandException ? error.Message : "Change unconfirmed. Check the refreshed queue.";
             return fresh;
         }
     }
 
-    static Button PriorityButton(Window owner, MediaQueueJob job, bool compact, Action<string> change)
+    static Button JobButton(Window owner, MediaQueueJob job, bool compact, Action<string> change, Action cancel)
     {
+        bool pending = job.Status == "queued";
         string label = job.Priority == "high" ? "High" : job.Priority == "low" ? "Low" : "Normal";
         var button = new Button
         {
-            Content = compact ? $"#{job.Position} · {label} ▾" : $"Priority · {label} ▾",
+            Content = !pending ? "Downloading ▾" : compact ? $"#{job.Position} · {label} ▾" : $"Priority · {label} ▾",
             Padding = new Thickness(7, 3, 7, 3), MinHeight = 27,
             ToolTip = $"#{job.Position} in queue · {label} priority\nChange the waiting order. The current download continues."
         };
         button.SetResourceReference(StyleProperty, "LivingButton");
-        AutomationProperties.SetName(button, $"Priority for {job.Name}, {label}, queue position {job.Position}");
+        if (!pending) button.ToolTip = "Stop just this background download.";
+        else button.ToolTip += "\nYou can also cancel this job.";
+        AutomationProperties.SetName(button, pending ? $"Priority for {job.Name}, {label}, queue position {job.Position}"
+            : $"Download actions for {job.Name}");
         button.Click += (_, _) =>
         {
             var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom,
                 FontFamily = owner.FontFamily, FontSize = owner.FontSize };
             menu.Resources.MergedDictionaries.Add(owner.Resources);
             menu.SetResourceReference(StyleProperty, "HistoryMenu");
-            foreach (string option in new[] { "High", "Normal", "Low" })
+            foreach (string option in pending ? new[] { "High", "Normal", "Low" } : Array.Empty<string>())
             {
                 string value = option.ToLowerInvariant();
                 var item = new MenuItem { Header = (value == job.Priority ? "✓  " : "     ") + option + " priority",
@@ -170,6 +180,12 @@ public sealed partial class StudioWindow
                 item.Click += (_, _) => { if (value != job.Priority) change(value); };
                 menu.Items.Add(item);
             }
+            if (pending) menu.Items.Add(new Separator());
+            var stop = new MenuItem { Header = "Cancel this download" };
+            stop.SetResourceReference(StyleProperty, "HistoryItem");
+            AutomationProperties.SetName(stop, "Cancel this download");
+            stop.Click += (_, _) => cancel();
+            menu.Items.Add(stop);
             button.ContextMenu = menu;
             menu.IsOpen = true;
         };
@@ -277,7 +293,7 @@ public sealed partial class StudioWindow
             filename.IndexOf(input.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0 && (selected switch
             {
                 1 => status == "queued",
-                2 => status is "downloading" or "verifying",
+                2 => status is "downloading" or "verifying" or "cancelling",
                 3 => status == "verified",
                 4 => status is "interrupted" or "unconfirmed" or "failed",
                 5 => status == "duplicate",
@@ -390,12 +406,13 @@ public sealed partial class StudioWindow
                 var name = Heading($"{prefix}   ·   {job.Name}", 13);
                 name.TextWrapping = TextWrapping.Wrap;
                 name.ToolTip = "Job " + job.Id;
-                if (job.Position > 0 || job.Status == "verified")
+                if (job.Position > 0 || job.Status == "verified" || (job.Status == "downloading" && job.Channel != "Manual"))
                 {
                     var row = new DockPanel();
                     Button action;
-                    if (job.Position > 0)
-                        action = PriorityButton(this, job, false, value => _ = Update("media-priority", job, value));
+                    if (job.Status != "verified")
+                        action = JobButton(this, job, false, value => _ = Update("media-priority", job, value),
+                            () => _ = Update("cancel-media", job));
                     else
                     {
                         action = LivingButton("Add to Shelf", () =>
@@ -435,13 +452,14 @@ public sealed partial class StudioWindow
             try
             {
                 var state = job == null ? await MediaCommand(projectRoot, command)
-                    : await ChangeMediaPriority(projectRoot, job, priority);
+                    : await EditMediaJob(projectRoot, command, job, priority);
                 if (request != sequence) return;
                 ReportMedia(state);
                 if (state.Warning != null) logs.Record(OperationalEvent.MediaFailed);
                 else if (command != "media-status") logs.Record(command switch
                 {
                     "media-priority" => OperationalEvent.MediaPriority,
+                    "cancel-media" => job.Status == "queued" ? OperationalEvent.MediaCancelled : OperationalEvent.MediaCancelling,
                     "pause-media" => OperationalEvent.MediaPaused,
                     "resume-media" => OperationalEvent.MediaResumed,
                     "stop-media" => OperationalEvent.MediaStopped,

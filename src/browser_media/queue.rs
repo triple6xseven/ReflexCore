@@ -69,6 +69,13 @@ struct PriorityChange {
     priority: Priority,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CancelDownload {
+    id: String,
+    status: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Job {
@@ -308,6 +315,35 @@ impl Queue {
         Ok(())
     }
 
+    // The operator selected this exact job at this stage. Refuse an old
+    // menu once the worker has claimed the row or sealed its publication.
+    fn cancel_one(&mut self, selected: CancelDownload, journal: &Journal) -> Checked<&'static str> {
+        let changed = "The download changed. Check its current state before cancelling.";
+        let mut matches = self.jobs.iter_mut().filter(|j| j.id == selected.id);
+        let job = matches.next().ok_or(changed)?;
+        if matches.next().is_some()
+            || !job.background
+            || job.cancelled
+            || job.status != selected.status
+            || job.stage.is_some()
+        {
+            return Err(changed);
+        }
+        match selected.status.as_str() {
+            "queued" => {
+                job.update("cancelled", "Cancelled before download.");
+                Ok("One waiting download cancelled.")
+            }
+            "downloading" if journal.claim(WORKER)?.is_none() => {
+                // seal and publish both hold the journal lock and reject a
+                // cancelled job. Only the worker can confirm its final state.
+                job.cancelled = true;
+                Ok("Cancellation requested. Check the final download status.")
+            }
+            _ => Err(changed),
+        }
+    }
+
     // Both status and worker selection use this order while holding the
     // journal lock. Stable sorting preserves admission order within a tier.
     fn pending_order(&self) -> Vec<usize> {
@@ -335,6 +371,7 @@ impl Queue {
         }
         let jobs = self.jobs.iter().enumerate().rev().map(|(i, j)| {
             let stale = j.running() && !(if j.background { worker } else { manual });
+            let cancelling = j.background && j.cancelled && j.status == "downloading";
             // Report the kind of approval, never the rule ID, page URL or
             // destination. The format is the one approved for the output.
             let channel = if j.rule.is_some() {
@@ -350,8 +387,9 @@ impl Queue {
                 "format": Format::from_path(&j.request.output).ok().map(Format::extension),
                 "priority": j.priority, "position": positions[i],
                 "name": j.request.output.file_name().and_then(|s| s.to_str()).unwrap_or("Image"),
-                "status": if stale { "interrupted" } else { j.status.as_str() },
-                "reason": if stale { "Use Check interrupted to verify the result." } else { j.reason.as_str() },
+                "status": if stale { "interrupted" } else if cancelling { "cancelling" } else { j.status.as_str() },
+                "reason": if stale { "Use Check interrupted to verify the result." }
+                    else if cancelling { "Waiting for the worker to stop this download." } else { j.reason.as_str() },
                 "bytes": j.bytes, "width": j.request.width, "height": j.request.height
             })
         }).collect::<Vec<_>>();
@@ -518,6 +556,18 @@ fn control(operation: &str) -> Checked<Value> {
     } else {
         None
     };
+    let cancellation = if operation == "cancel-media" {
+        let selected: CancelDownload =
+            read_input(io::stdin().lock(), "Invalid cancellation request.")?;
+        if !valid_job_id(&selected.id)
+            || !matches!(selected.status.as_str(), "queued" | "downloading")
+        {
+            return Err("Select one queued or downloading image.");
+        }
+        Some(selected)
+    } else {
+        None
+    };
     journal.with(operation != "media-status", |q| {
         let reason = match operation {
             "queue-png" => {
@@ -528,6 +578,7 @@ fn control(operation: &str) -> Checked<Value> {
                 q.reprioritize(change.ok_or(ERROR)?)?;
                 "Pending download priority saved."
             }
+            "cancel-media" => q.cancel_one(cancellation.ok_or(ERROR)?, &journal)?,
             "pause-media" => {
                 q.paused = true;
                 "Pause applies after the current file."

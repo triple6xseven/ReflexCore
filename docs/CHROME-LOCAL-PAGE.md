@@ -49,6 +49,12 @@ The server can change its response after Chrome loads a page. **Quality unknown*
 
 ## Media Hunter queue and recovery
 
+**Cancel one background job.** Open **Priority** on a waiting row or **Downloading** on an active row, then choose **Cancel this download**. In the expanded widget use the same menu in the Status column. Other approvals can continue. The current page watch stays enabled. **Stop** still applies to all background downloads and disables automatic collection.
+
+**Cancelling** means the worker has been asked to stop. Wait for **cancelled**. If the job moved on, check the latest state before deciding again. A job already verifying its output is too late to cancel. A direct save belongs to the interactive review window. No cancellation removes a published file or retries a job.
+
+The local command `browser cancel-media` accepts one JSON line with the full existing job `id` and the observed `status` of `queued` or `downloading`. It checks both under the same journal lock used at publication. It cannot retarget another approval with the same filename. A worker interruption can still require **Check interrupted**.
+
 **Find a recent job.** In **Agent → Media Hunter queue**, type part of a filename or an extension and choose a state. Both filters apply together. **Needs review** includes interrupted, unconfirmed and failed jobs. The fraction shows visible rows out of at most 50 recent jobs. Clear with **×** or Escape. Each surface has its own temporary filter. Status totals, **Pause**, **Resume** and **Stop** still apply to the entire queue.
 
 Open **Show widget → View → Expanded** and choose **Filter**. Closing the filter shows all rows. Use column headers to sort the view, drag headers to rearrange them, or choose **View → Download order** to return to the worker's order. **Newest added first** and **Oldest added first** follow admission order. They do not refer to publication or completion times. The widget remembers visible columns, their order, explicit pixel widths and the primary sort. It discards search text on close.

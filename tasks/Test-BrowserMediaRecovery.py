@@ -220,6 +220,10 @@ def qualify(exe, work):
         body = json.dumps(dict(id=identity, priority=tier, **extra)) + "\n"
         return control("media-priority", body.encode(), expect)
 
+    def cancel(identity, status, expect="ok", **extra):
+        body = json.dumps(dict(id=identity, status=status, **extra)) + "\n"
+        return control("cancel-media", body.encode(), expect)
+
     def job(response, name):
         matches = [item for item in response["jobs"] if item["name"] == name]
         require(len(matches) == 1, f"Expected one job for {name}")
@@ -278,6 +282,10 @@ def qualify(exe, work):
                         "Existing destination was changed or replaced")
 
             with manual("cancel.png", "slow") as child:
+                direct = job(control("media-status"), "cancel.png")
+                require(direct["channel"] == "manual", "Wrong direct channel")
+                cancel(direct["id"], "downloading", "failed")
+                require(child.poll() is None, "A queue operation stopped the manual transfer")
                 child.stdin.close()
                 receipt(child, "cancelled")
             require(set(folder.iterdir()) == {target}, "Cancellation left an effect")
@@ -371,6 +379,68 @@ def qualify(exe, work):
                     and job(final, "stopped.png")["position"] == 0
                     and not (folder / "stopped.png").exists() and calls == expected,
                     "Cancelled or completed work was replayed")
+            # One selected cancellation must leave the lease, the next
+            # transfer, the prior verified files and the pause state alone.
+            require(control("pause-media")["paused"], "Could not hold the next approvals")
+            release.clear()
+            prior_files = {p: digest(p.read_bytes()) for p in folder.iterdir()}
+            first = control("queue-png", wire("single.png", "slow"))
+            selected = job(first, "single.png")["id"]
+            second = control("queue-png", wire("skip.png", "blue"))
+            skip = job(second, "skip.png")["id"]
+            third = control("queue-png", wire("keep.png", "green"))
+            cancel(selected, "downloading", "failed")
+            cancel(selected, "queued", "failed", path="ignore")
+            cancel("0" * 56, "queued", "failed")
+            cancel(skip, "queued", "failed", priority="low")
+            cancel(skip, "verified", "failed")
+            narrowed = cancel(skip, "queued")
+            cancel(skip, "queued", "failed")
+            require(narrowed["paused"] and not narrowed["active"]
+                    and job(narrowed, "skip.png")["status"] == "cancelled"
+                    and job(narrowed, "keep.png")["id"] == job(third, "keep.png")["id"]
+                    and job(narrowed, "keep.png")["position"] == 2 and calls == expected,
+                    "Cancelling one waiting job altered other jobs or sent a request")
+            control("resume-media")
+            with subprocess.Popen([*base, "run-media"], stdin=subprocess.DEVNULL, **options) as worker:
+                try:
+                    deadline = time.monotonic() + 8
+                    while not (set(folder.iterdir()) - prior_files.keys()) or calls["/slow.png"] == expected["/slow.png"]:
+                        require(worker.poll() is None and time.monotonic() < deadline,
+                                "Selected transfer never started")
+                        time.sleep(0.03)
+                    cancel(selected, "queued", "failed")
+                    start = time.perf_counter()
+                    request = cancel(selected, "downloading")
+                    require(job(request, "single.png")["status"] == "cancelling"
+                            and request["active"] and not request["paused"], "Premature cancellation receipt")
+                    cancel(selected, "downloading", "failed")
+                    while True:
+                        transition = control("media-status")
+                        if job(transition, "single.png")["status"] == "cancelled":
+                            break
+                        require(worker.poll() is None and time.monotonic() < deadline, "Missing worker confirmation")
+                        time.sleep(0.03)
+                    terminal_ms = round((time.perf_counter() - start) * 1000, 3)
+                    # The next request waits for the single-threaded server.
+                    # The cancelled job had to terminate before we released it.
+                    release.set()
+                    require(worker.wait(timeout=8) == 0, "Other jobs failed to continue")
+                finally:
+                    release.set()
+                    if worker.poll() is None:
+                        worker.kill()
+                        worker.wait(timeout=5)
+            expected.update({"/slow.png": 1, "/green.png": 1})
+            continued = control("media-status")
+            keep = job(continued, "keep.png")
+            cancel(keep["id"], "downloading", "failed")
+            require(not continued["active"] and not continued["paused"]
+                    and keep["status"] == "verified" and (folder / "keep.png").read_bytes() == samples["/green.png"]
+                    and set(folder.iterdir()) == set(prior_files) | {folder / "keep.png"}
+                    and all(digest(p.read_bytes()) == sha for p, sha in prior_files.items())
+                    and calls == expected, "Another job changed, a stage leaked, or the worker replayed a request")
+
             # Stop must reach an active background transfer without waiting
             # for the server to finish. A second consumer must not send a GET.
             live_before = set(folder.iterdir())
@@ -453,6 +523,7 @@ def qualify(exe, work):
                         "Photo queue or recovery returned incorrect results")
             shelf = check_shelf(exe, profile, folder, options, calls, recovered, waiting, job)
             return dict(active_stop=True, downloads=dict(calls), priority_http_order=observed, shelf=shelf,
+                        cancel_one=dict(queued=True, active=True, continued=True, refused=10, terminal_ms=terminal_ms),
                         photo_manual=3, photo_rejections=6, photo_queue=2,
                         photo_sha256={"jpg": digest(jpeg), "webp": digest(webp)},
                         png_sha256={k: digest(v) for k, v in samples.items() if k.endswith(".png")},
