@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "ReflexCore Local Page",
-  "description": "Find and highlight a section on an owned loopback page.",
-  "version": "0.1.0",
+  "description": "Check window counts with Studio or highlight a heading on a local test page.",
+  "version": "0.2.0",
   "minimum_chrome_version": "106",
   "incognito": "not_allowed",
-  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "permissions": ["activeTab", "scripting", "nativeMessaging", "storage"],
+  "background": { "service_worker": "window-inventory.js" },
   "action": {
     "default_title": "ReflexCore Local Page",
     "default_popup": "popup.html"

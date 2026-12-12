@@ -84,6 +84,7 @@ public sealed partial class StudioWindow
         if(!compact)
         {
             indexedSearch = AddAgentIndexedSearch(content, input);
+            AddBrowserSummary(content);
             AddChromeHeadingSkill(content);
             AddFolderInspection(content,input);
         }

@@ -4,6 +4,8 @@ The development baseline is qualified main. The integration branch records the e
 
 ## Current status
 
+[Browser Intelligence](CHROME-LOCAL-PAGE.md) enters through Studio Agent and the unpacked Chrome extension. Window observations and local heading effects use separate pipes and authorizations. The bounded window summary is outside the saved-text skill admission contract. No automatic download, filesystem indexing or remote MCP access follows from a browser pairing.
+
 [Windows Preview 4](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4) was built from `bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53`. The [technical overview](TECHNICAL-OVERVIEW.md) explains the present execution path and the research program.
 
 For the public package and a separate candidate qualification record, see [Getting Started on Windows](WINDOWS-DOWNLOADS.md#release-qualification). The release page, development branch, installed runtime stamp and installed Codex plugin each identify a distinct artifact.

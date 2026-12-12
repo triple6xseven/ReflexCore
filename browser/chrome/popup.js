@@ -1,4 +1,5 @@
 import { pageRequest } from "./document.js";
+import { enableWindowCheck } from "./window-check.js";
 
 const status = document.getElementById("status");
 const results = document.getElementById("results");
@@ -253,6 +254,7 @@ async function observe() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!active) return;
+    if (tab && !tab.incognito && Number.isInteger(tab.id)) enableWindowCheck(tab);
     const url = tab?.url && new URL(tab.url);
     if (!url || tab.incognito || url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
         tab.status !== "complete" || tab.pendingUrl || !Number.isInteger(tab.id)) {

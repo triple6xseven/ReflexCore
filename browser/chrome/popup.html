@@ -9,9 +9,32 @@
 </head>
 <body>
   <header>
-    <h1>Find a section</h1>
+    <h1>ReflexCore Local Page</h1>
     <button id="stop" type="button" disabled>Stop</button>
   </header>
+  <section id="browser-check" hidden aria-labelledby="browser-title">
+    <h2 id="browser-title">Check this window</h2>
+    <p>Share tab counts with Studio. No titles, addresses or files are sent.</p>
+    <form id="browser-form">
+      <label id="browser-key">Studio pairing key
+        <input id="browser-code" type="password" maxlength="32" autocomplete="off" spellcheck="false"
+               pattern="[0-9a-fA-F]{32}" required>
+        <small>Saved in this Chrome profile after Studio confirms.</small>
+      </label>
+      <label class="media-option">
+        <input id="browser-media" type="checkbox" disabled autocomplete="off">
+        Include loaded image and video counts and the largest image dimensions on this page
+      </label>
+      <div class="browser-actions">
+        <button id="browser-send" type="submit" disabled>Send window summary</button>
+        <button id="browser-cancel" type="button" hidden>Cancel</button>
+        <button id="browser-forget" type="button" hidden>Forget key</button>
+      </div>
+    </form>
+    <p id="browser-status" role="status">Checking local pairing…</p>
+    <p id="browser-result" hidden></p>
+  </section>
+  <h2>Find a section</h2>
   <p id="status" role="status">Reading the selected loopback page…</p>
   <div id="results" hidden>
     <label for="filter">Search headings</label>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -25,14 +26,75 @@ public static class StudioChromeHeadingWitness
 
     static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    public static void Run(string heading, string expectedStatus)
+    static bool CheckWindowSummary(Window window, int tabs, bool refresh, ref int stage)
+    {
+        var pair = Find<Button>(window, "Pair Chrome");
+        var update = Find<Button>(window, "Refresh summary");
+        var cancel = Find<Button>(window, "Cancel check");
+        var forget = Find<Button>(window, "Forget pairing");
+        if (pair == null || update == null || cancel == null || forget == null) return false;
+        if (stage == 1)
+        {
+            if (pair.IsEnabled == refresh || update.IsEnabled != refresh || forget.IsEnabled != refresh)
+                throw new InvalidOperationException("Unexpected Studio pairing state on startup.");
+            Press(refresh ? update : pair);
+            stage = 2;
+        }
+        if (refresh && stage == 2 && cancel.IsEnabled)
+        {
+            Press(cancel);
+            stage = 3;
+            return false;
+        }
+        if (stage == 3 && !cancel.IsEnabled && update.IsEnabled)
+        {
+            if (Find<TextBlock>(window, "Browser connection")?.Text != "Check cancelled or expired." ||
+                !String.IsNullOrEmpty(Find<TextBlock>(window, "Browser window result")?.Text))
+                throw new InvalidOperationException("Cancellation did not retire the pending inspection.");
+            Press(update);
+            stage = 4;
+            return false;
+        }
+        var key = Find<TextBox>(window, "Browser pairing code");
+        if (stage == 2 && !refresh && key != null && Regex.IsMatch(key.Text, "^[a-f0-9]{32}$"))
+        {
+            Console.WriteLine("Browser pairing code: " + key.Text);
+            Console.Out.Flush();
+            stage = 5;
+        }
+        if (stage == 4 && cancel.IsEnabled)
+        {
+            if (key != null && key.Text.Length > 0) throw new InvalidOperationException("Refresh exposed the pairing key.");
+            Console.WriteLine("Browser refresh ready.");
+            Console.Out.Flush();
+            stage = 5;
+        }
+        var result = Find<TextBlock>(window, "Browser window result");
+        if (stage == 5 && result != null && result.Text.StartsWith("Tabs: ", StringComparison.Ordinal) &&
+            !cancel.IsEnabled && update.IsEnabled && forget.IsEnabled)
+        {
+            if (!Regex.IsMatch(result.Text, "^Tabs: " + tabs + @"(?!\d)"))
+                throw new InvalidOperationException("Studio tab count differs from the observed Chrome window.");
+            bool images = Regex.IsMatch(result.Text, @"Images: 1(?!\d)");
+            bool size = result.Text.Contains("64 \u00d7 32");
+            if (refresh ? !result.Text.Contains("Media not requested") || images || size : !images || !size)
+                throw new InvalidOperationException("Studio media summary differs from the approved fixture.");
+            if (!refresh) return true;
+            Press(forget);
+            stage = 6;
+            return false;
+        }
+        return stage == 6 && pair.IsEnabled && !update.IsEnabled && !forget.IsEnabled;
+    }
+
+    public static void Run(string heading, string expectedStatus, string runtime, int expectedTabs, bool refresh)
     {
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using (var tabs = new Forms.TabControl())
         {
             for (int i = 0; i < 8; i++) tabs.TabPages.Add(new Forms.TabPage());
             var window = new StudioWindow(tabs, "", _ => { }, () => { }, () => "Idle",
-                Environment.CurrentDirectory, new StudioActions(), false)
+                String.IsNullOrEmpty(runtime) ? Environment.CurrentDirectory : runtime, new StudioActions(), false)
             { ShowActivated = false, ShowInTaskbar = false };
             using (var done = new System.Threading.ManualResetEventSlim())
             {
@@ -48,11 +110,22 @@ public static class StudioChromeHeadingWitness
                             throw new TimeoutException("Timed out at Studio Chrome fixture stage " + stage + ".");
                         if (stage == 0)
                         {
+                            string header = expectedTabs > 0 ? "Chrome window summary" : "Find a heading in Chrome";
                             var section = Tree(window).OfType<Expander>().SingleOrDefault(element =>
-                                element.IsVisible && Equals(element.Header, "Find a heading in Chrome"));
+                                element.IsVisible && Equals(element.Header, header));
                             if (section == null) return;
                             section.IsExpanded = true;
                             stage = 1;
+                        }
+                        if (expectedTabs > 0)
+                        {
+                            if (!CheckWindowSummary(window, expectedTabs, refresh, ref stage)) return;
+                            Console.WriteLine(refresh ? "Studio verified refresh and forgot the pairing." :
+                                "Studio verified the paired window and opted-in image.");
+                            Console.Out.Flush();
+                            done.Set();
+                            window.Close();
+                            return;
                         }
                         var input = Find<TextBox>(window, "Exact Chrome heading");
                         var start = Find<Button>(window, "Start Chrome task");
