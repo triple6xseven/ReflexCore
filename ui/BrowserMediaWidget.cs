@@ -302,13 +302,13 @@ public sealed partial class StudioWindow
                 fullscreen.Start();
                 _ = Update("media-status");
             };
-            // SizeToContent can move a compact or indicator window to the
-            // Windows cascade position after Loaded. Restore the saved pixel
-            // bounds once after the first layout, never on later queue updates.
-            if (mode != 0) ContentRendered += RestoreAutoSizedPosition;
-            void RestoreAutoSizedPosition(object sender, EventArgs args)
+            // Windows can still apply its cascade position after Loaded,
+            // including on the resizable table. Reapply the saved pixel bounds
+            // once after the initial render, never on later queue updates.
+            ContentRendered += RestoreInitialPosition;
+            void RestoreInitialPosition(object sender, EventArgs args)
             {
-                ContentRendered -= RestoreAutoSizedPosition;
+                ContentRendered -= RestoreInitialPosition;
                 if (!closed && WindowState == WindowState.Normal) Place(saved);
             }
             Closing += (_, _) => Remember();
