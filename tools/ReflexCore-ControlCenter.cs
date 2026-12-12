@@ -24,6 +24,9 @@ namespace ReflexCore.Control
         {
             if(!File.Exists(Path.Combine(root,"Cargo.toml")))throw new Exception("Cargo.toml missing");
             if(!File.Exists(Path.Combine(root,"tools","ReflexGame-Server.ps1")))throw new Exception("Game server missing");
+            if(Dashboard.IsFileIndexEnabled(false,"1") || Dashboard.IsFileIndexEnabled(true,null) ||
+                !Dashboard.IsFileIndexEnabled(false,null) || !Dashboard.IsFileIndexEnabled(false,"0"))
+                throw new Exception("Studio File Intelligence startup override is invalid");
             Console.WriteLine("[ReflexCore] Control Center C# compiled and self-test passed.");
         }
         public static void Smoke(string root,bool fixtureAdmission=false,bool skillSdk=false)
@@ -345,7 +348,8 @@ namespace ReflexCore.Control
                 Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
                 SupervisorReady=()=>supervisorReady,
                 GameTool=OpenGameTool, Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff, InspectFolder=InspectFolder,
-                FileIndex=fixtureQueue ? (Func<string,string,CancellationToken,IProgress<string>,string>)null : RunFileIndex,
+                FileIndex=IsFileIndexEnabled(fixtureQueue,Environment.GetEnvironmentVariable("REFLEXCORE_FILE_INTELLIGENCE_DISABLED"))
+                    ? (Func<string,string,CancellationToken,IProgress<string>,string>)RunFileIndex : null,
                 Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
                 Workflow=action=>{
                     switch(action){
@@ -1397,6 +1401,11 @@ namespace ReflexCore.Control
             public string model { get; set; }
             public string[] files { get; set; }
             public string Failure { get; set; }
+        }
+
+        internal static bool IsFileIndexEnabled(bool fixture, string disabled)
+        {
+            return !fixture && disabled != "1";
         }
 
         const int FileIndexResponseLimit = 8 * 1024 * 1024;

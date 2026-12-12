@@ -7,6 +7,7 @@
 
 ## Unreleased - File Intelligence live monitoring
 
+- Support a process-scoped Studio launch that leaves the file index and its live monitoring outside unrelated workspace checks.
 - Let Studio Agent find exact or partial filenames in a chosen indexed folder and show up to five independently verified paths.
 - Add explicit whole-word content search for a bounded sample of indexed TXT and Markdown files, with verified file identity and visible coverage.
 - Let Studio Agent show a single verified file in Explorer on request and independently confirm its selection.
