@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Agent → Reflex Batch previews up to 16 selected static WebP images and creates new PNGs after review. Studio verifies pixels and reports each result. The optional local activity read now includes Batch counters.
+
 - Compare a named metadata checkpoint with the latest indexed observation in File Intelligence → What changed?. Review changed paths and logical directory growth locally. No source file is modified.
 - Filter Chrome, Media Hunter and Delta events in Studio Logs. Explicitly enable Share activity with MCP for a bounded, on-demand developer summary while Studio is open.
 

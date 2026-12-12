@@ -17,7 +17,7 @@ public sealed partial class StudioWindow
     const string SharingFile = "studio-activity.json";
     bool shareActivity, activityReady;
     CancellationTokenSource activityOwner;
-    object lastDelta, lastMedia;
+    object lastDelta, lastMedia, lastBatch;
     long shareAfter;
     (int queued, int verified, int unresolved, bool active, bool paused)? mediaDigest;
 
@@ -64,6 +64,13 @@ public sealed partial class StudioWindow
                 observed_utc_ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
     }
 
+    void ReportBatch(bool convert, bool running, bool stopped, int total, int completed, int passed)
+    {
+        if (activityOwner != null)
+            lastBatch = new { convert, running, stopped, total, completed, passed,
+                observed_utc_ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+    }
+
     void ReportMedia(MediaQueueState state)
     {
         if (!logs.Enabled) return;
@@ -89,7 +96,7 @@ public sealed partial class StudioWindow
         var previousOwner = activityOwner;
         activityOwner = null;
         previousOwner?.Cancel();
-        lastDelta = lastMedia = null;
+        lastDelta = lastMedia = lastBatch = null;
         // Never reveal events from before opt-in.
         shareAfter = logs.Version;
         if (!ActivityAllowed()) return;
@@ -132,7 +139,7 @@ public sealed partial class StudioWindow
                     }).ToArray();
                 var bytes = Encoding.UTF8.GetBytes(new JavaScriptSerializer { MaxJsonLength = 16384 }.Serialize(new {
                     schema = "reflexcore.studio.activity.v1", generation, events = recent,
-                    delta = lastDelta, media = lastMedia, sampled_utc_ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    delta = lastDelta, media = lastMedia, batch = lastBatch, sampled_utc_ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                 }));
                 if (bytes.Length > 16384) throw new InvalidDataException();
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));

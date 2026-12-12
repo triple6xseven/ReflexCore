@@ -17,6 +17,8 @@ jobs:
       - run: cargo build --release --locked
       - name: Verify PNG recovery and persisted queue on owned loopback fixtures
         run: python -B tasks/Test-BrowserMediaRecovery.py --exe target/release/reflexcore.exe
+      - name: Check preview and WebP to PNG conversion with an independent pixel decoder
+        run: python -B tasks/Test-ReflexBatch.py target/release/reflexcore.exe
       - name: Verify reusable File Intelligence search on owned Windows fixtures
         run: |
           python -B tasks/Test-FileIntelligence-Preview.py target/release/reflexcore.exe

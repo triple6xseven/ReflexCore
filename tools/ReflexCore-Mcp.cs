@@ -172,7 +172,7 @@ namespace ReflexCore.Bridge
                 Tool("compare_combat_runs","Compare a completed baseline and candidate from the same controlled scenario and suite.",
                     new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"}),
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
-                    Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter and Delta counts. No files, paths or scanning.",new[]{"packet"}),
+                    Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter, Batch and Delta counts. No files, paths or scanning.",new[]{"packet"}),
                     Tool("get_usage_status","Read the local usage snapshot. Pass refresh to query the signed-in account.",new[]{"packet"},null,new[]{"refresh"}),
                     Tool("get_validation_evidence","Check the local development release against current build inputs.",new[]{"build","profile","worktree_recovery_test","runtime_build","runtime_composition"},null,new[]{"cwd","branch","historical_head"})} : new object[0]).ToArray();
         }
@@ -226,7 +226,7 @@ namespace ReflexCore.Bridge
                     if(used==0 || used==bytes.Length || studio.HasExited || File.ReadAllText(marker)!=text ||
                         !File.Exists(Path.Combine(settings,"mcp.enabled"))) throw new IOException();
                     var result=Object(json.DeserializeObject(new UTF8Encoding(false,true).GetString(bytes,0,used)));
-                    if(result.Count!=6 || !Equals(Get(result,"generation"),fields[3]) ||
+                    if((result.Count!=6 && !(result.Count==7 && result.ContainsKey("batch"))) || !Equals(Get(result,"generation"),fields[3]) ||
                         !Equals(Get(result,"schema"),"reflexcore.studio.activity.v1") ||
                         !(Get(result,"events") is object[]) || ((object[])result["events"]).Length>32 ||
                         !(Get(result,"sampled_utc_ms") is long)) throw new IOException();

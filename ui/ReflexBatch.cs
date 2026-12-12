@@ -1,0 +1,349 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using Forms = System.Windows.Forms;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    Action stopReflexBatch;
+
+    void AddReflexBatch(StackPanel content)
+    {
+        const int limit = 16;
+        var panel = new StackPanel();
+        var section = new Expander { Header = "Reflex Batch", Content = panel };
+        var inputs = new List<string>();
+        var details = new List<TextBlock>();
+        var rows = new StackPanel();
+        var inputLabel = Detail("");
+        var output = new TextBox { MaxLength = 32767 };
+        output.SetResourceReference(StyleProperty, "LivingInput");
+        AutomationProperties.SetName(output, "Output folder");
+        var compression = new ComboBox
+        {
+            ItemsSource = new[] { "Fast", "Balanced", "Small" }, SelectedIndex = 1,
+            MinWidth = 115, Margin = new Thickness(7, 0, 0, 0),
+            ToolTip = "All settings are lossless. Small may take longer and a PNG can be larger than its source."
+        };
+        AutomationProperties.SetName(compression, "PNG compression");
+        var status = Detail("");
+        AutomationProperties.SetName(status, "Batch status");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var progress = new ProgressBar { Height = 4, Visibility = Visibility.Collapsed };
+        progress.SetResourceReference(Control.ForegroundProperty, "Accent");
+        AutomationProperties.SetName(progress, "Batch progress");
+        BatchReceipt[] approvals = null;
+        CancellationTokenSource active = null;
+        Border drop = null;
+        Button clear = null, preview = null, convert = null, stop = null;
+        bool closeAfterStop = false;
+
+        Space(panel, Heading("WebP → PNG", 15), 6);
+        Space(panel, Detail("Choose up to 16 local, static WebP images. Preview checks each file and destination. Originals stay in place and existing files are never replaced."), 4);
+        var source = new WrapPanel();
+        var choose = LivingButton("Choose WebP files…", PickImages);
+        clear = LivingButton("Clear list", () => { inputs.Clear(); UpdateRows(); });
+        var destination = LivingButton("Choose output folder…", PickDestination);
+        foreach (var button in new[] { choose, clear, destination })
+        {
+            button.Margin = new Thickness(0, 0, 7, 4);
+            source.Children.Add(button);
+        }
+        Space(panel, source, 6);
+        drop = new Border { Child = inputLabel, AllowDrop = true, Padding = new Thickness(10, 7, 10, 7),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
+        drop.SetResourceReference(Border.BackgroundProperty, "LivingWell");
+        drop.SetResourceReference(Border.BorderBrushProperty, "LivingLine");
+        AutomationProperties.SetName(drop, "WebP input files");
+        drop.DragOver += (_, e) =>
+        {
+            e.Handled = true;
+            e.Effects = active == null && (e.AllowedEffects & DragDropEffects.Copy) != 0 &&
+                e.Data.GetDataPresent(DataFormats.FileDrop, false) ? DragDropEffects.Copy : DragDropEffects.None;
+        };
+        drop.Drop += (_, e) =>
+        {
+            e.Handled = true;
+            e.Effects = DragDropEffects.None;
+            if (active != null || (e.AllowedEffects & DragDropEffects.Copy) == 0) return;
+            try
+            {
+                if (e.Data.GetData(DataFormats.FileDrop, false) is string[] files && AddFiles(files))
+                    e.Effects = DragDropEffects.Copy;
+            }
+            catch (Exception error) when (PickerError(error)) { status.Text = "Use Choose WebP files to select local images."; }
+        };
+        Space(panel, drop, 2);
+        Space(panel, Detail("Output folder", 12), 5);
+        Space(panel, output, 2);
+        var options = new WrapPanel();
+        options.Children.Add(Detail("PNG compression"));
+        options.Children.Add(compression);
+        Space(panel, options, 6);
+        Space(panel, Detail("Up to 8 MiB and 8 megapixels per file. Animated files and color or orientation metadata are unsupported. PNG size may increase.", 12), 5);
+
+        var actions = new WrapPanel();
+        preview = LivingButton("Preview conversion", () => _ = ProcessBatch(false));
+        convert = LivingButton("Convert to PNG", () => _ = ProcessBatch(true), true);
+        stop = LivingButton("Stop batch", StopBatch);
+        foreach (var button in new[] { preview, convert, stop })
+        {
+            button.Margin = new Thickness(0, 0, 7, 4);
+            actions.Children.Add(button);
+        }
+        Space(panel, actions, 6);
+        Space(panel, progress, 2);
+        Space(panel, status, 5);
+        Space(panel, new ScrollViewer { Content = rows, MaxHeight = 270, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 4);
+        Space(content, section, 4);
+        output.TextChanged += (_, _) => InvalidatePreview();
+        compression.SelectionChanged += (_, _) => InvalidatePreview();
+        stopReflexBatch = StopBatch;
+        Closing += (_, e) =>
+        {
+            if (active == null || e.Cancel) return;
+            e.Cancel = closeAfterStop = true;
+            StopBatch();
+        };
+        UpdateRows();
+
+        static bool PickerError(Exception error) => BrowserCheckError(error) ||
+            error is System.Runtime.InteropServices.ExternalException;
+
+        void PickImages()
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Choose local WebP images", Filter = "WebP images|*.webp", Multiselect = true,
+                CheckFileExists = true, DereferenceLinks = false, RestoreDirectory = true
+            };
+            try { if (dialog.ShowDialog(this) == true) AddFiles(dialog.FileNames); }
+            catch (Exception error) when (PickerError(error)) { status.Text = "Could not select images. Choose local WebP files."; }
+        }
+
+        bool AddFiles(string[] files)
+        {
+            if (active != null || files.Length == 0) return false;
+            if (files.Length > limit - inputs.Count || files.Any(path => String.IsNullOrEmpty(path) ||
+                path.Length > 32767 || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 ||
+                !path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)) ||
+                inputs.Concat(files).Distinct(StringComparer.OrdinalIgnoreCase).Count() != inputs.Count + files.Length)
+            {
+                status.Text = "Nothing added. Choose up to 16 distinct WebP files in total.";
+                return false;
+            }
+            inputs.AddRange(files);
+            UpdateRows();
+            return true;
+        }
+
+        void PickDestination()
+        {
+            using var picker = new Forms.FolderBrowserDialog
+            {
+                Description = "Choose an existing local folder for the new PNG files.", ShowNewFolderButton = false
+            };
+            try
+            {
+                var owner = new StudioDialogOwner(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                if (picker.ShowDialog(owner) == Forms.DialogResult.OK) output.Text = picker.SelectedPath;
+            }
+            catch (Exception error) when (PickerError(error)) { status.Text = "Enter the full path of a local output folder."; }
+        }
+
+        void UpdateRows()
+        {
+            rows.Children.Clear();
+            details.Clear();
+            foreach (string file in inputs)
+            {
+                var row = new DockPanel();
+                var remove = LivingButton("Remove", () => { inputs.Remove(file); UpdateRows(); });
+                remove.ToolTip = "Remove from this list only.";
+                AutomationProperties.SetName(remove, "Remove from batch " + Path.GetFileName(file));
+                DockPanel.SetDock(remove, Dock.Right);
+                remove.Margin = new Thickness(6, 0, 0, 0);
+                row.Children.Add(remove);
+                row.Children.Add(Detail(file, 12));
+                Space(rows, row, 7);
+                var result = Detail("", 12);
+                AutomationProperties.SetName(result, "Batch result " + Path.GetFileName(file));
+                Space(rows, result, 2);
+                details.Add(result);
+            }
+            inputLabel.Text = inputs.Count == 0 ? "Or drop WebP files here." : $"{inputs.Count} of {limit} selected · Drop more files here.";
+            InvalidatePreview();
+        }
+
+        void InvalidatePreview()
+        {
+            if (active != null) { StopBatch(); return; }
+            approvals = null;
+            foreach (var detail in details) detail.Text = "";
+            status.Text = inputs.Count == 0 ? "" : String.IsNullOrWhiteSpace(output.Text) ?
+                "Choose where to save your PNG files." : "Preview to check the proposed filenames and image details.";
+            Sync();
+        }
+
+        void Sync()
+        {
+            bool idle = active == null;
+            source.IsEnabled = rows.IsEnabled = output.IsEnabled = compression.IsEnabled = drop.AllowDrop = idle;
+            clear.IsEnabled = idle && inputs.Count > 0;
+            preview.IsEnabled = idle && inputs.Count > 0 && !String.IsNullOrWhiteSpace(output.Text);
+            convert.IsEnabled = idle && approvals != null;
+            stop.IsEnabled = !idle && !active.IsCancellationRequested;
+            progress.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        void StopBatch()
+        {
+            if (active == null) return;
+            active.Cancel();
+            stop.IsEnabled = false;
+            status.Text = "Stopping… Checking the current result.";
+        }
+
+        async Task ProcessBatch(bool publish)
+        {
+            if (active != null || inputs.Count == 0 || (publish && approvals == null)) return;
+            using var cancel = new CancellationTokenSource();
+            active = cancel;
+            var approved = approvals;
+            approvals = null; // No automatic replay, including after an interrupted publication.
+            var ready = new BatchReceipt[inputs.Count];
+            int passed = 0, completed = 0;
+            logs.Record(publish ? OperationalEvent.BatchConverting : OperationalEvent.BatchPreviewing);
+            ReportBatch(publish, true, false, inputs.Count, 0, 0);
+            string folder = output.Text;
+            // Match the native spelling of absolute drive paths. Do not resolve
+            // relative paths or traverse dot segments on the user's behalf.
+            if (folder.Length >= 3 && folder[1] == ':' && folder[2] is '\\' or '/')
+                folder = Char.ToUpperInvariant(folder[0]) + @":\" + String.Join(@"\",
+                    folder.Substring(3).Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries));
+            string mode = ((string)compression.SelectedItem).ToLowerInvariant();
+            progress.Maximum = inputs.Count;
+            progress.Value = 0;
+            foreach (var detail in details) detail.Text = "Waiting…";
+            Sync();
+            try
+            {
+                for (int i = 0; i < inputs.Count && !cancel.IsCancellationRequested; i++)
+                {
+                    status.Text = $"{(publish ? "Converting" : "Checking")} {i + 1} of {inputs.Count} · {Path.GetFileName(inputs[i])}";
+                    var detail = details[i];
+                    try
+                    {
+                        var receipt = await BatchFile(projectRoot, inputs[i], folder, mode, publish ? approved[i] : null, cancel.Token);
+                        if (receipt.Status == "failed") detail.Text = receipt.Reason;
+                        else if (receipt.Status == "unconfirmed") detail.Text = "Unconfirmed. Check the output before retrying. " + receipt.Reason;
+                        else if (!publish && inputs.Count(item => String.Equals(Path.GetFileNameWithoutExtension(item),
+                            Path.GetFileNameWithoutExtension(inputs[i]), StringComparison.OrdinalIgnoreCase)) > 1)
+                            detail.Text = "Another selection would create the same PNG. Remove one of these files.";
+                        else
+                        {
+                            passed++;
+                            ready[i] = receipt;
+                            string bytes = publish ? $" → {receipt.OutputBytes:N0} B" : "";
+                            detail.Text = $"{(publish ? "Verified" : "Ready")} · {Path.GetFileName(receipt.Output)} · " +
+                                $"{receipt.Width} × {receipt.Height}{(receipt.Alpha ? " · alpha" : "")} · {receipt.SourceBytes:N0} B{bytes}";
+                        }
+                    }
+                    catch (Exception error) when (BrowserCheckError(error))
+                    {
+                        detail.Text = publish ? "Result unconfirmed. Inspect the output folder before trying again." :
+                            cancel.IsCancellationRequested ? "Preview stopped." : "Could not confirm the preview. Check this file and the runtime.";
+                    }
+                    completed++;
+                    progress.Value = completed;
+                    ReportBatch(publish, true, cancel.IsCancellationRequested, inputs.Count, completed, passed);
+                    if (publish && passed != completed) break;
+                }
+                for (int i = completed; i < inputs.Count; i++) details[i].Text = "Not processed.";
+                bool all = passed == inputs.Count;
+                if (!publish && all && !cancel.IsCancellationRequested) approvals = ready;
+                string prefix = cancel.IsCancellationRequested ? "Stop requested. " : "";
+                status.Text = prefix + (publish ? $"{passed} of {inputs.Count} PNG files verified." +
+                    (all ? " Originals preserved." : " Check the results below before another preview.") :
+                    approvals != null ? $"{passed} ready. Review the list, then choose Convert to PNG." :
+                    $"{passed} of {inputs.Count} ready. Review the list and preview again.");
+                logs.Record(cancel.IsCancellationRequested ? OperationalEvent.BatchStopped :
+                    !all ? OperationalEvent.BatchFailed : publish ? OperationalEvent.BatchVerified : OperationalEvent.BatchPreviewed);
+            }
+            finally
+            {
+                ReportBatch(publish, false, cancel.IsCancellationRequested, inputs.Count, completed, passed);
+                active = null;
+                Sync();
+                if (closeAfterStop)
+                {
+                    closeAfterStop = false;
+                    Dispatcher.BeginInvoke(new Action(Close));
+                }
+            }
+        }
+    }
+
+    sealed class BatchReceipt
+    {
+        public string Status, Reason, Proof, Output;
+        public int Width, Height, SourceBytes, OutputBytes;
+        public bool Alpha;
+    }
+
+    static async Task<BatchReceipt> BatchFile(string root, string source, string folder, string compression,
+        BatchReceipt preview, CancellationToken token)
+    {
+        var request = new Dictionary<string, object>
+        {
+            ["source"] = source, ["folder"] = folder, ["compression"] = compression,
+            ["action"] = preview == null ? "preview" : "convert"
+        };
+        if (preview != null) request.Add("expected", preview.Proof);
+        const int limit = 256 * 1024;
+        var codec = new JavaScriptSerializer { MaxJsonLength = limit, RecursionLimit = 3 };
+        byte[] line = Encoding.UTF8.GetBytes(codec.Serialize(request) + "\n");
+        if (line.Length > 65536) throw new InvalidDataException();
+        string reply = await MediaReply(root, "webp-png", line, limit, 60000, token);
+        if (codec.DeserializeObject(reply) is not Dictionary<string, object> data || data.Count != 10 ||
+            !data.TryGetValue("status", out var state) || state is not string status ||
+            !data.TryGetValue("reason", out var text) || text is not string reason || reason.Length > 512 || reason.Any(Char.IsControl) ||
+            !data.TryGetValue("expected", out var expected) || expected is not string proof ||
+            !data.TryGetValue("output", out var path) || path is not string output ||
+            !data.TryGetValue("source_bytes", out var size) || size is not int sourceBytes ||
+            !data.TryGetValue("output_bytes", out var saved) || saved is not int outputBytes ||
+            !data.TryGetValue("width", out var x) || x is not int width ||
+            !data.TryGetValue("height", out var y) || y is not int height ||
+            !data.TryGetValue("alpha", out var transparent) || transparent is not bool alpha ||
+            !data.TryGetValue("sha256", out var digest) || digest is not string hash)
+            throw new InvalidDataException();
+        if (status == "failed")
+        {
+            if (String.IsNullOrWhiteSpace(reason) || proof != "" || output != "" || hash != "" ||
+                width != 0 || height != 0 || sourceBytes != 0 || outputBytes != 0 || alpha) throw new InvalidDataException();
+            return new BatchReceipt { Status = status, Reason = reason };
+        }
+        const string sha256 = @"\A[a-f0-9]{64}\z";
+        if (!Regex.IsMatch(proof, sha256) || sourceBytes is < 1 or > 8388608 ||
+            width is < 1 or > 8192 || height is < 1 or > 8192 || width * height > 8000000 ||
+            output != Path.Combine(folder, Path.GetFileNameWithoutExtension(source) + ".png") ||
+            (preview == null ? status != "ready" || outputBytes != 0 || hash != "" :
+                status is not ("verified" or "unconfirmed") || outputBytes < 1 || !Regex.IsMatch(hash, sha256) ||
+                proof != preview.Proof || output != preview.Output || width != preview.Width ||
+                height != preview.Height || alpha != preview.Alpha || sourceBytes != preview.SourceBytes))
+            throw new InvalidDataException();
+        return new BatchReceipt { Status = status, Reason = reason, Proof = proof, Output = output,
+            Width = width, Height = height, Alpha = alpha, SourceBytes = sourceBytes, OutputBytes = outputBytes };
+    }
+}
