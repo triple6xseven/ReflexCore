@@ -67,9 +67,24 @@ exit 9
     $constructor=$type.GetConstructor([type[]]@([string],[bool]))
     $tray=$constructor.Invoke([object[]]@([string]$fixture,$true))
     $pump=$type.GetMethod('Pump',[Reflection.BindingFlags]'Instance,NonPublic')
+    $binding=[Reflection.BindingFlags]'Instance,NonPublic'
+    $type.GetField('hudEnabled',$binding).SetValue($tray,$false)
+    $type.GetField('activityPath',$binding).SetValue($tray,(Join-Path $fixture 'activity.json'))
+    $type.GetField('captureSignalPath',$binding).SetValue($tray,(Join-Path $fixture 'capture.signal'))
+    $timer=$type.GetField('tick',$binding).GetValue($tray)
+    $tickMethod=$timer.GetType().GetMethod('OnTick',$binding)
+    $statusPath=Join-Path $bridge 'status.json'
+    function Invoke-TrayTick {[void]$tickMethod.Invoke($timer,@([EventArgs]::Empty))}
+    function Read-TrayStatus {[IO.File]::ReadAllText($statusPath)|ConvertFrom-Json}
+    $initial=Read-TrayStatus
+    Assert-Queue ($initial.owner -ceq [ReflexCore.Bridge.SupervisorEndpoint]::Resolve($fixture,'Tray').Generation.ToString('N')) 'Wrong status generation'
     $peerStudio=[ReflexCore.Bridge.SupervisorEndpoint]::new($fixture,'Studio')
     try {
-        $binding=[Reflection.BindingFlags]'Instance,NonPublic'
+        $menu=$type.GetField('menu',$binding).GetValue($tray)
+        $shelf=@($menu.Items|Where-Object Text -ceq 'Open Shelf')
+        Assert-Queue ($shelf.Count -eq 1) 'Shelf menu missing or duplicated'
+        $shelf[0].PerformClick()
+        Assert-Queue ($peerStudio.Consume('Shelf') -and !$peerStudio.Consume('Shelf') -and !$peerStudio.Consume('Agent')) 'Shelf did not reach just the matching Studio'
         $request=$type.GetMethod('RequestShutdown',$binding)
         $poll=$type.GetMethod('CheckShutdown',$binding)
         [void]$request.Invoke($tray,@($false))
@@ -81,11 +96,28 @@ exit 9
         [void]$poll.Invoke($tray,@())
         Assert-Queue (!$peerStudio.Consume('Exit')) 'Tray close timeout left a late Studio Exit pending'
     } finally {$peerStudio.Dispose()}
-    Tick-Queue
+    $lock=[IO.File]::Open($statusPath,'Open','Read','Read')
+    try {
+        Invoke-TrayTick
+        Assert-Queue ($type.GetField('currentState',$binding).GetValue($tray) -ceq 'ready') 'Busy status reader changed the queue to error'
+    } finally { $lock.Dispose() }
+    Invoke-TrayTick
+    $retried=Read-TrayStatus
+    Assert-Queue ($retried.state -ceq 'ready' -and $retried.status_delay_at -and $retried.pending -eq 1) 'Status did not recover promptly'
     Assert-Queue (Is-State $old 'pending') 'Old RUN started without fresh approval'
     Assert-Queue (Is-State $orphan 'interrupted') 'Lost claim was replayed or forgotten'
     Assert-Queue ($store.Request($old,'approve')) 'Approval rejected'
+    $lock=[IO.File]::Open($statusPath,'Open','Read','Read')
+    try {
+        Invoke-TrayTick
+        Assert-Queue (Is-State $old 'running') 'Reporting a busy status file lost the worker'
+        Assert-Queue ((Read-TrayStatus).state -ceq 'ready') 'Busy reader saw a partial report'
+    } finally { $lock.Dispose() }
     Wait-Queue {Is-State $old 'completed'} 'Approved job did not finish'
+    Invoke-TrayTick
+    $done=Read-TrayStatus
+    Assert-Queue ($done.state -ceq 'completed' -and $done.exit_code -eq 0 -and $done.pending -eq 0) 'Wrong recovered result'
+    Assert-Queue (!(Get-ChildItem -LiteralPath $bridge -Filter 'status.json.*.tmp')) 'Tray left a temporary report'
     Assert-Queue (($store.Snapshot()|Where-Object Id -ceq $old).Verification -ceq 'not_confirmed') 'Exit code zero became verified'
     $active=$store.Submit('notepad-save',$true)
     Wait-Queue {Test-Path -LiteralPath (Join-Path $fixture 'entered')} 'Worker did not enter task'
@@ -111,6 +143,22 @@ exit 9
     Wait-Queue {Is-State $waiting 'completed'} 'Next job did not run after cancellation'
     $failed=$store.Submit('bad',$true)
     Wait-Queue {Is-State $failed 'failed'} 'Nonzero exit was treated as success'
+    Invoke-TrayTick
+    $beforeGap=Read-TrayStatus
+    $pendingDir=Join-Path $bridge 'pending'
+    $heldDir=Join-Path $bridge 'held'
+    [IO.Directory]::Move($pendingDir,$heldDir)
+    try {
+        Invoke-TrayTick
+        $gap=Read-TrayStatus
+        Assert-Queue ($gap.issue -ceq 'queue' -and $null -eq $gap.pending -and $gap.state -ceq 'failed') 'A missing queue was reported as empty or replaced a failed result'
+        Invoke-TrayTick
+        Assert-Queue ((Read-TrayStatus).last_issue_at -ceq $gap.last_issue_at) 'Each tick created a new error'
+    } finally { [IO.Directory]::Move($heldDir,$pendingDir) }
+    Invoke-TrayTick
+    $afterGap=Read-TrayStatus
+    Assert-Queue ($afterGap.issue -ceq 'none' -and $afterGap.last_issue -ceq 'queue' -and $afterGap.pending -eq 0 -and $afterGap.state -ceq 'failed' -and $afterGap.exit_code -eq $beforeGap.exit_code) 'Recovery incorrectly cleared the real worker failure'
+    Write-Output 'Verified Shelf routing, busy status before and after worker launch, and queue recovery without overwriting a real failure.'
     Assert-Queue ([IO.File]::ReadAllText((Join-Path $fixture 'trace')) -ceq 'ss') 'Unexpected task replay'
     Assert-Queue (!$store.Request($waiting,'cancel')) 'Terminal job accepted cancellation'
     $modelStop=$store.Submit('short',$false)

@@ -29,6 +29,40 @@ public sealed partial class StudioWindow
     LogEntry[] displayedLog = Array.Empty<LogEntry>();
     long displayedLogVersion = -1, clearedLogThrough;
     bool logPaused, logAutoScroll = true;
+    string observedTray, trayIssueAt, trayDelayAt;
+    bool trayWaiting;
+
+    // Only the matching live Tray can supply a report. A quick interruption
+    // may already be over by the time Studio reads its next status.
+    public void ObserveTrayReport(string owner, string issue, string last, string lastAt, string delayAt)
+    {
+        if (owner != observedTray)
+        {
+            observedTray = owner;
+            trayIssueAt = trayDelayAt = null;
+            trayWaiting = false;
+        }
+        if (trayDelayAt != delayAt && !string.IsNullOrEmpty(delayAt))
+        {
+            trayDelayAt = delayAt;
+            logs.Record(OperationalEvent.TrayStatusRetried);
+        }
+        if (trayIssueAt != lastAt && !string.IsNullOrEmpty(lastAt))
+        {
+            trayIssueAt = lastAt;
+            switch (last)
+            {
+                case "queue": logs.Record(OperationalEvent.TrayQueueDelayed); trayWaiting = true; break;
+                case "activity": logs.Record(OperationalEvent.TrayActivityDelayed); trayWaiting = true; break;
+                case "shutdown": logs.Record(OperationalEvent.TrayShutdownDelayed); trayWaiting = true; break;
+            }
+        }
+        if (trayWaiting && issue == "none")
+        {
+            trayWaiting = false;
+            logs.Record(OperationalEvent.TrayRecovered);
+        }
+    }
 
     void LoadOperationalLog()
     {
@@ -104,7 +138,7 @@ public sealed partial class StudioWindow
             filters.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 12, 8),
                 Children = { Detail(caption, 12), selector } });
         }
-        AddFilter(logComponent, "Component", new[] { "All components", "Studio", "CS 1.6", "ReflexVision", "Chrome", "Media Hunter", "Delta", "Batch", "Shelf" });
+        AddFilter(logComponent, "Component", new[] { "All components", "Studio", "Tray", "CS 1.6", "ReflexVision", "Chrome", "Media Hunter", "Delta", "Batch", "Shelf" });
         AddFilter(logSeverity, "Severity", new[] { "All severities", "DEBUG", "INFO", "WARN", "ERROR", "FATAL" });
         logSearch.SetResourceReference(StyleProperty, "LivingInput");
         AutomationProperties.SetName(logSearch, "Search logs");

@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Open Shelf from the tray, including when Studio is closed. A busy tray status file no longer changes the outcome of a queued task. Inspect interruptions and recovery under **Logs → Tray**.
+
 - Group local files and verified Batch PNGs in temporary Shelf collections. Open the floating window from Agent or Companion & Widgets. Headless tasks can keep separate inventories, check references and explicitly share a verified item.
 - Exercise interruption before and after the saved Batch list is published. Restart reads the last complete list and ignores uncommitted output.
 

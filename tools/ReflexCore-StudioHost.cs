@@ -22,7 +22,7 @@ internal static class StudioHost
             string root = Path.GetFullPath(args[0]);
             string page = args.Length == 2 ? args[1] : "Overview";
             bool localMatchPreview = page == "LocalMatchPreview";
-            if (!localMatchPreview && page != "MediaWidget" && page != "Overview" && page != "Agent" && page != "Models" && page != "Diagnostics")
+            if (!localMatchPreview && page != "MediaWidget" && page != "Shelf" && page != "Overview" && page != "Agent" && page != "Models" && page != "Diagnostics")
                 throw new ArgumentException("Unknown Studio page.");
             if (!File.Exists(Path.Combine(root, "tasks", "verify-handoff.ps1")) ||
                 !File.Exists(Path.Combine(root, "tools", "ReflexCore-Tray.ps1")))

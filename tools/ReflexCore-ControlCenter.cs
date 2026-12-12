@@ -59,6 +59,7 @@ namespace ReflexCore.Control
                         return;
                     }
                     var page=initialTab=="Models"?SupervisorCommand.Models:
+                        initialTab=="Shelf"?SupervisorCommand.Shelf:
                         initialTab=="Diagnostics"?SupervisorCommand.Diagnostics:
                         initialTab=="Overview"?SupervisorCommand.Overview:SupervisorCommand.Agent;
                     if(target==null || !target.Request(page))
@@ -174,6 +175,14 @@ namespace ReflexCore.Control
                 delegate(string name){ReflexThemeCatalog.Save(ReflexThemeCatalog.Find(name));},
                 StopOwnedTask,ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
             Exception failure=null;
+            if(!test && studioInitialTab=="Shelf"){
+                EventHandler openShelf=null;
+                openShelf=delegate{
+                    studio.ContentRendered-=openShelf;
+                    studio.ShowShelfWidget();
+                };
+                studio.ContentRendered+=openShelf;
+            }
             if(test)studio.ContentRendered+=delegate{
                 try{
                     if(skillSdk)studio.VerifySkillSdkCatalog();
@@ -596,6 +605,7 @@ namespace ReflexCore.Control
                     if(studioEndpoint.Consume(SupervisorCommand.Diagnostics))studio.RestorePage(tabs.TabPages.IndexOf(diagnosticsTab));
                     if(studioEndpoint.Consume(SupervisorCommand.Agent))studio.RestorePage(tabs.TabPages.IndexOf(agent));
                     if(studioEndpoint.Consume(SupervisorCommand.Overview))studio.RestorePage(8);
+                    if(studioEndpoint.Consume(SupervisorCommand.Shelf))studio.ShowShelfWidget();
                 }
             };timer.Start();Disposed+=delegate{timer.Dispose();};UpdateStatus();
         }
@@ -800,13 +810,39 @@ namespace ReflexCore.Control
             return "Unsupported queue command.";
         }
 
+        sealed class TrayReport
+        {
+            public string schema {get;set;}
+            public string owner {get;set;}
+            public string state {get;set;}
+            public int? pending {get;set;}
+            public string issue {get;set;}
+            public string last_issue {get;set;}
+            public string last_issue_at {get;set;}
+            public string status_delay_at {get;set;}
+        }
+
         void UpdateStatus()
         {
-            supervisorReady=HasSupervisor();
+            var tray=fixtureQueue?null:SupervisorEndpoint.Resolve(root,SupervisorRole.Tray);
+            supervisorReady=fixtureQueue || tray!=null;
             try
             {
-                var path=Path.Combine(root,"data","bridge","status.json");string state="offline",jobs="?";
-                if(File.Exists(path)){string s=File.ReadAllText(path);var m=Regex.Match(s,"\\\"state\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");if(m.Success)state=m.Groups[1].Value;var p=Regex.Match(s,"\\\"pending\\\"\\s*:\\s*(\\d+)");if(p.Success)jobs=p.Groups[1].Value;}
+                var path=Path.Combine(root,"data","bridge","status.json");string state="waiting for status",jobs="?";
+                if(tray!=null && File.Exists(path)){
+                    try{
+                        TrayReport report=null;
+                        using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete))
+                        using(var reader=new StreamReader(file)){
+                            if(file.Length<=2048)report=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=2048,RecursionLimit=4}.Deserialize<TrayReport>(reader.ReadToEnd());
+                        }
+                        if(report!=null && report.schema=="reflexcore.bridge.v1" && report.owner==tray.Generation.ToString("N")){
+                            if(Regex.IsMatch(report.state??"",@"\A(ready|running|stopping|stopped|completed|failed|error)\z"))state=report.state;
+                            if(report.pending>=0)jobs=report.pending.ToString();
+                            if(studio!=null)studio.ObserveTrayReport(report.owner,report.issue,report.last_issue,report.last_issue_at,report.status_delay_at);
+                        }
+                    }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}catch(InvalidOperationException){}
+                }
                 bridgeText.Text=supervisorReady?"BRIDGE: "+state.ToUpperInvariant()+"       PENDING: "+jobs:
                     "TASK SUPERVISOR UNAVAILABLE FOR THIS INSTALLATION";
                 serverStatus=File.Exists(Path.Combine(root,"data","bridge","citadel-server.json"))?File.ReadAllText(Path.Combine(root,"data","bridge","citadel-server.json")):"";

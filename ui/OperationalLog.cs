@@ -8,6 +8,11 @@ namespace ReflexCore.Studio;
 internal enum OperationalEvent
 {
     StudioStarted,
+    TrayQueueDelayed,
+    TrayActivityDelayed,
+    TrayShutdownDelayed,
+    TrayStatusRetried,
+    TrayRecovered,
     ChromeConnecting,
     ChromeRegistered,
     ChromeRepair,
@@ -91,6 +96,11 @@ internal sealed class OperationalLog
         var (severity, component, message) = evt switch
         {
             OperationalEvent.StudioStarted => ("INFO", "Studio", "Studio started."),
+            OperationalEvent.TrayQueueDelayed => ("WARN", "Tray", "A queue check failed. Review Queue & History for task results."),
+            OperationalEvent.TrayActivityDelayed => ("WARN", "Tray", "Tray activity or notification display was interrupted."),
+            OperationalEvent.TrayShutdownDelayed => ("WARN", "Tray", "The tray could not confirm Studio shutdown."),
+            OperationalEvent.TrayStatusRetried => ("INFO", "Tray", "Tray status was published after a delay."),
+            OperationalEvent.TrayRecovered => ("INFO", "Tray", "Tray checks resumed."),
             OperationalEvent.ChromeConnecting => ("INFO", "Chrome", "Registering the current-user link and waiting for profile approval."),
             OperationalEvent.ChromeRegistered => ("INFO", "Chrome", "Verified the native host registration. Profile approval is still required."),
             OperationalEvent.ChromeRepair => ("INFO", "Chrome", "Checked and registered the local Chrome link."),
