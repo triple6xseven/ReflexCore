@@ -1,4 +1,6 @@
 mod agent;
+mod content;
+mod keywords;
 mod live;
 mod notifications;
 mod scan_walk;
@@ -823,6 +825,21 @@ fn live_scope(scope: &Scope) -> Result<local_files::Directory> {
     Ok(root)
 }
 
+fn index_parent(
+    root: &local_files::Directory,
+    entry: &Entry,
+    relative: &str,
+) -> Result<local_files::Directory> {
+    if !local_files::index_name(&entry.name) || windows::excluded(&entry.name)
+        || Path::new(relative).components().any(|part| !matches!(
+            part, Component::Normal(name) if name.to_str().is_some_and(|name| local_files::index_name(name) && !windows::excluded(name))))
+    {
+        return Err("Entry cannot be read within the selected scope".into());
+    }
+    windows::scope(&root.path.join(relative))
+        .map_err(|_| "The indexed parent is unavailable; refresh its scope".into())
+}
+
 fn inspect(db: &mut Connection, request: Inspect) -> Result<Json> {
     let tx = db.transaction()?;
     let scope = load_scope(&tx, request.scope)?;
@@ -838,14 +855,7 @@ fn inspect(db: &mut Connection, request: Inspect) -> Result<Json> {
         .optional()?
         .ok_or("Indexed entry not found")?;
     let root = live_scope(&scope)?;
-    if !local_files::index_name(&current.name) || windows::excluded(&current.name)
-        || Path::new(&relative).components().any(|part| !matches!(
-            part, Component::Normal(name) if name.to_str().is_some_and(|name| local_files::index_name(name) && !windows::excluded(name))))
-    {
-        return Err("Entry cannot be read within the selected scope".into());
-    }
-    let parent = windows::scope(&root.path.join(&relative))
-        .map_err(|_| "The indexed parent is unavailable; refresh its scope")?;
+    let parent = index_parent(&root, &current, &relative)?;
     let file = local_files::open(&parent.path.join(&current.name), false, 3)
         .map_err(|_| "The indexed file is unavailable; refresh its scope")?;
     let observation = windows::observe_handle(current.name.clone(), &file)?;
@@ -957,6 +967,11 @@ fn until_input_closes() -> Arc<AtomicBool> {
 pub(crate) fn run(args: &[String]) -> Result<()> {
     if matches!(args, [operation] if operation == "search-session") {
         return search_session::run();
+    }
+    if matches!(args, [operation] if operation == "content") {
+        let output = content::query(&read_request()?)?;
+        println!("{output}");
+        return Ok(());
     }
     if let [operation] = args {
         if matches!(operation.as_str(), "agent-scopes" | "agent-search") {

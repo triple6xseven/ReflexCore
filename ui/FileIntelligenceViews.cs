@@ -74,7 +74,7 @@ public sealed partial class StudioWindow
             header.Children.Add(status);
 
             var sectionBar = new WrapPanel { Margin = new Thickness(0, 8, 0, 2) };
-            string[] names = { "Search", "Storage", "Activity", "Statistics & Settings" };
+            string[] names = { "Search", "Storage", "Activity", "Statistics & Settings", "Content" };
             for (int i = 0; i < names.Length; i++)
             {
                 int index = i;
@@ -87,6 +87,7 @@ public sealed partial class StudioWindow
             views[1] = BuildStorage();
             views[2] = InformationView("Index activity", scanSummary, liveActivityText);
             views[3] = BuildStatistics();
+            views[ContentSection] = BuildContentSearch();
             sectionView.Content = views[0];
             frame.Children.Add(sectionView);
             UpdateControls();

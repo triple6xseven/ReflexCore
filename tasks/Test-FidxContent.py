@@ -201,17 +201,20 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("--sha256", required=True, help="Expected exact content candidate digest")
+    parser.add_argument("--baseline-sha256", default=native.BASELINE_SHA256,
+                        help="Expected exact scanner digest")
     args = parser.parse_args()
     candidate, baseline = (path.resolve(strict=True) for path in (args.candidate, args.baseline))
     candidate_sha = args.sha256.lower()
     fixture.require(os.name == "nt" and re.fullmatch(r"[a-f0-9]{64}", candidate_sha),
                     "Use a bounded owned Windows fixture and a pinned candidate")
-    pinned = [(candidate, candidate_sha), (baseline, native.BASELINE_SHA256)]
+    baseline_sha = args.baseline_sha256.lower()
+    pinned = [(candidate, candidate_sha), (baseline, baseline_sha)]
     fixture.require(all(fixture.sha256(path) == digest for path, digest in pinned),
                     "Candidate or qualified scanner does not match the pinned digest")
     workspace = fixture.Workspace()
     workspace.report.update(schema="reflexcore.file_intelligence.fidx_content.v1",
-                            candidate_sha256=candidate_sha, baseline_sha256=native.BASELINE_SHA256,
+                            candidate_sha256=candidate_sha, baseline_sha256=baseline_sha,
                             harness_sha256=fixture.sha256(Path(__file__)))
     workspace.persist()
     print(f"Qualification receipt: {workspace.report_path}", flush=True)

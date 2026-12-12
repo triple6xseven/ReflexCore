@@ -67,8 +67,8 @@ public sealed partial class StudioWindow
         readonly StackPanel storageContent = new();
         readonly ContentControl sectionView = new();
         readonly Queue<double> querySamples = new();
-        readonly Button[] sections = new Button[4];
-        readonly FrameworkElement[] views = new FrameworkElement[4];
+        readonly Button[] sections = new Button[ContentSection + 1];
+        readonly FrameworkElement[] views = new FrameworkElement[ContentSection + 1];
         Button add, refresh, stopIndex, remove, previous, next, inspect, copyPath, openDirectory;
         CancellationTokenSource scan, removal, query, storage, inspection;
         Task<bool> scopeListing;
@@ -104,6 +104,7 @@ public sealed partial class StudioWindow
                 query?.Cancel();
                 storage?.Cancel();
                 inspection?.Cancel();
+                ResetContent();
                 return;
             }
             if (!listLoaded) _ = ReloadScopes();
@@ -125,6 +126,7 @@ public sealed partial class StudioWindow
             query?.Cancel();
             storage?.Cancel();
             inspection?.Cancel();
+            contentSearch?.Cancel();
         }
 
         static JavaScriptSerializer Json() => new() { MaxJsonLength = JsonLimit, RecursionLimit = 16 };
@@ -234,8 +236,10 @@ public sealed partial class StudioWindow
 
         void ShowSection(int index)
         {
+            bool resetContent = section == ContentSection || index == ContentSection;
             section = index;
             sectionView.Content = views[index];
+            if (resetContent) ResetContent();
             for (int i = 0; i < sections.Length; i++)
             {
                 sections[i].SetResourceReference(StyleProperty, i == index ? "LivingPrimary" : "LivingButton");
@@ -689,6 +693,7 @@ public sealed partial class StudioWindow
             add.IsEnabled = available;
             refresh.IsEnabled = remove.IsEnabled = available && selected != null;
             UpdateMonitoringControls();
+            UpdateContentControls();
             PresentIndexProgress();
             stopIndex.IsEnabled = scan != null && !scan.IsCancellationRequested;
             previous.IsEnabled = page != null && offset > 0;

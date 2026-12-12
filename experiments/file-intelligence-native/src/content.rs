@@ -1,18 +1,14 @@
 use crate::{
+    keywords::{normalize, refusal, summarize, Match, MAX_FILES, MAX_FILE_BYTES},
     source,
     store::{parse_file_id, Snapshot},
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
 use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 
-const MAX_FILES: usize = 16;
-const MAX_FILE_BYTES: u64 = 64 * 1024;
-const MAX_TERMS: usize = 8;
-const MAX_TERM_BYTES: usize = 48;
 const FILETIME_UNIX_MS: i64 = 11_644_473_600_000;
 
 #[derive(Deserialize)]
@@ -36,65 +32,8 @@ pub(crate) struct Receipt {
 #[derive(Serialize)]
 struct Hit {
     id: i64,
-    sha256: String,
-    terms: Vec<Frequency>,
-    matched: bool,
-}
-
-#[derive(Serialize)]
-struct Frequency {
-    term: String,
-    count: u32,
-}
-
-fn refusal(reason: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, reason)
-}
-
-fn normalize_terms(terms: &[String]) -> io::Result<BTreeMap<String, u32>> {
-    if !(1..=MAX_TERMS).contains(&terms.len()) {
-        return Err(refusal("Select one to eight content keywords"));
-    }
-    let mut counts = BTreeMap::new();
-    for term in terms {
-        if term.is_empty()
-            || term.len() > MAX_TERM_BYTES
-            || !term.chars().all(char::is_alphanumeric)
-        {
-            return Err(refusal("Keywords must be short whole words"));
-        }
-        if counts.insert(term.to_lowercase(), 0).is_some() {
-            return Err(refusal("Select distinct content keywords"));
-        }
-    }
-    Ok(counts)
-}
-
-fn summarize(bytes: &[u8], mut counts: BTreeMap<String, u32>, id: i64) -> io::Result<Hit> {
-    let text = std::str::from_utf8(bytes).map_err(|_| refusal("Expected UTF-8 text"))?;
-    if text
-        .chars()
-        .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
-    {
-        return Err(refusal("Text contains unsupported control characters"));
-    }
-    for word in text.split(|c: char| !c.is_alphanumeric()) {
-        if !word.is_empty() && word.len() <= MAX_TERM_BYTES {
-            if let Some(count) = counts.get_mut(&word.to_lowercase()) {
-                *count += 1;
-            }
-        }
-    }
-    Ok(Hit {
-        id,
-        sha256: format!("{:x}", Sha256::digest(bytes)),
-        matched: counts.values().all(|&count| count > 0),
-        terms: counts
-            .into_iter()
-            .filter(|&(_, count)| count > 0)
-            .map(|(term, count)| Frequency { term, count })
-            .collect(),
-    })
+    #[serde(flatten)]
+    evidence: Match,
 }
 
 pub(crate) fn run(snapshot: &Snapshot, request: Request) -> io::Result<Receipt> {
@@ -110,7 +49,7 @@ pub(crate) fn run(snapshot: &Snapshot, request: Request) -> io::Result<Receipt> 
     {
         return Err(refusal("Select one to sixteen distinct indexed files"));
     }
-    let terms = normalize_terms(&request.terms)?;
+    let terms = normalize(&request.terms)?;
     let mut ordinals = BTreeMap::new();
     for ordinal in 0..snapshot.len() {
         let id = snapshot.metadata(ordinal).id();
@@ -177,7 +116,10 @@ pub(crate) fn run(snapshot: &Snapshot, request: Request) -> io::Result<Receipt> 
         if bytes.len() as u64 != size {
             return Err(refusal("Selected file size changed during content reading"));
         }
-        files.push(summarize(&bytes, terms.clone(), id)?);
+        files.push(Hit {
+            id,
+            evidence: summarize(&bytes, terms.clone())?,
+        });
     }
     Ok(Receipt {
         scope: request.scope,
