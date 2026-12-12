@@ -347,6 +347,16 @@ public sealed partial class StudioWindow
             if (shown && section is 2 or 3) RenderScopeStats();
         }
 
+        internal bool HasLogRankingGap(long id, long generation, long scannedUtcMs)
+        {
+            var scope = FindScope(id);
+            if (scope == null || scope.generation != generation || scope.scanned_utc_ms != scannedUtcMs ||
+                scope.monitoring != "enabled" || scope.coverage != "complete")
+                return false;
+            return !monitorRuns.TryGetValue(id, out var run) || run.Stop.IsCancellationRequested ||
+                !monitorActivity.TryGetValue(id, out var state) || state.Latest?.phase != "monitoring";
+        }
+
         string ScopeMonitorLabel(Scope scope)
         {
             monitorActivity.TryGetValue(scope.id, out var state);
