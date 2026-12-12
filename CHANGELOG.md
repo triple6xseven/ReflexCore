@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Name PNG copies in **Agent → Reflex Batch** using the original filename, position or image dimensions. Move rows before converting and check for collisions in the preview. Originals stay in place.
+
 - Choose **Add to Shelf** on a verified Media Hunter result. Pick a collection and confirm **Add here** to recheck the original download and keep a temporary reference. No second download or file copy.
 
 - Choose **Preview** or press **Space** in an expanded Shelf to check and view one local PNG, JPEG or WebP. The image stays in memory. Selecting another item removes it.
