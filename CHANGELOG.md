@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Add interrupted PNG verification and a bounded Media Hunter queue to Studio Agent. Pause, resume or stop approved background work and view recent results in a separate WPF widget.
+
 - Review one same-origin direct PNG in Chrome and save it from Studio with bounded native decoding, no replacement and independent file readback.
 
 - Add an explicitly approved Chrome window summary in Studio Agent with one saved profile pairing, tab counts and optional active-page image and video measurements. The existing loopback heading task retains separate authorization.

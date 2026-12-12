@@ -397,13 +397,24 @@ impl StagedFile {
     }
 
     pub(crate) fn publish(&mut self, output: &Path) -> io::Result<()> {
+        self.rename_open_file(output, false)
+    }
+
+    /// The only replaceable target is the adjacent private queue journal.
+    /// No operation can request replacement of an arbitrary output.
+    pub(crate) fn commit_media_history(&mut self) -> io::Result<()> {
+        self.rename_open_file(&self.path.with_file_name("queue.bin"), true)
+    }
+
+    fn rename_open_file(&mut self, output: &Path, replace: bool) -> io::Result<()> {
         let name: Vec<_> = output.as_os_str().encode_wide().collect();
         let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
         let mut words = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
         let record = words.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-        // Aligned zeroed storage leaves ReplaceIfExists false. The flexible
+        // Only the internal media journal allows replacement. The flexible
         // UTF-16 name stays inside the allocation until the system call returns.
         unsafe {
+            (*record).Anonymous.ReplaceIfExists = replace;
             (*record).FileNameLength = (name.len() * 2) as u32;
             std::ptr::copy_nonoverlapping(
                 name.as_ptr(),
