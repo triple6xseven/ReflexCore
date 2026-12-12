@@ -1,5 +1,11 @@
 # Chrome Local Page
 
+**Prioritize a download.** Choose **Pause** before queuing several images if you want to decide the order first. In **Agent → Media Hunter queue**, choose **Priority** on a waiting row and select **High**, **Normal** or **Low**. In the expanded widget use the numbered priority button in the **Status** column. The number is the actual position among waiting downloads. Choose **Resume** to run them. The current transfer finishes first, then High, Normal and Low run in that order. Within a level, older approvals go first. Sorting a widget column only changes the display.
+
+The native worker accepts `browser media-priority` with a single JSON line containing an existing pending job's full `id` and a lowercase `priority`. A stale job cannot modify a replacement with the same filename. Existing jobs default to Normal. Overrides survive pause and restart. Before reverting to a build without priority support, reset pending overrides to Normal or let the queue drain. Old builds reject journals with pending override fields.
+
+Use [the priority check](../tasks/Test-MediaPriority.ps1) with `-RuntimeRoot` on an interactive Windows desktop to exercise both controls against an isolated paused queue. The [native fixture](../tasks/Test-BrowserMediaRecovery.py) independently records HTTP request order.
+
 ## Check a Chrome window from Studio
 
 The development build includes ReflexCore Local Page 0.6.0. Preview 5 predates the browser bridge. Use a normal window in a Chrome profile you control. No PowerShell or extension ID entry is needed for a new connection.

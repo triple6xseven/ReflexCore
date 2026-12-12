@@ -32,6 +32,43 @@ impl Default for Queue {
     }
 }
 
+// Declaration order is scheduling order. Only overrides on pending jobs
+// need a field on disk. Untouched and drained queues retain the v1 shape.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", try_from = "String")]
+enum Priority {
+    High,
+    #[default]
+    Normal,
+    Low,
+}
+
+impl Priority {
+    fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
+}
+
+impl TryFrom<String> for Priority {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Checked<Self> {
+        match value.as_str() {
+            "high" => Ok(Self::High),
+            "normal" => Ok(Self::Normal),
+            "low" => Ok(Self::Low),
+            _ => Err("Invalid download priority."),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PriorityChange {
+    id: String,
+    priority: Priority,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Job {
@@ -39,6 +76,8 @@ pub(super) struct Job {
     pub request: Request,
     folder: Identity,
     background: bool,
+    #[serde(default, skip_serializing_if = "Priority::is_normal")]
+    priority: Priority,
     cancelled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rule: Option<String>,
@@ -64,6 +103,7 @@ impl Job {
             request,
             folder: folder_id(&folder)?,
             background,
+            priority: Priority::Normal,
             cancelled: false,
             rule: None,
             status: if background { "queued" } else { "downloading" }.into(),
@@ -85,10 +125,15 @@ impl Job {
         matches!(self.status.as_str(), "downloading" | "verifying")
     }
 
+    fn pending(&self) -> bool {
+        self.background && !self.cancelled && self.status == "queued"
+    }
+
     fn update(&mut self, status: &str, reason: &str) {
         self.status = status.into();
         self.reason = reason.into();
         if status != "queued" {
+            self.priority = Priority::Normal;
             self.request.url.clear();
         }
     }
@@ -193,6 +238,27 @@ impl Queue {
         self.jobs.iter_mut().find(|job| job.id == id).ok_or(ERROR)
     }
 
+    fn reprioritize(&mut self, change: PriorityChange) -> Checked<()> {
+        let stale = "This download is no longer pending. Refresh the queue.";
+        let mut matches = self.jobs.iter_mut().filter(|job| job.id == change.id);
+        let job = matches.next().ok_or(stale)?;
+        if matches.next().is_some() || !job.pending() {
+            return Err(stale);
+        }
+        job.priority = change.priority;
+        Ok(())
+    }
+
+    // Both status and worker selection use this order while holding the
+    // journal lock. Stable sorting preserves admission order within a tier.
+    fn pending_order(&self) -> Vec<usize> {
+        let mut order: Vec<_> = (0..self.jobs.len())
+            .filter(|&i| self.jobs[i].pending())
+            .collect();
+        order.sort_by_key(|&i| self.jobs[i].priority);
+        order
+    }
+
     fn recover(&mut self) {
         for job in &mut self.jobs {
             if job.running() || job.status == "unconfirmed" {
@@ -204,10 +270,15 @@ impl Queue {
     fn status(&self, journal: &Journal, reason: &str) -> Checked<Value> {
         let worker = journal.claim(WORKER)?.is_none();
         let manual = journal.claim(MANUAL)?.is_none();
-        let jobs = self.jobs.iter().rev().map(|j| {
+        let mut positions = [0; MAX_JOBS];
+        for (rank, index) in self.pending_order().into_iter().enumerate() {
+            positions[index] = rank + 1;
+        }
+        let jobs = self.jobs.iter().enumerate().rev().map(|(i, j)| {
             let stale = j.running() && !(if j.background { worker } else { manual });
             json!({
                 "id": j.id,
+                "priority": j.priority, "position": positions[i],
                 "name": j.request.output.file_name().and_then(|s| s.to_str()).unwrap_or("Image"),
                 "status": if stale { "interrupted" } else { j.status.as_str() },
                 "reason": if stale { "Use Check interrupted to verify the result." } else { j.reason.as_str() },
@@ -320,7 +391,8 @@ fn drain(journal: &Journal) -> Checked<()> {
                 }
             }
             if !queue.paused {
-                if let Some(job) = queue.jobs.iter_mut().find(|j| j.status == "queued") {
+                if let Some(&next) = queue.pending_order().first() {
+                    let job = &mut queue.jobs[next];
                     let current = job.clone();
                     job.update("downloading", "Downloading approved image.");
                     return Ok(Some(current));
@@ -367,11 +439,29 @@ fn control(operation: &str) -> Checked<Value> {
     } else {
         None
     };
+    let change = if operation == "media-priority" {
+        let change: PriorityChange = read_input(io::stdin().lock(), "Invalid priority request.")?;
+        if change.id.len() != 56
+            || !change
+                .id
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        {
+            return Err("Invalid download identifier.");
+        }
+        Some(change)
+    } else {
+        None
+    };
     journal.with(operation != "media-status", |q| {
         let reason = match operation {
             "queue-png" => {
                 q.add(add.ok_or(ERROR)?)?;
                 "Image queued."
+            }
+            "media-priority" => {
+                q.reprioritize(change.ok_or(ERROR)?)?;
+                "Pending download priority saved."
             }
             "pause-media" => {
                 q.paused = true;
