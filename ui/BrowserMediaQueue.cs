@@ -97,12 +97,14 @@ public sealed partial class StudioWindow
         return report;
     }
 
-    (Expander Section, Action Show, Action Refresh) CreateMediaQueue()
+    (Expander Section, Action Show, Action Refresh) CreateMediaQueue(Action openChrome)
     {
         var panel = new StackPanel();
         var section = new Expander { Header = "Media Hunter queue", Content = panel };
         var buttons = new WrapPanel();
-        var status = Detail("");
+        var status = Heading("", 14);
+        status.TextWrapping = TextWrapping.Wrap;
+        var hint = Detail("");
         var automatic = Detail("");
         AutomationProperties.SetName(automatic, "Automatic collection status");
         var rows = new StackPanel();
@@ -114,34 +116,52 @@ public sealed partial class StudioWindow
         var refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         bool busy = false, pending = false, justQueued = false;
         bool Visible() => panel.IsVisible && WindowState != WindowState.Minimized;
-        foreach (var (title, command) in new[] {
-            ("Refresh queue", "media-status"), ("Check interrupted", "recover-png"),
-            ("Pause", "pause-media"), ("Resume", "resume-media"), ("Disable auto", "auto-disable"),
-            ("Stop queue", "stop-media") })
+        var actions = new WrapPanel();
+        foreach (var button in new[] {
+            LivingButton("Open Chrome tools", openChrome),
+            LivingButton("Show widget", () => ShowMediaWidget(), true) })
+        {
+            button.Margin = new Thickness(0, 3, 8, 3);
+            actions.Children.Add(button);
+        }
+        foreach (var (title, command, help) in new[] {
+            ("Refresh queue", "media-status", "Read the latest local results."),
+            ("Check interrupted", "recover-png", "Verify interrupted saves without downloading again."),
+            ("Pause", "pause-media", "Hold pending jobs after the current file finishes."),
+            ("Resume", "resume-media", "Start approved pending jobs. Interrupted downloads need a fresh review."),
+            ("Disable auto", "auto-disable", "Revoke the page rule and cancel its unfinished downloads."),
+            ("Stop queue", "stop-media", "Disable automatic collection and cancel all background jobs. Save PNG runs separately.") })
         {
             var button = LivingButton(title, async () => await Update(command));
+            button.ToolTip = help;
             button.Margin = new Thickness(0, 3, 8, 3);
             buttons.Children.Add(button);
         }
-        var widget = LivingButton("Show widget", () => ShowMediaWidget());
-        widget.Margin = new Thickness(0, 3, 8, 3);
-        buttons.Children.Add(widget);
-        Space(panel, Detail("Pause waits for the current file. Disable auto cancels automatic collection. Stop queue also cancels manually queued downloads. Foreground Save PNG runs separately."), 4);
-        Space(panel, buttons, 4);
-        Space(panel, automatic, 3);
-        Space(panel, Detail("Check interrupted verifies saved files without downloading again. Review the image again to retry."), 3);
         Space(panel, status, 5);
+        Space(panel, automatic, 3);
+        Space(panel, hint, 3);
+        Space(panel, actions, 4);
+        Space(panel, buttons, 0);
         Space(panel, list, 5);
 
-        void Display(MediaQueueState state)
+        void Display(MediaQueueState state, string command)
         {
-            string mode = state.Paused ? "Queue paused" : (state.Active ? "Worker active" : "Idle");
-            if (!state.Active && !state.Paused && state.Jobs.Any(job => job.Status == "queued"))
-                mode = "Waiting for a worker · Use Resume if needed";
+            int queued = state.Jobs.Count(job => job.Status == "queued");
+            string mode = state.Paused ? "Queue paused" : state.Active ? "Save active" : queued > 0 ? "Waiting for Resume" : "Idle";
             string count = state.Jobs.Length == 0 ? "No recent saves" :
-                $"{state.Jobs.Count(job => job.Status == "queued")} queued · {state.Jobs.Length} recent saves";
-            status.Text = $"{mode} · {count}   {state.Reason}".TrimEnd();
+                $"{queued} queued · {state.Jobs.Count(job => job.Status == "verified")} verified · {state.Jobs.Length} recent";
+            status.Text = $"{mode} · {count}";
             automatic.Text = $"Automatic collection · {state.Automatic} · Checked at {DateTime.Now:T}";
+            if (command != "media-status") hint.Text = state.Reason;
+            else if (state.Jobs.Any(job => job.Status is "interrupted" or "unconfirmed"))
+                hint.Text = state.Active ? "Let the current save finish, then choose Check interrupted."
+                    : "Check interrupted verifies saved files without downloading. Inspect unconfirmed files before retrying.";
+            else if (state.Paused) hint.Text = "Choose Resume to allow pending jobs. Cancelled jobs stay cancelled.";
+            else if (state.Automatic.EndsWith("Waiting for Chrome", StringComparison.Ordinal))
+                hint.Text = "Choose Watch this page in Chrome. Use Refresh queue or Show widget to see new saves.";
+            else if (state.Jobs.Length == 0 && state.Automatic == "Off")
+                hint.Text = "Open Chrome tools → Review Chrome image. Send a selection from the extension, then choose Queue PNG.";
+            else hint.Text = "Pause waits for the current file. Stop queue cancels background jobs and turns off automatic collection.";
             rows.Children.Clear();
             foreach (var job in state.Jobs)
             {
@@ -167,12 +187,13 @@ public sealed partial class StudioWindow
             try
             {
                 var state = await MediaCommand(projectRoot, command);
-                Display(state);
+                Display(state, command);
                 if (Visible() && (state.Active || followLaunch)) refresh.Start();
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
                 rows.Children.Clear();
+                hint.Text = "Use Refresh queue to check the latest result before starting another download.";
                 automatic.Text = "Automatic collection · Unconfirmed";
                 status.Text = error is MediaCommandException ? error.Message :
                     "Could not confirm the queue state. Refresh before retrying.";

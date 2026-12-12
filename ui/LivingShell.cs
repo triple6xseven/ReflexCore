@@ -117,6 +117,44 @@ public sealed partial class StudioWindow
         RefreshBackground();
     }
 
+    // The standalone queue uses the same controls without constructing Studio or starting motion.
+    static void SetControlSurfaces(ResourceDictionary target, Theme theme, Color bg, Color card, Color accent, Color cyan)
+    {
+        // Concentrate reflected light at grazing angles. Keep the centre clear for text.
+        Color ice = Blend(cyan, Colors.White, .57);
+        target["LivingControl"] = GlassProfile(
+            Blend(card, cyan, .15), Blend(card, cyan, .045), Blend(bg, card, .68), Blend(card, cyan, .12));
+        target["GlassRim"] = GlassProfile(Blend(accent, Colors.White, .64), accent,
+            Blend(card, cyan, .42), Blend(accent, cyan, .34));
+        target["GlassSheen"] = EdgeLight(ice, new Point(.18, 0), .64, .5, theme.Dark ? 68 : 32);
+        target["GlassInnerDepth"] = GlassProfile(Alpha(bg, 0), Alpha(bg, 0),
+            Alpha(bg, theme.Dark ? 26 : 15), Alpha(bg, 0));
+        target["GlassInnerEdge"] = GlassProfile(Alpha(ice, 135), Alpha(cyan, 18),
+            Alpha(cyan, 4), Alpha(accent, 64));
+        target["GlassButtonGlow"] = EdgeLight(accent, new Point(.49, .85), .53, .55, theme.Dark ? 164 : 58);
+        target["GlassFoot"] = EdgeLight(accent, new Point(.67, 1.04), .51, .47, theme.Dark ? 108 : 42);
+        var haloEffect = new System.Windows.Media.Effects.DropShadowEffect {
+            Color = accent, BlurRadius = 13, ShadowDepth = 0, Opacity = theme.Dark ? .62 : .28
+        };
+        haloEffect.Freeze();
+        target["FeaturedGlow"] = haloEffect;
+        target["GlassHighlight"]=RoomGlow(Blend(accent,cyan,.37),new Point(.51,.58),theme.Dark?106:64);
+        target["GlassBloom"]=RoomGlow(Blend(accent,cyan,.43),new Point(.52,1),theme.Dark?113:52);
+        target["GlassFeatured"] = GlassProfile(Blend(card, accent, .34), Blend(card, accent, .14),
+            Blend(bg, accent, .09), Blend(card, accent, .37));
+        target["LivingWell"] = Fill(Blend(bg, card, .35));
+        var rim=Blend(Col(theme.Track),cyan,theme.Dark?.31:.19);
+        target["LivingLine"] = GlassProfile(Blend(rim,cyan,.22), rim, Blend(card,rim,.38), Blend(rim,accent,.32));
+        // Paint the complete title region in one pass, including DWM's caption reservation.
+        target["HeaderSurface"] = Gradient(Blend(bg,accent,.025),Blend(bg,cyan,.075));
+        target["CaptionOutline"] = Gradient(Alpha(Blend(rim,cyan,.23),174),Alpha(Blend(rim,accent,.42),190));
+        target["CaptionGlass"] = GlassProfile(Alpha(Blend(card,cyan,.18),96), Alpha(card,36), Alpha(card,30), Alpha(Blend(card,accent,.28),114));
+        var selectedWash=new LinearGradientBrush(Blend(bg,accent,.14),Blend(card,accent,.47),new Point(.5,0),new Point(.5,1));
+        selectedWash.GradientStops.Add(new GradientStop(Blend(card,cyan,.12),.45));
+        selectedWash.Freeze();
+        target["LivingNavActive"]=selectedWash;
+    }
+
     void ApplyLivingPalette(Theme theme)
     {
         if (SystemParameters.HighContrast)
@@ -149,35 +187,7 @@ public sealed partial class StudioWindow
             cyan = Col("#56DFFA");
         }
         var purple = Col(theme.Dark ? "#A88CFF" : "#594AA2");
-        // Concentrate reflected light at grazing angles. Keep the centre clear for text.
-        Color ice = Blend(cyan, Colors.White, .57);
-        Resources["LivingControl"] = GlassProfile(
-            Blend(card, cyan, .15), Blend(card, cyan, .045), Blend(bg, card, .68), Blend(card, cyan, .12));
-        Resources["GlassRim"] = GlassProfile(Blend(accent, Colors.White, .64), accent,
-            Blend(card, cyan, .42), Blend(accent, cyan, .34));
-        Resources["GlassSheen"] = EdgeLight(ice, new Point(.18, 0), .64, .5, theme.Dark ? 68 : 32);
-        Resources["GlassInnerDepth"] = GlassProfile(Alpha(bg, 0), Alpha(bg, 0),
-            Alpha(bg, theme.Dark ? 26 : 15), Alpha(bg, 0));
-        Resources["GlassInnerEdge"] = GlassProfile(Alpha(ice, 135), Alpha(cyan, 18),
-            Alpha(cyan, 4), Alpha(accent, 64));
-        Resources["GlassButtonGlow"] = EdgeLight(accent, new Point(.49, .85), .53, .55, theme.Dark ? 164 : 58);
-        Resources["GlassFoot"] = EdgeLight(accent, new Point(.67, 1.04), .51, .47, theme.Dark ? 108 : 42);
-        var haloEffect = new System.Windows.Media.Effects.DropShadowEffect {
-            Color = accent, BlurRadius = 13, ShadowDepth = 0, Opacity = theme.Dark ? .62 : .28
-        };
-        haloEffect.Freeze();
-        Resources["FeaturedGlow"] = haloEffect;
-        Resources["GlassHighlight"]=RoomGlow(Blend(accent,cyan,.37),new Point(.51,.58),theme.Dark?106:64);
-        Resources["GlassBloom"]=RoomGlow(Blend(accent,cyan,.43),new Point(.52,1),theme.Dark?113:52);
-        Resources["GlassFeatured"] = GlassProfile(Blend(card, accent, .34), Blend(card, accent, .14),
-            Blend(bg, accent, .09), Blend(card, accent, .37));
-        Resources["LivingWell"] = Fill(Blend(bg, card, .35));
-        var rim=Blend(Col(theme.Track),cyan,theme.Dark?.31:.19);
-        Resources["LivingLine"] = GlassProfile(Blend(rim,cyan,.22), rim, Blend(card,rim,.38), Blend(rim,accent,.32));
-        // Paint the complete title region in one pass, including DWM's caption reservation.
-        Resources["HeaderSurface"] = Gradient(Blend(bg,accent,.025),Blend(bg,cyan,.075));
-        Resources["CaptionOutline"] = Gradient(Alpha(Blend(rim,cyan,.23),174),Alpha(Blend(rim,accent,.42),190));
-        Resources["CaptionGlass"] = GlassProfile(Alpha(Blend(card,cyan,.18),96), Alpha(card,36), Alpha(card,30), Alpha(Blend(card,accent,.28),114));
+        SetControlSurfaces(Resources, theme, bg, card, accent, cyan);
         Resources["SwitchOff"] = Gradient(Blend(Col(theme.Track),card,.40),bg);
         Resources["SwitchThumb"] = Fill(Blend(Col(theme.Text),cyan,.16));
         Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.5,.5),theme.Dark?92:32,.49,.49);
@@ -188,10 +198,6 @@ public sealed partial class StudioWindow
             Alpha(Blend(bg, card, .73), panelAlpha), Alpha(Blend(bg, card, .46), panelAlpha),
             Alpha(Blend(card, cyan, .035 * materialIntensity), panelAlpha));
         Resources["LivingRail"] = Gradient(Alpha(Blend(bg,card,.68),238),Alpha(Blend(card,cyan,.09*materialIntensity),218));
-        var selectedWash=new LinearGradientBrush(Blend(bg,accent,.14),Blend(card,accent,.47),new Point(.5,0),new Point(.5,1));
-        selectedWash.GradientStops.Add(new GradientStop(Blend(card,cyan,.12),.45));
-        selectedWash.Freeze();
-        Resources["LivingNavActive"]=selectedWash;
         ApplyBackdrop();
         var action = new LinearGradientBrush(Blend(accent,Colors.White,.65),Blend(accent,Col(theme.OnAccent),.17),new Point(.50,0),new Point(.50,1));
         action.GradientStops.Add(new GradientStop(Blend(accent,Colors.White,.27),.21));

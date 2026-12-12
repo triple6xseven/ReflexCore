@@ -434,6 +434,7 @@ try {
       assert.equal((await command("auto-disable")).automatic, "Off");
       await insert("/disabled.png");
       const disabled = await openPopup(page);
+      await waitFor(() => summaryStatus(disabled), "Paired. Waiting for your approval.");
       await waitFor(() => disabled.evaluate(
         "document.querySelector('#png-watch-status').textContent.startsWith('Watch unavailable.')"), true, 10_000);
       await closePopup(disabled);

@@ -28,7 +28,6 @@ public sealed partial class StudioWindow
     {
         var panel = new StackPanel();
         var section = new Expander { Header = "Chrome window summary", Content = panel };
-        var mediaQueue = CreateMediaQueue();
         var code = new TextBox { IsReadOnly = true, Visibility = Visibility.Collapsed };
         code.SetResourceReference(StyleProperty, "LivingInput");
         AutomationProperties.SetName(code, "Browser pairing code");
@@ -43,9 +42,22 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(result, "Browser window result");
         AutomationProperties.SetLiveSetting(result, AutomationLiveSetting.Polite);
         var buttons = new WrapPanel();
+        var imageActions = new WrapPanel();
         CancellationTokenSource active = null;
         Button pair = null, refresh = null, cancel = null, forget = null, review = null, saveImage = null, queueImage = null;
         Button automatic = null;
+        var mediaQueue = CreateMediaQueue(() =>
+        {
+            // Return to the right step without sending a request or losing a current review.
+            section.IsExpanded = true;
+            section.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+            {
+                if (!section.IsExpanded || !section.IsVisible) return;
+                var next = pair.IsEnabled ? pair : queueImage.IsEnabled ? queueImage : review;
+                next.BringIntoView();
+                if (next.IsEnabled) next.Focus();
+            }));
+        });
         pair = LivingButton("Pair Chrome", async () => await Check(true));
         refresh = LivingButton("Refresh summary", async () => await Check(false));
         review = LivingButton("Review Chrome image", async () => await Check(false, true));
@@ -56,10 +68,15 @@ public sealed partial class StudioWindow
         automatic.ToolTip = "Use the reviewed site's address and this image's width as the minimum. Chrome approval is also required.";
         cancel = LivingButton("Cancel check", () => active?.Cancel());
         forget = LivingButton("Forget pairing", async () => await Forget());
-        foreach (var button in new[] { pair, refresh, review, saveImage, queueImage, automatic, cancel, forget })
+        refresh.ToolTip = "Request fresh tab counts from the paired Chrome window.";
+        review.ToolTip = "Choose a PNG in the Chrome extension before saving or setting up a watch.";
+        saveImage.ToolTip = "Save one approved PNG now. Keep Studio open until verification finishes.";
+        forget.ToolTip = "Disable automatic collection and remove the saved Chrome pairing.";
+        foreach (var button in new[] { pair, refresh, review, cancel, forget, saveImage, queueImage, automatic })
         {
             button.Margin = new Thickness(0, 3, 8, 3);
-            buttons.Children.Add(button);
+            bool imageAction = button == saveImage || button == queueImage || button == automatic;
+            (imageAction ? imageActions : buttons).Children.Add(button);
         }
         void Sync()
         {
@@ -239,7 +256,7 @@ public sealed partial class StudioWindow
                     ? "Pair one Chrome profile. Paste this private code in the toolbar extension and share the window summary within 60 seconds."
                     : "Waiting for permission. Share the window summary in the paired Chrome toolbar within 60 seconds.";
                 BrowserImage selected = null;
-                if (imageReview) status.Text = "Open Media Hunter in the Chrome toolbar and choose a direct PNG for review.";
+                if (imageReview) status.Text = "In the Chrome extension, choose Media Hunter → Scan page. Select a PNG and click Send selection to Studio.";
                 var text = await ReceiveBrowserSummary(pipe, channel, key, extension, timeout.Token,
                     imageReview ? image => selected = image : null);
                 timeout.Token.ThrowIfCancellationRequested();
@@ -249,7 +266,7 @@ public sealed partial class StudioWindow
                     selection = selected;
                     preview.Text = text;
                     expiry.Start();
-                    status.Text = "Save only images you can use. Queue PNG keeps the request locally and can download after Studio closes. Use Stop queue to cancel.";
+                    status.Text = "Save only images you can use. Queue PNG can continue after Studio closes. Stop queue cancels background work.";
                     return;
                 }
                 result.Text = text;
@@ -284,18 +301,18 @@ public sealed partial class StudioWindow
         section.Expanded += (_, _) =>
         {
             Sync();
-            status.Text = refresh.IsEnabled ? "Paired. Refresh and approve in Chrome for a new observation."
-                : "Disconnected. Load the ReflexCore Local Page extension and enable its native host first.";
+            status.Text = refresh.IsEnabled ? "Pairing saved. Choose Review Chrome image to select a PNG, or Refresh summary for fresh tab counts."
+                : "Load the ReflexCore Local Page extension and enable its native host. Then choose Pair Chrome.";
         };
         section.Collapsed += (_, _) => StopCheck();
         section.IsVisibleChanged += (_, _) => { if (!section.IsVisible) StopCheck(); };
         Closed += (_, _) => StopCheck();
-        Space(panel, Detail("Refresh summary sends counts only. Review Chrome image to save one PNG or set up automatic collection for one page. Automatic collection is off by default."), 4);
         Space(panel, buttons, 4);
         Space(panel, status, 4);
         Space(panel, code, 4);
         Space(panel, result, 4);
         Space(panel, preview, 4);
+        Space(panel, imageActions, 4);
         Space(content, section, 4);
         Space(content, mediaQueue.Section, 4);
     }

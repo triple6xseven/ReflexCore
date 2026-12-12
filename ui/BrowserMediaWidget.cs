@@ -22,16 +22,19 @@ namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
+    static void StartStudioPage(string root, bool widget)
+    {
+        string host = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(StudioWindow).Assembly.Location), "ReflexCore.StudioHost.exe");
+        string page = widget ? "MediaWidget" : "Agent";
+        using var child = Process.Start(new ProcessStartInfo(host, "\"" + System.IO.Path.GetFullPath(root).TrimEnd('\\') + "\" " + page)
+        {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root
+        });
+    }
+
     partial void ShowMediaWidget()
     {
-        try
-        {
-            string host = Path.Combine(Path.GetDirectoryName(typeof(StudioWindow).Assembly.Location), "ReflexCore.StudioHost.exe");
-            using var child = Process.Start(new ProcessStartInfo(host, "\"" + Path.GetFullPath(projectRoot).TrimEnd('\\') + "\" MediaWidget")
-            {
-                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = projectRoot
-            });
-        }
+        try { StartStudioPage(projectRoot, true); }
         catch (Exception error) when (BrowserCheckError(error))
         {
             MessageBox.Show(this, "Could not open the widget. Check the installed Studio host and try again.", "Media Hunter");
@@ -80,6 +83,8 @@ public sealed partial class StudioWindow
         readonly ObservableCollection<Row> rows = new();
         readonly TextBlock status = new() { Text = "Checking queue…", FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        readonly TextBlock empty = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 4, 12, 4), Visibility = Visibility.Collapsed };
         readonly TextBlock latest = new() { TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 5, 0, 0) };
         readonly DataGrid table = new() { IsReadOnly = true, AutoGenerateColumns = false, CanUserAddRows = false,
             HeadersVisibility = DataGridHeadersVisibility.Column, EnableRowVirtualization = true, GridLinesVisibility = DataGridGridLinesVisibility.None,
@@ -101,6 +106,93 @@ public sealed partial class StudioWindow
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attr, out RectPixels rect, int size);
         [StructLayout(LayoutKind.Sequential)] struct RectPixels { public int Left, Top, Right, Bottom; }
 
+        void UseStudioPalette(Theme theme)
+        {
+            Resources.MergedDictionaries.Add(new ResourceDictionary {
+                Source = new Uri("/ReflexCore.Studio;component/LivingDesign.xaml", UriKind.Relative)
+            });
+            bool contrast = SystemParameters.HighContrast;
+            Background = contrast ? SystemColors.WindowBrush : Brush(theme.Bg);
+            Foreground = contrast ? SystemColors.WindowTextBrush : Brush(theme.Text);
+            Resources["Text"] = Foreground;
+            Resources["Sub"] = contrast ? Foreground : Brush(theme.Sub);
+            Resources["Accent"] = contrast ? Foreground : Brush(theme.Accent);
+            Resources["Accent2"] = contrast ? Foreground : Brush(theme.Accent2);
+            Resources["Track"] = contrast ? Foreground : Brush(theme.Track);
+            Resources["Card"] = contrast ? Background : Brush(theme.Card);
+            if (contrast)
+            {
+                Resources["LivingLine"] = Resources["GlassRim"] = Resources["CaptionOutline"] = Foreground;
+                Resources["HeaderSurface"] = Resources["LivingControl"] = Resources["LivingWell"] =
+                    Resources["LivingNavActive"] = Resources["CaptionGlass"] = Background;
+            }
+            else
+                SetControlSurfaces(Resources, theme, Col(theme.Bg), Col(theme.Card), Col(theme.Accent), Col(theme.Accent2));
+            Resources["ActiveButtonFace"] = Resources["NeonButtonFace"];
+            Resources[typeof(ScrollBar)] = Resources["LivingScroll"];
+            Resources[typeof(Button)] = Resources["LivingButton"];
+            FontFamily = new FontFamily(theme.Font);
+            status.Foreground = Foreground;
+            latest.Foreground = (Brush)Resources["Sub"];
+            table.Background = table.RowBackground = (Brush)Resources["LivingWell"];
+            table.AlternatingRowBackground = (Brush)Resources["Card"];
+            table.Foreground = Foreground;
+            table.Resources[SystemColors.HighlightBrushKey] = contrast ? SystemColors.HighlightBrush : (Brush)Resources["LivingNavActive"];
+            table.Resources[SystemColors.HighlightTextBrushKey] = contrast ? SystemColors.HighlightTextBrush : Foreground;
+            table.Resources[SystemColors.InactiveSelectionHighlightBrushKey] = table.Resources[SystemColors.HighlightBrushKey];
+            table.Resources[SystemColors.InactiveSelectionHighlightTextBrushKey] = table.Resources[SystemColors.HighlightTextBrushKey];
+            table.ColumnHeaderStyle = new Style(typeof(DataGridColumnHeader))
+            {
+                Setters = { new Setter(ForegroundProperty, Foreground),
+                    new Setter(BackgroundProperty, Resources["LivingControl"]), new Setter(BorderBrushProperty, Resources["LivingLine"]),
+                    new Setter(BorderThicknessProperty, new Thickness(0,0,0,1)), new Setter(PaddingProperty, new Thickness(7, 5, 5, 5)) }
+            };
+            table.CellStyle = new Style(typeof(DataGridCell)) {
+                Setters = { new Setter(BorderThicknessProperty, new Thickness(0)), new Setter(FrameworkElement.MarginProperty, new Thickness(5, 4, 2, 4)) }
+            };
+        }
+
+        UIElement Caption()
+        {
+            var bar = new DockPanel { Height = 40, Background = (Brush)Resources["HeaderSurface"] };
+            var close = CaptionButton("Hide", "M2,1 L12,11 M12,1 L2,11", Close);
+            close.ToolTip = "Hide widget. Downloads continue.";
+            close.Width = 32;
+            close.Height = 28;
+            close.Foreground = Foreground;
+            var actions = new StackPanel { Orientation = Orientation.Horizontal };
+            actions.Children.Add(view);
+            actions.Children.Add(close);
+            var capsule = new Border {
+                Child = actions, Background = (Brush)Resources["CaptionGlass"], CornerRadius = new CornerRadius(15),
+                BorderBrush = (Brush)Resources["CaptionOutline"], BorderThickness = new Thickness(1),
+                Margin = new Thickness(4, 5, 9, 5)
+            };
+            System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(capsule, true);
+            DockPanel.SetDock(capsule, Dock.Right);
+            bar.Children.Add(capsule);
+            var mark = new System.Windows.Shapes.Path {
+                Data = CaptionGeometry("M9,1 V12 M4,7 L9,12 L14,7 M1,12 V16 H17 V12"),
+                Stroke = (Brush)Resources["Accent"], StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(13,0,9,0)
+            };
+            DockPanel.SetDock(mark, Dock.Left);
+            bar.Children.Add(mark);
+            bar.Children.Add(new TextBlock { Text = Title, VerticalAlignment = VerticalAlignment.Center,
+                FontWeight = FontWeights.SemiBold, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
+            return bar;
+        }
+
+        void OpenAgent()
+        {
+            try { StartStudioPage(root, false); }
+            catch (Exception error) when (BrowserCheckError(error))
+            {
+                Describe("Open Studio from your shortcut and choose Agent.");
+            }
+        }
+
         internal MediaWidget(string root, string home, Theme theme)
         {
             this.root = root;
@@ -108,7 +200,7 @@ public sealed partial class StudioWindow
             preferences = Path.Combine(home, "media-widget.json");
             var saved = WidgetSettings.Read(preferences);
             Title = "Media Hunter";
-            WindowStyle = WindowStyle.ToolWindow;
+            WindowStyle = WindowStyle.None;
             ShowInTaskbar = ShowActivated = false;
             UseLayoutRounding = true;
             MinWidth = 340;
@@ -117,19 +209,7 @@ public sealed partial class StudioWindow
             Topmost = WidgetSettings.Bool(saved, "top");
             Opacity = WidgetSettings.Bool(saved, "dim") ? 0.8 : 1;
             FontSize = WidgetSettings.Bool(saved, "large") ? 14 : 12;
-            Background = Brush(theme.Bg);
-            Foreground = Brush(theme.Text);
-            FontFamily = new FontFamily(theme.Font);
-            status.Foreground = Brush(theme.Accent);
-            latest.Foreground = Brush(theme.Sub);
-            table.Background = table.RowBackground = Brush(theme.Card);
-            table.AlternatingRowBackground = Brush(theme.Bg);
-            table.Foreground = Brush(theme.Text);
-            table.ColumnHeaderStyle = new Style(typeof(DataGridColumnHeader))
-            {
-                Setters = { new Setter(ForegroundProperty, Brush(theme.Text)),
-                    new Setter(BackgroundProperty, Brush(theme.Track)), new Setter(PaddingProperty, new Thickness(5, 3, 5, 3)) }
-            };
+            UseStudioPalette(theme);
             table.RowStyle = new Style(typeof(DataGridRow))
             {
                 Setters = { new Setter(ToolTipProperty, new Binding(nameof(Row.Detail))) }
@@ -150,33 +230,57 @@ public sealed partial class StudioWindow
                 table.Columns.Add(column);
             }
 
-            var layout = new DockPanel { Margin = new Thickness(11, 8, 11, 8) };
-            var heading = new DockPanel();
+            var layout = new DockPanel { Margin = new Thickness(10, 7, 10, 9) };
             view = Command("View", ViewOptions);
-            view.Padding = new Thickness(8, 3, 8, 3);
-            DockPanel.SetDock(view, Dock.Right);
-            heading.Children.Add(view);
-            heading.Children.Add(status);
-            DockPanel.SetDock(heading, Dock.Top);
-            layout.Children.Add(heading);
+            view.Style = (Style)Resources["LivingCaptionButton"];
+            view.Width = 65;
+            view.Content = "View  ▾";
+            view.ToolTip = "Widget layout, columns and appearance";
+            var stateLine = new DockPanel { Margin = new Thickness(2, 0, 0, 2) };
+            stateLine.Children.Add(new System.Windows.Shapes.Ellipse {
+                Width = 7, Height = 7, Fill = (Brush)Resources["Accent"],
+                Margin = new Thickness(2, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center
+            });
+            stateLine.Children.Add(status);
+            DockPanel.SetDock(stateLine, Dock.Top);
+            layout.Children.Add(stateLine);
             toggle = Command("Pause", () => _ = Update(offerResume ? "resume-media" : "pause-media"));
             stopQueue = Command("Stop", () => _ = Update("stop-media"));
             toggle.IsEnabled = stopQueue.IsEnabled = false;
-            stopQueue.ToolTip = "Cancel the Media Hunter queue";
-            var hide = Command("Hide", Close);
-            hide.ToolTip = "Close only the widget. Downloads continue.";
-            foreach (var button in new[] { toggle, stopQueue, Command("Refresh", () => Schedule()), hide })
+            stopQueue.ToolTip = "Stop all background downloads and disable automatic collection.";
+            var reload = Command("Refresh", () => Schedule());
+            reload.ToolTip = "Read the queue again without downloading.";
+            var open = Command("Open Agent", OpenAgent);
+            open.ToolTip = "Open Studio Agent to add an image or check interrupted saves.";
+            foreach (var button in new[] { toggle, reload, open, stopQueue })
             {
-                button.Padding = new Thickness(8, 4, 8, 4);
-                button.Margin = new Thickness(0, 2, 6, 2);
+                button.Padding = new Thickness(7, 3, 7, 3);
+                button.MinHeight = 29;
+                button.SetBinding(FontSizeProperty, new Binding(nameof(FontSize)) { Source = this });
+                button.Margin = new Thickness(0, 4, 5, 0);
                 controls.Children.Add(button);
             }
+            toggle.BorderBrush = (Brush)Resources["GlassRim"];
+            controls.Margin = new Thickness(0, 4, 0, 0);
             DockPanel.SetDock(controls, Dock.Bottom);
             layout.Children.Add(controls);
             DockPanel.SetDock(latest, Dock.Top);
             layout.Children.Add(latest);
-            layout.Children.Add(table);
-            Content = layout;
+            var results = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            table.Margin = new Thickness(0);
+            results.Children.Add(table);
+            results.Children.Add(empty);
+            layout.Children.Add(new Border { Background = (Brush)Resources["LivingWell"], Child = results });
+            var frame = new DockPanel();
+            var bar = Caption();
+            DockPanel.SetDock(bar, Dock.Top);
+            frame.Children.Add(bar);
+            frame.Children.Add(layout);
+            Content = new Border { Child = frame, BorderThickness = new Thickness(1),
+                BorderBrush = (Brush)Resources["CaptionOutline"], Background = Background };
+            System.Windows.Shell.WindowChrome.SetWindowChrome(this, CreateCaptionChrome(40));
+            StateChanged += (_, _) => frame.Margin = CaptionInset(WindowState == WindowState.Maximized);
+
             ChangeMode((int)WidgetSettings.Number(saved, "mode", 0));
             refresh.Tick += (_, _) => { refresh.Stop(); _ = Update("media-status"); };
             fullscreen.Tick += (_, _) => CheckFullscreen();
@@ -189,6 +293,15 @@ public sealed partial class StudioWindow
                 fullscreen.Start();
                 _ = Update("media-status");
             };
+            // SizeToContent can move a compact or indicator window to the
+            // Windows cascade position after Loaded. Restore the saved pixel
+            // bounds once after the first layout, never on later queue updates.
+            if (mode != 0) ContentRendered += RestoreAutoSizedPosition;
+            void RestoreAutoSizedPosition(object sender, EventArgs args)
+            {
+                ContentRendered -= RestoreAutoSizedPosition;
+                if (!closed && WindowState == WindowState.Normal) Place(saved);
+            }
             Closing += (_, _) => Remember();
             Closed += (_, _) => { closed = true; refresh.Stop(); fullscreen.Stop(); watcher?.Dispose(); };
         }
@@ -199,33 +312,44 @@ public sealed partial class StudioWindow
             mode = value is 1 or 2 ? value : 0;
             controls.Visibility = mode == 2 ? Visibility.Collapsed : Visibility.Visible;
             latest.Visibility = mode == 1 ? Visibility.Visible : Visibility.Collapsed;
-            table.Visibility = mode == 0 ? Visibility.Visible : Visibility.Collapsed;
+            table.Visibility = mode == 0 && rows.Count != 0 ? Visibility.Visible : Visibility.Collapsed;
+            empty.Visibility = mode == 0 && rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             MinHeight = mode == 0 ? 188 : 0;
             SizeToContent = mode == 0 ? SizeToContent.Manual : SizeToContent.Height;
-            ResizeMode = mode == 0 ? ResizeMode.CanResizeWithGrip : ResizeMode.NoResize;
+            ResizeMode = mode == 0 ? ResizeMode.CanResize : ResizeMode.NoResize;
             if (mode == 0) Height = expandedHeight;
             if (IsLoaded) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => Place(null)));
         }
 
         void ViewOptions()
         {
-            var menu = new ContextMenu { PlacementTarget = view };
+            var menu = new ContextMenu { PlacementTarget = view, Placement = PlacementMode.Bottom,
+                Style = (Style)Resources["HistoryMenu"], FontFamily = FontFamily, FontSize = FontSize };
+            menu.Resources.MergedDictionaries.Add(Resources);
             void Option(string title, bool selected, Action action)
             {
-                var item = new MenuItem { Header = title, IsChecked = selected };
+                var header = new DockPanel();
+                header.Children.Add(new TextBlock { Text = selected ? "✓" : "", Width = 22,
+                    FontFamily = new FontFamily("Segoe UI Symbol"), Foreground = (Brush)Resources["Accent"] });
+                header.Children.Add(new TextBlock { Text = title });
+                var item = new MenuItem { Header = header, IsChecked = selected, Style = (Style)Resources["HistoryItem"] };
+                AutomationProperties.SetName(item, title);
                 item.Click += (_, _) => action();
                 menu.Items.Add(item);
             }
+            void Divider() => menu.Items.Add(new Separator { Background = (Brush)Resources["LivingLine"],
+                Height = 1, Margin = new Thickness(9, 3, 9, 3), IsHitTestVisible = false });
+
             Option("Expanded", mode == 0, () => ChangeMode(0));
             Option("Compact", mode == 1, () => ChangeMode(1));
             Option("Indicator", mode == 2, () => ChangeMode(2));
-            menu.Items.Add(new Separator());
+            Divider();
             Option("Always on top", Topmost, () => Topmost = !Topmost);
             Option("Dim to 80%", Opacity < 1, () => Opacity = Opacity < 1 ? 1 : 0.8);
             Option("Larger text", FontSize > 12, () => FontSize = FontSize > 12 ? 12 : 14);
             if (mode == 0)
             {
-                menu.Items.Add(new Separator());
+                Divider();
                 foreach (var column in table.Columns.Skip(1))
                 {
                     bool visible = column.Visibility == Visibility.Visible;
@@ -368,8 +492,11 @@ public sealed partial class StudioWindow
                 string state = report.Paused ? (report.Active ? "Pausing" : "Paused") : report.Active ? "Running" : "Idle";
                 Describe($"{state}  ·  {queued} queued  ·  {jobs.Count(item => item.Status == "verified")} verified");
                 var current = jobs.FirstOrDefault(item => item.Status is "downloading" or "verifying") ?? jobs.FirstOrDefault();
-                latest.Text = current == null ? "No recent jobs" : $"{current.Status}  ·  {current.Name}";
+                latest.Text = current == null ? "Add a PNG from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
                 latest.ToolTip = current?.Reason;
+                empty.Text = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review a PNG." : report.Automatic;
+                empty.Visibility = mode == 0 && current == null ? Visibility.Visible : Visibility.Collapsed;
+                table.Visibility = mode == 0 && current != null ? Visibility.Visible : Visibility.Collapsed;
                 rows.Clear();
                 foreach (var job in jobs) rows.Add(new Row(job));
                 follow = report.Active || action;
@@ -380,6 +507,7 @@ public sealed partial class StudioWindow
                 if (closed || request != sequence) return;
                 rows.Clear();
                 latest.Text = "";
+                empty.Text = "";
                 toggle.IsEnabled = false;
                 stopQueue.IsEnabled = true;
                 Describe(error is MediaCommandException ? error.Message : "Status unavailable. Refresh to retry.");
