@@ -1,6 +1,7 @@
-"""Independent Windows Batch WebP to PNG qualification. Python 3.12+, standard library."""
+"""Windows Batch conversion and Shelf reference checks. Python 3.12+, standard library."""
 import argparse
 from base64 import b64decode
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import hashlib
 import json
@@ -8,9 +9,10 @@ import os
 from pathlib import Path
 import re
 import runpy
+import secrets
 import struct
 import subprocess
-from time import perf_counter
+from time import perf_counter, time_ns
 from types import SimpleNamespace
 import zlib
 
@@ -97,46 +99,146 @@ def read_png(data, width, height, channels):
     return pixels
 
 
-def invoke(workspace, exe, source, compression, action, expected=None, cancel=False):
-    request = dict(source=str(source), folder=str(workspace.outside), action=action,
-                   compression=compression)
-    if expected is not None:
-        request["expected"] = expected
+def unique_fields(pairs):
+    # A second empty field must not hide a path in an earlier field.
+    result = dict(pairs)
+    require(len(result) == len(pairs), "Duplicate CLI receipt fields")
+    return result
+
+
+def invoke(workspace, exe, request, *, cancel=False, inspect=False):
+    command = ("shelf", "inspect") if inspect else ("batch", "webp-png")
     wire = (json.dumps(request) + "\n").encode()
     env = os.environ | dict.fromkeys(("LOCALAPPDATA", "APPDATA", "TEMP", "TMP"), str(workspace.profile))
+    # Opt-in replies can exceed the default Windows pipe buffer. Drain in
+    # parallel without closing the Batch owner's input before publication.
+    limit = 16_384 if "run" in request else 4096
     started = perf_counter()
-    with subprocess.Popen([str(exe), "batch", "webp-png"], cwd=workspace.profile, env=env,
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          creationflags=subprocess.CREATE_NO_WINDOW) as child:
+    with ThreadPoolExecutor(max_workers=1) as pool, subprocess.Popen(
+            [str(exe), *command], cwd=workspace.profile, env=env, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW) as child:
         workspace.active_workers.add(child)
         try:
+            response = pool.submit(child.stdout.read, limit + 1) if "run" in request else None
             child.stdin.write(wire)
             child.stdin.flush()
-            if cancel:
+            if cancel or inspect:
                 child.stdin.close()
-            # A single bounded reply fits the pipe. Keep owner stdin open until exit.
             child.wait(timeout=30)
             metrics = {"process_ms": (perf_counter() - started) * 1000, **fixture.sample_worker(child)}
             io = (ctypes.c_ulonglong * 6)()
             if ctypes.windll.kernel32.GetProcessIoCounters(ctypes.c_void_p(int(child._handle)), io):
                 metrics.update(read_transfer_bytes=io[3], write_transfer_bytes=io[4])
-            raw = child.stdout.read(4097)
-            require(child.returncode == 0 and 0 < len(raw) <= 4096 and not child.stderr.read(1),
+            raw = response.result(timeout=3) if response else child.stdout.read(limit + 1)
+            require(child.returncode == 0 and 0 < len(raw) <= limit and not child.stderr.read(1),
                     f"Unexpected CLI failure, exit {child.returncode}")
-            return json.loads(raw), metrics
+            return json.loads(raw, object_pairs_hook=unique_fields), metrics
         finally:
             fixture.owned_worker_shutdown(workspace)
 
 
-def qualify(workspace, exe):
+def qualify_shelf(workspace, exe, batch):
+    """Keep run capabilities and opaque references in memory, never in the evidence."""
+    source = workspace.source / "Shelf résumé.WebP"
+    output = workspace.outside / source.with_suffix(".png").name
+    workspace.write(source, RGBA)
+    original = fixture.source_witness(workspace.source)
+    preview, _ = batch(source)
+    batch(source, "convert", preview["expected"], "small", refusal="preview no longer matches",
+          run=secrets.token_hex(32))
+    run = secrets.token_hex(32)
+    started_ms = time_ns() // 1_000_000
+    receipt, _ = batch(source, "convert", preview["expected"], run=run)
+    ended_ms = time_ns() // 1_000_000
+    reference = receipt["reference"]
+    require(re.fullmatch(r"(?:[a-f0-9]{2}){1,4096}", reference), "Missing or invalid Shelf reference")
+    png = output.read_bytes()
+    require(read_png(png, 256, 128, 4) == stripes(4), "Unexpected Shelf artifact pixels")
+    digest = hashlib.sha256(png).hexdigest()
+    issued = None
+    checks = workspace.report["checks"]["shelf"] = {
+        "png_bytes": len(png), "verified_inspections": 0, "redacted_refusals": []}
+
+    def inspect(refusal=None, capability=run, ref=reference):
+        nonlocal issued
+        before = fixture.source_witness(workspace.outside)
+        reply, costs = invoke(workspace, exe, dict(run=capability, reference=ref), inspect=True)
+        require(fixture.source_witness(workspace.source) == original
+                and fixture.source_witness(workspace.outside) == before,
+                "Shelf inspection modified the fixture")
+        for key in ("output_bytes", "observed_utc_ms", "expires_utc_ms"):
+            require(type(reply.get(key)) is int, "Expected integer Shelf receipt fields")
+        if refusal:
+            require(reply == dict(status="unavailable", output="", sha256="", output_bytes=0,
+                                  observed_utc_ms=0, expires_utc_ms=0),
+                    f"Shelf accepted or leaked metadata for {refusal}")
+            checks["redacted_refusals"].append(refusal)
+        else:
+            if issued is None:
+                issued = reply["observed_utc_ms"]
+                require(started_ms <= issued <= ended_ms, "Observation outside the publication window")
+            require(reply == dict(status="verified", output=str(output), sha256=digest, output_bytes=len(png),
+                                  observed_utc_ms=issued, expires_utc_ms=issued + 86_400_000),
+                    "Shelf artifact identity or lifetime changed")
+            checks["verified_inspections"] += 1
+        return costs
+
+    inspect()
+    samples = workspace.report["shelf_inspect_samples"] = [inspect() for _ in range(21)]
+    checks["inspect"] = {key: fixture.percentile([sample[key] for sample in samples])
+                         for key in samples[0] if all(sample.get(key) is not None for sample in samples)}
+    workspace.persist()
+    inspect("different run", capability=secrets.token_hex(32))
+    mid = len(reference) // 2
+    flipped = format(int(reference[mid], 16) ^ 1, "x")
+    inspect("altered reference", ref=reference[:mid] + flipped + reference[mid + 1:])
+    inspect("truncated reference", ref=reference[:-2])
+    inspect()
+    alias = output.with_name("alias.png")
+    workspace.hardlink(output, alias)
+    inspect("hard link")
+    workspace.delete(alias)
+    inspect()
+    previous = output.with_name("previous.png")
+    workspace.move(output, previous)
+    inspect("missing")
+    workspace.write(output, png)
+    require(workspace.files[output] != workspace.files[previous], "Expected distinct identities")
+    inspect("byte-identical replacement")
+    workspace.delete(output)
+    workspace.move(previous, output)
+    inspect()
+    # Keep identity, length and last-write time. Change just the rendering
+    # intent and its CRC so the file is still a valid PNG.
+    before = output.stat()
+    pos = png.index(b"sRGB")
+    chunk = b"sRGB\x01"
+    workspace.overwrite(output, png[:pos] + chunk + struct.pack(">I", zlib.crc32(chunk)) + png[pos + 9:])
+    os.utime(output, ns=(before.st_atime_ns, before.st_mtime_ns))
+    require(output.stat().st_mtime_ns == before.st_mtime_ns and output.stat().st_size == len(png)
+            and fixture.sha256(output) != digest, "Edited-output fixture failed")
+    inspect("same-size edit")
+    require(not any(workspace.profile.iterdir()), "Unexpected profile write during Shelf checks")
+    checks["source_preserved"] = True
+    workspace.delete(output)
+    workspace.delete(source)
+
+
+def qualify(workspace, exe, shelf_only):
     checks = workspace.report["checks"]
     source, dest = workspace.source, workspace.outside
     last = {}
 
-    def request(path, action="preview", token=None, mode="balanced", refusal=None, cancel=False):
+    def request(path, action="preview", token=None, mode="balanced", refusal=None, cancel=False, run=None):
         before = fixture.source_witness(source)
         outputs = fixture.source_witness(dest)
-        result, costs = invoke(workspace, exe, path, mode, action, token, cancel)
+        params = dict(source=str(path), folder=str(dest), action=action, compression=mode)
+        if token is not None:
+            params["expected"] = token
+        if run is not None:
+            require(action == "convert", "Only conversion may issue a reference")
+            params["run"] = run
+        result, costs = invoke(workspace, exe, params, cancel=cancel)
         require(fixture.source_witness(source) == before, "Source tree or metadata changed")
         after = fixture.source_witness(dest)
         png = dest / path.with_suffix(".png").name
@@ -145,18 +247,24 @@ def qualify(workspace, exe):
         else:
             require(png.name not in outputs and png.name in after and
                     {name: value for name, value in after.items() if name != png.name} == outputs,
-                    f"Expected just one new PNG, got {result['status']} {result['reason']}")
+                    "Expected just one new PNG")
             workspace.owned(png)
             require(fixture.entry_stat(png).st_nlink == 1, "Published PNG has unexpected aliases")
             workspace.files[png] = fixture.identity(png, False)
+        fields = {"status", "reason", "expected", "output", "width", "height", "alpha",
+                  "source_bytes", "output_bytes", "sha256"}
+        if run is not None:
+            fields.add("reference")
+        require(set(result) == fields, "Unexpected Batch receipt fields")
         if refusal:
             require(result["status"] == "failed" and refusal in result["reason"]
+                    and result.get("reference", "") == ""
                     and not any(v for k, v in result.items() if k not in ("reason", "status")),
-                    f"Wrong refusal for {path.name}: {result}")
-            checks.setdefault("refusals", []).append([path.name, result["reason"]])
+                    f"Wrong refusal for {path.name}")
+            checks.setdefault("refusals", []).append([path.name, refusal])
             return
         require(Path(result["output"]) == png and result["source_bytes"] == path.stat().st_size
-                and re.fullmatch("[0-9a-f]{64}", result["expected"]), f"Invalid receipt: {result}")
+                and re.fullmatch("[0-9a-f]{64}", result["expected"]), "Invalid Batch receipt")
         if action == "preview":
             require(result["status"] == "ready" and result["output_bytes"] == 0
                     and result["sha256"] == "", "Bad preview")
@@ -185,6 +293,9 @@ def qualify(workspace, exe):
         workspace.delete(png)
         return {"preview": pcost, "convert": ccost, "independent_readback_ms": witness_ms}
 
+    qualify_shelf(workspace, exe, request)
+    if shelf_only:
+        return
     patterned = source / "Résumé 透明.WebP"
     workspace.write(patterned, RGBA)
     rgba = stripes(4)
@@ -251,7 +362,9 @@ def qualify(workspace, exe):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
-    exe = parser.parse_args().exe.resolve(strict=True)
+    parser.add_argument("--shelf-only", action="store_true", help="Skip the full Batch regression suite")
+    args = parser.parse_args()
+    exe = args.exe.resolve(strict=True)
     require(os.name == "nt" and exe.name.lower() == "reflexcore.exe", "Supply the Windows runtime")
     workspace = fixture.Workspace()
     print(f"Owned test root: {workspace.root}\nQualification receipt: {workspace.report_path}", flush=True)
@@ -259,10 +372,12 @@ def main():
         workspace.report.update(
             schema="reflexcore.batch.qualification.v1", binary_sha256=fixture.sha256(exe),
             harness_sha256=fixture.sha256(Path(__file__).resolve()),
-            method="Fresh CLI for every request. 21 balanced 256x128 VP8L RGBA pairs after warmup. "
-                   "Process launch to exit includes native checks. Independent readback timed separately. "
-                   "OS transfer counters include pipes and cached I/O. CPU resolution is OS-dependent.")
-        qualify(workspace, exe)
+            method="Fresh CLI for each request. 21 Shelf checks after warmup on a single 256x128 RGBA PNG. "
+                   "Process launch to exit includes native checks. OS transfer counters include pipes and "
+                   "cached I/O. CPU resolution is OS-dependent.",
+            batch="Shelf only" if args.shelf_only else "21 balanced 256x128 VP8L RGBA pairs after warmup. "
+                                                     "Independent readback timed separately.")
+        qualify(workspace, exe, args.shelf_only)
         workspace.report["status"] = "passed"
     except BaseException as error:
         workspace.report.update(status="failed", failure=str(error))

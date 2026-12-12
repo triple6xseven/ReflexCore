@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Opt in to save references to verified Batch PNGs for 24 hours. Check the latest saved run on this PC or forget the references. Shelf never removes your output files.
+
 - Agent → Reflex Batch previews up to 16 selected static WebP images and creates new PNGs after review. Studio verifies pixels and reports each result. The optional local activity read now includes Batch counters.
 
 - Compare a named metadata checkpoint with the latest indexed observation in File Intelligence → What changed?. Review changed paths and logical directory growth locally. No source file is modified.

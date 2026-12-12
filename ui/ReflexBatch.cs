@@ -47,7 +47,12 @@ public sealed partial class StudioWindow
         CancellationTokenSource active = null;
         Border drop = null;
         Button clear = null, preview = null, convert = null, stop = null;
-        bool closeAfterStop = false;
+        Button check = null, forget = null;
+        const string keepLabel = "Keep verified results on Shelf for 24 hours";
+        var keep = new Sw(false) { Content = keepLabel };
+        var shelfStatus = Detail("");
+        var shelfRows = new StackPanel();
+        bool closeAfterStop = false, checkingShelf = false;
 
         Space(panel, Heading("WebP → PNG", 15), 6);
         Space(panel, Detail("Choose up to 16 local, static WebP images. Preview checks each file and destination. Originals stay in place and existing files are never replaced."), 4);
@@ -92,6 +97,9 @@ public sealed partial class StudioWindow
         options.Children.Add(compression);
         Space(panel, options, 6);
         Space(panel, Detail("Up to 8 MiB and 8 megapixels per file. Animated files and color or orientation metadata are unsupported. PNG size may increase.", 12), 5);
+        AutomationProperties.SetName(keep, keepLabel);
+        Space(panel, keep, 6);
+        Space(panel, Detail("This conversion only. The first saved reference replaces your previous list.", 12), 2);
 
         var actions = new WrapPanel();
         preview = LivingButton("Preview conversion", () => _ = ProcessBatch(false));
@@ -106,6 +114,21 @@ public sealed partial class StudioWindow
         Space(panel, progress, 2);
         Space(panel, status, 5);
         Space(panel, new ScrollViewer { Content = rows, MaxHeight = 270, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 4);
+        var shelfActions = new WrapPanel();
+        check = LivingButton("Check saved results", () => _ = ReviewShelf(false));
+        forget = LivingButton("Forget references", () => _ = ReviewShelf(true));
+        AutomationProperties.SetName(shelfStatus, "Shelf status");
+        AutomationProperties.SetLiveSetting(shelfStatus, AutomationLiveSetting.Polite);
+        foreach (var button in new[] { check, forget })
+        {
+            button.Margin = new Thickness(0, 0, 7, 4);
+            shelfActions.Children.Add(button);
+        }
+        Space(panel, Heading("Shelf", 15), 9);
+        Space(panel, Detail("Check the last saved batch on this PC. Access expires 24 hours after each PNG is created. Forget removes local references only. Your files stay in place.", 12), 3);
+        Space(panel, shelfActions, 5);
+        Space(panel, shelfStatus, 2);
+        Space(panel, new ScrollViewer { Content = shelfRows, MaxHeight = 180, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 4);
         Space(content, section, 4);
         output.TextChanged += (_, _) => InvalidatePreview();
         compression.SelectionChanged += (_, _) => InvalidatePreview();
@@ -200,11 +223,12 @@ public sealed partial class StudioWindow
         {
             bool idle = active == null;
             source.IsEnabled = rows.IsEnabled = output.IsEnabled = compression.IsEnabled = drop.AllowDrop = idle;
+            keep.IsEnabled = check.IsEnabled = forget.IsEnabled = idle;
             clear.IsEnabled = idle && inputs.Count > 0;
             preview.IsEnabled = idle && inputs.Count > 0 && !String.IsNullOrWhiteSpace(output.Text);
             convert.IsEnabled = idle && approvals != null;
             stop.IsEnabled = !idle && !active.IsCancellationRequested;
-            progress.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
+            progress.Visibility = idle || checkingShelf ? Visibility.Collapsed : Visibility.Visible;
         }
 
         void StopBatch()
@@ -212,7 +236,66 @@ public sealed partial class StudioWindow
             if (active == null) return;
             active.Cancel();
             stop.IsEnabled = false;
-            status.Text = "Stopping… Checking the current result.";
+            if (checkingShelf) shelfStatus.Text = "Stopping…";
+            else status.Text = "Stopping… Checking the current result.";
+        }
+
+        void FinishOperation()
+        {
+            active = null;
+            checkingShelf = false;
+            Sync();
+            if (closeAfterStop)
+            {
+                closeAfterStop = false;
+                Dispatcher.BeginInvoke(new Action(Close));
+            }
+        }
+
+        async Task ReviewShelf(bool remove)
+        {
+            if (active != null) return;
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            active = cancel;
+            checkingShelf = true;
+            shelfRows.Children.Clear();
+            shelfStatus.Text = remove ? "Forgetting references…" : "Checking saved results…";
+            Sync();
+            try
+            {
+                if (remove)
+                {
+                    bool removed = await Task.Run(BatchShelf.Forget, cancel.Token);
+                    shelfStatus.Text = removed ? "References forgotten. Files preserved." : "No saved references.";
+                    if (removed) logs.Record(OperationalEvent.ShelfForgotten);
+                    return;
+                }
+                var list = await Task.Run(BatchShelf.Load, cancel.Token);
+                if (list == null) { shelfStatus.Text = "No saved references."; return; }
+                int count = list.References.Length, verified = 0;
+                for (int i = 0; i < count; ++i)
+                {
+                    cancel.Token.ThrowIfCancellationRequested();
+                    shelfStatus.Text = $"Checking {i + 1} of {count}…";
+                    string result = await list.Inspect(projectRoot, i, cancel.Token);
+                    cancel.Token.ThrowIfCancellationRequested();
+                    if (result != null) verified++;
+                    var row = Detail(result ?? $"Item {i + 1} unavailable. The reference may have expired or the file may have changed.", 12);
+                    AutomationProperties.SetName(row, $"Shelf item {i + 1}");
+                    Space(shelfRows, row, 4);
+                }
+                if (!list.Matches(await Task.Run(BatchShelf.Load, cancel.Token))) throw new IOException();
+                shelfStatus.Text = $"{verified} of {count} verified at {DateTime.Now:T}.";
+                logs.Record(verified == count ? OperationalEvent.ShelfChecked : OperationalEvent.ShelfUnavailable);
+            }
+            catch (Exception error) when (BrowserCheckError(error))
+            {
+                shelfRows.Children.Clear();
+                shelfStatus.Text = cancel.IsCancellationRequested ? "Shelf operation stopped. Check saved results to confirm." :
+                    "Could not confirm the saved list. Check the local settings folder and try again.";
+                logs.Record(OperationalEvent.ShelfUnavailable);
+            }
+            finally { FinishOperation(); }
         }
 
         async Task ProcessBatch(bool publish)
@@ -224,6 +307,8 @@ public sealed partial class StudioWindow
             approvals = null; // No automatic replay, including after an interrupted publication.
             var ready = new BatchReceipt[inputs.Count];
             int passed = 0, completed = 0;
+            BatchShelf shelf = null;
+            bool save = publish && keep.On;
             logs.Record(publish ? OperationalEvent.BatchConverting : OperationalEvent.BatchPreviewing);
             ReportBatch(publish, true, false, inputs.Count, 0, 0);
             string folder = output.Text;
@@ -239,13 +324,24 @@ public sealed partial class StudioWindow
             Sync();
             try
             {
+                if (save)
+                {
+                    keep.Put(false);
+                    shelfRows.Children.Clear();
+                    shelfStatus.Text = "Waiting for a verified PNG…";
+                    try { shelf = BatchShelf.Begin(); }
+                    catch (Exception error) when (BrowserCheckError(error))
+                    {
+                        shelfStatus.Text = "Shelf unavailable. Conversion will continue without saving references.";
+                    }
+                }
                 for (int i = 0; i < inputs.Count && !cancel.IsCancellationRequested; i++)
                 {
                     status.Text = $"{(publish ? "Converting" : "Checking")} {i + 1} of {inputs.Count} · {Path.GetFileName(inputs[i])}";
                     var detail = details[i];
                     try
                     {
-                        var receipt = await BatchFile(projectRoot, inputs[i], folder, mode, publish ? approved[i] : null, cancel.Token);
+                        var receipt = await BatchFile(projectRoot, inputs[i], folder, mode, publish ? approved[i] : null, shelf?.Run, cancel.Token);
                         if (receipt.Status == "failed") detail.Text = receipt.Reason;
                         else if (receipt.Status == "unconfirmed") detail.Text = "Unconfirmed. Check the output before retrying. " + receipt.Reason;
                         else if (!publish && inputs.Count(item => String.Equals(Path.GetFileNameWithoutExtension(item),
@@ -258,6 +354,19 @@ public sealed partial class StudioWindow
                             string bytes = publish ? $" → {receipt.OutputBytes:N0} B" : "";
                             detail.Text = $"{(publish ? "Verified" : "Ready")} · {Path.GetFileName(receipt.Output)} · " +
                                 $"{receipt.Width} × {receipt.Height}{(receipt.Alpha ? " · alpha" : "")} · {receipt.SourceBytes:N0} B{bytes}";
+                            if (shelf != null)
+                            {
+                                try
+                                {
+                                    shelf = await Task.Run(() => shelf.Save(receipt.Reference));
+                                    shelfStatus.Text = $"{shelf.References.Length} saved on Shelf.";
+                                }
+                                catch (Exception error) when (BrowserCheckError(error))
+                                {
+                                    // A Shelf failure must never downgrade a separately verified conversion.
+                                    shelf = null;
+                                }
+                            }
                         }
                     }
                     catch (Exception error) when (BrowserCheckError(error))
@@ -278,32 +387,32 @@ public sealed partial class StudioWindow
                     (all ? " Originals preserved." : " Check the results below before another preview.") :
                     approvals != null ? $"{passed} ready. Review the list, then choose Convert to PNG." :
                     $"{passed} of {inputs.Count} ready. Review the list and preview again.");
+                if (save)
+                {
+                    if (passed == 0) shelfStatus.Text = "No new references saved. The previous list is unchanged.";
+                    else if (shelf == null) shelfStatus.Text = "Could not confirm all references. Check saved results before relying on Shelf.";
+                    logs.Record(shelf != null && passed > 0 ? OperationalEvent.ShelfSaved : OperationalEvent.ShelfUnavailable);
+                }
                 logs.Record(cancel.IsCancellationRequested ? OperationalEvent.BatchStopped :
                     !all ? OperationalEvent.BatchFailed : publish ? OperationalEvent.BatchVerified : OperationalEvent.BatchPreviewed);
             }
             finally
             {
                 ReportBatch(publish, false, cancel.IsCancellationRequested, inputs.Count, completed, passed);
-                active = null;
-                Sync();
-                if (closeAfterStop)
-                {
-                    closeAfterStop = false;
-                    Dispatcher.BeginInvoke(new Action(Close));
-                }
+                FinishOperation();
             }
         }
     }
 
     sealed class BatchReceipt
     {
-        public string Status, Reason, Proof, Output;
+        public string Status, Reason, Proof, Output, Reference;
         public int Width, Height, SourceBytes, OutputBytes;
         public bool Alpha;
     }
 
     static async Task<BatchReceipt> BatchFile(string root, string source, string folder, string compression,
-        BatchReceipt preview, CancellationToken token)
+        BatchReceipt preview, string run, CancellationToken token)
     {
         var request = new Dictionary<string, object>
         {
@@ -311,12 +420,14 @@ public sealed partial class StudioWindow
             ["action"] = preview == null ? "preview" : "convert"
         };
         if (preview != null) request.Add("expected", preview.Proof);
+        if (run != null) request.Add("run", run);
         const int limit = 256 * 1024;
         var codec = new JavaScriptSerializer { MaxJsonLength = limit, RecursionLimit = 3 };
         byte[] line = Encoding.UTF8.GetBytes(codec.Serialize(request) + "\n");
         if (line.Length > 65536) throw new InvalidDataException();
         string reply = await MediaReply(root, "webp-png", line, limit, 60000, token);
-        if (codec.DeserializeObject(reply) is not Dictionary<string, object> data || data.Count != 10 ||
+        if (codec.DeserializeObject(reply) is not Dictionary<string, object> data ||
+            (data.Count != 10 && !(run != null && data.Count == 11 && data.ContainsKey("reference"))) ||
             !data.TryGetValue("status", out var state) || state is not string status ||
             !data.TryGetValue("reason", out var text) || text is not string reason || reason.Length > 512 || reason.Any(Char.IsControl) ||
             !data.TryGetValue("expected", out var expected) || expected is not string proof ||
@@ -343,7 +454,8 @@ public sealed partial class StudioWindow
                 proof != preview.Proof || output != preview.Output || width != preview.Width ||
                 height != preview.Height || alpha != preview.Alpha || sourceBytes != preview.SourceBytes))
             throw new InvalidDataException();
-        return new BatchReceipt { Status = status, Reason = reason, Proof = proof, Output = output,
+        string reference = run != null && status == "verified" && data.TryGetValue("reference", out var value) ? value as string : null;
+        return new BatchReceipt { Status = status, Reason = reason, Proof = proof, Output = output, Reference = reference,
             Width = width, Height = height, Alpha = alpha, SourceBytes = sourceBytes, OutputBytes = outputBytes };
     }
 }

@@ -1,5 +1,6 @@
 //! One explicitly selected WebP per child. A preview binds the source and
 //! destination. Only an exact conversion request may publish a new file.
+pub(crate) mod shelf;
 use crate::{file_intelligence as files, local_files as local, task_integrity};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -32,6 +33,13 @@ struct Request {
     folder: PathBuf,
     compression: String,
     expected: Option<String>,
+    #[serde(default, deserialize_with = "requested_run")]
+    run: Option<String>,
+}
+
+// Omission keeps the original protocol. Explicit null is not consent.
+fn requested_run<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(input).map(Some)
 }
 
 #[derive(Default, Serialize)]
@@ -46,6 +54,8 @@ struct Reply {
     source_bytes: u64,
     output_bytes: u64,
     sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reference: Option<String>,
 }
 
 fn active(stop: &AtomicBool) -> Checked<()> {
@@ -264,6 +274,12 @@ fn readback(path: &Path, id: local::FileIdentity, length: u64) -> Checked<(File,
     if ordinary(&reader)? != id || reader.metadata().map_err(|_| MISMATCH)?.len() != length {
         return Err(MISMATCH);
     }
+    let hash = digest_reader(&mut reader, length)?;
+    reader.rewind().map_err(|_| MISMATCH)?;
+    Ok((reader, hash))
+}
+
+fn digest_reader(reader: &mut File, length: u64) -> Checked<String> {
     let mut buffer = [0; 32768];
     let mut hash = Sha256::new();
     let mut left = length as usize;
@@ -276,8 +292,7 @@ fn readback(path: &Path, id: local::FileIdentity, length: u64) -> Checked<(File,
     if reader.read(&mut [0]).map_err(|_| MISMATCH)? != 0 {
         return Err(MISMATCH);
     }
-    reader.rewind().map_err(|_| MISMATCH)?;
-    Ok((reader, format!("{:x}", hash.finalize())))
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
@@ -293,6 +308,13 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
         ("convert", Some(token)) if token.len() == 64 => true,
         _ => return Err(STALE),
     };
+    if req
+        .run
+        .as_deref()
+        .is_some_and(|run| !convert || !shelf::valid_run(run))
+    {
+        return Err("A Shelf run is only valid on an approved conversion.");
+    }
     let name = req
         .source
         .file_name()
@@ -413,11 +435,16 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     stage.publish(&reply.output).map_err(|_| EXISTS)?;
     // Publication is the commit boundary. Do not retry, remove or report
     // cancellation after it, even if the owner disconnects during readback.
-    if readback(&reply.output, stage_id, reply.output_bytes)
-        .is_ok_and(|(_, hash)| hash == reply.sha256)
-    {
+    let published = readback(&reply.output, stage_id, reply.output_bytes);
+    if let Some((reader, _)) = published.ok().filter(|(_, hash)| *hash == reply.sha256) {
         reply.status = "verified";
         reply.reason = "Verified the published PNG and its decoded pixels.";
+        if let Some(run) = req.run {
+            // Close the last writer before binding the Windows write time.
+            // The readback handle still identifies the actual published file.
+            drop(stage);
+            reply.reference = shelf::issue(&run, &reply, &folder, &reader);
+        }
     } else {
         reply.status = "unconfirmed";
         reply.reason = "Publication is unconfirmed. Inspect the destination before retrying.";
@@ -439,7 +466,7 @@ fn execute() -> Checked<Reply> {
     {
         return Err(bad);
     }
-    let request = serde_json::from_slice(&line).map_err(|_| bad)?;
+    let request: Request = serde_json::from_slice(&line).map_err(|_| bad)?;
     let stop = Arc::new(AtomicBool::new(false));
     let disconnected = stop.clone();
     std::thread::Builder::new()
@@ -448,15 +475,24 @@ fn execute() -> Checked<Reply> {
             disconnected.store(true, Ordering::Release);
         })
         .map_err(|_| "Could not monitor cancellation.")?;
-    process(request, &stop)
+    let with_reference = request.action == "convert" && request.run.is_some();
+    let mut reply = process(request, &stop).unwrap_or_else(failure);
+    if with_reference {
+        reply.reference.get_or_insert_with(String::new);
+    }
+    Ok(reply)
 }
 
-pub(crate) fn run() -> crate::Result<()> {
-    let reply = execute().unwrap_or_else(|reason| Reply {
+fn failure(reason: &'static str) -> Reply {
+    Reply {
         status: "failed",
         reason,
         ..Default::default()
-    });
+    }
+}
+
+pub(crate) fn run() -> crate::Result<()> {
+    let reply = execute().unwrap_or_else(failure);
     let mut output = io::stdout().lock();
     serde_json::to_writer(&mut output, &reply)?;
     writeln!(output)?;
