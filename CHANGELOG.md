@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Choose **QHD wallpaper** or **Phone wallpaper** in the Chrome collection editor. Review and adjust the minimums before enabling the watch. **Reset minimums** restores the selected image width while preserving other limits.
+
 - Set optional minimum and maximum file sizes for automatic Chrome image collection. Media Hunter shows excluded downloads under **Skipped**. Choose whether to skip identical files already saved in this watch. Existing files stay untouched.
 
 - Turn on **View → Show Thumbnails** in the expanded Media Hunter widget to recognize completed downloads. Only visible verified images are read locally. Refresh checks them again.

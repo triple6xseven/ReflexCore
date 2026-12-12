@@ -51,6 +51,10 @@ The server can change its response after Chrome loads a page. **Quality unknown*
 
 ## Media Hunter queue and recovery
 
+**Start with a wallpaper preset.** Open **Set up auto collection…** after reviewing an image. **QHD wallpaper** sets landscape, a minimum of 2560 × 1440 pixels and a minimum of 500 kB. **Phone wallpaper** sets portrait and a minimum of 1080 × 1920 pixels, clearing the minimum file size. **Reset minimums** restores the reviewed width and accepts any height or shape with no minimum file size. You can edit each field.
+
+All three choices preserve your maximum file size, formats, image count and duplicate preference. If the maximum is below the new minimum, correct it before choosing a folder. A preset only edits the draft. You must still approve the folder and site in Studio and start the watch in Chrome. The 8 million pixel limit excludes 3840 × 2160 images.
+
 **Collect images in a size range.** In **Set up auto collection…** enter **Min size (kB)**, **Max size (kB)** or both. Leave both blank for the existing 8 MiB ceiling. For example, enter **500** in the minimum field to require at least 500,000 bytes. Each field accepts 1–8,388 whole kB. Both endpoints are inclusive. Review the range and destination in Studio, then choose **Watch this page** in Chrome.
 
 The worker can reject a declared size before creating a temporary file. For a response without a declared length it stops when the maximum would be exceeded and checks the minimum at the end. Every published image still requires complete readback and pixel checks. **Filter → Skipped** shows images excluded by the size rule. An exclusion uses one accepted link from the watch limit. Manual downloads and files already saved stay unchanged. Before returning to an older build, finish or stop current downloads and turn off the size rule so an older reader can reopen the protected queue.
