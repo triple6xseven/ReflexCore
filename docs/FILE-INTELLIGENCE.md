@@ -19,6 +19,20 @@ files and partial coverage remain visible. Cancellation and a changed snapshot
 prevent publishing stale results. Search stays within the selected snapshot
 and uses no model.
 
+When exactly one file is verified, Agent offers **Show in Explorer**. This
+explicit step rechecks the index generation and physical file identity. The
+worker holds the file and directory handles during the request and reads the
+active Windows Explorer view to confirm the exact selection. An existing
+selection can be confirmed without sending another request. A cancelled or
+unconfirmed result may have changed Explorer. Check the selection before
+trying again. The worker never closes Explorer or retries a dispatched request.
+
+The [interactive Explorer fixture](../tasks/Test-ExplorerSelection.py) tests
+selection and a separate Shell readback in a generated folder. Run it on
+the Windows desktop with the release runtime and the
+**--allow-explorer** switch. The fixture can close only a new window for the
+exact test folder after corroborating its selection.
+
 Combining an extension with a location uses an optional index over the selected scope and its directories. Earlier databases keep their existing search behavior until the next successful snapshot prepares the index. The first page and exact match count use the same snapshot generation.
 
 Studio can show ordered results while the exact count is running. **Counting matches…** indicates that the current rows are available and the total is pending. A superseded search is cancelled. If counting fails after a page is shown, those cached rows remain visible and next-page navigation waits for a verified total.

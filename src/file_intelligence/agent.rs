@@ -80,7 +80,8 @@ fn find(db: &mut Connection, request: AgentSearch) -> Result<Json> {
                         && fresh["entry"]["path"] == row["path"] =>
                 {
                     verified.push(json!({
-                        "id": id, "name": fresh["entry"]["name"], "path": fresh["entry"]["path"]
+                        "id": id, "name": fresh["entry"]["name"], "path": fresh["entry"]["path"],
+                        "file_id": fresh["entry"]["file_id"], "volume_id": fresh["entry"]["volume_id"]
                     }));
                 }
                 _ => unconfirmed += 1,
