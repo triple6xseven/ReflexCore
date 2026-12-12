@@ -1,5 +1,5 @@
 # Windows PowerShell 5.1 -STA. Use built or installed protected main on an interactive desktop.
-param([Parameter(Mandatory)][string]$RuntimeRoot)
+param([Parameter(Mandatory)][string]$RuntimeRoot, [switch]$RequireSuppression)
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start with -STA.' }
 $root = (Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
@@ -83,6 +83,28 @@ function Assert-MediaOrder([string]$Level, [int]$Position) {
         $state.jobs[1].position -ne (3-$Position)) { throw "Unexpected native priority or order for $Level." }
 }
 
+function Invoke-ViewButton($Control) {
+    $Control.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    [void]$Control.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{})
+}
+
+function Wait-WidgetRows {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        [void]$section.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle, [Action]{})
+        Start-Sleep -Milliseconds 40
+    } while ($watch.Elapsed.TotalSeconds -lt 12 -and
+        ($table.Items.Count -ne 2 -or $type.GetField('updating',$flags).GetValue($widget)))
+    if ($table.Items.Count -ne 2) { throw 'Expected two paused widget jobs.' }
+    if ($RequireSuppression) {
+        if ($widget.IsVisible -or !$type.GetField('suppressed',$flags).GetValue($widget)) { throw 'Expected fullscreen suppression.' }
+        [void]$type.GetMethod('Reveal',$flags).Invoke($widget,$null)
+        if ($widget.IsVisible) { throw 'Reveal ignored fullscreen suppression.' }
+    } else {
+        [void](Wait-MediaControl $widget 'Recent media jobs')
+    }
+}
+
 Write-Host "Owned media priority profile: $scratch"
 [void](New-Item -ItemType Directory -Path $scratch)
 try {
@@ -113,6 +135,21 @@ try {
     Select-MediaPriority (Wait-MediaControl $section 'Priority for apple.png, Normal, queue position 2') 'High'
     [void](Wait-MediaControl $section 'Priority for apple.png, High, queue position 1')
     Assert-MediaOrder 'high' 1
+    $queueDigest = (Get-FileHash -LiteralPath "$queue\queue.bin").Hash
+    $query = Wait-MediaControl $section 'Filter media by filename'
+    $query.Text = 'APPle'
+    $matchesText = Wait-MediaControl $section 'Matching media jobs'
+    if ($matchesText.Text -cne '1/2' -or (Find-MediaControl $section 'Priority for zebra.png, Normal, queue position 2')) {
+        throw 'Case-insensitive filtering did not narrow the Agent queue.'
+    }
+    $states = Wait-MediaControl $section 'Filter media by state'
+    Invoke-ViewButton $states
+    $choice = Wait-MediaControl $states.ContextMenu 'Show Verified'
+    $choice.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.MenuItem]::ClickEvent))
+    $states.ContextMenu.IsOpen = $false
+    if ($matchesText.Text -cne '0/2') { throw 'The combined filter showed an unverified job.' }
+    Invoke-ViewButton (Wait-MediaControl $section 'Clear media filters')
+    if ($matchesText.Text -cne '2/2' -or $query.Text) { throw 'Clear did not restore both jobs.' }
 
     # Load the same expanded WPF widget against the disposable profile.
     $flags = [Reflection.BindingFlags]'Instance,NonPublic'
@@ -121,14 +158,47 @@ try {
     $constructor = $type.GetConstructor($flags, $null, [Type[]]@([string], [string], $theme.GetType()), $null)
     $widget = $constructor.Invoke([object[]]@($root.PSObject.BaseObject, $ownedHome.PSObject.BaseObject, $theme.PSObject.BaseObject))
     $widget.Show()
-    [void](Wait-MediaControl $widget 'Priority for apple.png, High, queue position 1')
-    $table = Wait-MediaControl $widget 'Recent media jobs'
+    $table = $type.GetField('table',$flags).GetValue($widget)
+    Wait-WidgetRows
+    if ($table.Items[0].Name -cne 'apple.png' -or $table.Items[0].Ratio -cne '2:1' -or
+        $table.Items[1].Format -cne 'PNG' -or $table.Items[0].Channel -cne 'Queue') { throw 'Invalid media fields.' }
+    $panel = $type.GetField('filter',$flags).GetValue($widget)
+    $field = $panel.GetType().GetField('input',$flags).GetValue($panel)
+    if (!$RequireSuppression) {
+        Invoke-ViewButton (Wait-MediaControl $widget 'Toggle media filters')
+        [void](Wait-MediaControl $widget 'Filter media by filename')
+    }
+    $field.Text = 'eBrA'
+    if ($table.Items.Count -ne 1 -or $table.Items[0].Name -cne 'zebra.png') { throw 'Widget filter was ignored.' }
+    $field.Text = 'private-query'
+    if ($table.Items.Count -ne 0 -or $table.Visibility -ne 'Collapsed') { throw 'Stale rows after a miss.' }
+    $panel.Reset()
     $table.Items.SortDescriptions.Add([ComponentModel.SortDescription]::new('Name', 'Descending'))
     if ($table.Items[0].Name -cne 'zebra.png') { throw 'The display sort did not change.' }
+    $bytes = @($table.Columns | Where-Object { $_.Header -ceq 'Bytes' })[0]
+    $bytes.DisplayIndex = 0
+    $bytes.Width = [Windows.Controls.DataGridLength]::new(115.0)
+    $field.Text = 'private-query'
+    $widget.Close()
+    $view = Get-Content "$ownedHome\media-widget.json" -Raw
+    if ($view -match 'private-query|zebra|apple' -or ($view | ConvertFrom-Json).sort -cne 'Name') {
+        throw 'Missing layout or leaked media text.'
+    }
+    $widget = $constructor.Invoke([object[]]@($root.PSObject.BaseObject, $ownedHome.PSObject.BaseObject, $theme.PSObject.BaseObject))
+    $widget.Show()
+    $table = $type.GetField('table',$flags).GetValue($widget)
+    Wait-WidgetRows
+    $bytes = @($table.Columns | Where-Object { $_.Header -ceq 'Bytes' })[0]
+    if ($bytes.DisplayIndex -ne 0 -or $bytes.Width.Value -ne 115 -or $table.Items[0].Name -cne 'zebra.png') {
+        throw 'The separate widget did not restore layout and display sort.'
+    }
+    if ((Get-FileHash -LiteralPath "$queue\queue.bin").Hash -cne $queueDigest) { throw 'View commands mutated the queue.' }
     Assert-MediaOrder 'high' 1
-    Select-MediaPriority (Wait-MediaControl $widget 'Priority for apple.png, High, queue position 1') 'Low'
-    [void](Wait-MediaControl $widget 'Priority for apple.png, Low, queue position 2')
-    Assert-MediaOrder 'low' 2
+    if (!$RequireSuppression) {
+        Select-MediaPriority (Wait-MediaControl $widget 'Priority for apple.png, High, queue position 1') 'Low'
+        [void](Wait-MediaControl $widget 'Priority for apple.png, Low, queue position 2')
+        Assert-MediaOrder 'low' 2
+    }
     $widget.Close()
     $widget = $null
 
@@ -164,5 +234,8 @@ try {
         if (Test-Path -LiteralPath $dir) { [IO.Directory]::Delete($dir, $false) }
     }
 }
-[ordered]@{ studio=$hashes[0].Hash; native=$hashes[1].Hash; promoted=$true; demoted=$true; sorted=$true;
+[ordered]@{ path=$scratch; source_script=(Get-FileHash $PSCommandPath).Hash; status="passed"; studio=$hashes[0].Hash; native=$hashes[1].Hash;
+    promoted=$true; demoted=!$RequireSuppression; sorted=$true; filters=$true; layout_restored=$true; queue_unchanged_by_view=$true;
+    fullscreen_suppression=[bool]$RequireSuppression; reveal_suppressed=[bool]$RequireSuppression;
+    hidden_rows=$(if ($RequireSuppression) { 2 } else { 0 }); visible_widget_tested=!$RequireSuppression;
     stale_id_refused=$true; paused=$true; scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json

@@ -318,6 +318,7 @@ def qualify(exe, work):
             ids = {name: job(paused, name)["id"] for name in pending}
             require(len(set(ids.values())) == len(pending) and all(
                 job(paused, n)["status"] == "queued" and not (folder / n).exists()
+                and job(paused, n)["channel"] == "queue" and job(paused, n)["format"] == "png"
                 and job(paused, n)["priority"] == "normal" and job(paused, n)["position"] == rank
                 for rank, n in enumerate(pending, 1)),
                     "Pending jobs have ambiguous identities or premature outputs")
@@ -437,6 +438,8 @@ def qualify(exe, work):
             waiting = control("media-status")
             require(waiting["paused"] and not waiting["active"] and calls == before
                     and all(job(waiting, name)["status"] == "queued"
+                            and job(waiting, name)["format"] == name.split(".")[-1]
+                            and job(waiting, name)["channel"] == "queue"
                             and not (folder / name).exists() for name in photos),
                     "A photo escaped the stopped queue")
             require(not control("resume-media")["paused"], "Photo queue did not resume")

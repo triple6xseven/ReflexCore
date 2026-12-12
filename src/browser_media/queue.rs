@@ -335,8 +335,19 @@ impl Queue {
         }
         let jobs = self.jobs.iter().enumerate().rev().map(|(i, j)| {
             let stale = j.running() && !(if j.background { worker } else { manual });
+            // Report the kind of approval, never the rule ID, page URL or
+            // destination. The format is the one approved for the output.
+            let channel = if j.rule.is_some() {
+                "automatic"
+            } else if j.background {
+                "queue"
+            } else {
+                "manual"
+            };
             json!({
                 "id": j.id,
+                "channel": channel,
+                "format": Format::from_path(&j.request.output).ok().map(Format::extension),
                 "priority": j.priority, "position": positions[i],
                 "name": j.request.output.file_name().and_then(|s| s.to_str()).unwrap_or("Image"),
                 "status": if stale { "interrupted" } else { j.status.as_str() },
