@@ -76,6 +76,15 @@ struct CancelDownload {
     status: String,
 }
 
+// A transient progress hint has no publication authority. Only seal() can
+// supply stage, bytes and a digest to the independent recovery path.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Transfer {
+    file: Identity,
+    expected: Option<u64>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Job {
@@ -90,6 +99,8 @@ pub(super) struct Job {
     rule: Option<String>,
     status: String,
     reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transfer: Option<Transfer>,
     stage: Option<Identity>,
     bytes: u64,
     sha256: String,
@@ -174,6 +185,7 @@ impl Job {
             rule: None,
             status: if background { "queued" } else { "downloading" }.into(),
             reason: String::new(),
+            transfer: None,
             stage: None,
             bytes: 0,
             sha256: String::new(),
@@ -196,6 +208,7 @@ impl Job {
     }
 
     fn update(&mut self, status: &str, reason: &str) {
+        self.transfer = None;
         self.status = status.into();
         self.reason = reason.into();
         if status != "queued" {
@@ -210,6 +223,38 @@ impl Job {
         } else {
             Ok(())
         }
+    }
+
+    fn progress(&self) -> Option<Value> {
+        let transfer = self.transfer.as_ref()?;
+        if self.status != "downloading"
+            || self.cancelled
+            || self.stage.is_some()
+            || self.bytes != 0
+            || !valid_job_id(&self.id)
+        {
+            return None;
+        }
+        let parent = scope::Directory::owned_parent(self.request.output.parent()?).ok()?;
+        parent.check_index_path(UNSAFE_ATTRIBUTES).ok()?;
+        self.check_parent(&parent).ok()?;
+        let partial = parent
+            .path
+            .join(format!(".reflex-media-{}.partial", self.id));
+        // Directory listing sizes may lag on NTFS. Query the open file by
+        // attributes only, sharing the worker's write and rename access.
+        let file = scope::open(&partial, false, 7).ok()?;
+        let info = file.metadata().ok()?;
+        if info.file_attributes() & UNSAFE_ATTRIBUTES != 0
+            || scope::file_identity(&file).ok()?.parts() != transfer.file
+            || info.len() > BYTE_LIMIT
+            || transfer
+                .expected
+                .is_some_and(|size| !(1..=BYTE_LIMIT).contains(&size) || info.len() > size)
+        {
+            return None;
+        }
+        Some(json!({"received":info.len(), "expected":transfer.expected}))
     }
 
     fn matches_publication(&self) -> Checked<()> {
@@ -381,7 +426,7 @@ impl Queue {
             } else {
                 "manual"
             };
-            json!({
+            let mut row = json!({
                 "id": j.id,
                 "channel": channel,
                 "format": Format::from_path(&j.request.output).ok().map(Format::extension),
@@ -391,12 +436,40 @@ impl Queue {
                 "reason": if stale { "Use Check interrupted to verify the result." }
                     else if cancelling { "Waiting for the worker to stop this download." } else { j.reason.as_str() },
                 "bytes": j.bytes, "width": j.request.width, "height": j.request.height
-            })
+            });
+            if !stale {
+                if let Some(sample) = j.progress() {
+                    row["progress"] = sample;
+                }
+            }
+            row
         }).collect::<Vec<_>>();
         Ok(
             json!({"status":"ok","reason":reason,"automatic":self.auto_label(),"active":worker || manual,"paused":self.paused,"jobs":jobs}),
         )
     }
+}
+
+pub(super) fn observe_transfer(
+    journal: &Journal,
+    id: &str,
+    file: scope::FileIdentity,
+    expected: Option<u64>,
+) {
+    // Progress is optional. A failed sample is never a reason to resend a
+    // request, skip a cancellation check or relax the final seal.
+    let _ = journal.try_update(|queue| {
+        let job = queue.job(id)?;
+        job.require_active()?;
+        if job.status != "downloading" || job.stage.is_some() {
+            return Err(ERROR);
+        }
+        job.transfer = Some(Transfer {
+            file: file.parts(),
+            expected,
+        });
+        Ok(())
+    });
 }
 
 pub(super) fn seal(

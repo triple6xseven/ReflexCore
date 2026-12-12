@@ -379,16 +379,32 @@ async fn save(
     let mut stage = scope::StagedFile::create(scratch).map_err(|_| WRITE)?;
     let identity = scope::file_identity(&stage.file).map_err(|_| WRITE)?;
     let mut hash = Sha256::new();
-    let mut bytes = 0u64;
-    while let Some(block) = response.chunk().await.map_err(|_| NETWORK)? {
-        active(stop)?;
-        bytes = bytes
-            .checked_add(block.len() as u64)
-            .filter(|n| *n <= BYTE_LIMIT)
-            .ok_or(INVALID)?;
-        stage.file.write_all(&block).map_err(|_| WRITE)?;
-        hash.update(&block);
-    }
+    let bytes = {
+        let receive = async {
+            let mut bytes = 0u64;
+            while let Some(block) = response.chunk().await.map_err(|_| NETWORK)? {
+                active(stop)?;
+                bytes = bytes
+                    .checked_add(block.len() as u64)
+                    .filter(|n| *n <= BYTE_LIMIT)
+                    .ok_or(INVALID)?;
+                stage.file.write_all(&block).map_err(|_| WRITE)?;
+                hash.update(&block);
+            }
+            Ok::<_, &'static str>(bytes)
+        };
+        // Keep the original request in flight. A slow transfer advertises its
+        // open file once. Status readers can then measure it without writes.
+        tokio::pin!(receive);
+        tokio::select! {
+            biased;
+            result = &mut receive => result?,
+            _ = tokio::time::sleep(Duration::from_secs(1)) => {
+                queue::observe_transfer(journal, &job.id, identity, expected);
+                receive.await?
+            }
+        }
+    };
     if bytes == 0 || expected.is_some_and(|n| n != bytes) {
         return Err(INVALID);
     }

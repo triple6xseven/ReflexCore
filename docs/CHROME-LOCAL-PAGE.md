@@ -51,6 +51,10 @@ The server can change its response after Chrome loads a page. **Quality unknown*
 
 ## Media Hunter queue and recovery
 
+**Monitor a save.** Expand **Agent → Media Hunter queue** or choose **Show widget**. For a transfer still receiving data after a second, the worker can report the bytes written so far. The widget shows this in its summary. In **View → Expanded**, enable **Progress** to compare rows. When the source provides a length, the percentage describes the bytes received, including at 100%. Wait for **verified** before using the file. A missing length gives bytes alone. A quick transfer may go straight to its result.
+
+The worker records the temporary file identity once in the existing protected queue. A status read samples the open file only for a live transfer with the same destination folder and stage identity. Missing measurements, cancellations and owner loss do not supply a percentage. The progress hint cannot authorize publication or recovery. Finish or stop downloads and use **Check interrupted** before returning to an older build that cannot read in-flight hints.
+
 **Cancel one background job.** Open **Priority** on a waiting row or **Downloading** on an active row, then choose **Cancel this download**. In the expanded widget use the same menu in the Status column. Other approvals can continue. The current page watch stays enabled. **Stop** still applies to all background downloads and disables automatic collection.
 
 **Cancelling** means the worker has been asked to stop. Wait for **cancelled**. If the job moved on, check the latest state before deciding again. A job already verifying its output is too late to cancel. A direct save belongs to the interactive review window. No cancellation removes a published file or retries a job.

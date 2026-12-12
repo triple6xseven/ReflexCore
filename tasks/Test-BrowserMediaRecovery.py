@@ -164,6 +164,7 @@ def qualify(exe, work):
     base = [str(exe), "browser"]
     samples = {"/red.png": png((230, 40, 35)), "/blue.png": png((15, 60, 200))}
     samples["/slow.png"] = samples["/red.png"]
+    samples["/finish.png"] = samples["/red.png"]
     jpeg = jpeg_sample()
     webp = base64.b64decode(
         "UklGRkwAAABXRUJQVlA4IEAAAACQAwCdASpAACAAPm02mEikIyKhJAgAgA2JZwB2APwAAEEaSMNAAP"
@@ -191,12 +192,16 @@ def qualify(exe, work):
             mime = {".webp": "image/webp", ".jpeg": "image/jpeg", ".jpg": "image/jpeg"}
             self.send_header("Content-Type", "image/jpeg" if self.path == "/mime.webp"
                              else mime.get(Path(self.path).suffix, "image/png"))
-            self.send_header("Content-Length", str(len(image)))
+            # The first manual cancellation has no advertised length.
+            if self.path != "/slow.png" or calls[self.path] != 1:
+                self.send_header("Content-Length", str(len(image)))
             self.end_headers()
-            if self.path == "/slow.png":
+            if self.path in ("/slow.png", "/finish.png"):
                 self.wfile.write(image[:40])
                 self.wfile.flush()
                 release.wait(timeout=15)
+                if self.path == "/finish.png":
+                    self.wfile.write(image[40:])
                 return
             self.wfile.write(image)
 
@@ -229,6 +234,25 @@ def qualify(exe, work):
         require(len(matches) == 1, f"Expected one job for {name}")
         return matches[0]
 
+    def observe_partial(name, expected):
+        deadline = time.monotonic() + 6
+        while True:
+            row = job(control("media-status"), name)
+            if row.get("progress") is not None:
+                break
+            require(time.monotonic() < deadline, "Missing live transfer measurement")
+            time.sleep(0.08)
+        path = folder / f".reflex-media-{row['id']}.partial"
+        size = staged_length(path)
+        require(size == 40 and row["status"] == "downloading" and row["bytes"] == 0
+                and row["progress"] == {"received": size, "expected": expected}
+                and not (folder / name).exists(), "Partial bytes leaked into the terminal result")
+        journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
+        before = digest(journal.read_bytes())
+        require(job(control("media-status"), name) == row and digest(journal.read_bytes()) == before,
+                "A progress check rewrote the journal or changed transfer identity")
+        return row
+
     @contextmanager
     def manual(name, source):
         # Keep stdin open until the native receipt or intentional cancellation.
@@ -238,7 +262,7 @@ def qualify(exe, work):
             try:
                 child.stdin.write(wire(name, source))
                 child.stdin.flush()
-                if source == "slow":
+                if source in ("slow", "finish"):
                     deadline = time.monotonic() + 8
                     while True:
                         created = set(folder.glob(".reflex-media-*.partial")) - previous
@@ -282,7 +306,7 @@ def qualify(exe, work):
                         "Existing destination was changed or replaced")
 
             with manual("cancel.png", "slow") as child:
-                direct = job(control("media-status"), "cancel.png")
+                direct = observe_partial("cancel.png", None)
                 require(direct["channel"] == "manual", "Wrong direct channel")
                 cancel(direct["id"], "downloading", "failed")
                 require(child.poll() is None, "A queue operation stopped the manual transfer")
@@ -294,12 +318,15 @@ def qualify(exe, work):
             unrelated.write_bytes(b"fixture-owned unrelated data")
             before = unrelated.stat()
             with manual("crash.png", "slow") as child:
+                observe_partial("crash.png", len(red))
                 child.kill()
                 require(child.wait(timeout=5) != 0, "Transfer was not terminated")
             staged, = set(folder.iterdir()) - {target, unrelated}
             partial = staged.stat()
             require(staged.name.endswith(".partial") and staged.read_bytes() == red[:40],
                     "Unexpected crash effect")
+            require("progress" not in job(control("media-status"), "crash.png"),
+                    "A dead worker still advertised partial transfer bytes")
             interrupted = job(control("recover-png"), "crash.png")
             require(interrupted["status"] == "interrupted", "Pre-publication loss misclassified")
             require(job(control("recover-png"), "crash.png") == interrupted,
@@ -409,11 +436,14 @@ def qualify(exe, work):
                         require(worker.poll() is None and time.monotonic() < deadline,
                                 "Selected transfer never started")
                         time.sleep(0.03)
+                    require(observe_partial("single.png", len(red))["id"] == selected,
+                            "Wrong background job owned progress")
                     cancel(selected, "queued", "failed")
                     start = time.perf_counter()
                     request = cancel(selected, "downloading")
                     require(job(request, "single.png")["status"] == "cancelling"
-                            and request["active"] and not request["paused"], "Premature cancellation receipt")
+                            and "progress" not in job(request, "single.png") and request["active"]
+                            and not request["paused"], "Premature cancellation receipt")
                     cancel(selected, "downloading", "failed")
                     while True:
                         transition = control("media-status")
@@ -522,8 +552,19 @@ def qualify(exe, work):
                         and (folder / name).read_bytes() == samples["/" + name],
                         "Photo queue or recovery returned incorrect results")
             shelf = check_shelf(exe, profile, folder, options, calls, recovered, waiting, job)
+            with manual("finish.png", "finish") as child:
+                row = observe_partial("finish.png", len(red))
+                release.set()
+                verified = receipt(child, "verified")
+            done = job(control("media-status"), "finish.png")
+            require(done["id"] == row["id"] and "progress" not in done and done["status"] == "verified"
+                    and done["bytes"] == len(red) and verified["sha256"] == digest(red)
+                    and (folder / "finish.png").read_bytes() == red and calls["/finish.png"] == 1,
+                    "A slow transfer did not become the same verified file")
             return dict(active_stop=True, downloads=dict(calls), priority_http_order=observed, shelf=shelf,
                         cancel_one=dict(queued=True, active=True, continued=True, refused=10, terminal_ms=terminal_ms),
+                        progress=dict(received=40, expected=len(red), unknown_length=True,
+                                      manual=True, background=True, withdrawn_on_owner_exit=True, completed=True),
                         photo_manual=3, photo_rejections=6, photo_queue=2,
                         photo_sha256={"jpg": digest(jpeg), "webp": digest(webp)},
                         png_sha256={k: digest(v) for k, v in samples.items() if k.endswith(".png")},
