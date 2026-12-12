@@ -5,6 +5,8 @@
 
 ## Unreleased - File Intelligence live monitoring
 
+- Qualify experimental FIDX search in an isolated Studio host and compare both native search paths on materialized Windows NTFS project trees. The shipping File Intelligence store is unchanged.
+
 - Add an experimental FIDX monitor request that can re-enumerate affected directories under a continuous watch and falls back to a full scan when evidence is incomplete.
 - Reuse the held enumeration directory for experimental FIDX link witnesses. Verify same-name substitution and publish matched NTFS measurements on real project files.
 - Add opt-in monitoring for selected local indexed scopes, with per-scope Pause, Resume, Stop and catch-up when Studio reopens. Keep serving the last committed metadata snapshot during reconciliation.
