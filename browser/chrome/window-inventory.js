@@ -1,4 +1,6 @@
-// One event per approved check. No native port or browser state survives the request.
+import "./png-watch.js";
+
+// Window counts are independent from a separately authorized document watch.
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.tab || sender.url !== chrome.runtime.getURL("popup.html") ||
       message?.operation !== "window-counts" || Object.keys(message).length !== 3 ||

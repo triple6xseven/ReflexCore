@@ -1,6 +1,6 @@
 // An isolated-world lease keeps only the exact DOM nodes in the current document.
 // The popup holds the review list. Neither side persists a media address.
-function inspectPngs(action, session, origin, index) {
+export function inspectPngs(action, session, origin, index) {
   const name = "__reflexCorePngReviewV1";
   const old = globalThis[name];
   function release() {
@@ -26,6 +26,90 @@ function inspectPngs(action, session, origin, index) {
     const box = node.getBoundingClientRect();
     return box.width > 0 && box.height > 0 ? { width, height, url } : null;
   }
+  if (action === "watch") {
+    // The isolated page gets a width threshold, never the rule secret, output
+    // folder, or native session. One credit from the worker admits one image.
+    const port = chrome.runtime.connect({ name: "png-watch-page" });
+    const seen = new Set(), roots = new Set(), pending = [];
+    let ready = false, closed = false, timer;
+    function inspect() {
+      timer = undefined;
+      if (closed || !ready || document.visibilityState !== "visible") return;
+      if (location.origin !== origin || window !== top) return end();
+      if (!pending.length && roots.size) {
+        const found = new Set(seen);
+        let left = 1200;
+        for (const root of roots) {
+          if (!root.isConnected) continue;
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+          for (let node = root; node && left > 0 && found.size < 16; node = walker.nextNode()) {
+            left--;
+            const item = candidate(node);
+            if (!item || item.width < index || found.has(item.url)) continue;
+            pending.push(node);
+            found.add(item.url);
+          }
+          if (!left || found.size >= 16) break;
+        }
+        roots.clear();
+      }
+      while (pending.length) {
+        const sampled = Date.now();
+        const item = candidate(pending.shift());
+        if (!item || item.width < index || seen.has(item.url)) continue;
+        ready = false;
+        seen.add(item.url);
+        port.postMessage({ ...item, sampled });
+        return;
+      }
+      if (roots.size) schedule();
+    }
+    function schedule(root) {
+      if (closed) return;
+      if (root instanceof Element) {
+        if (roots.size >= 32) {
+          roots.clear();
+          roots.add(document.documentElement);
+        } else roots.add(root);
+      }
+      if (ready && !timer && document.visibilityState === "visible") timer = setTimeout(inspect, 250);
+    }
+    const observer = new MutationObserver(records => {
+      if (records.length > 32) return schedule(document.documentElement);
+      for (const record of records) {
+        if (record.type === "attributes") schedule(record.target);
+        else if (record.addedNodes.length > 32) schedule(record.target);
+        else for (const node of record.addedNodes) schedule(node);
+      }
+    });
+    const loaded = event => { if (event.target instanceof HTMLImageElement) schedule(event.target); };
+    const visible = () => schedule(document.documentElement);
+    function end() {
+      if (closed) return;
+      closed = true;
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(expiry);
+      document.removeEventListener("load", loaded, true);
+      document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("pagehide", end);
+      port.disconnect();
+    }
+    const expiry = setTimeout(end, 30 * 60_000);
+    port.onDisconnect.addListener(() => { void chrome.runtime.lastError; end(); });
+    port.onMessage.addListener(command => {
+      if (command !== "next" || ready || seen.size >= 16) return end();
+      ready = true;
+      schedule();
+    });
+    document.addEventListener("load", loaded, true);
+    document.addEventListener("visibilitychange", visible);
+    window.addEventListener("pagehide", end, { once: true });
+    observer.observe(document, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ["src", "srcset", "sizes", "hidden", "class", "style", "width", "height", "open", "contenteditable"] });
+    schedule(document.documentElement);
+    return true;
+  }
   if (action === "verify") {
     if (old?.session !== session || performance.now() >= old.expires) return null;
     return candidate(old.nodes[index]);
@@ -48,7 +132,7 @@ function inspectPngs(action, session, origin, index) {
   return { items, partial: Boolean(walker.nextNode()) };
 }
 
-function eligiblePage(page) {
+export function eligiblePage(page) {
   if (!page || page.username || page.password) return false;
   if (page.protocol === "http:") return page.hostname === "127.0.0.1" && Number(page.port) >= 1024;
   return page.protocol === "https:" && !page.port && page.hostname.length <= 253 &&
@@ -56,8 +140,38 @@ function eligiblePage(page) {
     !page.hostname.endsWith(".localhost") && !page.hostname.endsWith(".local");
 }
 
+function watchControls(tab) {
+  const start = document.getElementById("png-watch");
+  const stop = document.getElementById("png-unwatch");
+  const status = document.getElementById("png-watch-status");
+  const port = chrome.runtime.connect({ name: "png-watch-control" });
+  let closed = false;
+  function send(operation) {
+    if (closed) return;
+    start.disabled = true;
+    port.postMessage({ operation, window: tab.windowId, tab: tab.id });
+  }
+  start.addEventListener("click", () => send("start"));
+  stop.addEventListener("click", () => send("stop"));
+  document.getElementById("stop").addEventListener("click", () => send("stop"));
+  port.onMessage.addListener(state => {
+    start.disabled = state.active;
+    stop.hidden = !state.active;
+    status.textContent = state.message;
+  });
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    closed = true;
+    start.disabled = true;
+    stop.hidden = true;
+    status.textContent = "Watch status unavailable. Reopen the toolbar.";
+  });
+  send("status");
+}
+
 export function enablePngReview(tab, checkTarget, sendSelection) {
   const page = tab.url && new URL(tab.url);
+  watchControls(tab);
   if (!eligiblePage(page)) return () => {};
   const root = document.getElementById("png-review");
   const status = document.getElementById("png-status");

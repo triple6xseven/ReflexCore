@@ -4,6 +4,8 @@ use super::*;
 use journal::{Journal, ERROR};
 use serde_json::{json, Value};
 
+pub(crate) mod automatic;
+
 const MANUAL: &str = "manual.lock";
 const WORKER: &str = "worker.lock";
 pub(super) const MAX_JOBS: usize = 50;
@@ -15,6 +17,8 @@ pub(super) struct Queue {
     pub version: u8,
     paused: bool,
     pub jobs: Vec<Job>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    automatic: Option<automatic::Rule>,
 }
 
 impl Default for Queue {
@@ -23,6 +27,7 @@ impl Default for Queue {
             version: 1,
             paused: false,
             jobs: vec![],
+            automatic: None,
         }
     }
 }
@@ -35,6 +40,8 @@ pub(super) struct Job {
     folder: Identity,
     background: bool,
     cancelled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rule: Option<String>,
     status: String,
     reason: String,
     stage: Option<Identity>,
@@ -58,6 +65,7 @@ impl Job {
             folder: folder_id(&folder)?,
             background,
             cancelled: false,
+            rule: None,
             status: if background { "queued" } else { "downloading" }.into(),
             reason: String::new(),
             stage: None,
@@ -212,7 +220,7 @@ impl Queue {
             })
         }).collect::<Vec<_>>();
         Ok(
-            json!({"status":"ok","reason":reason,"active":worker || manual,"paused":self.paused,"jobs":jobs}),
+            json!({"status":"ok","reason":reason,"automatic":self.auto_label(),"active":worker || manual,"paused":self.paused,"jobs":jobs}),
         )
     }
 }
@@ -359,6 +367,11 @@ fn control(operation: &str) -> Checked<Value> {
     } else {
         None
     };
+    let rule = if operation == "auto-enable" {
+        Some(automatic::rule(io::stdin().lock())?)
+    } else {
+        None
+    };
     journal.with(operation != "media-status", |q| {
         let reason = match operation {
             "queue-png" => {
@@ -373,7 +386,17 @@ fn control(operation: &str) -> Checked<Value> {
                 q.paused = false;
                 "Approved jobs can run."
             }
+            "auto-enable" => {
+                q.disable_automatic();
+                q.automatic = rule;
+                "Rule saved. Click Watch this page in the Chrome toolbar to start."
+            }
+            "auto-disable" => {
+                q.disable_automatic();
+                "Automatic collection disabled."
+            }
             "stop-media" => {
+                q.disable_automatic();
                 q.paused = true;
                 for job in &mut q.jobs {
                     if job.status == "queued" {
@@ -404,7 +427,7 @@ pub(crate) fn command(operation: &str) -> crate::Result<()> {
         "run-media" => drain(&Journal::open()?).map_err(Into::into),
         _ => {
             let response = control(operation).unwrap_or_else(|reason|
-                json!({"status":"failed","reason":reason,"active":false,"paused":false,"jobs":[]}));
+                json!({"status":"failed","reason":reason,"automatic":"Unknown","active":false,"paused":false,"jobs":[]}));
             println!("{}", serde_json::to_string(&response)?);
             Ok(())
         }

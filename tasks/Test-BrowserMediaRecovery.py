@@ -227,7 +227,34 @@ def qualify(exe, work):
             require(not final["active"] and job(final, "stopped.png")["status"] == "cancelled"
                     and not (folder / "stopped.png").exists() and calls == expected,
                     "Cancelled or completed work was replayed")
-            return dict(downloads=dict(calls), png_sha256={k: digest(v) for k, v in samples.items()},
+            # Stop must reach an active background transfer without waiting
+            # for the server to finish. A second consumer must not send a GET.
+            live_before = set(folder.iterdir())
+            release.clear()
+            control("queue-png", wire("active-stop.png", "slow"))
+            with subprocess.Popen([*base, "run-media"], stdin=subprocess.DEVNULL, **options) as worker:
+                try:
+                    deadline = time.monotonic() + 8
+                    while not (set(folder.iterdir()) - live_before):
+                        require(worker.poll() is None and time.monotonic() < deadline,
+                                "Background transfer never staged data")
+                        time.sleep(0.03)
+                    require(control("media-status")["active"], "Missing active lease")
+                    control("run-media")
+                    require(worker.poll() is None, "A competing launch displaced the active worker")
+                    control("stop-media")
+                    require(worker.wait(timeout=6) == 0, "Cooperative background stop failed")
+                finally:
+                    release.set()
+                    if worker.poll() is None:
+                        worker.kill()
+                        worker.wait(timeout=5)
+            expected["/slow.png"] += 1
+            final = control("media-status")
+            require(not final["active"] and job(final, "active-stop.png")["status"] == "cancelled"
+                    and set(folder.iterdir()) == live_before and calls == expected,
+                    "Concurrent ownership, stop or stage cleanup failed")
+            return dict(active_stop=True, downloads=dict(calls), png_sha256={k: digest(v) for k, v in samples.items()},
                         interrupted=interrupted["status"], verified_queue=len(ids),
                         duplicate_preserved=True, collision_preserved=True, stopped=True)
         finally:

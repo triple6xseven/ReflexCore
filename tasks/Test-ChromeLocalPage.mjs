@@ -36,9 +36,19 @@ const image = (width, height) => "data:image/svg+xml;base64," + Buffer.from(
 ).toString("base64");
 const mediaFixture = fixture + '<img alt="Visible" src="' + image(64, 32) + '"><img hidden alt="Hidden" src="' + image(128, 64) + '">';
 const sample = exactStudio ? fixturePng() : null;
+const narrow = exactStudio ? fixturePng(56) : null;
+const automaticFetches = [];
 let imageRequests = 0, redirectRequests = 0, malformedRequests = 0;
 let partialResponse;
 const server = createServer((request, response) => {
+  if (sample && ["/dynamic.png", "/narrow.png", "/disabled.png"].includes(request.url)) {
+    // The Rust writer sends this exact Accept value. Chrome's own image loads are separate.
+    if (request.headers.accept === "image/png") automaticFetches.push(request.url);
+    const body = request.url === "/narrow.png" ? narrow : sample;
+    response.writeHead(200, { "Content-Type": "image/png", "Content-Length": body.length, "Cache-Control": "no-store" });
+    response.end(body);
+    return;
+  }
   if (sample && request.url === "/slow.png") {
     response.writeHead(200, { "Content-Type": "image/png", "Content-Length": sample.length });
     response.write(sample.subarray(0, 40));
@@ -68,6 +78,7 @@ const server = createServer((request, response) => {
   response.end("<!doctype html><meta charset=utf-8>" + style + page);
 });
 const profile = await mkdtemp(join(parent, "owned-"));
+const registrationData = join(profile, "registration-data");
 console.log("Owned Chrome profile:", profile);
 
 let client;
@@ -83,12 +94,17 @@ try {
   server.listen(0, "127.0.0.1");
   await listening;
   const origin = "http://127.0.0.1:" + server.address().port;
+  // The host launched by Chrome and the test CLI must read the same isolated
+  // current-user journal. Set this before Chrome creates any child process.
+  if (exactStudio) await mkdir(join(registrationData, "ReflexCore"), { recursive: true });
+  const mediaEnv = { ...process.env, LOCALAPPDATA: registrationData, TEMP: registrationData,
+    TMP: registrationData, REFLEXCORE_FILE_INTELLIGENCE_DISABLED: "1" };
   browser = spawn(chrome, [
     "--headless", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
     "--disable-component-update", "--disable-component-extensions-with-background-pages", "--no-proxy-server",
     "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--user-data-dir=" + profile,
     "about:blank",
-  ], { windowsHide: true, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+  ], { env: exactStudio ? mediaEnv : process.env, windowsHide: true, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
   browserExit = once(browser, "exit");
   browserExit.catch(() => {});
   client = connect(browser, interrupt.signal);
@@ -230,11 +246,10 @@ try {
 
   async function qualifyStudio() {
     assert.match(id, /^[a-p]{32}$/);
-    const data = join(profile, "registration-data");
+    const data = registrationData;
     const runtime = join(profile, "runtime");
     const release = join(runtime, "target", "release");
     const stagedHost = join(release, "reflexcore.exe");
-    await mkdir(join(data, "ReflexCore"), { recursive: true });
     await mkdir(release, { recursive: true });
     await copyFile(exactStudio.host, stagedHost, constants.COPYFILE_EXCL);
     assert.equal(await sha256(stagedHost), await sha256(exactStudio.host), "The staged host must match the exact build.");
@@ -282,6 +297,7 @@ try {
     await runStudio({ page: first, tabs: before });
     await access(stored);
     await qualifySelection();
+    await qualifyAutomatic(stagedHost);
     const second = await openPage(origin + "/refresh");
     const after = await inspectWindow(second);
     assert.equal(after, before + 1, "The fixture must change the active window roster before refresh.");
@@ -323,6 +339,112 @@ try {
     await client.send("Target.closeTarget", { targetId: media.id });
     await waitFor(async () => !(await targets()).some(target => target.targetId === media.id), true);
     console.log("Verified image replacement refusal and Studio selection without fetching or opening Save.");
+  }
+
+  async function qualifyAutomatic(host) {
+    const folder = join(profile, "approved-pngs");
+    await mkdir(folder);
+    const command = async (operation, input) => {
+      const request = exec(host, ["browser", operation], { cwd: registrationData, env: mediaEnv,
+        windowsHide: true, signal: interrupt.signal, timeout: 10_000, maxBuffer: 128 * 1024 });
+      request.child.stdin.end(input ? JSON.stringify(input) + "\n" : "");
+      const { stdout } = await request;
+      const result = JSON.parse(stdout);
+      assert.equal(result.status, "ok", "The private media command failed: " + operation);
+      return result;
+    };
+    const watchButton = async (panel, selector, expected) => {
+      await waitFor(() => summaryStatus(panel), "Paired. Waiting for your approval.");
+      const button = "document.querySelector(" + JSON.stringify(selector) + ")";
+      await waitFor(() => panel.evaluate(`!${button}.disabled && ${button}.checkVisibility()`), true);
+      await panel.evaluate(button + ".click()");
+      await waitFor(async () => {
+        const message = await panel.evaluate("document.querySelector('#png-watch-status').textContent");
+        return message.startsWith(expected) ? expected : message;
+      }, expected, 10_000);
+    };
+    const page = await openPage(origin + "/watch");
+    const insert = async (path, expectedWidth = 64) => {
+      // Only the fixture page changes. No extension calls after the popup has closed.
+      const observed = await page.evaluate(`(async () => {
+        const node = new Image();
+        node.src = ${JSON.stringify(path)};
+        document.body.append(node);
+        await node.decode();
+        return [node.currentSrc, node.naturalWidth, node.naturalHeight,
+          node.getClientRects().length > 0, document.visibilityState];
+      })()`, true);
+      assert.deepEqual(observed, [origin + path, expectedWidth, 32, true, "visible"]);
+    };
+
+    const baseline = await command("media-status");
+    assert.equal(baseline.automatic, "Off");
+    assert.equal(baseline.jobs.length, 0);
+    const panel = await openPopup(page);
+    await watchButton(panel, "#png-watch", "Watch unavailable.");
+    // Derive only the scoped token inside the generated profile. Neither
+    // pairing material nor the token belongs in arguments or diagnostics.
+    const token = await panel.evaluate(`(async () => {
+      const { studioWindowKey: key } = await chrome.storage.local.get("studioWindowKey");
+      if (!/^[a-f0-9]{32}$/u.test(key)) throw new Error("Missing test pairing");
+      const data = ["rc-media-v1", key, chrome.runtime.id, ${JSON.stringify(origin)}].join("|");
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
+      return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+    })()`, true);
+    assert.ok(typeof token === "string" && /^[a-f0-9]{64}$/u.test(token));
+    const armed = await command("auto-enable", { origin, folder, min_width: 60, extension: id, token });
+    assert.ok(armed.automatic.startsWith(origin + " "));
+    try {
+      await watchButton(panel, "#png-watch", "Watching this page.");
+      await closePopup(panel);
+      assert.deepEqual(await readdir(folder), []);
+      const name = "rc-" + createHash("sha256").update(origin + "/dynamic.png").digest("hex").slice(0, 16) + ".png";
+      const file = join(folder, name);
+      await insert("/narrow.png", 56);
+      await insert("/dynamic.png");
+      await eventually(async () => (await readdir(folder)).includes(name), 15_000);
+      const verifyOnce = async () => {
+        const report = await command("media-status");
+        assert.deepEqual(report.jobs.map(job => [job.name, job.status, job.bytes]), [[name, "verified", sample.length]]);
+        assert.deepEqual(await readdir(folder), [name]);
+        assert.deepEqual(await readFile(file), sample);
+        assert.deepEqual(automaticFetches, ["/dynamic.png"]);
+        const { dev, ino, mtimeNs } = await stat(file, { bigint: true });
+        return [dev, ino, mtimeNs];
+      };
+      await eventually(async () => {
+        const report = await command("media-status");
+        if (!report.active && report.jobs[0]?.status === "verified") return true;
+        await delay(150);
+      }, 8_000);
+      const identity = await verifyOnce();
+      await insert("/dynamic.png");
+      await delay(1500);
+      assert.deepEqual(await verifyOnce(), identity, "A repeated address changed the published file.");
+
+      const reopened = await openPopup(page);
+      await watchButton(reopened, "#png-unwatch", "Stopped watching.");
+      // A new document observer has an empty in-memory set. The native
+      // rule must still recognize the address and avoid another download.
+      await watchButton(reopened, "#png-watch", "Watching this page.");
+      await waitFor(() => reopened.evaluate(
+        "document.querySelector('#png-watch-status').textContent.startsWith('Watching this page. 1 sent · 15 slots left')"), true, 10_000);
+      assert.deepEqual(await verifyOnce(), identity, "Reopening a watch downloaded the same URL again.");
+      await closePopup(reopened);
+      assert.equal((await command("auto-disable")).automatic, "Off");
+      await insert("/disabled.png");
+      const disabled = await openPopup(page);
+      await waitFor(() => disabled.evaluate(
+        "document.querySelector('#png-watch-status').textContent.startsWith('Watch unavailable.')"), true, 10_000);
+      await closePopup(disabled);
+      assert.equal((await command("media-status")).automatic, "Off");
+      assert.deepEqual(await verifyOnce(), identity, "A disabled rule changed the collection.");
+      console.log("Verified private automatic PNG opt-in, popup-independent discovery, minimum width, exact bytes, deduplication, unwatch and rule disable.");
+    } finally {
+      if (!interrupt.signal.aborted && (await command("media-status")).automatic !== "Off") await command("auto-disable");
+    }
+    await client.send("Target.closeTarget", { targetId: page.id });
+    await waitFor(async () => !(await targets()).some(target => target.targetId === page.id), true);
   }
 
   async function qualifyDownloads(host) {
@@ -640,7 +762,7 @@ function summaryStatus(popup) {
   return popup.evaluate("document.querySelector('#browser-status')?.textContent");
 }
 
-function fixturePng() {
+function fixturePng(width = 64) {
   const u32 = number => {
     const bytes = Buffer.alloc(4);
     bytes.writeUInt32BE(number);
@@ -650,10 +772,10 @@ function fixturePng() {
     const record = Buffer.concat([Buffer.from(type), bytes]);
     return Buffer.concat([u32(bytes.length), record, u32(zlib.crc32(record))]);
   };
-  const header = Buffer.concat([u32(64), u32(32), Buffer.from([8, 2, 0, 0, 0])]);
+  const header = Buffer.concat([u32(width), u32(32), Buffer.from([8, 2, 0, 0, 0])]);
   // RGB, one filter byte at the start of each row.
-  const pixels = Buffer.alloc((1 + 64 * 3) * 32);
-  for (let row = 0; row < 32; row++) pixels[row * (1 + 64 * 3) + 1] = 255;
+  const pixels = Buffer.alloc((1 + width * 3) * 32);
+  for (let row = 0; row < 32; row++) pixels[row * (1 + width * 3) + 1] = 255;
   return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header),
     chunk("IDAT", zlib.deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]);
 }

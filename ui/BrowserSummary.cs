@@ -15,6 +15,7 @@ using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using Forms = System.Windows.Forms;
 
 namespace ReflexCore.Studio;
 
@@ -36,6 +37,7 @@ public sealed partial class StudioWindow
         var preview = Detail("");
         AutomationProperties.SetName(preview, "Chrome image selection");
         BrowserImage selection = null;
+        string selectionBinding = null;
         var expiry = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         AutomationProperties.SetName(status, "Browser connection");
         AutomationProperties.SetName(result, "Browser window result");
@@ -43,15 +45,18 @@ public sealed partial class StudioWindow
         var buttons = new WrapPanel();
         CancellationTokenSource active = null;
         Button pair = null, refresh = null, cancel = null, forget = null, review = null, saveImage = null, queueImage = null;
+        Button automatic = null;
         pair = LivingButton("Pair Chrome", async () => await Check(true));
         refresh = LivingButton("Refresh summary", async () => await Check(false));
         review = LivingButton("Review Chrome image", async () => await Check(false, true));
         saveImage = LivingButton("Save PNG…", async () => await SaveSelection(false));
         queueImage = LivingButton("Queue PNG…", async () => await SaveSelection(true));
         queueImage.ToolTip = "Choose a destination and allow this download to continue after Studio closes.";
+        automatic = LivingButton("Set up auto collection…", async () => await ConfigureAutomatic());
+        automatic.ToolTip = "Use the reviewed site's address and this image's width as the minimum. Chrome approval is also required.";
         cancel = LivingButton("Cancel check", () => active?.Cancel());
-        forget = LivingButton("Forget pairing", Forget);
-        foreach (var button in new[] { pair, refresh, review, saveImage, queueImage, cancel, forget })
+        forget = LivingButton("Forget pairing", async () => await Forget());
+        foreach (var button in new[] { pair, refresh, review, saveImage, queueImage, automatic, cancel, forget })
         {
             button.Margin = new Thickness(0, 3, 8, 3);
             buttons.Children.Add(button);
@@ -62,14 +67,76 @@ public sealed partial class StudioWindow
             cancel.IsEnabled = active != null;
             pair.IsEnabled = active == null && !paired;
             refresh.IsEnabled = forget.IsEnabled = review.IsEnabled = active == null && paired;
-            queueImage.IsEnabled = saveImage.IsEnabled = selection != null && active == null && paired;
+            automatic.IsEnabled = queueImage.IsEnabled = saveImage.IsEnabled = selection != null && active == null && paired;
         }
         void ClearSelection()
         {
             expiry.Stop();
             selection = null;
+            selectionBinding = null;
             preview.Text = "";
-            queueImage.IsEnabled = saveImage.IsEnabled = false;
+            automatic.IsEnabled = queueImage.IsEnabled = saveImage.IsEnabled = false;
+        }
+        bool StillApproved(BrowserImage image, out string extension)
+        {
+            var pairing = ReadBrowserPairing();
+            extension = pairing.extension;
+            if (image == selection && image.Fresh && selectionBinding == MediaBinding(pairing.key, extension, ImageOrigin(image)))
+                return true;
+            ClearSelection();
+            status.Text = "The pairing or image review changed. Review the image again.";
+            return false;
+        }
+        async Task ConfigureAutomatic()
+        {
+            var image = selection;
+            if (active != null || image == null) return;
+            try
+            {
+                if (!StillApproved(image, out _)) return;
+                string origin = ImageOrigin(image);
+                using var picker = new Forms.FolderBrowserDialog
+                {
+                    Description = "Choose an existing local folder for automatic PNG downloads.",
+                    ShowNewFolderButton = false
+                };
+                var owner = new StudioDialogOwner(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                if (picker.ShowDialog(owner) != Forms.DialogResult.OK || !StillApproved(image, out _)) return;
+                string folder = picker.SelectedPath;
+                string details = $"Site   {origin}\nFolder   {folder}\nMinimum width   {image.Width:N0} pixels\n\n" +
+                    "Allow up to 16 distinct direct PNG addresses from this site on one top-level page for up to 30 minutes. " +
+                    "Downloads can continue after Studio closes. Existing files are never replaced.\n\n" +
+                    "This replaces any existing rule and cancels its pending downloads. " +
+                    "To start, you must also choose Watch this page in Chrome.\n\nEnable this rule?";
+                if (MessageBox.Show(this, details, "Media Hunter · Automatic collection", MessageBoxButton.YesNo,
+                    MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                if (!StillApproved(image, out var extension)) return;
+                var json = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 3 };
+                var request = Encoding.UTF8.GetBytes(json.Serialize(new {
+                    origin, folder, min_width = image.Width, extension, token = selectionBinding
+                }) + "\n");
+                if (request.Length > 8192) throw new MediaCommandException("Choose a shorter folder path.");
+                using var task = new CancellationTokenSource();
+                active = task;
+                ClearSelection();
+                Sync();
+                cancel.IsEnabled = false;
+                status.Text = "Saving the rule…";
+                var state = await MediaCommand(projectRoot, "auto-enable", request);
+                status.Text = "Choose Watch this page in the paired Chrome extension." +
+                    (state.Paused ? " The queue is paused. Select Resume to allow downloads." : "");
+                mediaQueue.Show();
+            }
+            catch (Exception error) when (BrowserCheckError(error) || error is COMException)
+            {
+                status.Text = error is MediaCommandException ? error.Message :
+                    "Rule unconfirmed. Refresh Media Hunter queue or select Disable auto before trying again.";
+            }
+            finally
+            {
+                active = null;
+                Sync();
+            }
         }
         async Task SaveSelection(bool background)
         {
@@ -85,12 +152,7 @@ public sealed partial class StudioWindow
             try
             {
                 if (picker.ShowDialog(this) != true) return;
-                if (image != selection || !image.Fresh || !File.Exists(BrowserPairingPath))
-                {
-                    ClearSelection();
-                    status.Text = "Review the image again before saving.";
-                    return;
-                }
+                if (!StillApproved(image, out _)) return;
                 using var task = new CancellationTokenSource(TimeSpan.FromSeconds(40));
                 active = task;
                 ClearSelection();
@@ -127,13 +189,20 @@ public sealed partial class StudioWindow
                 Sync();
             }
         }
-        void Forget()
+        async Task Forget()
         {
             if (active != null) return;
             result.Text = "";
             ClearSelection();
+            using var task = new CancellationTokenSource();
+            active = task;
+            Sync();
+            cancel.IsEnabled = false;
             try
             {
+                status.Text = "Disabling automatic collection before disconnecting…";
+                await MediaCommand(projectRoot, "auto-disable");
+                mediaQueue.Refresh();
                 ReadBrowserPairing();
                 File.Delete(BrowserPairingPath);
                 if (File.Exists(BrowserPairingPath)) throw new IOException();
@@ -141,9 +210,13 @@ public sealed partial class StudioWindow
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
-                status.Text = "Could not verify or remove the saved pairing. Check your Windows profile.";
+                status.Text = "Disconnect unconfirmed. Check automatic collection in Media Hunter queue, then try Forget pairing again.";
             }
-            Sync();
+            finally
+            {
+                active = null;
+                Sync();
+            }
         }
         async Task Check(bool first, bool imageReview = false)
         {
@@ -172,6 +245,7 @@ public sealed partial class StudioWindow
                 timeout.Token.ThrowIfCancellationRequested();
                 if (selected != null)
                 {
+                    selectionBinding = MediaBinding(key, extension, ImageOrigin(selected));
                     selection = selected;
                     preview.Text = text;
                     expiry.Start();
@@ -199,7 +273,7 @@ public sealed partial class StudioWindow
         expiry.Tick += (_, _) =>
         {
             ClearSelection();
-            status.Text = "Image selection expired. Review it again to save.";
+            status.Text = "Image selection expired. Review it again to continue.";
         };
         void StopCheck()
         {
@@ -216,7 +290,7 @@ public sealed partial class StudioWindow
         section.Collapsed += (_, _) => StopCheck();
         section.IsVisibleChanged += (_, _) => { if (!section.IsVisible) StopCheck(); };
         Closed += (_, _) => StopCheck();
-        Space(panel, Detail("Refresh summary sends counts only. Review Chrome image lets you check one PNG address before choosing Save PNG or Queue PNG."), 4);
+        Space(panel, Detail("Refresh summary sends counts only. Review Chrome image to save one PNG or set up automatic collection for one page. Automatic collection is off by default."), 4);
         Space(panel, buttons, 4);
         Space(panel, status, 4);
         Space(panel, code, 4);
@@ -224,6 +298,24 @@ public sealed partial class StudioWindow
         Space(panel, preview, 4);
         Space(content, section, 4);
         Space(content, mediaQueue.Section, 4);
+    }
+
+    static string ImageOrigin(BrowserImage image)
+    {
+        if (!Uri.TryCreate(image.Url, UriKind.Absolute, out var uri) || uri.UserInfo.Length != 0 ||
+            !(uri.Scheme == "https" || (uri.Scheme == "http" && uri.Host == "127.0.0.1" && uri.Port >= 1024)))
+            throw new InvalidDataException();
+        string origin = uri.GetLeftPart(UriPartial.Authority);
+        if (!image.Url.StartsWith(origin + "/", StringComparison.Ordinal)) throw new InvalidDataException();
+        return origin;
+    }
+
+    // Keep an origin-bound proof for the short review. Re-read the pairing
+    // after each modal dialog, so a replacement cannot inherit a selection.
+    static string MediaBinding(string key, string extension, string origin)
+    {
+        using var sha = SHA256.Create();
+        return HexBytes(sha.ComputeHash(Encoding.UTF8.GetBytes("rc-media-v1|" + key + "|" + extension + "|" + origin)));
     }
 
     internal static bool BrowserCheckError(Exception error) => error is IOException or InvalidDataException or OperationCanceledException
