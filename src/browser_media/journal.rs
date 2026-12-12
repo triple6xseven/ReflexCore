@@ -64,12 +64,27 @@ impl Journal {
         change: bool,
         action: impl FnOnce(&mut Queue) -> Checked<T>,
     ) -> Checked<T> {
+        self.transaction(change, Duration::from_secs(3), action)
+    }
+
+    // Let a concurrent status read finish, but skip optional feedback
+    // rather than blocking a transfer for the normal three-second timeout.
+    pub fn try_update(&self, action: impl FnOnce(&mut Queue) -> Checked<()>) -> Checked<()> {
+        self.transaction(true, Duration::from_millis(60), action)
+    }
+
+    fn transaction<T>(
+        &self,
+        change: bool,
+        timeout: Duration,
+        action: impl FnOnce(&mut Queue) -> Checked<T>,
+    ) -> Checked<T> {
         let started = std::time::Instant::now();
         let _guard = loop {
             if let Some(lock) = self.claim("journal.lock")? {
                 break lock;
             }
-            if started.elapsed() > Duration::from_secs(3) {
+            if started.elapsed() >= timeout {
                 return Err("Media history is busy. Refresh in a moment.");
             }
             std::thread::sleep(Duration::from_millis(12));

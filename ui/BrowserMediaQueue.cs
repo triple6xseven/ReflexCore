@@ -28,6 +28,11 @@ public sealed partial class StudioWindow
     {
         public string Id, Name, Status, Reason, Priority, Format, Channel;
         public int Width, Height, Bytes, Position, Recent;
+        public int? Received, Expected;
+        public int? Percent => Expected.HasValue ? Received * 100 / Expected : null;
+        public string Transfer => Received.HasValue ? Expected.HasValue
+            ? $"{Percent}% received · {Received:N0} / {Expected:N0} bytes"
+            : $"{Received:N0} bytes received" : null;
     }
 
     internal sealed class MediaQueueState
@@ -86,7 +91,7 @@ public sealed partial class StudioWindow
             Paused = paused, Jobs = new MediaQueueJob[jobs.Length] };
         for (int i = 0; i < jobs.Length; i++)
         {
-            if (jobs[i] is not Dictionary<string, object> row || row.Count != 11 ||
+            if (jobs[i] is not Dictionary<string, object> row || row.Count != (row.ContainsKey("progress") ? 12 : 11) ||
                 !row.TryGetValue("id", out var identity) || identity is not string id ||
                 !Regex.IsMatch(id, @"\A[a-f0-9]{56}\z") || !ids.Add(id) ||
                 !row.TryGetValue("name", out var file) || file is not string name || String.IsNullOrWhiteSpace(name) ||
@@ -117,6 +122,17 @@ public sealed partial class StudioWindow
                 Recent = i, Format = format == "jpg" ? "JPEG" : format == "webp" ? "WebP" : "PNG",
                 Channel = channel == "automatic" ? "Auto" : channel == "queue" ? "Queue" : "Manual",
                 Bytes = bytes, Width = width, Height = height, Priority = priority, Position = position };
+            if (row.TryGetValue("progress", out var progress))
+            {
+                if (!active || state != "downloading" || bytes != 0 ||
+                    progress is not Dictionary<string, object> sample || sample.Count != 2 ||
+                    !sample.TryGetValue("received", out var read) || read is not int received || received is < 0 or > 8388608 ||
+                    !sample.TryGetValue("expected", out var expected) ||
+                    (expected != null && (expected is not int total || total is < 1 or > 8388608 || total < received)))
+                    throw new InvalidDataException();
+                report.Jobs[i].Received = received;
+                report.Jobs[i].Expected = (int?)expected;
+            }
         }
         if (positions.Any(n => n > positions.Count)) throw new InvalidDataException();
         return report;
@@ -401,7 +417,7 @@ public sealed partial class StudioWindow
                 var body = new StackPanel();
                 groups.Add((job, body));
                 rows.Children.Add(body);
-                string size = job.Bytes > 0 ? $" · {job.Bytes:N0} bytes" : "";
+                string size = job.Transfer != null ? $" · {job.Transfer}" : job.Bytes > 0 ? $" · {job.Bytes:N0} bytes" : "";
                 string prefix = job.Position > 0 ? $"Queued #{job.Position}" : job.Status;
                 var name = Heading($"{prefix}   ·   {job.Name}", 13);
                 name.TextWrapping = TextWrapping.Wrap;

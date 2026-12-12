@@ -73,6 +73,8 @@ public sealed partial class StudioWindow
                 : Status;
             public string Name { get; }
             public int? Bytes { get; }
+            public string Progress => job.Percent.HasValue ? $"{job.Percent}%" : job.Transfer;
+            public int? Percent => job.Percent;
             public string Format => job.Format;
             public string Channel => job.Channel;
             public int Recent => job.Recent;
@@ -92,7 +94,7 @@ public sealed partial class StudioWindow
                 int a = job.Width, b = job.Height;
                 while (b != 0) (a, b) = (b, a % b);
                 Ratio = $"{job.Width / a}:{job.Height / a}";
-                Detail = $"{job.Name}\n{job.Channel} · {job.Format} · {Pixels} · {Ratio}\n{job.Reason}".TrimEnd();
+                Detail = $"{job.Name}\n{job.Channel} · {job.Format} · {Pixels} · {Ratio}\n{job.Transfer ?? job.Reason}".TrimEnd();
             }
         }
 
@@ -247,13 +249,16 @@ public sealed partial class StudioWindow
             });
             foreach (var (label, property) in new[] {
                 ("File", "Name"), ("Bytes", "Bytes"), ("Pixels", "Pixels"),
-                ("Ratio", "Ratio"), ("Format", "Format"), ("Added by", "Channel") })
+                ("Ratio", "Ratio"), ("Format", "Format"), ("Added by", "Channel"), ("Progress", "Progress") })
             {
                 var column = new DataGridTextColumn
                 {
                     Header = label, Binding = new Binding(property) { StringFormat = property == "Bytes" ? "{0:N0}" : null, TargetNullValue = "—" },
-                    MinWidth = property == "Name" ? 100 : 52,
+                    // The star column yields to pixel dimensions and the
+                    // vertical scrollbar at the minimum window width.
+                    MinWidth = property == "Name" ? 72 : 52,
                     SortMemberPath = property == "Pixels" ? nameof(Row.Area)
+                        : property == "Progress" ? nameof(Row.Percent)
                         : property == "Ratio" ? nameof(Row.Proportion) : property,
                     Width = property == "Name" ? new DataGridLength(1, DataGridLengthUnitType.Star) : DataGridLength.Auto
                 };
@@ -616,12 +621,14 @@ public sealed partial class StudioWindow
                 AutomationProperties.SetName(toggle, label);
                 toggle.ToolTip = offerResume ? "Continue approved jobs" : "Pause after this download";
                 toggle.IsEnabled = stopQueue.IsEnabled = true;
-                string state = report.Paused ? (report.Active ? "Pausing" : "Paused") : report.Active ? "Running" : "Idle";
-                Describe(report.Warning ?? $"{state}  ·  {queued} queued  ·  {jobs.Count(item => item.Status == "verified")} verified");
                 var byDownload = report.ByDownload.ToArray();
-                var current = byDownload.FirstOrDefault();
+                var current = byDownload.FirstOrDefault(item => item.Received.HasValue) ?? byDownload.FirstOrDefault();
+                string state = current?.Channel == "Manual" && current.Status is ("downloading" or "verifying")
+                    ? "Manual save" : report.Paused ? (report.Active ? "Pausing" : "Paused") : report.Active ? "Running" : "Idle";
+                Describe(report.Warning ?? (current?.Transfer != null ? $"{state} · {current.Transfer}" :
+                    $"{state}  ·  {queued} queued  ·  {jobs.Count(item => item.Status == "verified")} verified"));
                 latest.Text = current == null ? "Add an image from Agent → Chrome window summary." : $"{current.Status}  ·  {current.Name}";
-                latest.ToolTip = current == null ? null : $"{current.Name}\n{current.Reason}";
+                latest.ToolTip = current == null ? null : $"{current.Name}\n{current.Transfer ?? current.Reason}";
                 noJobs = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review an image." : report.Automatic;
                 rows.Clear();
                 foreach (var item in byDownload) rows.Add(new Row(this, item));

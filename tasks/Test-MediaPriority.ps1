@@ -105,6 +105,108 @@ function Wait-WidgetRows {
     }
 }
 
+function Test-HeldImage {
+    # A generated 64 x 32 RGB PNG. Hold exactly 40 of its 135 bytes while
+    # the installed widget and Agent refresh from the real manual worker.
+    $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAATklEQVR4nO3PUQkAIBTAwIehjGT/CIbw4xAGC3Cbtc/XDRc0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWvDYBXWB8D0gb8WRAAAAAElFTkSuQmCC')
+    $destination = Join-Path $scratch 'held.png'
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $worker = $client = $null
+    try {
+        $listener.Start()
+        $receive = $listener.AcceptTcpClientAsync()
+        $info = [Diagnostics.ProcessStartInfo]::new($exe, 'browser save-png')
+        $info.WorkingDirectory = $scratch
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+        $worker = [Diagnostics.Process]::Start($info)
+        $request = @{url=("http://127.0.0.1:" + $listener.LocalEndpoint.Port + "/held.png")
+            output=$destination; width=64; height=32} | ConvertTo-Json -Compress
+        $line = [Text.Encoding]::UTF8.GetBytes($request + [Environment]::NewLine)
+        $worker.StandardInput.BaseStream.Write($line, 0, $line.Length)
+        $worker.StandardInput.BaseStream.Flush()
+        $reply = $worker.StandardOutput.ReadToEndAsync()
+        if (!$receive.Wait(6000)) { throw 'No local image request.' }
+        $client = $receive.GetAwaiter().GetResult()
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 4000
+        $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII)
+        if ($reader.ReadLine() -cne 'GET /held.png HTTP/1.1') { throw 'Unexpected request.' }
+        for ($count = 0; $reader.ReadLine(); ++$count) {
+            if ($count -gt 24) { throw 'Too many headers.' }
+        }
+        $headers = @('HTTP/1.1 200 OK','Content-Type: image/png','Content-Length: 135','Connection: close','','')
+        $wire = [Text.Encoding]::ASCII.GetBytes(($headers -join ([string][char]13 + [char]10)))
+        $stream.Write($wire, 0, $wire.Length)
+        $stream.Write($png, 0, 40)
+        $stream.Flush()
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $status = $type.GetField('status',$flags).GetValue($widget)
+        do {
+            [void]$section.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle,[Action]{})
+            Start-Sleep -Milliseconds 40
+            $job = @($table.Items | Where-Object Name -ceq 'held.png')
+        } while ($clock.Elapsed.TotalSeconds -lt 9 -and ($job.Count -ne 1 -or $job[0].Percent -ne 29))
+        if ($job.Count -ne 1 -or $job[0].Percent -ne 29 -or $null -ne $job[0].Bytes -or
+            $job[0].Status -cne 'downloading' -or $status.Text -notmatch '29% received.*40 / 135 bytes' -or
+            (Test-Path -LiteralPath $destination)) { throw 'Widget progress did not match the held image.' }
+        $sample = [math]::Round($clock.Elapsed.TotalMilliseconds)
+        Invoke-ViewButton (Wait-MediaControl $section 'Refresh queue')
+        do {
+            [void]$section.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle,[Action]{})
+            if (Find-TransferText $section) { break }
+            Start-Sleep -Milliseconds 40
+        } while ($clock.Elapsed.TotalSeconds -lt 14)
+        if (!(Find-TransferText $section)) { throw 'Agent did not show the same measured progress.' }
+        $stream.Write($png, 40, $png.Length - 40)
+        $stream.Flush()
+        $client.Close()
+        if (!$worker.WaitForExit(7000) -or $worker.ExitCode -ne 0) { throw 'Manual save failed.' }
+        $receipt = $reply.GetAwaiter().GetResult() | ConvertFrom-Json
+        if ($receipt.status -cne 'verified' -or $receipt.bytes -ne $png.Length -or
+            (Get-FileHash -LiteralPath $destination).Hash -ine $receipt.sha256 -or
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($destination)) -cne [Convert]::ToBase64String($png)) {
+            throw 'The verified file did not match the held image.'
+        }
+        $end = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            [void]$section.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle,[Action]{})
+            Start-Sleep -Milliseconds 40
+            $job = @($table.Items | Where-Object Name -ceq 'held.png')
+        } while ($end.Elapsed.TotalSeconds -lt 8 -and ($job.Count -ne 1 -or $job[0].Status -cne 'verified'))
+        if ($job.Count -ne 1 -or $job[0].Status -cne 'verified' -or $job[0].Bytes -ne 135 -or
+            $null -ne $job[0].Progress -or $status.Text -match 'received' -or $listener.Pending()) {
+            throw 'The verified widget did not replace progress with the final byte count.'
+        }
+        return [ordered]@{received=40; total=135; widget_ms=$sample; agent=$true; verified=$true}
+    } finally {
+        if ($client) { $client.Close() }
+        $listener.Stop()
+        if ($worker) {
+            $worker.StandardInput.Close()
+            if (!$worker.WaitForExit(3000) -and $worker.Path -ieq $exe) { $worker.Kill(); $worker.WaitForExit() }
+            $worker.Dispose()
+        }
+        if (Test-Path -LiteralPath $destination -PathType Leaf) {
+            $item = Get-Item -LiteralPath $destination -Force
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                [Convert]::ToBase64String([IO.File]::ReadAllBytes($destination)) -cne [Convert]::ToBase64String($png)) {
+                throw 'Unrecognized output. Retaining fixture.'
+            }
+            Remove-Item -LiteralPath $destination
+        }
+    }
+}
+
+function Find-TransferText($Node) {
+    if ($Node -is [Windows.Controls.TextBlock] -and $Node.Text -match '29% received.*40 / 135 bytes') { return $true }
+    for ($i=0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($Node); $i++) {
+        if (Find-TransferText ([Windows.Media.VisualTreeHelper]::GetChild($Node, $i))) { return $true }
+    }
+    return $false
+}
+
 Write-Host "Owned media priority profile: $scratch"
 [void](New-Item -ItemType Directory -Path $scratch)
 try {
@@ -230,6 +332,11 @@ try {
         (Test-Path -LiteralPath "$scratch\apple.png") -or (Test-Path -LiteralPath "$scratch\zebra.png")) {
         throw 'Individual queue cancellation did not match the selected row.'
     }
+    $widget = $constructor.Invoke([object[]]@($root.PSObject.BaseObject, $ownedHome.PSObject.BaseObject, $theme.PSObject.BaseObject))
+    $widget.Show()
+    $table = $type.GetField('table',$flags).GetValue($widget)
+    Wait-WidgetRows
+    $progress = Test-HeldImage
     foreach ($artifact in $hashes) {
         if ((Get-FileHash -LiteralPath $artifact.Path).Hash -cne $artifact.Hash) { throw 'Build changed.' }
     }
@@ -255,4 +362,4 @@ try {
     promoted=$true; demoted=!$RequireSuppression; sorted=$true; filters=$true; layout_restored=$true; queue_unchanged_by_view=$true;
     fullscreen_suppression=[bool]$RequireSuppression; reveal_suppressed=[bool]$RequireSuppression;
     hidden_rows=$(if ($RequireSuppression) { 2 } else { 0 }); visible_widget_tested=!$RequireSuppression;
-    stale_id_refused=$true; single_cancel=$true; paused=$true; scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json
+    transfer=$progress; stale_id_refused=$true; single_cancel=$true; paused=$true; scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json
