@@ -47,6 +47,8 @@ mod handoff;
 mod file_intelligence;
 #[cfg(windows)]
 mod local_files;
+#[cfg(windows)]
+mod chrome_heading;
 mod legacy_demo;
 
 use std::env;
@@ -109,6 +111,10 @@ The new, step, run, status, skills, mode and reset commands are legacy-demo alia
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
+    #[cfg(windows)]
+    if args.first().is_some_and(|argument| argument.starts_with("chrome-extension://")) {
+        return chrome_heading::run(&args);
+    }
 
     let command = args
         .first()
