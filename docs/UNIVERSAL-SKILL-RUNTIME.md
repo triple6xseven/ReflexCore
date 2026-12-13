@@ -49,6 +49,12 @@ handles UIA worker timeouts and crashes. A failed comparison, an unavailable
 readback and a cancelled action are separate Rust outcomes. Notepad's outer
 PowerShell task still coalesces some verifier errors into a generic task failure.
 
+## Selected object preview
+
+The Agent composer calls `handoff --preview-selection` with a single JSON field, `brief`. It returns `reflexcore.selection.preview.v1` with `unsupported` or `selection_required`. Supported requests bind an exact skill, version, tool and verifier. The existing `--preview-inspection` and `--check-folder` remain folder-only.
+
+`shelf.preview_webp_png` uses whole English and Russian phrases. The resolver accepts no paths or flags. Studio supplies one explicit Shelf transfer and the current output options. It drops a late proposal after an edit and calls the existing [Batch preview](../src/batch.rs). The `shelf_webp_png_destination_v1` contract requires a current owner, revision and item, verified source bytes and a vacant destination. Studio independently checks the exact proposed output. A preview has no write approval. The existing **Convert to PNG** action requires fresh native validation against its proof. MCP discovery supplies no Shelf authority.
+
 ## Folder skill discovery
 
 The [registry](../src/skill_registry.rs) exposes a versioned semantic description for three existing folder inspections. The vocabulary and input constraints are attached to a registered operation. Examples, candidates and model text confer no permissions. The selected-folder adapter must implement the operation and its verifier.

@@ -3,6 +3,45 @@
   "routes": [
     {
       "component": "universal",
+      "topic": "semantic-shelf-preview",
+      "shard": "universal-01",
+      "keys": [
+        "src/skill_registry/semantic.rs",
+        "ui/AgentFolderCheck.cs",
+        "ui/ReflexBatch.cs"
+      ],
+      "record_ids": [
+        "semantic-shelf-preview-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "subject-match-cancellation",
+      "shard": "universal-01",
+      "keys": [
+        "ui/BrowserMediaSubjects.cs",
+        "ui/StudioWindow.cs",
+        "src/browser_media/journal.rs"
+      ],
+      "record_ids": [
+        "subject-match-cancellation-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "shard": "universal-01",
+      "keys": [
+        "src/bin/reflex-vision-capture/wgc.rs",
+        "tools/ReflexVision-WindowSession.cs",
+        "tools/ReflexVision-PersonSession.cs"
+      ],
+      "record_ids": [
+        "vision-frame-lifecycle-01"
+      ]
+    },
+    {
+      "component": "universal",
       "topic": "webp-profile-previews",
       "shard": "universal-01",
       "keys": [

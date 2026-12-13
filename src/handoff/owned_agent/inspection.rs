@@ -272,8 +272,11 @@ struct Approved {
     verifier: String,
 }
 
-fn registered(brief: &str) -> Option<&'static crate::skill_registry::Skill> {
+fn registered(brief: &str, allow_shelf: bool) -> Option<&'static crate::skill_registry::Skill> {
     let candidate = crate::skill_registry::semantic::resolve(brief)?;
+    if allow_shelf && candidate.operation == Tool::PreviewShelfPng {
+        return Some(candidate);
+    }
     let adapter = folder_skill(candidate.operation)?;
     if !matches!(
         candidate.operation,
@@ -287,13 +290,18 @@ fn registered(brief: &str) -> Option<&'static crate::skill_registry::Skill> {
     Some(adapter)
 }
 
-// The preview cannot accept a folder. Selecting one for a single check is a
-// separate operation and must still match the active contract.
-pub(super) fn preview(wire: &[u8]) -> AgentResult<()> {
+// A brief proposes a contract only. Both adapters require separate, explicit
+// selections. The original inspection protocol must remain folder-only.
+pub(super) fn preview(wire: &[u8], selection: bool) -> AgentResult<()> {
     let request: Preview = decode(wire)?;
-    let mut reply = json!({"schema":"reflexcore.folder.preview.v1","status":"unsupported"});
-    if let Some(skill) = registered(&request.brief) {
-        reply = json!({"schema":"reflexcore.folder.preview.v1","status":"selection_required",
+    let schema = if selection {
+        "reflexcore.selection.preview.v1"
+    } else {
+        "reflexcore.folder.preview.v1"
+    };
+    let mut reply = json!({"schema":schema,"status":"unsupported"});
+    if let Some(skill) = registered(&request.brief, selection) {
+        reply = json!({"schema":schema,"status":"selection_required",
             "skill":skill.id, "version":skill.version,"tool":skill.operation,"verifier":skill.verifier});
     }
     println!("{reply}");
@@ -303,7 +311,7 @@ pub(super) fn preview(wire: &[u8]) -> AgentResult<()> {
 pub(super) fn check(wire: &[u8], cancelled: impl Fn() -> bool) -> AgentResult<()> {
     let clock = Instant::now();
     let request: Approved = decode(wire)?;
-    let skill = registered(&request.brief)
+    let skill = registered(&request.brief, false)
         .filter(|s| {
             s.id == request.skill && s.version == request.version && s.verifier == request.verifier
         })
@@ -449,6 +457,17 @@ mod tests {
         );
         assert_eq!(cancelled.unwrap().to_string(), "folder inspection stopped");
         assert_eq!(ties.groups, [["candidate.txt"], ["prior.txt"]]);
+    }
+
+    #[test]
+    fn shelf_preview_cannot_bind_the_folder_adapter() {
+        let brief = "Preview the selected WebP as PNG";
+        assert!(registered(brief, false).is_none());
+        assert_eq!(
+            registered(brief, true).unwrap().operation,
+            Tool::PreviewShelfPng
+        );
+        assert!(folder_skill(Tool::PreviewShelfPng).is_none());
     }
 
     #[test]

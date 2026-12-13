@@ -200,7 +200,8 @@ fn choose(
         },
         "options":{"temperature":0,"num_ctx":1536,"num_predict":80,"num_batch":64}
     }).to_string();
-    let (selection, metrics) = model_reply("owned-handoff", model, &body, port, deadline, cancelled)?;
+    let (selection, metrics) =
+        model_reply("owned-handoff", model, &body, port, deadline, cancelled)?;
     Ok((checked_ids(selection, candidates.len())?, metrics))
 }
 
@@ -229,7 +230,9 @@ fn model_reply<T: serde::de::DeserializeOwned>(
     let identity = wire.metadata.ok_or("local model identity unavailable")?;
     let reply: Completion =
         serde_json::from_str(&wire.reply.ok_or("local model reply unavailable")?)?;
-    if cancelled() { return Err("local model request stopped".into()); }
+    if cancelled() {
+        return Err("local model request stopped".into());
+    }
     Ok((
         serde_json::from_str(&reply.response)?,
         RequestMetrics {
@@ -304,8 +307,8 @@ pub(super) fn studio_request(mode: &str) -> AgentResult<()> {
     if wire.len() > 16384 || wire.last() != Some(&b'\n') {
         return Err("invalid checklist suggestion request".into());
     }
-    if mode == "--preview-inspection" {
-        return inspection::preview(&wire);
+    if matches!(mode, "--preview-inspection" | "--preview-selection") {
+        return inspection::preview(&wire, mode == "--preview-selection");
     }
     // A disconnected parent cannot approve a suggestion, even if inference completes.
     let disconnected = Arc::new(AtomicBool::new(false));

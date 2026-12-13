@@ -131,8 +131,10 @@ try {
     [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
     $tabs = [Windows.Forms.TabControl]::new()
     for ($i=0; $i -lt 8; $i++) { [void]$tabs.TabPages.Add([Windows.Forms.TabPage]::new()) }
+    $actions = [ReflexCore.Studio.StudioActions]::new()
+    $actions.Preview = [Action[string]]{param($text) throw 'A registered request fell back to the legacy composer.'}
     $window = [ReflexCore.Studio.StudioWindow]::new($tabs, '', [Action[string]]{param($s)}, [Action]{},
-        [Func[string]]{'Idle'}, $root, [ReflexCore.Studio.StudioActions]::new(), $false, $false)
+        [Func[string]]{'Idle'}, $root, $actions, $false, $false)
     $window.ShowActivated = $window.ShowInTaskbar = $false
     $window.Show()
     $agent = Wait-BatchControl $window 'Agent'
@@ -321,4 +323,5 @@ try {
 [ordered]@{ studio=$hashes[0].Hash; native=$hashes[1].Hash; preview_no_writes=$true; compression_invalidated=$true;
     late_collision_stopped=$true; originals_preserved=$true; wic_verified=2; free_before=$before; free_after=$drive.AvailableFreeSpace;
     shelf_opt_in=$true; partial_retained=$true; shelf_replaced=$true; same_bytes_refused=$true; forget_preserves_files=$true;
-    collections=[bool]$WithCollections; scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json
+    collections=[bool]$WithCollections; agent_shelf_preview=[bool]$WithCollections
+    scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json

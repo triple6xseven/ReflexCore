@@ -106,7 +106,10 @@ public sealed partial class StudioWindow
 
         // A task caller must bring its own independent secret. The widget
         // never accepts a caller-supplied owner or resolves owners by name.
-        public static string InventoryOwner() => Access<string>(true, true, path =>
+        public static string InventoryOwner() => ReadInventoryOwner(true);
+        public static string ExistingOwner() => ReadInventoryOwner(false) ?? throw new InvalidDataException();
+
+        static string ReadInventoryOwner(bool create) => Access<string>(create, true, path =>
         {
             byte[] domain = Utf8.GetBytes("reflexcore.studio.shelf.owner.v1");
             string ReadKey()
@@ -124,7 +127,7 @@ public sealed partial class StudioWindow
                 return HexBytes(key);
             }
             string existing = ReadKey();
-            if (existing != null) return existing;
+            if (existing != null || !create) return existing;
             using var generator = RandomNumberGenerator.Create();
             byte[] secret = new byte[32];
             generator.GetBytes(secret);

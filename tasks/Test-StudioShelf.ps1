@@ -181,9 +181,102 @@ try {
         if (!$convert.IsEnabled -or (Test-Path "$first\plain.png")) { throw "Shelf preview did not verify. $($status.Text)" }
     }
 
+    $ask = Wait-BatchControl $window 'Ask Reflex'
+    $example = Wait-BatchControl $window ("Try: Preview WebP " + [char]0x2192 + " PNG")
+    function Request-ShelfPreview($Button = $example) {
+        $Button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    }
+    function Wait-ShelfProposal([string]$Prefix) {
+        $timeout = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            [void]$window.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle,[Action]{})
+            $message = Find-BatchControl $window 'Folder check result'
+            if ($message -and $message.Text.StartsWith($Prefix)) { return }
+            Start-Sleep -Milliseconds 30
+        } while ($timeout.Elapsed.TotalSeconds -lt 9)
+        throw "Expected $Prefix. Current message $($message.Text)"
+    }
+    function Assert-ProposedPng {
+        Wait-ShelfProposal 'Review the current checks'
+        [void](Wait-BatchControl $section 'Preview conversion')
+        $detail = Wait-BatchControl $section 'Batch result plain.webp'
+        if (!$convert.IsEnabled -or !$detail.Text.EndsWith("Proposed output $first\plain.png") -or
+            (Test-Path "$first\plain.png")) { throw "Unverified Agent preview. $($status.Text) $($detail.Text)" }
+    }
+    Request-ShelfPreview
+    Wait-ShelfProposal 'Keep just one'
+    $removeDirect = Wait-BatchControl $section 'Remove from batch alpha.webp'
+    $removeDirect.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Request-ShelfPreview
+    Wait-ShelfProposal 'Keep just one'
+    if ($convert.IsEnabled) { throw 'A picker input substituted for a Shelf reference.' }
     $clear = Wait-BatchControl $section 'Clear list'
     $clear.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Request-ShelfPreview
+    Wait-ShelfProposal 'Open Shelf,'
+    if ($convert.IsEnabled) { throw 'No selection reached conversion.' }
     Send-ShelfSelection
+    $ask.Text = 'Find empty files'
+    if (!$convert.IsEnabled) { throw 'A new brief revoked a separate manual Batch preview.' }
+    $destination.Clear()
+    Request-ShelfPreview
+    Wait-ShelfProposal 'Choose an output folder'
+    if ($convert.IsEnabled) { throw 'No destination reached conversion.' }
+    $destination.Text = $first
+    $stopRequest = Wait-BatchControl $window ([string][char]0x25a0 + '  Stop task')
+    Request-ShelfPreview
+    $stopRequest.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    Wait-ShelfProposal 'Preview cancelled.'
+    if ($convert.IsEnabled -or (Test-Path "$first\plain.png")) { throw 'Stopped proposal published a result.' }
+    Request-ShelfPreview
+    # Edit before pumping dispatcher messages. A later selection cannot
+    # inherit the original request, even if the spelling returns to $first.
+    $destination.Text = $complete
+    $destination.Text = $first
+    Wait-ShelfProposal 'Batch changed.'
+    if ($convert.IsEnabled) { throw 'Reused an outdated selection.' }
+    $destination.Text = $complete
+    Request-ShelfPreview
+    Wait-ShelfProposal 'Review the current checks'
+    [void](Wait-BatchControl $section 'Preview conversion')
+    if ($convert.IsEnabled -or !$status.Text.StartsWith('0 of 1 ready.')) { throw 'Proposed an existing target.' }
+    $destination.Text = $first
+    # Keep both the original reference and the original source for exact
+    # restoration. The owner key must never be recreated by a preview.
+    $key = Join-Path $scratch 'ReflexCore\shelf-owner-v1.bin'
+    $pin = (Get-FileHash $key).Hash
+    [IO.File]::Move($key, "$key.held")
+    try {
+        Request-ShelfPreview
+        Wait-ShelfProposal 'Review the current checks'
+        [void](Wait-BatchControl $section 'Preview conversion')
+        if ($convert.IsEnabled -or (Test-Path $key) -or (Test-Path "$first\plain.png")) { throw 'Missing owner accepted or recreated.' }
+    } finally { [IO.File]::Move("$key.held", $key) }
+    if ((Get-FileHash $key).Hash -cne $pin) { throw 'Owner changed.' }
+    [IO.File]::Move($plain, "$plain.held")
+    try {
+        [IO.File]::Copy("$plain.held", $plain)
+        Request-ShelfPreview
+        Wait-ShelfProposal 'Review the current checks'
+        [void](Wait-BatchControl $section 'Preview conversion')
+        if ($convert.IsEnabled -or (Test-Path "$first\plain.png") -or
+            !(Wait-BatchControl $section 'Batch result plain.webp').Text.StartsWith('Shelf changed')) {
+            throw 'The preview accepted a different input with the same bytes.'
+        }
+    } finally {
+        if ((Get-Item -LiteralPath $plain).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+            (Get-FileHash $plain).Hash -cne (Get-FileHash "$plain.held").Hash) { throw 'Unexpected replacement.' }
+        Remove-Item -LiteralPath $plain
+        [IO.File]::Move("$plain.held", $plain)
+    }
+    Request-ShelfPreview
+    Assert-ProposedPng
+    $ask.Text = 'Find empty files'
+    if ($convert.IsEnabled) { throw 'An edited request retained its previous approval.' }
+    $requestRu = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0J/QvtC00LPQvtGC0L7QstGMIFBORyDQuNC3INCy0YvQsdGA0LDQvdC90L7Qs9C+IFdlYlA='))
+    $ask.Text = $requestRu
+    Request-ShelfPreview (Wait-BatchControl $window 'Preview task')
+    Assert-ProposedPng
     $panel = Open-OwnedShelf
     $feedback = Wait-BatchControl $panel 'Shelf widget status'
     (Wait-BatchControl $panel 'Collection').SelectedItem = 'Design review'
@@ -206,6 +299,11 @@ try {
     (Wait-BatchControl $panel 'Filter files').Text = 'plain.webp'
     Assert-ShelfRows @('plain.webp')
     Send-ShelfSelection
+    $destination.Clear()
+    $destination.Text = $first
+    Request-ShelfPreview
+    Assert-ProposedPng
+    Write-Host 'Verified Agent EN and RU selection, stale input, output collision and separate approval.'
     Invoke-BatchButton 'Convert to PNG'
     $bound = Wait-BatchControl $section 'Batch result plain.webp'
     Assert-BatchPixels 'plain.png' @(245,64,11,255,111,209,88,255) $bound.Text 42 $first

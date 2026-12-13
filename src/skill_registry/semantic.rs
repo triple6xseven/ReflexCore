@@ -7,6 +7,25 @@ pub(crate) const MAX_ENTRIES: usize = 128;
 pub(crate) const MAX_NAME_BYTES: usize = 80;
 pub(crate) const MAX_COMPARISON_BYTES: u64 = 1024 * 1024;
 
+// Each slot accepts a complete registered noun phrase, never an arbitrary
+// operand. Only the operator's Shelf selection can supply a file.
+const PNG_EN: &[&str] = &[
+    "preview {item} as png",
+    "preview {item} to png",
+    "show the png preview for {item}",
+    "convert {item} to png",
+    "prepare a png from {item}",
+];
+const PNG_RU: &[&str] = &[
+    "предпросмотр {item} в png",
+    "покажи предпросмотр {item} в png",
+    "покажи превью {item} в png",
+    "подготовь png из {item}",
+    "преобразуй {item} в png",
+    "переведи {item} в png",
+    "конвертируй {item} в png",
+];
+
 #[derive(Serialize)]
 pub(super) struct Vocabulary {
     action: &'static str,
@@ -19,6 +38,36 @@ pub(super) struct Vocabulary {
 
 pub(super) fn vocabulary(operation: Operation) -> Option<Vocabulary> {
     Some(match operation {
+        Operation::PreviewShelfPng => Vocabulary {
+            action: "preview_shelf_png",
+            aliases_en: &[
+                "webp",
+                "this webp",
+                "this shelf webp",
+                "shelf webp",
+                "selected webp",
+                "the selected webp",
+                "the selected shelf webp",
+            ],
+            aliases_ru: &[
+                "webp",
+                "этот webp",
+                "этого webp",
+                "выбранный webp",
+                "выбранного webp",
+                "webp из shelf",
+                "этот webp из shelf",
+                "этого webp из shelf",
+                "выбранный webp из shelf",
+                "выбранного webp из shelf",
+            ],
+            questions: &[],
+            examples: &[
+                "Preview this Shelf WebP as PNG",
+                "Подготовь PNG из выбранного WebP",
+            ],
+            negative_examples: &["Convert this JPEG to PNG", "Переведи все WebP в PNG"],
+        },
         Operation::FindLargest => Vocabulary {
             action: "rank_by_bytes",
             aliases_en: &[
@@ -90,6 +139,22 @@ pub(super) fn vocabulary(operation: Operation) -> Option<Vocabulary> {
 
 pub(super) fn describe(skill: &Skill) -> Option<serde_json::Value> {
     let words = vocabulary(skill.operation)?;
+    if skill.operation == Operation::PreviewShelfPng {
+        return Some(serde_json::json!({
+            "schema":"reflexcore.skill.semantic.v1",
+            "vocabulary":words, "patterns":{"en":PNG_EN, "ru":PNG_RU},
+            "object_types":["selected_shelf_webp"],
+            "parameters":[
+                {"name":"image","type":"webp","required":true,"source":"shelf_transfer_to_batch"},
+                {"name":"folder","type":"absolute_local_directory","required":true,"source":"batch_output_folder"}
+            ],
+            "environment":"windows_local_drive", "availability":"requires_batch_selection",
+            "foreground":"operator_selection_only", "reads_content":true, "recursive":false,
+            "limits":{"files":1}, "cancellation":"owner_eof_or_global_stop",
+            "recovery":"select_again_and_reverify", "reversibility":"preview_only",
+            "compatibility":"pinned_shelf_and_batch_proof_v1", "conversion":"separate_batch_confirmation"
+        }));
+    }
     Some(serde_json::json!({
         "schema":"reflexcore.skill.semantic.v1",
         "vocabulary":words,
@@ -111,6 +176,21 @@ pub(super) fn describe(skill: &Skill) -> Option<serde_json::Value> {
 
 impl Vocabulary {
     fn matches(&self, phrase: &str) -> bool {
+        if self.action == "preview_shelf_png" {
+            return [(PNG_EN, self.aliases_en), (PNG_RU, self.aliases_ru)]
+                .iter()
+                .any(|(frames, names)| {
+                    frames.iter().any(|frame| {
+                        let Some((verb, tail)) = frame.split_once("{item}") else {
+                            return false;
+                        };
+                        phrase
+                            .strip_prefix(verb)
+                            .and_then(|rest| rest.strip_suffix(tail))
+                            .is_some_and(|item| names.contains(&item))
+                    })
+                });
+        }
         if self.questions.contains(&phrase) {
             return true;
         }
@@ -185,13 +265,18 @@ mod tests {
             for example in words.examples {
                 let found = resolve(example).expect("registered example");
                 assert_eq!((found.id, found.version), (skill.id, skill.version));
-                assert_eq!(found.catalog_entry()["permission"], "read_selected_folder");
+                let expected = if found.operation == Operation::PreviewShelfPng {
+                    "review_selected_shelf_image"
+                } else {
+                    "read_selected_folder"
+                };
+                assert_eq!(found.catalog_entry()["permission"], expected);
             }
             for negative in words.negative_examples {
                 assert!(resolve(negative).is_none());
             }
         }
-        assert_eq!(count, 3);
+        assert_eq!(count, 4);
     }
 
     #[test]
@@ -199,6 +284,11 @@ mod tests {
         for (request, expected) in [
             ("Show the largest file here.", Operation::FindLargest),
             ("Покажи zero-byte файлы здесь.", Operation::FindEmpty),
+            (
+                "Convert the selected Shelf WebP to PNG.",
+                Operation::PreviewShelfPng,
+            ),
+            ("Покажи превью этого WebP в PNG", Operation::PreviewShelfPng),
             (
                 "Group duplicates in this folder.",
                 Operation::FindDuplicateContent,
@@ -217,6 +307,10 @@ mod tests {
             "show\nempty files",
             "Find empty files under C:\\",
             "Сгруппируй пустые файлы",
+            "Preview this WebP as PNG and open it",
+            "Convert C:/sample.webp to PNG",
+            "Не преобразуй этот WebP в PNG",
+            "Переведи выбранный WebP из Shelf в PNG без подтверждения",
         ] {
             assert!(resolve(brief).is_none(), "{brief}");
         }

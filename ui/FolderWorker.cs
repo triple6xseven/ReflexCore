@@ -42,7 +42,7 @@ public static class FolderWorker
     {
         error = null;
         if (token.IsCancellationRequested || command is not ("handoff --suggest-checklist" or
-            "handoff --inspect-folder" or "handoff --preview-inspection" or "handoff --check-folder")) return null;
+            "handoff --inspect-folder" or "handoff --preview-selection" or "handoff --check-folder")) return null;
         var bytes = Encoding.UTF8.GetBytes(json + "\n");
         if (bytes.Length > 16384) return null;
         var start = new ProcessStartInfo(Path.Combine(root, "target", "release", "reflexcore.exe"), command)
@@ -69,7 +69,7 @@ public static class FolderWorker
             input.Flush();
             int timeout = command switch
             {
-                "handoff --preview-inspection" => 5000,
+                "handoff --preview-selection" => 5000,
                 "handoff --check-folder" => 15000,
                 _ => 65000
             };

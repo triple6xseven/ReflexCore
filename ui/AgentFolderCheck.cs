@@ -41,10 +41,12 @@ public sealed partial class StudioWindow
         location.Children.Add(browse);
         location.Children.Add(path);
         var cancel = LivingButton("Cancel folder check", () => stopFolderCheck?.Invoke());
+        var shelf = LivingButton("Open Shelf", ShowShelfWidget);
         Button run = null;
         run = LivingButton("Check folder", () => Start(false), true);
         cancel.Margin = new Thickness(8, 0, 0, 0);
         controls.Children.Add(run);
+        controls.Children.Add(shelf);
         controls.Children.Add(cancel);
         panel.Children.Add(description);
         Space(panel, location, 5);
@@ -54,7 +56,11 @@ public sealed partial class StudioWindow
 
         void Refresh()
         {
-            bool bound = preview != null;
+            bool bound = preview != null && !preview.ShelfPng;
+            shelf.Visibility = preview?.ShelfPng == true ? Visibility.Visible : Visibility.Collapsed;
+            string stopLabel = bound ? "Cancel folder check" : "Cancel preview";
+            cancel.Content = stopLabel;
+            AutomationProperties.SetName(cancel, stopLabel);
             location.Visibility = run.Visibility = bound ? Visibility.Visible : Visibility.Collapsed;
             path.IsEnabled = browse.IsEnabled = active == null;
             run.IsEnabled = bound && active == null && !String.IsNullOrWhiteSpace(path.Text);
@@ -65,6 +71,7 @@ public sealed partial class StudioWindow
             var pending = active;
             active = null;
             pending?.Cancel();
+            if (preview?.ShelfPng == true) revokeAgentPng?.Invoke();
             preview = null;
             path.Clear();
             description.Text = status.Text = "";
@@ -74,7 +81,7 @@ public sealed partial class StudioWindow
         {
             if (active == null) return;
             active.Cancel();
-            status.Text = "Cancelling folder check…";
+            status.Text = preview == null ? "Cancelling preview…" : "Cancelling folder check…";
         };
         input.TextChanged += (_, _) => Clear();
         path.TextChanged += (_, _) => { status.Text = ""; Refresh(); };
@@ -83,16 +90,17 @@ public sealed partial class StudioWindow
 
         async void Start(bool resolving)
         {
-            var brief = input.Text.Trim();
+            var brief = input.Text;
             string selected = path.Text;
             var contract = preview;
-            if (active != null || brief.Length == 0 || (!resolving && contract == null)) return;
+            if (active != null || String.IsNullOrWhiteSpace(brief) || (!resolving && (contract == null || contract.ShelfPng))) return;
+            long selection = batchRevision;
             using var operation = new CancellationTokenSource();
             active = operation;
             panel.Visibility = Visibility.Visible;
             status.Text = resolving ? "Checking available skills…" : "Checking direct files and verifying the result…";
             Refresh();
-            bool Current() => active == operation && brief == input.Text.Trim() && input.IsVisible &&
+            bool Current() => active == operation && brief == input.Text && input.IsVisible &&
                 (resolving || (path.Text == selected && preview == contract));
             try
             {
@@ -101,7 +109,7 @@ public sealed partial class StudioWindow
                     var json = new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 12 };
                     var body = resolving ? json.Serialize(new { brief }) :
                         json.Serialize(new { brief, folder = selected, contract.skill, contract.version, contract.verifier });
-                    var output = FolderWorker.Request(projectRoot, resolving ? "handoff --preview-inspection" :
+                    var output = FolderWorker.Request(projectRoot, resolving ? "handoff --preview-selection" :
                         "handoff --check-folder", body, operation.Token, null, out var error);
                     return (output, error);
                 }, operation.Token);
@@ -117,11 +125,13 @@ public sealed partial class StudioWindow
                     if (preview == null)
                     {
                         Clear();
-                        Dispatch(() => actions?.Preview?.Invoke(brief));
+                        Dispatch(() => actions?.Preview?.Invoke(brief.Trim()));
                         return;
                     }
                     description.Text = preview.Summary;
-                    status.Text = "Select a folder or paste its full local path.";
+                    status.Text = preview.ShelfPng
+                        ? previewAgentPng?.Invoke(selection) ?? "Open Reflex Batch to check the selected image."
+                        : "Select a folder or paste its full local path.";
                 }
                 else status.Text = FolderInspectionResult.Display(response.output, null, contract) ??
                     "This result could not be verified against the preview. Preview the task again.";
@@ -129,13 +139,14 @@ public sealed partial class StudioWindow
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
                 or ArgumentException or System.ComponentModel.Win32Exception or AggregateException or OperationCanceledException)
             {
-                if (Current()) status.Text = "Folder check unavailable. Preview the task again.";
+                if (Current()) status.Text = "Could not verify the request. Preview the task again.";
             }
             finally
             {
                 if (active == operation)
                 {
-                    if (operation.IsCancellationRequested) status.Text = "Folder check cancelled.";
+                    if (operation.IsCancellationRequested)
+                        status.Text = resolving ? "Preview cancelled." : "Folder check cancelled.";
                     active = null;
                     Refresh();
                 }
