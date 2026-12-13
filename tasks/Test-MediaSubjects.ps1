@@ -69,7 +69,10 @@ function Invoke-SubjectWorker([string]$Operation, $Request, [switch]$Cancel) {
         $clock.Stop()
         [void]$messages.GetAwaiter().GetResult()
         $body = $line.GetAwaiter().GetResult()
-        if ($proc.ExitCode -ne 0 -or $body.Length -gt 131072) { throw "Invalid $Operation exit or response size." }
+        if ($proc.ExitCode -ne 0 -or $body.Length -gt 131072) {
+            throw ('Invalid {0} exit 0x{1:X8}, response length {2}, completed rankings {3}.' -f
+                $Operation,$proc.ExitCode,$body.Length,$timings.Count)
+        }
         $data = $body | ConvertFrom-Json
         if ($Operation -eq 'media-rank' -and $data.status -eq 'ok') {
             if ($body.Contains($scratch) -or $body.Contains($Request.include) -or $body.Contains('127.0.0.1') -or
@@ -138,7 +141,8 @@ function Invoke-SubjectsView {
     $latency = $clock.ElapsedMilliseconds
     $offer = Wait-MediaControl $area 'Add subject match to Shelf: s1.png'
     if ($label.Text -notmatch 'Exclusion' -or $label.Parent.Children[0].Source.PixelWidth -le 0 -or
-        $status.Text -notmatch '1 scored' -or !$offer.IsEnabled) { throw 'Missing image or unexpected candidate count.' }
+        $status.Text -notmatch '1 scored' -or $status.Text -notmatch '1 encoded' -or
+        $status.Text -notmatch '0 reused' -or !$offer.IsEnabled) { throw 'Missing cold text and image match or unexpected candidate count.' }
     if ($ViewEvidence) {
         # Render only the owned control tree, with a generated input and no window capture.
         $area.BringIntoView()
@@ -194,7 +198,7 @@ function Invoke-SubjectsView {
     Invoke-ViewButton (Wait-MediaControl $area 'Clear saved vectors')
     [void](Wait-MediaControl $area 'Match images')
     if ($remember.IsChecked -or $status.Text -notmatch 'No saved vectors remain') { throw 'Cache clearing unconfirmed.' }
-    [ordered]@{ preview=$true; shelf_offer=$true; shelf_verified=$true; stale_view_refused=$true; stale_inflight_refused=$true;
+    [ordered]@{ preview=$true; cold_pair=$true; shelf_offer=$true; shelf_verified=$true; stale_view_refused=$true; stale_inflight_refused=$true;
         cancelled=$true; cleared=$true; input_to_preview_ms=$latency }
 }
 
@@ -325,6 +329,9 @@ try {
         }
     }
 
+    # Force Studio through both model loads in one worker, even after CLI ranking warmed the cache.
+    $cleared = Invoke-SubjectWorker 'media-forget-vectors'
+    if ($cleared.status -cne 'cleared') { throw 'Could not prepare an uncached Studio match.' }
     Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework,System.Xaml,System.Windows.Forms,WindowsFormsIntegration
     [void][Reflection.Assembly]::LoadFrom($studio)
     $view = Invoke-SubjectsView
