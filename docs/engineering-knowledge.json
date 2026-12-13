@@ -2,6 +2,19 @@
   "schema": 2,
   "routes": [
     {
+      "component": "universal",
+      "topic": "media-pixel-approval",
+      "shard": "universal-01",
+      "keys": [
+        "Media Hunter",
+        "4K UHD",
+        "src/browser_media/queue/automatic.rs"
+      ],
+      "record_ids": [
+        "media-pixel-approval-01"
+      ]
+    },
+    {
       "component": "bridge",
       "topic": "cs16-account-protection",
       "shard": "bridge-01",

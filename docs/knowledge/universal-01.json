@@ -2,6 +2,24 @@
   "schema": 1,
   "records": [
     {
+      "id": "media-pixel-approval-01",
+      "component": "universal",
+      "topic": "media-pixel-approval",
+      "kind": "contract",
+      "statement": "Apply the original watch pixel limit before queue admission, including after a reconnect. Only a new approval may raise a legacy watch above 8,000,000 pixels.",
+      "rationale": "Codec capacity and page consent have separate lifetimes. A missing UHD flag must keep its historical meaning even if a newer decoder accepts larger inputs.",
+      "reference": "docs/CHROME-LOCAL-PAGE.md",
+      "commit": "911bde2c2380689fdb0aa70174c474bce48f7ba5",
+      "dependencies": [
+        "src/browser_media/queue/automatic.rs",
+        "src/browser_media/photo.rs",
+        "browser/chrome/png-watch.js",
+        "ui/BrowserMediaRule.cs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
       "id": "focused-terminal-02",
       "component": "universal",
       "topic": "focused-terminal-and-usefulness-evidence",
