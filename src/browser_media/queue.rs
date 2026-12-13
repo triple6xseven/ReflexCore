@@ -688,6 +688,16 @@ fn control(operation: &str) -> Checked<Value> {
         return Ok(frame);
     }
     let journal = Journal::open()?;
+    if operation == "auto-filters" {
+        return journal.with(false, |q| q.filters());
+    }
+    if operation == "auto-update" {
+        let edit = read_input(io::stdin().lock(), "Invalid filter update.")?;
+        return journal.with(true, |q| {
+            let message = q.edit_filters(edit)?;
+            q.status(&journal, &message)
+        });
+    }
     let add = if operation == "queue-png" {
         Some(Job::approve(read_request(io::stdin().lock())?, true)?)
     } else {
