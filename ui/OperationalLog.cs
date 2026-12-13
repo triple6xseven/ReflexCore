@@ -85,7 +85,9 @@ internal enum OperationalEvent
     VisionUnresponsive,
     MediaSubjects,
     MediaVectorsCleared,
-    MediaFiltersApplied
+    MediaFiltersApplied,
+    MediaMatchCancelled,
+    MediaExitUnknown
 }
 
 internal sealed class OperationalLog
@@ -128,6 +130,8 @@ internal sealed class OperationalLog
             OperationalEvent.MediaRule => ("INFO", "Media Hunter", "Registered a bounded rule. Waiting for page approval."),
             OperationalEvent.MediaFiltersApplied => ("INFO", "Media Hunter", "Updated filters and rechecked waiting automatic images."),
             OperationalEvent.MediaSubjects => ("INFO", "Media Hunter", "Compared selected image receipts with a local model."),
+            OperationalEvent.MediaMatchCancelled => ("INFO", "Media Hunter", "Image matching stopped. No result was shown."),
+            OperationalEvent.MediaExitUnknown => ("WARN", "Media Hunter", "Image worker exit unconfirmed. No result was shown."),
             OperationalEvent.MediaVectorsCleared => ("INFO", "Media Hunter", "Verified that the local image vector cache is empty."),
             OperationalEvent.MediaFailed => ("WARN", "Media Hunter", "Media operation unconfirmed. Check the queue before retrying."),
             OperationalEvent.MediaPriority => ("INFO", "Media Hunter", "Updated a waiting download priority."),

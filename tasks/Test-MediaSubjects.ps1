@@ -144,6 +144,18 @@ function Invoke-SubjectsView {
     $exclude.Text = $fixture.expected[0].words[0]
     $remember.IsChecked = $true
     $match = Wait-MediaControl $area 'Match images'
+    # Use the actual Studio header. The test callback for unrelated
+    # operator work is inert, and all image receipts are profile-local.
+    $headerStop = Wait-MediaControl $window ([string][char]0x25a0 + '  Stop task')
+    $beforeStop = (Get-FileHash -LiteralPath $cache).Hash
+    Invoke-ViewButton $match
+    if ($match.IsEnabled -or !(Find-MediaControl $area 'Cancel matching')) { throw 'No active comparison to stop.' }
+    $stopping = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-ViewButton $headerStop
+    [void](Wait-MediaControl $area 'Match images')
+    $stopMs = $stopping.ElapsedMilliseconds
+    if ($status.Text -cne 'Matching cancelled.' -or (Find-MediaControl $area 'Subject match: s1.png') -or
+        (Get-FileHash -LiteralPath $cache).Hash -cne $beforeStop) { throw 'Global Stop allowed a late result or cache publication.' }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Invoke-ViewButton $match
     try { $label = Wait-MediaControl $area 'Subject match: s1.png' } catch { throw "Missing subject preview. $($status.Text)" }
@@ -251,7 +263,7 @@ function Invoke-SubjectsView {
     if ($remember.IsChecked -or $status.Text -notmatch 'No saved vectors remain') { throw 'Cache clearing unconfirmed.' }
     [ordered]@{ preview=$true; cold_pair=$true; shelf_offer=$true; shelf_verified=$true; stale_view_refused=$true; stale_inflight_refused=$true;
         manual_review=$true; exclusion_preserved=$true; review_no_model=$true; review_ms=$reviewMs; review_cleared_on_edit=$true;
-        cancelled=$true; cleared=$true; input_to_preview_ms=$latency; shelf_size=$expectedPreview }
+        cancelled=$true; global_stop_ms=$stopMs; cleared=$true; input_to_preview_ms=$latency; shelf_size=$expectedPreview }
 }
 
 Write-Host "Owned subject profile: $scratch"

@@ -260,6 +260,13 @@ impl Job {
     }
 
     fn checked_publication(&self) -> Checked<(scope::Directory, File)> {
+        self.publication_while(|| Ok(()))
+    }
+
+    fn publication_while(
+        &self,
+        check: impl Fn() -> Checked<()>,
+    ) -> Checked<(scope::Directory, File)> {
         let path = &self.request.output;
         let parent =
             scope::Directory::owned_parent(path.parent().ok_or(TARGET)?).map_err(|_| TARGET)?;
@@ -280,7 +287,7 @@ impl Job {
             sha256: self.sha256.clone(),
         };
         let reader = scope::open_for_readback(path).map_err(|_| WRITE)?;
-        let file = witness.verify_file(reader, id)?;
+        let file = witness.verify_while(reader, id, check)?;
         Ok((parent, file))
     }
 

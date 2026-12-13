@@ -88,8 +88,16 @@ impl Journal {
             .map_err(|_| ERROR)
     }
 
-    pub fn save_subject_cache(&self, cache: &impl Serialize, replacing: bool) -> Checked<()> {
+    pub fn save_subject_cache(
+        &self,
+        cache: &impl Serialize,
+        replacing: bool,
+        owner: Option<&watch::Receiver<()>>,
+    ) -> Checked<()> {
         let bytes = protect(&serde_json::to_vec(cache).map_err(|_| ERROR)?, true)?;
+        if let Some(stop) = owner {
+            active(stop)?;
+        }
         let temp = self
             .0
             .path
@@ -97,6 +105,13 @@ impl Journal {
         let mut stage = scope::StagedFile::create(temp).map_err(|_| ERROR)?;
         stage.file.write_all(&bytes).map_err(|_| ERROR)?;
         stage.file.sync_all().map_err(|_| ERROR)?;
+        // The owner signals through this watch channel. Order the last
+        // check and atomic rename against that signal. Never hold a loan
+        // over serialization, encryption, flushing or model work.
+        let _publication = owner.map(watch::Receiver::borrow);
+        if let Some(stop) = owner {
+            active(stop)?;
+        }
         stage.commit_subject_cache(replacing).map_err(|_| ERROR)
     }
 

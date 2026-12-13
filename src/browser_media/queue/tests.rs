@@ -103,6 +103,59 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn cancelled_subject_cache_cannot_publish() {
+    check_cancelled_cache(false);
+}
+
+#[test]
+fn cancelled_subject_cache_cannot_replace() {
+    check_cancelled_cache(true);
+}
+
+fn check_cancelled_cache(replacing: bool) {
+    struct LoseOwner(watch::Sender<()>);
+    impl serde::Serialize for LoseOwner {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            // Cancellation arrives after rank's last check, during serialization.
+            self.0.send(()).unwrap();
+            serializer.serialize_u32(43)
+        }
+    }
+
+    let root = std::env::temp_dir().join(format!("rc-subjects-{}", task_integrity::run_id()));
+    fs::create_dir(&root).unwrap();
+    let _owned = Fixture(root.clone());
+    let journal = Journal::at(&root).unwrap();
+    let folder = root.join("ReflexCore").join("MediaHunter");
+    let target = folder.join("subject-cache.bin");
+    let (signal, stop) = watch::channel(());
+    if replacing {
+        journal
+            .save_subject_cache(&42u32, false, Some(&stop))
+            .unwrap();
+    }
+    let before = fs::read(&target).ok();
+    active(&stop).unwrap();
+    let request = LoseOwner(signal);
+    let saved = journal.save_subject_cache(&request, replacing, Some(&stop));
+    assert_eq!(active(&stop), Err(CANCEL));
+    let unchanged = fs::read(&target).ok() == before;
+    assert!(
+        unchanged,
+        "cancelled write was published, replacing={replacing}"
+    );
+    assert_eq!(saved, Err(CANCEL));
+    assert_eq!(
+        journal.subject_cache::<u32>().unwrap(),
+        replacing.then_some(42)
+    );
+    assert_eq!(
+        fs::read_dir(folder).unwrap().count(),
+        usize::from(replacing)
+    );
+}
+
+#[test]
 fn verify_exact_publication_only_after_owner_loss() {
     for case in [
         "sealed",

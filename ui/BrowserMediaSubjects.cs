@@ -17,6 +17,7 @@ namespace ReflexCore.Studio;
 public sealed partial class StudioWindow
 {
     const string SubjectModel = "clip-b32-6b7c523-multilingual-58edf8c-center-rgb-v1-f32";
+    Action stopSubjectSearch;
 
     sealed class RankedImage
     {
@@ -124,12 +125,21 @@ public sealed partial class StudioWindow
         Button run = null;
         Button forget = null;
         Button closest = null;
-        var stop = LivingButton("Cancel matching", () => active?.Cancel());
+        Button stop = null;
+        stop = LivingButton("Cancel matching", RequestStop);
         stop.Visibility = Visibility.Collapsed;
+        void RequestStop()
+        {
+            if (active == null || active.IsCancellationRequested) return;
+            status.Text = "Stopping image matching…";
+            stop.IsEnabled = false;
+            active.Cancel();
+        }
         void Sync()
         {
             run.IsEnabled = !clearing && active == null && minimum.SelectedIndex >= 0 && !String.IsNullOrWhiteSpace(subject.Text);
             stop.Visibility = active == null ? Visibility.Collapsed : Visibility.Visible;
+            stop.IsEnabled = active != null && !active.IsCancellationRequested;
             closest.Visibility = belowMinimum != null && active == null && !clearing ? Visibility.Visible : Visibility.Collapsed;
             fields.IsEnabled = remember.IsEnabled = forget.IsEnabled = !clearing && active == null;
         }
@@ -152,13 +162,13 @@ public sealed partial class StudioWindow
         {
             if (selection == null || SameSelection()) return;
             invalidated = true;
-            active?.Cancel();
+            RequestStop();
             Clear();
             status.Text = "The selection changed. Match again to check the latest images.";
         }
         void Changed()
         {
-            active?.Cancel();
+            RequestStop();
             Clear();
             status.Text = "Choose Match images to compare the current selection.";
             Sync();
@@ -210,6 +220,7 @@ public sealed partial class StudioWindow
             bool retain = remember.IsChecked == true;
             using var cancel = new CancellationTokenSource();
             active = cancel;
+            stopSubjectSearch = RequestStop;
             selection = source;
             invalidated = false;
             var token = cancel.Token;
@@ -245,6 +256,7 @@ public sealed partial class StudioWindow
                     var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
                     var picture = new Image { Width = 96, Height = 64, Margin = new Thickness(0, 0, 10, 0) };
                     try { picture.Source = await ShelfInventory.DownloadPreview(projectRoot, job, token); }
+                    catch (MediaExitUnconfirmed) { throw; }
                     catch (Exception ex) when (BrowserCheckError(ex) || ex is ShelfException or FormatException)
                     { throw new MediaCommandException("The selected files changed or a preview failed. Refresh the queue and match again."); }
                     token.ThrowIfCancellationRequested();
@@ -280,16 +292,23 @@ public sealed partial class StudioWindow
                         $" · {watch.ElapsedMilliseconds} ms with previews");
                 if (!review) logs.Record(OperationalEvent.MediaSubjects);
             }
+            catch (MediaExitUnconfirmed)
+            {
+                Clear();
+                status.Text = "The image worker may still be running. No result was accepted. Check Logs before trying again.";
+                logs.Record(OperationalEvent.MediaExitUnknown);
+            }
             catch (Exception error) when (BrowserCheckError(error) || error is FormatException)
             {
                 Clear();
                 status.Text = invalidated ? "The selection changed. Match again to check the latest images." :
                     cancel.IsCancellationRequested ? "Matching cancelled." :
                     error is MediaCommandException ? error.Message : "Could not verify local matches. Check the image model and refresh the queue.";
-                if (!cancel.IsCancellationRequested) logs.Record(OperationalEvent.MediaFailed);
+                logs.Record(cancel.IsCancellationRequested ? OperationalEvent.MediaMatchCancelled : OperationalEvent.MediaFailed);
             }
             finally
             {
+                if (stopSubjectSearch == RequestStop) stopSubjectSearch = null;
                 active = null;
                 Sync();
             }
@@ -322,10 +341,9 @@ public sealed partial class StudioWindow
         body.IsVisibleChanged += (_, _) =>
         {
             if (body.IsVisible || selection == null) return;
-            active?.Cancel();
             Changed();
         };
-        Closed += (_, _) => active?.Cancel();
+        Closed += (_, _) => RequestStop();
         Sync();
         return (area, Refresh);
     }

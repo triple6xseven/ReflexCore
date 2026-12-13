@@ -49,7 +49,7 @@ pub(super) struct Package {
 }
 
 impl Package {
-    pub(super) fn open(home: &Path) -> Checked<Self> {
+    pub(super) fn open(home: &Path, stop: &watch::Receiver<()>) -> Checked<Self> {
         let path = home
             .join("ReflexCore")
             .join("Models")
@@ -61,6 +61,7 @@ impl Package {
         let mut vocab = String::new();
         let mut projection = Vec::new();
         for (name, bytes, sha) in ASSETS {
+            active(stop)?;
             let item = dir.path.join(name);
             let pin = scope::open(&item, false, 1).map_err(|_| MISSING)?;
             let info = pin.metadata().map_err(|_| MISSING)?;
@@ -76,8 +77,8 @@ impl Package {
                 bytes,
                 sha256: sha.into(),
             }
-            .verify_file(file, id)
-            .map_err(|_| MISSING)?;
+            .verify_while(file, id, || active(stop))
+            .map_err(|error| if error == CANCEL { CANCEL } else { MISSING })?;
             if name == "vocab.txt" {
                 reader.read_to_string(&mut vocab).map_err(|_| MISSING)?;
             } else if name == "model.safetensors" {
@@ -108,7 +109,12 @@ impl Package {
         })
     }
 
-    pub(super) fn queries(&self, include: &str, exclude: Option<&str>) -> Checked<Query> {
+    pub(super) fn queries(
+        &self,
+        include: &str,
+        exclude: Option<&str>,
+        stop: &watch::Receiver<()>,
+    ) -> Checked<Query> {
         // Drop the cased vocabulary before loading the text graph.
         let vocab = self
             .vocab
@@ -122,8 +128,11 @@ impl Package {
             return Err("Use different subjects to include and exclude.");
         }
         drop(vocab);
+        active(stop)?;
         let model = Encoder::open(&self.apartment, &self.dir.path.join(TEXT))?;
+        active(stop)?;
         let include = model.text(&tokens, &self.projection)?;
+        active(stop)?;
         let exclude = exclude
             .map(|ids| model.text(&ids, &self.projection))
             .transpose()?;
