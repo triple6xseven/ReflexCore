@@ -461,6 +461,19 @@
       "validated": "2026-12-06"
     },
     {
+      "id": "reflexvision-frame-evidence-01",
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "kind": "experiment",
+      "statement": "World State checks the RVF1 header clock and the age at independent readback. Only an owned native observation in the same session and started after frame acceptance can corroborate that sample.",
+      "rationale": "Five controlled failures isolated signal, geometry, terminal, signed range and timestamp gaps. Keep RC-AUD-043 separate. A retained Studio image or a matching native label cannot prove a fresh rendered state. Preserve the difference between geometry, logical status and an independent render.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "e37c03083cfa26de0065c74fd08888309f87d990",
+      "dependencies": ["docs/REFLEXVISION.md", "docs/BENCHMARKS.md", "src/world/visual.rs", "src/world/visual/evidence.rs", "src/world/visual/rvf1_tests.rs", "src/world/visual/discrepancy.rs"],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
       "id": "reflexvision-dev-preview-readback-01",
       "component": "bridge",
       "topic": "reflexvision-window-capture",
