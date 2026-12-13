@@ -376,6 +376,25 @@
       "validated": "2026-11-28"
     },
     {
+      "id": "shared-control-selection-01",
+      "component": "bridge",
+      "topic": "shared-control-teardown",
+      "kind": "contract",
+      "statement": "Use one immutable private player selection for legacy Shared Control. Keep the same worker, server, client, window, team and life through observation and dispatch. A process name or a foreground check alone is not consent.",
+      "rationale": "Two hidden windows deliberately shared one process and thread. A switch during validation was refused. Stale state, a changed session and Stop invalidate the tool. A Windows focus sample cannot make operating system input atomic. The fixture did not send input or start a game.",
+      "reference": "docs/STUDIO.md",
+      "commit": "fe760023cbde50b86ba9fc48bd750640a06ed4a0",
+      "dependencies": [
+        "tools/ReflexCore-PracticeTarget.cs",
+        "tools/ReflexCore-SharedControl.cs",
+        "tools/ReflexCore-CS16LobbyService.ps1",
+        "ui/Cs16LobbySession.cs",
+        "tasks/Test-PracticeTarget.ps1"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
       "id": "shared-control-teardown-01",
       "component": "bridge",
       "topic": "shared-control-teardown",

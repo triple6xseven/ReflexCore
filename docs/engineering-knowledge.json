@@ -449,11 +449,14 @@
       "shard": "bridge-01",
       "keys": [
         "shared-control",
+        "RC-AUD-033",
+        "tools/ReflexCore-PracticeTarget.cs",
         "tools/ReflexCore-SharedControl.cs",
         "studio"
       ],
       "record_ids": [
-        "shared-control-teardown-01"
+        "shared-control-teardown-01",
+        "shared-control-selection-01"
       ]
     },
     {
