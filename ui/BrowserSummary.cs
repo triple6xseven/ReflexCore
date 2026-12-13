@@ -198,7 +198,7 @@ public sealed partial class StudioWindow
                 var request = Encoding.UTF8.GetBytes(json.Serialize(new {
                     origin, folder, min_width = filters.Width, extension, token = selectionBinding, include_photos = filters.Photos,
                     files = new { min = filters.MinimumBytes, max = filters.MaximumBytes, skip_identical = filters.SkipIdentical },
-                    filter = new { min_height = filters.Height, shape = filters.Shape, max_images = filters.Limit }
+                    filter = filters.ImageFilter
                 }) + "\n");
                 if (request.Length > 8192) throw new MediaCommandException("Choose a shorter folder path.");
                 using var task = new CancellationTokenSource();

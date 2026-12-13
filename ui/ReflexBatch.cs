@@ -143,7 +143,7 @@ public sealed partial class StudioWindow
         options.Children.Add(names);
         Space(panel, options, 6);
         panel.Children.Add(custom);
-        Space(panel, Detail("Up to 8 MiB and 8 megapixels per file. Animated files and color or orientation metadata are unsupported. PNG size may increase.", 12), 5);
+        Space(panel, Detail("Up to 8 MiB and 4K UHD (8,294,400 pixels), with up to 8,192 per side. Animation and color or orientation metadata are unsupported. PNG size may increase.", 12), 5);
         AutomationProperties.SetName(keep, keepLabel);
         Space(panel, keep, 6);
         Space(panel, Detail("This conversion only. The first saved reference replaces your previous list.", 12), 2);
@@ -574,7 +574,7 @@ public sealed partial class StudioWindow
         if (rendered.Length == 0 || rendered.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new InvalidDataException();
         if (!Regex.IsMatch(proof, sha256) || sourceBytes is < 1 or > 8388608 ||
-            width is < 1 or > 8192 || height is < 1 or > 8192 || width * height > 8000000 ||
+            !MediaDimensions(width, height) || outputBytes > BatchOutputBudget ||
             output != Path.Combine(folder, rendered + ".png") ||
             (preview == null ? status != "ready" || outputBytes != 0 || hash != "" :
                 status is not ("verified" or "unconfirmed") || outputBytes < 1 || !Regex.IsMatch(hash, sha256) ||

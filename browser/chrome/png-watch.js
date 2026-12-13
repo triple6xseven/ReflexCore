@@ -92,7 +92,8 @@ function next(watch) {
   watch.page.postMessage("next");
   show("Watching this page. " + watch.seen.size + " sent · " + watch.remaining + " slots left in the Studio rule." +
     " Minimum " + watch.minimum + " × " + watch.filter.min_height + " px · " +
-    (watch.filter.shape === "any" ? "any shape" : watch.filter.shape) + "." +
+    (watch.filter.shape === "any" ? "any shape" : watch.filter.shape) +
+    (watch.filter.uhd ? " · up to 4K UHD." : " · up to 8 MP.") +
     (watch.includePhotos ? "" : " PNG only. Set up collection again in Studio to include JPEG and WebP."));
 }
 
@@ -108,7 +109,8 @@ async function receive(watch, reply) {
     check(Number.isSafeInteger(filter.min_height) && filter.min_height >= 1 && filter.min_height <= 8192 &&
       Number.isSafeInteger(filter.max_images) && filter.max_images >= watch.remaining && filter.max_images <= 16 &&
       ["any", "landscape", "portrait", "square"].includes(filter.shape));
-    watch.filter = { min_height: filter.min_height, shape: filter.shape };
+    check(filter.uhd === undefined || typeof filter.uhd === "boolean");
+    watch.filter = { min_height: filter.min_height, shape: filter.shape, uhd: filter.uhd === true };
     // Omitted on hosts and saved rules that only authorize PNG.
     watch.includePhotos = reply.include_photos === true;
     expect(watch, "binding", 8_000);
@@ -143,7 +145,8 @@ async function submit(watch, item) {
     /^\/[a-z0-9._/-]*[a-z0-9._-]\.(?:png|jpe?g|webp)$/iu.test(url.slice(watch.origin.length)) && !/[^\x21-\x7e]/u.test(url) &&
     (watch.includePhotos || /\.png$/iu.test(url)) &&
     Number.isInteger(width) && width >= watch.minimum && width <= 8192 &&
-    Number.isInteger(height) && height >= watch.filter.min_height && height <= 8192 && width * height <= 8_000_000 &&
+    Number.isInteger(height) && height >= watch.filter.min_height && height <= 8192 &&
+    width * height <= (watch.filter.uhd ? 3840 * 2160 : 8_000_000) &&
     (watch.filter.shape === "any" || watch.filter.shape ===
       (width === height ? "square" : width > height ? "landscape" : "portrait")) &&
     watch.seen.size < 16 && !watch.seen.has(url) && Number.isSafeInteger(sampled));

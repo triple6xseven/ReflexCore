@@ -247,7 +247,7 @@ public sealed partial class StudioWindow
             long now = BrowserUtcNow().ToUnixTimeMilliseconds();
             if (status != "verified" || path.Length is < 7 or > 32767 || path[1] != ':' || path[2] != '\\' ||
                 !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || path.Any(Char.IsControl) ||
-                !Regex.IsMatch(digest, Digest) || count is < 1 or > 64262144 ||
+                !Regex.IsMatch(digest, Digest) || count is < 1 or > BatchOutputBudget ||
                 start is not long observed || end is not long expiry ||
                 observed > now || expiry <= now || expiry - observed != 86400000) throw new InvalidDataException();
             var until = DateTimeOffset.FromUnixTimeMilliseconds(expiry).ToLocalTime();

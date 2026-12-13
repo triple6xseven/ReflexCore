@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, lstatSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { asPng, illustration, subjects } from "./MediaSubjectFixtures.mjs";
+import { asPng, illustration, subjects, uhdSailboat } from "./MediaSubjectFixtures.mjs";
 
 // Held-out photographs, before model qualification. Use the original files
 // from github.com/scikit-image/scikit-image/tree/v0.24.0/skimage/data.
@@ -37,10 +37,13 @@ function add(name, width, height, bytes, words, approved) {
   expected.push({ name, width, height, words, sha256 });
 }
 
-for (const [i, words] of subjects.entries())
-  add("s" + i + ".png", 224, 224, asPng(illustration(i)), words);
+const uhd = process.argv[2] === "--uhd";
+for (const [i, words] of subjects.entries()) {
+  if (uhd && i === 1) add("s1.png", 3840, 2160, uhdSailboat(), words);
+  else add("s" + i + ".png", 224, 224, asPng(illustration(i)), words);
+}
 // Same bytes and independent queue/file identities.
-add("copy.png", 224, 224, images.get("/s1.png"), []);
+add("copy.png", expected[1].width, expected[1].height, images.get("/s1.png"), []);
 if (process.env.REFLEX_TEST_PHOTOS) {
   for (const [i, [file, width, height, hash, words]] of photos.entries()) {
     const source = join(process.env.REFLEX_TEST_PHOTOS, file);

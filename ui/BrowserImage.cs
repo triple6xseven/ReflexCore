@@ -12,6 +12,13 @@ namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
+    const int MediaPixelLimit = 3840 * 2160;
+    const int LegacyMediaPixels = 8_000_000;
+    const int BatchOutputBudget = 2 * MediaPixelLimit * 4 + 256 * 1024;
+    static bool MediaDimensions(long width, long height, bool uhd = true) =>
+        width is >= 1 and <= 8192 && height is >= 1 and <= 8192 &&
+        width * height <= (uhd ? MediaPixelLimit : LegacyMediaPixels);
+
     sealed class BrowserImage
     {
         public readonly string Url;
@@ -19,6 +26,7 @@ public sealed partial class StudioWindow
         readonly DateTimeOffset sampled;
         public BrowserImage(string url, int width, int height, DateTimeOffset sampled)
         {
+            if (!MediaDimensions(width, height)) throw new InvalidDataException();
             Url = url;
             Width = width;
             Height = height;
@@ -53,6 +61,8 @@ public sealed partial class StudioWindow
     // Only the operator's reviewed image and chosen output travel over stdin.
     static byte[] ImageRequest(string url, string output, int width, int height)
     {
+        if (!MediaDimensions(width, height))
+            throw new MediaCommandException("Choose an image up to 4K UHD (8,294,400 pixels), with up to 8,192 per side.");
         var json = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 3 };
         byte[] line = Encoding.UTF8.GetBytes(json.Serialize(new { url, output, width, height }) + "\n");
         if (line.Length > 8192) throw new MediaCommandException("Choose a shorter file path.");

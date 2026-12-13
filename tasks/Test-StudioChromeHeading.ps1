@@ -5,6 +5,7 @@ param(
     [ValidateRange(0,1000)][int]$ExpectedTabs=0,
     [switch]$RefreshSummary,
     [switch]$ReviewImage,
+    [switch]$Installed,
     [ValidateRange(0,65535)][int]$SaveOwnedPngPort=0,
     [ValidateSet('png','jpg','jpeg','webp')][string]$SaveOwnedFormat='png'
 )
@@ -17,6 +18,23 @@ if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA' -or
 $runtime = $env:REFLEXCORE_CHROME_WITNESS_ROOT
 if ($ExpectedTabs -or $ReviewImage -or $SaveOwnedPngPort) {
     $ownedRuntime = Join-Path (Split-Path -Parent $env:LOCALAPPDATA) 'runtime'
+    if ($Installed) {
+        # A registered host is read-only. Only a new, disposable pairing is
+        # allowed. Never invoke the provision/remove path in this mode.
+        $profile = Split-Path -Parent $env:LOCALAPPDATA
+        $homeRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ReflexCore'
+        $current = Get-Content -LiteralPath (Join-Path $homeRoot 'studio\current.json') -Raw | ConvertFrom-Json
+        $ownedRuntime = Join-Path $homeRoot ('studio\' + $current.Revision)
+        if ($env:REFLEXCORE_CHROME_WITNESS_SETUP -or $current.Revision -cnotmatch '^[a-f0-9]{40}$' -or
+            $current.RuntimeRoot -ine $ownedRuntime -or $Studio -ine (Join-Path $ownedRuntime 'ui\bin\Release\net48\ReflexCore.Studio.dll') -or
+            (Split-Path -Parent $profile) -ine (Join-Path $homeRoot 'testing\chrome-extension') -or
+            (Split-Path -Leaf $profile) -cnotmatch '^owned-[a-zA-Z0-9]{6}$' -or
+            (Split-Path -Leaf $env:LOCALAPPDATA) -cnotin 'registration-data','media-save' -or
+            ((Get-Item -LiteralPath $profile).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            ((Get-Item -LiteralPath $env:LOCALAPPDATA).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Unexpected installed-runtime fixture.'
+        }
+    }
     if ($Heading -or ($ReviewImage -and ($ExpectedTabs -or $RefreshSummary)) -or $runtime -ine $ownedRuntime -or
         !(Test-Path -LiteralPath (Join-Path $runtime 'target\release\reflexcore.exe') -PathType Leaf)) {
         throw 'A browser check requires the exact owned Chrome fixture runtime.'
@@ -66,4 +84,4 @@ $parameters = @('/nologo', '/target:library', '/nostdlib', "/out:$output") +
 & dotnet $compiler @parameters
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 [void][Reflection.Assembly]::LoadFrom($output)
-[StudioChromeHeadingWitness]::Run($Heading, $ExpectedStatus, $runtime, $ExpectedTabs, $RefreshSummary.IsPresent, $ReviewImage.IsPresent)
+[StudioChromeHeadingWitness]::Run($Heading, $ExpectedStatus, $runtime, $ExpectedTabs, $RefreshSummary.IsPresent, $ReviewImage.IsPresent, $Installed.IsPresent)

@@ -2,7 +2,9 @@
 //! destination. Only an exact conversion request may publish a new file.
 mod naming;
 pub(crate) mod shelf;
-use crate::{file_intelligence as files, local_files as local, task_integrity};
+use crate::{
+    browser_media as media, file_intelligence as files, local_files as local, task_integrity,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -17,7 +19,8 @@ use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
 
 type Checked<T> = Result<T, &'static str>;
 const MAX_SOURCE: u64 = 8 * 1024 * 1024;
-const INVALID: &str = "Choose one complete static WebP up to 8 MiB, 8 MP and 8192 pixels per side.";
+const INVALID: &str =
+    "Choose one complete static WebP up to 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 per side.";
 const META: &str = "Animated WebP and files with ICC, EXIF or XMP metadata are unsupported.";
 const REFUSED: &str = "Choose an ordinary local WebP and an existing local output folder. Links and placeholders are unsupported.";
 const STALE: &str = "The preview no longer matches. Preview the file and destination again.";
@@ -147,9 +150,7 @@ fn inspect(data: &[u8]) -> Checked<(u32, u32, Option<usize>)> {
     };
     if !input.is_empty()
         || canvas.is_some_and(|dims| dims != (width, height))
-        || !(1..=8192).contains(&width)
-        || !(1..=8192).contains(&height)
-        || width * height > 8_000_000
+        || !media::valid_dimensions(width, height)
     {
         return Err(INVALID);
     }
@@ -166,6 +167,7 @@ struct Image {
 impl Image {
     fn decode(mut data: Vec<u8>) -> Checked<Self> {
         let (width, height, hint) = inspect(&data)?;
+        media::check_decode_budget(width, height)?;
         // VP8L alpha_used is advisory. Ask image-webp for all channels by
         // setting the hint only in the private decoder buffer, after hashing.
         // Discard a synthetic alpha channel only if every pixel is opaque.
@@ -178,7 +180,7 @@ impl Image {
             return Err(INVALID);
         }
         let mut alpha = decoder.has_alpha();
-        let mut pixels = vec![0; decoder.output_buffer_size().ok_or(INVALID)?];
+        let mut pixels = media::image_buffer(width, height, decoder.output_buffer_size())?;
         decoder.read_image(&mut pixels).map_err(|_| INVALID)?;
         if hint.is_some() && alpha && pixels.chunks_exact(4).all(|p| p[3] == 255) {
             let count = pixels.len() / 4;

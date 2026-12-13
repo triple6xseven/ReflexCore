@@ -3,7 +3,7 @@
 //! restricts transport, publication and readback. It never uses browser cookies.
 mod journal;
 mod photo;
-pub(crate) use photo::decode_jpeg;
+pub(crate) use photo::{check_decode_budget, decode_jpeg, image_buffer, valid_dimensions, MEMORY};
 mod queue;
 use crate::{local_files as scope, task_integrity};
 use photo::Format;
@@ -23,12 +23,14 @@ use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
 
 const REQUEST_LIMIT: usize = 8192;
 const BYTE_LIMIT: u64 = 8 * 1024 * 1024;
-const PIXEL_LIMIT: u64 = 8_000_000;
+pub(crate) const PIXEL_LIMIT: u32 = 3840 * 2160;
+const LEGACY_PIXELS: u32 = 8_000_000;
 const UNSAFE_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
 const CANCEL: &str = "Download cancelled.";
 const BELOW_MINIMUM: &str = "Below the rule's minimum file size.";
 const ABOVE_MAXIMUM: &str = "Above the rule's maximum file size.";
-const INVALID: &str = "Choose a complete, static PNG, JPEG or WebP up to 8 MiB and 8 megapixels.";
+const INVALID: &str =
+    "Choose a static PNG, JPEG or WebP up to 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 per side.";
 const NETWORK: &str = "The image could not be retrieved directly.";
 const COLLISION: &str = "Choose a new name. The destination already exists.";
 const TARGET: &str = "Choose an accessible local folder and keep the original image format.";
@@ -352,6 +354,7 @@ fn check_png(
     if (head.width, head.height) != (width, height) {
         return Err("The downloaded image dimensions do not match the observed image.");
     }
+    check_decode_budget(width, height)?;
     let mut image = decoder.read_info().map_err(|_| INVALID)?;
     if image.info().animation_control.is_some() || image.info().frame_control.is_some() {
         return Err(INVALID);
@@ -679,13 +682,15 @@ mod tests {
     fn request_limits_and_strict_shape() {
         let valid = r#"{"url":"https://example.org/a.png","output":"C:\\tmp\\a.png","width":4000,"height":2000}"#;
         assert!(read_request(format!("{valid}\n").as_bytes()).is_ok());
+        let uhd = valid.replace("4000", "3840").replace("2000", "2160");
+        assert!(read_request(format!("{uhd}\n").as_bytes()).is_ok());
         assert!(read_request(valid.as_bytes()).is_err());
         let alias = valid
             .replacen("a.png", "x.JPEG", 1)
             .replace("a.png", "x.jpg");
         assert!(read_request(format!("{alias}\n").as_bytes()).is_ok());
         for malformed in [
-            valid.replace("4000", "4001"),
+            uhd.replace("3840", "3841"),
             valid.replace("2000", "0"),
             valid.replace("4000", "8193"),
             valid.replace("a.png", "a.exe"),

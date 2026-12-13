@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
@@ -25,6 +27,34 @@ public static class StudioChromeHeadingWitness
             item.IsVisible && AutomationProperties.GetName(item) == name);
 
     static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    // The existing machine registration must never be replaced. Start the
+    // production pairing receiver directly after the read-only host check.
+    // Chrome still has to approve, authenticate, deliver and persist a new
+    // summary in the disposable profile before any UI review can succeed.
+    static async Task PairInstalled(StudioWindow window, int tabs)
+    {
+        var type = typeof(StudioWindow);
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+        var key = (string)type.GetMethod("NewBrowserNonce", flags).Invoke(null, null);
+        string channel;
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+            channel = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes("reflexcore.browser.v1|" + key)))
+                .Replace("-", "").ToLowerInvariant().Substring(0, 32);
+        using (var pipe = (System.IO.Pipes.NamedPipeServerStream)type.GetMethod("OpenCurrentUserPipe", flags)
+            .Invoke(null, new object[] { "ReflexCore.Chrome.Browser." + channel }))
+        using (var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(30)))
+        {
+            var receive = type.GetMethod("ReceiveBrowserSummary", BindingFlags.NonPublic | BindingFlags.Instance);
+            var pending = (Task<string>)receive.Invoke(window, new object[] { pipe, channel, key,
+                "fkkilknmgniacnnomimlpdjakoekaklg", true, timeout.Token, null });
+            Console.WriteLine("Browser pairing code: " + key);
+            Console.Out.Flush();
+            string text = await pending;
+            if (!Regex.IsMatch(text, "^Tabs: " + tabs + @"(?!\d)") || !Regex.IsMatch(text, @"Images: 1(?!\d)") ||
+                !text.Contains("64 \u00d7 32")) throw new InvalidOperationException("Unexpected installed pairing summary.");
+        }
+    }
 
     static bool CheckWindowSummary(Window window, int tabs, bool refresh, ref int stage)
     {
@@ -136,10 +166,12 @@ public static class StudioChromeHeadingWitness
         if (stage != 3 || cancel.IsEnabled || save?.IsEnabled != true || !queue.IsEnabled || !automatic.IsEnabled) return false;
         var result = Find<TextBlock>(window, "Chrome image selection");
         string url = Environment.GetEnvironmentVariable("REFLEXCORE_EXPECTED_MEDIA_URL");
+        bool uhd = url.EndsWith("/review-uhd.png", StringComparison.Ordinal);
+        string originalWidth = uhd ? "3840" : "64";
         string expected = Regex.IsMatch(url, @"\.jpe?g$", RegexOptions.IgnoreCase) ? "JPEG"
             : url.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "WebP" : "PNG";
         if (result == null || !result.Text.StartsWith("Expected " + expected + " ", StringComparison.Ordinal) ||
-            !result.Text.Contains("64 \u00d7 32") || !result.Text.Contains("Quality unknown") ||
+            !result.Text.Contains(uhd ? "3840 \u00d7 2160" : "64 \u00d7 32") || !result.Text.Contains("Quality unknown") ||
             !result.Text.EndsWith("\n" + url, StringComparison.Ordinal))
             throw new InvalidOperationException("Studio did not show the selected image and its quality limits.");
         // The draft must work without touching a folder or activating collection.
@@ -149,6 +181,7 @@ public static class StudioChromeHeadingWitness
         var height = Find<TextBox>(window, "Min height (px)");
         var shape = Find<ComboBox>(window, "Image shape");
         var formats = Find<ComboBox>(window, "Image formats");
+        var pixels = Find<ComboBox>(window, "Max pixels");
         var limit = Find<TextBox>(window, "Max images");
         var minimum = Find<TextBox>(window, "Min size (kB)");
         var maximum = Find<TextBox>(window, "Max size (kB)");
@@ -157,7 +190,7 @@ public static class StudioChromeHeadingWitness
         if (minimum?.Text != "" || maximum?.Text != "") throw new InvalidOperationException("Unexpected file size restriction.");
         var choose = Find<Button>(window, "Choose folder and review\u2026");
         var summary = Find<TextBlock>(window, "Collection filter summary");
-        if (width?.Text != "64" || height?.Text != "1" || shape?.SelectedIndex != 0 ||
+        if (width?.Text != originalWidth || height?.Text != "1" || shape?.SelectedIndex != 0 || pixels?.SelectedIndex != 0 ||
             formats?.SelectedIndex != 0 || limit?.Text != "16" || choose?.IsEnabled != true || summary == null)
             throw new InvalidOperationException("The initial collection rule did not match the reviewed image.");
         limit.Text = "17";
@@ -194,7 +227,7 @@ public static class StudioChromeHeadingWitness
             shape.SelectedIndex != 2 || minimum.Text != "" || !summary.Text.Contains("portrait"))
             throw new InvalidOperationException("Portrait minimums did not reach review.");
         Press(reset);
-        if (!choose.IsEnabled || width.Text != "64" || height.Text != "1" || shape.SelectedIndex != 0 ||
+        if (!choose.IsEnabled || width.Text != originalWidth || height.Text != "1" || shape.SelectedIndex != 0 ||
             minimum.Text != "" || maximum.Text != "700" || skip.IsChecked != true ||
             formats.SelectedIndex != 1 || limit.Text != "5")
             throw new InvalidOperationException("Reset changed an unrelated approval field.");
@@ -206,6 +239,20 @@ public static class StudioChromeHeadingWitness
             throw new InvalidOperationException("The wallpaper draft changed unrelated limits.");
         height.Text = "4000";
         if (choose.IsEnabled) throw new InvalidOperationException("An impossible size reached folder selection.");
+        pixels.SelectedIndex = 1;
+        Press(Find<Button>(window, "4K UHD wallpaper"));
+        if (!choose.IsEnabled || width.Text != "3840" || height.Text != "2160" || pixels.SelectedIndex != 0 ||
+            shape.SelectedIndex != 1 || minimum.Text != "" || maximum.Text != "700" || skip.IsChecked != true ||
+            formats.SelectedIndex != 1 || limit.Text != "5" || !summary.Text.Contains("4K UHD"))
+            throw new InvalidOperationException("The 4K preset lost an unrelated choice or the resolution.");
+        width.Text = "3841";
+        if (choose.IsEnabled) throw new InvalidOperationException("Oversized draft.");
+        width.Text = "2160";
+        height.Text = "3840";
+        shape.SelectedIndex = 2;
+        if (!choose.IsEnabled) throw new InvalidOperationException("UHD portrait refused.");
+        pixels.SelectedIndex = 1;
+        if (choose.IsEnabled) throw new InvalidOperationException("UHD passed a lower pixel limit.");
         Press(Find<Button>(window, "Close filters"));
         window.UpdateLayout();
         if (width.IsVisible || !save.IsEnabled || !automatic.IsEnabled)
@@ -214,7 +261,7 @@ public static class StudioChromeHeadingWitness
         return true;
     }
 
-    public static void Run(string heading, string expectedStatus, string runtime, int expectedTabs, bool refresh, bool reviewImage)
+    public static void Run(string heading, string expectedStatus, string runtime, int expectedTabs, bool refresh, bool reviewImage, bool installed)
     {
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using (var tabs = new Forms.TabControl())
@@ -228,6 +275,7 @@ public static class StudioChromeHeadingWitness
                 var elapsed = Stopwatch.StartNew();
                 var watch = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(20) };
                 int stage = 0;
+                Task pairing = null;
                 Exception failure = null;
                 watch.Tick += (sender, args) =>
                 {
@@ -255,7 +303,13 @@ public static class StudioChromeHeadingWitness
                         }
                         if (expectedTabs > 0)
                         {
-                            if (!CheckWindowSummary(window, expectedTabs, refresh, ref stage)) return;
+                            if (installed && !refresh)
+                            {
+                                if (pairing == null) pairing = PairInstalled(window, expectedTabs);
+                                if (!pairing.IsCompleted) return;
+                                pairing.GetAwaiter().GetResult();
+                            }
+                            else if (!CheckWindowSummary(window, expectedTabs, refresh, ref stage)) return;
                             Console.WriteLine(!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("REFLEXCORE_CHROME_WITNESS_SETUP"))
                                 ? "Studio completed the host setup check without pairing."
                                 : refresh ? "Studio verified refresh and forgot the pairing." :
