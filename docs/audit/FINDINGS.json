@@ -201,7 +201,7 @@
       "severity": "High",
       "component": "Managed inference lifecycle",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed by source and contract; failure not injected in this pass",
+      "verification_status": "Windows process interruption and bounded loopback fixture passed. Seven targeted native tests include missing, conflicting and stale evidence.",
       "confidence": "high",
       "source": [
         {
@@ -225,18 +225,18 @@
           "end": 36
         }
       ],
-      "observed_behavior": "An uncertain provider submission may retain a non-ended shared reservation. Supported recovery handles a separate owned-process case.",
+      "observed_behavior": "A Model Console client can disappear after the local provider finishes the POST but before the final acknowledgement. The original child now binds a matching terminal reply to that exact hold. A later client can settle it without replay.",
       "expected_behavior": "An uncertain provider effect stays blocked until supported evidence resolves that specific provider attempt.",
-      "evidence": "The conservative hold protects resource admission but lacks an ordinary recovery path for an unknown provider result. The Focused native and legacy receive-boundary fixtures cover cancellation after a complete response. Terminal accounting is retained and semantic acceptance is refused. Unknown submissions and separate shared-provider recovery are still open.",
-      "user_consequence": "One interrupted provider call can indefinitely block cooperating local model features.",
+      "evidence": "tests/managed_console.py interrupts two real PowerShell clients during residency readback. A second root settled the first ticket once. A second attempt rejected the old ticket and recovered on admission. The endpoint received two POSTs in total. src/neural_runtime/campaign/console.rs tests the atomic state transitions.",
+      "user_consequence": "A witnessed interrupted readback no longer blocks later requests. Unobserved provider endings and older holds remain blocked. Recovery does not confirm residency or publish a lease.",
       "reproduction": "Use a disposable local provider that acknowledges receipt and drops the result.",
-      "smallest_repair": "Expose the affected request and allow narrowly scoped recovery after definitive provider-terminal evidence; preserve charged operations.",
+      "smallest_repair": "Keep the terminal frame on the original pipe. Reconcile only an exact witnessed console row with zero debits and retain all campaign charges.",
       "required_regression_test": "Assert unknown holds the slot, then verified reconciliation frees it without replay or debit reset.",
       "dependencies": [
         "Managed execution ledger",
         "Local provider clients"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -1051,7 +1051,7 @@
       "severity": "Medium",
       "component": "Model Console ownership across runtime roots",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows two-root ownership and Stop test passed in one profile and logon session.",
       "confidence": "high",
       "source": [
         {
@@ -1075,17 +1075,17 @@
           "end": 246
         }
       ],
-      "observed_behavior": "Per-root controller identity and global reservation scope differ. A Stop from another root does not see the original Load owner.",
+      "observed_behavior": "Both installations resolve the cooperating Model Console owner and Stop state from the same user profile. The previously suspected cross-root split does not occur in the supported configuration.",
       "expected_behavior": "Unify provider mutation ownership scope without requiring Stop to take the heavy inference slot.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "A different installation can interfere with load and residue handling on the same cooperating provider.",
+      "evidence": "tests/managed_console.py starts two distinct script and runtime roots. The second Watch cannot unload during Load, the second Load cannot submit, and Stop from the other root records intent without waiting for admission.",
+      "user_consequence": "One user can update Studio while an older lease exists. This check covers cooperating clients sharing local state, not redirected profiles or other Windows sessions.",
       "reproduction": "Use two synthetic roots sharing one fixture endpoint. Verify Stop, Load and terminal evidence are bound to the same owner.",
-      "smallest_repair": "Unify provider mutation ownership scope without requiring Stop to take the heavy inference slot.",
+      "smallest_repair": "Keep one owner for a shared profile and test it across distinct installation roots. Preserve the independent Stop path.",
       "required_regression_test": "Use two synthetic roots sharing one fixture endpoint. Verify Stop, Load and terminal evidence are bound to the same owner.",
       "dependencies": [
         "Model Console ownership across runtime roots"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1246,7 +1246,7 @@
       "severity": "Medium",
       "component": "Model Console benchmark provider",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows script and C# integration passed against a generated loopback endpoint. No model was loaded.",
       "confidence": "high",
       "source": [
         {
@@ -1260,17 +1260,17 @@
           "end": 75
         }
       ],
-      "observed_behavior": "The Model Console benchmark starts a separate legacy provider transport outside shared admission.",
+      "observed_behavior": "The legacy Model Console text test now uses shared admission and the same bounded loopback transport as Shared Control. Studio's normal model operations do not run this test.",
       "expected_behavior": "Reuse bounded local provider admission and document the genuine benchmark workload.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "Benchmark work can compete with managed provider operations. This path does not send game screenshots.",
+      "evidence": "tests/shared_provider.py runs tools/Benchmark-ReflexQwen.ps1 under contention, completion, model refusal and Stop. A held slot produced no HTTP requests. An interrupted provider response kept the unresolved hold.",
+      "user_consequence": "The panel distinguishes a busy provider, unsuccessful replies and unscored work. The managed timing boundary differs from the direct HTTP benchmark.",
       "reproduction": "Run exclusively against a synthetic endpoint and prove a competing slot refuses before submission.",
-      "smallest_repair": "Reuse bounded local provider admission and document the genuine benchmark workload.",
+      "smallest_repair": "Compare only matching task, transport and configuration. Keep unfinished provider submissions blocked until their own completion is established.",
       "required_regression_test": "Run exclusively against a synthetic endpoint and prove a competing slot refuses before submission.",
       "dependencies": [
         "Model Console benchmark provider"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
