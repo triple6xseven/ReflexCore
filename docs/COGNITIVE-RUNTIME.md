@@ -8,6 +8,12 @@ existing supervised queue. The separate Focused diagnostics exercise local
 model proposals under restricted authority. The read-only folder workflow below
 uses local model proposals to order compatible registered skills.
 
+In development after Preview 6, [selected object preview](UNIVERSAL-SKILL-RUNTIME.md#selected-object-preview)
+applies deterministic English and Russian vocabulary to a Shelf image.
+Only the selected item and Batch controls bind the image and output. A
+proposal, a validated destination and a verified conversion are separate
+results. No inference or policy training is involved.
+
 The next acceptance case uses an owned desktop task with previously unseen
 inputs, a bounded catalog of tools, and independent effect readback. Record
 which observations changed the model-selected action and how the controller

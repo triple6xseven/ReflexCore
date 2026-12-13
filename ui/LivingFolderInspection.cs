@@ -65,7 +65,10 @@ public static class FolderInspectionResult
         public string tool { get; set; }
         public string verifier { get; set; }
 
-        public string Summary => Labels[tool] + " · Read only · No model\n" +
+        public bool ShelfPng => tool == "preview_shelf_png";
+        public string Summary => ShelfPng ?
+            "WebP → PNG · Preview only · No model\nReview the destination in Reflex Batch. Only Convert to PNG writes an image." :
+            Labels[tool] + " · Read only · No model\n" +
             "Up to 16 files in one local folder. Subfolders are excluded. " +
             (tool == "find_duplicate_content"
                 ? "Compares bytes of nonempty files with matching sizes, up to 1 MiB per file."
@@ -75,15 +78,19 @@ public static class FolderInspectionResult
     internal static Preview ReadPreview(string output)
     {
         var preview = new JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 4 }.Deserialize<Preview>(output);
-        if (preview?.schema == "reflexcore.folder.preview.v1")
+        if (preview?.schema == "reflexcore.selection.preview.v1")
         {
             if (preview.status == "unsupported" && preview.skill == null && preview.tool == null &&
                 preview.verifier == null && preview.version == 0) return null;
-            if (preview.status == "selection_required" && preview.version == 1 && preview.tool != null &&
-                Labels.ContainsKey(preview.tool) && preview.skill == "folder." + preview.tool &&
-                !String.IsNullOrEmpty(preview.verifier) && preview.verifier.Length <= 80) return preview;
+            if (preview.status == "selection_required" && preview.version == 1 &&
+                (preview.skill, preview.tool, preview.verifier) is
+                    ("folder.find_empty", "find_empty", "pinned_file_length_v1") or
+                    ("folder.find_largest", "find_largest", "pinned_file_size_maximum_v1") or
+                    ("folder.find_duplicate_content", "find_duplicate_content", "bounded_pinned_byte_equality_v1") or
+                    ("shelf.preview_webp_png", "preview_shelf_png", "shelf_webp_png_destination_v1"))
+                return preview;
         }
-        throw new InvalidDataException("Unexpected folder preview.");
+        throw new InvalidDataException("Unexpected skill preview.");
     }
 
     internal static string Failure(string error, bool resolving)

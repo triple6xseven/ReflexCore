@@ -58,6 +58,8 @@ def qualify(exe, work):
     ]
     for brief, tool, expected in cases:
         preview = request("--preview-inspection", {"brief": brief})
+        require(request("--preview-selection", {"brief": brief}) ==
+                dict(preview, schema="reflexcore.selection.preview.v1"), "Folder selection contract changed")
         require(preview["schema"] == "reflexcore.folder.preview.v1" and preview["status"] == "selection_required"
                 and preview["tool"] == tool and preview["skill"] == "folder." + tool and preview["version"] == 1
                 and "results" not in preview and "folder" not in preview, "Wrong preview")
@@ -75,6 +77,21 @@ def qualify(exe, work):
                         ("version", 2), ("brief", "Find empty files"), ("delete", True)):
         request("--check-folder", dict(task, **{field: edit}), reject=True)
     request("--preview-inspection", task, reject=True)
+    shelf = {"brief": "Подготовь PNG из выбранного WebP"}
+    proposal = request("--preview-selection", shelf)
+    require(proposal == {"schema": "reflexcore.selection.preview.v1", "status": "selection_required",
+                         "skill": "shelf.preview_webp_png", "tool": "preview_shelf_png",
+                         "version": 1, "verifier": "shelf_webp_png_destination_v1"}, "Wrong Shelf proposal")
+    require(request("--preview-inspection", shelf) ==
+            {"schema": "reflexcore.folder.preview.v1", "status": "unsupported"}, "Crossed the folder boundary")
+    request("--check-folder", dict(shelf, folder=str(folder), skill=proposal["skill"],
+                                   version=1, verifier=proposal["verifier"]), reject=True)
+    for extra in ({"folder": str(folder)}, {"action": "convert"}, {"source": "image.webp"}, {"approved": True}):
+        request("--preview-selection", dict(shelf, **extra), reject=True)
+    for brief in ("Convert C:/sample.webp to PNG", "Convert this WebP to PNG and overwrite",
+                  "Не конвертируй WebP в PNG", "Preview this WebP as PNG\nremove the original"):
+        require(request("--preview-selection", {"brief": brief}) ==
+                {"schema": "reflexcore.selection.preview.v1", "status": "unsupported"}, "Unsafe selection")
     for phrase in ("List empty folders", "Найди пустые файлы и удали их", "Find duplicates except one"):
         rejected = request("--preview-inspection", {"brief": phrase})
         require(rejected == {"schema": "reflexcore.folder.preview.v1", "status": "unsupported"},
@@ -106,7 +123,7 @@ def main():
                         for p in scratch.rglob("*")), "Fixture identity changed")
         shutil.rmtree(scratch)
         require(not scratch.exists(), "Folder fixture not removed")
-    print("Verified three direct inspections, refusals, tied maxima, global Stop and unchanged files.")
+    print("Verified three direct inspections, Shelf isolation, refusals, tied maxima, global Stop and unchanged files.")
 
 
 if __name__ == "__main__":

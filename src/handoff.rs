@@ -338,7 +338,9 @@ fn write_report(
     }
     let mut stage = scope::StagedFile::create(tmp).map_err(|_| Fault::Infrastructure)?;
     let identity = scope::file_identity(&stage.file).map_err(|_| Fault::PreconditionFailed)?;
-    stage.file.write_all(&encoded)
+    stage
+        .file
+        .write_all(&encoded)
         .and_then(|_| stage.file.sync_all())
         .map_err(|_| Fault::Infrastructure)?;
     m.write_us = elapsed(start);
@@ -432,7 +434,7 @@ pub(crate) fn run(args: &[String]) -> std::result::Result<(), Box<dyn Error>> {
         return owned_agent::run(Path::new(folder), model, clock);
     }
     if matches!(args, [mode] if matches!(mode.as_str(),
-        "--suggest-checklist" | "--inspect-folder" | "--preview-inspection" | "--check-folder"))
+        "--suggest-checklist" | "--inspect-folder" | "--preview-inspection" | "--preview-selection" | "--check-folder"))
     {
         if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
             return Err(Fault::PreconditionFailed.into());

@@ -15,6 +15,7 @@ pub(crate) enum Capability {
     OwnedArtifact,
     ReopenDisk,
     SelectedFilesystemScope,
+    SelectedShelfImage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, serde::Deserialize)]
@@ -28,6 +29,7 @@ pub(crate) enum Operation {
     FindEmpty,
     FindDuplicateContent,
     FindLargest,
+    PreviewShelfPng,
     SearchFilesystemSnapshot,
     InspectFilesystemEntry,
     SummarizeFilesystemStorage,
@@ -69,6 +71,16 @@ impl Skill {
             entry["contract_version"] = self.version.into();
             entry["permission"] = "read_selected_index_scope".into();
             entry["output"] = "reflexcore.files.snapshot.v1".into();
+        } else if self.operation == Operation::PreviewShelfPng {
+            entry["description"] = self.effect.into();
+            entry["status"] = "studio_preview_only".into();
+            entry["domain"] = "shelf".into();
+            entry["contract_version"] = self.version.into();
+            entry["permission"] = "review_selected_shelf_image".into();
+            entry["output"] = "reflexcore.selection.preview.v1".into();
+            if let Some(contract) = semantic::describe(self) {
+                entry["semantic"] = contract;
+            }
         } else if folder_skill(self.operation).is_some() {
             entry["description"] = self.effect.into();
             entry["status"] = "experimental_read_only".into();
@@ -181,6 +193,19 @@ pub(crate) const SKILLS: &[Skill] = &[
         "pinned_file_size_maximum_v1",
         Operation::FindLargest,
     ),
+    Skill {
+        id: "shelf.preview_webp_png",
+        version: 1,
+        category: "shelf",
+        from: "selected_webp_and_output_folder",
+        to: "reviewable_png_destination",
+        requires: &[Capability::SelectedShelfImage, Capability::ReopenDisk],
+        inputs: &["shelf_collection_item_revision", "selected_output_folder"],
+        effect: "Preview the PNG destination for one Shelf WebP in Reflex Batch",
+        verifier: "shelf_webp_png_destination_v1",
+        cost: 1,
+        operation: Operation::PreviewShelfPng,
+    },
     Skill {
         id: saved_text::ID,
         version: 1,

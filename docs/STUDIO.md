@@ -60,6 +60,15 @@ A local caller can opt in to a reference for a verified conversion and pass the 
 
 ## Convert WebP images
 
+**Preview a Shelf image in Agent** (development builds after Preview 6)
+
+1. In **Agent**, choose **Try: Preview WebP → PNG**. Open **Shelf**, select a single WebP and choose **Add to Batch**.
+2. Leave that one **From Shelf** row in **Reflex Batch**. Choose an existing output folder. Adjust the proposed naming and compression there.
+3. Use **Try: Preview WebP → PNG** again, or enter `Prepare a PNG from the selected WebP` in **Ask Reflex** and choose **Preview task**. Review the full destination, dimensions and source size. Changing the request clears its preview.
+4. Choose **Convert to PNG** only if you want to create that file. Studio rechecks the input and destination. If the file exists, choose another name or folder and preview again.
+
+The request uses the item you added from Shelf. Pasting a path or selecting a row in another window cannot substitute for that step. For multiple images or files from a picker, use **Preview conversion** directly in Batch.
+
 **Choose how to name the copies.** Keep **Original name** for the usual result, choose **01-name** for a numbered list or **Name and size** for pixel dimensions. Move a row up or down to change its number. Choose **Custom** to combine plain text with `{name}`, `{n}`, `{width}` and `{height}`. For example, the second item under `page-{n}-{width}x{height}` at 800 by 600 pixels becomes `page-02-800x600.png`. Leave off the extension. Only the new copies receive these names.
 
 Review the filenames in **Preview conversion**. Matching proposed names block the whole list. Add `{n}` to distinguish them. Changing the template or reordering the list requires another preview. During publication, a late collision still stops the batch and leaves completed files in place.

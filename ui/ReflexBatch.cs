@@ -19,6 +19,9 @@ public sealed partial class StudioWindow
 {
     Action stopReflexBatch;
     Func<BatchInput, bool> addShelfInput;
+    Func<long, string> previewAgentPng;
+    Action revokeAgentPng;
+    long batchRevision;
 
     sealed class BatchInput
     {
@@ -86,6 +89,7 @@ public sealed partial class StudioWindow
         progress.SetResourceReference(Control.ForegroundProperty, "Accent");
         AutomationProperties.SetName(progress, "Batch progress");
         BatchReceipt[] approvals = null;
+        bool agentPreview = false;
         CancellationTokenSource active = null;
         Border drop = null;
         Button clear = null, preview = null, convert = null, stop = null;
@@ -186,6 +190,37 @@ public sealed partial class StudioWindow
         };
         pattern.TextChanged += (_, _) => InvalidatePreview();
         stopReflexBatch = StopBatch;
+        // The resolver supplies no filenames or authority. Require the exact
+        // selection that existed before dispatch, including the output options.
+        previewAgentPng = revision =>
+        {
+            if (active != null) return "Reflex Batch is busy. Wait for it to finish and preview again.";
+            if (revision != batchRevision) return "Batch changed. Review the selection and preview the task again.";
+            if (inputs.Count == 0) return "Open Shelf, choose a WebP and click Add to Batch. Choose an output folder, then preview again.";
+            if (inputs.Count != 1 || !inputs[0].FromShelf)
+                return "Keep just one WebP added from Shelf in Reflex Batch, or use Preview conversion for the current list.";
+            section.IsExpanded = true;
+            if (String.IsNullOrWhiteSpace(output.Text))
+            {
+                output.BringIntoView();
+                return "Choose an output folder in Reflex Batch, then preview the task again.";
+            }
+            _ = ProcessBatch(false, fromAgent: true);
+            status.BringIntoView();
+            return "Review the current checks and proposed output in Reflex Batch.";
+        };
+        revokeAgentPng = () =>
+        {
+            // A new brief cannot revoke a manual preview or interrupt a
+            // separately confirmed conversion.
+            if (!agentPreview) return;
+            agentPreview = false;
+            if (active != null && !checkingShelf) { StopBatch(); return; }
+            approvals = null;
+            foreach (var detail in details) detail.Text = "";
+            status.Text = "Task changed. Preview the current selection again.";
+            Sync();
+        };
         addShelfInput = input =>
         {
             if (active != null || inputs.Count >= limit || inputs.Any(i =>
@@ -303,6 +338,8 @@ public sealed partial class StudioWindow
 
         void InvalidatePreview()
         {
+            batchRevision++;
+            agentPreview = false;
             if (active != null) { StopBatch(); return; }
             approvals = null;
             foreach (var detail in details) detail.Text = "";
@@ -348,6 +385,7 @@ public sealed partial class StudioWindow
         async Task ReviewShelf(bool remove)
         {
             if (active != null) return;
+            batchRevision++;
             using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             active = cancel;
             checkingShelf = true;
@@ -391,9 +429,11 @@ public sealed partial class StudioWindow
             finally { FinishOperation(); }
         }
 
-        async Task ProcessBatch(bool publish)
+        async Task ProcessBatch(bool publish, bool fromAgent = false)
         {
             if (active != null || inputs.Count == 0 || (publish && approvals == null)) return;
+            batchRevision++;
+            agentPreview = fromAgent;
             using var cancel = new CancellationTokenSource();
             active = cancel;
             var approved = approvals;
@@ -444,6 +484,7 @@ public sealed partial class StudioWindow
                     {
                         var receipt = await BatchFile(projectRoot, inputs[i], folder, mode, recipe, i + 1,
                             publish ? approved[i] : null, shelf?.Run, cancel.Token);
+                        if (!publish) cancel.Token.ThrowIfCancellationRequested();
                         if (receipt.Status == "failed") detail.Text = receipt.Reason;
                         else if (receipt.Status == "unconfirmed") detail.Text = "Unconfirmed. Check the output before retrying. " + receipt.Reason;
                         else if (!publish && targets.TryGetValue(receipt.Output, out int other))
@@ -461,6 +502,7 @@ public sealed partial class StudioWindow
                             string bytes = publish ? $" → {receipt.OutputBytes:N0} B" : "";
                             detail.Text = $"{(publish ? "Verified" : "Ready")} · {Path.GetFileName(receipt.Output)} · " +
                                 $"{receipt.Width} × {receipt.Height}{(receipt.Alpha ? " · alpha" : "")} · {receipt.SourceBytes:N0} B{bytes}";
+                            if (fromAgent) detail.Text += "\nProposed output " + receipt.Output;
                             if (shelf != null)
                             {
                                 try
@@ -524,7 +566,7 @@ public sealed partial class StudioWindow
         string source = input.Path;
         object wireSource = input.FromShelf ? new
         {
-            owner = await Task.Run(BatchShelf.InventoryOwner, token),
+            owner = await Task.Run(BatchShelf.ExistingOwner, token),
             revision = input.Revision, id = input.Collection, item = input.Item
         } : source;
         var request = new Dictionary<string, object>

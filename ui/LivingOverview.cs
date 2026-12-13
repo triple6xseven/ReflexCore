@@ -37,7 +37,7 @@ public sealed partial class StudioWindow
         if(!compact)
         {
             content.Children.Add(SectionTitle("Task composer","\uE945"));
-            Space(content, Detail("Find indexed files, check folders, or preview extension changes. English or Russian."), 4);
+            Space(content, Detail("Find indexed files, check folders or preview a Shelf WebP as PNG. English or Russian."), 4);
         }
         var line = new DockPanel();
         var input = new TextBox { MaxLength = 8192, MinHeight = 39 };
@@ -96,6 +96,15 @@ public sealed partial class StudioWindow
             });
             example.Margin = new Thickness(8, 0, 0, 0);
             samples.Children.Add(example);
+            var png = LivingButton("Try: Preview WebP → PNG", () =>
+            {
+                input.Text = "Preview this Shelf WebP as PNG";
+                input.Focus();
+                input.CaretIndex = input.Text.Length;
+                Preview();
+            });
+            png.Margin = new Thickness(8, 0, 0, 0);
+            samples.Children.Add(png);
         }
         Space(content, samples, 10);
         if(!compact)
