@@ -202,6 +202,24 @@ try {
         $detail = Wait-BatchControl $section 'Batch result plain.webp'
         if (!$convert.IsEnabled -or !$detail.Text.EndsWith("Proposed output $first\plain.png") -or
             (Test-Path "$first\plain.png")) { throw "Unverified Agent preview. $($status.Text) $($detail.Text)" }
+        # IsVisible alone includes a row just below a scroll viewport. Check
+        # the full wrapped destination and confirmation after layout settles.
+        [void]$window.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::ApplicationIdle,[Action]{})
+        foreach ($node in $detail,$convert) {
+            $bounds = $node.TransformToAncestor($window).TransformBounds(
+                [Windows.Rect]::new(0,0,$node.ActualWidth,$node.ActualHeight))
+            $viewport = [Windows.Rect]::new(0,0,$window.ActualWidth,$window.ActualHeight)
+            for ($p = $node; $p -and $p -ne $window; $p = [Windows.Media.VisualTreeHelper]::GetParent($p)) {
+                if ($p -is [Windows.Controls.ScrollContentPresenter]) {
+                    $viewport.Intersect($p.TransformToAncestor($window).TransformBounds(
+                        [Windows.Rect]::new(0,0,$p.ActualWidth,$p.ActualHeight)))
+                }
+            }
+            $viewport.Inflate(2,2)
+            if (!$node.IsVisible -or !$viewport.Contains($bounds)) {
+                throw "Batch review clipped at $($window.ActualWidth) x $($window.ActualHeight)."
+            }
+        }
     }
     Request-ShelfPreview
     Wait-ShelfProposal 'Keep just one'
@@ -269,11 +287,17 @@ try {
         Remove-Item -LiteralPath $plain
         [IO.File]::Move("$plain.held", $plain)
     }
+    $window.Width = 820
+    $window.Height = 590
+    $window.UpdateLayout()
     Request-ShelfPreview
     Assert-ProposedPng
     $ask.Text = 'Find empty files'
     if ($convert.IsEnabled) { throw 'An edited request retained its previous approval.' }
     $requestRu = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('0J/QvtC00LPQvtGC0L7QstGMIFBORyDQuNC3INCy0YvQsdGA0LDQvdC90L7Qs9C+IFdlYlA='))
+    $window.Width = 1280
+    $window.Height = 820
+    $window.UpdateLayout()
     $ask.Text = $requestRu
     Request-ShelfPreview (Wait-BatchControl $window 'Preview task')
     Assert-ProposedPng

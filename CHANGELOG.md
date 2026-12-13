@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Studio now shows the proposed PNG path and its confirmation together after an Agent preview. Previously the path could remain below the viewport even when the confirmation button was visible.
 - **Agent → Try: Preview WebP → PNG** checks one WebP added from Shelf and shows the proposed Batch destination. English and Russian requests support the same preview. Creating a file still requires **Convert to PNG**.
 - **Stop task** now cancels local Media Hunter image matching. Studio discards late results, distinguishes a stop request from confirmed exit and keeps a cancelled cache write from replacing saved vectors.
 - ReflexVision accepts only valid capture times, retires failed streams and limits the optional detector to one fresh retry after timeout. Studio coalesces updates while the reader continues on separate buffers. See [measurements and limitations](docs/BENCHMARKS.md#reflexvision-frame-delivery).

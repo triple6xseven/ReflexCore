@@ -152,6 +152,7 @@ public sealed partial class StudioWindow
         Space(panel, keep, 6);
         Space(panel, Detail("This conversion only. The first saved reference replaces your previous list.", 12), 2);
 
+        var review = new StackPanel();
         var actions = new WrapPanel();
         preview = LivingButton("Preview conversion", () => _ = ProcessBatch(false));
         convert = LivingButton("Convert to PNG", () => _ = ProcessBatch(true), true);
@@ -161,10 +162,11 @@ public sealed partial class StudioWindow
             button.Margin = new Thickness(0, 0, 7, 4);
             actions.Children.Add(button);
         }
-        Space(panel, actions, 6);
-        Space(panel, progress, 2);
-        Space(panel, status, 5);
-        Space(panel, new ScrollViewer { Content = rows, MaxHeight = 270, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 4);
+        Space(review, actions, 6);
+        Space(review, progress, 2);
+        Space(review, status, 5);
+        Space(review, new ScrollViewer { Content = rows, MaxHeight = 270, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 4);
+        panel.Children.Add(review);
         var shelfActions = new WrapPanel();
         check = LivingButton("Check saved results", () => _ = ReviewShelf(false));
         forget = LivingButton("Forget references", () => _ = ReviewShelf(true));
@@ -206,7 +208,6 @@ public sealed partial class StudioWindow
                 return "Choose an output folder in Reflex Batch, then preview the task again.";
             }
             _ = ProcessBatch(false, fromAgent: true);
-            status.BringIntoView();
             return "Review the current checks and proposed output in Reflex Batch.";
         };
         revokeAgentPng = () =>
@@ -549,6 +550,17 @@ public sealed partial class StudioWindow
             {
                 ReportBatch(publish, false, cancel.IsCancellationRequested, inputs.Count, completed, passed);
                 FinishOperation();
+            }
+            if (fromAgent && !cancel.IsCancellationRequested && agentPreview)
+            {
+                // The path can wrap after the worker finishes. Reveal the row and
+                // its confirmation together, only for the same visible proposal.
+                long revision = batchRevision;
+                _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (revision == batchRevision && agentPreview && active == null && review.IsVisible)
+                        review.BringIntoView();
+                }));
             }
         }
     }
