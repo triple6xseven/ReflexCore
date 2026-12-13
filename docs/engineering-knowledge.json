@@ -3,6 +3,19 @@
   "routes": [
     {
       "component": "universal",
+      "topic": "webp-profile-previews",
+      "shard": "universal-01",
+      "keys": [
+        "src/batch.rs",
+        "tasks/MediaUhdFixture.mjs",
+        "src/batch/shelf/inventory/thumbnail.rs"
+      ],
+      "record_ids": [
+        "webp-profile-previews-01"
+      ]
+    },
+    {
+      "component": "universal",
       "topic": "semantic-folder-discovery",
       "shard": "universal-01",
       "keys": [

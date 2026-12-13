@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import * as zlib from "node:zlib";
 import { uhdSailboat } from "./MediaSubjectFixtures.mjs";
-import { verifyUhdReceipts } from "./MediaUhdFixture.mjs";
+import { uhdWebpFixtures, verifyUhdReceipts } from "./MediaUhdFixture.mjs";
 
 const args = process.argv.slice(2);
 assert.ok(args.length === 0 || (args.length === 1 && ["--studio", "--installed", "--inventory"].includes(args[0])),
@@ -816,11 +816,18 @@ try {
         const type = "image/" + ext;
         const [prefix, payload] = originals[i].split(",");
         assert.equal(prefix, "data:" + type + ";base64");
-        photos.set("/review-uhd." + ext, { type, body: Buffer.from(payload, "base64") });
+        const body = Buffer.from(payload, "base64");
+        if (ext === "webp") {
+          const { plain, tagged } = uhdWebpFixtures(body);
+          photos.set("/review-uhd.webp", { type, body: plain });
+          if (tagged) photos.set("/review-uhd-icc.webp", { type, body: tagged });
+        } else photos.set("/review-uhd." + ext, { type, body });
       }
       const firstRequest = automaticFetches.length;
+      const expected = ["/review-uhd.jpeg", "/review-uhd.png", "/review-uhd.webp"];
+      if (photos.has("/review-uhd-icc.webp")) expected.push("/review-uhd-icc.webp");
       await command("auto-enable", { origin, folder: uhd, min_width: 2160, extension: id, token, include_photos: true,
-        filter: { min_height: 2160, shape: "any", max_images: 3, uhd: true } });
+        filter: { min_height: 2160, shape: "any", max_images: expected.length, uhd: true } });
       const enabled = await openPopup(page);
       await watchButton(enabled, "#png-watch", "Watching this page.");
       await closePopup(enabled);
@@ -828,13 +835,14 @@ try {
       await insert("/review-uhd.png", 3840, 2, 2160);
       await insert("/review-uhd.jpeg", 2160, 1, 3840);
       await insert("/review-uhd.webp", 3840, 1, 2160);
+      if (photos.has("/review-uhd-icc.webp")) await insert("/review-uhd-icc.webp", 3840, 1, 2160);
       const jobs = await eventually(async () => {
         const state = await command("media-status");
         const large = state.jobs.filter(job => job.width * job.height === 3840 * 2160);
-        if (!state.active && large.length === 3 && large.every(job => job.status === "verified")) return large;
+        if (!state.active && large.length === expected.length && large.every(job => job.status === "verified")) return large;
         await delay(120);
       }, 25_000);
-      assert.deepEqual(automaticFetches.slice(firstRequest).sort(), ["/review-uhd.jpeg", "/review-uhd.png", "/review-uhd.webp"]);
+      assert.deepEqual(automaticFetches.slice(firstRequest).sort(), expected.sort());
       await verifyUhdReceipts(host, mediaEnv, interrupt.signal, uhd, jobs, photos);
       await command("auto-disable");
     } finally {
