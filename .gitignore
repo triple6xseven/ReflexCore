@@ -21,6 +21,7 @@
 *.gguf
 /tasks/*
 !/tasks/MediaSubjectFixtures.mjs
+!/tasks/MediaViewHelpers.ps1
 !/tasks/Test-MediaSubjects.mjs
 !/tasks/Test-MediaSubjects.ps1
 !/tasks/Compare-LocalModels.ps1

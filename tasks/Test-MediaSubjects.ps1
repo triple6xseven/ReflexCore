@@ -1,0 +1,376 @@
+# Windows PowerShell 5.1 -STA. Use a protected main binary only.
+# Optional -Photographs points to the pinned public test dataset, never a personal photo library.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$RuntimeRoot,
+    [Parameter(Mandatory)][string]$ModelSource,
+    [string]$Photographs,
+    [string]$ViewEvidence
+)
+$ErrorActionPreference = 'Stop'
+if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start with -STA.' }
+. (Join-Path $PSScriptRoot 'MediaViewHelpers.ps1')
+$root = (Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
+$studio = Join-Path $root 'ui\bin\Release\net48\ReflexCore.Studio.dll'
+if (!(Test-Path -LiteralPath $studio)) { $studio = Join-Path $root 'tools\bin\Release\net48\ReflexCore.Studio.dll' }
+$exe = Join-Path $root 'target\release\reflexcore.exe'
+$hashes = @(Get-FileHash -LiteralPath $studio,$exe)
+$source = (Resolve-Path -LiteralPath $ModelSource).ProviderPath
+$base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ReflexCore\testing'
+foreach ($dir in @((Split-Path -Parent $base), $base, $source)) {
+    if ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected test root.' }
+}
+$scratch = Join-Path $base ('media-subjects-' + [guid]::NewGuid().ToString('N'))
+$approved = Join-Path $scratch 'ReflexCore'
+$models = Join-Path $approved 'Models\media-clip-multi-v1'
+$journal = Join-Path $approved 'MediaHunter\queue.bin'
+$cache = Join-Path $approved 'MediaHunter\subject-cache.bin'
+$assets = @('vision_model_quantized.onnx','model_quint8_avx2.onnx','model.safetensors','vocab.txt')
+$old = @{}
+foreach ($key in 'LOCALAPPDATA','APPDATA','TEMP','TMP','REFLEXCORE_COMPANION_DIRECTORY','REFLEXCORE_FILE_INTELLIGENCE_DISABLED','REFLEX_TEST_PHOTOS') {
+    $old[$key] = [Environment]::GetEnvironmentVariable($key)
+}
+$timings = [Collections.Generic.List[object]]::new()
+$results = [Collections.Generic.List[object]]::new()
+$utf8 = [Text.UTF8Encoding]::new($false,$true)
+$server = $null
+$window = $tabs = $app = $null
+$before = (Get-PSDrive C).Free
+
+function Invoke-SubjectWorker([string]$Operation, $Request, [switch]$Cancel) {
+    $s = [Diagnostics.ProcessStartInfo]::new($exe,"browser $Operation")
+    $s.WorkingDirectory = $scratch
+    $s.UseShellExecute = $false
+    $s.CreateNoWindow = $true
+    $s.RedirectStandardInput = $s.RedirectStandardOutput = $s.RedirectStandardError = $true
+    $s.StandardOutputEncoding = $utf8
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $proc = [Diagnostics.Process]::Start($s)
+    try {
+        $line = $proc.StandardOutput.ReadToEndAsync()
+        $messages = $proc.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+        if ($Request) {
+            $bytes = $utf8.GetBytes(($Request | ConvertTo-Json -Depth 6 -Compress) + [Environment]::NewLine)
+            $proc.StandardInput.BaseStream.Write($bytes,0,$bytes.Length)
+            $proc.StandardInput.BaseStream.Flush()
+        }
+        if ($Cancel -or $Operation -notin 'media-rank','save-png') { $proc.StandardInput.Close() }
+        [long]$peak = [long]$privateBytes = 0
+        while (!$proc.WaitForExit(20)) {
+            if ($clock.Elapsed.TotalSeconds -gt 75) { throw "Timeout for $Operation." }
+            $proc.Refresh()
+            if (!$proc.HasExited) {
+                try {
+                    $peak = [Math]::Max($peak,$proc.PeakWorkingSet64)
+                    $privateBytes = [Math]::Max($privateBytes,$proc.PrivateMemorySize64)
+                } catch [InvalidOperationException] { if (!$proc.HasExited) { throw } }
+            }
+        }
+        $clock.Stop()
+        [void]$messages.GetAwaiter().GetResult()
+        $body = $line.GetAwaiter().GetResult()
+        if ($proc.ExitCode -ne 0 -or $body.Length -gt 131072) { throw "Invalid $Operation exit or response size." }
+        $data = $body | ConvertFrom-Json
+        if ($Operation -eq 'media-rank' -and $data.status -eq 'ok') {
+            if ($body.Contains($scratch) -or $body.Contains($Request.include) -or $body.Contains('127.0.0.1') -or
+                $data.encoded + $data.reused -ne $data.rows.Count -or
+                $data.rows.Count + $data.unavailable.Count -ne $Request.ids.Count) { throw 'Inconsistent or excessive ranking response.' }
+            $timings.Add([ordered]@{ encoded=$data.encoded; reused=$data.reused; native_ms=$data.elapsed_ms;
+                text_ms=$data.text_ms; wall_ms=[Math]::Round($clock.Elapsed.TotalMilliseconds,2);
+                process_cpu_ms=$proc.TotalProcessorTime.TotalMilliseconds; peak_ws=$peak; max_sampled_private=$privateBytes })
+        }
+        return $data
+    } finally {
+        if (!$proc.HasExited -and $proc.Path -ieq $exe) { $proc.Kill(); $proc.WaitForExit() }
+        $proc.Dispose()
+    }
+}
+
+function Assert-SubjectScores($Data, $Query) {
+    if ($Data.status -cne 'ok' -or $Data.rows.Count -ne $Query.ids.Count -or $Data.unavailable.Count) {
+        throw "Scoring failed. $($Data.reason)"
+    }
+    $seen = @{}
+    $last = 1000001
+    foreach ($row in $Data.rows) {
+        if ($row.id -cnotin $Query.ids -or $seen.ContainsKey($row.id) -or $row.score -gt $last -or
+            ($null -ne $row.against) -ne ($null -ne $Query.exclude) -or
+            $row.keep -ne ($row.score -ge ($Query.minimum * 1000) -and (!$Query.exclude -or $row.score -gt $row.against))) {
+            throw 'Invalid selection, competing score, order or ranking decision.'
+        }
+        $seen[$row.id] = $true
+        $last = $row.score
+    }
+}
+
+function Invoke-SubjectsView {
+    $script:app = [Windows.Application]::new()
+    $app.ShutdownMode = 'OnExplicitShutdown'
+    $script:priorContext = [Threading.SynchronizationContext]::Current
+    [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
+    $script:tabs = [Windows.Forms.TabControl]::new()
+    for ($i=0; $i -lt 8; $i++) { [void]$tabs.TabPages.Add([Windows.Forms.TabPage]::new()) }
+    $script:window = [ReflexCore.Studio.StudioWindow]::new($tabs, '', [Action[string]]{param($s)}, [Action]{},
+        [Func[string]]{'Idle'}, $root, [ReflexCore.Studio.StudioActions]::new(), $false, $false)
+    $window.ShowActivated = $window.ShowInTaskbar = $false
+    $window.Show()
+    Invoke-ViewButton (Wait-MediaControl $window 'Agent')
+    $section = Wait-MediaControl $window 'Media Hunter queue'
+    $section.IsExpanded = $true
+    $section.BringIntoView()
+    $filter = Wait-MediaControl $section 'Filter media by filename'
+    $filter.Text = 's1.png'
+    $area = Wait-MediaControl $section 'Match by subject'
+    $area.IsExpanded = $true
+    $area.BringIntoView()
+    $text = Wait-MediaControl $area 'Find images of'
+    $exclude = Wait-MediaControl $area 'Exclude (optional)'
+    $remember = Wait-MediaControl $area 'Remember image vectors'
+    $status = Wait-MediaControl $area 'Subject match status'
+    if ($remember.IsChecked) { throw 'Persistent cache must be explicit.' }
+    $text.Text = $fixture.expected[1].words[0]
+    $exclude.Text = $fixture.expected[0].words[0]
+    $remember.IsChecked = $true
+    $match = Wait-MediaControl $area 'Match images'
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-ViewButton $match
+    try { $label = Wait-MediaControl $area 'Subject match: s1.png' } catch { throw "Missing subject preview. $($status.Text)" }
+    $latency = $clock.ElapsedMilliseconds
+    $offer = Wait-MediaControl $area 'Add subject match to Shelf: s1.png'
+    if ($label.Text -notmatch 'Exclusion' -or $label.Parent.Children[0].Source.PixelWidth -le 0 -or
+        $status.Text -notmatch '1 scored' -or !$offer.IsEnabled) { throw 'Missing image or unexpected candidate count.' }
+    if ($ViewEvidence) {
+        # Render only the owned control tree, with a generated input and no window capture.
+        $area.BringIntoView()
+        $area.UpdateLayout()
+        $width = [int][Math]::Ceiling($area.ActualWidth)
+        $height = [int][Math]::Ceiling($area.ActualHeight)
+        $art = [Windows.Media.DrawingVisual]::new()
+        $drawing = $art.RenderOpen()
+        $rect = [Windows.Rect]::new(0,0,$width,$height)
+        $drawing.DrawRectangle($window.Background,$null,$rect)
+        $drawing.DrawRectangle([Windows.Media.VisualBrush]::new($area),$null,$rect)
+        $drawing.Close()
+        $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new($width,$height,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+        $bitmap.Render($art)
+        $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+        $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+        $file = [IO.File]::Open($ViewEvidence,'CreateNew','Write','None')
+        try { $png.Save($file) } finally { $file.Dispose() }
+    }
+    Invoke-ViewButton $offer
+    $shelves = @($window.OwnedWindows | Where-Object Title -ceq 'Reflex Shelf')
+    if ($shelves.Count -ne 1) { throw 'Expected an owned Shelf.' }
+    $shelf = $shelves[0]
+    if ((Wait-MediaControl $shelf 'Pending download').Text -cne 's1.png') { throw 'Incorrect offered receipt.' }
+    (Wait-MediaControl $shelf 'Collection name').Text = 'Reviewed matches'
+    Invoke-ViewButton (Wait-MediaControl $shelf 'Create collection')
+    $accept = Wait-MediaControl $shelf 'Add download to collection'
+    if ((Wait-MediaControl $shelf 'Shelf files').Items.Count) { throw 'A score added a file before approval.' }
+    Invoke-ViewButton $accept
+    [void](Wait-MediaControl $shelf 'Refresh Shelf')
+    $entries = (Wait-MediaControl $shelf 'Shelf files').Items
+    if ($entries.Count -ne 1 -or ![Windows.Automation.AutomationProperties]::GetName($entries[0]).StartsWith('s1.png ') -or
+        !(Wait-MediaControl $shelf 'Shelf widget status').Text.StartsWith('Download verified')) { throw 'Shelf did not verify the selected image.' }
+    Invoke-ViewButton (Wait-MediaControl $shelf 'Preview image')
+    $bitmap = (Wait-MediaControl $shelf 'Selected image preview').Source
+    if (!$bitmap.IsFrozen -or $bitmap.PixelWidth -ne 160 -or $bitmap.PixelHeight -ne 160) { throw 'Wrong independently decoded Shelf preview.' }
+    $shelf.Close()
+    $filter.Text = 's2.png'
+    if ((Find-MediaControl $area 'Subject match: s1.png') -or $status.Text -notmatch 'selection changed') {
+        throw 'A completed match survived a different selection.'
+    }
+    $filter.Text = ''
+    Invoke-ViewButton $match
+    Invoke-ViewButton (Wait-MediaControl $area 'Cancel matching')
+    [void](Wait-MediaControl $area 'Match images')
+    if ($status.Text -cne 'Matching cancelled.') { throw "Cancellation unconfirmed. $($status.Text)" }
+    Invoke-ViewButton $match
+    $filter.Text = 's0.png'
+    [void](Wait-MediaControl $area 'Match images')
+    if ($status.Text -notmatch 'selection changed' -or (Find-MediaControl $area 'Subject match: s1.png')) {
+        throw 'Stale in-flight selection accepted.'
+    }
+    Invoke-ViewButton (Wait-MediaControl $area 'Clear saved vectors')
+    [void](Wait-MediaControl $area 'Match images')
+    if ($remember.IsChecked -or $status.Text -notmatch 'No saved vectors remain') { throw 'Cache clearing unconfirmed.' }
+    [ordered]@{ preview=$true; shelf_offer=$true; shelf_verified=$true; stale_view_refused=$true; stale_inflight_refused=$true;
+        cancelled=$true; cleared=$true; input_to_preview_ms=$latency }
+}
+
+Write-Host "Owned subject profile: $scratch"
+[void](New-Item -ItemType Directory -Path $scratch)
+try {
+    $env:LOCALAPPDATA = $env:APPDATA = $env:TEMP = $env:TMP = $scratch
+    $env:REFLEXCORE_COMPANION_DIRECTORY = Join-Path $scratch 'companion3d'
+    $env:REFLEXCORE_FILE_INTELLIGENCE_DISABLED = '1'
+    $env:REFLEX_TEST_PHOTOS = $Photographs
+    $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+    $start = [Diagnostics.ProcessStartInfo]::new($node, ('"' + (Join-Path $PSScriptRoot 'Test-MediaSubjects.mjs') + '"'))
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.WorkingDirectory = $scratch
+    $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = $utf8
+    $server = [Diagnostics.Process]::Start($start)
+    $ready = $server.StandardOutput.ReadLineAsync()
+    if (!$ready.Wait(12000)) { throw 'Owned source did not start.' }
+    $fixture = $ready.Result | ConvertFrom-Json
+    if ($fixture.port -lt 1024 -or $fixture.port -gt 65535 -or $fixture.expected.Count -notin 13,21) { throw 'Invalid source.' }
+    foreach ($example in $fixture.expected) {
+        if ($example.name -cnotmatch '^(s[0-9]{1,2}|p[0-7]|copy)\.(png|jpg)$') { throw 'Unexpected example.' }
+        $dest = Join-Path $scratch $example.name
+        $data = @{url="http://127.0.0.1:$($fixture.port)/$($example.name)";output=$dest;width=$example.width;height=$example.height}
+        $reply = Invoke-SubjectWorker 'save-png' $data
+        if ($reply.status -cne 'verified' -or $reply.sha256 -cne $example.sha256 -or
+            (Get-FileHash -LiteralPath $dest).Hash -ine $example.sha256) { throw "Original $($example.name) failed verification. $($reply.reason)" }
+    }
+    $queue = Invoke-SubjectWorker 'media-status'
+    $journalBefore = (Get-FileHash -LiteralPath $journal).Hash
+    $byName = @{}
+    foreach ($job in $queue.jobs) {
+        if ($job.status -cne 'verified' -or $byName.ContainsKey($job.name)) { throw 'Queue receipt not unique.' }
+        $byName[$job.name] = $job.id
+    }
+    $drawingIds = @($fixture.expected[0..12] | ForEach-Object { $byName[$_.name] })
+    $query = @{ids=$drawingIds; include=$fixture.expected[1].words[0]; exclude=$null; minimum=270; remember=$true}
+    $missing = Invoke-SubjectWorker 'media-rank' $query
+    if ($missing.status -cne 'failed' -or $missing.reason -notmatch 'image model') { throw 'Unexpected success without the model.' }
+    [void](New-Item -ItemType Directory -Path $models)
+    $sourceHashes = @{}
+    foreach ($name in $assets) {
+        $path = Join-Path $source $name
+        if (!(Test-Path -LiteralPath $path)) {
+            $part = if ($name -eq $assets[0]) { 'b32' } else { 'mult' }
+            $path = Join-Path (Join-Path $source $part) $name
+        }
+        $sourceHashes[$path] = (Get-FileHash -LiteralPath $path).Hash
+        $link = Join-Path $models $name
+        if ($name -ceq 'vocab.txt') {
+            # Same length, deliberately wrong digest. Never open a hard link for writing.
+            $bytes = [byte[]]::new((Get-Item -LiteralPath $path).Length)
+            [IO.File]::WriteAllBytes($link,$bytes)
+            $bad = Invoke-SubjectWorker 'media-rank' $query
+            if ($bad.status -cne 'failed' -or $bad.reason -notmatch 'image model') { throw 'Model identity not verified.' }
+            Remove-Item -LiteralPath $link
+        }
+        [void](New-Item -ItemType HardLink -Path $link -Target $path)
+    }
+    $cancel = Invoke-SubjectWorker 'media-rank' $query -Cancel
+    if ($cancel.status -cne 'failed' -or $cancel.reason -notmatch 'cancel' -or (Test-Path -LiteralPath $cache)) {
+        throw 'Owner EOF did not stop comparison before cache publication.'
+    }
+    $first = Invoke-SubjectWorker 'media-rank' $query
+    Assert-SubjectScores $first $query
+    if (!$first.remembered -or $first.encoded -ne 12 -or $first.reused -ne 1 -or
+        $first.rows[0].id -cne $drawingIds[1] -or $first.rows[1].id -cne $drawingIds[12] -or
+        !$first.rows[0].keep -or $first.rows[0].score -ne $first.rows[1].score) {
+        throw 'Unexpected first match, duplicate order or cache contents.'
+    }
+    $positive = @{}
+    foreach ($row in $first.rows) { $positive[$row.id] = $row.score }
+    $query.include = $fixture.expected[0].words[0]
+    $second = Invoke-SubjectWorker 'media-rank' $query
+    Assert-SubjectScores $second $query
+    $negative = @{}
+    foreach ($row in $second.rows) { $negative[$row.id] = $row.score }
+    $query.include = $fixture.expected[1].words[0]
+    $query.exclude = $fixture.expected[0].words[0]
+    $query.minimum = 200
+    $third = Invoke-SubjectWorker 'media-rank' $query
+    Assert-SubjectScores $third $query
+    $competing = 0
+    foreach ($row in $third.rows) {
+        if ([Math]::Abs($row.score - $positive[$row.id]) -gt 50 -or [Math]::Abs($row.against - $negative[$row.id]) -gt 50) {
+            throw 'Separate queries disagree with the paired scores.'
+        }
+        if ($row.score -ge 200000 -and !$row.keep) { $competing++ }
+    }
+    if (!$competing -or $third.encoded -or $third.reused -ne 13) { throw 'No witnessed exclusion or cache reuse.' }
+    $copy = Join-Path $scratch 'copy.png'
+    $held = Join-Path $scratch 'held.png'
+    [IO.File]::Move($copy,$held)
+    try {
+        [IO.File]::Copy($held,$copy,$false)
+        $stale = Invoke-SubjectWorker 'media-rank' $query
+        if ($stale.status -cne 'ok' -or $stale.unavailable.Count -ne 1 -or
+            $stale.unavailable[0] -cne $byName['copy.png'] -or $stale.rows.Count -ne 12) { throw 'Cache trusted a replacement.' }
+    } finally {
+        if ((Test-Path -LiteralPath $copy) -and (Get-FileHash $copy).Hash -ieq $fixture.expected[12].sha256) {
+            Remove-Item -LiteralPath $copy
+        }
+        [IO.File]::Move($held,$copy)
+    }
+    $cacheBytes = (Get-Item -LiteralPath $cache).Length
+    if ($Photographs) {
+        $photos = @($fixture.expected | Where-Object name -like 'p*')
+        if ($photos.Count -ne 8) { throw 'Missing held-out set.' }
+        $query.ids = @($photos | ForEach-Object { $byName[$_.name] })
+        $query.minimum = 270
+        $query.exclude = $null
+        foreach ($lang in 0..3) {
+            foreach ($example in $photos) {
+                $query.include = $example.words[$lang]
+                $run = Invoke-SubjectWorker 'media-rank' $query
+                Assert-SubjectScores $run $query
+                $expected = $byName[$example.name]
+                $answers = @($run.rows | Where-Object keep)
+                $results.Add([ordered]@{
+                    language=@('en','ru','uk','pl')[$lang]; sample=$example.name;
+                    top1=$run.rows[0].id -ceq $expected; top3=$expected -cin $run.rows[0..2].id;
+                    retained=$expected -cin $answers.id; kept=$answers.Count;
+                    scores=@($query.ids | ForEach-Object { $key=$_; ($run.rows | Where-Object id -CEQ $key).score })
+                })
+            }
+        }
+    }
+
+    Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework,System.Xaml,System.Windows.Forms,WindowsFormsIntegration
+    [void][Reflection.Assembly]::LoadFrom($studio)
+    $view = Invoke-SubjectsView
+    $query.ids = @($drawingIds[0])
+    $query.include = $fixture.expected[0].words[0]
+    $query.exclude = $null
+    $query.remember = $true
+    $probe = Invoke-SubjectWorker 'media-rank' $query
+    Assert-SubjectScores $probe $query
+    if ($probe.encoded -ne 1 -or $probe.reused) { throw 'An embedding survived cache clearing.' }
+    $server.StandardInput.Close()
+    if (!$server.WaitForExit(5000) -or $server.ExitCode -ne 0) { throw 'Source did not close.' }
+    $received = ($server.StandardOutput.ReadLine() | ConvertFrom-Json).requests
+    if (($received -join ',') -cne ($fixture.expected.name -join ',') -or
+        (Get-FileHash -LiteralPath $journal).Hash -cne $journalBefore) { throw 'Unexpected HTTP request or queue change.' }
+    foreach ($sample in $fixture.expected) {
+        if ((Get-FileHash -LiteralPath (Join-Path $scratch $sample.name)).Hash -ine $sample.sha256) { throw 'Source changed.' }
+    }
+    foreach ($path in $sourceHashes.Keys) {
+        if ((Get-FileHash -LiteralPath $path).Hash -cne $sourceHashes[$path]) { throw 'Model asset changed.' }
+    }
+    foreach ($artifact in $hashes) {
+        if ((Get-FileHash -LiteralPath $artifact.Path).Hash -cne $artifact.Hash) { throw 'Build changed.' }
+    }
+} finally {
+    if ($server) {
+        if (!$server.HasExited -and $server.Path -ieq $node) { $server.Kill(); $server.WaitForExit() }
+        $server.Dispose()
+    }
+    if ($window) { $window.Close() }
+    if ($tabs) { $tabs.Dispose() }
+    if ($app) { $app.Shutdown(); [Threading.SynchronizationContext]::SetSynchronizationContext($priorContext) }
+    foreach ($key in $old.Keys) { [Environment]::SetEnvironmentVariable($key,$old[$key]) }
+    if ((Resolve-Path -LiteralPath $scratch).ProviderPath -cne $scratch -or (Split-Path -Parent $scratch) -cne $base -or
+        (Split-Path -Leaf $scratch) -cnotmatch '^media-subjects-[0-9a-f]{32}$' -or
+        ((Get-Item -LiteralPath $scratch -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-ChildItem -LiteralPath $scratch -Force -Recurse -Attributes ReparsePoint)) {
+        throw 'Refusing to clean a redirected profile.'
+    }
+    Remove-Item -LiteralPath $scratch -Recurse -Force
+}
+[ordered]@{
+    path=$scratch; status='passed'; studio=$hashes[0].Hash; native=$hashes[1].Hash;
+    worker_samples=$timings.ToArray(); photo_results=$results.ToArray(); view=$view;
+    verified=$received.Count; cache_bytes=$cacheBytes; competing_exclusions=$competing;
+    model_mismatch_refused=$true; owner_eof_cancelled=$true; queue_unchanged=$true; files_unchanged=$true;
+    extra_requests=0; cached_replacement_refused=$true; cache_reset_confirmed=$true;
+    scratch_removed=!(Test-Path -LiteralPath $scratch); free_before=$before; free_after=(Get-PSDrive C).Free
+} | ConvertTo-Json -Depth 7
