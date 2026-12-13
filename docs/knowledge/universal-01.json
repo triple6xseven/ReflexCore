@@ -2,6 +2,63 @@
   "schema": 1,
   "records": [
     {
+      "id": "semantic-shelf-preview-01",
+      "component": "universal",
+      "topic": "semantic-shelf-preview",
+      "kind": "contract",
+      "statement": "Selection preview proposes an operation only. One WebP transferred from Shelf and explicit Batch options bind the source and destination. Conversion requires a separate click and fresh proof.",
+      "rationale": "Do not infer file authority from text, a picker input or a current browser tab. Reject a changed selection, missing owner or occupied target. Keep the original folder protocol folder-only.",
+      "reference": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+      "commit": "35bee2e8fc0e23b6f0f0f183cbf41bc30bac95e5",
+      "dependencies": [
+        "src/skill_registry/semantic.rs",
+        "ui/AgentFolderCheck.cs",
+        "ui/ReflexBatch.cs",
+        "ui/BatchShelf.cs",
+        "src/batch.rs",
+        "src/batch/shelf/inventory.rs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "subject-match-cancellation-01",
+      "component": "universal",
+      "topic": "subject-match-cancellation",
+      "kind": "regression",
+      "statement": "Studio Stop cancels local subject matching and suppresses late results. The native cache checks owner loss after serialization and before atomic publication. Confirm worker exit before retry.",
+      "rationale": "The original header Stop allowed a match and an optional vector write. A completed cache commit can precede cancellation. Do not equate dismissal, owner EOF, timeout and confirmed exit.",
+      "reference": "docs/CHROME-LOCAL-PAGE.md",
+      "commit": "182e775fc1c3118eafa024b136daa51166a69731",
+      "dependencies": [
+        "ui/BrowserMediaSubjects.cs",
+        "ui/StudioWindow.cs",
+        "src/browser_media/journal.rs",
+        "src/browser_media/queue/subjects.rs",
+        "ui/BrowserImage.cs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "vision-frame-lifecycle-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Offer the latest eligible frame to Studio without holding the capture reader lock during a UI callback. Validate identity, time and geometry independently. Retire the exact detector worker before a bounded retry.",
+      "rationale": "A presentation can retain an unchanged image without fresh evidence. Timer and event measurements have different boundaries. Keep future timestamps rejected and report unconfirmed retirement.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "be1d6710eb5d237edee473a4268dbc435a2f3de0",
+      "dependencies": [
+        "src/bin/reflex-vision-capture/wgc.rs",
+        "tools/ReflexVision-WindowSession.cs",
+        "tools/ReflexVision-PersonSession.cs",
+        "ui/VisionFrameDispatch.cs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
       "id": "webp-profile-previews-01",
       "component": "universal",
       "topic": "webp-profile-previews",
