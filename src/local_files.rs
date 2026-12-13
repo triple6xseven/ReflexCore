@@ -400,10 +400,14 @@ impl StagedFile {
         self.rename_open_file(output, false)
     }
 
-    /// The only replaceable target is the adjacent private queue journal.
-    /// No operation can request replacement of an arbitrary output.
+    /// Only fixed adjacent private records can be replaced. No operation
+    /// accepts an arbitrary replacement target from a caller.
     pub(crate) fn commit_media_history(&mut self) -> io::Result<()> {
         self.rename_open_file(&self.path.with_file_name("queue.bin"), true)
+    }
+
+    pub(crate) fn commit_subject_cache(&mut self, replacing: bool) -> io::Result<()> {
+        self.rename_open_file(&self.path.with_file_name("subject-cache.bin"), replacing)
     }
 
     fn rename_open_file(&mut self, output: &Path, replace: bool) -> io::Result<()> {
@@ -411,7 +415,7 @@ impl StagedFile {
         let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
         let mut words = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
         let record = words.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-        // Only the internal media journal allows replacement. The flexible
+        // Only internal media records allow replacement. The flexible
         // UTF-16 name stays inside the allocation until the system call returns.
         unsafe {
             (*record).Anonymous.ReplaceIfExists = replace;

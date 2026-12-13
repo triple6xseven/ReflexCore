@@ -7,6 +7,7 @@ use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_
 
 mod store;
 mod thumbnail;
+pub(crate) use thumbnail::subject_pixels;
 
 const FILE_SCHEMA: &str = "reflexcore.shelf.file.v1";
 const MAX_FILE: u64 = 64 * 1024 * 1024;

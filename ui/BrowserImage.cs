@@ -86,7 +86,12 @@ public sealed partial class StudioWindow
         try
         {
             var response = ReadText(worker.StandardOutput, limit);
-            var errors = ReadText(worker.StandardError, 4096);
+            // Windows ML can write native CPU topology diagnostics. Drain
+            // them privately. Rank still requires a successful exit and a
+            // complete, identity-checked response on the typed channel.
+            bool matching = operation == "media-rank";
+            var errors = matching ? null : ReadText(worker.StandardError, 4096);
+            var diagnostics = matching ? worker.StandardError.BaseStream.CopyToAsync(Stream.Null) : Task.CompletedTask;
             if (request != null)
             {
                 await input.WriteAsync(request, 0, request.Length, token);
@@ -94,13 +99,13 @@ public sealed partial class StudioWindow
             }
             // Foreground saves and conversions keep stdin open as the
             // cancellation lease. Queue control requests close it immediately.
-            if (operation is not ("save-png" or "webp-png")) input.Dispose();
+            if (operation is not ("save-png" or "webp-png" or "media-rank")) input.Dispose();
             using var registration = token.Register(() => input.Dispose());
             bool exited = await Task.Run(() =>
             {
-                if (operation is not ("shelf-inventory" or "media-thumbnail")) return worker.WaitForExit(timeout);
-                // One-shot lookups close stdin after the request. The caller
-                // can still cancel a preview or abandon a committed edit.
+                if (operation is not ("shelf-inventory" or "media-thumbnail" or "media-rank")) return worker.WaitForExit(timeout);
+                // Poll the owned process while a lookup is cancellable.
+                // Matching also keeps its owner pipe open until completion.
                 var elapsed = Stopwatch.StartNew();
                 while (!worker.WaitForExit(100))
                 {
@@ -109,8 +114,9 @@ public sealed partial class StudioWindow
                 }
                 return true;
             });
-            if (!exited || worker.ExitCode != 0 || !String.IsNullOrEmpty(await errors))
+            if (!exited || worker.ExitCode != 0 || (errors != null && !String.IsNullOrEmpty(await errors)))
                 throw new IOException();
+            await diagnostics;
             return await response;
         }
         finally

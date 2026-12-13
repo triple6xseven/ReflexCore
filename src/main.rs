@@ -97,6 +97,8 @@ COMMANDS:
   browser save-png  Save one approved PNG, JPEG or static WebP (Windows, JSON stdin)
   browser media-thumbnail  Preview a retained verified download by exact queue selection (Windows, JSON stdin)
   browser queue-png | media-status | media-priority | cancel-media | recover-png | pause-media | resume-media | stop-media | run-media | auto-enable | auto-filters | auto-update | auto-disable
+  browser media-rank  (local model, selected verified image receipts only)
+  browser media-forget-vectors  Clear the verified per-user image vector cache only (Windows)
   handoff <folder> <checklist.json> <new-report.json>  Verify a handoff folder
   batch webp-png    Preview or convert a selected static WebP into a new PNG (Windows, JSON stdin)
   shelf inspect     Recheck a verified Batch PNG reference for one run (Windows, JSON stdin)

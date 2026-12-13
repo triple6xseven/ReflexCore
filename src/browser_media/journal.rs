@@ -1,5 +1,5 @@
-//! Windows current-user journal. Only this small application-owned file can
-//! be replaced. The image writer always uses a separate no-replace handle.
+//! Windows current-user journal and optional subject cache. Only fixed,
+//! application-owned records can be replaced. Images use no-replace handles.
 use super::*;
 use std::fs::{self, OpenOptions, TryLockError};
 use std::os::windows::fs::OpenOptionsExt;
@@ -65,6 +65,39 @@ impl Journal {
         action: impl FnOnce(&mut Queue) -> Checked<T>,
     ) -> Checked<T> {
         self.transaction(change, Duration::from_secs(3), action)
+    }
+
+    // The subjects.lock owner alone reads and commits this disposable DPAPI
+    // cache. Keep it separate so a previous Studio can always read the queue.
+    pub fn subject_cache<T: serde::de::DeserializeOwned>(&self) -> Checked<Option<T>> {
+        let path = self.0.path.join("subject-cache.bin");
+        let pin = match scope::open(&path, false, 1) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            other => other.map_err(|_| ERROR)?,
+        };
+        let info = pin.metadata().map_err(|_| ERROR)?;
+        if !info.is_file()
+            || info.len() > LIMIT as u64
+            || info.file_attributes() & UNSAFE_ATTRIBUTES != 0
+        {
+            return Err(ERROR);
+        }
+        let sealed = fs::read(path).map_err(|_| ERROR)?;
+        serde_json::from_slice(&protect(&sealed, false)?)
+            .map(Some)
+            .map_err(|_| ERROR)
+    }
+
+    pub fn save_subject_cache(&self, cache: &impl Serialize, replacing: bool) -> Checked<()> {
+        let bytes = protect(&serde_json::to_vec(cache).map_err(|_| ERROR)?, true)?;
+        let temp = self
+            .0
+            .path
+            .join(format!("pending-subjects-{}.bin", task_integrity::run_id()));
+        let mut stage = scope::StagedFile::create(temp).map_err(|_| ERROR)?;
+        stage.file.write_all(&bytes).map_err(|_| ERROR)?;
+        stage.file.sync_all().map_err(|_| ERROR)?;
+        stage.commit_subject_cache(replacing).map_err(|_| ERROR)
     }
 
     // Let a concurrent status read finish, but skip optional feedback

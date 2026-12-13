@@ -595,7 +595,31 @@ def qualify(exe, work):
                     and done["bytes"] == len(red) and verified["sha256"] == digest(red)
                     and (folder / "finish.png").read_bytes() == red and calls["/finish.png"] == 1,
                     "A slow transfer did not become the same verified file")
+            # A fresh profile has no encoder. Neither the query nor the absence
+            # of a package may authorize a download or a metadata-only match.
+            journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
+            saved, previous_calls = journal.read_bytes(), calls.copy()
+            query = dict(ids=[done["id"]], include="sunset", minimum=270, remember=True)
+            with subprocess.Popen([*base, "media-rank"], stdin=subprocess.PIPE, **options) as rank:
+                try:
+                    rank.stdin.write((json.dumps(query) + "\n").encode())
+                    rank.stdin.flush()
+                    missing = receipt(rank, "failed")
+                    require("image model" in missing["reason"] and "rows" not in missing,
+                            "Missing model did not fail explicitly")
+                finally:
+                    if rank.poll() is None:
+                        rank.kill()
+                        rank.wait(timeout=5)
+            require(not (journal.parent / "subject-cache.bin").exists(), "Unexpected vector cache")
+            cache = journal.parent / "subject-cache.bin"
+            cache.write_bytes(b"unknown evidence")
+            control("media-forget-vectors", expect="failed")
+            require(cache.read_bytes() == b"unknown evidence" and journal.read_bytes() == saved and
+                    calls == previous_calls and (folder / "finish.png").read_bytes() == red,
+                    "Subject operations altered unrelated state")
             return dict(active_stop=True, downloads=dict(calls), priority_http_order=observed, shelf=shelf,
+                        missing_subject_model=True, unknown_cache_preserved=True,
                         cancel_one=dict(queued=True, active=True, continued=True, refused=10, terminal_ms=terminal_ms),
                         progress=dict(received=40, expected=len(red), unknown_length=True,
                                       manual=True, background=True, withdrawn_on_owner_exit=True, completed=True),

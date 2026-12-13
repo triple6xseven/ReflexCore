@@ -82,7 +82,10 @@ internal enum OperationalEvent
     VisionProtocolError,
     VisionUnsupported,
     VisionAccessDenied,
-    VisionUnresponsive
+    VisionUnresponsive,
+    MediaSubjects,
+    MediaVectorsCleared,
+    MediaFiltersApplied
 }
 
 internal sealed class OperationalLog
@@ -123,6 +126,9 @@ internal sealed class OperationalLog
             OperationalEvent.MediaSaved => ("INFO", "Media Hunter", "Verified the saved image."),
             OperationalEvent.MediaQueued => ("INFO", "Media Hunter", "Received approval for a queued image."),
             OperationalEvent.MediaRule => ("INFO", "Media Hunter", "Registered a bounded rule. Waiting for page approval."),
+            OperationalEvent.MediaFiltersApplied => ("INFO", "Media Hunter", "Updated filters and rechecked waiting automatic images."),
+            OperationalEvent.MediaSubjects => ("INFO", "Media Hunter", "Compared selected image receipts with a local model."),
+            OperationalEvent.MediaVectorsCleared => ("INFO", "Media Hunter", "Verified that the local image vector cache is empty."),
             OperationalEvent.MediaFailed => ("WARN", "Media Hunter", "Media operation unconfirmed. Check the queue before retrying."),
             OperationalEvent.MediaPriority => ("INFO", "Media Hunter", "Updated a waiting download priority."),
             OperationalEvent.MediaCancelling => ("INFO", "Media Hunter", "Requested cancellation of one active download."),
