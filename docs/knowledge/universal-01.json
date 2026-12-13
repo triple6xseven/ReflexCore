@@ -2,6 +2,23 @@
   "schema": 1,
   "records": [
     {
+      "id": "webp-profile-previews-01",
+      "component": "universal",
+      "topic": "webp-profile-previews",
+      "kind": "contract",
+      "statement": "Queue and Shelf may sample the coded channels of a static WebP with one declared ICCP chunk. The original, its identity and its digest remain unchanged. The PNG converter refuses profiled inputs.",
+      "rationale": "An installed Chrome 158 witness saved the original 3840 x 2160 canvas but its thumbnail failed. The same generated VP8 payload without the ICCP container passed. A preview is not a color-managed export.",
+      "reference": "docs/CHROME-LOCAL-PAGE.md",
+      "commit": "1050b2bbe0960eed7ee36fe342d9237e04d640c0",
+      "dependencies": [
+        "src/batch.rs",
+        "src/batch/shelf/inventory/thumbnail.rs",
+        "tasks/MediaUhdFixture.mjs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
       "id": "semantic-folder-discovery-01",
       "component": "universal",
       "topic": "semantic-folder-discovery",
