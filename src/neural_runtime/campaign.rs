@@ -1,4 +1,6 @@
 //! Durable, process-independent reservation accounting for the checkpoint-two pilot.
+pub(crate) mod console;
+
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
 use std::{path::Path, time::Duration};
@@ -142,6 +144,10 @@ impl SharedRequest {
         let tx = ledger
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // A new explicit client request may clear an interrupted console
+        // readback only when its original child proved the POST had ended.
+        // This transaction cannot replay the old request or charge a campaign.
+        console::reconcile(&tx, None)?;
         // Completed non-campaign requests have no historical spending authority.
         tx.execute(
             "DELETE FROM attempt WHERE campaign='local-provider' AND status='ended'",
@@ -172,27 +178,15 @@ impl SharedRequest {
 }
 
 fn terminal_ack(mut input: impl std::io::Read) -> bool {
-    let mut first = [0; 1];
-    if input.read_exact(&mut first).is_err() {
-        return false;
-    }
-    match first[0] {
-        b'1' => true,
-        // .NET Framework can eagerly write a UTF-8 preamble while opening its
-        // redirected StreamWriter, before the script can access the raw pipe.
-        0xef => {
-            let mut rest = [0; 3];
-            input.read_exact(&mut rest).is_ok() && rest == [0xbb, 0xbf, b'1']
-        }
-        _ => false,
-    }
+    // Some .NET Framework writers prepend a UTF-8 preamble to the pipe.
+    matches!(console::first_byte(&mut input), Ok(b'1'))
 }
 
 /// A private pipe belongs to one cooperating client. EOF or a malformed
 /// acknowledgement leaves the endpoint unavailable for subsequent heavy work.
 pub(crate) fn shared_pipe(client: &str, model: &str) -> Result<()> {
     use std::io::Write;
-    if !matches!(client, "vision" | "console" | "shared-control") {
+    if !matches!(client, "vision" | "console" | "shared-control" | "benchmark") {
         return Err("unsupported client".into());
     }
     let request = SharedRequest::begin(client, model)?;
@@ -213,14 +207,18 @@ pub(crate) fn recover() -> Result<()> {
 
 pub(crate) fn status() -> Result<()> {
     let ledger = Ledger::host()?;
-    let mut statement=ledger.0.prepare("SELECT bucket,COUNT(*),SUM(seconds),SUM(generations),SUM(updates),SUM(microbatches) FROM attempt WHERE campaign=?1 GROUP BY bucket ORDER BY bucket")?;
+    let snapshot = ledger.0.unchecked_transaction()?;
+    let mut statement=snapshot.prepare("SELECT bucket,COUNT(*),SUM(seconds),SUM(generations),SUM(updates),SUM(microbatches) FROM attempt WHERE campaign=?1 GROUP BY bucket ORDER BY bucket")?;
     let charges=statement.query_map([CAMPAIGN],|r|Ok(serde_json::json!({"bucket":r.get::<_,String>(0)?,
         "attempts":r.get::<_,i64>(1)?,"charged_seconds":r.get::<_,i64>(2)?,"generations":r.get::<_,i64>(3)?,
         "charged_updates":r.get::<_,i64>(4)?,"charged_microbatches":r.get::<_,i64>(5)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    println!(
-        "{}",
-        serde_json::json!({"campaign":CAMPAIGN,"active":ledger.active()?,"charges":charges})
-    );
+    drop(statement);
+    let status = serde_json::json!({
+        "campaign": CAMPAIGN, "active": ledger.active()?, "provider": console::status(&ledger)?,
+        "charges": charges,
+    });
+    snapshot.commit()?;
+    println!("{status}");
     Ok(())
 }
 
@@ -238,6 +236,8 @@ impl Ledger {
             id INTEGER PRIMARY KEY, bucket TEXT NOT NULL DEFAULT 'outside', campaign TEXT NOT NULL, profile TEXT NOT NULL, recipe TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN ('reserved','unknown','ended')),
             seconds INTEGER NOT NULL, generations INTEGER NOT NULL, updates INTEGER NOT NULL, microbatches INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS console_completion(
+            attempt INTEGER PRIMARY KEY, model TEXT NOT NULL, ticket TEXT NOT NULL UNIQUE CHECK(length(ticket)=32));
             CREATE TABLE IF NOT EXISTS owned_job(attempt INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, pid INTEGER NOT NULL, created INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS evaluation_receipt(attempt INTEGER PRIMARY KEY, sha256 TEXT NOT NULL CHECK(length(sha256)=64));
             CREATE UNIQUE INDEX IF NOT EXISTS heavy_slot ON attempt((1)) WHERE status != 'ended';")?;

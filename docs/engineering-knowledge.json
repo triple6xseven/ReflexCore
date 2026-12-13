@@ -90,8 +90,8 @@
       "component": "universal",
       "topic": "focused-terminal-and-usefulness-evidence",
       "shard": "universal-01",
-      "keys": ["RC-AUD-006", "RC-AUD-026", "Focused completion", "desktop witness selection"],
-      "record_ids": ["focused-terminal-02", "desktop-witness-selection-01"]
+      "keys": ["RC-AUD-006", "RC-AUD-026", "RC-AUD-027", "RC-AUD-032", "Focused completion", "desktop witness selection", "console completion", "recover-provider", "tools/Benchmark-ReflexQwen.ps1"],
+      "record_ids": ["console-end-witness-01", "focused-terminal-02", "desktop-witness-selection-01"]
     },
     {
       "component": "universal",
