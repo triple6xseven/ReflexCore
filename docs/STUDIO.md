@@ -1,5 +1,9 @@
 # ReflexCore Studio
 
+## Check a small folder
+
+Open **Agent → Try: Find largest files**. Choose **Browse…** or paste a local folder path, then choose **Check folder**. All files tied for the largest size are included. For empty files or duplicates, type a [supported request](HANDOFF-FOLDER.md#check-one-folder-without-a-model) into **Ask Reflex** and choose **Preview task**. This read-only check supports up to 16 direct files. No indexing, Ollama or network connection is required. The published Preview 5 predates this shortcut.
+
 ## Collect files on Reflex Shelf
 
 **From a search.** In **File Intelligence → Search**, select a result and choose [**Add to Shelf**](FILE-INTELLIGENCE.md#send-one-search-result-to-shelf). Select a collection, then choose **Hash and add** to read that file locally and keep a reference. Dismiss the offer to cancel. A refreshed index or a changed file can require a new selection.

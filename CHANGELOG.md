@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Preview a direct folder check in **Agent** in English, Russian or a mix of both. Choose a folder to list every largest file, find empty files or group byte-identical nonempty files. The check uses the registered verifier locally without an index or a model. The separate model-assisted workflow is still available.
+
 - Review and save 4K UHD images in Media Hunter with ReflexCore Local Page 0.7.1. Use **4K UHD wallpaper** or choose **Max pixels** in a new collection. Existing watches keep their 8 MP ceiling. Shelf previews, local subject matching and WebP to PNG conversion share the new 8,294,400 pixel ceiling. The original size limit remains 8 MiB.
 
 - When no saved image meets the chosen similarity threshold, use **Show closest** to review up to three suggestions below it. An excluded subject still takes precedence. The review rechecks the preview files without repeating inference.

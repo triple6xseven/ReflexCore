@@ -3,6 +3,7 @@ pub(crate) mod admission;
 pub(crate) mod composition;
 pub(crate) mod discovery;
 pub(crate) mod saved_text;
+pub(crate) mod semantic;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -41,8 +42,8 @@ pub(crate) struct Skill {
     to: &'static str,
     requires: &'static [Capability],
     inputs: &'static [&'static str],
-    effect: &'static str,
-    verifier: &'static str,
+    pub(crate) effect: &'static str,
+    pub(crate) verifier: &'static str,
     cost: u32,
     pub operation: Operation,
 }
@@ -75,6 +76,9 @@ impl Skill {
             entry["contract_version"] = self.version.into();
             entry["permission"] = "read_selected_folder".into();
             entry["output"] = "reflexcore.folder.inspection.v1".into();
+            if let Some(contract) = semantic::describe(self) {
+                entry["semantic"] = contract;
+            }
         } else {
             entry["status"] = "experimental_lab".into();
             entry["domain"] = if self.operation == Operation::GoldsrcPulse {

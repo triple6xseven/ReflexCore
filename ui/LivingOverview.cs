@@ -44,10 +44,13 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(input, "Ask Reflex");
         input.SetResourceReference(StyleProperty, "LivingInput");
         Func<string, bool> indexedSearch = null;
+        Action checkFolder = null;
         void Preview()
         {
             string brief = input.Text.Trim();
-            if (indexedSearch?.Invoke(brief) != true) Dispatch(() => actions?.Preview?.Invoke(brief));
+            if (indexedSearch?.Invoke(brief) == true) return;
+            if (checkFolder != null) checkFolder();
+            else Dispatch(() => actions?.Preview?.Invoke(brief));
         }
         var run = LivingButton("Preview task", Preview, true);
         if(compact)
@@ -80,9 +83,24 @@ public sealed partial class StudioWindow
         Space(content, line, compact?0:12);
         var sample = LivingButton("Try: Check README.md", () => { input.Text = "Check README.md."; input.Focus(); input.CaretIndex = input.Text.Length; });
         sample.HorizontalAlignment = HorizontalAlignment.Left;
-        Space(content, sample, 10);
+        var samples = new WrapPanel();
+        samples.Children.Add(sample);
+        if (!compact && actions?.Preview != null)
+        {
+            var example = LivingButton("Try: Find largest files", () =>
+            {
+                input.Text = "Find largest files";
+                input.Focus();
+                input.CaretIndex = input.Text.Length;
+                Preview();
+            });
+            example.Margin = new Thickness(8, 0, 0, 0);
+            samples.Children.Add(example);
+        }
+        Space(content, samples, 10);
         if(!compact)
         {
+            checkFolder = AddDirectFolderCheck(content, input);
             indexedSearch = AddAgentIndexedSearch(content, input);
             AddBrowserSummary(content);
             AddReflexBatch(content);

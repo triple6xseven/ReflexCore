@@ -1,6 +1,9 @@
 mod inspection;
 use super::*;
 use crate::neural_runtime::{campaign::SharedRequest, ollama};
+use crate::skill_registry::semantic::{
+    MAX_COMPARISON_BYTES as MAX_INPUT_BYTES, MAX_ENTRIES, MAX_FILES, MAX_NAME_BYTES,
+};
 use std::{
     io::BufRead,
     sync::{
@@ -10,8 +13,8 @@ use std::{
     time::Duration,
 };
 
-const MAX_FILES: usize = 16;
-const MAX_INPUT_BYTES: u64 = 1024 * 1024;
+// Reparse point, offline, recall on open or recall on data access.
+const NON_LOCAL: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
 type AgentResult<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -67,13 +70,26 @@ fn owned_root(path: &Path) -> bool {
 }
 
 fn open_owned_input(boundary: &Path, path: &Path) -> AgentResult<File> {
+    let pin = pin_input(boundary, path)?;
+    let reader = scope::open(path, true, 1)?;
+    if scope::file_identity(&pin)? != scope::file_identity(&reader)? {
+        return Err("file changed before reading content".into());
+    }
+    Ok(reader)
+}
+
+fn pin_input(boundary: &Path, path: &Path) -> AgentResult<File> {
+    use std::os::windows::fs::MetadataExt;
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::{
         Foundation::HANDLE,
         Storage::FileSystem::{FileStandardInfo, GetFileInformationByHandleEx, FILE_STANDARD_INFO},
     };
 
-    let file = scope::open(path, true, 1)?;
+    let file = scope::open(path, false, 1)?;
+    if file.metadata()?.file_attributes() & NON_LOCAL != 0 {
+        return Err("select ordinary local files".into());
+    }
     if !scope::physical(&file)?.starts_with(boundary) {
         return Err("handoff input escaped its owned directory".into());
     }
@@ -238,10 +254,11 @@ struct SuggestionRequest {
 }
 
 fn draft_inventory(root: &Directory, boundary: &Path) -> AgentResult<Vec<Candidate>> {
+    root.check_index_path(NON_LOCAL)?;
     let mut files = Vec::new();
     for (index, entry) in std::fs::read_dir(&root.path)?.enumerate() {
         cancel()?;
-        if index >= 128 {
+        if index >= MAX_ENTRIES {
             return Err("select a smaller handoff folder".into());
         }
         let entry = entry?;
@@ -252,10 +269,13 @@ fn draft_inventory(root: &Directory, boundary: &Path) -> AgentResult<Vec<Candida
             .file_name()
             .into_string()
             .map_err(|_| "invalid candidate name")?;
-        if files.len() == MAX_FILES || name.len() > 80 || scope::relative(&name).is_err() {
+        if files.len() == MAX_FILES
+            || name.len() > MAX_NAME_BYTES
+            || scope::relative(&name).is_err()
+        {
             return Err("suggestions support up to sixteen files with short names".into());
         }
-        let file = open_owned_input(boundary, &entry.path())?;
+        let file = pin_input(boundary, &entry.path())?;
         let metadata = file.metadata()?;
         files.push(Candidate {
             name,
@@ -274,7 +294,7 @@ fn draft_inventory(root: &Directory, boundary: &Path) -> AgentResult<Vec<Candida
 // Standard input is a single request line followed by an open pipe owned by Studio.
 // Closing it cancels inference and discards any result. This command never publishes
 // a checklist, starts a queue job, or claims to have interpreted the goal correctly.
-pub(super) fn studio_request(inspect: bool) -> AgentResult<()> {
+pub(super) fn studio_request(mode: &str) -> AgentResult<()> {
     let started = SystemTime::now();
     let mut wire = Vec::new();
     io::stdin()
@@ -284,9 +304,8 @@ pub(super) fn studio_request(inspect: bool) -> AgentResult<()> {
     if wire.len() > 16384 || wire.last() != Some(&b'\n') {
         return Err("invalid checklist suggestion request".into());
     }
-    let request: SuggestionRequest = decode(&wire)?;
-    if request.brief.trim().is_empty() || request.brief.len() > 768 {
-        return Err("describe the handoff in at most 768 UTF-8 bytes".into());
+    if mode == "--preview-inspection" {
+        return inspection::preview(&wire);
     }
     // A disconnected parent cannot approve a suggestion, even if inference completes.
     let disconnected = Arc::new(AtomicBool::new(false));
@@ -295,8 +314,20 @@ pub(super) fn studio_request(inspect: bool) -> AgentResult<()> {
         let _ = io::stdin().read(&mut [0]);
         state.store(true, Ordering::Release);
     });
-    let cancelled = || stopped() || disconnected.load(Ordering::Acquire)
-        || (inspect && crate::skill_registry::composition::check_global_stop_since(started).is_err());
+    let inspect = matches!(mode, "--inspect-folder" | "--check-folder");
+    let cancelled = || {
+        stopped()
+            || disconnected.load(Ordering::Acquire)
+            || (inspect
+                && crate::skill_registry::composition::check_global_stop_since(started).is_err())
+    };
+    if mode == "--check-folder" {
+        return inspection::check(&wire, cancelled);
+    }
+    let request: SuggestionRequest = decode(&wire)?;
+    if request.brief.trim().is_empty() || request.brief.len() > 768 {
+        return Err("describe the handoff in at most 768 UTF-8 bytes".into());
+    }
     let root = Directory::owned_parent(&request.folder)?;
     let boundary = root.physical()?;
     let port = 11434;

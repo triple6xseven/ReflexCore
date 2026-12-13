@@ -29,6 +29,11 @@ public static class FolderInspectionResult
         public string status { get; set; }
         public string objective { get; set; }
         public string decision_source { get; set; }
+        public string skill { get; set; }
+        public int version { get; set; }
+        public string verifier { get; set; }
+        public long? largest_bytes { get; set; }
+        public object[] model_requests { get; set; }
         public string verification { get; set; }
         public string model { get; set; }
         public int files_witnessed { get; set; }
@@ -51,33 +56,89 @@ public static class FolderInspectionResult
         ["find_largest"] = "Largest files"
     };
 
+    internal sealed class Preview
+    {
+        public string schema { get; set; }
+        public string status { get; set; }
+        public string skill { get; set; }
+        public int version { get; set; }
+        public string tool { get; set; }
+        public string verifier { get; set; }
+
+        public string Summary => Labels[tool] + " · Read only · No model\n" +
+            "Up to 16 files in one local folder. Subfolders are excluded. " +
+            (tool == "find_duplicate_content"
+                ? "Compares bytes of nonempty files with matching sizes, up to 1 MiB per file."
+                : tool == "find_largest" ? "Checks file sizes and shows every tie." : "Checks file sizes only.");
+    }
+
+    internal static Preview ReadPreview(string output)
+    {
+        var preview = new JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 4 }.Deserialize<Preview>(output);
+        if (preview?.schema == "reflexcore.folder.preview.v1")
+        {
+            if (preview.status == "unsupported" && preview.skill == null && preview.tool == null &&
+                preview.verifier == null && preview.version == 0) return null;
+            if (preview.status == "selection_required" && preview.version == 1 && preview.tool != null &&
+                Labels.ContainsKey(preview.tool) && preview.skill == "folder." + preview.tool &&
+                !String.IsNullOrEmpty(preview.verifier) && preview.verifier.Length <= 80) return preview;
+        }
+        throw new InvalidDataException("Unexpected folder preview.");
+    }
+
+    internal static string Failure(string error, bool resolving)
+    {
+        if (resolving) return "Could not check the skill registry. Preview the task again.";
+        if (error?.Contains("no files to suggest") == true)
+            return "No direct files to check. Choose a folder with at least one file.";
+        if (error?.Contains("one MiB") == true)
+            return "Some same-size files exceed 1 MiB. No complete comparison is available.";
+        if (error?.Contains("multiple hard links") == true)
+            return "A file has multiple hard links. Select a folder without linked files.";
+        if (error?.Contains("smaller handoff folder") == true || error?.Contains("sixteen files") == true)
+            return "Choose up to 16 direct files with short names in a folder with at most 128 entries.";
+        if (error?.Contains("changed") == true || error?.Contains("no longer matches") == true)
+            return "The selection changed. Review the folder and preview the request again.";
+        if (error?.Contains("stopped") == true) return "Folder check stopped.";
+        return "Unable to verify this folder. Use a full local path with accessible files and no links or placeholders.";
+    }
+
     static bool ValidName(string name) =>
         !String.IsNullOrWhiteSpace(name) && name != "." && name != ".." && name.Length <= 80 &&
         name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Any(c => Char.IsControl(c) ||
             Char.GetUnicodeCategory(c) == UnicodeCategory.Format);
 
-    public static string Display(string output, string model)
+    public static string Display(string output, string model) => Display(output, model, null);
+
+    internal static string Display(string output, string model, Preview approved)
     {
         var receipt = new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 12 }.Deserialize<Receipt>(output);
         if (receipt?.schema != "reflexcore.folder.inspection.v1" || receipt.model != model ||
-            receipt.status != "completed" || receipt.decision_source != "local_model" ||
+            receipt.status != "completed" ||
+            receipt.decision_source != (approved == null ? "local_model" : "registered_phrase") ||
             receipt.verification != "pinned_inventory" ||
             String.IsNullOrWhiteSpace(receipt.objective) || receipt.objective.Length > 240 ||
             receipt.objective.Any(c => Char.IsControl(c) || Char.GetUnicodeCategory(c) == UnicodeCategory.Format) ||
             receipt.files_witnessed is < 1 or > 16 || receipt.elapsed_ms < 0 ||
             receipt.decision_count is < 1 or > 5 ||
             receipt.results == null || receipt.results.Length is < 1 or > 3) return null;
+        if (approved != null && (receipt.skill != approved.skill || receipt.version != approved.version ||
+            receipt.verifier != approved.verifier || receipt.results.Length != 1 || receipt.results[0]?.tool != approved.tool ||
+            receipt.decision_count != 1 || receipt.replanned || receipt.model != null || receipt.model_requests?.Length != 0 ||
+            receipt.largest_bytes.HasValue != (approved.tool == "find_largest") || receipt.largest_bytes < 0)) return null;
 
         var lines = new List<string>
         {
             $"Objective — {receipt.objective}",
-            $"Skill decisions — Local model ({receipt.model})",
+            approved == null ? $"Skill decisions — Local model ({receipt.model})" :
+                $"Registered skill · {approved.skill} v{approved.version} · No model",
             FormattableString.Invariant($"Verified against the folder inventory for {receipt.files_witnessed} files in {receipt.elapsed_ms / 1000.0:0.00} s")
         };
         if (receipt.decision_count > 1)
             lines.Add($"Model decisions — {receipt.decision_count}");
         if (receipt.replanned) lines.Add("The folder inventory changed. Reflex requested a new decision using the updated inventory.");
-        lines.Add("Executed skills and results");
+        if (approved == null) lines.Add("Executed skills and results");
+        if (receipt.largest_bytes.HasValue) lines.Add($"Largest size · {receipt.largest_bytes.Value:N0} bytes");
         var seen = new HashSet<string>();
         foreach (var result in receipt.results)
         {
