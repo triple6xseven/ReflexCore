@@ -1743,32 +1743,6 @@ namespace ReflexCore.Control
             }
         }
 
-        static async Task<string> ReadFolderErrors(StreamReader reader, IProgress<ReflexCore.Studio.FolderInspectionStage> progress)
-        {
-            var errors = new StringBuilder();
-            string line;
-            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
-            {
-                switch (line)
-                {
-                    case "reflexcore-inspection-progress:planning":
-                        progress.Report(ReflexCore.Studio.FolderInspectionStage.Planning);
-                        break;
-                    case "reflexcore-inspection-progress:verifying":
-                        progress.Report(ReflexCore.Studio.FolderInspectionStage.Verifying);
-                        break;
-                    case "reflexcore-inspection-progress:replanning":
-                        progress.Report(ReflexCore.Studio.FolderInspectionStage.Replanning);
-                        break;
-                    default:
-                        if (line.Length < 4096 - errors.Length)
-                            errors.AppendLine(line);
-                        break;
-                }
-            }
-            return errors.ToString();
-        }
-
         T RunFolderModel<T>(string command,string folder,string brief,CancellationToken cancel,
             Func<JavaScriptSerializer,string,string,T> read,Func<string,T> failure,
             IProgress<ReflexCore.Studio.FolderInspectionStage> progress=null) where T:class
@@ -1783,33 +1757,12 @@ namespace ReflexCore.Control
                     if(config!=null && config.TryGetValue("model",out value) && value is string &&
                         Regex.IsMatch((string)value,@"\A[A-Za-z0-9_.:/-]{1,128}\z"))model=(string)value;
                 }
-                if(cancel.IsCancellationRequested)return null;
-                var start=new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),command) {
-                    WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
-                    RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8
-                };
-                using(var child=Process.Start(start)) {
-                    if(child==null)return null;
-                    var output=child.StandardOutput.ReadToEndAsync();
-                    var errors=progress==null ? child.StandardError.ReadToEndAsync() : ReadFolderErrors(child.StandardError,progress);
-                    var input=child.StandardInput.BaseStream;
-                    using(cancel.Register(()=> { try {input.Close();} catch(IOException){} })) {
-                        byte[] contents=Encoding.UTF8.GetBytes(json.Serialize(new {folder,brief,model})+"\n");
-                        input.Write(contents,0,contents.Length);
-                        input.Flush();
-                        if(!child.WaitForExit(65000)) {
-                            input.Close();
-                            if(!child.WaitForExit(3000)) { child.Kill(); child.WaitForExit(1000); }
-                            return null;
-                        }
-                    }
-                    if(cancel.IsCancellationRequested || !Task.WaitAll(new Task[]{output,errors},1000))return null;
-                    if(child.ExitCode!=0) {
-                        return failure(errors.Result.Trim());
-                    }
-                    if(output.Result.Length>16384)return null;
-                    return read(json,model,output.Result);
-                }
+                string error;
+                string result = ReflexCore.Studio.FolderWorker.Request(root, command,
+                    json.Serialize(new {folder,brief,model}), cancel, progress, out error);
+                if (cancel.IsCancellationRequested) return null;
+                if (error != null) return failure(error);
+                return result == null ? null : read(json, model, result);
             } catch(IOException) { return null; }
               catch(UnauthorizedAccessException) { return null; }
               catch(System.ComponentModel.Win32Exception) { return null; }

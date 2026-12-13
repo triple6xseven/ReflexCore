@@ -3,6 +3,19 @@
   "routes": [
     {
       "component": "universal",
+      "topic": "semantic-folder-discovery",
+      "shard": "universal-01",
+      "keys": [
+        "src/skill_registry/semantic.rs",
+        "src/handoff/owned_agent/inspection.rs",
+        "ui/AgentFolderCheck.cs"
+      ],
+      "record_ids": [
+        "semantic-folder-discovery-01"
+      ]
+    },
+    {
+      "component": "universal",
       "topic": "media-pixel-approval",
       "shard": "universal-01",
       "keys": [

@@ -2,6 +2,24 @@
   "schema": 1,
   "records": [
     {
+      "id": "semantic-folder-discovery-01",
+      "component": "universal",
+      "topic": "semantic-folder-discovery",
+      "kind": "contract",
+      "statement": "A whole registered phrase proposes a single read-only folder check. Preview accepts no folder. The selected-folder worker re-resolves the phrase and checks skill, version and verifier before pinning files.",
+      "rationale": "Aliases cannot grant a capability. A changed inventory invalidates the outcome. Every tied maximum is retained and equal lengths alone cannot establish duplicate content.",
+      "reference": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+      "commit": "f9f1a6b2597a16cdbcccb1dd731f6f2951fc9881",
+      "dependencies": [
+        "src/skill_registry/semantic.rs",
+        "src/handoff/owned_agent/inspection.rs",
+        "ui/AgentFolderCheck.cs",
+        "ui/FolderWorker.cs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
       "id": "media-pixel-approval-01",
       "component": "universal",
       "topic": "media-pixel-approval",

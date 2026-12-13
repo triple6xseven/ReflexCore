@@ -431,11 +431,13 @@ pub(crate) fn run(args: &[String]) -> std::result::Result<(), Box<dyn Error>> {
         };
         return owned_agent::run(Path::new(folder), model, clock);
     }
-    if args == ["--suggest-checklist"] || args == ["--inspect-folder"] {
+    if matches!(args, [mode] if matches!(mode.as_str(),
+        "--suggest-checklist" | "--inspect-folder" | "--preview-inspection" | "--check-folder"))
+    {
         if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
             return Err(Fault::PreconditionFailed.into());
         }
-        return owned_agent::studio_request(args[0] == "--inspect-folder");
+        return owned_agent::studio_request(&args[0]);
     }
     let task = task_integrity::task_id();
     let id = task.clone().unwrap_or_else(task_integrity::run_id);

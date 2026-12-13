@@ -86,6 +86,22 @@ Open **Agent > Verify a Handoff Folder > Create a checklist...**. Choose the fol
 
 Review or correct the selected names before saving. Choose a new report filename and approve the job in **Queue & History**. The existing native handoff checker verifies the reviewed checklist by disk readback. A suggestion can misinterpret a request, so the review is required. If Ollama is unavailable or refuses the request, enter the checklist manually. Cancel the suggestion before saving or close the editor to discard it.
 
+## Check one folder without a model
+
+1. In **Agent**, choose **Try: Find largest files**. You can also type a request into **Ask Reflex** and choose **Preview task**.
+2. Read the proposed check. Choose **Browse…** or paste the full path of a local folder. Preview does not enumerate that folder.
+3. Choose **Check folder**. The result names the skill, how many files were verified and the matches. **Cancel folder check** cancels this check. Changing the request clears the selection. Changing the folder clears the old result.
+
+| Request | What is checked |
+|---|---|
+| "Show the largest file here" or "Найди самые большие файлы" | File sizes in bytes, including every tie |
+| "Find empty files" or "Покажи zero-byte файлы здесь" | All direct files with length zero |
+| "Group duplicates in this folder" or "Найди дубликаты файлов" | Byte equality of nonempty files with matching lengths |
+
+Use one local folder with 1–16 direct files and at most 128 entries in all. File names must fit 80 UTF-8 bytes. Subfolders are excluded. Linked inputs, cloud placeholders and files that cannot be verified can prevent a complete check. For duplicates, a same-size group over 1 MiB per file stops the check. A name or size match alone cannot establish equal content. If the folder changes, review the selection and run a fresh check.
+
+The three checks use a bounded command vocabulary. A different request can still match an existing Agent workflow. Choosing a check never grants a follow-up change to a file. The command field does not run free-form instructions. This workflow is in development builds after Preview 5.
+
 ## Experimental local folder inspection
 
 Open **Agent**, type a supported read-only goal, select **Inspect a folder with the local model**, then choose the folder. Install Ollama separately and select a compatible local model in **Models**. The worker uses the same local provider admission and cancellation controls as checklist suggestions. Use **Cancel inspection** or **Stop task** to stop a run.

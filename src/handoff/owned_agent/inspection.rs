@@ -213,7 +213,18 @@ fn inspect(
         if cancelled() {
             return Err("folder inspection stopped".into());
         }
-        let pin = open_owned_input(boundary, &root.path.join(&candidate.name))?;
+        let path = root.path.join(&candidate.name);
+        let pin = if tool == Tool::FindDuplicateContent
+            && candidate.bytes != 0
+            && candidate.bytes <= MAX_INPUT_BYTES
+            && files
+                .iter()
+                .any(|other| other.name != candidate.name && other.bytes == candidate.bytes)
+        {
+            open_owned_input(boundary, &path)?
+        } else {
+            pin_input(boundary, &path)?
+        };
         let metadata = pin.metadata()?;
         if candidate.identity != scope::file_identity(&pin)?
             || candidate.bytes != metadata.len()
@@ -243,6 +254,83 @@ fn singleton_groups(files: &[Candidate], size: u64) -> Vec<Vec<String>> {
         .filter(|f| f.bytes == size)
         .map(|f| vec![f.name.clone()])
         .collect()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Preview {
+    brief: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Approved {
+    brief: String,
+    folder: PathBuf,
+    skill: String,
+    version: u32,
+    verifier: String,
+}
+
+fn registered(brief: &str) -> Option<&'static crate::skill_registry::Skill> {
+    let candidate = crate::skill_registry::semantic::resolve(brief)?;
+    let adapter = folder_skill(candidate.operation)?;
+    if !matches!(
+        candidate.operation,
+        Tool::FindEmpty | Tool::FindDuplicateContent | Tool::FindLargest
+    ) || adapter.id != candidate.id
+        || adapter.version != candidate.version
+        || adapter.verifier != candidate.verifier
+    {
+        return None;
+    }
+    Some(adapter)
+}
+
+// The preview cannot accept a folder. Selecting one for a single check is a
+// separate operation and must still match the active contract.
+pub(super) fn preview(wire: &[u8]) -> AgentResult<()> {
+    let request: Preview = decode(wire)?;
+    let mut reply = json!({"schema":"reflexcore.folder.preview.v1","status":"unsupported"});
+    if let Some(skill) = registered(&request.brief) {
+        reply = json!({"schema":"reflexcore.folder.preview.v1","status":"selection_required",
+            "skill":skill.id, "version":skill.version,"tool":skill.operation,"verifier":skill.verifier});
+    }
+    println!("{reply}");
+    Ok(())
+}
+
+pub(super) fn check(wire: &[u8], cancelled: impl Fn() -> bool) -> AgentResult<()> {
+    let clock = Instant::now();
+    let request: Approved = decode(wire)?;
+    let skill = registered(&request.brief)
+        .filter(|s| {
+            s.id == request.skill && s.version == request.version && s.verifier == request.verifier
+        })
+        .ok_or("selection no longer matches the requested inspection")?;
+    if cancelled() {
+        return Err("folder inspection stopped".into());
+    }
+    let root = Directory::owned_parent(&request.folder)?;
+    let boundary = root.physical()?;
+    let files = draft_inventory(&root, &boundary)?;
+    let result = inspect(skill.operation, &root, &boundary, &files, &cancelled)?;
+    if cancelled() {
+        return Err("folder inspection stopped".into());
+    }
+    println!(
+        "{}",
+        json!({
+            "schema":"reflexcore.folder.inspection.v1", "status":"completed",
+            "decision_source":"registered_phrase", "decision_count":1,"model_requests":[],
+            "skill":skill.id,"version":skill.version,"verifier":skill.verifier,
+            "objective":skill.effect,"verification":"pinned_inventory",
+            "results":[result],"files_witnessed":files.len(),
+            "largest_bytes":if skill.operation == Tool::FindLargest { files.iter().map(|file| file.bytes).max() } else { None },
+            "elapsed_ms":clock.elapsed().as_millis(),"peak_private_bytes":peak_private()
+        })
+    );
+    Ok(())
 }
 
 pub(super) fn run(
@@ -322,6 +410,46 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuses_replaced_inventory_and_cancellation_before_publishing() {
+        use std::fs;
+
+        let home =
+            std::env::temp_dir().join(format!("ReflexInspection-{}", task_integrity::run_id()));
+        fs::create_dir(&home).unwrap();
+        let first = home.join("candidate.txt");
+        let kept = home.join("prior.txt");
+        fs::write(&first, b"same length").unwrap();
+        let root = Directory::owned_parent(&home).unwrap();
+        let boundary = root.physical().unwrap();
+        let observed = draft_inventory(&root, &boundary).unwrap();
+        // Keep the first object alive and reuse its original name, bytes and timestamp.
+        fs::rename(&first, &kept).unwrap();
+        fs::write(&first, b"same length").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&first)
+            .unwrap()
+            .set_modified(observed[0].modified)
+            .unwrap();
+        let current = draft_inventory(&root, &boundary).unwrap();
+        let rejected = inspect(Tool::FindLargest, &root, &boundary, &observed, &|| false).err();
+        let cancelled = inspect(Tool::FindLargest, &root, &boundary, &current, &|| true).err();
+        let ties = inspect(Tool::FindLargest, &root, &boundary, &current, &|| false).unwrap();
+        drop(root);
+        fs::remove_file(first).unwrap();
+        fs::remove_file(kept).unwrap();
+        fs::remove_dir(home).unwrap();
+        assert_ne!(observed[0].identity, current[0].identity);
+        assert_eq!(observed[0].modified, current[0].modified);
+        assert_eq!(
+            rejected.unwrap().to_string(),
+            "file changed before folder inspection"
+        );
+        assert_eq!(cancelled.unwrap().to_string(), "folder inspection stopped");
+        assert_eq!(ties.groups, [["candidate.txt"], ["prior.txt"]]);
+    }
 
     #[test]
     fn whole_intent_and_omissions_are_checked() {

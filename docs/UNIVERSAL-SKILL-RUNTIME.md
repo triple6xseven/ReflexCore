@@ -49,6 +49,18 @@ handles UIA worker timeouts and crashes. A failed comparison, an unavailable
 readback and a cancelled action are separate Rust outcomes. Notepad's outer
 PowerShell task still coalesces some verifier errors into a generic task failure.
 
+## Folder skill discovery
+
+The [registry](../src/skill_registry.rs) exposes a versioned semantic description for three existing folder inspections. The vocabulary and input constraints are attached to a registered operation. Examples, candidates and model text confer no permissions. The selected-folder adapter must implement the operation and its verifier.
+
+`handoff --preview-inspection` takes one JSON line containing only `brief`. It matches a complete request against the [bounded vocabulary](../src/skill_registry/semantic.rs). A unique supported match returns `selection_required` and a skill ID, version, tool and verifier. Unmatched requests return `unsupported`. Studio can still use its existing preview handlers.
+
+After explicit selection, `handoff --check-folder` requires `brief`, `folder`, `skill`, `version` and `verifier` on stdin. Keep stdin open until the result. The worker resolves the request again and requires the same contract before opening the folder. It pins the directory chain, checks direct file identities, sizes and timestamps, compares bytes for eligible duplicate candidates, and reads the inventory again. Cancellation, changed input or incomplete coverage cannot produce a verified partial result.
+
+The single-result `reflexcore.folder.inspection.v1` receipt carries `decision_source=registered_phrase`, an empty `model_requests` list, the registered binding and the verified groups. The separate model route retains `decision_source=local_model`. Neither route changes weights. This scope does not include free-form planning, permissions for writes or automatic composition.
+
+Run [the native check](../tasks/Test-FolderDiscovery.py) against the release executable and [the Studio check](../tasks/Test-StudioFolderCheck.ps1) with `-RuntimeRoot` on an interactive Windows desktop. Both create isolated files with independent expected results. The WPF check uses a pasted local path and does not automate the modal picker.
+
 ## Receipts, retained experience and other components
 
 `reflexcore.skill.evidence.v1` carries the run ID, skill ID/version, adapter
