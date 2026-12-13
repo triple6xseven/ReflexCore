@@ -116,9 +116,8 @@ public sealed partial class StudioWindow
                 !row.TryGetValue("bytes", out var size) || size is not int bytes || bytes is < 0 or > 8388608 ||
                 (bytes == 0 && state is ("verified" or "duplicate")) ||
                 (state == "skipped" && (channel != "automatic" || bytes != 0)) ||
-                !row.TryGetValue("width", out var x) || x is not int width || width is < 1 or > 8192 ||
-                !row.TryGetValue("height", out var y) || y is not int height || height is < 1 or > 8192 ||
-                width * height > 8000000)
+                !row.TryGetValue("width", out var x) || x is not int width ||
+                !row.TryGetValue("height", out var y) || y is not int height || !MediaDimensions(width, height))
                 throw new InvalidDataException();
             report.Jobs[i] = new MediaQueueJob { Id = id, Name = name, Status = state, Reason = description,
                 Recent = i, Format = format == "jpg" ? "JPEG" : format == "webp" ? "WebP" : "PNG",

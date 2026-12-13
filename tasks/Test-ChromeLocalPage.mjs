@@ -10,25 +10,30 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import * as zlib from "node:zlib";
+import { uhdSailboat } from "./MediaSubjectFixtures.mjs";
+import { verifyUhdReceipts } from "./MediaUhdFixture.mjs";
 
 const args = process.argv.slice(2);
-assert.ok(args.length === 0 || (args.length === 1 && ["--studio", "--inventory"].includes(args[0])),
-  "Choose --studio for exact Studio and host artifacts or --inventory to time the owned browser window.");
+assert.ok(args.length === 0 || (args.length === 1 && ["--studio", "--installed", "--inventory"].includes(args[0])),
+  "Choose --studio for a clean registration, --installed for a verified current host, or --inventory for timing.");
 const powershell = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 const exec = promisify(execFile);
-const exactStudio = args[0] === "--studio" ? {
+const installed = args[0] === "--installed";
+const exactStudio = installed || args[0] === "--studio" ? {
   dll: await exactArtifact("REFLEXCORE_CHROME_STUDIO_DLL"),
   host: await exactArtifact("REFLEXCORE_CHROME_HOST_EXE"),
 } : null;
 
 const localAppData = await realpath(process.env.LOCALAPPDATA);
 const chrome = process.env.REFLEXCORE_CHROME_EXECUTABLE || join(localAppData, "Google", "Chrome", "Application", "chrome.exe");
-const extensionPath = fileURLToPath(new URL("../browser/chrome/", import.meta.url));
+const installedRoot = installed ? dirname(dirname(dirname(exactStudio.host))) : null;
+const extensionPath = installed ? join(installedRoot, "browser", "chrome") : fileURLToPath(new URL("../browser/chrome/", import.meta.url));
 const manifestKey = JSON.parse(await readFile(join(extensionPath, "manifest.json"), "utf8")).key;
 const expectedId = createHash("sha256").update(Buffer.from(manifestKey, "base64")).digest("hex")
   .slice(0, 32).replace(/./g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
 const parent = join(localAppData, "ReflexCore", "testing", "chrome-extension");
 await access(chrome);
+const originalHost = installed ? await verifyInstalledHost() : null;
 await mkdir(parent, { recursive: true });
 assert.equal(await realpath(parent), parent, "The Chrome test directory was redirected");
 
@@ -95,8 +100,9 @@ const server = createServer((request, response) => {
     return;
   }
   if (sample && request.url === "/slow.png") {
-    response.writeHead(200, { "Content-Type": "image/png", "Content-Length": sample.length });
-    response.write(sample.subarray(0, 40));
+    const body = photos.get("/review-uhd.png")?.body ?? sample;
+    response.writeHead(200, { "Content-Type": "image/png", "Content-Length": body.length });
+    response.write(body.subarray(0, 40));
     partialResponse = response;
     return;
   }
@@ -294,6 +300,13 @@ try {
   async function qualifyStudio() {
     assert.match(id, /^[a-p]{32}$/);
     const data = registrationData;
+    const stored = join(data, "ReflexCore", "browser-window-v1.bin");
+    const stagedHost = installed ? exactStudio.host : await stageCleanHost(data);
+    if (installed) temporaryRegistration = { id, data, runtime: installedRoot };
+    await qualifyConnectedHost(stored, stagedHost);
+  }
+
+  async function stageCleanHost(data) {
     const runtime = join(profile, "runtime");
     const release = join(runtime, "target", "release");
     const stagedHost = join(release, "reflexcore.exe");
@@ -313,7 +326,6 @@ try {
     // Refuse existing bindings before touching the name. Only Studio may provision the test host.
     await checkRegistration(false);
     const manifest = join(data, "ReflexCore", "chrome-local-page-host.json");
-    const stored = join(data, "ReflexCore", "browser-window-v1.bin");
     temporaryRegistration = { id, data, runtime };
     const marker = JSON.stringify({ fixture: randomUUID() });
     await writeFile(manifest, marker, { flag: "wx" });
@@ -330,7 +342,10 @@ try {
     });
     await assert.rejects(access(stored), { code: "ENOENT" });
     console.log("Verified Studio Connect Chrome, conflicting manifest preservation, exact host and origin, cancellation before pairing.");
+    return stagedHost;
+  }
 
+  async function qualifyConnectedHost(stored, stagedHost) {
     const studioPage = await openPage(origin + "/studio");
     const taskPopup = await openPopup(studioPage);
     await waitFor(() => status(taskPopup), "Select a heading to highlight it for five seconds.");
@@ -497,6 +512,15 @@ try {
       assert.equal(photoRequests.length, requests, "Studio fetched a photo during selection.");
     }
     console.log("Verified Chrome to Studio review of .jpg, .jpeg and .webp without a second fetch.");
+    photos.set("/review-uhd.png", { type: "image/png", body: uhdSailboat() });
+    photos.set("/over.png", { type: "image/png", body: fixturePng(3841, 2160) });
+    await page.evaluate("document.querySelectorAll('img').forEach(node => node.remove())");
+    await insert("/over.png", 3841, 1, 2160);
+    await insert("/review-uhd.png", 3840, 2, 2160);
+    const observed = photoRequests.length;
+    await runStudio({ page, review: true, imagePath: "/review-uhd.png" });
+    assert.equal(photoRequests.length, observed, "The review requested a second copy.");
+    console.log("Verified 3840x2160 from a 2x source in Studio and excluded 3841x2160 without a second fetch.");
     // Keep both formats visible to challenge the original PNG-only rule.
     await insert("/sample.jpg");
     const panel = await openPopup(page);
@@ -776,6 +800,43 @@ try {
         release("worker");
         await worker?.catch(() => {});
       }
+
+      // The first PNG-only watch above had an eligible 4K PNG in view.
+      // Only a new, explicit grant may collect it. Use a separate budget
+      // and the same page, session-bound pairing and native host.
+      assert.ok(!automaticFetches.includes("/review-uhd.png"));
+      await page.evaluate("document.querySelectorAll('img').forEach(node => node.remove())");
+      const uhd = join(profile, "approved-uhd");
+      await mkdir(uhd);
+      const originals = await page.evaluate('["image/jpeg","image/webp"].map((type, i) => {' +
+        'const c = document.createElement("canvas"); c.width = i ? 3840 : 2160; c.height = i ? 2160 : 3840;' +
+        'const ctx = c.getContext("2d"); ctx.fillStyle = i ? "teal" : "coral";' +
+        'ctx.fillRect(0,0,c.width,c.height); return c.toDataURL(type); })');
+      for (const [i, ext] of ["jpeg", "webp"].entries()) {
+        const type = "image/" + ext;
+        const [prefix, payload] = originals[i].split(",");
+        assert.equal(prefix, "data:" + type + ";base64");
+        photos.set("/review-uhd." + ext, { type, body: Buffer.from(payload, "base64") });
+      }
+      const firstRequest = automaticFetches.length;
+      await command("auto-enable", { origin, folder: uhd, min_width: 2160, extension: id, token, include_photos: true,
+        filter: { min_height: 2160, shape: "any", max_images: 3, uhd: true } });
+      const enabled = await openPopup(page);
+      await watchButton(enabled, "#png-watch", "Watching this page.");
+      await closePopup(enabled);
+      await insert("/over.png", 3841, 1, 2160);
+      await insert("/review-uhd.png", 3840, 2, 2160);
+      await insert("/review-uhd.jpeg", 2160, 1, 3840);
+      await insert("/review-uhd.webp", 3840, 1, 2160);
+      const jobs = await eventually(async () => {
+        const state = await command("media-status");
+        const large = state.jobs.filter(job => job.width * job.height === 3840 * 2160);
+        if (!state.active && large.length === 3 && large.every(job => job.status === "verified")) return large;
+        await delay(120);
+      }, 25_000);
+      assert.deepEqual(automaticFetches.slice(firstRequest).sort(), ["/review-uhd.jpeg", "/review-uhd.png", "/review-uhd.webp"]);
+      await verifyUhdReceipts(host, mediaEnv, interrupt.signal, uhd, jobs, photos);
+      await command("auto-disable");
     } finally {
       if (!interrupt.signal.aborted && (await command("media-status")).automatic !== "Off") await command("auto-disable");
     }
@@ -843,7 +904,7 @@ try {
     cancelled.catch(() => {});
     try {
       cancelled.child.stdin.write(JSON.stringify({
-        url: origin + "/slow.png", output: join(data, "stop.png"), width: 64, height: 32,
+        url: origin + "/slow.png", output: join(data, "stop.png"), width: 3840, height: 2160,
       }) + "\n");
       await eventually(async () => partialResponse &&
         (await readdir(data)).some(name => /^\.reflex-media-.+\.partial$/u.test(name)));
@@ -861,15 +922,16 @@ try {
 
     // Exercise the same WPF save method separately, with a generated target instead of a file dialog.
     const script = fileURLToPath(new URL("./Test-StudioChromeHeading.ps1", import.meta.url));
+    const mode = installed ? ["-Installed"] : [];
     const { stdout } = await exec(powershell, ["-NoProfile", "-NonInteractive", "-STA", "-File", script,
-      "-Studio", exactStudio.dll, "-SaveOwnedPngPort", String(server.address().port)],
+      "-Studio", exactStudio.dll, ...mode, "-SaveOwnedPngPort", String(server.address().port)],
     { cwd: data, env, windowsHide: true, signal: interrupt.signal, timeout: 55_000 });
     assert.match(stdout, /Studio save helper verified its generated PNG\./);
     assert.deepEqual(await readFile(join(data, "wpf-owned.png")), sample);
     console.log("Verified the WPF save helper against independent PNG bytes. No file dialog exercised.");
     for (const [suffix, canonical, label] of [["jpeg", "jpg", "JPEG"], ["webp", "webp", "WebP"]]) {
       const saved = await exec(powershell, ["-NoProfile", "-NonInteractive", "-STA", "-File", script,
-        "-Studio", exactStudio.dll, "-SaveOwnedPngPort", String(server.address().port), "-SaveOwnedFormat", suffix],
+        "-Studio", exactStudio.dll, ...mode, "-SaveOwnedPngPort", String(server.address().port), "-SaveOwnedFormat", suffix],
       { cwd: data, env, windowsHide: true, signal: interrupt.signal, timeout: 55_000 });
       assert.ok(saved.stdout.includes("Studio save helper verified its generated " + label + "."));
       assert.deepEqual(await readFile(join(data, "wpf-owned." + canonical)), photos.get("/sample." + suffix).body);
@@ -907,7 +969,7 @@ try {
       : tabs ? ["-ExpectedTabs", String(tabs), ...(refresh ? ["-RefreshSummary"] : [])]
       : ["-Heading", heading, "-ExpectedStatus", studioStatus];
     const studio = spawn(powershell, ["-NoProfile", "-NonInteractive", "-STA", "-File", script,
-      "-Studio", exactStudio.dll, ...action], {
+      "-Studio", exactStudio.dll, ...(installed && (tabs || review) ? ["-Installed"] : []), ...action], {
       cwd: data,
       env: { ...process.env, LOCALAPPDATA: data, TEMP: data, TMP: data, REFLEXCORE_COMPANION_DIRECTORY: companion,
         REFLEXCORE_CHROME_WITNESS_ROOT: temporaryRegistration.runtime, REFLEXCORE_FILE_INTELLIGENCE_DISABLED: "1",
@@ -939,7 +1001,7 @@ try {
       const taskPopup = await openPopup(page);
       await waitFor(() => status(taskPopup), "Select a heading to highlight it for five seconds.");
       if (review) {
-        await selectPicture(taskPopup);
+        await selectPicture(taskPopup, imagePath === "/review-uhd.png");
         await taskPopup.evaluate("document.querySelector('#png-send').click()");
         await waitFor(() => imageStatus(taskPopup), "Studio received the selection for review.");
       } else if (tabs) {
@@ -1031,7 +1093,7 @@ try {
       assert.ok(exited, "Owned Chrome process did not exit");
     }
   }
-  if (temporaryRegistration && await checkRegistration()) {
+  if (!installed && temporaryRegistration && await checkRegistration()) {
     await removeTestHost(temporaryRegistration);
     await checkRegistration(false);
   }
@@ -1040,6 +1102,10 @@ try {
   assert.equal(dirname(owned), parent, "The Chrome test profile is outside the owned scratch directory");
   await rm(owned, { recursive: true, maxRetries: 5, retryDelay: 100 });
   console.log("Removed owned Chrome profile.");
+  if (installed) {
+    assert.deepEqual(await verifyInstalledHost(), originalHost);
+    console.log("Verified the installed host, Studio and registration remained unchanged.");
+  }
 }
 
 function connect(browser, signal) {
@@ -1096,7 +1162,27 @@ async function exactArtifact(variable) {
   return realpath(process.env[variable]);
 }
 
-async function checkRegistration(expected) {
+async function verifyInstalledHost() {
+  const home = join(localAppData, "ReflexCore");
+  const manifest = join(home, "chrome-local-page-host.json");
+  await checkRegistration(true, manifest);
+  const current = JSON.parse((await readFile(join(home, "studio", "current.json"), "utf8")).replace(/^\uFEFF/u, ""));
+  assert.match(current.Revision, /^[0-9a-f]{40}$/u);
+  assert.equal(installedRoot, join(home, "studio", current.Revision));
+  assert.equal(installedRoot, current.RuntimeRoot);
+  assert.equal(exactStudio.dll, join(installedRoot, "ui", "bin", "Release", "net48", "ReflexCore.Studio.dll"));
+  assert.equal(exactStudio.host, join(installedRoot, "target", "release", "reflexcore.exe"));
+  assert.equal(await realpath(manifest), manifest);
+  assert.equal(expectedId, "fkkilknmgniacnnomimlpdjakoekaklg");
+  const binding = JSON.parse(await readFile(manifest, "utf8"));
+  assert.deepEqual(binding, {
+    name: "com.reflexcore.chrome_local_page", description: "ReflexCore Studio Chrome heading skill",
+    path: exactStudio.host, type: "stdio", allowed_origins: ["chrome-extension://" + expectedId + "/"],
+  });
+  return Promise.all([manifest, exactStudio.dll, exactStudio.host].map(sha256));
+}
+
+async function checkRegistration(expected, path = join(registrationData, "ReflexCore", "chrome-local-page-host.json")) {
   const command = String.raw`
     $ErrorActionPreference = 'Stop'
     $name = 'Software\Google\Chrome\NativeMessagingHosts\com.reflexcore.chrome_local_page'
@@ -1119,7 +1205,7 @@ async function checkRegistration(expected) {
     }
     $found | ConvertTo-Json`;
   const { stdout } = await exec(powershell, ["-NoProfile", "-NonInteractive", "-Command", command], {
-    env: { ...process.env, REFLEXCORE_EXPECTED_HOST: join(registrationData, "ReflexCore", "chrome-local-page-host.json") },
+    env: { ...process.env, REFLEXCORE_EXPECTED_HOST: path },
     timeout: 15_000, windowsHide: true,
   });
   const found = JSON.parse(stdout.trim());
@@ -1178,16 +1264,18 @@ function imageStatus(popup) {
   return popup.evaluate("document.querySelector('#png-status')?.textContent");
 }
 
-async function selectPicture(popup) {
+async function selectPicture(popup, uhd = false) {
   await waitFor(() => summaryStatus(popup), "Paired. Waiting for your approval.");
   await waitFor(() => imageStatus(popup), "Review an image from this page.");
   await popup.evaluate("document.querySelector('#png-scan').click()");
   await waitFor(() => imageStatus(popup), "Choose an image to send for review.");
   assert.equal(await popup.evaluate("document.querySelectorAll('#png-results input[type=radio]').length"), 1);
-  assert.match(await popup.evaluate("document.querySelector('#png-results label').textContent"), / · 64 × 32 · /u);
+  assert.match(await popup.evaluate("document.querySelector('#png-results label').textContent"),
+    uhd ? / · 3840 × 2160 · /u : / · 64 × 32 · /u);
   assert.equal(await popup.evaluate("document.querySelector('#png-send').disabled"), true);
   await popup.evaluate("document.querySelector('#png-results input[type=radio]').click()");
   assert.equal(await popup.evaluate("document.querySelector('#png-send').disabled"), false);
+  if (uhd) return;
   const checked = await popup.evaluate(`(() => {
     const result = () => document.querySelectorAll("#png-results input").length;
     const apply = (id, value) => {

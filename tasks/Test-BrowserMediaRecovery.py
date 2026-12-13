@@ -25,12 +25,12 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-def png(color):
+def png(color, width=64, height=32):
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
-    header = struct.pack(">IIBBBBB", 64, 32, 8, 2, 0, 0, 0)
-    pixels = (b"\x00" + bytes(color) * 64) * 32
+    header = struct.pack(">IIBBBBB", width, height, 8, 6 if len(color) == 4 else 2, 0, 0, 0)
+    pixels = (b"\x00" + bytes(color) * width) * height
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
             + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
 
@@ -239,10 +239,10 @@ def qualify(exe, work):
                 return
             self.wfile.write(image)
 
-    def wire(name, source):
+    def wire(name, source, width=64, height=32):
         address = source if "." in source else source + ".png"
         data = dict(url=f"http://127.0.0.1:{server.server_port}/{address}",
-                    output=str(folder / name), width=64, height=32)
+                    output=str(folder / name), width=width, height=height)
         return (json.dumps(data) + "\n").encode()
 
     def control(command, data=b"", expect="ok"):
@@ -252,7 +252,7 @@ def qualify(exe, work):
             return
         response = json.loads(child.stdout)
         require(response["status"] == expect,
-                f"{command} expected {expect}, got {response['status']}: {response['reason']}")
+                f"{command} expected {expect}, got {response['status']}: {response.get('reason')}")
         return response
 
     def priority(identity, tier, expect="ok", **extra):
@@ -288,13 +288,13 @@ def qualify(exe, work):
         return row
 
     @contextmanager
-    def manual(name, source):
+    def manual(name, source, width=64, height=32):
         # Keep stdin open until the native receipt or intentional cancellation.
         release.clear()
         previous = set(folder.iterdir())
         with subprocess.Popen([*base, "save-png"], stdin=subprocess.PIPE, **options) as child:
             try:
-                child.stdin.write(wire(name, source))
+                child.stdin.write(wire(name, source, width, height))
                 child.stdin.flush()
                 if source in ("slow", "finish"):
                     deadline = time.monotonic() + 8
@@ -618,7 +618,29 @@ def qualify(exe, work):
             require(cache.read_bytes() == b"unknown evidence" and journal.read_bytes() == saved and
                     calls == previous_calls and (folder / "finish.png").read_bytes() == red,
                     "Subject operations altered unrelated state")
-            return dict(active_stop=True, downloads=dict(calls), priority_http_order=observed, shelf=shelf,
+            # More than 32,000,000 decoded bytes. Check independent pixels,
+            # the full source hash and refusal before a request above UHD.
+            samples["/uhd.png"] = png((211, 47, 19, 255), 3840, 2160)
+            samples["/short-uhd.png"] = samples["/uhd.png"][:-12]
+            before_uhd = set(folder.iterdir())
+            with manual("wide.png", "uhd", 3841, 2160) as worker:
+                receipt(worker, "failed")
+            require(not calls["/uhd.png"], "Oversized dimensions reached the download")
+            with manual("truncated.png", "short-uhd", 3840, 2160) as worker:
+                receipt(worker, "failed")
+            require(set(folder.iterdir()) == before_uhd, "Invalid 4K bytes left a stage or output")
+            with manual("uhd.png", "uhd", 3840, 2160) as worker:
+                result = receipt(worker, "verified")
+            require(result["sha256"] == digest(samples["/uhd.png"])
+                    and (folder / "uhd.png").read_bytes() == samples["/uhd.png"], "Wrong UHD original")
+            row = job(control("media-status"), "uhd.png")
+            selected = {key: row[key] for key in ("id", "name", "bytes", "width", "height")}
+            thumb = control("media-thumbnail", (json.dumps(selected) + "\n").encode(), "preview")
+            require((thumb["source_width"], thumb["source_height"], thumb["width"], thumb["height"]) ==
+                    (3840, 2160, 96, 54) and thumb["id"] == row["id"]
+                    and base64.b64decode(thumb["pbgra"], validate=True) == bytes((19, 47, 211, 255)) * 96 * 54
+                    and calls["/uhd.png"] == 1, "Invalid UHD preview or duplicate request")
+            return dict(uhd_rgba=True, active_stop=True, downloads=dict(calls), priority_http_order=observed, shelf=shelf,
                         missing_subject_model=True, unknown_cache_preserved=True,
                         cancel_one=dict(queued=True, active=True, continued=True, refused=10, terminal_ms=terminal_ms),
                         progress=dict(received=40, expected=len(red), unknown_length=True,

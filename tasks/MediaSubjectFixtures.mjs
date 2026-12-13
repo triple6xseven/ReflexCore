@@ -129,15 +129,41 @@ export function illustration(index) {
   return pixels;
 }
 
+// A 4K RGBA8 original, not an enlarged preview receipt. Keep the same
+// independent subject key and the same centered field of view as s1.png.
+export function uhdSailboat() {
+  const picture = illustration(1);
+  const width = 3840, side = 2160;
+  const stride = 1 + width * 4;
+  const lines = Buffer.alloc(stride * side);
+  const source = Array.from({ length: side }, (_, i) => Math.floor(i * 224 / side));
+  for (let y = 0; y < side; y++) {
+    const start = y * stride + 1 + (width - side) * 2;
+    for (let x = 0; x < side; x++) {
+      const offset = (source[y] * 224 + source[x]) * 3;
+      const to = start + x * 4;
+      lines[to] = picture[offset];
+      lines[to + 1] = picture[offset + 1];
+      lines[to + 2] = picture[offset + 2];
+      lines[to + 3] = 255;
+    }
+  }
+  return encodePng(width, side, 6, lines);
+}
+
 export function asPng(pixels) {
+  const lines = Buffer.alloc(673 * 224);
+  for (let y = 0; y < 224; y++) pixels.copy(lines, y * 673 + 1, y * 672, (y + 1) * 672);
+  return encodePng(224, 224, 2, lines);
+}
+
+function encodePng(width, height, type, lines) {
   const u32 = n => { const p = Buffer.alloc(4); p.writeUInt32BE(n); return p; };
   const chunk = (name, data) => {
     const content = Buffer.concat([Buffer.from(name), data]);
     return Buffer.concat([u32(data.length), content, u32(zlib.crc32(content))]);
   };
-  const lines = Buffer.alloc(673 * 224);
-  for (let y = 0; y < 224; y++) pixels.copy(lines, y * 673 + 1, y * 672, (y + 1) * 672);
   return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"),
-    chunk("IHDR", Buffer.concat([u32(224), u32(224), Buffer.from([8, 2, 0, 0, 0])])),
+    chunk("IHDR", Buffer.concat([u32(width), u32(height), Buffer.from([8, type, 0, 0, 0])])),
     chunk("IDAT", zlib.deflateSync(lines)), chunk("IEND", Buffer.alloc(0))]);
 }

@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## 4K UHD media boundary
+
+The [Windows transfer check](../tasks/Test-BrowserMediaRecovery.py) uses a generated RGBA8 PNG with an independent, uniform pixel oracle. It checks refusal at 3841 × 2160 before HTTP, rejects a truncated 3840 × 2160 response and verifies the exact saved bytes and 96 × 54 thumbnail. The [browser fixture](../tasks/Test-ChromeLocalPage.mjs) also exercises 2x responsive sources, portrait JPEG, static WebP, Shelf and a bound conversion. Tests use disposable profiles.
+
+Run [the optional subject test](../tasks/Test-MediaSubjects.ps1) with `-Uhd` to replace one illustration and its duplicate with the same 3840 × 2160 RGBA8 drawing used in Chrome. It measures the native processes separately from WPF and reports working set and sampled private bytes. Sampling may miss short peaks. Keep the original small drawing and held-out photograph results separate. These checks cover resource admission and delivery. They do not measure semantic accuracy on a new collection of 4K photographs.
+
 ## Media Hunter subject ranking
 
 The [drawing set](../tasks/MediaSubjectFixtures.mjs) contains 12 generated images with neutral filenames and one description per image in each language. An independent Windows ML CPU comparison on a Ryzen 5 4600H with 7.37 GiB of visible memory used the same images and scored each text against all 12 by cosine similarity. These are top-one counts out of 12 per language, before Studio integration.

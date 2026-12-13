@@ -13,7 +13,7 @@
 
 **See the image before handing it off.** In expanded Shelf, select a PNG, JPEG or WebP and choose **Preview**. With focus in the file list, **Space** shows or hides the preview. **Esc** hides it. Changing selection, refreshing or closing the window discards the bitmap. Listing a collection never triggers image decoding.
 
-The [local reader](../src/batch/shelf/inventory/thumbnail.rs) rechecks file identity, size, timestamps and digest. The time shown is the last check. Changes made outside Shelf after that check are not monitored. Use Preview again for a new observation. Static images are limited to 8 MiB, 8 megapixels and 8,192 pixels per side. Batch WebP restrictions apply. The small preview shows stored pixels and may differ from a viewer that applies orientation or color profiles.
+The [local reader](../src/batch/shelf/inventory/thumbnail.rs) rechecks file identity, size, timestamps and digest. The time shown is the last check. Changes made outside Shelf after that check are not monitored. Use Preview again for a new observation. Static previews accept originals up to 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 pixels per side. Batch WebP restrictions apply. The small preview shows stored pixels and may differ from a viewer that applies orientation or color profiles.
 
 The list shows previously observed files. Use **F5** for a fresh list and **Ctrl+C** on a selected row to verify and copy its path. These shortcuts apply inside Shelf. If another task made an edit or a request ended without confirmation, refresh before retrying.
 
@@ -68,7 +68,7 @@ In **Agent → Reflex Batch**, choose or drop up to 16 static WebP files. Select
 
 Each verified row means the PNG pixels matched the decoded image and the published file passed identity, length and digest checks. An interrupted or unconfirmed row needs inspection. **Stop batch** stops further work. Completed files stay in place. A collision stops conversion without replacing the existing file. Resolve the cause and preview the remaining files again.
 
-Use ordinary local inputs up to 8 MiB, 8 megapixels and 8,192 pixels per side. Animation, ICC profiles, EXIF, XMP, links and cloud placeholders are unsupported. The original files stay in place. Use **Logs → Batch** for progress events. This development feature is absent from Preview 5.
+Use ordinary local inputs up to 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 pixels per side. Animation, ICC profiles, EXIF, XMP, links and cloud placeholders are unsupported. The original files stay in place. Use **Logs → Batch** for progress events. This development feature is absent from Preview 5.
 
 For `batch webp-png`, omit `naming` for the original contract or use an object such as `"naming":{"pattern":"{n}-{name}","position":2}`. Use a 1-based position from 1 to 16. The [native renderer](../src/batch/naming.rs) accepts up to 128 UTF-16 code units in a template and one Windows filename up to 255 units including the extension. No path components, scripts or environment expansion. A source containing braces is literal. Repeat the identical template and position on conversion. The approval binds them even when another combination would give the same filename. The single-file command cannot predict collisions with other proposed requests. Studio checks the entire list before enabling conversion.
 

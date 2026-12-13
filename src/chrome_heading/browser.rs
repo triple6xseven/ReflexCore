@@ -73,9 +73,7 @@ fn image_selection(bytes: &[u8], request: &str, now_ms: u64) -> Result<ImageSele
         || !proof_shape(&image.proof)
         || image.window > i32::MAX as u32
         || image.tab > i32::MAX as u32
-        || !(1..=8192).contains(&image.width)
-        || !(1..=8192).contains(&image.height)
-        || image.width * image.height > 8_000_000
+        || !crate::browser_media::valid_dimensions(image.width, image.height)
         || !matches!(now_ms.checked_sub(image.sampled), Some(0..=5000))
         || !crate::browser_media::valid_candidate(&image.url)
     {
@@ -223,6 +221,14 @@ mod tests {
         for suffix in ["jpg", "JPEG", "webp"] {
             item["url"] = json!(format!("https://example.com/image.{suffix}"));
             assert!(image_selection(&serde_json::to_vec(&item).unwrap(), NONCE, NOW).is_ok());
+        }
+        item["height"] = json!(2160);
+        for width in [3841, u32::MAX, 3840] {
+            item["width"] = json!(width);
+            assert_eq!(
+                image_selection(&serde_json::to_vec(&item).unwrap(), NONCE, NOW).is_ok(),
+                width == 3840
+            );
         }
         item["url"] = json!("https://example.com/image.png?key=private");
         assert!(image_selection(&serde_json::to_vec(&item).unwrap(), NONCE, NOW).is_err());

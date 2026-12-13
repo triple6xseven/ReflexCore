@@ -15,6 +15,9 @@ export function inspectPngs(action, session, origin, index, includePhotos, filte
     return null;
   }
   if (window !== top || location.origin !== origin || document.visibilityState !== "visible") return null;
+  // This function also runs by itself in the isolated document. A watch
+  // without explicit UHD approval must retain its original ceiling.
+  const maxPixels = action === "watch" && filter?.uhd !== true ? 8_000_000 : 3840 * 2160;
   let unavailable = false;
   function candidate(node, batch) {
     if (!(node instanceof HTMLImageElement) || !node.isConnected || node.ownerDocument !== document ||
@@ -47,7 +50,7 @@ export function inspectPngs(action, session, origin, index, includePhotos, filte
       }
     }
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
-        width > 8192 || height > 8192 || width * height > 8_000_000) return null;
+        width > 8192 || height > 8192 || width * height > maxPixels) return null;
     return { width, height, url };
   }
   if (action === "watch") {
@@ -263,8 +266,8 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
     send.disabled = true;
     state.selected = undefined;
     if (!width.validity.valid || !height.validity.valid ||
-        Number(width.value) * Number(height.value) > 8_000_000) {
-      status.textContent = "Use whole pixels up to 8192 per side and 8 million pixels in total.";
+        Number(width.value) * Number(height.value) > 3840 * 2160) {
+      status.textContent = "Use whole pixels up to 8,192 per side and 8,294,400 in total (4K UHD).";
       return;
     }
     state.items.forEach((item, index) => {

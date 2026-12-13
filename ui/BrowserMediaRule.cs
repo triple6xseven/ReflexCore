@@ -18,10 +18,10 @@ public sealed partial class StudioWindow
     sealed class PageRule
     {
         internal readonly int Width, Height, Limit, MinimumBytes, MaximumBytes;
-        internal readonly bool SkipIdentical;
+        internal readonly bool SkipIdentical, Uhd;
         internal readonly string Shape;
         internal readonly bool Photos;
-        internal PageRule(int width, int height, int limit, string shape, bool photos, int lower, int upper, bool skipIdentical)
+        internal PageRule(int width, int height, int limit, string shape, bool photos, int lower, int upper, bool skipIdentical, bool uhd)
         {
             Width = width;
             Height = height;
@@ -31,18 +31,22 @@ public sealed partial class StudioWindow
             MinimumBytes = lower;
             MaximumBytes = upper;
             SkipIdentical = skipIdentical;
+            Uhd = uhd;
         }
+
+        internal object ImageFilter => new { min_height = Height, shape = Shape, max_images = Limit, uhd = Uhd };
 
         string SizeLabel => (MinimumBytes > 1 ? $" · ≥ {MinimumBytes / 1000:N0} kB" : "") +
             (MaximumBytes < 8388608 ? $" · ≤ {MaximumBytes / 1000:N0} kB" : "");
 
         internal string Summary => $"At least {Width:N0} × {Height:N0} px · {(Shape == "any" ? "any shape" : Shape)} · " +
+            (Uhd ? "up to 4K UHD" : "up to 8 MP") + " · " +
             (Photos ? "PNG, JPEG, static WebP" : "PNG only") + SizeLabel + $" · up to {Limit} " + (Limit == 1 ? "image" : "images") +
             (SkipIdentical ? " · skip identical copies in this watch" : "");
 
         internal bool Within(PageRule approved) => Limit == approved.Limit && Width >= approved.Width &&
             Height >= approved.Height && (approved.Shape == "any" || Shape == approved.Shape) &&
-            (!Photos || approved.Photos) && MinimumBytes >= approved.MinimumBytes &&
+            (!Photos || approved.Photos) && (!Uhd || approved.Uhd) && MinimumBytes >= approved.MinimumBytes &&
             MaximumBytes <= approved.MaximumBytes && (!approved.SkipIdentical || SkipIdentical);
 
         internal static PageRule Read(object value)
@@ -50,7 +54,8 @@ public sealed partial class StudioWindow
             if (value is not Dictionary<string, object> fields || fields.Count != 4 ||
                 !fields.TryGetValue("min_width", out var x) || x is not int width || width is < 1 or > 8192 ||
                 !fields.TryGetValue("include_photos", out var p) || p is not bool photos ||
-                !fields.TryGetValue("filter", out var f) || f is not Dictionary<string, object> filter || filter.Count != 3 ||
+                !fields.TryGetValue("filter", out var f) || f is not Dictionary<string, object> filter ||
+                (filter.Count != 3 && (filter.Count != 4 || !filter.TryGetValue("uhd", out var flag) || flag is not bool)) ||
                 !filter.TryGetValue("min_height", out var y) || y is not int height || height is < 1 or > 8192 ||
                 !filter.TryGetValue("max_images", out var n) || n is not int limit || limit is < 1 or > 16 ||
                 !filter.TryGetValue("shape", out var s) || s is not string shape ||
@@ -62,7 +67,9 @@ public sealed partial class StudioWindow
                 throw new InvalidDataException();
             if ((min != 1 && min % 1000 != 0) || (max != 8388608 && max % 1000 != 0))
                 throw new MediaCommandException("This rule uses exact bytes. Set up a new collection to use whole kB.");
-            return new PageRule(width, height, limit, shape, photos, min, max, identical);
+            bool uhd = filter.TryGetValue("uhd", out var u) && Equals(u, true);
+            if (!MediaDimensions(width, height, uhd)) throw new InvalidDataException();
+            return new PageRule(width, height, limit, shape, photos, min, max, identical, uhd);
         }
     }
 
@@ -78,7 +85,7 @@ public sealed partial class StudioWindow
             {
                 min_width = draft.Width, include_photos = draft.Photos,
                 files = new { min = draft.MinimumBytes, max = draft.MaximumBytes, skip_identical = draft.SkipIdentical },
-                filter = new { min_height = draft.Height, shape = draft.Shape, max_images = draft.Limit }
+                filter = draft.ImageFilter
             }
         }) + "\n");
 
@@ -129,6 +136,8 @@ public sealed partial class StudioWindow
         Field("Image shape", shape);
         var formats = new ComboBox { ItemsSource = new[] { "All supported", "PNG only" }, MinWidth = 139 };
         Field("Image formats", formats);
+        var pixels = new ComboBox { ItemsSource = new[] { "4K UHD · 8,294,400", "8,000,000" }, MinWidth = 154 };
+        Field("Max pixels", pixels);
         var limit = NumberField("Max images", 2);
         if (edit != null)
         {
@@ -136,6 +145,7 @@ public sealed partial class StudioWindow
             limit.ToolTip = "The original link limit and time remaining do not reset.";
             shape.IsEnabled = edit.Approved.Shape == "any";
             formats.IsEnabled = edit.Approved.Photos;
+            pixels.IsEnabled = edit.Approved.Uhd;
         }
         var minimum = NumberField("Min size (kB)", 8);
         var maximum = NumberField("Max size (kB)", 8);
@@ -160,7 +170,7 @@ public sealed partial class StudioWindow
             bool Number(TextBox field, int max, out int n) => int.TryParse(field.Text, NumberStyles.None,
                 CultureInfo.InvariantCulture, out n) && n > 0 && n <= max;
             if (!Number(width, 8192, out int w) || !Number(height, 8192, out int h) ||
-                !Number(limit, 16, out int count) || shape.SelectedIndex < 0 || formats.SelectedIndex < 0)
+                !Number(limit, 16, out int count) || shape.SelectedIndex < 0 || formats.SelectedIndex < 0 || pixels.SelectedIndex < 0)
             {
                 note.Text = "Enter 1–8,192 pixels on each side and a limit of 1–16 images.";
                 return;
@@ -170,9 +180,13 @@ public sealed partial class StudioWindow
             if (kind == "landscape") x = Math.Max(x, y + 1);
             if (kind == "portrait") y = Math.Max(y, x + 1);
             if (kind == "square") x = y = Math.Max(x, y);
-            if (x > 8192 || y > 8192 || x * y > 8_000_000)
+            bool uhd = pixels.SelectedIndex == 0;
+            if (!MediaDimensions(x, y, uhd))
             {
-                note.Text = "No image of that shape fits the 8 million pixel limit. Lower the minimum size.";
+                note.Text = !uhd && MediaDimensions(x, y)
+                    ? (pixels.IsEnabled ? "Select 4K UHD under Max pixels or lower the minimum size."
+                        : "This watch allows up to 8 MP. Set up a new collection for 4K UHD.")
+                    : "No image of that shape fits the 4K UHD limit. Lower the minimum size.";
                 return;
             }
             int Bound(TextBox field, int fallback) => field.Text.Length == 0 ? fallback :
@@ -183,7 +197,7 @@ public sealed partial class StudioWindow
                 note.Text = "Use 1–8,388 kB or leave size blank. Maximum must be at least the minimum.";
                 return;
             }
-            draft = new PageRule(w, h, count, kind, formats.SelectedIndex == 0, lower, upper, skip.IsChecked == true);
+            draft = new PageRule(w, h, count, kind, formats.SelectedIndex == 0, lower, upper, skip.IsChecked == true, uhd);
             if (edit != null && !draft.Within(edit.Approved))
             {
                 draft = null;
@@ -196,7 +210,7 @@ public sealed partial class StudioWindow
         foreach (var box in new[] { width, height, limit, minimum, maximum }) box.TextChanged += (_, _) => Validate();
         skip.Checked += (_, _) => Validate();
         skip.Unchecked += (_, _) => Validate();
-        foreach (var list in new[] { shape, formats }) list.SelectionChanged += (_, _) => Validate();
+        foreach (var list in new[] { shape, formats, pixels }) list.SelectionChanged += (_, _) => Validate();
         // Presets change only the draft. Keep the operator's format, upper
         // size bound, duplicate choice and link budget intact, even on reset.
         int reviewedWidth = 1;
@@ -210,10 +224,11 @@ public sealed partial class StudioWindow
             skip.IsChecked = values.SkipIdentical;
             shape.SelectedIndex = Array.IndexOf(new[] { "any", "landscape", "portrait", "square" }, values.Shape);
             formats.SelectedIndex = values.Photos ? 0 : 1;
+            pixels.SelectedIndex = values.Uhd ? 0 : 1;
             Validate();
         }
         var sizes = new WrapPanel();
-        void Size(string title, string description, int w, int h, int aspect, string kb)
+        void Size(string title, string description, int w, int h, int aspect, string kb, bool uhd = false)
         {
             var button = LivingButton(title, () =>
             {
@@ -221,6 +236,7 @@ public sealed partial class StudioWindow
                 height.Text = h.ToString(CultureInfo.InvariantCulture);
                 shape.SelectedIndex = aspect;
                 minimum.Text = kb;
+                if (uhd) pixels.SelectedIndex = 0;
                 Validate();
             });
             button.Margin = new Thickness(0, 0, 6, 4);
@@ -232,6 +248,7 @@ public sealed partial class StudioWindow
         if (edit == null)
         {
             Size("QHD wallpaper", "Landscape, at least 2560 × 1440 pixels and 500 kB.", 2560, 1440, 1, "500");
+            Size("4K UHD wallpaper", "3840 × 2160 landscape. Selects the 4K pixel limit and clears the minimum file size.", 3840, 2160, 1, "", true);
             Size("Phone wallpaper", "Portrait, at least 1080 × 1920 pixels. Clears the minimum file size.", 1080, 1920, 2, "");
             Size("Reset minimums", "Restore the reviewed width, any height and shape, and no minimum file size.", 0, 1, 0, "");
             Space(panel, Heading("Collect from this site", 15), 6);
@@ -256,7 +273,7 @@ public sealed partial class StudioWindow
         void Open(int selectedWidth)
         {
             reviewedWidth = selectedWidth;
-            SetFields(edit?.Current ?? new PageRule(selectedWidth, 1, 16, "any", true, 1, 8388608, false));
+            SetFields(edit?.Current ?? new PageRule(selectedWidth, 1, 16, "any", true, 1, 8388608, false, true));
             panel.Visibility = Visibility.Visible;
             panel.UpdateLayout();
             panel.BringIntoView();

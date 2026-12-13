@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$RuntimeRoot,
     [Parameter(Mandatory)][string]$ModelSource,
     [string]$Photographs,
-    [string]$ViewEvidence
+    [string]$ViewEvidence,
+    [switch]$Uhd
 )
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start with -STA.' }
@@ -31,6 +32,7 @@ foreach ($key in 'LOCALAPPDATA','APPDATA','TEMP','TMP','REFLEXCORE_COMPANION_DIR
     $old[$key] = [Environment]::GetEnvironmentVariable($key)
 }
 $timings = [Collections.Generic.List[object]]::new()
+$uhdTimings = [Collections.Generic.List[object]]::new()
 $results = [Collections.Generic.List[object]]::new()
 $utf8 = [Text.UTF8Encoding]::new($false,$true)
 $server = $null
@@ -56,7 +58,9 @@ function Invoke-SubjectWorker([string]$Operation, $Request, [switch]$Cancel) {
         }
         if ($Cancel -or $Operation -notin 'media-rank','save-png') { $proc.StandardInput.Close() }
         [long]$peak = [long]$privateBytes = 0
-        while (!$proc.WaitForExit(20)) {
+        $largeSave = $Uhd -and $Operation -eq 'save-png' -and $Request.width -eq 3840
+        $period = if ($largeSave -or $Operation -eq 'media-thumbnail') { 5 } else { 20 }
+        while (!$proc.WaitForExit($period)) {
             if ($clock.Elapsed.TotalSeconds -gt 75) { throw "Timeout for $Operation." }
             $proc.Refresh()
             if (!$proc.HasExited) {
@@ -74,6 +78,11 @@ function Invoke-SubjectWorker([string]$Operation, $Request, [switch]$Cancel) {
                 $Operation,$proc.ExitCode,$body.Length,$timings.Count)
         }
         $data = $body | ConvertFrom-Json
+        if ($largeSave -or $Operation -eq 'media-thumbnail') {
+            $uhdTimings.Add([ordered]@{ action=$Operation; status=$data.status; wall_ms=[Math]::Round($clock.Elapsed.TotalMilliseconds,2);
+                process_cpu_ms=$proc.TotalProcessorTime.TotalMilliseconds; peak_ws=$peak; max_sampled_private=$privateBytes;
+                sample_interval_ms=$period })
+        }
         if ($Operation -eq 'media-rank' -and $data.status -eq 'ok') {
             if ($body.Contains($scratch) -or $body.Contains($Request.include) -or $body.Contains('127.0.0.1') -or
                 $data.encoded + $data.reused -ne $data.rows.Count -or
@@ -178,7 +187,8 @@ function Invoke-SubjectsView {
         !(Wait-MediaControl $shelf 'Shelf widget status').Text.StartsWith('Download verified')) { throw 'Shelf did not verify the selected image.' }
     Invoke-ViewButton (Wait-MediaControl $shelf 'Preview image')
     $bitmap = (Wait-MediaControl $shelf 'Selected image preview').Source
-    if (!$bitmap.IsFrozen -or $bitmap.PixelWidth -ne 160 -or $bitmap.PixelHeight -ne 160) { throw 'Wrong independently decoded Shelf preview.' }
+    $expectedPreview = if ($Uhd) { '224x126' } else { '160x160' }
+    if (!$bitmap.IsFrozen -or "$($bitmap.PixelWidth)x$($bitmap.PixelHeight)" -cne $expectedPreview) { throw 'Wrong independently decoded Shelf preview.' }
     $shelf.Close()
     $filter.Text = 's2.png'
     if ((Find-MediaControl $area 'Subject match: s1.png') -or $status.Text -notmatch 'selection changed') {
@@ -241,7 +251,7 @@ function Invoke-SubjectsView {
     if ($remember.IsChecked -or $status.Text -notmatch 'No saved vectors remain') { throw 'Cache clearing unconfirmed.' }
     [ordered]@{ preview=$true; cold_pair=$true; shelf_offer=$true; shelf_verified=$true; stale_view_refused=$true; stale_inflight_refused=$true;
         manual_review=$true; exclusion_preserved=$true; review_no_model=$true; review_ms=$reviewMs; review_cleared_on_edit=$true;
-        cancelled=$true; cleared=$true; input_to_preview_ms=$latency }
+        cancelled=$true; cleared=$true; input_to_preview_ms=$latency; shelf_size=$expectedPreview }
 }
 
 Write-Host "Owned subject profile: $scratch"
@@ -253,6 +263,7 @@ try {
     $env:REFLEX_TEST_PHOTOS = $Photographs
     $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
     $start = [Diagnostics.ProcessStartInfo]::new($node, ('"' + (Join-Path $PSScriptRoot 'Test-MediaSubjects.mjs') + '"'))
+    if ($Uhd) { $start.Arguments += ' --uhd' }
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.WorkingDirectory = $scratch
@@ -272,12 +283,21 @@ try {
             (Get-FileHash -LiteralPath $dest).Hash -ine $example.sha256) { throw "Original $($example.name) failed verification. $($reply.reason)" }
     }
     $queue = Invoke-SubjectWorker 'media-status'
+    $imageBytes = (Get-Item -LiteralPath (Join-Path $scratch 's1.png')).Length
     $journalBefore = (Get-FileHash -LiteralPath $journal).Hash
     $byName = @{}
     foreach ($job in $queue.jobs) {
         if ($job.status -cne 'verified' -or $byName.ContainsKey($job.name)) { throw 'Queue receipt not unique.' }
         $byName[$job.name] = $job.id
+        if ($Uhd -and $job.name -ceq 's1.png') {
+            if ($job.width -ne 3840 -or $job.height -ne 2160) { throw 'The verified queue lost the full resolution.' }
+            $preview = Invoke-SubjectWorker 'media-thumbnail' @{id=$job.id;name=$job.name;bytes=$job.bytes;width=3840;height=2160}
+            if ($preview.status -cne 'preview' -or $preview.id -cne $job.id -or $preview.width -ne 96 -or $preview.height -ne 54 -or
+                $preview.source_width -ne 3840 -or $preview.source_height -ne 2160 -or
+                [Convert]::FromBase64String($preview.pbgra).Length -ne 96*54*4) { throw 'Wrong queue preview or receipt.' }
+        }
     }
+    if ($Uhd -and $uhdTimings.Count -ne 3) { throw 'Missing 4K readback.' }
     $drawingIds = @($fixture.expected[0..12] | ForEach-Object { $byName[$_.name] })
     $query = @{ids=$drawingIds; include=$fixture.expected[1].words[0]; exclude=$null; minimum=270; remember=$true}
     $missing = Invoke-SubjectWorker 'media-rank' $query
@@ -421,6 +441,8 @@ try {
 [ordered]@{
     path=$scratch; status='passed'; studio=$hashes[0].Hash; native=$hashes[1].Hash;
     worker_samples=$timings.ToArray(); photo_results=$results.ToArray(); view=$view;
+    uhd=$Uhd.IsPresent; image_sha256=$fixture.expected[1].sha256; image_bytes=$imageBytes;
+    uhd_samples=$uhdTimings.ToArray();
     verified=$received.Count; cache_bytes=$cacheBytes; competing_exclusions=$competing;
     model_mismatch_refused=$true; owner_eof_cancelled=$true; queue_unchanged=$true; files_unchanged=$true;
     extra_requests=0; cached_replacement_refused=$true; cache_reset_confirmed=$true;

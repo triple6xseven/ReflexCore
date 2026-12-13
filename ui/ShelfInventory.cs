@@ -153,7 +153,8 @@ public sealed partial class StudioWindow
             if (state != "preview")
                 throw new ShelfException(state switch
                 {
-                    "unsupported" => "Can't preview this image. Use a static PNG, WebP or JPEG up to 8 MiB and 8 MP.",
+                    "unsupported" => "Use a static PNG, WebP or JPEG up to 8 MiB and 4K UHD (8,294,400 pixels), with up to 8,192 per side.",
+                    "memory" => "Not enough memory to preview this image. Free memory and try Preview again.",
                     "busy" => "Shelf is busy. Try Preview again in a moment.",
                     "conflict" => "Shelf changed. Refresh and select the image again.",
                     _ => "Can't verify this file. It may have changed, moved or expired."
@@ -185,7 +186,7 @@ public sealed partial class StudioWindow
             long w = Number(data, "width"), h = Number(data, "height");
             long sourceW = Number(data, "source_width"), sourceH = Number(data, "source_height");
             if (w is < 1 or > 224 || h is < 1 or > 160 || sourceW < w || sourceH < h ||
-                sourceW > 8192 || sourceH > 8192 || sourceW * sourceH > 8000000) throw new InvalidDataException();
+                !MediaDimensions(sourceW, sourceH)) throw new InvalidDataException();
             string encoded = Text(data, "pbgra");
             if (encoded.Length != ((w * h * 4 + 2) / 3) * 4) throw new InvalidDataException();
             byte[] pixels = Convert.FromBase64String(encoded);

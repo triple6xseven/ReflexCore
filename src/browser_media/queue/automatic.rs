@@ -28,6 +28,10 @@ struct Filter {
     min_height: u32,
     shape: Shape,
     max_images: usize,
+    // Omission is the original 8 MP approval, including after a restart.
+    // Older readers reject an explicit extension of this strict object.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    uhd: bool,
 }
 
 impl Default for Filter {
@@ -36,6 +40,7 @@ impl Default for Filter {
             min_height: 1,
             shape: Shape::Any,
             max_images: BUDGET,
+            uhd: false,
         }
     }
 }
@@ -60,7 +65,11 @@ impl Filter {
             Shape::Portrait => (width, height.max(width + 1)),
             Shape::Square => (width.max(height), width.max(height)),
         };
-        w <= 8192 && h <= 8192 && u64::from(w) * u64::from(h) <= PIXEL_LIMIT
+        self.allows_size(w, h)
+    }
+
+    fn allows_size(self, width: u32, height: u32) -> bool {
+        valid_dimensions(width, height) && (self.uhd || width * height <= LEGACY_PIXELS)
     }
 
     fn matches(self, width: u32, height: u32) -> bool {
@@ -121,6 +130,7 @@ impl Filters {
             && self.min_width >= approved.min_width
             && self.filter.min_height >= approved.filter.min_height
             && self.filter.max_images == approved.filter.max_images
+            && (!self.filter.uhd || approved.filter.uhd)
             && (approved.filter.shape == Shape::Any || self.filter.shape == approved.filter.shape)
             && (!self.include_photos || approved.include_photos)
             && self.files.min >= approved.files.min
@@ -133,7 +143,7 @@ impl Filters {
             && (self.min_width..=8192).contains(&width)
             && (1..=8192).contains(&height)
             && self.filter.matches(width, height)
-            && u64::from(width) * u64::from(height) <= PIXEL_LIMIT
+            && self.filter.allows_size(width, height)
     }
 }
 
@@ -362,7 +372,7 @@ impl Queue {
                 "Expired or complete. Set up a new rule to collect more.".to_owned()
             }
             Some(r) => format!(
-                "{} · {} · width ≥ {} px · height ≥ {} px · {}{} · {}/{} accepted · {} min left · {}",
+                "{} · {} · width ≥ {} px · height ≥ {} px · {} · {}{} · {}/{} accepted · {} min left · {}",
                 r.settings.origin,
                 if r.include_photos {
                     "PNG, JPEG, WebP"
@@ -372,6 +382,7 @@ impl Queue {
                 r.settings.min_width,
                 r.settings.filter.min_height,
                 r.settings.filter.label(),
+                if r.settings.filter.uhd { "up to 4K UHD" } else { "up to 8 MP" },
                 r.settings.files.label(),
                 r.seen.len(),
                 r.settings.filter.max_images,
@@ -908,6 +919,22 @@ mod tests {
             width: 64,
             height: 32,
         };
+        let uhd = Filters {
+            filter: Filter {
+                uhd: true,
+                ..approved.filter
+            },
+            ..approved
+        };
+        assert_eq!(queue.edit_filters(edit(&queue, uhd)), Err(OUTSIDE));
+        let large = |name| Image {
+            width: 3840,
+            height: 2160,
+            ..image(name, &start)
+        };
+        assert!(queue.accept(&id, &start, large("no-grant.png")).is_err());
+        assert!(queue.jobs.is_empty());
+        assert!(queue.automatic.as_ref().unwrap().seen.is_empty());
         for name in ["active.jpg", "rejected.webp", "kept.png"] {
             queue.accept(&id, &start, image(name, &start)).unwrap();
         }
@@ -955,6 +982,61 @@ mod tests {
         assert_eq!(queue.edit_filters(stale), Err(CHANGED));
         queue.automatic.as_mut().unwrap().started = now() - LIFETIME;
         assert!(queue.filters().is_err());
+
+        let mut settings = settings;
+        settings["filter"] = json!(uhd.filter);
+        queue.automatic = Some(rule(format!("{settings}\n").as_bytes()).unwrap());
+        start.sampled = now();
+        let (id, ready) = queue.authorize(&ext, &start).unwrap();
+        assert_eq!(ready["filter"]["uhd"], true);
+        let image = Image {
+            width: 3840,
+            height: 2160,
+            ..image("approved.png", &start)
+        };
+        assert_eq!(
+            queue.accept(&id, &start, image).unwrap(),
+            ("accepted", BUDGET - 1)
+        );
+        let mut queue: Queue =
+            serde_json::from_slice(&serde_json::to_vec(&queue).unwrap()).unwrap();
+        let job = queue.jobs.last().unwrap();
+        assert!(job.pending() && queue.approved_files(job).is_ok());
+        queue.edit_filters(edit(&queue, approved)).unwrap();
+        let job = queue.jobs.last().unwrap();
+        assert_eq!(job.status, "skipped");
+        assert!(job.request.url.is_empty());
+        assert_eq!(queue.automatic.as_ref().unwrap().seen.len(), 1);
+        assert!(queue.automatic.as_ref().unwrap().approved().filter.uhd);
+        assert!(!queue.automatic.as_ref().unwrap().current().filter.uhd);
+    }
+
+    #[test]
+    fn uhd_filter_roundtrips_and_only_narrows_an_existing_grant() {
+        let legacy = json!({"min_height":1, "shape":"any", "max_images":16});
+        let old: Filter = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(old).unwrap(), legacy);
+        assert!(!old.allows_size(3840, 2160));
+        let mut extended = legacy;
+        extended["uhd"] = json!(true);
+        let current: Filter = serde_json::from_value(extended.clone()).unwrap();
+        assert_eq!(serde_json::to_value(current).unwrap(), extended);
+        assert!(current.allows_size(3840, 2160));
+        assert!(current.allows_size(2160, 3840));
+        assert!(!current.allows_size(3840, 2161));
+        assert!(!current.allows_size(8193, 1));
+        assert!(Filter {
+            min_height: 2160,
+            ..current
+        }
+        .fits(3840));
+        assert!(!Filter {
+            min_height: 2160,
+            ..old
+        }
+        .fits(3840));
+        extended["uhd"] = json!(1);
+        assert!(serde_json::from_value::<Filter>(extended).is_err());
     }
 
     #[test]

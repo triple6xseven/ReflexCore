@@ -7,6 +7,14 @@ const UNSUPPORTED: &str = "unsupported";
 const MAX_WIDTH: usize = 224;
 const MAX_HEIGHT: usize = 160;
 
+fn preview_error(reason: &'static str) -> &'static str {
+    if reason == media::MEMORY {
+        "memory"
+    } else {
+        UNSUPPORTED
+    }
+}
+
 fn png_image(bytes: &[u8]) -> Checked<Image> {
     let mut input = Cursor::new(bytes);
     let mut options = png::DecodeOptions::default();
@@ -19,24 +27,17 @@ fn png_image(bytes: &[u8]) -> Checked<Image> {
     decoder.set_ignore_text_chunk(true);
     decoder.set_ignore_iccp_chunk(true);
     decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let head = decoder.read_header_info().map_err(|_| UNSUPPORTED)?;
+    media::check_decode_budget(head.width, head.height).map_err(preview_error)?;
     let mut reader = decoder.read_info().map_err(|_| UNSUPPORTED)?;
     let info = reader.info();
     let (width, height) = (info.width, info.height);
-    if width == 0
-        || height == 0
-        || width > 8192
-        || height > 8192
-        || u64::from(width) * u64::from(height) > 8_000_000
-        || info.animation_control.is_some()
-        || info.frame_control.is_some()
-    {
+    if info.animation_control.is_some() || info.frame_control.is_some() {
         return Err(UNSUPPORTED);
     }
-    let count = reader
-        .output_buffer_size()
-        .filter(|n| *n <= 32_000_000)
-        .ok_or(UNSUPPORTED)?;
-    let mut pixels = vec![0; count];
+    let mut pixels =
+        media::image_buffer(width, height, reader.output_buffer_size()).map_err(preview_error)?;
+    let count = pixels.len();
     let frame = reader.next_frame(&mut pixels).map_err(|_| UNSUPPORTED)?;
     reader.finish().map_err(|_| UNSUPPORTED)?;
     drop(reader);
@@ -57,6 +58,12 @@ fn png_image(bytes: &[u8]) -> Checked<Image> {
     ) {
         let n = width as usize * height as usize;
         let stride = 3 + usize::from(alpha);
+        if count != n * (1 + usize::from(alpha)) {
+            return Err(UNSUPPORTED);
+        }
+        pixels
+            .try_reserve_exact(n * stride - count)
+            .map_err(|_| "memory")?;
         pixels.resize(n * stride, 0);
         for i in (0..n).rev() {
             let at = i * (1 + usize::from(alpha));
@@ -77,11 +84,11 @@ fn png_image(bytes: &[u8]) -> Checked<Image> {
 
 fn decode(ext: &str, bytes: Vec<u8>) -> Checked<Image> {
     match ext {
-        "webp" => Image::decode(bytes).map_err(|_| UNSUPPORTED),
+        "webp" => Image::decode(bytes).map_err(preview_error),
         "png" => png_image(&bytes),
         "jpg" | "jpeg" => {
             let (width, height, pixels) =
-                crate::browser_media::decode_jpeg(&bytes, None).map_err(|_| UNSUPPORTED)?;
+                media::decode_jpeg(&bytes, None).map_err(preview_error)?;
             Ok(Image {
                 width,
                 height,
@@ -104,18 +111,13 @@ pub(crate) fn subject_pixels(
     const SIDE: usize = 224;
     const MEAN: [f32; 3] = [0.48145466, 0.4578275, 0.40821073];
     const STD: [f32; 3] = [0.26862954, 0.26130258, 0.27577711];
+    if !media::valid_dimensions(width, height) {
+        return Err(UNSUPPORTED);
+    }
     let image = decode(ext, data)?;
     let (w, h) = (width as usize, height as usize);
     let stride = 3 + usize::from(image.alpha);
-    if image.width != width
-        || image.height != height
-        || w == 0
-        || h == 0
-        || w > 8192
-        || h > 8192
-        || w * h > 8_000_000
-        || image.pixels.len() != w * h * stride
-    {
+    if image.width != width || image.height != height || image.pixels.len() != w * h * stride {
         return Err(UNSUPPORTED);
     }
     let size = w.min(h);
@@ -155,12 +157,7 @@ fn scale(image: &Image, bounds: (usize, usize)) -> Checked<(usize, usize, Vec<u8
     let (max_width, max_height) = bounds;
     let (w, h) = (image.width as usize, image.height as usize);
     let channels = 3 + usize::from(image.alpha);
-    if w == 0
-        || h == 0
-        || w > 8192
-        || h > 8192
-        || w * h > 8_000_000
-        || image.pixels.len() != w * h * channels
+    if !media::valid_dimensions(image.width, image.height) || image.pixels.len() != w * h * channels
     {
         return Err(UNSUPPORTED);
     }

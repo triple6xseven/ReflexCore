@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const SCHEMA: &str = "reflexcore.shelf.batch.png.v1";
 const LIFETIME_MS: u64 = 86_400_000;
 const MAX_BLOB: usize = 4096;
-const MAX_OUTPUT: u64 = 2 * 8_000_000 * 4 + 256 * 1024;
+const MAX_OUTPUT: u64 = 2 * media::PIXEL_LIMIT as u64 * 4 + 256 * 1024;
 type Identity = (u64, [u8; 16]);
 
 #[derive(Deserialize)]
