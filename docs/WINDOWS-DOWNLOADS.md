@@ -17,6 +17,20 @@ Get-FileHash -Algorithm SHA256 .\ReflexCore-Portable-win-x64.zip
 
 For Setup, use `ReflexCore-Setup-win-x64.exe` as the filename. Setup and the portable launcher are unsigned. SmartScreen can warn about reputation. A matching checksum identifies the published artifact. Keep Windows security protections enabled.
 
+## First tasks in Preview 6
+
+These steps apply to version `0.7.1-alpha.2-windows.6`. Check the Studio title bar first. Earlier packages expose a different set of controls.
+
+| I want to… | Where to start | What to check |
+|---|---|---|
+| Find the biggest files in a small folder | **Agent → Try: Find largest files → Browse… → Check folder** | Every file tied for largest appears. The [direct checks](HANDOFF-FOLDER.md#check-one-folder-without-a-model) take 1–16 direct files. No index or model is needed. |
+| Find today's largest log | **File Intelligence → Choose folder… → Start indexing**, then **Agent → Find largest log today → Search and verify** | Choose the current scope. With one verified winner, **Show in Explorer** selects that file. A tie or an old snapshot can prevent selection. |
+| See what changed | **File Intelligence → What changed? → Save checkpoint**. Later use **Refresh scope → Compare changes**. | [Delta](FILE-INTELLIGENCE.md#what-changed) compares two observations of that folder. It saves metadata, so it cannot restore a file. |
+| Collect an image I can use | [Connect Chrome](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) once. Choose **Review Chrome image** in Studio, then **Scan page** in the extension. | Review the item in Studio and choose **Queue image…**. Open **Agent → Media Hunter queue** for progress. Auto collection stays off unless separately approved. |
+| Convert a saved WebP | On a verified queue item choose **Add to Shelf → Add here**. In [Shelf](STUDIO.md#collect-files-on-reflex-shelf) choose **Add to Batch**, then a destination and **Preview conversion**. | Review the names and choose **Convert to PNG**. Only supported static inputs qualify. Existing files are left in place. |
+
+Neither the browser extension nor the developer plugin activates during Setup. Ordinary search, queue controls, Shelf and Batch run without a model. [Image matching by subject](CHROME-LOCAL-PAGE.md#find-saved-images-by-subject) needs separate local assets.
+
 ## Desktop and optional components
 
 - **Foreground tasks** need the owned target window to have focus. If it loses focus, leave the task stopped and restart it only after checking the result. **Background** is available for supported workflows in this preview. It avoids taking the keyboard or mouse for those workflows.
@@ -92,6 +106,12 @@ On an operator installation with both `ReflexCore.lnk` and `ReflexCore.bat`, res
 Build public installers, portable archives and release assets or create a GitHub Release only when the operator explicitly requests it. Public downloads can remain on a preceding qualified release after local delivery. Retain the historical assets and links until an authorized publication supplies verified replacements.
 
 Current packaging requires a clean tracked tree and records the source commit in `ReflexCore/SOURCE-REVISION.txt` inside the ZIP and setup payload.
+
+**Preview 6 build procedure.** After Windows runtime passes for the exact commit on protected main, a maintainer can run [Prepare Windows Setup](../.github/workflows/windows-preview.yml) with that commit. It uses a fresh GitHub-hosted Windows runner and the [pinned Preview 5 package](../packaging/Prepare-WindowsPreview.ps1) for the existing redistributables. It builds the Rust and Studio binaries from source, includes the unpacked Chrome extension and local developer plugin sources and produces Setup plus a checksum. The job cannot publish a release.
+
+The [upgrade check](../tasks/Test-SetupUpgrade.ps1) invokes the embedded transactions on generated folders with shortcuts and autostart off. It checks a new install, an Agent folder inspection, cancellation, rollback, upgrade from Preview 5, missing-file repair by reinstall, retained data and complete removal. The wizard, Chrome permission prompt and a normal Windows 11 desktop require separate checks.
+
+For a local build with approved inputs, run [Build-WindowsRelease.ps1](../packaging/Build-WindowsRelease.ps1) in Windows PowerShell 5.1 on Windows x64 with the Rust MSVC and .NET build tools. Pass `-Version 0.7.1-alpha.2-windows.6 -SetupOnly` along with `-Godot`, `-AvatarDirectory`, `-Net48` and an empty `-OutputDirectory`. The optional `-GodotNoticeDirectory` accepts the two pinned Godot 4.7.2 notice files if building offline. Only the exact checked Setup hash identifies a release.
 
 To reproduce the Preview 4 application packages, check out [the published source revision](https://github.com/triple6xseven/ReflexCore/tree/bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53) and run `packaging/Build-WindowsRelease.ps1` with Windows PowerShell 5.1 and the project's normal Rust and .NET build prerequisites. Pass `-Version 0.7.1-alpha.2-windows.4`. Supply the official Godot 4.7.2 executable, the approved distribution copies of the Original and ZXC VRM pairs, a signed .NET 4.8 offline installer and an empty output directory. See [avatar attribution](COMPANION-ASSET-LICENSE.md).
 

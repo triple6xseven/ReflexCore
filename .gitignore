@@ -30,6 +30,7 @@
 !/tasks/Measure-StudioShell.ps1
 !/tasks/Test-BrowserMediaRecovery.py
 !/tasks/Test-FolderDiscovery.py
+!/tasks/Test-SetupUpgrade.ps1
 !/tasks/Test-StudioFolderCheck.ps1
 !/tasks/Test-MediaWidgetLayout.ps1
 !/tasks/Test-MediaPriority.ps1
