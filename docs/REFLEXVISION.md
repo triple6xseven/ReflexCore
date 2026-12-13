@@ -36,6 +36,7 @@ The source baseline for these checks is `3f28978`. Experimental stages remain se
 | UP-01 time · P0 | `VisionFrameInfo.AgeMilliseconds` clamped a future time to zero. A strict reader alone lost a real WGC stream. `src/vision.rs::decode` accepted a future UTC value. | Keep the producer time, defer briefly or drop, reject invalid input at the consumer. The fixture checks generation, time and dimensions. Real window checks cover resize, minimize, restore and loss. A simulated reset does not establish hardware recovery. |
 | UP-01 delivery · P0 | `VisionFrameSession.WithLatest` ran a slow consumer under the reader lock. A 25 ms hold blocked publication. A periodic WPF timer also missed updates. | A synchronous buffer loan and coalesced dispatcher notification pass the held-pixel, latest-frame, disposal and bitmap readback checks. |
 | RC-AUD-048 · UP-01 matching · P0 | A cancelled comparison could still show a result and write vectors. The header omitted the matching handler. Cache serialization also ran after the last owner check. | [Matching lifecycle](CHROME-LOCAL-PAGE.md#find-saved-images-by-subject). Exercise local and header Stop, held worker exit, no late publication, normal retry and selection changes. |
+| RC-AUD-049 · UP-02 · P0 | The Rust World State fixture accepted inconsistent transitions and had no header-time witness. | [Frame evidence](#world-state-frame-evidence) binds the subsequent readback to a single source, session, frame and deadline. Malformed-input tests are distinct from live WGC qualification. |
 | UP-03 and UP-04 · P0 | `browser_media/queue/subjects/model.rs` loads assets per process. Potential savings from warm reuse are a hypothesis. | Keep the pinned encoders and crop. Compare the same eight images and queries, measure process lifetime and eviction, and refuse a replacement asset before promoting reuse. |
 
 The Windows two-window paint fixture passed foreground ownership, occlusion exclusion, resize generation, minimize/restore and source loss. On Windows build 26300, ten controlled updates at a 30 FPS cap yielded 18.75 updates/s with a frame-reader age of 16.47 ms p50 and 17.29 ms p95. This sample measures the reader for a synthetic paint workload. Game performance, Sandboxie identity and background game rendering require separate qualification. [Window capture interop](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) and [frame-pool documentation](https://learn.microsoft.com/windows/apps/develop/media-authoring-processing/screen-capture).
@@ -260,3 +261,37 @@ The strict Rust refresh gate is called by the explicit `world visual-fixture`
 diagnostics. The exact-head WinForms control later retained the repeated
 ordering-or-timestamp refusal. Studio preview uses the same WGC producer and
 its own consumer. The diagnostic refusal does not execute in Studio preview.
+
+### World State frame evidence
+
+On development main after Preview 6, the owned `world visual-fixture`
+commands add a historical `frame_evidence` record. The RVF1 pipe and existing
+report fields are unchanged. Studio keeps its own presentation policy.
+
+- **Source and timing.** The record binds the exact fixture entity and its
+  generation, the World State session and sequence, and the capture generation
+  and frame sequence. Times are local QPC in 100 ns units. They cover capture,
+  receipt of the header, acceptance after reading the payload and checking the
+  source, and independent verification. A frame from the future at header
+  receipt cannot become valid by waiting for the payload. Verification must
+  finish within 650 ms of capture. The existing single repaint opportunity for
+  an invalid live timestamp or ordering remains inside the original deadline.
+- **Signals and pixels.** A signal must keep the last frame sequence. Retaining
+  an image for display supplies no new evidence. A resize or reset after a
+  live frame needs a new generation. Unsupported capture, denied access and
+  source loss retire the stream. An inconsistent signal or geometry refuses
+  the observation. Packed BGRA8 dimensions and stride describe the selected
+  client area. The identity transform applies only to these fixtures, which
+  compare the captured dimensions to native client geometry.
+- **Readback.** `client_geometry` reports the client rectangle.
+  `native_status` pairs the sampled marker with a matching logical status.
+  `rendered_marker` independently checks a WPF render. A covered Ready
+  control can have a Waiting marker. The logical fact stays separate.
+  The native observation must begin after the selected visual sample is
+  accepted and belong to the same owned stream.
+
+The record grants no execution authority. No image, title, raw UI text,
+model inference or training label is recorded. Read the
+[qualification boundaries](BENCHMARKS.md#world-state-frame-evidence) before
+comparing this path with presentation timing. This covers the explicit Windows
+diagnostics and leaves the broader perception and semantic adapters open.

@@ -1,5 +1,6 @@
 ## Unreleased
 
+- The owned World State visual diagnostics now bind a frame to an independent readback in the same session. They reject invalid geometry and signal transitions, timestamps that were in the future at header receipt and observations that expired during verification.
 - Studio now shows the proposed PNG path and its confirmation together after an Agent preview. Previously the path could remain below the viewport even when the confirmation button was visible.
 - **Agent → Try: Preview WebP → PNG** checks one WebP added from Shelf and shows the proposed Batch destination. English and Russian requests support the same preview. Creating a file still requires **Convert to PNG**.
 - **Stop task** now cancels local Media Hunter image matching. Studio discards late results, distinguishes a stop request from confirmed exit and keeps a cancelled cache write from replacing saved vectors.

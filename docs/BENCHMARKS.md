@@ -1,5 +1,25 @@
 # Windows acceptance measurements
 
+## World State frame evidence
+
+The Windows regression suite uses independent RVF1 bytes and controlled
+clock readings in [rvf1_tests.rs](../src/world/visual/rvf1_tests.rs).
+With these tests against `a2705bf`, five checks failed in the existing Rust
+consumer. It accepted changed geometry after a heartbeat, missed a future
+header when readback was later, admitted out-of-range unsigned identifiers,
+accepted a signal that advanced the sequence and accepted pixels after an
+unsupported capture. These are input-validation failures. The tests do not
+establish that the Windows helper emitted any of those sequences.
+
+Run `cargo test --locked --release --bin reflexcore -- world::visual world::tests`
+for the packet and readback checks. The independent evidence includes cases
+for source replacement, a stale observation, native readback before the
+sample, a different session and a disagreement between the logical and
+rendered state. The [real WGC checks](REFLEXVISION.md#world-state-frame-evidence)
+require owned desktop fixtures. The existing producer timestamp anomaly
+RC-AUD-043 remains open. This change sets no new throughput, recognition or
+driver recovery claim.
+
 ## ReflexVision frame delivery
 
 **Main after Preview 6.** Windows 11 build 26300, Ryzen 5 4600H, 7.37 GiB visible RAM. A non-activating owned 360 × 240 window painted changing colors. The WGC helper requested a 320 px output width and a 60 FPS ceiling. Both schedules used the same updated helper and strict receiver. A used the previous 15 ms background DispatcherTimer at this ceiling. B used [the coalesced dispatcher](../ui/VisionFrameDispatch.cs). The harness checked BGRA, wrote a WPF bitmap and read one center pixel back. It also checked the borrowed pixel after each hold. No game, model or personal window was used.
