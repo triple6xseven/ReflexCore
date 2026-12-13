@@ -745,10 +745,14 @@ mod tests {
             upgraded["files"] = invalid;
             assert!(rule(format!("{upgraded}\n").as_bytes()).is_err());
         }
+        // The earlier upgrade exercised photo consent. Start this boundary
+        // check with a PNG-only grant so adding photos is a real expansion.
+        upgraded["include_photos"] = json!(false);
         upgraded["files"] = json!({"min":500000,"max":1000000,"skip_identical":true});
         let mut limited = Queue::default();
         limited.automatic = Some(rule(format!("{upgraded}\n").as_bytes()).unwrap());
         let (limited_id, ready) = limited.authorize(&ext, &start).unwrap();
+        assert!(ready.get("include_photos").is_none());
         assert_eq!(ready["filter"], upgraded["filter"]);
         assert_eq!(ready["remaining"], 1);
         for height in [31, 64, 65] {
