@@ -8,6 +8,8 @@ ReflexCore is a local-first Windows app for finding files, understanding storage
 
 [Release notes][release] · [SHA-256 checksums][hashes] · [Getting started](docs/WINDOWS-DOWNLOADS.md) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
 
+If your Studio title bar already shows `windows.6`, start with the [Preview 6 quick guide](docs/WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6). It covers folder checks, Chrome pairing, Media Hunter, Shelf, Batch and Delta.
+
 ## Your first task
 
 1. Run Windows Setup and open **ReflexCore Studio**. The portable ZIP includes the app runtime too. Choose the named Setup executable for a standard installation. GitHub's generated **Source code** archives contain build inputs.

@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Package the matching Chrome extension and local Codex plugin sources with Windows Setup. Preparing a Windows candidate now checks managed installation, data retention and rollback on a disposable runner. Publishing remains a separate maintainer action.
+
 - Preview a static WebP with an embedded ICC profile in Media Hunter and Shelf. These small previews use the encoded color channels. Batch still declines conversion when the PNG would lose the profile.
 
 - Preview a direct folder check in **Agent** in English, Russian or a mix of both. Choose a folder to list every largest file, find empty files or group byte-identical nonempty files. The check uses the registered verifier locally without an index or a model. The separate model-assisted workflow is still available.

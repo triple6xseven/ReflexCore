@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory)][string]$AvatarDirectory,
     [Parameter(Mandatory)][string]$Net48,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [ValidatePattern('^\d+\.\d+\.\d+-alpha\.\d+-windows\.\d+$')][string]$Version='0.7.1-alpha.2-windows.2'
+    [ValidatePattern('^\d+\.\d+\.\d+-alpha\.\d+-windows\.\d+$')][string]$Version='0.7.1-alpha.2-windows.6',
+    [string]$GodotNoticeDirectory,
+    [switch]$SetupOnly
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
@@ -12,6 +14,7 @@ $out=[IO.Directory]::CreateDirectory($OutputDirectory).FullName
 if ([IO.Directory]::EnumerateFileSystemEntries($out) | Select-Object -First 1) { throw 'Choose an empty output folder.' }
 $scratch=Join-Path ([IO.Path]::GetTempPath()) ('ReflexCore-package-'+[guid]::NewGuid().ToString('N'))
 $payload=Join-Path $scratch 'ReflexCore'
+Write-Output "Packaging scratch: $scratch"
 $signature=Get-AuthenticodeSignature -LiteralPath $Net48
 if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike '*Microsoft Corporation*'){
     throw 'The .NET Framework redistributable needs a valid Microsoft signature.'
@@ -25,12 +28,18 @@ function Put([string]$Source,[string]$Relative){
 function Assert-Exit([string]$Step){
     if($LASTEXITCODE -ne 0){throw "$Step failed with code $LASTEXITCODE"}
 }
+$oldSource=$env:REFLEXCORE_SOURCE_COMMIT
+$oldTarget=$env:CARGO_TARGET_DIR
+$zip=$null
+$archiveCreated=$false
 Push-Location $root
 try {
     $revision = git rev-parse --verify HEAD
     Assert-Exit 'Source revision'
     git diff --quiet HEAD --
     Assert-Exit 'Clean tracked source required for packaging'
+    $env:REFLEXCORE_SOURCE_COMMIT=$revision
+    $env:CARGO_TARGET_DIR=Join-Path $root 'target'
     cargo build --release --locked
     Assert-Exit 'Rust build'
     dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
@@ -46,11 +55,23 @@ try {
             Put $name "ReflexCore/ui/bin/Release/net48/Fonts/$($Matches[1])"
             if($name -notlike '*catalog.json'){continue}
         }
-        if($name -match '^(tools|companion3d|examples|tasks|docs|games|assets|src|ui|packaging|sandbox)/' -or $name -in @('LICENSE','README.md','CHANGELOG.md','Cargo.toml','Cargo.lock')){
+        if($name -match '^(tools|companion3d|examples|tasks|docs|games|assets|src|ui|packaging|sandbox|browser/chrome|plugins/reflexcore)/' -or $name -in @('LICENSE','README.md','CHANGELOG.md','SECURITY.md','Cargo.toml','Cargo.lock','.agents/plugins/marketplace.json')){
             Put (Join-Path $root $name) "ReflexCore/$name"
         }
     }
-    $dependencies=cargo metadata --format-version 1 --locked --offline | ConvertFrom-Json
+    # The native host and the unpacked extension must ship together. Neither
+    # the Chrome connection nor the developer plugin is registered by Setup.
+    $chrome=Join-Path $payload 'browser/chrome'
+    $manifest=Get-Content -LiteralPath (Join-Path $chrome 'manifest.json') -Raw | ConvertFrom-Json
+    if($manifest.manifest_version -ne 3 -or !$manifest.key -or !$manifest.action.default_popup -or !$manifest.background.service_worker){
+        throw 'Missing Chrome action, worker or identity.'
+    }
+    foreach($part in @($manifest.action.default_popup,$manifest.background.service_worker,'popup.js','popup.css','document.js','png-review.js','png-watch.js','window-check.js','window-inventory.js')){
+        if(!(Test-Path -LiteralPath (Join-Path $chrome $part) -PathType Leaf)){
+            throw "Missing Chrome extension file: $part"
+        }
+    }
+    $dependencies=cargo metadata --format-version 1 --locked --offline --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
     Assert-Exit 'Rust dependency inventory'
     foreach($crate in $dependencies.packages){
         if(!$crate.source){continue}
@@ -76,16 +97,30 @@ try {
     $versionFile=Join-Path $payload 'VERSION.txt'
     [IO.File]::WriteAllText($versionFile,$Version)
     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable/COPYRIGHT.txt' -OutFile (Join-Path $payload 'runtime/THIRD-PARTY.txt')
-    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable/LICENSE.txt' -OutFile (Join-Path $payload 'runtime/LICENSE-GODOT.txt')
+    $notices=@(
+        @('COPYRIGHT.txt','THIRD-PARTY.txt','CB1980C88089573BCACD7221D777C689BB8BBD778799F24C27FCA0FE5F774D6D'),
+        @('LICENSE.txt','LICENSE-GODOT.txt','B0435E3B3E4E55238F05F4B306F30524A1B2E20147810D436EAA554FA6855C80')
+    )
+    foreach($notice in $notices){
+        $target=Join-Path $payload ('runtime/'+$notice[1])
+        if($GodotNoticeDirectory){
+            Copy-Item -LiteralPath (Join-Path $GodotNoticeDirectory $notice[1]) -Destination $target
+        }else{
+            Invoke-WebRequest -UseBasicParsing ('https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable/'+$notice[0]) -OutFile $target
+        }
+        if((Get-FileHash -LiteralPath $target).Hash -cne $notice[2]){
+            throw 'Unexpected Godot 4.7.2 notice. Check the release inputs.'
+        }
+    }
     $compiler=Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'csc.exe'
     $launcher=Join-Path $payload 'ReflexCore.exe'
     $icon=Join-Path $root 'assets/reflexcore.ico'
     & $compiler /nologo /target:winexe /reference:System.Windows.Forms.dll "/win32icon:$icon" "/out:$launcher" (Join-Path $root 'tools\ReflexCore-Launcher.cs')
     Assert-Exit 'Launcher build'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip=Join-Path $out 'ReflexCore-Portable-win-x64.zip'
+    $zip=if($SetupOnly){$scratch+'.payload.zip'}else{Join-Path $out 'ReflexCore-Portable-win-x64.zip'}
     [IO.Compression.ZipFile]::CreateFromDirectory($scratch,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
+    $archiveCreated=$true
     $setup=Join-Path $out 'ReflexCore-Setup-win-x64.exe'
     $helper=Join-Path ([IO.Path]::GetDirectoryName($scratch)) ('ReflexCore-Uninstall-'+[guid]::NewGuid().ToString('N')+'.exe')
     $metadata=[IO.Path]::ChangeExtension($helper,'.cs')
@@ -101,9 +136,23 @@ try {
         if ([IO.File]::Exists($helper)) { [IO.File]::Delete($helper) }
         if ([IO.File]::Exists($metadata)) { [IO.File]::Delete($metadata) }
     }
-    Get-FileHash $zip,$setup | ForEach-Object {"$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))"} |
+    $artifacts=if($SetupOnly){@($setup)}else{@($zip,$setup)}
+    Get-FileHash -LiteralPath $artifacts | ForEach-Object {"$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))"} |
         Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')
-    Write-Output "Staged payload: $scratch"
+    if(!$SetupOnly){Write-Output "Staged payload: $scratch"}
 } finally {
+    $env:REFLEXCORE_SOURCE_COMMIT=$oldSource
+    $env:CARGO_TARGET_DIR=$oldTarget
     Pop-Location
+    if($SetupOnly){
+        if($archiveCreated -and [IO.File]::Exists($zip)){[IO.File]::Delete($zip)}
+        $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+        $owned=[IO.Path]::GetFullPath($scratch)
+        if([IO.Path]::GetDirectoryName($owned) -ine $temp -or
+           [IO.Path]::GetFileName($owned) -cnotmatch '^ReflexCore-package-[0-9a-f]{32}$' -or
+           (Get-Item -LiteralPath $owned -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){
+            throw 'Refusing to clean an unexpected packaging path.'
+        }
+        [IO.Directory]::Delete($owned,$true)
+    }
 }

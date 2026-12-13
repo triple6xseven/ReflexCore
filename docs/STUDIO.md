@@ -17,7 +17,7 @@ Open **Agent → Try: Find largest files**. Choose **Browse…** or paste a loca
 
 **See the image before handing it off.** In expanded Shelf, select a PNG, JPEG or WebP and choose **Preview**. With focus in the file list, **Space** shows or hides the preview. **Esc** hides it. Changing selection, refreshing or closing the window discards the bitmap. Listing a collection never triggers image decoding.
 
-The [local reader](../src/batch/shelf/inventory/thumbnail.rs) rechecks file identity, size, timestamps and digest. The time shown is the last check. Changes made outside Shelf after that check are not monitored. Use Preview again for a new observation. Static previews accept originals up to 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 pixels per side. Batch WebP restrictions apply. The small preview shows stored pixels and may differ from a viewer that applies orientation or color profiles.
+The [local reader](../src/batch/shelf/inventory/thumbnail.rs) rechecks file identity, size, timestamps and digest. The time shown is the last check. Changes made outside Shelf after that check are not monitored. Use Preview again for a new observation. Static previews accept originals up to 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 pixels per side. Static WebP previews can show an embedded ICC profile without color correction. Batch still declines conversion of those files. The small preview shows stored pixels and may differ from a viewer that applies orientation or color profiles.
 
 The list shows previously observed files. Use **F5** for a fresh list and **Ctrl+C** on a selected row to verify and copy its path. These shortcuts apply inside Shelf. If another task made an edit or a request ended without confirmation, refresh before retrying.
 
