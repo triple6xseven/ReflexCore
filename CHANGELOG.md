@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Review the exact folder and report before approving a check in [Queue & History](docs/QUEUE.md#review-a-request). The tray waits for a complete approval, Studio checks the report bytes, and late results stay in recent history.
+
 - Start [Chrome pairing](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) from Overview or Agent. Return to the same code during its one-minute lifetime. Studio distinguishes Chrome codes from task descriptions, supports pasting a multiline draft and opens the queue or its approval and readback view directly from Overview.
 
 - Find Windows Setup and the [add-on menu](docs/WINDOWS-DOWNLOADS.md#add-ons) at the top of the project and Wiki. The [Chrome guide](docs/CHROME-LOCAL-PAGE.md) starts with the included Media Hunter extension. [Current triage](docs/audit/TECHNICAL-AUDIT.md#current-triage) separates local practice from optional server discovery.

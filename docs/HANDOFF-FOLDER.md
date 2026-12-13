@@ -2,6 +2,8 @@
 
 In Studio, open **Agent → Verify a Handoff Folder**. Select a local folder, choose an existing checklist or type a new checklist filename, and select a new report filename. When creating a checklist, enter one relative path per line. Append `| SHA-256` for files whose contents must match a digest. The checklist name defaults to its filename and can be edited in its JSON. The queue shows the task outcome. Open the chosen JSON report for the folder verdict and individual findings.
 
+For a check sent by an MCP client on the development build, open **Queue & History → Approve selected**. Confirm the folder, checklist and report before proceeding. A later change can invalidate the review. [Queue and recovery](QUEUE.md#review-a-request) explains how to check the result.
+
 From PowerShell, run the same task directly with a [named checklist](../examples/handoff-checklist.json).
 
 ```powershell

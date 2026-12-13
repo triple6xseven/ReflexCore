@@ -6,7 +6,7 @@ The [register](FINDINGS.json) tracks evidence by finding ID. Check `repair_statu
 
 | Priority | What still matters | Evidence to require |
 |---|---|---|
-| Protect approved actions | Proposal identity, atomic approval, crash recovery and visible receipts (020, 022–025). Legacy Shared Control still needs an exact window binding (033). | Correlate the approved input with the observed effect. Never retry an interrupted write on status alone. |
+| Protect approved actions | Verify post-crash output identity before considering replay (024). Legacy Shared Control still needs an exact window binding (033). | Correlate the approved input with the observed effect. Never retry an interrupted write on status alone. |
 | Make skills reusable | Bind an experience to the exact executed flow (028). Bound UI traversal and the bytes accepted by all entry points (029, 031). | A changed manifest or incomplete observation cannot establish success or a unique target. |
 | Keep recovery trustworthy | Worktree trust, checkpoint freshness and measurement timestamps (011, 012, 034). | Verify the actual evidence and preserve unavailable or pending results. |
 | Keep resource claims narrow | Model ownership, admission, independent evaluation and intermittent checks (006, 027, 030, 032, 035, 040, 043). Asset provenance has its own review (013). | Require a reproducible receipt for the exact build, model or asset. |
@@ -15,6 +15,7 @@ The [register](FINDINGS.json) tracks evidence by finding ID. Check `repair_statu
 ### Resolved in the current scope
 
 - **Windows distribution (003).** The [Preview 6 Setup check](../WINDOWS-DOWNLOADS.md#windows-preview-6) verified the capture executable inside the extracted installer. The original observation concerned Preview 3.
+- **Queue approvals and receipts (020, 022, 023, 025).** Windows fixtures covered a changed MCP proposal, a paused approval writer, a different report with unchanged totals and a delayed task completed after 104 newer results. [Review a request](../QUEUE.md#review-a-request) explains how Studio binds the review, worker and result. These checks do not authorize replay after interruption.
 - **Learning status (010).** Studio reads the live packet separately. The [history reader](../../ui/LocalPlayTools.cs) has a 12-second deadline for an unchanged session and skips overlapping reads. This is a source comparison. No CPU saving is inferred.
 - **Session freshness (017).** An isolated test of [the installed Studio session reader](../../ui/Cs16LobbySession.cs) at `f880163` used an inert process and a disposable packet. At seven seconds the UI withdrew readiness. A fresh packet restored it. Stop remained available and a late running packet could not override Stop.
 - **Local practice (039).** The operator confirmed startup and direct admission. [Lifecycle evidence](../EVIDENCE-OVERVIEW.md#private-cs-16-server-lifecycle) covers the isolated profile. No game launch was needed for this review.

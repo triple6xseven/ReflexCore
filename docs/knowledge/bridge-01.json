@@ -81,6 +81,19 @@
       "validated": "2026-12-03"
     },
     {
+      "id": "handoff-reviewed-input-01",
+      "component": "bridge",
+      "topic": "handoff-publication",
+      "kind": "contract",
+      "statement": "Publish a closed approval marker by rename. Bind the exact folder check to the queue ID and mode before the worker decodes it. Only a matching report digest and receipt can support a detailed result.",
+      "rationale": "Run next must skip unreviewed work. Windows fixtures rejected a changed proposal and a substituted row with unchanged totals. A delayed approval arriving after 104 cancellations disappeared under submission-based retention, so the queue now retains terminal results by write time.",
+      "reference": "docs/QUEUE.md",
+      "commit": "b357b284ea25413746a9187933b6c00017895bf9",
+      "dependencies": ["src/handoff.rs", "tools/ReflexCore-Queue.cs", "tools/ReflexCore-Tray.cs", "tools/ReflexCore-FolderWorkflow.cs", "tasks/Test-Handoff.ps1", "tasks/Test-Queue.ps1"],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
       "id": "handoff-publication-identity-01",
       "component": "bridge",
       "topic": "handoff-publication",
