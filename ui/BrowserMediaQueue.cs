@@ -338,6 +338,7 @@ public sealed partial class StudioWindow
         var list = new ScrollViewer { MaxHeight = 250 };
         var groups = new List<(MediaQueueJob Job, StackPanel Body)>();
         var none = Detail("No matching downloads. Clear the filters to see the full queue.");
+        Action refreshSubjects = null;
         QueueFilter filter = null;
         filter = new QueueFilter(Filter) { Visibility = Visibility.Collapsed };
         void Filter()
@@ -352,6 +353,7 @@ public sealed partial class StudioWindow
             none.Visibility = groups.Count > 0 && visible == 0 ? Visibility.Visible : Visibility.Collapsed;
             filter.CountRows(visible, groups.Count);
             filter.Visibility = groups.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            refreshSubjects?.Invoke();
         }
         ConfigureScroll(list, rows);
         AutomationProperties.SetName(status, "Media queue status");
@@ -395,6 +397,10 @@ public sealed partial class StudioWindow
         Space(panel, buttons, 0);
         panel.Children.Add(editor);
         panel.Children.Add(filter);
+        var subjects = CreateSubjectSearch(() => groups.Where(group => group.Job.Status == "verified" &&
+            filter.Accept(group.Job.Name, group.Job.Status)).Select(group => group.Job).OrderBy(job => job.Recent).ToArray());
+        refreshSubjects = subjects.Refresh;
+        panel.Children.Add(subjects.Section);
         none.Visibility = Visibility.Collapsed;
         Space(panel, none, 3);
         Space(panel, list, 5);
@@ -511,7 +517,7 @@ public sealed partial class StudioWindow
                     "stop-media" => OperationalEvent.MediaStopped,
                     "recover-png" => OperationalEvent.MediaRecovery,
                     "auto-disable" => OperationalEvent.MediaDisabled,
-                    "auto-update" => OperationalEvent.MediaRule,
+                    "auto-update" => OperationalEvent.MediaFiltersApplied,
                     _ => OperationalEvent.MediaChanged
                 });
                 Display(state, command);

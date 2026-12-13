@@ -1,5 +1,21 @@
 # Windows acceptance measurements
 
+## Media Hunter subject ranking
+
+The [drawing set](../tasks/MediaSubjectFixtures.mjs) contains 12 generated images with neutral filenames and one description per image in each language. An independent Windows ML CPU comparison on a Ryzen 5 4600H with 7.37 GiB of visible memory used the same images and scored each text against all 12 by cosine similarity. These are top-one counts out of 12 per language, before Studio integration.
+
+| Quantized encoder pair | English | Russian | Ukrainian | Polish |
+|---|---:|---:|---:|---:|
+| TinyCLIP ViT-8M-16 / Text-3M | 9 | 2 | 3 | 3 |
+| CLIP ViT-B/32 with original text | 12 | 2 | 1 | 2 |
+| Same image vectors with multilingual text | 12 | 11 | 11 | 8 |
+
+The smaller pair evaluated an image in 17.45 ms median and 20.69 ms p95. The B/32 image graph took 33.34 and 40.28 ms. These nearest-rank samples include the first evaluation after session creation and exclude model loading, decoding, Studio and verification. The multilingual text probe took 5.56 and 7.00 ms over 48 inputs, before the final dense projection. The higher retrieval counts motivated the [pinned multilingual pair](CHROME-LOCAL-PAGE.md#find-saved-images-by-subject). Thresholds were explored on the drawings, so this is calibration evidence only.
+
+Run `powershell.exe -NoProfile -STA -File tasks/Test-MediaSubjects.ps1 -RuntimeRoot <protected-main-root> -ModelSource <verified-model-folder>` on Windows with Node 24. The isolated test uses a loopback source, independently checks every file, rejects replacement under the same name and checks UI cancellation, selection changes, explicit Shelf confirmation and cache clearing. The optional `-Photographs` directory must contain the eight original [scikit-image 0.24.0 samples](https://github.com/scikit-image/scikit-image/tree/v0.24.0/skimage/data) named and SHA-256 pinned in [the test source](../tasks/Test-MediaSubjects.mjs). No network download is part of the test.
+
+Report the 32 photo queries separately. Keep the 0.27 cutoff fixed, including misses and extra matches. Measure the first eight-image encoding separately from subsequent requests that reuse vectors. Each search starts a fresh process. The timer includes model verification, loading and fresh file checks. CPU time is summed across threads. Working set and private bytes are sampled every 20 ms while the process runs. UI latency includes generating previews and observing the result control.
+
 ## PNG publication and queue
 
 Run `py -3 -B tasks/Test-BrowserMediaRecovery.py --exe target/release/reflexcore.exe` on Windows. Use only its generated folder and local HTTP origin. Count actual requests and independently read output identity and bytes, including cancellation, forced exit, duplicate, conflict, pause and fresh-process resume. The Rust test `verify_exact_publication_only_after_owner_loss` terminates a child on either side of the final rename and tests replacement with identical bytes, changed bytes, a switched directory, repeated recovery and corrupted state. These checks do not measure public network speed or guarantee power-loss recovery. Run the existing isolated Chrome witness separately for the paired Studio controls.

@@ -5,6 +5,7 @@ use journal::{Journal, ERROR};
 use serde_json::{json, Value};
 
 pub(crate) mod automatic;
+mod subjects;
 
 const MANUAL: &str = "manual.lock";
 const WORKER: &str = "worker.lock";
@@ -669,6 +670,12 @@ fn drain(journal: &Journal) -> Checked<()> {
 }
 
 fn control(operation: &str) -> Checked<Value> {
+    if operation == "media-rank" {
+        return subjects::run();
+    }
+    if operation == "media-forget-vectors" {
+        return subjects::clear_cache(&Journal::open()?);
+    }
     if operation == "media-thumbnail" {
         let selection: MediaSelection = read_input(io::stdin().lock(), "Invalid preview request.")?;
         let home = std::env::var_os("LOCALAPPDATA").ok_or(ERROR)?;

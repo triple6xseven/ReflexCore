@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Search recent verified Media Hunter saves by subject in **Agent → Media Hunter queue → Match by subject**. Compare an optional exclusion, review matched previews and choose which images to send to Shelf. Local CPU matching needs the optional, separately installed image model. Saving image vectors is off by default.
+
 - Use **Agent → Media Hunter queue → Edit filters** to change an automatic collection without restarting Chrome. Studio rechecks waiting images, keeps the original budget and leaves active saves and published files alone.
 
 - Choose **QHD wallpaper** or **Phone wallpaper** in the Chrome collection editor. Review and adjust the minimums before enabling the watch. **Reset minimums** restores the selected image width while preserving other limits.

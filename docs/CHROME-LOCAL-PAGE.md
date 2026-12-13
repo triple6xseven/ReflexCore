@@ -108,6 +108,23 @@ The [Rust queue](../src/browser_media/queue.rs) runs one approved background job
 
 The command names retain their original `-png` suffix for compatibility across all three formats. The native queue accepts the same one-line input for `browser queue-png` and separate commands `browser media-status`, `browser recover-png`, `browser pause-media`, `browser resume-media` and `browser stop-media`. Studio starts `browser run-media` after an unpaused enqueue or Resume. It does not require the widget.
 
+### Find saved images by subject
+
+Open **Agent → Media Hunter queue → Match by subject**. Type a short description such as *a sailboat*. Try **Exclude (optional)** for a competing subject such as *a car*. Press Enter or **Match images**. No live tab or site access is needed. The selection covers the newest 16 verified saves visible through the filename and status filters. Narrow the queue to choose an older image.
+
+The local model compares the center of each image with your text. **Broad**, **Balanced** and **Strict** require cosine similarity of at least 0.24, 0.27 and 0.30 respectively. With an exclusion, the positive score must also beat its competitor. The scores express similarity. An illustration can outrank a photo and something near the edge can be missed. Review the previews. **Add to Shelf** offers the verified download to an existing collection and still requires confirmation. No score changes watch rules, deletes images or starts a download.
+
+**Cancel matching** stops the current comparison. Editing a query or changing the selected downloads invalidates old results. Missing, changed or replaced files are unavailable even when a cached vector exists. **Remember image vectors on this PC** is off by default. When checked, Windows protects up to 50 content digests and vectors for this user with DPAPI. The cache contains no query text, paths or source pixels. Unchecking the box skips future cache access. **Clear saved vectors** resets a recognized cache and leaves the queue and images alone.
+
+This experimental workflow requires Windows ML on CPU and four exact assets in `%LOCALAPPDATA%\ReflexCore\Models\media-clip-multi-v1`. It is outside Preview 5. The app never fetches weights as a side effect of searching. For a manually provisioned development installation, place these files directly in that folder, preserving their leaf names. The [native reader](../src/browser_media/queue/subjects/model.rs) checks every size and SHA-256 before inference. If Windows ML or the package is unavailable, the filename filter and queue still work.
+
+| Source revision | Files |
+|---|---|
+| [Xenova CLIP ViT-B/32, MIT](https://huggingface.co/Xenova/clip-vit-base-patch32/tree/6b7c523703ae26e39be4b03774966f8571c7f523) | `onnx/vision_model_quantized.onnx` |
+| [Multilingual CLIP text encoder, Apache 2.0](https://huggingface.co/sentence-transformers/clip-ViT-B-32-multilingual-v1/tree/58edf8cada9e398793dca955574a48cbb7f18be2) | `onnx/model_quint8_avx2.onnx`, `vocab.txt`, `2_Dense/model.safetensors` |
+
+The `browser media-rank` request accepts only queue IDs, a required description, an optional exclusion, a threshold in thousandths and an explicit cache choice. Keep stdin open until the reply. The worker verifies every file by parent, identity and digest, rechecks retained receipts and ranks ties in request order. The response carries scores in millionths, unavailable IDs, encoding and reuse counts and elapsed wall time. It grants no file authority. Each request releases its CPU sessions on exit. The tokenizer supports short cased WordPiece descriptions up to 48 pieces and declines unknown tokens. `browser media-forget-vectors` verifies an empty recognized cache without loading either encoder.
+
 ## Automatically collect images from one page
 
 Automatic collection starts **off**. A previous PNG-only rule stays limited to PNG. To include JPEG and static WebP, confirm a new rule in the matching Studio and start a new watch in Chrome. Use only a page and images you have permission to save. A Chrome pairing by itself gives no download permission.

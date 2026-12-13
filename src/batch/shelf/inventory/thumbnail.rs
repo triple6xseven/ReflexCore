@@ -93,6 +93,62 @@ fn decode(ext: &str, bytes: Vec<u8>) -> Checked<Image> {
     }
 }
 
+// Reuse the same bounded decoders. Center-crop and average source regions
+// onto white before CLIP normalization. No thumbnail travels over IPC.
+pub(crate) fn subject_pixels(
+    ext: &str,
+    data: Vec<u8>,
+    width: u32,
+    height: u32,
+) -> Checked<Vec<f32>> {
+    const SIDE: usize = 224;
+    const MEAN: [f32; 3] = [0.48145466, 0.4578275, 0.40821073];
+    const STD: [f32; 3] = [0.26862954, 0.26130258, 0.27577711];
+    let image = decode(ext, data)?;
+    let (w, h) = (width as usize, height as usize);
+    let stride = 3 + usize::from(image.alpha);
+    if image.width != width
+        || image.height != height
+        || w == 0
+        || h == 0
+        || w > 8192
+        || h > 8192
+        || w * h > 8_000_000
+        || image.pixels.len() != w * h * stride
+    {
+        return Err(UNSUPPORTED);
+    }
+    let size = w.min(h);
+    let (x0, y0) = ((w - size) / 2, (h - size) / 2);
+    let span = |i: usize, base: usize| {
+        let start = base + i * size / SIDE;
+        start..(base + (i + 1) * size / SIDE).max(start + 1)
+    };
+    let mut result = vec![0.; 3 * SIDE * SIDE];
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let mut sum = [0u64; 3];
+            let mut count = 0u64;
+            for sy in span(y, y0) {
+                for sx in span(x, x0) {
+                    let at = (sy * w + sx) * stride;
+                    let p = &image.pixels[at..at + stride];
+                    let a = if image.alpha { u64::from(p[3]) } else { 255 };
+                    for c in 0..3 {
+                        sum[c] += u64::from(p[c]) * a + 255 * (255 - a);
+                    }
+                    count += 1;
+                }
+            }
+            for c in 0..3 {
+                let f = sum[c] as f32 / (count * 255 * 255) as f32;
+                result[c * SIDE * SIDE + y * SIDE + x] = (f - MEAN[c]) / STD[c];
+            }
+        }
+    }
+    Ok(result)
+}
+
 // Average whole source regions in premultiplied space. A fully transparent
 // pixel cannot bleed color into a neighboring opaque pixel.
 fn scale(image: &Image, bounds: (usize, usize)) -> Checked<(usize, usize, Vec<u8>)> {
