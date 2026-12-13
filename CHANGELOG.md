@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- When no saved image meets the chosen similarity threshold, use **Show closest** to review up to three suggestions below it. An excluded subject still takes precedence. The review rechecks the preview files without repeating inference.
+
 - Keep Windows Runtime active across text and image model loading in a single Media Hunter search. The first uncached comparison could terminate its worker before any results appeared.
 
 - Search recent verified Media Hunter saves by subject in **Agent → Media Hunter queue → Match by subject**. Compare an optional exclusion, review matched previews and choose which images to send to Shelf. Local CPU matching needs the optional, separately installed image model. Saving image vectors is off by default.

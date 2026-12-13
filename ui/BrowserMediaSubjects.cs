@@ -119,20 +119,25 @@ public sealed partial class StudioWindow
         var buttons = new WrapPanel();
         CancellationTokenSource active = null;
         MediaQueueJob[] selection = null;
+        SubjectReport belowMinimum = null;
         bool invalidated = false, clearing = false;
         Button run = null;
         Button forget = null;
+        Button closest = null;
         var stop = LivingButton("Cancel matching", () => active?.Cancel());
         stop.Visibility = Visibility.Collapsed;
         void Sync()
         {
             run.IsEnabled = !clearing && active == null && minimum.SelectedIndex >= 0 && !String.IsNullOrWhiteSpace(subject.Text);
             stop.Visibility = active == null ? Visibility.Collapsed : Visibility.Visible;
+            closest.Visibility = belowMinimum != null && active == null && !clearing ? Visibility.Visible : Visibility.Collapsed;
             fields.IsEnabled = remember.IsEnabled = forget.IsEnabled = !clearing && active == null;
         }
         void Clear()
         {
             selection = null;
+            belowMinimum = null;
+            closest.Visibility = Visibility.Collapsed;
             output.Children.Clear();
             scroll.Visibility = Visibility.Collapsed;
         }
@@ -153,6 +158,7 @@ public sealed partial class StudioWindow
         }
         void Changed()
         {
+            active?.Cancel();
             Clear();
             status.Text = "Choose Match images to compare the current selection.";
             Sync();
@@ -185,9 +191,13 @@ public sealed partial class StudioWindow
             }
             finally { clearing = false; Sync(); }
         }
-        async Task Run()
+        async Task Run(bool review = false)
         {
             if (active != null || !run.IsEnabled) return;
+            // A review is an explicit readback of this exact result. It can
+            // never turn into a new model request after an edit or refresh.
+            if (review && (belowMinimum == null || !SameSelection())) { Refresh(); return; }
+            var result = review ? belowMinimum : null;
             Clear();
             var source = candidates();
             var jobs = source.Take(16).ToArray();
@@ -207,20 +217,28 @@ public sealed partial class StudioWindow
             var watch = Stopwatch.StartNew();
             try
             {
-                string positive = subject.Text.Trim().Normalize(), negative = exclude.Text.Trim().Normalize();
-                var request = new { ids = jobs.Select(j => j.Id).ToArray(), include = positive,
-                    exclude = negative.Length > 0 ? negative : null, minimum = limit, remember = retain };
-                byte[] line = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(request) + "\n");
-                status.Text = $"Checking {jobs.Length} selected files and comparing their pixels locally…";
-                string reply = await MediaReply(projectRoot, "media-rank", line, 128 * 1024, 60000, token);
-                token.ThrowIfCancellationRequested();
-                var result = ReadSubjects(reply, jobs, limit, negative.Length != 0, retain);
-                var matches = result.Rows.Where(row => row.Keep).ToArray();
-                string summary = $"{matches.Length} matches · {result.Rows.Count} scored · {result.Missing} unavailable" +
+                if (!review)
+                {
+                    string positive = subject.Text.Trim().Normalize(), negative = exclude.Text.Trim().Normalize();
+                    var request = new { ids = jobs.Select(j => j.Id).ToArray(), include = positive,
+                        exclude = negative.Length > 0 ? negative : null, minimum = limit, remember = retain };
+                    byte[] line = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(request) + "\n");
+                    status.Text = $"Checking {jobs.Length} selected files and comparing their pixels locally…";
+                    string reply = await MediaReply(projectRoot, "media-rank", line, 128 * 1024, 60000, token);
+                    token.ThrowIfCancellationRequested();
+                    result = ReadSubjects(reply, jobs, limit, negative.Length != 0, retain);
+                }
+                var hits = result.Rows.Where(row => row.Keep).ToArray();
+                var alternatives = result.Rows.Where(row => row.Score < limit * 1000 &&
+                    (!row.Against.HasValue || row.Score > row.Against.Value)).Take(3).ToArray();
+                var matches = review ? alternatives : hits;
+                string count = hits.Length == 1 ? "1 match" : $"{hits.Length} matches";
+                string summary = $"{count} · {result.Rows.Count} scored · {result.Missing} unavailable" +
                     (source.Length > jobs.Length ? $" · newest {jobs.Length} of {source.Length}" : "") +
                     $" · {result.Encoded} encoded · {result.Reused} reused · {result.Milliseconds} ms local matching" +
-                    (retain && !result.Remembered && result.Rows.Count > 0 ? " · Cache unavailable" : "");
-                status.Text = $"Checking previews for {matches.Length} matches…";
+                    (!review && retain && !result.Remembered && result.Rows.Count > 0 ? " · Cache unavailable" : "");
+                status.Text = "Checking image previews…";
+                string cutoff = (limit / 1000.0).ToString("0.00", CultureInfo.InvariantCulture);
                 foreach (var item in matches)
                 {
                     var job = item.Job;
@@ -236,13 +254,16 @@ public sealed partial class StudioWindow
                         ShowShelfWidget();
                         if (!shelfWidget.OfferDownload(job)) status.Text = "Finish or dismiss the current Shelf selection first.";
                     });
-                    AutomationProperties.SetName(add, "Add subject match to Shelf: " + job.Name);
+                    AutomationProperties.SetName(add, (review ? "Add suggestion to Shelf: " : "Add subject match to Shelf: ") + job.Name);
                     DockPanel.SetDock(add, Dock.Right);
                     row.Children.Add(add);
-                    string Number(int n) => (n / 1000000.0).ToString("0.000", CultureInfo.InvariantCulture);
-                    var label = Detail($"{job.Name}\nSimilarity {Number(item.Score)}" +
+                    // Keep the worker's precision so a below-cutoff score
+                    // cannot round up to the displayed minimum.
+                    string Number(int n) => (n / 1000000.0).ToString("0.000###", CultureInfo.InvariantCulture);
+                    string warning = review ? $" · Below {cutoff}" : "";
+                    var label = Detail($"{job.Name}{warning}\nSimilarity {Number(item.Score)}" +
                         (item.Against.HasValue ? $" · Exclusion {Number(item.Against.Value)}" : ""));
-                    AutomationProperties.SetName(label, "Subject match: " + job.Name);
+                    AutomationProperties.SetName(label, (review ? "Subject suggestion: " : "Subject match: ") + job.Name);
                     row.Children.Add(label);
                     output.Children.Add(row);
                 }
@@ -250,10 +271,14 @@ public sealed partial class StudioWindow
                 if (!SameSelection())
                     throw new MediaCommandException("The queue selection changed. Match again to check the latest items.");
                 if (matches.Length > 0) scroll.Visibility = Visibility.Visible;
-                status.Text = summary + (result.Rows.Count == 0 ? " · Refresh the queue and check the saved files." :
-                    matches.Length == 0 ? " · Try a broader description or lower threshold." : "") +
-                    $" · {watch.ElapsedMilliseconds} ms with previews";
-                logs.Record(OperationalEvent.MediaSubjects);
+                if (!review && hits.Length == 0 && alternatives.Length > 0) belowMinimum = result;
+                status.Text = review
+                    ? $"0 matches · Closest suggestions below {cutoff} · Previews checked in {watch.ElapsedMilliseconds} ms"
+                    : summary + (result.Rows.Count == 0 ? " · Refresh the queue and check the saved files." :
+                        belowMinimum != null ? $" · Review suggestions below {cutoff} with Show closest." :
+                        hits.Length == 0 ? " · No image scored higher for your subject than for the exclusion." :
+                        $" · {watch.ElapsedMilliseconds} ms with previews");
+                if (!review) logs.Record(OperationalEvent.MediaSubjects);
             }
             catch (Exception error) when (BrowserCheckError(error) || error is FormatException)
             {
@@ -282,7 +307,11 @@ public sealed partial class StudioWindow
         subject.KeyDown += Submit;
         exclude.KeyDown += Submit;
         run.Margin = new Thickness(0, 0, 8, 0);
+        closest = LivingButton("Show closest", async () => await Run(true));
+        closest.ToolTip = "Review up to three lower-scoring previews from this search. Your exclusion still applies.";
+        AutomationProperties.SetName(closest, "Show closest");
         buttons.Children.Add(run);
+        buttons.Children.Add(closest);
         buttons.Children.Add(stop);
         Space(body, buttons, 6);
         Space(body, status, 5);

@@ -184,6 +184,47 @@ function Invoke-SubjectsView {
     if ((Find-MediaControl $area 'Subject match: s1.png') -or $status.Text -notmatch 'selection changed') {
         throw 'A completed match survived a different selection.'
     }
+    # A Russian query under Strict misses the car. A tree is close to
+    # the positive text but scores higher for the excluded subject.
+    $minimum = Wait-MediaControl $area 'Minimum similarity'
+    $minimum.SelectedIndex = 2
+    $filter.Text = 's'
+    $text.Text = $fixture.expected[0].words[1]
+    $exclude.Text = $fixture.expected[2].words[1]
+    Invoke-ViewButton $match
+    $review = Wait-MediaControl $area 'Show closest'
+    if ($status.Text -notmatch '0 matches' -or $status.Text -notmatch '12 scored' -or
+        (Find-MediaControl $area 'Subject suggestion: s0.png') -or (Find-MediaControl $area 'Subject match: s0.png')) {
+        throw 'A suggestion appeared as a match or before review.'
+    }
+    # Block the isolated vocabulary for reading while reviewing. The
+    # saved ranking must suffice. Each preview still requires fresh bytes.
+    $pin = [IO.File]::Open((Join-Path $models 'vocab.txt'),'Open','Read','None')
+    try {
+        $reviewClock = [Diagnostics.Stopwatch]::StartNew()
+        Invoke-ViewButton $review
+        $candidate = Wait-MediaControl $area 'Subject suggestion: s0.png'
+        $reviewMs = $reviewClock.ElapsedMilliseconds
+    } finally { $pin.Dispose() }
+    $suggestions = $candidate.Parent.Parent.Children
+    if ($suggestions.Count -ne 3 -or $suggestions[0] -ne $candidate.Parent -or
+        $status.Text -notmatch '0 matches' -or $candidate.Text -notmatch 'Below 0\.30' -or
+        (Find-MediaControl $area 'Subject match: s0.png') -or (Find-MediaControl $area 'Subject suggestion: s2.png') -or
+        (Find-MediaControl $area 'Show closest') -or !(Find-MediaControl $area 'Add suggestion to Shelf: s0.png')) {
+        throw 'Review dropped the threshold label, ordering, count or exclusion.'
+    }
+    $text.Text = $fixture.expected[1].words[0]
+    if ((Find-MediaControl $area 'Subject suggestion: s0.png') -or (Find-MediaControl $area 'Show closest')) {
+        throw 'Edited text retained a prior suggestion.'
+    }
+    $filter.Text = 's0.png'
+    $exclude.Text = $fixture.expected[0].words[0]
+    Invoke-ViewButton $match
+    [void](Wait-MediaControl $area 'Match images')
+    if ($status.Text -notmatch '0 matches' -or (Find-MediaControl $area 'Show closest')) {
+        throw 'An excluded file became available for review.'
+    }
+    $minimum.SelectedIndex = 1
     $filter.Text = ''
     Invoke-ViewButton $match
     Invoke-ViewButton (Wait-MediaControl $area 'Cancel matching')
@@ -199,6 +240,7 @@ function Invoke-SubjectsView {
     [void](Wait-MediaControl $area 'Match images')
     if ($remember.IsChecked -or $status.Text -notmatch 'No saved vectors remain') { throw 'Cache clearing unconfirmed.' }
     [ordered]@{ preview=$true; cold_pair=$true; shelf_offer=$true; shelf_verified=$true; stale_view_refused=$true; stale_inflight_refused=$true;
+        manual_review=$true; exclusion_preserved=$true; review_no_model=$true; review_ms=$reviewMs; review_cleared_on_edit=$true;
         cancelled=$true; cleared=$true; input_to_preview_ms=$latency }
 }
 
@@ -257,6 +299,9 @@ try {
             $bad = Invoke-SubjectWorker 'media-rank' $query
             if ($bad.status -cne 'failed' -or $bad.reason -notmatch 'image model') { throw 'Model identity not verified.' }
             Remove-Item -LiteralPath $link
+            # Only the small owned copy will be locked during suggestion review.
+            [IO.File]::Copy($path,$link,$false)
+            continue
         }
         [void](New-Item -ItemType HardLink -Path $link -Target $path)
     }
