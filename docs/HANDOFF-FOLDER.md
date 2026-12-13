@@ -20,6 +20,8 @@ The worker bounds checklist size to 512 KiB and 1,024 entries and streams checks
 
 The worker creates a staging file beside the report with exclusive write and rename access. It flushes the file and independently reopens the staged and published paths to check the same Windows volume and file ID and exact report bytes. The no-replace rename uses the retained writer handle. Volumes that cannot provide a stable file ID fail closed. Cleanup before publication addresses the held file, including when a destination already exists.
 
+For long report paths the worker constructs the extended Windows name from the validated local parent and leaf. It pins the same parent as the stage through publication. A caller cannot supply a device path, redirect a staged report to another directory or replace an existing report. Filesystem limits on a single name still apply.
+
 The worker checks cancellation before publication. After publication, unavailable verification produces an unknown effect and the report remains for inspection. If the worker supplied matching verified evidence before the queue accepted cancellation, the queue retains that evidence and records the task as cancelled. An abrupt termination can leave an abandoned stage. A later attempt refuses to adopt that file. Inspect the report and terminal evidence before retrying. Temporary request inputs live in the private queue sidecar until terminal handling. Paths and checksums appear in the user-selected report. The shared receipt carries only IDs, outcome codes, and measurements.
 
 ## Design decisions

@@ -145,8 +145,8 @@
       "component": "bridge",
       "topic": "handoff-publication",
       "shard": "bridge-01",
-      "keys": ["RC-AUD-018", "RC-AUD-020", "RC-AUD-022", "RC-AUD-023", "RC-AUD-025", "src/handoff.rs", "tools/ReflexCore-Queue.cs", "tasks/Test-Queue.ps1", "witnessed file publication"],
-      "record_ids": ["handoff-publication-identity-01", "handoff-reviewed-input-01"]
+      "keys": ["RC-AUD-018", "RC-AUD-020", "RC-AUD-022", "RC-AUD-023", "RC-AUD-025", "src/handoff.rs", "src/local_files.rs", "tools/ReflexCore-Queue.cs", "tasks/Test-Queue.ps1", "witnessed file publication", "long report paths"],
+      "record_ids": ["handoff-publication-identity-01", "handoff-reviewed-input-01", "handoff-long-report-01"]
     },
     {
       "component": "bridge",
