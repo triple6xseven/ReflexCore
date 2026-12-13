@@ -8,6 +8,10 @@ const SCHEMA: &str = "reflexcore.watch.v1";
 const BUDGET: usize = 16;
 const LIFETIME: u64 = 30 * 60 * 1000;
 const REFUSED: &str = "Review the page and enable collection in Studio first.";
+const CHANGED: &str =
+    "The watch changed or ended. Open Edit filters again to check the current rule.";
+const OUTSIDE: &str = "Stay within the original limits or set up a new collection in Chrome tools.";
+const EXCLUDED: &str = "Skipped by the edited image filters before download.";
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -99,6 +103,54 @@ struct Settings {
     include_photos: bool,
 }
 
+// Only these values can be edited. The original Chrome discovery envelope
+// stays fixed for the lifetime of a site approval, including after reconnect.
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Filters {
+    min_width: u32,
+    filter: Filter,
+    include_photos: bool,
+    files: FileFilter,
+}
+
+impl Filters {
+    fn within(self, approved: Self) -> bool {
+        self.filter.fits(self.min_width)
+            && self.files.valid()
+            && self.min_width >= approved.min_width
+            && self.filter.min_height >= approved.filter.min_height
+            && self.filter.max_images == approved.filter.max_images
+            && (approved.filter.shape == Shape::Any || self.filter.shape == approved.filter.shape)
+            && (!self.include_photos || approved.include_photos)
+            && self.files.min >= approved.files.min
+            && self.files.max <= approved.files.max
+            && (!approved.files.skip_identical || self.files.skip_identical)
+    }
+
+    fn matches(self, format: Format, width: u32, height: u32) -> bool {
+        (format == Format::Png || self.include_photos)
+            && (self.min_width..=8192).contains(&width)
+            && (1..=8192).contains(&height)
+            && self.filter.matches(width, height)
+            && u64::from(width) * u64::from(height) <= PIXEL_LIMIT
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Original {
+    approved: Filters,
+    edits: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Edit {
+    revision: String,
+    filters: Filters,
+}
+
 #[derive(Deserialize, Serialize)]
 pub(super) struct Rule {
     id: String,
@@ -109,6 +161,10 @@ pub(super) struct Rule {
     session: String,
     #[serde(default)]
     include_photos: bool,
+    // Keep effective limits in their existing fields. An older reader
+    // that forgets this envelope can only retain the narrower approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    original: Option<Original>,
 }
 
 fn now() -> u64 {
@@ -161,21 +217,123 @@ pub(super) fn rule(reader: impl BufRead) -> Checked<Rule> {
         started: now(),
         seen: vec![],
         session: String::new(),
+        original: None,
     })
 }
 
 impl Rule {
-    fn valid(&self) -> bool {
+    fn current(&self) -> Filters {
+        Filters {
+            min_width: self.settings.min_width,
+            filter: self.settings.filter,
+            files: self.settings.files,
+            include_photos: self.include_photos,
+        }
+    }
+
+    fn approved(&self) -> Filters {
+        self.original
+            .as_ref()
+            .map_or_else(|| self.current(), |o| o.approved)
+    }
+
+    fn revision(&self) -> Checked<String> {
+        // Moving through the queue is not an edit. A new rule, document
+        // session or edit (even A -> B -> A) invalidates an open editor.
+        let binding = serde_json::to_vec(&(
+            &self.id,
+            &self.session,
+            self.started,
+            self.folder,
+            &self.settings.origin,
+            &self.original,
+            self.current(),
+        ))
+        .map_err(|_| ERROR)?;
+        Ok(format!("{:x}", Sha256::digest(binding)))
+    }
+
+    fn open(&self) -> bool {
         now()
             .checked_sub(self.started)
             .is_some_and(|age| age < LIFETIME)
-            && self.settings.filter.fits(self.settings.min_width)
-            && self.settings.files.valid()
-            && self.seen.len() < self.settings.filter.max_images
+            && self.current().within(self.approved())
+            && self.seen.len() <= self.settings.filter.max_images
+    }
+
+    fn valid(&self) -> bool {
+        self.open() && self.seen.len() < self.settings.filter.max_images
     }
 }
 
 impl Queue {
+    fn editable(&self) -> Checked<&Rule> {
+        let rule = self.automatic.as_ref().ok_or(CHANGED)?;
+        let waiting = self
+            .jobs
+            .iter()
+            .any(|j| j.pending() && j.rule.as_ref() == Some(&rule.id));
+        if !rule.open() || (!waiting && rule.seen.len() == rule.settings.filter.max_images) {
+            return Err(CHANGED);
+        }
+        Ok(rule)
+    }
+
+    pub(super) fn filters(&self) -> Checked<Value> {
+        let rule = self.editable()?;
+        Ok(json!({"status":"ok", "origin":rule.settings.origin,
+            "revision":rule.revision()?, "approved":rule.approved(), "current":rule.current()}))
+    }
+
+    pub(super) fn edit_filters(&mut self, edit: Edit) -> Checked<String> {
+        let rule = self.editable()?;
+        if edit.revision != rule.revision()? {
+            return Err(CHANGED);
+        }
+        let approved = rule.approved();
+        let filters = edit.filters;
+        if !filters.within(approved) {
+            return Err(OUTSIDE);
+        }
+        let edits = rule
+            .original
+            .as_ref()
+            .map_or(0, |o| o.edits)
+            .checked_add(1)
+            .ok_or(CHANGED)?;
+        // Decide before mutating. No HTTP, disk probes or worker launch under
+        // the transaction. Bytes and identical copies are checked at execution.
+        let mut excluded = Vec::new();
+        let mut kept = 0;
+        for (index, job) in self.jobs.iter().enumerate() {
+            if !job.pending() || job.rule.as_ref() != Some(&rule.id) {
+                continue;
+            }
+            let request = &job.request;
+            let (url, format) = request.source()?;
+            if job.folder != rule.folder
+                || url.origin().ascii_serialization() != rule.settings.origin
+            {
+                return Err(CHANGED);
+            }
+            if filters.matches(format, request.width, request.height) {
+                kept += 1;
+            } else {
+                excluded.push(index);
+            }
+        }
+        let rule = self.automatic.as_mut().ok_or(CHANGED)?;
+        rule.original = Some(Original { approved, edits });
+        rule.settings.min_width = filters.min_width;
+        rule.settings.filter = filters.filter;
+        rule.settings.files = filters.files;
+        rule.include_photos = filters.include_photos;
+        for &index in &excluded {
+            self.jobs[index].update("skipped", EXCLUDED);
+        }
+        Ok(format!("Filters applied. {kept} waiting · {} skipped. Active saves keep their original filters.", excluded.len()))
+    }
+
     // Capture the exact rule under the same queue lease as dispatch. The
     // acceptance budget can be spent while approved downloads are still waiting.
     pub(super) fn approved_files(&self, job: &Job) -> Checked<FileFilter> {
@@ -183,7 +341,15 @@ impl Queue {
             return Ok(FileFilter::default());
         };
         let rule = self.automatic.as_ref().ok_or(REFUSED)?;
-        if &rule.id != id || job.folder != rule.folder || !rule.settings.files.valid() {
+        if &rule.id != id
+            || job.folder != rule.folder
+            || !rule.current().within(rule.approved())
+            || !rule.current().matches(
+                job.request.source()?.1,
+                job.request.width,
+                job.request.height,
+            )
+        {
             return Err(REFUSED);
         }
         Ok(rule.settings.files)
@@ -192,7 +358,7 @@ impl Queue {
     pub(super) fn auto_label(&self) -> String {
         match &self.automatic {
             None => "Off".to_owned(),
-            Some(r) if !r.valid() => {
+            Some(_) if self.editable().is_err() => {
                 "Expired or complete. Set up a new rule to collect more.".to_owned()
             }
             Some(r) => format!(
@@ -212,7 +378,9 @@ impl Queue {
                 LIFETIME
                     .saturating_sub(now().saturating_sub(r.started))
                     .div_ceil(60000),
-                if r.session.is_empty() {
+                if r.seen.len() == r.settings.filter.max_images {
+                    "Link limit reached, waiting items can still be filtered"
+                } else if r.session.is_empty() {
                     "Waiting for Chrome"
                 } else {
                     "Page authorized, check Chrome for live status"
@@ -263,12 +431,13 @@ impl Queue {
             return Err(REFUSED);
         }
         rule.session.clone_from(&start.session);
-        let mut ready = json!({"status":"ready","min_width":rule.settings.min_width,
+        let approved = rule.approved();
+        let mut ready = json!({"status":"ready","min_width":approved.min_width,
             "remaining": rule.settings.filter.max_images - rule.seen.len()});
-        if !rule.settings.filter.unrestricted() {
-            ready["filter"] = json!(rule.settings.filter);
+        if !approved.filter.unrestricted() {
+            ready["filter"] = json!(approved.filter);
         }
-        if rule.include_photos {
+        if approved.include_photos {
             ready["include_photos"] = json!(true);
         }
         Ok((rule.id.clone(), ready))
@@ -287,11 +456,7 @@ impl Queue {
             || image.session != start.session
             || !fresh(image.sampled)
             || address.origin().ascii_serialization() != rule.settings.origin
-            || (format != Format::Png && !rule.include_photos)
-            || !(rule.settings.min_width..=8192).contains(&image.width)
-            || !(1..=8192).contains(&image.height)
-            || !rule.settings.filter.matches(image.width, image.height)
-            || u64::from(image.width) * u64::from(image.height) > PIXEL_LIMIT
+            || !rule.approved().matches(format, image.width, image.height)
         {
             return Err(REFUSED);
         }
@@ -320,6 +485,11 @@ impl Queue {
             return Err(TARGET);
         }
         job.rule = Some(rule.id.clone());
+        // Like a byte-size exclusion, a newly observed address spends one
+        // slot even when the edited rule excludes it. Never replay it.
+        if !rule.current().matches(format, image.width, image.height) {
+            job.update("skipped", EXCLUDED);
+        }
         self.add(job)?;
         self.automatic.as_mut().ok_or(REFUSED)?.seen.push(hash);
         Ok(("accepted", left - 1))
@@ -575,10 +745,14 @@ mod tests {
             upgraded["files"] = invalid;
             assert!(rule(format!("{upgraded}\n").as_bytes()).is_err());
         }
+        // The earlier upgrade exercised photo consent. Start this boundary
+        // check with a PNG-only grant so adding photos is a real expansion.
+        upgraded["include_photos"] = json!(false);
         upgraded["files"] = json!({"min":500000,"max":1000000,"skip_identical":true});
         let mut limited = Queue::default();
         limited.automatic = Some(rule(format!("{upgraded}\n").as_bytes()).unwrap());
         let (limited_id, ready) = limited.authorize(&ext, &start).unwrap();
+        assert!(ready.get("include_photos").is_none());
         assert_eq!(ready["filter"], upgraded["filter"]);
         assert_eq!(ready["remaining"], 1);
         for height in [31, 64, 65] {
@@ -601,6 +775,82 @@ mod tests {
         assert_eq!(range.check(500000), Ok(()));
         assert_eq!(range.check(1000000), Ok(()));
         assert_eq!(range.check(1000001), Err(ABOVE_MAXIMUM));
+        // The last approved address is waiting. It still needs to be
+        // editable, without releasing another slot or a broader grant.
+        let revision = saved.filters().unwrap()["revision"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let filter = saved.automatic.as_ref().unwrap().current();
+        for broader in [
+            Filters {
+                min_width: 63,
+                ..filter
+            },
+            Filters {
+                include_photos: true,
+                ..filter
+            },
+            Filters {
+                filter: Filter {
+                    shape: Shape::Any,
+                    ..filter.filter
+                },
+                ..filter
+            },
+            Filters {
+                filter: Filter {
+                    max_images: 2,
+                    ..filter.filter
+                },
+                ..filter
+            },
+            Filters {
+                files: FileFilter {
+                    skip_identical: false,
+                    ..filter.files
+                },
+                ..filter
+            },
+            Filters {
+                files: FileFilter {
+                    min: 499999,
+                    ..filter.files
+                },
+                ..filter
+            },
+            Filters {
+                files: FileFilter {
+                    max: 1000001,
+                    ..filter.files
+                },
+                ..filter
+            },
+        ] {
+            assert_eq!(
+                saved.edit_filters(Edit {
+                    revision: revision.clone(),
+                    filters: broader
+                }),
+                Err(OUTSIDE)
+            );
+        }
+        saved.paused = true;
+        saved
+            .edit_filters(Edit {
+                revision,
+                filters: Filters {
+                    files: FileFilter {
+                        min: 800000,
+                        ..filter.files
+                    },
+                    ..filter
+                },
+            })
+            .unwrap();
+        assert!(saved.paused && saved.jobs[0].pending());
+        assert_eq!(saved.approved_files(&saved.jobs[0]).unwrap().min, 800000);
+        assert_eq!(range.min, 500000);
         let mut stale = saved.jobs[0].clone();
         stale.rule = Some("gone".into());
         assert!(saved.approved_files(&stale).is_err());
@@ -608,6 +858,103 @@ mod tests {
         assert_eq!(saved.jobs[0].status, "cancelled");
         assert!(saved.approved_files(&saved.jobs[0]).is_err());
         assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn live_filters_keep_the_same_grant_and_reject_stale_edits() {
+        let root = std::env::temp_dir().join(format!("rc-watch-{}", task_integrity::run_id()));
+        fs::create_dir(&root).unwrap();
+        struct Owned(PathBuf);
+        impl Drop for Owned {
+            fn drop(&mut self) {
+                fs::remove_dir(&self.0).unwrap();
+            }
+        }
+        let _owned = Owned(root.clone());
+        let origin = "http://127.0.0.1:3086";
+        let ext = "a".repeat(32);
+        let mut start = Start {
+            schema: SCHEMA.into(),
+            operation: "start".into(),
+            origin: origin.into(),
+            token: "b".repeat(64),
+            session: "c".repeat(32),
+            tab: 4,
+            document: "d".repeat(32),
+            sampled: now(),
+        };
+        let settings = json!({"origin":origin, "folder":root, "extension":ext, "token":start.token,
+            "min_width":1,"include_photos":true});
+        let mut queue = Queue::default();
+        queue.automatic = Some(rule(format!("{settings}\n").as_bytes()).unwrap());
+        let first = queue.automatic.as_ref().unwrap();
+        let started = first.started;
+        let approved = first.current();
+        let edit = |q: &Queue, filters| Edit {
+            revision: q.automatic.as_ref().unwrap().revision().unwrap(),
+            filters,
+        };
+        let waiting = edit(&queue, approved);
+        let (id, _) = queue.authorize(&ext, &start).unwrap();
+        assert_eq!(queue.edit_filters(waiting), Err(CHANGED));
+        let image = |name: &str, start: &Start| Image {
+            schema: SCHEMA.into(),
+            operation: "png".into(),
+            session: start.session.clone(),
+            tab: start.tab,
+            document: start.document.clone(),
+            sampled: now(),
+            url: format!("{origin}/{name}"),
+            width: 64,
+            height: 32,
+        };
+        for name in ["active.jpg", "rejected.webp", "kept.png"] {
+            queue.accept(&id, &start, image(name, &start)).unwrap();
+        }
+        queue.jobs[0].update("downloading", "In flight");
+        queue.jobs[2].priority = Priority::High;
+        let before = serde_json::to_value(&queue.jobs[0]).unwrap();
+        let stale = edit(&queue, approved);
+        let narrow = Filters {
+            include_photos: false,
+            ..approved
+        };
+        let change = edit(&queue, narrow);
+        queue.edit_filters(change).unwrap();
+        let mut queue: Queue =
+            serde_json::from_slice(&serde_json::to_vec(&queue).unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(&queue.jobs[0]).unwrap(), before);
+        assert_eq!(queue.jobs[1].status, "skipped");
+        assert!(queue.jobs[1].request.url.is_empty());
+        assert_eq!(queue.pending_order(), vec![2]);
+        assert!(matches!(queue.jobs[2].priority, Priority::High));
+        assert_eq!(queue.automatic.as_ref().unwrap().started, started);
+        let old = edit(&queue, approved);
+        start.session = "e".repeat(32);
+        let (_, ready) = queue.authorize(&ext, &start).unwrap();
+        assert_eq!(ready["remaining"], BUDGET - 3);
+        assert_eq!(queue.edit_filters(old), Err(CHANGED));
+        assert_eq!(
+            queue
+                .accept(&id, &start, image("next.jpg", &start))
+                .unwrap(),
+            ("accepted", BUDGET - 4)
+        );
+        assert_eq!(queue.jobs[3].status, "skipped");
+        queue.edit_filters(edit(&queue, approved)).unwrap();
+        assert_eq!(queue.edit_filters(stale), Err(CHANGED));
+        assert_eq!(
+            queue
+                .accept(&id, &start, image("next.jpg", &start))
+                .unwrap(),
+            ("duplicate", BUDGET - 4)
+        );
+        let stale = edit(&queue, narrow);
+        queue.disable_automatic();
+        queue.automatic = Some(rule(format!("{settings}\n").as_bytes()).unwrap());
+        assert_eq!(queue.edit_filters(stale), Err(CHANGED));
+        queue.automatic.as_mut().unwrap().started = now() - LIFETIME;
+        assert!(queue.filters().is_err());
     }
 
     #[test]

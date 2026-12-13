@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Use **Agent → Media Hunter queue → Edit filters** to change an automatic collection without restarting Chrome. Studio rechecks waiting images, keeps the original budget and leaves active saves and published files alone.
+
 - Choose **QHD wallpaper** or **Phone wallpaper** in the Chrome collection editor. Review and adjust the minimums before enabling the watch. **Reset minimums** restores the selected image width while preserving other limits.
 
 - Set optional minimum and maximum file sizes for automatic Chrome image collection. Media Hunter shows excluded downloads under **Skipped**. Choose whether to skip identical files already saved in this watch. Existing files stay untouched.

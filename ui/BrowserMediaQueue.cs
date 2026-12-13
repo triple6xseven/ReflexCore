@@ -49,15 +49,15 @@ public sealed partial class StudioWindow
 
     internal static async Task<MediaQueueState> MediaCommand(string root, string operation, byte[] request = null)
     {
-        if (operation is not ("media-status" or "recover-png" or "queue-png" or "auto-enable" or "auto-disable" or
+        if (operation is not ("media-status" or "recover-png" or "queue-png" or "auto-enable" or "auto-update" or "auto-disable" or
             "pause-media" or "resume-media" or "stop-media" or "media-priority" or "cancel-media") ||
-            (operation is "queue-png" or "auto-enable" or "media-priority" or "cancel-media") != (request != null))
+            (operation is "queue-png" or "auto-enable" or "auto-update" or "media-priority" or "cancel-media") != (request != null))
             throw new ArgumentException();
         const int limit = 128 * 1024;
         var reply = await MediaReply(root, operation, request, limit, operation == "recover-png" ? 60000 : 10000, default);
         var state = DecodeMediaState(reply);
         if (((operation is "auto-disable" or "stop-media") && state.Automatic != "Off") ||
-            (operation == "auto-enable" && state.Automatic is ("Off" or "Unknown"))) throw new InvalidDataException();
+            (operation is ("auto-enable" or "auto-update") && state.Automatic is ("Off" or "Unknown"))) throw new InvalidDataException();
         if (!state.Paused && operation is ("queue-png" or "resume-media"))
         {
             // The native queue owns the lock, stop state and lifetime. Closing a view
@@ -328,6 +328,7 @@ public sealed partial class StudioWindow
         var panel = new StackPanel();
         var section = new Expander { Header = "Media Hunter queue", Content = panel };
         var buttons = new WrapPanel();
+        var editor = new StackPanel();
         var status = Heading("", 14);
         status.TextWrapping = TextWrapping.Wrap;
         var hint = Detail("");
@@ -360,6 +361,12 @@ public sealed partial class StudioWindow
         bool busy = false, pending = false, justQueued = false;
         int sequence = 0;
         bool Visible() => panel.IsVisible && WindowState != WindowState.Minimized;
+        Button edit = null;
+        edit = LivingButton("Edit filters", async () => await Update("auto-filters"));
+        edit.Visibility = Visibility.Collapsed;
+        edit.ToolTip = "Recheck waiting automatic images and filter new links without restarting the watch.";
+        edit.Margin = new Thickness(0, 3, 8, 3);
+        buttons.Children.Add(edit);
         var actions = new WrapPanel();
         foreach (var button in new[] {
             LivingButton("Open Chrome tools", openChrome),
@@ -386,6 +393,7 @@ public sealed partial class StudioWindow
         Space(panel, hint, 3);
         Space(panel, actions, 4);
         Space(panel, buttons, 0);
+        panel.Children.Add(editor);
         panel.Children.Add(filter);
         none.Visibility = Visibility.Collapsed;
         Space(panel, none, 3);
@@ -399,6 +407,10 @@ public sealed partial class StudioWindow
                 $"{queued} queued · {state.Jobs.Count(job => job.Status == "verified")} verified · {state.Jobs.Length} recent";
             status.Text = $"{mode} · {count}";
             automatic.Text = $"Automatic collection · {state.Automatic} · Checked at {DateTime.Now:T}";
+            bool editable = state.Automatic is not ("Off" or "Unknown") &&
+                !state.Automatic.StartsWith("Expired or complete", StringComparison.Ordinal);
+            edit.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+            if (!editable || command == "auto-update") editor.Children.Clear();
             if (command != "media-status") hint.Text = state.Warning ?? state.Reason;
             else if (state.Jobs.Any(job => job.Status is "interrupted" or "unconfirmed"))
                 hint.Text = state.Active ? "Let the current save finish, then choose Check interrupted."
@@ -411,7 +423,7 @@ public sealed partial class StudioWindow
             else if (state.Jobs.Length == 0 && state.Automatic == "Off")
                 hint.Text = "Open Chrome tools → Review Chrome image. Send a selection from the extension, then choose Queue image.";
             else if (state.Jobs.FirstOrDefault()?.Status == "skipped")
-                hint.Text = "Skipped by your size rule. Use the Skipped filter to see which files were excluded.";
+                hint.Text = "Use the Skipped filter to see why an automatic image was excluded.";
             else if (state.Jobs.Any(job => job.Status == "verified"))
                 hint.Text = "Add to Shelf rechecks the saved file. Choose a collection in Shelf and confirm Add here.";
             else hint.Text = "Pause waits for the current file. Stop queue cancels background jobs and turns off automatic collection.";
@@ -457,22 +469,35 @@ public sealed partial class StudioWindow
             Filter();
         }
 
-        async Task Update(string command, MediaQueueJob job = null, string priority = null)
+        async Task Update(string command, MediaQueueJob job = null, string priority = null, byte[] filters = null)
         {
             // A priority menu opened before a poll can supersede that read.
-            if (busy && (job == null || !rows.IsEnabled)) { pending = true; return; }
+            if (busy && ((job == null && filters == null) || !rows.IsEnabled)) { pending = true; return; }
             int request = ++sequence;
             busy = true;
             bool followLaunch = justQueued || command == "resume-media";
             justQueued = false;
             refresh.Stop();
             buttons.IsEnabled = false;
+            editor.IsEnabled = command == "media-status";
             rows.IsEnabled = command == "media-status";
-            if (command != "media-status" || status.Text.Length == 0) status.Text = command == "recover-png"
+            if (command == "auto-update") status.Text = "Rechecking waiting images…";
+            else if (command != "auto-filters" && (command != "media-status" || status.Text.Length == 0)) status.Text = command == "recover-png"
                 ? "Verifying interrupted saves…" : "Checking the queue…";
             try
             {
-                var state = job == null ? await MediaCommand(projectRoot, command)
+                if (command == "auto-filters")
+                {
+                    editor.Children.Clear();
+                    var draft = await RuleEdit.Load(projectRoot);
+                    if (request != sequence) return;
+                    var form = CreatePageRuleEditor(values => Update("auto-update", filters: draft.Apply(values)), draft);
+                    editor.Children.Add(form.Panel);
+                    form.Open(draft.Current.Width);
+                    if (Visible()) refresh.Start();
+                    return;
+                }
+                var state = job == null ? await MediaCommand(projectRoot, command, filters)
                     : await EditMediaJob(projectRoot, command, job, priority);
                 if (request != sequence) return;
                 ReportMedia(state);
@@ -486,6 +511,7 @@ public sealed partial class StudioWindow
                     "stop-media" => OperationalEvent.MediaStopped,
                     "recover-png" => OperationalEvent.MediaRecovery,
                     "auto-disable" => OperationalEvent.MediaDisabled,
+                    "auto-update" => OperationalEvent.MediaRule,
                     _ => OperationalEvent.MediaChanged
                 });
                 Display(state, command);
@@ -495,6 +521,7 @@ public sealed partial class StudioWindow
             {
                 if (request != sequence) return;
                 logs.Record(OperationalEvent.MediaFailed);
+                if (command is "auto-filters" or "auto-update") editor.Children.Clear();
                 rows.Children.Clear();
                 groups.Clear();
                 Filter();
@@ -508,7 +535,7 @@ public sealed partial class StudioWindow
                 if (request == sequence)
                 {
                     busy = false;
-                    rows.IsEnabled = buttons.IsEnabled = true;
+                    editor.IsEnabled = rows.IsEnabled = buttons.IsEnabled = true;
                     if (pending) { pending = false; Refresh(); }
                 }
             }

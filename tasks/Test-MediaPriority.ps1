@@ -28,16 +28,23 @@ function Invoke-PausedQueue([string]$Operation, [string]$Name) {
     $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
     $child = [Diagnostics.Process]::Start($start)
     try {
-        if ($Name) {
-            $data = @{ url="http://127.0.0.1:49152/$Name"; output=(Join-Path $scratch $Name); width=64; height=32 }
-            $line = [Text.Encoding]::UTF8.GetBytes(($data | ConvertTo-Json -Compress) + [Environment]::NewLine)
+        if ($Name -or $Operation -eq 'auto-enable') {
+            $data = if ($Operation -eq 'auto-enable') {
+                @{ origin='http://127.0.0.1:49152';folder=$scratch;min_width=64;token=('a'*64);extension=('b'*32);
+                    filter=@{min_height=1;shape='any';max_images=6};include_photos=$true }
+            } else {
+                @{ url="http://127.0.0.1:49152/$Name"; output=(Join-Path $scratch $Name); width=64; height=32 }
+            }
+            $line = [Text.Encoding]::UTF8.GetBytes(($data | ConvertTo-Json -Depth 4 -Compress) + [Environment]::NewLine)
             $child.StandardInput.BaseStream.Write($line, 0, $line.Length)
         }
         $child.StandardInput.Close()
         $output = $child.StandardOutput.ReadToEndAsync()
         if (!$child.WaitForExit(10000) -or $child.ExitCode -ne 0) { throw "Failed $Operation." }
         $state = $output.GetAwaiter().GetResult() | ConvertFrom-Json
-        if ($state.status -ne 'ok' -or !$state.paused -or $state.active) { throw "Unexpected state after $Operation." }
+        if ($state.status -ne 'ok' -or ($Operation -ne 'auto-filters' -and (!$state.paused -or $state.active))) {
+            throw "Unexpected state after $Operation."
+        }
         return $state
     } finally {
         if (!$child.HasExited -and $child.Path -ieq $exe) { $child.Kill(); $child.WaitForExit() }
@@ -264,6 +271,7 @@ try {
     [void](Invoke-PausedQueue 'pause-media')
     [void](Invoke-PausedQueue 'queue-png' 'zebra.png')
     $apple = (Invoke-PausedQueue 'queue-png' 'apple.png').jobs[0].id
+    [void](Invoke-PausedQueue 'auto-enable')
     Assert-MediaOrder 'normal' 2
     Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework,System.Xaml,System.Windows.Forms,WindowsFormsIntegration
     [void][Reflection.Assembly]::LoadFrom($studio)
@@ -282,6 +290,36 @@ try {
     $section = Wait-MediaControl $window 'Media Hunter queue'
     $section.IsExpanded = $true
     $section.BringIntoView()
+    $initial = Invoke-PausedQueue 'auto-filters'
+    Invoke-ViewButton (Wait-MediaControl $section 'Edit filters')
+    $width = Wait-MediaControl $section 'Min width (px)'
+    $limit = Wait-MediaControl $section 'Max images'
+    $apply = Wait-MediaControl $section 'Apply filters'
+    if (!$limit.IsReadOnly -or $limit.Text -cne '6' -or $width.Text -cne '64') { throw 'Incorrect original approval.' }
+    $width.Text = '63'
+    if ($apply.IsEnabled) { throw 'An edit could exceed the original approval.' }
+    $width.Text = '128'
+    (Wait-MediaControl $section 'Image shape').SelectedIndex = 1
+    (Wait-MediaControl $section 'Image formats').SelectedIndex = 1
+    (Wait-MediaControl $section 'Min size (kB)').Text = '7'
+    (Wait-MediaControl $section 'Skip identical copies').IsChecked = $true
+    Invoke-ViewButton (Wait-MediaControl $section 'Apply filters')
+    [void](Wait-MediaControl $section 'Edit filters')
+    $edited = Invoke-PausedQueue 'auto-filters'
+    if ($initial.revision -ceq $edited.revision -or $edited.approved.min_width -ne 64 -or
+        $edited.current.min_width -ne 128 -or $edited.current.files.min -ne 7000 -or
+        !$edited.current.files.skip_identical -or $edited.current.filter.shape -cne 'landscape' -or
+        $edited.current.filter.max_images -ne 6 -or $edited.current.include_photos) {
+        throw 'Edited filters were not independently readable.'
+    }
+    Assert-MediaOrder 'normal' 2
+    Invoke-ViewButton (Wait-MediaControl $section 'Edit filters')
+    if ((Wait-MediaControl $section 'Min width (px)').Text -cne '128' -or
+        (Wait-MediaControl $section 'Min size (kB)').Text -cne '7') { throw 'Lost edits on reopen.' }
+    Invoke-ViewButton (Wait-MediaControl $section 'Use original limits')
+    if ((Wait-MediaControl $section 'Min width (px)').Text -cne '64') { throw 'Wrong reset limits.' }
+    Invoke-ViewButton (Wait-MediaControl $section 'Close filters')
+    if ((Invoke-PausedQueue 'auto-filters').revision -cne $edited.revision) { throw 'Unapplied draft changed the rule.' }
     Select-MediaPriority (Wait-MediaControl $section 'Priority for apple.png, Normal, queue position 2') 'High'
     [void](Wait-MediaControl $section 'Priority for apple.png, High, queue position 1')
     Assert-MediaOrder 'high' 1
@@ -412,7 +450,7 @@ try {
     }
 }
 [ordered]@{ path=$scratch; source_script=(Get-FileHash $PSCommandPath).Hash; status="passed"; studio=$hashes[0].Hash; native=$hashes[1].Hash;
-    promoted=$true; demoted=!$RequireSuppression; sorted=$true; filters=$true; layout_restored=$true; queue_unchanged_by_view=$true;
+    promoted=$true; demoted=!$RequireSuppression; sorted=$true; filters=$true; live_filters=$true; layout_restored=$true; queue_unchanged_by_view=$true;
     fullscreen_suppression=[bool]$RequireSuppression; reveal_suppressed=[bool]$RequireSuppression;
     hidden_rows=$(if ($RequireSuppression) { 2 } else { 0 }); visible_widget_tested=!$RequireSuppression;
     transfer=$progress; stale_id_refused=$true; single_cancel=$true; paused=$true; scratch_removed=!(Test-Path -LiteralPath $scratch) } | ConvertTo-Json

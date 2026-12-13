@@ -44,7 +44,21 @@ const photos = new Map(), photoRequests = [];
 const automaticFetches = [];
 let imageRequests = 0, redirectRequests = 0, malformedRequests = 0;
 let partialResponse;
+const heldImages = new Map();
 const server = createServer((request, response) => {
+  if (sample && /^\/live-(active|worker|manual|drop|keep|large|new|last)\.png$/u.test(request.url)) {
+    const body = request.url === "/live-active.png" ? fixturePng(24)
+      : ["/live-drop.png", "/live-new.png"].includes(request.url) ? narrow
+      : request.url === "/live-large.png" ? fixturePng(256, 128) : sample;
+    const native = request.headers.accept === "image/png";
+    if (native) automaticFetches.push(request.url);
+    response.writeHead(200, { "Content-Type": "image/png", "Content-Length": body.length, "Cache-Control": "no-store" });
+    if (native && ["/live-active.png", "/live-worker.png"].includes(request.url)) {
+      response.write(body.subarray(0, 40));
+      heldImages.set(request.url, () => response.end(body.subarray(40)));
+    } else response.end(body);
+    return;
+  }
   if (photos.has(request.url)) {
     const { type, body } = photos.get(request.url);
     photoRequests.push(request.url);
@@ -420,13 +434,13 @@ try {
   async function qualifyAutomatic(host) {
     const folder = join(profile, "approved-pngs");
     await mkdir(folder);
-    const command = async (operation, input) => {
+    const command = async (operation, input, expected = "ok") => {
       const request = exec(host, ["browser", operation], { cwd: registrationData, env: mediaEnv,
         windowsHide: true, signal: interrupt.signal, timeout: 10_000, maxBuffer: 128 * 1024 });
       request.child.stdin.end(input ? JSON.stringify(input) + "\n" : "");
       const { stdout } = await request;
       const result = JSON.parse(stdout);
-      assert.equal(result.status, "ok", "The private media command failed: " + operation);
+      assert.equal(result.status, expected, "Unexpected private media reply: " + operation);
       return result;
     };
     const watchButton = async (panel, selector, expected) => {
@@ -679,6 +693,89 @@ try {
       assert.deepEqual(await readFile(firstInWatch), changed);
       assert.equal((await command("auto-disable")).automatic, "Off");
       console.log("Verified watch-scoped SHA-256 deduplication, separate approvals and fresh readback after a same-size edit.");
+
+      // Keep Chrome on one grant. Hold a real automatic transfer, then
+      // occupy the single worker with a separate explicitly queued save.
+      await page.evaluate("document.querySelectorAll('img').forEach(node => node.remove())");
+      const live = join(profile, "live-filters");
+      await mkdir(live);
+      await command("auto-enable", { origin, folder: live, min_width: 20, extension: id, token,
+        filter: { min_height: 1, shape: "any", max_images: 6 } });
+      const editing = await openPopup(page);
+      await watchButton(editing, "#png-watch", "Watching this page.");
+      await closePopup(editing);
+      const path = label => "/live-" + label + ".png";
+      const output = label => "rc-" + createHash("sha256").update(origin + path(label)).digest("hex").slice(0, 16) + ".png";
+      const row = (report, label) => report.jobs.find(job => job.name === output(label));
+      const observe = (label, status) => eventually(async () =>
+        row(await command("media-status"), label)?.status === status, 12_000);
+      const release = label => {
+        const resume = heldImages.get(path(label));
+        heldImages.delete(path(label));
+        resume?.();
+      };
+      const beforeEdit = automaticFetches.length;
+      const originalRule = await command("auto-filters");
+      assert.deepEqual(Object.keys(originalRule).sort(), ["approved", "current", "origin", "revision", "status"]);
+      assert.equal(originalRule.origin, origin);
+      let worker;
+      try {
+        await insert(path("active"), 24);
+        await eventually(() => heldImages.has(path("active")), 12_000);
+        const initial = { revision: originalRule.revision, filters: { ...originalRule.current, min_width: 32 } };
+        const first = await command("auto-update", initial);
+        assert.equal(row(first, "active").status, "downloading");
+        assert.ok(first.automatic.includes("1/6 accepted"));
+        release("active");
+        await observe("active", "verified");
+        await eventually(async () => !(await command("media-status")).active, 10_000);
+        await command("auto-update", initial, "failed");
+        const current = await command("auto-filters");
+        assert.equal(current.current.min_width, 32);
+        assert.deepEqual(current.approved, originalRule.approved);
+        await command("auto-update", { revision: current.revision, filters: { ...current.current, min_width: 19 } }, "failed");
+        const queueOne = label => command("queue-png", { url: origin + path(label),
+          output: join(live, label + ".png"), width: 64, height: 32 });
+        await queueOne("worker");
+        worker = exec(host, ["browser", "run-media"], { cwd: registrationData, env: mediaEnv,
+          windowsHide: true, signal: interrupt.signal, timeout: 38_000 });
+        worker.catch(() => {});
+        worker.child.stdin.end();
+        await eventually(() => heldImages.has(path("worker")), 10_000);
+        await queueOne("manual");
+        for (const [label, width, height] of [["drop", 56, 32], ["keep", 64, 32], ["large", 256, 128]]) {
+          await insert(path(label), width, 1, height);
+          await observe(label, "queued");
+        }
+        const filters = { ...current.current, min_width: 60, files: { ...current.current.files, max: sample.length } };
+        const edited = await command("auto-update", { revision: current.revision, filters });
+        assert.ok(edited.reason.includes("2 waiting") && edited.reason.includes("1 skipped"));
+        assert.equal(row(edited, "drop").status, "skipped");
+        assert.equal(row(edited, "keep").status, "queued");
+        assert.equal(edited.jobs.find(job => job.name === "manual.png").status, "queued");
+        assert.ok(edited.automatic.includes("4/6 accepted"));
+        await insert(path("new"), 56);
+        await observe("new", "skipped");
+        release("worker");
+        await worker;
+        await observe("keep", "verified");
+        await observe("large", "skipped");
+        await insert(path("last"));
+        await observe("last", "verified");
+        assert.deepEqual(automaticFetches.slice(beforeEdit), ["active", "worker", "manual", "keep", "large", "last"].map(path));
+        assert.deepEqual((await readdir(live)).sort(), ["worker.png", "manual.png", ...["active", "keep", "last"].map(output)].sort());
+        assert.deepEqual(await readFile(join(live, output("active"))), fixturePng(24));
+        for (const file of ["worker.png", "manual.png", output("keep"), output("last")])
+          assert.deepEqual(await readFile(join(live, file)), sample);
+        await command("auto-filters", null, "failed");
+        await command("auto-disable");
+        await command("auto-update", initial, "failed");
+        console.log("Verified live filters on one Chrome watch, held transfers, waiting and new skips, preserved saves and unchanged link budget.");
+      } finally {
+        release("active");
+        release("worker");
+        await worker?.catch(() => {});
+      }
     } finally {
       if (!interrupt.signal.aborted && (await command("media-status")).automatic !== "Off") await command("auto-disable");
     }

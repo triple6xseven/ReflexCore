@@ -1,6 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -34,9 +39,72 @@ public sealed partial class StudioWindow
         internal string Summary => $"At least {Width:N0} × {Height:N0} px · {(Shape == "any" ? "any shape" : Shape)} · " +
             (Photos ? "PNG, JPEG, static WebP" : "PNG only") + SizeLabel + $" · up to {Limit} " + (Limit == 1 ? "image" : "images") +
             (SkipIdentical ? " · skip identical copies in this watch" : "");
+
+        internal bool Within(PageRule approved) => Limit == approved.Limit && Width >= approved.Width &&
+            Height >= approved.Height && (approved.Shape == "any" || Shape == approved.Shape) &&
+            (!Photos || approved.Photos) && MinimumBytes >= approved.MinimumBytes &&
+            MaximumBytes <= approved.MaximumBytes && (!approved.SkipIdentical || SkipIdentical);
+
+        internal static PageRule Read(object value)
+        {
+            if (value is not Dictionary<string, object> fields || fields.Count != 4 ||
+                !fields.TryGetValue("min_width", out var x) || x is not int width || width is < 1 or > 8192 ||
+                !fields.TryGetValue("include_photos", out var p) || p is not bool photos ||
+                !fields.TryGetValue("filter", out var f) || f is not Dictionary<string, object> filter || filter.Count != 3 ||
+                !filter.TryGetValue("min_height", out var y) || y is not int height || height is < 1 or > 8192 ||
+                !filter.TryGetValue("max_images", out var n) || n is not int limit || limit is < 1 or > 16 ||
+                !filter.TryGetValue("shape", out var s) || s is not string shape ||
+                shape is not ("any" or "landscape" or "portrait" or "square") ||
+                !fields.TryGetValue("files", out var b) || b is not Dictionary<string, object> bytes || bytes.Count != 3 ||
+                !bytes.TryGetValue("min", out var low) || low is not int min || min < 1 ||
+                !bytes.TryGetValue("max", out var high) || high is not int max || max < min || max > 8388608 ||
+                !bytes.TryGetValue("skip_identical", out var skip) || skip is not bool identical)
+                throw new InvalidDataException();
+            if ((min != 1 && min % 1000 != 0) || (max != 8388608 && max % 1000 != 0))
+                throw new MediaCommandException("This rule uses exact bytes. Set up a new collection to use whole kB.");
+            return new PageRule(width, height, limit, shape, photos, min, max, identical);
+        }
     }
 
-    (StackPanel Panel, Action<int> Open) CreatePageRuleEditor(Func<PageRule, Task> confirm)
+    sealed class RuleEdit
+    {
+        internal PageRule Current, Approved;
+        internal string Origin, Revision;
+
+        internal byte[] Apply(PageRule draft) => Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new
+        {
+            revision = Revision,
+            filters = new
+            {
+                min_width = draft.Width, include_photos = draft.Photos,
+                files = new { min = draft.MinimumBytes, max = draft.MaximumBytes, skip_identical = draft.SkipIdentical },
+                filter = new { min_height = draft.Height, shape = draft.Shape, max_images = draft.Limit }
+            }
+        }) + "\n");
+
+        internal static async Task<RuleEdit> Load(string root)
+        {
+            string reply = await MediaReply(root, "auto-filters", null, 8192, 10000, default);
+            var json = new JavaScriptSerializer { MaxJsonLength = 8192, RecursionLimit = 6 };
+            if (json.DeserializeObject(reply) is not Dictionary<string, object> data ||
+                !data.TryGetValue("status", out var status)) throw new InvalidDataException();
+            if (Equals(status, "failed")) DecodeMediaState(reply);
+            if (!Equals(status, "ok") || data.Count != 5 ||
+                !data.TryGetValue("origin", out var site) || site is not string origin ||
+                !Uri.TryCreate(origin, UriKind.Absolute, out var address) ||
+                address.GetLeftPart(UriPartial.Authority) != origin || address.UserInfo.Length != 0 ||
+                (address.Scheme != "https" && !(address.Scheme == "http" && address.Host == "127.0.0.1")) ||
+                !data.TryGetValue("revision", out var revision) || revision is not string key ||
+                !Regex.IsMatch(key, @"\A[a-f0-9]{64}\z") || !data.TryGetValue("approved", out var approved) ||
+                !data.TryGetValue("current", out var current)) throw new InvalidDataException();
+            var edit = new RuleEdit { Current = PageRule.Read(current), Approved = PageRule.Read(approved),
+                Origin = origin, Revision = key };
+            if (!edit.Current.Within(edit.Approved)) throw new InvalidDataException();
+            return edit;
+        }
+    }
+
+    (StackPanel Panel, Action<int> Open) CreatePageRuleEditor(Func<PageRule, Task> confirm, RuleEdit edit = null)
     {
         var panel = new StackPanel { Visibility = Visibility.Collapsed };
         var fields = new WrapPanel();
@@ -62,18 +130,26 @@ public sealed partial class StudioWindow
         var formats = new ComboBox { ItemsSource = new[] { "All supported", "PNG only" }, MinWidth = 139 };
         Field("Image formats", formats);
         var limit = NumberField("Max images", 2);
+        if (edit != null)
+        {
+            limit.IsReadOnly = true;
+            limit.ToolTip = "The original link limit and time remaining do not reset.";
+            shape.IsEnabled = edit.Approved.Shape == "any";
+            formats.IsEnabled = edit.Approved.Photos;
+        }
         var minimum = NumberField("Min size (kB)", 8);
         var maximum = NumberField("Max size (kB)", 8);
         minimum.ToolTip = maximum.ToolTip = "Optional. 1 kB is 1,000 bytes. Leave both blank for the normal 8 MiB limit.";
         var skip = new CheckBox { Content = "Skip identical copies in this watch", IsChecked = false,
             ToolTip = "Check identical bytes against a retained save in this watch. This can prevent a second file after the download." };
         skip.SetResourceReference(Control.ForegroundProperty, "Text");
+        skip.IsEnabled = edit?.Approved.SkipIdentical != true;
         AutomationProperties.SetName(skip, "Skip identical copies");
         var note = Detail("");
         AutomationProperties.SetName(note, "Collection filter summary");
         AutomationProperties.SetLiveSetting(note, AutomationLiveSetting.Polite);
         PageRule draft = null;
-        var choose = LivingButton("Choose folder and review…", async () =>
+        var choose = LivingButton(edit == null ? "Choose folder and review…" : "Apply filters", async () =>
         {
             if (draft != null) await confirm(draft);
         });
@@ -108,6 +184,12 @@ public sealed partial class StudioWindow
                 return;
             }
             draft = new PageRule(w, h, count, kind, formats.SelectedIndex == 0, lower, upper, skip.IsChecked == true);
+            if (edit != null && !draft.Within(edit.Approved))
+            {
+                draft = null;
+                note.Text = "Outside the original limits. Use the approved limits or set up a new collection in Chrome tools.";
+                return;
+            }
             note.Text = draft.Summary;
             choose.IsEnabled = true;
         }
@@ -118,6 +200,18 @@ public sealed partial class StudioWindow
         // Presets change only the draft. Keep the operator's format, upper
         // size bound, duplicate choice and link budget intact, even on reset.
         int reviewedWidth = 1;
+        void SetFields(PageRule values)
+        {
+            width.Text = values.Width.ToString(CultureInfo.InvariantCulture);
+            height.Text = values.Height.ToString(CultureInfo.InvariantCulture);
+            limit.Text = values.Limit.ToString(CultureInfo.InvariantCulture);
+            minimum.Text = values.MinimumBytes == 1 ? "" : (values.MinimumBytes / 1000).ToString(CultureInfo.InvariantCulture);
+            maximum.Text = values.MaximumBytes == 8388608 ? "" : (values.MaximumBytes / 1000).ToString(CultureInfo.InvariantCulture);
+            skip.IsChecked = values.SkipIdentical;
+            shape.SelectedIndex = Array.IndexOf(new[] { "any", "landscape", "portrait", "square" }, values.Shape);
+            formats.SelectedIndex = values.Photos ? 0 : 1;
+            Validate();
+        }
         var sizes = new WrapPanel();
         void Size(string title, string description, int w, int h, int aspect, string kb)
         {
@@ -135,10 +229,21 @@ public sealed partial class StudioWindow
             AutomationProperties.SetHelpText(button, description);
             sizes.Children.Add(button);
         }
-        Size("QHD wallpaper", "Landscape, at least 2560 × 1440 pixels and 500 kB.", 2560, 1440, 1, "500");
-        Size("Phone wallpaper", "Portrait, at least 1080 × 1920 pixels. Clears the minimum file size.", 1080, 1920, 2, "");
-        Size("Reset minimums", "Restore the reviewed width, any height and shape, and no minimum file size.", 0, 1, 0, "");
-        Space(panel, Heading("Collect from this site", 15), 6);
+        if (edit == null)
+        {
+            Size("QHD wallpaper", "Landscape, at least 2560 × 1440 pixels and 500 kB.", 2560, 1440, 1, "500");
+            Size("Phone wallpaper", "Portrait, at least 1080 × 1920 pixels. Clears the minimum file size.", 1080, 1920, 2, "");
+            Size("Reset minimums", "Restore the reviewed width, any height and shape, and no minimum file size.", 0, 1, 0, "");
+            Space(panel, Heading("Collect from this site", 15), 6);
+        }
+        else
+        {
+            Space(panel, Heading("Edit collection · " + edit.Origin, 15), 6);
+            Space(panel, Detail("Original limits · " + edit.Approved.Summary), 3);
+            Space(panel, Detail("Applies to waiting and new links. Skipped links still count and will not be retried. " +
+                "Active saves keep their filters. Saved files stay in place."), 3);
+            sizes.Children.Add(LivingButton("Use original limits", () => SetFields(edit.Approved)));
+        }
         Space(panel, sizes, 5);
         Space(panel, fields, 4);
         Space(panel, skip, 4);
@@ -151,14 +256,7 @@ public sealed partial class StudioWindow
         void Open(int selectedWidth)
         {
             reviewedWidth = selectedWidth;
-            width.Text = selectedWidth.ToString(CultureInfo.InvariantCulture);
-            height.Text = "1";
-            limit.Text = "16";
-            minimum.Clear();
-            maximum.Clear();
-            skip.IsChecked = false;
-            shape.SelectedIndex = formats.SelectedIndex = 0;
-            Validate();
+            SetFields(edit?.Current ?? new PageRule(selectedWidth, 1, 16, "any", true, 1, 8388608, false));
             panel.Visibility = Visibility.Visible;
             panel.UpdateLayout();
             panel.BringIntoView();
