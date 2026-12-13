@@ -91,9 +91,15 @@ fn chunk<'a>(input: &mut &'a [u8]) -> Checked<(&'a [u8], &'a [u8])> {
     Ok((&header[..4], payload))
 }
 
-// Admit one static frame only. Check both the canvas and the coded frame
-// before allocating pixels. Optional profile/orientation data cannot be lost.
-fn inspect(data: &[u8]) -> Checked<(u32, u32, Option<usize>)> {
+#[derive(Clone, Copy, PartialEq)]
+enum WebpUse {
+    Convert,
+    Preview,
+}
+
+// A transient thumbnail can sample the coded channels of a profiled image.
+// Batch would tag its output as sRGB, so it must refuse a source profile.
+fn inspect(data: &[u8], purpose: WebpUse) -> Checked<(u32, u32, Option<usize>)> {
     if data.len() < 20
         || &data[..4] != b"RIFF"
         || &data[8..12] != b"WEBP"
@@ -110,12 +116,21 @@ fn inspect(data: &[u8]) -> Checked<(u32, u32, Option<usize>)> {
         if frame.len() != 10 || frame[1..4] != [0; 3] {
             return Err(INVALID);
         }
-        if frame[0] & !0x10 != 0 {
+        let profile = frame[0] & 0x20 != 0;
+        if frame[0] & !0x30 != 0 || (profile && purpose == WebpUse::Convert) {
             return Err(META);
         }
         let length = |i: usize| 1 + u32::from_le_bytes([frame[i], frame[i + 1], frame[i + 2], 0]);
         canvas = Some((length(4), length(7)));
-        alpha = frame[0] == 0x10;
+        alpha = frame[0] & 0x10 != 0;
+        if profile {
+            // Admit exactly one declared profile before ALPH or the still
+            // frame. Keep the opaque bytes out of IPC and color transforms.
+            let (kind, bytes) = chunk(&mut input)?;
+            if kind != b"ICCP" || bytes.is_empty() {
+                return Err(INVALID);
+            }
+        }
         (tag, frame) = chunk(&mut input)?;
     }
     let extra_alpha = tag == b"ALPH";
@@ -165,8 +180,8 @@ struct Image {
 }
 
 impl Image {
-    fn decode(mut data: Vec<u8>) -> Checked<Self> {
-        let (width, height, hint) = inspect(&data)?;
+    fn decode(mut data: Vec<u8>, purpose: WebpUse) -> Checked<Self> {
+        let (width, height, hint) = inspect(&data, purpose)?;
         media::check_decode_budget(width, height)?;
         // VP8L alpha_used is advisory. Ask image-webp for all channels by
         // setting the hint only in the private decoder buffer, after hashing.
@@ -392,7 +407,7 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     let digest = format!("{:x}", Sha256::digest(&bytes));
     let output = match &req.naming {
         Some(naming) => {
-            let (width, height, _) = inspect(&bytes)?;
+            let (width, height, _) = inspect(&bytes, WebpUse::Convert)?;
             let stem = requested
                 .file_stem()
                 .and_then(|s| s.to_str())
@@ -431,7 +446,7 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
         return Err(STALE);
     }
     active(stop)?;
-    let image = Image::decode(bytes)?;
+    let image = Image::decode(bytes, WebpUse::Convert)?;
     active(stop)?;
     let budget = 2 * image.pixels.len() as u64 + 256 * 1024;
     if available(&folder.path)? < budget {
@@ -586,7 +601,7 @@ mod tests {
         let mut source = webp();
         // An unset advisory bit must not discard the translucent pixel.
         source[24] &= !0x10;
-        let mut image = Image::decode(source).unwrap();
+        let mut image = Image::decode(source, WebpUse::Convert).unwrap();
         assert!(image.alpha);
         assert_eq!(image.pixels, [10, 40, 80, 127, 45, 33, 99, 255]);
         for level in [
@@ -606,6 +621,45 @@ mod tests {
     }
 
     #[test]
+    fn embedded_profile_is_preview_only_and_cannot_hide_a_second_frame() {
+        let original = webp();
+        let mut tagged = original[..12].to_vec();
+        tagged.extend_from_slice(b"VP8X\x0a\0\0\0");
+        tagged.extend_from_slice(&[0x30, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+        let chunk = b"ICCP\x03\0\0\0abc\0";
+        tagged.extend_from_slice(chunk);
+        tagged.extend_from_slice(&original[12..]);
+        let size = (tagged.len() as u32 - 8).to_le_bytes();
+        tagged[4..8].copy_from_slice(&size);
+        let image = Image::decode(tagged.clone(), WebpUse::Preview).unwrap();
+        assert_eq!(image.pixels, [10, 40, 80, 127, 45, 33, 99, 255]);
+        assert_eq!(
+            Image::decode(tagged.clone(), WebpUse::Convert).err(),
+            Some(META)
+        );
+        for flag in [0x10, 0x32, 0x34, 0x38, 0xb0] {
+            tagged[20] = flag;
+            assert!(Image::decode(tagged.clone(), WebpUse::Preview).is_err());
+        }
+        tagged[20] = 0x30;
+        for (start, end, extra) in [
+            (30, 30, &chunk[..]),
+            (30, 42, &[][..]),
+            (30, 42, &b"ICCP\0\0\0\0"[..]),
+            (30, 42, &b"ICCP\xff\xff\xff\xff"[..]),
+            (30, 42, &b"EXIF\x03\0\0\0abc\0"[..]),
+            (42, 42, &original[12..]),
+            (42, 42, &chunk[..]),
+        ] {
+            let mut bad = tagged.clone();
+            bad.splice(start..end, extra.iter().copied());
+            let size = (bad.len() as u32 - 8).to_le_bytes();
+            bad[4..8].copy_from_slice(&size);
+            assert!(Image::decode(bad, WebpUse::Preview).is_err());
+        }
+    }
+
+    #[test]
     fn incompatible_headers_and_cancelled_encoding_are_refused() {
         let source = webp();
         let mut extended = source[..12].to_vec();
@@ -614,15 +668,15 @@ mod tests {
         extended.extend_from_slice(&source[12..]);
         let size = (extended.len() as u32 - 8).to_le_bytes();
         extended[4..8].copy_from_slice(&size);
-        assert!(Image::decode(extended.clone()).is_ok());
+        assert!(Image::decode(extended.clone(), WebpUse::Convert).is_ok());
         extended[24] = 2;
-        assert!(inspect(&extended).is_err());
+        assert!(inspect(&extended, WebpUse::Convert).is_err());
         extended[24] = 1;
         for flag in [2, 4, 8, 32] {
             extended[20] = flag;
-            assert!(inspect(&extended).is_err());
+            assert!(inspect(&extended, WebpUse::Convert).is_err());
         }
-        let image = Image::decode(source).unwrap();
+        let image = Image::decode(source, WebpUse::Convert).unwrap();
         assert_eq!(
             image.encode(io::sink(), png::Compression::Fast, &AtomicBool::new(true)),
             Err(CANCEL)

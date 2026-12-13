@@ -84,7 +84,7 @@ fn png_image(bytes: &[u8]) -> Checked<Image> {
 
 fn decode(ext: &str, bytes: Vec<u8>) -> Checked<Image> {
     match ext {
-        "webp" => Image::decode(bytes).map_err(preview_error),
+        "webp" => Image::decode(bytes, WebpUse::Preview).map_err(preview_error),
         "png" => png_image(&bytes),
         "jpg" | "jpeg" => {
             let (width, height, pixels) =
