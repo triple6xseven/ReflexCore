@@ -18,6 +18,21 @@ Report the 32 photo queries separately. Keep the 0.27 cutoff fixed, including mi
 
 The first protected build of #186 failed local acceptance. The worker faulted in the second Windows ML model load with an access violation in an unloaded module. No ranking latency or accuracy is attributed to that run. Require a verified preview with one freshly encoded image and zero cache hits before accepting a new build.
 
+### Held-out photographs on Windows
+
+The corrected #187 main build used eight separate public photographs with neutral names and the fixed descriptions in the test source. Each of the 32 queries had one expected image and seven alternatives. The cutoff of 0.27 was picked on the drawings before these measurements. The same processor and Windows ML CPU backend were used. All 21 fixture downloads were checked independently.
+
+| Language | First of eight | Within first three | Expected image above cutoff | Other images above cutoff |
+|---|---:|---:|---:|---:|
+| English | 7/8 | 8/8 | 5/8 | 0 |
+| Russian | 7/8 | 8/8 | 5/8 | 0 |
+| Ukrainian | 7/8 | 8/8 | 4/8 | 0 |
+| Polish | 7/8 | 8/8 | 2/8 | 0 |
+
+The grass photo outranked the brick texture for all four brick descriptions. Balanced returned an empty list for 16 of 32 queries. Replaying the same scores at 0.24 would have retained 23 expected images and seven extra images. This trade-off motivated a separate, optional review of the closest results. A below-minimum suggestion still counts as a miss. These are eight photos with related translations, too few for a general accuracy claim.
+
+The first eight-image photo batch took 1,640.5 ms wall time with 3,609 ms of CPU time. In the next 31 requests, cached image vectors reduced the work but each fresh process still verified the models and loaded the text encoder. Wall time was 701.39 ms median and 723.81 ms p95. Native p95 was 670 ms. The sampled peak working set at p95 was 281 MiB and sampled peak private memory was 355 MiB. The Studio drawing test took 1,970 ms from the button to a verified uncached preview in one observation. The timing excludes original downloads and user review. No GPU measurements or neural updates were made.
+
 ## PNG publication and queue
 
 Run `py -3 -B tasks/Test-BrowserMediaRecovery.py --exe target/release/reflexcore.exe` on Windows. Use only its generated folder and local HTTP origin. Count actual requests and independently read output identity and bytes, including cancellation, forced exit, duplicate, conflict, pause and fresh-process resume. The Rust test `verify_exact_publication_only_after_owner_loss` terminates a child on either side of the final rename and tests replacement with identical bytes, changed bytes, a switched directory, repeated recovery and corrupted state. These checks do not measure public network speed or guarantee power-loss recovery. Run the existing isolated Chrome witness separately for the paired Studio controls.
