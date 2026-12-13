@@ -81,6 +81,19 @@
       "validated": "2026-12-03"
     },
     {
+      "id": "handoff-long-report-01",
+      "component": "bridge",
+      "topic": "handoff-publication",
+      "kind": "contract",
+      "statement": "For a long local report, construct the extended Windows destination from the validated parent and leaf. Keep the writer handle and the refusal to replace an existing report.",
+      "rationale": "SetFileInformationByHandle rejected ordinary destination names starting at 260 UTF-16 units on the Windows fixture. The same builds could already create the stage. Test both sides of the boundary, object identity, non-BMP names and a competing destination.",
+      "reference": "docs/HANDOFF-FOLDER.md",
+      "commit": "ef3229bb2874e9b0766e1958596f9922fef4ee87",
+      "dependencies": ["src/local_files.rs", "src/handoff/tests.rs"],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
       "id": "handoff-reviewed-input-01",
       "component": "bridge",
       "topic": "handoff-publication",
