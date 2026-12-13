@@ -1,14 +1,22 @@
 # ReflexCore FAQ
 
-ReflexCore is a local-first AI agent runtime for Windows. This FAQ covers the published **Windows Preview 4** at `bdfbc188`, the separate Intelligence Bridge 0.4.2 developer package, and the development features identified in the [capability catalogue](FEATURES.md).
+This FAQ covers [Windows Preview 6](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6), a supervised local-first Windows app. Use the [capability catalogue](FEATURES.md) for availability and evidence by feature. Intelligence Bridge 0.4.2 is a separate developer package.
 
 ## What can I do with ReflexCore today?
 
-Use the Windows preview to run the built-in Agent demo, check files in a folder, or review a proposed extension rename before running it. The foreground Notepad workflow can create a text file and verify the saved content. The queue shows the outcome and the available approval, cancellation, and stop actions. [Studio guide](STUDIO.md) · [First task](../README.md#your-first-task)
+Start with **Agent → Try: Find largest files → Browse… → Check folder**. Select a local folder with 1–16 files. Studio reports all files tied for the largest size. For an indexed folder you can also find today's largest log, select a verified match in Explorer or compare metadata with a saved checkpoint. [Studio guide](STUDIO.md) · [First tasks](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6)
 
 ## Where do I download the Windows app?
 
-Download the named Setup or portable binary from [Windows Preview 4](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4). The distribution targets Windows 11 x64 and uses .NET Framework 4.8 or a compatible newer Framework. Extract the full archive for portable use. GitHub's source archives are for development. [Download links, checksums and setup](WINDOWS-DOWNLOADS.md#download-and-open)
+Download [Preview 6 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe) and the [SHA-256 checksum](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/SHA256SUMS.txt). The installer is unsigned and targets Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. A managed Preview 5 installation can be updated in place. Close its jobs, widgets, Studio and tray and choose that installation folder. The portable ZIP is still Preview 4. [Install, verify and troubleshoot](WINDOWS-DOWNLOADS.md#download-and-open)
+
+## Why does Chrome need a separate step?
+
+Setup includes the unpacked extension. You decide which Chrome profile to connect. Open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**, then [load and pair it](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio). Reviewing an image, queueing a download and starting a page watch each require your approval.
+
+## Can I collect and convert images without a model?
+
+Yes. Use **Media Hunter queue** to review verified downloads. Choose **Add to Shelf** and confirm the collection. Use [Batch](STUDIO.md#convert-webp-images) to convert eligible static WebP files to new PNGs. For WebP with an ICC profile you can keep the original and see an uncorrected preview. Conversion is unavailable when it would lose the profile. [Matching saved images by subject](CHROME-LOCAL-PAGE.md#find-saved-images-by-subject) is optional and requires separate model files.
 
 ## Is ReflexCore open source?
 

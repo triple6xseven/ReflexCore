@@ -1,4 +1,15 @@
-## Unreleased - Intelligence Bridge and developer QA
+## 0.7.1-alpha.2-windows.6 - Windows Preview 6
+
+[Download and checksums](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6) · [Source 8af05c8](https://github.com/triple6xseven/ReflexCore/tree/8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa) · [Setup verification](docs/WINDOWS-DOWNLOADS.md#windows-preview-6)
+
+Since [Preview 5](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.5), you can use the following workflows in Studio.
+
+- Check a small folder for empty files, exact nonempty duplicates or all files tied for largest. These explicit Agent checks run locally without a model. Search an indexed folder for today's largest log and select a verified winner in Explorer.
+- Connect the bundled Chrome extension, then review one image or approve a page watch. Media Hunter supports PNG, JPEG and static WebP up to 4K UHD within its byte limit. Review progress in the widget, change filters, cancel a job and check interrupted saves.
+- Collect temporary references on Shelf, preview WebP to PNG conversions in Batch, and compare indexed metadata against a named Delta checkpoint. Subject matching requires a separate local model.
+- [Windows Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe) and its [SHA-256 manifest](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/SHA256SUMS.txt) are the Preview 6 assets. The portable and CS 1.6 downloads stay at Preview 4.
+
+### Implementation history and qualification notes
 
 - Package the matching Chrome extension and local Codex plugin sources with Windows Setup. Preparing a Windows candidate now checks managed installation, data retention and rollback on a disposable runner. Publishing remains a separate maintainer action.
 
@@ -77,7 +88,7 @@
 - Batch exact continuation details through the guarded local Observer and provide compact verified Discover output. Older Observers retain the paged path. Keep checkpoint, evidence, Git and prompt verification.
 - Set developer QA for owned games and desktop applications as the first commercialization hypothesis. Record candidate control profiles, independent test oracles and qualification criteria.
 
-## Unreleased - File Intelligence live monitoring
+## File Intelligence development history
 
 - Support a process-scoped Studio launch that leaves the file index and its live monitoring outside unrelated workspace checks.
 - Let Studio Agent find exact or partial filenames in a chosen indexed folder and show up to five independently verified paths.
@@ -98,7 +109,7 @@
 
 - Qualify read-only What changed comparison for the standalone FIDX experiment, with paged details, explicit hard-link uncertainty, and partial-coverage safeguards.
 
-## Unreleased - Chrome Local Page
+## Chrome Local Page development history
 
 - Add an experimental Chrome toolbar popup for owned loopback pages. Filter visible headings, highlight one with computed-style readback, and revoke the bound document observation with Stop.
 

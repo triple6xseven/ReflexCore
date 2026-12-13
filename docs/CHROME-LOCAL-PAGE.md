@@ -8,7 +8,7 @@ Use [the priority check](../tasks/Test-MediaPriority.ps1) with `-RuntimeRoot` on
 
 ## Check a Chrome window from Studio
 
-The development build includes ReflexCore Local Page 0.7.1. If an older unpacked copy still filters out 4K images, use **Copy extension path** to locate this build. At `chrome://extensions`, use **Load unpacked** for that folder and check the version. Keep your existing pairing. Preview 5 predates the browser bridge. Use a normal window in a Chrome profile you control. No PowerShell or extension ID entry is needed for a new connection.
+[Windows Preview 6](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6) includes ReflexCore Local Page 0.7.1. If an older unpacked copy still filters out 4K images, use **Copy extension path** to locate this build. At `chrome://extensions`, use **Load unpacked** for that folder and check the version. Keep your existing pairing. Preview 5 predates the browser bridge. Use a normal window in a Chrome profile you control. No PowerShell or extension ID entry is needed for a new connection.
 
 1. Open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**. In Chrome at `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and paste the path into the folder picker. Pin **ReflexCore Local Page**. Do this once for the matching extension folder. Chrome requires this [manual installation step](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
 2. In Studio choose **Connect Chrome**. This registers the matching native host for the current Windows user, verifies the registration and starts a private pairing request. Opening the panel alone changes nothing. No other profile is selected automatically.
@@ -99,7 +99,7 @@ Use **View** to show the approved format, aspect ratio or **Added by**. Pixels s
 
 The local `shelf inventory` command accepts a `media` request with the existing owner capability, revision and collection ID. Its `job` field contains the exact job ID, name, byte count, width and height displayed by the queue. The [native reader](../src/browser_media/queue.rs) resolves a single verified entry in the protected history. [Shelf](../src/batch/shelf/inventory.rs) checks the original directory and file identities, size and digest. An expired history row, a new copy under the same name or an edited file requires a new review. This operation never contacts the website, resumes the queue or indexes the file.
 
-This experimental Windows workflow requires the matching development Studio and native runtime. Preview 5 does not contain it.
+This experimental Windows workflow ships in Preview 6. Keep Studio and the matching native runtime together when upgrading.
 
 1. Review an image as above. **Save image…** still saves immediately. **Queue image…** approves one background transfer to the name you choose. It can finish after Studio closes. The queue checks the original directory identity again before fetching.
 2. Open **Agent → Media Hunter queue**. **Refresh queue** shows up to 50 recent requests. **Pause** lets the current file finish and holds pending jobs across restarts. **Resume** starts approved pending work. **Stop queue** cancels pending jobs and asks the current background save to stop before publication. A completed publication still gets checked. The manual save has its own cancellation control.
@@ -126,7 +126,7 @@ If you see **0 matches**, choose **Show closest** to inspect up to three suggest
 
 **Cancel matching** stops the current comparison. Editing a query or changing the selected downloads invalidates old results. Missing, changed or replaced files are unavailable even when a cached vector exists. **Remember image vectors on this PC** is off by default. When checked, Windows protects up to 50 content digests and vectors for this user with DPAPI. The cache contains no query text, paths or source pixels. Unchecking the box skips future cache access. **Clear saved vectors** resets a recognized cache and leaves the queue and images alone.
 
-This experimental workflow requires Windows ML on CPU and four exact assets in `%LOCALAPPDATA%\ReflexCore\Models\media-clip-multi-v1`. It is outside Preview 5. The app never fetches weights as a side effect of searching. For a manually provisioned development installation, place these files directly in that folder, preserving their leaf names. The [native reader](../src/browser_media/queue/subjects/model.rs) checks every size and SHA-256 before inference. If Windows ML or the package is unavailable, the filename filter and queue still work.
+This experimental workflow requires Windows ML on CPU and four exact assets in `%LOCALAPPDATA%\ReflexCore\Models\media-clip-multi-v1`. Preview 6 ships the matching controls without model weights. The app never fetches weights as a side effect of searching. To provision a compatible model, place these files directly in that folder, preserving their leaf names. The [native reader](../src/browser_media/queue/subjects/model.rs) checks every size and SHA-256 before inference. If Windows ML or the package is unavailable, the filename filter and queue still work.
 
 | Source revision | Files |
 |---|---|
@@ -199,7 +199,7 @@ On Windows, Chrome 158.0.8127.108 passed the toolbar grant, direct-popup refusal
 
 ## Run the Chrome heading skill from Studio
 
-The development Studio supports one exact heading lookup on a user-bound
+Studio in Windows Preview 6 supports one exact heading lookup on a user-bound
 loopback page. Build Studio and the Rust runtime from the same revision.
 Use [Connect Chrome](#check-a-chrome-window-from-studio) to register the host.
 If you only need the heading check, cancel the pending window summary after registration.

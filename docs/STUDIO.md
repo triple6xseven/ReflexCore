@@ -2,7 +2,7 @@
 
 ## Check a small folder
 
-Open **Agent → Try: Find largest files**. Choose **Browse…** or paste a local folder path, then choose **Check folder**. All files tied for the largest size are included. For empty files or duplicates, type a [supported request](HANDOFF-FOLDER.md#check-one-folder-without-a-model) into **Ask Reflex** and choose **Preview task**. This read-only check supports up to 16 direct files. No indexing, Ollama or network connection is required. The published Preview 5 predates this shortcut.
+Open **Agent → Try: Find largest files**. Choose **Browse…** or paste a local folder path, then choose **Check folder**. All files tied for the largest size are included. For empty files or duplicates, type a [supported request](HANDOFF-FOLDER.md#check-one-folder-without-a-model) into **Ask Reflex** and choose **Preview task**. This read-only check supports up to 16 direct files. No indexing, Ollama or network connection is required. [Windows Preview 6](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6) includes this shortcut.
 
 ## Collect files on Reflex Shelf
 
@@ -23,7 +23,7 @@ The list shows previously observed files. Use **F5** for a fresh list and **Ctrl
 
 Collections expire after 24 hours. An imported file keeps the earlier expiry. Removal of expired records occurs on subsequent access. You can have 16 collections with up to 32 references each. Choose regular files up to 64 MiB on fixed local drives. Folders, links, cloud placeholders and certain protected locations are excluded. The local store requires NTFS. The [native inventory contract](#shelf-for-local-tasks) describes shared limits.
 
-Preview 5 predates Shelf. Collections use local references without a model, an index scan or background transfers. The window does not yet support text, URLs, global shortcuts or pinned retention.
+Preview 6 includes Shelf. Collections use local references without a model, an index scan or background transfers. The window does not yet support text, URLs, global shortcuts or pinned retention.
 
 ### Shelf for local tasks
 
@@ -72,7 +72,7 @@ In **Agent → Reflex Batch**, choose or drop up to 16 static WebP files. Select
 
 Each verified row means the PNG pixels matched the decoded image and the published file passed identity, length and digest checks. An interrupted or unconfirmed row needs inspection. **Stop batch** stops further work. Completed files stay in place. A collision stops conversion without replacing the existing file. Resolve the cause and preview the remaining files again.
 
-Use ordinary local inputs up to 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 pixels per side. Animation, ICC profiles, EXIF, XMP, links and cloud placeholders are unsupported. The original files stay in place. Use **Logs → Batch** for progress events. This development feature is absent from Preview 5.
+Use ordinary local inputs up to 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 pixels per side. Animation, ICC profiles, EXIF, XMP, links and cloud placeholders are unsupported. The original files stay in place. Use **Logs → Batch** for progress events.
 
 For `batch webp-png`, omit `naming` for the original contract or use an object such as `"naming":{"pattern":"{n}-{name}","position":2}`. Use a 1-based position from 1 to 16. The [native renderer](../src/batch/naming.rs) accepts up to 128 UTF-16 code units in a template and one Windows filename up to 255 units including the extension. No path components, scripts or environment expansion. A source containing braces is literal. Repeat the identical template and position on conversion. The approval binds them even when another combination would give the same filename. The single-file command cannot predict collisions with other proposed requests. Studio checks the entire list before enabling conversion.
 
@@ -82,7 +82,7 @@ Find the latest comparison under **File Intelligence → What changed?**. The [D
 
 To check the effect of a conversion, save a checkpoint of the output folder first. Keep verified Batch results on Shelf, refresh the folder and choose [**Match Batch outputs**](FILE-INTELLIGENCE.md#match-batch-outputs). Studio separates matching additions from other changes. Automatic comparisons leave saved results alone.
 
-This guide describes the current development Studio. Start with [Getting Started](WINDOWS-DOWNLOADS.md) for the published Windows package. See the [screenshot gallery](SCREENSHOTS.md) for capture revisions.
+Start with [Getting Started](WINDOWS-DOWNLOADS.md) for Preview 6. See the [screenshot gallery](SCREENSHOTS.md) for capture revisions and the [capability catalogue](FEATURES.md) for development-only features.
 
 **CS 1.6 & Control** runs the owned loopback lobby in the Play section. Choose **Start local teammate**, open the client, join T or CT and press **H** in the game. Stop and restart stay in the same workspace. Learning shows the server's acknowledged mode and policy. New fits remain inactive pending independent comparison. Vision offers selected-window capture and an optional detached stream. Offline Practice and Shared Control are available from the advanced section. See the [owned lobby qualification](CS16-PLAYABLE-TEAMMATE.md) for tested behavior and limits.
 
