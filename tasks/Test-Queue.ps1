@@ -126,7 +126,11 @@ exit 9
     $otherClaim=Join-Path $bridge ('running/'+$other+'.job')
     [IO.File]::Move((Join-Path $bridge ('pending/'+$other+'.job')),$otherClaim)
     $worker=Join-Path $fixture 'tools/ReflexCore-QueuedWorker.ps1'
-    $competing=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$worker+'" -Manifest '+$other+'.job') -WindowStyle Hidden -PassThru
+    $oldScript=$env:REFLEXCORE_CLAIM_SCRIPT
+    try {
+        $env:REFLEXCORE_CLAIM_SCRIPT='other.ps1'
+        $competing=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$worker+'" -Manifest '+$other+'.job') -WindowStyle Hidden -PassThru
+    }finally{$env:REFLEXCORE_CLAIM_SCRIPT=$oldScript}
     Start-Sleep -Milliseconds 1300
     Assert-Queue (!$competing.HasExited -and !(Test-Path -LiteralPath (Join-Path $fixture 'other-entered'))) 'Second process entered an occupied desktop'
     $waiting=$store.Submit('short',$true)
@@ -187,10 +191,21 @@ Start-Sleep -Seconds 30
     Assert-Queue (!(Test-Path -LiteralPath (Join-Path $fixture 'unresponsive-late-effect'))) 'Worker acted after forced stop'
     $sentinel=Join-Path $bridge 'queue-history/leave-me.txt'
     [IO.File]::WriteAllText($sentinel,'fixture')
+    $delayed=$store.Submit('short',$false)
+    $delayedPath=Join-Path $bridge "pending/$delayed.job"
+    [IO.File]::SetLastWriteTimeUtc($delayedPath,[DateTime]::UtcNow.AddDays(-1))
+    Start-Sleep -Milliseconds 20
     for($i=0;$i -lt 104;$i++){
         $id=$store.Submit('short',$false)
         $store.Finish((Join-Path $bridge ('pending/'+$id+'.job')),'cancelled')
     }
+    # This task was requested before every retained cancellation, but finishes last.
+    Start-Sleep -Milliseconds 20
+    Assert-Queue ($store.Request($delayed,'approve')) 'Late review failed'
+    $store.Finish($delayedPath,'completed')
+    $recent=@($store.Snapshot())
+    Assert-Queue ($recent.Count -eq 100 -and $recent[0].Id -ceq $delayed -and
+        $recent[0].State -ceq 'completed' -and (Test-Path -LiteralPath (Join-Path $bridge "queue-history/$delayed.completed"))) 'Late review vanished at terminal publication'
     Assert-Queue ((Get-ChildItem -LiteralPath (Join-Path $bridge 'queue-history') -File).Count -eq 101) 'History retention exceeded bound or touched unrelated file'
     Assert-Queue (Test-Path -LiteralPath $sentinel) 'Non-receipt removed'
     Assert-Queue (@($store.Snapshot() | Where-Object State -eq 'cancelled').Count -le 100) 'History exceeded display limit'
@@ -293,7 +308,10 @@ if($case -eq 'partial'){exit 1}
     foreach($case in 'handoff','rename','partial','inconsistent','missing-summary','failed-result'){
         [IO.File]::WriteAllText((Join-Path $fixture 'folder-case'),$case)
         $task=if($case -in 'handoff','missing-summary','failed-result'){'verify-handoff'}else{'rename-extensions'}
-        $id=$store.Submit($task,$true)
+        if($task -eq 'verify-handoff'){
+            $caseFile=Join-Path $fixture 'folder-case'
+            $id=$store.SubmitHandoff($fixture,$caseFile,(Join-Path $fixture 'unused.json'))
+        }else{$id=$store.Submit($task,$true)}
         Wait-Queue {Test-Path -LiteralPath (Join-Path $bridge "running/$id.job")} 'Folder worker did not start'
         $process=$activeField.GetValue($tray)
         $code=if($case -eq 'partial'){1}else{0}

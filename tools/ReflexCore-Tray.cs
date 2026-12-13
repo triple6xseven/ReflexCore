@@ -516,7 +516,7 @@ namespace ReflexCore.Bridge
             menu.Items.Add("Stop task · Ctrl+Alt+P", null, delegate(object s, EventArgs e) { StopJob(); });
             var toolsMenu=new ToolStripMenuItem("More");
             toolsMenu.DropDown.Renderer=menuRenderer;
-            toolsMenu.DropDownItems.Add("Run next pending job", null, delegate(object s, EventArgs e) { StartPending(true); });
+            toolsMenu.DropDownItems.Add("Run next eligible job", null, delegate(object s, EventArgs e) { StartPending(true); });
             toolsMenu.DropDownItems.Add("Stop all · Reflex + Ollama", null, delegate(object s, EventArgs e) {
                 // Immediate local signal for Shared Control, then async unload local Ollama models.
                 try{
@@ -887,7 +887,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             return jobs;
         }
 
-        private void StartPending(bool approvedByUser)
+        private void StartPending(bool manualRun)
         {
             if (active != null) return;
             foreach (string path in Jobs())
@@ -902,9 +902,15 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                     if (lines.Length != 2) throw new Exception("Invalid job manifest");
                     bool auto = lines[0] == "RUN";
                     if(!auto && lines[0]!="REVIEW")throw new InvalidDataException("Invalid queue mode");
-                    if (!approvedByUser && !queue.Requested(path,"approve") && (!auto || File.GetCreationTimeUtc(path) < sessionStartedUtc)) continue;
                     string name = lines[1];
-                    if(name=="compose-text.ps1" && (auto || !queue.Requested(path,"approve")))continue;
+                    bool reviewed=queue.Requested(path,"approve");
+                    // Run next may resume an older RUN job. It never grants a missing review.
+                    if(!auto && !reviewed)continue;
+                    if(auto && !manualRun && !reviewed && File.GetCreationTimeUtc(path)<sessionStartedUtc)continue;
+                    if(String.Equals(name,"compose-text.ps1",StringComparison.OrdinalIgnoreCase) &&
+                        (name!="compose-text.ps1" || auto || !reviewed))continue;
+                    if(String.Equals(name,"verify-handoff.ps1",StringComparison.OrdinalIgnoreCase) &&
+                        (name!="verify-handoff.ps1" || !reviewed))continue;
                     if (!Regex.IsMatch(name, @"^[a-zA-Z0-9_-]{1,70}\.ps1$"))
                         throw new Exception("Invalid task name");
                     string tasks = Path.Combine(root, "tasks");
@@ -928,7 +934,10 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                     if(!Regex.IsMatch(file,@"\A[a-zA-Z0-9_-]{1,100}\.job\z"))throw new InvalidDataException("Invalid job filename");
                     psi.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""
                         +Path.Combine(root,"tools","ReflexCore-QueuedWorker.ps1")+"\" -Manifest "+file;
+                    psi.EnvironmentVariables["REFLEXCORE_CLAIM_SCRIPT"]=name;
+                    psi.EnvironmentVariables.Remove("REFLEXCORE_HANDOFF_APPROVAL");
                     if(name=="verify-handoff.ps1"){
+                        psi.EnvironmentVariables["REFLEXCORE_HANDOFF_APPROVAL"]=queue.ClaimHandoff(moved);
                         var epoch=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
                         var submitted=DateTime.ParseExact(file.Substring(0,17),"yyyyMMddHHmmssfff",
                             System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal|System.Globalization.DateTimeStyles.AdjustToUniversal);

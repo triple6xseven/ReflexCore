@@ -8,6 +8,27 @@ use std::{
 };
 
 #[test]
+fn worker_decodes_only_the_claimed_handoff() {
+    let request = json!({"folder":"folder","checklist":"list","report":"first",
+        "checklist_sha256":"a".repeat(64)})
+    .to_string();
+    let manifest = b"REVIEW\nverify-handoff.ps1";
+    let digest = Sha256::digest(format!(
+        "reflexcore.handoff.approval.v1\njob\nREVIEW\n{request}"
+    ));
+    let proof = format!("{digest:x}");
+    let payload = request.as_bytes();
+    let original = approved_request("job", manifest, payload, &proof).unwrap();
+    assert_eq!(original.report, Path::new("first"));
+    let changed = request.replace("first", "other");
+    assert!(approved_request("job", manifest, changed.as_bytes(), &proof).is_err());
+    assert!(approved_request("job", manifest, payload, "").is_err());
+    assert!(approved_request("other", manifest, payload, &proof).is_err());
+    assert!(approved_request("job", b"RUN\nverify-handoff.ps1", payload, &proof).is_err());
+    assert!(approved_request("job", b"REVIEW\nother.ps1", payload, &proof).is_err());
+}
+
+#[test]
 fn controlled_worker() {
     if std::env::var_os("HANDOFF_TEST_STAGE").is_some() {
         let _ = run(&["--queued".into()]);
@@ -48,13 +69,19 @@ fn interrupt(case: &str) {
         .to_string(),
     )
     .unwrap();
+    let request = json!({
+        "folder":dir.join("folder"),"checklist":checklist,"report":report,
+        "checklist_sha256":format!("{:x}", Sha256::digest(fs::read(&checklist).unwrap()))
+    })
+    .to_string();
     fs::write(
         dir.join(format!("data/private/handoff/{id}.json")),
-        json!({
-        "folder":dir.join("folder"),"checklist":checklist,"report":report})
-        .to_string(),
+        &request,
     )
     .unwrap();
+    let approval = Sha256::digest(format!(
+        "reflexcore.handoff.approval.v1\n{id}\nRUN\n{request}"
+    ));
     fs::write(
         dir.join(format!("data/bridge/running/{id}.job")),
         "RUN\nverify-handoff.ps1",
@@ -70,8 +97,16 @@ fn interrupt(case: &str) {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "handoff::tests::controlled_worker"])
         .env("REFLEXCORE_QUEUE_MANIFEST", format!("{id}.job"))
+        .env("REFLEXCORE_HANDOFF_APPROVAL", format!("{approval:x}"))
         .env("HANDOFF_TEST_STAGE", stage)
-        .env("HANDOFF_TEST_FAIL_READBACK", if case == "readback_unavailable" { "1" } else { "0" })
+        .env(
+            "HANDOFF_TEST_FAIL_READBACK",
+            if case == "readback_unavailable" {
+                "1"
+            } else {
+                "0"
+            },
+        )
         .current_dir(&dir)
         .stdout(Stdio::null())
         .spawn()
@@ -207,8 +242,14 @@ fn independent_readback_refuses_identical_bytes_on_another_object() {
     let file = scope::open_for_readback(&original).unwrap();
     let identity = scope::file_identity(&file).unwrap();
     assert!(readback(&original, &identity, b"{}").is_ok());
-    assert!(matches!(readback(&foreign, &identity, b"{}"), Err(Fault::VerificationFailed)));
-    assert!(matches!(readback(&original, &identity, b"[]"), Err(Fault::VerificationFailed)));
+    assert!(matches!(
+        readback(&foreign, &identity, b"{}"),
+        Err(Fault::VerificationFailed)
+    ));
+    assert!(matches!(
+        readback(&original, &identity, b"[]"),
+        Err(Fault::VerificationFailed)
+    ));
     drop(file);
     fs::remove_dir_all(dir).unwrap();
 }

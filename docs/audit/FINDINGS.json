@@ -767,7 +767,7 @@
       "severity": "High",
       "component": "Handoff approval contract",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows MCP and tray fixture with generated folders and a native release worker",
       "confidence": "high",
       "source": [
         {
@@ -806,17 +806,17 @@
           "end": 1153
         }
       ],
-      "observed_behavior": "MCP signals approval in Studio. The tray also has a generic Run next action, while handoff approval lacks the per-proposal digest used by composition.",
+      "observed_behavior": "The tray skips unapproved REVIEW jobs, including on Run next eligible job. Folder checks bind the task ID, mode, exact request and checklist digest. Studio reviews the actual paths. The tray and native worker check the binding before execution.",
       "expected_behavior": "Define the manual run and reviewed handoff contracts, and bind review to the actual selected payload.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "Operator consent has different scope depending on entry point.",
+      "evidence": "The manual pump did not claim a pending MCP check. Generic approval failed. Mismatching link and request bytes, changing the destination before confirmation, restoring an old proposal after confirmation and changing the checklist all failed without publishing either destination. A fresh approved check produced a verified report. Rust tests check request bytes, mode, ID and missing or wrong approval.",
+      "user_consequence": "The operator can see which folder, checklist and report are being approved. A changed proposal requires another review.",
       "reproduction": "Use inert requests to test implicit generic execution, changed proposals and parity across entry points.",
-      "smallest_repair": "Define the manual run and reviewed handoff contracts, and bind review to the actual selected payload.",
+      "smallest_repair": "Keep the per-task approval specific to the folder request. A manual tray action cannot substitute for review.",
       "required_regression_test": "Use inert requests to test implicit generic execution, changed proposals and parity across entry points.",
       "dependencies": [
         "Handoff approval contract"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -861,7 +861,7 @@
       "severity": "Medium",
       "component": "Composition approval publication",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows publication barrier in the actual queued composition fixture",
       "confidence": "high",
       "source": [
         {
@@ -880,17 +880,17 @@
           "end": 888
         }
       ],
-      "observed_behavior": "The final marker is visible while still being written exclusively. The tray checks existence and may claim before it can read the approval.",
+      "observed_behavior": "Composition and handoff approval is written and flushed to an exclusively created sibling, closed, then moved without replacement. The tray rechecks the digest on claim.",
       "expected_behavior": "Publish the completed marker atomically and recheck approval at claim.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "A genuine approval can race into an apparent task failure without an external effect.",
+      "evidence": "The test paused inside the open approval file, verified that the final name was absent and ran the manual pump. The job remained pending. The published digest was complete, cancellation prevented output, and a separate approved background composition ran and verified its effects.",
+      "user_consequence": "The tray cannot mistake an approval still being written for permission to start.",
       "reproduction": "Use an owned blocked marker publication and assert the worker waits or refuses without effect.",
-      "smallest_repair": "Publish the completed marker atomically and recheck approval at claim.",
+      "smallest_repair": "Keep unpublished markers outside the final name and recheck reviewed bytes at claim.",
       "required_regression_test": "Use an owned blocked marker publication and assert the worker waits or refuses without effect.",
       "dependencies": [
         "Composition approval publication"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -898,7 +898,7 @@
       "severity": "Medium",
       "component": "Handoff evidence projection",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows handoff report substitution and readback fixture",
       "confidence": "high",
       "source": [
         {
@@ -917,17 +917,17 @@
           "end": 703
         }
       ],
-      "observed_behavior": "The displayed report is correlated by ID, verdict and aggregate categories.",
+      "observed_behavior": "The native receipt stores the SHA-256 of the independently verified report bytes. Studio hashes the same open stream it parses before accepting the report. Previous receipts without a digest do not establish current byte identity.",
       "expected_behavior": "Bind the report bytes or a canonical result digest to terminal readback.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "Changed per-file details with the same counts can still display as tied to the verified result. The subsequent rename has a separate readiness check.",
+      "evidence": "A generated report matched its independently calculated SHA-256. Changing README.md to another same-length name preserved aggregate counts but invalidated the report in Studio. Restoring the original bytes restored the match. The MCP projection omitted the private digest value.",
+      "user_consequence": "A report with edited rows can no longer pass as the verified file based on matching totals.",
       "reproduction": "Modify one result while preserving buckets on a disposable report and check refusal to display it as verified.",
-      "smallest_repair": "Bind the report bytes or a canonical result digest to terminal readback.",
+      "smallest_repair": "Retain byte and category checks. A historical receipt alone cannot certify the current report.",
       "required_regression_test": "Modify one result while preserving buckets on a disposable report and check refusal to display it as verified.",
       "dependencies": [
         "Handoff evidence projection"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -967,7 +967,7 @@
       "severity": "Medium",
       "component": "Queue history retention",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Reproduced before repair on Windows and passed the same delayed review case afterwards",
       "confidence": "high",
       "source": [
         {
@@ -981,17 +981,17 @@
           "end": 555
         }
       ],
-      "observed_behavior": "Retention sorts by submission identity rather than terminal publication.",
+      "observed_behavior": "Terminal history is ordered by the terminal manifest write time. Publication preserves the new entry even if timestamps tie. The request ID is a deterministic tie breaker for earlier records.",
       "expected_behavior": "Order retention by terminal publication, preserving compatibility with historical history.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "An old review completed after 100 newer tasks can lose its own terminal result immediately.",
+      "evidence": "The fixture held an early review through 104 later cancellations. Previously its completed entry vanished immediately. It now appears first among 100 results and the unrelated sentinel file survives. Tied legacy write times do not establish exact historical order.",
+      "user_consequence": "A long wait for approval no longer removes a job's result immediately when it finishes.",
       "reproduction": "Delay an inert reviewed task until more recent ones finish and verify its receipt survives.",
-      "smallest_repair": "Order retention by terminal publication, preserving compatibility with historical history.",
+      "smallest_repair": "Retain the latest terminal records independently of the request timestamp.",
       "required_regression_test": "Delay an inert reviewed task until more recent ones finish and verify its receipt survives.",
       "dependencies": [
         "Queue history retention"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
