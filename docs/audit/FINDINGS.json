@@ -342,7 +342,7 @@
       "severity": "Medium",
       "component": "ReflexVision worker lifetime and error classification",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source; failure sessions untested",
+      "verification_status": "reproduced on Windows with held and malformed workers, then checked against the corrected sessions",
       "confidence": "high",
       "source": [
         {
@@ -368,7 +368,8 @@
         "Detector protocol",
         "Owned job"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Test-ReflexVisionLifecycle.ps1 -IncludeDetector checks owned timeout without UI polling, fresh retry, retry exhaustion, invalid responses and concurrent independent capture. Invalid RVF1 packets retire prior pixels. See docs/REFLEXVISION.md and docs/BENCHMARKS.md for real WGC and simulated reset boundaries.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {

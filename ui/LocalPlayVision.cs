@@ -9,7 +9,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 
 namespace ReflexCore.Studio;
 
@@ -87,13 +86,12 @@ public sealed partial class StudioWindow
         DateTime capturedSince = DateTime.MinValue;
         var time = Stopwatch.StartNew();
         var lastUpdate = 0L;
-        var lastDelivery = 0L;
         var delivered = 0;
         var superseded = 0L;
         var detected = 0;
         var lastDetected = 0L;
         var ages = new List<double>(120);
-        var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+        VisionFrameDispatch delivery = null;
         var nextStopRead = 0L;
         Guid? logCapture = null;
         long logStartedAt = 0;
@@ -186,7 +184,8 @@ public sealed partial class StudioWindow
         {
             RecordCapture(reason);
             logCapture = null;
-            timer.Stop();
+            delivery?.Dispose();
+            delivery = null;
             if (capture != null) { capture.Dispose(); capture = null; }
             ResetDetector();
             captureSource = null;
@@ -209,7 +208,8 @@ public sealed partial class StudioWindow
             logStartedAt = time.ElapsedMilliseconds;
             loggedFirstFrame = false;
             RecordCapture(OperationalEvent.VisionStarting);
-            timer.Stop();
+            delivery?.Dispose();
+            delivery = null;
             capture?.Dispose();
             capture = null;
             sequence = 0;
@@ -217,7 +217,7 @@ public sealed partial class StudioWindow
             delivered = 0;
             superseded = 0;
             ages.Clear();
-            lastUpdate = lastDelivery = time.ElapsedMilliseconds;
+            lastUpdate = time.ElapsedMilliseconds;
             capturedSince = DateTime.UtcNow;
             ClearFrame("Waiting for the first window frame.");
             viewport.Height = 300;
@@ -227,8 +227,7 @@ public sealed partial class StudioWindow
                 capture = new VisionFrameSession(projectRoot, selected, fps, widths[scale.SelectedIndex]);
                 captureSource = selected;
                 ResetDetector();
-                timer.Interval = TimeSpan.FromMilliseconds(Math.Max(15, Math.Min(40, 500.0 / fps)));
-                timer.Start();
+                delivery = new VisionFrameDispatch(capture, Dispatcher, PresentLatest);
                 state.Text = "Starting " + capture.Backend + " for " + selected.Label + ".";
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
@@ -312,7 +311,7 @@ public sealed partial class StudioWindow
         }
 
         boxes.SizeChanged += (_, _) => DrawCandidates(boxes);
-        timer.Tick += (_, _) =>
+        void PresentLatest()
         {
             if (capture == null) return;
             OperationalEvent? failure = capture.State switch
@@ -342,7 +341,7 @@ public sealed partial class StudioWindow
             if (frame != null && capture.Generation != generation) ClearFrame(capture.Status);
             capture.WithLatest(sequence, (data, pixels) =>
             {
-                if (data.AgeMilliseconds > frameLifetimeMilliseconds) return;
+                if (!data.IsFresh(frameLifetimeMilliseconds)) return;
                 if (frame == null || generation != data.Generation ||
                     frame.PixelWidth != data.Width || frame.PixelHeight != data.Height)
                 {
@@ -351,6 +350,11 @@ public sealed partial class StudioWindow
                     if (streamImage != null) streamImage.Source = frame;
                 }
                 frame.WritePixels(new Int32Rect(0, 0, data.Width, data.Height), pixels, data.Stride, 0);
+                if (!capture.CanPresent(data) || !data.IsFresh(frameLifetimeMilliseconds))
+                {
+                    ClearFrame("Waiting for a fresh frame.");
+                    return;
+                }
                 if (!loggedFirstFrame)
                 {
                     loggedFirstFrame = true;
@@ -360,12 +364,14 @@ public sealed partial class StudioWindow
                 if (generation == data.Generation && sequence > 0) superseded += Math.Max(0, data.Sequence - sequence - 1);
                 sequence = data.Sequence;
                 generation = data.Generation;
-                lastDelivery = now;
                 delivered++;
                 if (ages.Count < 120) ages.Add(data.AgeMilliseconds);
                 prompt.Visibility = Visibility.Collapsed;
                 detector?.Submit(data, pixels);
             });
+            // A generation change or loss may have occurred during WritePixels.
+            if (frame != null && (!capture.CanPresent(presented) || !presented.IsFresh(frameLifetimeMilliseconds)))
+                ClearFrame("Waiting for a fresh frame.");
             var current = frame == null ? null : detector?.Latest(generation);
             if (current != people)
             {
@@ -378,7 +384,6 @@ public sealed partial class StudioWindow
                 DrawCandidates(boxes);
                 DrawCandidates(streamBoxes);
             }
-            if (now - lastDelivery >= frameLifetimeMilliseconds && frame != null) ClearFrame(capture.Status);
             if (now - lastUpdate < 1000) return;
             var actual = delivered * 1000.0 / (now - lastUpdate);
             var ageText = "";
@@ -390,7 +395,8 @@ public sealed partial class StudioWindow
                 ageText = $"  ·  Frame age p50 {median:F0} ms, p95 {tail:F0} ms";
             }
             var dimensions = frame == null ? "" : $"  ·  {frame.PixelWidth}×{frame.PixelHeight}";
-            state.Text = $"{capture.Status}  ·  {capture.Backend}  ·  {actual:F1}/{capture.RequestedFps} FPS  ·  {superseded} frames superseded" + dimensions + ageText;
+            var status = frame == null && capture.State == VisionCaptureState.Live ? "Waiting for a fresh frame" : capture.Status;
+            state.Text = $"{status}  ·  {capture.Backend}  ·  {actual:F1}/{capture.RequestedFps} FPS  ·  {superseded} frames superseded" + dimensions + ageText;
             if (detector != null)
             {
                 var rate = detected * 1000.0 / (now - lastUpdate);
@@ -400,7 +406,7 @@ public sealed partial class StudioWindow
             lastUpdate = now;
             delivered = detected = 0;
             ages.Clear();
-        };
+        }
         Add("Refresh sources", RefreshSources);
         start = Add("Start preview", StartPreview, true);
         stopPreview = Add("Stop preview", () => StopPreview("Preview stopped."));

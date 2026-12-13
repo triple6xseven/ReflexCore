@@ -1,5 +1,22 @@
 # Windows acceptance measurements
 
+## ReflexVision frame delivery
+
+**Main after Preview 6.** Windows 11 build 26300, Ryzen 5 4600H, 7.37 GiB visible RAM. A non-activating owned 360 × 240 window painted changing colors. The WGC helper requested a 320 px output width and a 60 FPS ceiling. Both schedules used the same updated helper and strict receiver. A used the previous 15 ms background DispatcherTimer at this ceiling. B used [the coalesced dispatcher](../ui/VisionFrameDispatch.cs). The harness checked BGRA, wrote a WPF bitmap and read one center pixel back. It also checked the borrowed pixel after each hold. No game, model or personal window was used.
+
+Each row contains 120 measured frames across three processes after a first-frame warmup. Order was AB, BA, AB. Age is the original capture time to pixel readback, before the optional hold, with pooled nearest-rank percentiles. FPS counts completed callbacks. Skipped sequences include frames superseded before delivery. CPU is producer plus observing host time per measured callback, including painting. Memory is the maximum sampled sum of those two processes, excluding the compositor.
+
+| Schedule and callback | Readback age p50 / p95 ms | FPS | Skipped | CPU ms / frame | Working set / private MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A · no hold | 2.00 / 19.71 | 39.07 | 36 | 14.45 | 139.4 / 100.9 |
+| B · no hold | 1.78 / 9.41 | 42.16 | 24 | 11.72 | 139.4 / 100.6 |
+| A · timed 30 ms hold | 12.58 / 36.46 | 17.50 | 203 | 17.06 | 139.7 / 101.2 |
+| B · timed 30 ms hold | 12.97 / 31.59 | 25.38 | 98 | 13.41 | 139.3 / 100.7 |
+
+The median with a timed hold rose by 0.39 ms. An earlier 30 ms sleep gave unequal callback medians of 32.38 and 41.71 ms. In that run B regressed from 19.48 to 25.22 ms p95. The separate hold comparison above used one relative waitable timer per process, with callback medians of 30.55 and 30.40 ms. No system timer setting changed. These are small, single-host bitmap measurements. They exclude monitor latency and do not establish detector accuracy or game FPS.
+
+**Why the timing boundary matters.** A 25 ms injected consumer held the old reader lock. A 25-sample packet fixture measured p95 publication delay of 45.08 ms before and 13.98 ms after releasing the lock. The old receiver reported zero age for future frames. A strict receiver alone failed on an actual WGC stream. A separate trace saw 165 of 263 headers up to 10.52 ms early. After bounded producer deferral a diagnostic trace observed no early headers in 356 packets, but its slow phase exceeded its five-second harness deadline. That failed session is excluded from throughput estimates. The six paired real capture sessions completed. A simple polling harness still saw ordinary p95 frame age increase from 16.45 to 17.42 ms. The WPF comparison above isolates dispatch with the corrected timestamp handling on both sides.
+
 ## 4K UHD media boundary
 
 The [Windows transfer check](../tasks/Test-BrowserMediaRecovery.py) uses a generated RGBA8 PNG with an independent, uniform pixel oracle. It checks refusal at 3841 × 2160 before HTTP, rejects a truncated 3840 × 2160 response and verifies the exact saved bytes and 96 × 54 thumbnail. The [browser fixture](../tasks/Test-ChromeLocalPage.mjs) also exercises 2x responsive sources, portrait JPEG, static WebP, Shelf and a bound conversion. Tests use disposable profiles.

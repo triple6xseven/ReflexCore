@@ -1,3 +1,7 @@
+## Unreleased
+
+- ReflexVision accepts only valid capture times, retires failed streams and limits the optional detector to one fresh retry after timeout. Studio coalesces updates while the reader continues on separate buffers. See [measurements and limitations](docs/BENCHMARKS.md#reflexvision-frame-delivery).
+
 ## 0.7.1-alpha.2-windows.6 - Windows Preview 6
 
 [Download and checksums](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6) · [Source 8af05c8](https://github.com/triple6xseven/ReflexCore/tree/8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa) · [Setup verification](docs/WINDOWS-DOWNLOADS.md#windows-preview-6)

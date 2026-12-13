@@ -8,6 +8,10 @@ The [Browser Intelligence program](CHROME-LOCAL-PAGE.md) starts with a paired, o
 
 Main has delivered later changes to the task queue and evidence rules, bounded model experiments, visual state refresh, and private GoldSrc matches. Their integration and test records scope each claim. Read the [release qualification history](WINDOWS-DOWNLOADS.md#release-qualification) before attributing a source feature to an installer.
 
+## Perception and semantic skills
+
+The [capture lifecycle checks](REFLEXVISION.md#frame-validity-and-detector-recovery) address stale frames, a stalled detector and blocked readers. The next gates are cancellation at inference and publication, shared typed observations and a reusable local image and text encoder. A warm session must keep verified model identity, release resources on Stop and pass matched [measurements](BENCHMARKS.md). In parallel, extend the three direct folder intents with a preview of a selected Shelf item in Batch. Approval and independent output verification stay separate.
+
 ## Architecture milestones
 
 Version labels below identify engineering milestones. The release page records actual downloadable versions.
