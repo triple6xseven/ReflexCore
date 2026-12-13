@@ -28,8 +28,43 @@ use super::FixtureProcess;
 
 const WAIT: Duration = Duration::from_secs(4);
 const MAX_AGE_100NS: i64 = 6_500_000;
-const GEOMETRY_RESET: u32 = 6;
-const SOURCE_LOST: u32 = 3;
+
+// RVF1 signal codes match the capture helper and the Studio reader. These
+// are process-local observations, never a request to operate on a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Signal {
+    Live,
+    Heartbeat,
+    Minimized,
+    SourceLost,
+    Unsupported,
+    AccessDenied,
+    GeometryUnavailable,
+    DeviceReset,
+}
+
+impl Signal {
+    fn decode(code: u32) -> io::Result<Self> {
+        Ok(match code {
+            0 => Self::Live,
+            1 => Self::Heartbeat,
+            2 => Self::Minimized,
+            3 => Self::SourceLost,
+            4 => Self::Unsupported,
+            5 => Self::AccessDenied,
+            6 => Self::GeometryUnavailable,
+            7 => Self::DeviceReset,
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        })
+    }
+
+    fn terminal(self) -> bool {
+        matches!(
+            self,
+            Self::SourceLost | Self::Unsupported | Self::AccessDenied
+        )
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 struct Geometry {
@@ -37,17 +72,20 @@ struct Geometry {
     height: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Packet {
-    status: u32,
+    status: Signal,
     size: Geometry,
     generation: u64,
     sequence: u64,
+    // QPC in 100 ns units. received is sampled locally at the RVF1 header.
     captured: i64,
+    received: i64,
     marker: Option<StatusMark>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 enum StatusMark {
     Waiting,
     Ready,
@@ -90,24 +128,31 @@ fn read_marker(
     })
 }
 
-fn packet(reader: &mut impl Read, sample_status: bool) -> io::Result<Packet> {
+fn packet(
+    reader: &mut impl Read,
+    sample_status: bool,
+    receive_time: impl FnOnce() -> io::Result<i64>,
+) -> io::Result<Packet> {
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
     let mut header = [0; 40];
     reader.read_exact(&mut header)?;
     if &header[..4] != b"RVF1" {
         return Err(bad());
     }
-    let status = u32::from_le_bytes(header[4..8].try_into().unwrap());
+    // Sample before draining any pixels. A stalled body or a queued read
+    // must not make a timestamp from the future appear valid.
+    let received = receive_time()?;
+    let status = Signal::decode(u32::from_le_bytes(header[4..8].try_into().unwrap()))?;
     let width = u32::from_le_bytes(header[8..12].try_into().unwrap());
     let height = u32::from_le_bytes(header[12..16].try_into().unwrap());
     let generation = u64::from_le_bytes(header[16..24].try_into().unwrap());
     let sequence = u64::from_le_bytes(header[24..32].try_into().unwrap());
     let captured = i64::from_le_bytes(header[32..40].try_into().unwrap());
-    if generation == 0 || status > 7 {
+    if generation == 0 || generation > i64::MAX as u64 || sequence > i64::MAX as u64 {
         return Err(bad());
     }
     let mut marker = None;
-    if status == 0 {
+    if status == Signal::Live {
         if width == 0
             || width > 1280
             || height == 0
@@ -132,6 +177,7 @@ fn packet(reader: &mut impl Read, sample_status: bool) -> io::Result<Packet> {
         generation,
         sequence,
         captured,
+        received,
         marker,
     })
 }
@@ -141,15 +187,30 @@ enum FrameState {
     Known(Geometry),
     Unknown,
     Missing,
+    Unavailable,
     Stale,
     Invalid,
 }
 
+// A complete read is not yet a current observation. Only the source-bound
+// gate can retain one for the independent readback. Neither a heartbeat nor
+// a late result can renew its 650 ms lifetime.
+#[derive(Clone, Copy)]
+struct FrameObservation {
+    frame: Packet,
+    observed: i64,
+    // Same process-local clock as World State's capture_start.
+    accepted_at: Instant,
+}
+
 struct Gate {
     source: Entity,
+    session: Option<String>,
     generation: u64,
     sequence: u64,
     captured: i64,
+    geometry: Option<Geometry>,
+    current: Option<FrameObservation>,
     retired: bool,
 }
 
@@ -157,43 +218,94 @@ impl Gate {
     fn new(source: Entity) -> Self {
         Self {
             source,
+            session: None,
             generation: 0,
             sequence: 0,
             captured: 0,
+            geometry: None,
+            current: None,
             retired: false,
         }
     }
 
+    fn for_world(world: &Stream) -> Self {
+        Self {
+            session: Some(world.id.clone()),
+            ..Self::new(world.entity.clone())
+        }
+    }
+
     fn observe(&mut self, source: &Entity, owned: bool, value: Packet, now: i64) -> FrameState {
-        if self.retired || !owned || source != &self.source || value.status == SOURCE_LOST {
+        self.current = None;
+        if self.retired || !owned || source != &self.source || value.status == Signal::SourceLost {
             self.retired = true;
             return FrameState::Missing;
         }
-        if value.generation < self.generation || value.sequence < self.sequence {
-            return FrameState::Invalid;
-        }
-        if value.status != 0 {
+        let same_generation = value.generation == self.generation;
+        if value.status != Signal::Live {
+            if value.generation < self.generation
+                || value.sequence != self.sequence
+                || (same_generation && self.geometry.is_some() && value.status != Signal::Heartbeat)
+            {
+                self.retired = true;
+                return FrameState::Invalid;
+            }
+            if value.status.terminal() {
+                self.retired = true;
+                return FrameState::Unavailable;
+            }
+            if !same_generation {
+                self.geometry = None;
+            }
             self.generation = value.generation;
-            self.sequence = value.sequence;
             return FrameState::Unknown;
         }
-        if value.sequence <= self.sequence
+        if same_generation && self.geometry.is_some_and(|size| size != value.size) {
+            self.retired = true;
+            return FrameState::Invalid;
+        }
+        if value.generation < self.generation
+            || value.sequence <= self.sequence
             || value.captured <= self.captured
-            || value.captured > now
+            || value.captured > value.received
+            || value.received > now
         {
             return FrameState::Invalid;
         }
-        // Advance the watermark only for a valid observation, including one
-        // that is already stale on receipt.
+        // A stale but well-formed frame still advances the stream watermark.
         self.generation = value.generation;
         self.sequence = value.sequence;
         self.captured = value.captured;
+        self.geometry = Some(value.size);
         if now - value.captured > MAX_AGE_100NS {
             return FrameState::Stale;
         }
+        self.current = Some(FrameObservation {
+            frame: value,
+            observed: now,
+            accepted_at: Instant::now(),
+        });
         FrameState::Known(value.size)
     }
+
+    fn current_at_readback(
+        &self,
+        source: &Entity,
+        frame: Packet,
+        now: i64,
+    ) -> Option<FrameObservation> {
+        self.current.filter(|seen| {
+            source == &self.source
+                && seen.frame == frame
+                && now >= seen.observed
+                && now - frame.captured <= MAX_AGE_100NS
+        })
+    }
 }
+
+#[path = "visual/evidence.rs"]
+mod evidence;
+use evidence::Readback;
 
 struct Clock(i64);
 
@@ -221,6 +333,7 @@ struct Capture {
 
 impl Capture {
     fn start(fixture: &OwnedFixture, sample_status: bool) -> Result<Self> {
+        let header_clock = Clock::start()?;
         let executable = std::env::current_exe()?.with_file_name("reflex-vision-capture.exe");
         let _image = crate::local_files::open_for_readback(&executable)?;
         let mut created = Default::default();
@@ -261,8 +374,12 @@ impl Capture {
         std::thread::Builder::new()
             .name("world-visual-frames".into())
             .spawn(move || loop {
-                let sample = packet(&mut reader, sample_status);
-                let terminal = sample.as_ref().map_or(true, |p| p.status == SOURCE_LOST);
+                let sample = packet(&mut reader, sample_status, || {
+                    header_clock
+                        .now()
+                        .map_err(|_| io::Error::other("Capture clock unavailable"))
+                });
+                let terminal = sample.as_ref().map_or(true, |p| p.status.terminal());
                 if send.send(sample).is_err() || terminal {
                     break;
                 }
@@ -323,6 +440,16 @@ fn fresh(
                 return Ok((frame, now - frame.captured, invalid_samples));
             }
             FrameState::Missing => return Err("The owned capture source closed or changed".into()),
+            FrameState::Unavailable => {
+                return Err(match frame.status {
+                    Signal::AccessDenied => "Access denied for the owned capture source",
+                    _ => "The owned capture source is unsupported",
+                }
+                .into())
+            }
+            FrameState::Invalid if gate.retired => {
+                return Err("Inconsistent RVF1 status or geometry".into())
+            }
             FrameState::Invalid if invalid_samples == 0 => {
                 // Refuse the sample and give the owned fixture one opportunity
                 // to produce a fresh observation inside the original deadline.
@@ -332,7 +459,9 @@ fn fresh(
             FrameState::Invalid => {
                 return Err("Repeated invalid ordering or timestamp from capture".into());
             }
-            FrameState::Unknown if frame.status == GEOMETRY_RESET => fixture_repaint()?,
+            FrameState::Unknown if frame.status == Signal::GeometryUnavailable => {
+                fixture_repaint()?
+            }
             _ => {}
         }
     }
@@ -381,7 +510,7 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
         unsafe { SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA)? };
     }
     let capture = Capture::start(&fixture, false)?;
-    let mut gate = Gate::new(world.entity.clone());
+    let mut gate = Gate::for_world(&world);
     let repaint = || repaint_fixture(window);
     let (initial, initial_age, initial_refused) =
         fresh(&mut fixture, &capture, &mut gate, &clock, |_| true, repaint)?;
@@ -390,6 +519,12 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
         return Err("Initial frame does not match the client-area witness".into());
     }
     let baseline_sequence = fixture.capture(&mut world)?;
+    if gate
+        .current_at_readback(&fixture.entity, initial, clock.now()?)
+        .is_none()
+    {
+        return Err("Initial geometry expired during verification".into());
+    }
     require_fixture_stimulus(&mut fixture, foreground)?;
     let changed_at = clock.now()?;
     // The test stimulus changes only the fixture. The visual consumer can only
@@ -434,6 +569,12 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
         return Err("World refresh did not match the independent geometry witness".into());
     }
     let preserved = observer::foreground_window() == foreground;
+    let evidence = gate.report(
+        &world,
+        changed,
+        Readback::ClientGeometry(independent),
+        clock.now()?,
+    )?;
     let report = world.report_owned(fixture.setup, preserved, Instant::now(), use_wpf)?;
     let original_title = fixture.title.clone();
     drop(fixture);
@@ -443,7 +584,13 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
     }
     drop(capture);
     let replacement_refused = if use_wpf {
-        require_replacement_refusal(foreground, &original_title, &world.entity, &mut gate, &clock)?;
+        require_replacement_refusal(
+            foreground,
+            &original_title,
+            &world.entity,
+            &mut gate,
+            &clock,
+        )?;
         true
     } else {
         false
@@ -462,7 +609,7 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
             "independent_geometry_match": true, "source_closed": true, "refresh_count":1,
             "replacement_refused": use_wpf.then_some(replacement_refused),
             "refused_samples":initial_refused + changed_refused,
-            "refresh_us":refresh_us,"baseline_world_sequence":baseline_sequence,"world_refresh":report
+            "refresh_us":refresh_us,"baseline_world_sequence":baseline_sequence,"frame_evidence":evidence,"world_refresh":report
         })
     );
     Ok(())
@@ -528,7 +675,7 @@ fn retire(capture: &Capture, gate: &mut Gate, clock: &Clock, entity: &Entity) ->
     let deadline = Instant::now() + WAIT;
     loop {
         let terminal = capture.next(deadline)?;
-        if terminal.status == SOURCE_LOST {
+        if terminal.status == Signal::SourceLost {
             if gate.observe(entity, false, terminal, clock.now()?) != FrameState::Missing {
                 return Err("Closed window still held a visual observation".into());
             }
@@ -546,7 +693,7 @@ pub(super) fn run_status() -> Result<()> {
     let clock = Clock::start()?;
     let window = HWND(fixture.hwnd);
     let capture = Capture::start(&fixture, true)?;
-    let mut gate = Gate::new(world.entity.clone());
+    let mut gate = Gate::for_world(&world);
     let repaint = || repaint_fixture(window);
     let (waiting, waiting_age, waiting_refused) = fresh(
         &mut fixture,
@@ -559,7 +706,11 @@ pub(super) fn run_status() -> Result<()> {
     let initial = fixture.capture(&mut world)?;
     if !world.last.as_ref().is_some_and(|frame| {
         frame.facts.output_value == Fact::known(super::ValueFinding::Different)
-    }) || client_geometry(window)? != waiting.size {
+    }) || client_geometry(window)? != waiting.size
+        || gate
+            .current_at_readback(&fixture.entity, waiting, clock.now()?)
+            .is_none()
+    {
         return Err("The waiting status was not independently witnessed".into());
     }
     require_fixture_stimulus(&mut fixture, foreground)?;
@@ -655,6 +806,12 @@ pub(super) fn run_status() -> Result<()> {
     {
         return Err("Pixel-triggered World State refresh was not independently verified".into());
     }
+    let evidence = gate.report(
+        &world,
+        frame,
+        Readback::NativeStatus(StatusMark::Ready),
+        clock.now()?,
+    )?;
     let report = world.report_owned(fixture.setup, preserved, Instant::now(), true)?;
     drop(fixture);
     retire(&capture, &mut gate, &clock, &world.entity)?;
@@ -670,11 +827,15 @@ pub(super) fn run_status() -> Result<()> {
             "native_verified":true, "native_from_stimulus_us":native_us,
             "pixel_from_stimulus_us":visual_us, "capture_to_consumer_us":age/10,
             "pixel_triggered_refresh_us":refresh_us, "pixel_verified_from_stimulus_us":verified_from_stimulus_us,
-            "refused_samples":waiting_refused + rejected, "world_refresh":report
+            "refused_samples":waiting_refused + rejected, "frame_evidence":evidence,"world_refresh":report
         })
     );
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "visual/rvf1_tests.rs"]
+mod rvf1_tests;
 
 #[cfg(test)]
 mod tests {
@@ -691,11 +852,12 @@ mod tests {
             height: 201,
         };
         let mut frame = Packet {
-            status: 0,
+            status: Signal::Live,
             size,
             sequence: 1,
             generation: 2,
             captured: 10,
+            received: 10,
             marker: None,
         };
         let mut gate = Gate::new(entity.clone());
@@ -706,27 +868,37 @@ mod tests {
         assert_eq!(gate.observe(&entity, true, frame, 11), FrameState::Invalid);
         frame.sequence += 1;
         frame.captured = 20;
+        frame.received = 20;
         assert_eq!(
             gate.observe(&entity, true, frame, 20 + MAX_AGE_100NS + 1),
             FrameState::Stale
         );
         frame.sequence += 1;
         frame.captured = 30;
+        frame.received = 29;
         frame.generation += 3;
         assert_eq!(gate.observe(&entity, true, frame, 29), FrameState::Invalid);
         frame.generation -= 3;
         frame.captured = 21;
+        frame.received = 21;
         assert_eq!(
             gate.observe(&entity, true, frame, 21),
             FrameState::Known(size)
         );
-        frame.status = GEOMETRY_RESET;
-        frame.generation += 1;
-        assert_eq!(gate.observe(&entity, true, frame, 21), FrameState::Unknown);
-        frame.status = 0;
-        frame.generation -= 1;
+        let reset = Packet {
+            status: Signal::GeometryUnavailable,
+            size: Geometry {
+                width: 0,
+                height: 0,
+            },
+            generation: frame.generation + 1,
+            captured: 0,
+            ..frame
+        };
+        assert_eq!(gate.observe(&entity, true, reset, 21), FrameState::Unknown);
         frame.sequence += 1;
         frame.captured = 22;
+        frame.received = 22;
         assert_eq!(gate.observe(&entity, true, frame, 22), FrameState::Invalid);
         let replacement = Entity {
             generation: "two".into(),
@@ -763,14 +935,20 @@ mod tests {
             pixel.copy_from_slice(&[34, 139, 34, 255]);
         }
         assert_eq!(
-            packet(&mut &frame[..], true).unwrap().marker,
+            packet(&mut &frame[..], true, || Ok(1)).unwrap().marker,
             Some(StatusMark::Ready)
         );
-        assert_eq!(packet(&mut &frame[..], false).unwrap().marker, None);
+        assert_eq!(
+            packet(&mut &frame[..], false, || Ok(1)).unwrap().marker,
+            None
+        );
         frame[center] = 180;
-        assert_eq!(packet(&mut &frame[..], true).unwrap().marker, None);
+        assert_eq!(
+            packet(&mut &frame[..], true, || Ok(1)).unwrap().marker,
+            None
+        );
         frame.pop();
-        assert!(packet(&mut &frame[..], true).is_err());
+        assert!(packet(&mut &frame[..], true, || Ok(1)).is_err());
     }
 
     #[test]
@@ -782,10 +960,10 @@ mod tests {
         bytes[16..24].copy_from_slice(&1u64.to_le_bytes());
         bytes[24..32].copy_from_slice(&1u64.to_le_bytes());
         bytes[32..].copy_from_slice(&1i64.to_le_bytes());
-        assert!(packet(&mut &bytes[..], false).is_err());
+        assert!(packet(&mut &bytes[..], false, || Ok(1)).is_err());
         bytes.extend([0; 8]);
-        assert!(packet(&mut &bytes[..], false).is_ok());
+        assert!(packet(&mut &bytes[..], false, || Ok(1)).is_ok());
         bytes[8..12].copy_from_slice(&1290u32.to_le_bytes());
-        assert!(packet(&mut &bytes[..], false).is_err());
+        assert!(packet(&mut &bytes[..], false, || Ok(1)).is_err());
     }
 }

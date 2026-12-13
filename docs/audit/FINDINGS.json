@@ -1729,6 +1729,50 @@
       ],
       "repair_status": "fixed",
       "audited_revision": "be1d6710eb5d237edee473a4268dbc435a2f3de0"
+    },
+    {
+      "id": "RC-AUD-049",
+      "severity": "Medium",
+      "component": "World State RVF1 frame acceptance",
+      "classification": "Confirmed defect",
+      "verification_status": "Five input-validation failures reproduced with independent packet bytes and controlled time on Windows.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world/visual.rs",
+          "start": 93,
+          "end": 135
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 148,
+          "end": 196
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 260,
+          "end": 271
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 306,
+          "end": 338
+        }
+      ],
+      "observed_behavior": "The Rust consumer could accept a change of size in one generation, out-of-range identifiers, a heartbeat that invented a frame sequence and a frame after an unsupported source. Checking time only after payload processing missed a future timestamp at the header.",
+      "expected_behavior": "Reject inconsistent RVF1 transitions, retain terminal state, enforce original capture time and recheck the selected sample when independent verification finishes.",
+      "evidence": "Five of ten tests failed on the audited reader with new synthetic inputs. Those sequences were deliberately constructed. Real producer faults are unestablished.",
+      "user_consequence": "An owned diagnostic could treat invalid pixels as a current signal to refresh World State. This consumer cannot authorize an action.",
+      "reproduction": "Exercise rvf1_tests against the audited reader. Include an 8 to 9 pixel width change after a heartbeat, a header observed at 14 for capture 15 before a read completed at 17, and a frame after status 4.",
+      "smallest_repair": "Keep RVF1. Validate signed bounds, header time, geometry and signal progression in the existing reader. Bind the independent observation to the original source, World State session and deadline.",
+      "required_regression_test": "Run the visual and World State tests plus owned resize, marker and discrepancy diagnostics. Preserve RC-AUD-043 separately.",
+      "dependencies": [
+        "RVF1",
+        "Windows Graphics Capture",
+        "Owned World State observation"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "a2705bff42b6d16bbc24ac861e29c60689c88b01"
     }
   ]
 }
