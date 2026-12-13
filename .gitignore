@@ -20,6 +20,12 @@
 *.jpeg
 *.gguf
 /tasks/*
+!/tasks/Test-ReflexVisionLifecycle.ps1
+!/tasks/vision/
+/tasks/vision/*
+!/tasks/vision/Lifecycle.cs
+!/tasks/vision/Packets.cs
+!/tasks/vision/Held.py
 !/tasks/MediaSubjectFixtures.mjs
 !/tasks/MediaUhdFixture.mjs
 !/tasks/MediaViewHelpers.ps1

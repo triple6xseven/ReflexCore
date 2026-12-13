@@ -32,28 +32,42 @@ namespace ReflexCore.Vision
     {
         public readonly int Width, Height, Stride;
         public readonly long Sequence, Generation, Captured100ns;
+        internal readonly object Capture;
+        private readonly bool validStamp;
 
         internal VisionFrameInfo(int width, int height, long sequence, long generation, long captured)
+            : this(width, height, sequence, generation, captured, null) {}
+
+        internal VisionFrameInfo(int width, int height, long sequence, long generation, long captured, object capture)
         {
             Width = width; Height = height; Stride = width * 4;
             Sequence = sequence; Generation = generation; Captured100ns = captured;
+            Capture = capture;
+            validStamp = captured > 0 && captured <= Now100ns();
+        }
+
+        // Same QPC domain and integer 100 ns units as WGC SystemRelativeTime.
+        internal static long Now100ns()
+        {
+            if (!Stopwatch.IsHighResolution) return 0;
+            long ticks = Stopwatch.GetTimestamp(), hz = Stopwatch.Frequency;
+            return (ticks / hz) * 10000000 + (ticks % hz) * 10000000 / hz;
         }
 
         public double AgeMilliseconds
         {
             get
             {
-                return Math.Max(0, PresentationAgeMilliseconds);
+                long now = Now100ns();
+                if (!validStamp || Captured100ns > now || Sequence <= 0 || Generation <= 0 ||
+                    Width <= 0 || Height <= 0 || Width > Int32.MaxValue / 4) return Double.PositiveInfinity;
+                return (now - Captured100ns) / 10000.0;
             }
         }
 
-        internal double PresentationAgeMilliseconds
+        internal bool IsFresh(double limit)
         {
-            get
-            {
-                double now = (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
-                return now * 1000 - Captured100ns * 0.0001;
-            }
+            return limit >= 0 && !Double.IsInfinity(limit) && AgeMilliseconds <= limit;
         }
     }
 
@@ -64,7 +78,8 @@ namespace ReflexCore.Vision
         ProtocolError, Unresponsive, Stopped
     }
 
-    // One bounded pair of frame buffers. The reader drains the child regardless of UI rate.
+    // One reader and one synchronous borrower. A third slot is allocated only
+    // when the reader laps the borrower. Never overwrite a buffer still in use.
     public sealed class VisionFrameSession : IDisposable
     {
         private const uint Magic = 0x31465652; // RVF1
@@ -73,7 +88,9 @@ namespace ReflexCore.Vision
         private readonly VisionWindowSource source;
         private readonly Process child;
         private readonly Task receive;
-        private byte[] latest, spare;
+        private readonly object identity = new object();
+        private readonly byte[][] slots = new byte[3][];
+        private int latest = -1, borrowed = -1;
         private VisionFrameInfo info;
         private long generation, lastSequence;
         private long checkedAt = Stopwatch.GetTimestamp();
@@ -83,6 +100,9 @@ namespace ReflexCore.Vision
         public int RequestedFps { get; private set; }
         public string Backend { get { return "Windows Graphics Capture"; } }
         public long Generation { get { lock (gate) return generation; } }
+        // Wake a subscriber without holding the capture gate or handing
+        // pixels across threads. It must still acquire and verify the frame.
+        internal event Action FrameReady;
 
         public VisionCaptureState State
         {
@@ -187,16 +207,44 @@ namespace ReflexCore.Vision
             catch { Dispose(); throw; }
         }
 
-        // The consumer must use the borrowed buffer only for the duration of this call.
+        // Do not retain or modify pixels. Busy or recursive consumers skip a frame.
         public bool WithLatest(long afterSequence, Action<VisionFrameInfo, byte[]> copy)
         {
             if (copy == null) throw new ArgumentNullException("copy");
+            VisionFrameInfo captured;
+            byte[] pixels;
             lock (gate)
             {
-                if (disposed || info == null || state != VisionCaptureState.Live || info.Sequence <= afterSequence || info.AgeMilliseconds > 2000)
+                if (disposed || borrowed >= 0 || info == null || state != VisionCaptureState.Live ||
+                    info.Sequence <= afterSequence || !info.IsFresh(2000))
                     return false;
-                copy(info, latest);
+                captured = info;
+                borrowed = latest;
+                pixels = slots[borrowed];
+            }
+            try
+            {
+                if (!CanPresent(captured)) return false;
+                copy(captured, pixels);
                 return true;
+            }
+            finally { lock (gate) borrowed = -1; }
+        }
+
+        // Static display can outlive the observation's freshness deadline.
+        internal bool CanPresent(VisionFrameInfo displayed)
+        {
+            uint pid;
+            if (displayed == null || displayed.Capture != identity ||
+                GetWindowThreadProcessId(source.Window, out pid) == 0 || pid != (uint)source.Pid || IsIconic(source.Window))
+                return false;
+            lock (gate)
+            {
+                return !disposed && info != null && (state == VisionCaptureState.Live || state == VisionCaptureState.NoNewFrame) &&
+                    (Stopwatch.GetTimestamp() - checkedAt) / (double)Stopwatch.Frequency <= 3 &&
+                    displayed.Generation == generation && displayed.Sequence <= info.Sequence &&
+                    displayed.Captured100ns <= info.Captured100ns &&
+                    displayed.Width == info.Width && displayed.Height == info.Height;
             }
         }
 
@@ -204,9 +252,7 @@ namespace ReflexCore.Vision
         // frame from a previous generation cannot witness current presentation.
         internal bool IsCurrentFrame(VisionFrameInfo displayed, double maximumAgeMilliseconds)
         {
-            uint pid;
-            if (GetWindowThreadProcessId(source.Window, out pid) == 0 || pid != (uint)source.Pid || IsIconic(source.Window))
-                return false;
+            if (displayed == null || displayed.Capture != identity) return false;
             try
             {
                 using (var process = Process.GetProcessById(source.Pid))
@@ -216,14 +262,7 @@ namespace ReflexCore.Vision
             catch (ArgumentException) { return false; }
             catch (InvalidOperationException) { return false; }
             catch (Win32Exception) { return false; }
-            lock (gate)
-            {
-                var age = displayed.PresentationAgeMilliseconds;
-                return !disposed && info != null &&
-                    (state == VisionCaptureState.Live || state == VisionCaptureState.NoNewFrame) &&
-                    displayed.Generation == generation && displayed.Sequence <= info.Sequence &&
-                    age >= 0 && age <= maximumAgeMilliseconds;
-            }
+            return CanPresent(displayed) && displayed.IsFresh(maximumAgeMilliseconds);
         }
 
         private void ReadPackets(Stream stream)
@@ -232,21 +271,35 @@ namespace ReflexCore.Vision
             {
                 using (var input = new BinaryReader(stream))
                 {
+                    long lastCapture = 0;
                     for (;;)
                     {
                         if (input.ReadUInt32() != Magic) throw new InvalidDataException();
                         uint code = input.ReadUInt32();
                         int width = input.ReadInt32(), height = input.ReadInt32();
                         long nextGeneration = input.ReadInt64(), sequence = input.ReadInt64(), captured = input.ReadInt64();
-                        if (code > (uint)VisionCaptureState.DeviceReset || nextGeneration < generation || sequence < lastSequence)
+                        if (code > (uint)VisionCaptureState.DeviceReset || nextGeneration <= 0 ||
+                            nextGeneration < generation)
                             throw new InvalidDataException();
+                        int writing = 0;
                         if (code == (uint)VisionCaptureState.Live)
                         {
                             if (width < 1 || width > MaxWidth || height < 1 || height > MaxHeight ||
-                                captured < 1 || sequence <= lastSequence)
+                                sequence <= lastSequence || captured <= lastCapture || captured > VisionFrameInfo.Now100ns())
                                 throw new InvalidDataException();
+                            lock (gate)
+                            {
+                                if (disposed) return;
+                                if (info != null && nextGeneration == generation &&
+                                    (info.Width != width || info.Height != height))
+                                    throw new InvalidDataException();
+                                while (writing == latest || writing == borrowed) writing++;
+                            }
+                            // Only this reader can publish. Until then a new
+                            // borrower can take only latest, never writing.
                             int needed = width * height * 4;
-                            if (spare == null || spare.Length != needed) spare = new byte[needed];
+                            var spare = slots[writing];
+                            if (spare == null || spare.Length != needed) slots[writing] = spare = new byte[needed];
                             int cursor = 0;
                             while (cursor < needed)
                             {
@@ -255,29 +308,44 @@ namespace ReflexCore.Vision
                                 cursor += received;
                             }
                         }
-                        else if (width != 0 || height != 0 || captured != 0) throw new InvalidDataException();
+                        else if (width != 0 || height != 0 || captured != 0 || sequence != lastSequence)
+                            throw new InvalidDataException();
                         lock (gate)
                         {
                             if (disposed) return;
                             if (code == (uint)VisionCaptureState.Live)
                             {
-                                var swap = latest;
-                                latest = spare;
-                                spare = swap;
-                                info = new VisionFrameInfo(width, height, sequence, nextGeneration, captured);
+                                latest = writing;
+                                lastCapture = captured;
+                                info = new VisionFrameInfo(width, height, sequence, nextGeneration, captured, identity);
+                                if (!info.IsFresh(2000)) code = (uint)VisionCaptureState.NoNewFrame;
                             }
+                            else if (info != null && nextGeneration == generation && code != (uint)VisionCaptureState.NoNewFrame)
+                                throw new InvalidDataException();
+                            else if (nextGeneration != generation || code != (uint)VisionCaptureState.NoNewFrame)
+                                info = null;
                             generation = nextGeneration;
                             lastSequence = sequence;
                             checkedAt = Stopwatch.GetTimestamp();
                             state = (VisionCaptureState)code;
-                            if (state != VisionCaptureState.Live && state != VisionCaptureState.NoNewFrame) info = null;
+                            if (state == VisionCaptureState.SourceLost || state == VisionCaptureState.Unsupported ||
+                                state == VisionCaptureState.AccessDenied) return;
                         }
+                        NotifyReader();
                     }
                 }
             }
             catch (EndOfStreamException) { FinishReader(false); }
+            catch (InvalidDataException) { FinishReader(true); }
             catch (IOException) { FinishReader(true); }
             catch (ObjectDisposedException) { FinishReader(false); }
+            finally { NotifyReader(); }
+        }
+
+        private void NotifyReader()
+        {
+            var notify = FrameReady;
+            if (notify != null) notify();
         }
 
         private void FinishReader(bool badProtocol)
