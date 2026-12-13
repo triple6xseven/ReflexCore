@@ -24,8 +24,60 @@ public sealed partial class StudioWindow
     const string BrowserSchema = "reflexcore.browser.v1";
     Action stopBrowserSummary;
 
+    Button overviewChrome;
+    Action<bool> openChromeTools;
+    bool pairingChrome;
+    string summaryCodeDigest, headingCodeDigest;
+
+    static string ChromeCodeDigest(string code)
+    {
+        using var sha = SHA256.Create();
+        return HexBytes(sha.ComputeHash(Encoding.ASCII.GetBytes(code.ToLowerInvariant())));
+    }
+
+    string ChromeCodeGuidance(string text)
+    {
+        if (summaryCodeDigest == null && headingCodeDigest == null) return null;
+        text = text.Trim();
+        if (text.Length != 32 || !text.All(Uri.IsHexDigit)) return null;
+        string digest = ChromeCodeDigest(text);
+        if (digest == summaryCodeDigest)
+            return "This code belongs in Chrome. Open Extensions → ReflexCore Local Page → Check this window. Paste it in Studio pairing key, then select Send window summary.";
+        if (digest == headingCodeDigest)
+            return "This task code belongs in Chrome. Open Extensions → ReflexCore Local Page → Run a Studio task and paste the code there.";
+        return null;
+    }
+
+    Button CreateChromeEntry(bool overview)
+    {
+        Button entry = null;
+        entry = LivingButton("Connect Chrome", () =>
+        {
+            // Navigation can lazily build Agent. Preserve what this button actually offered.
+            bool connect = entry.Tag is true;
+            if (overview) SelectPage(0);
+            openChromeTools?.Invoke(connect);
+        }, true);
+        AutomationProperties.SetAutomationId(entry, overview ? "OverviewChrome" : "AgentChrome");
+        SetChromeEntry(entry, File.Exists(BrowserPairingPath), pairingChrome);
+        return entry;
+    }
+
+    static void SetChromeEntry(Button entry, bool paired, bool waiting)
+    {
+        if (entry == null) return;
+        var label = waiting ? "Show pairing code" : paired ? "Media Hunter" : "Connect Chrome";
+        entry.Tag = !waiting && !paired;
+        entry.Content = label;
+        AutomationProperties.SetName(entry, label);
+        entry.ToolTip = waiting ? "Return to the current Chrome connection" :
+            paired ? "Review an image in Chrome or open the Media Hunter queue" :
+            "Register this Studio for your Windows user and get a private code. Confirm in Chrome within one minute.";
+    }
+
     void AddBrowserSummary(StackPanel content)
     {
+        var tools = new WrapPanel();
         var panel = new StackPanel();
         var section = new Expander { Header = "Chrome window summary", Content = panel };
         var code = new TextBox { IsReadOnly = true, Visibility = Visibility.Collapsed };
@@ -37,8 +89,14 @@ public sealed partial class StudioWindow
         AutomationProperties.SetName(preview, "Chrome image selection");
         BrowserImage selection = null;
         string selectionBinding = null;
+        var remaining = Detail("");
+        var countdown = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        var lifetime = new Stopwatch();
+        void ShowRemaining() => remaining.Text = Math.Max(0, 60 - (int)lifetime.Elapsed.TotalSeconds) + " s left";
+        countdown.Tick += (_, _) => ShowRemaining();
         var expiry = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         AutomationProperties.SetName(status, "Browser connection");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(result, "Browser window result");
         AutomationProperties.SetLiveSetting(result, AutomationLiveSetting.Polite);
         var buttons = new WrapPanel();
@@ -47,24 +105,29 @@ public sealed partial class StudioWindow
         Button pair = null, refresh = null, cancel = null, forget = null, review = null, saveImage = null, queueImage = null;
         Button automatic = null;
         (StackPanel Panel, Action<int> Open) editor = default;
+        void Reveal(FrameworkElement target)
+        {
+            // Expansion changes the scroll extent on the next layout pass.
+            target.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+            {
+                if (!target.IsVisible) return;
+                if (section.IsExpanded && section.IsAncestorOf(target)) section.BringIntoView();
+                target.BringIntoView();
+                if (target.IsEnabled && IsActive) target.Focus();
+            }));
+        }
         var mediaQueue = CreateMediaQueue(() =>
         {
             // Return to the right step without sending a request or losing a current review.
             section.IsExpanded = true;
-            section.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
-            {
-                if (!section.IsExpanded || !section.IsVisible) return;
-                var next = pair.IsEnabled ? pair : queueImage.IsEnabled ? queueImage : review;
-                next.BringIntoView();
-                if (next.IsEnabled) next.Focus();
-            }));
+            Reveal(!review.IsEnabled ? pair : queueImage.IsEnabled ? queueImage : review);
         });
         var setup = new StackPanel();
         var setupButtons = new WrapPanel();
-        var instructions = Detail("In chrome://extensions enable Developer mode, select Load unpacked and paste the extension folder path. Pin ReflexCore Local Page, then choose Connect Chrome.");
+        var instructions = Detail("1. Copy the extension path below.\n2. In Chrome open chrome://extensions, turn on Developer mode and choose Load unpacked. Paste the path in the folder picker and select the folder.\n3. Return here and click Connect Chrome. You only load ReflexCore Local Page once.");
         var hostFolder = Path.GetDirectoryName(BrowserPairingPath);
         var setupHelp = new Expander { Header = "Extension setup and repair", Content = setup };
-        var firstRun = Detail("Load the extension once using Extension setup and repair. Connect Chrome registers the bridge for this Windows user. Confirm your profile in Chrome.");
+        var firstRun = Detail("Already have ReflexCore Local Page? Select Connect Chrome. Otherwise load the included extension once.");
         var copyPath = LivingButton("Copy extension path", () =>
         {
             try
@@ -77,7 +140,8 @@ public sealed partial class StudioWindow
                 status.Text = error is ChromeHost.SetupError ? error.Message : "Could not copy the folder path. Check the clipboard and installation.";
             }
         });
-        Button repair = null, remove = null, copyCode = null;
+        Button repair = null, remove = null, copyCode = null, install = null, openQueue = null;
+        TextBlock purpose = null;
         DataObject privateClipboard = null;
         repair = LivingButton("Repair link", async () => await ChangeRegistration(false));
         remove = LivingButton("Remove link", async () => await ChangeRegistration(true));
@@ -89,8 +153,46 @@ public sealed partial class StudioWindow
         Space(setup, instructions, 4);
         Space(setup, setupButtons, 4);
         Space(setup, Detail("Repair checks the native host for this installation. To remove the link, forget any saved pairing first. Chrome manages the extension itself."), 4);
-        pair = LivingButton("Connect Chrome", async () => await Check(true));
-        pair.ToolTip = "Register this Studio's Chrome host for your Windows user and start a private, one-minute pairing.";
+        pair = CreateChromeEntry(false);
+        install = LivingButton("Set up extension…", () =>
+        {
+            section.IsExpanded = true;
+            setupHelp.IsExpanded = true;
+            Reveal(copyPath);
+        });
+        openQueue = LivingButton("Open Media Hunter queue", () =>
+        {
+            mediaQueue.Section.IsExpanded = true;
+            Reveal(mediaQueue.Section);
+        });
+        foreach (var button in new[] { pair, install, openQueue })
+        {
+            button.Margin = new Thickness(0, 3, 8, 3);
+            tools.Children.Add(button);
+        }
+        purpose = Detail("For Media Hunter and window checks", 12);
+        purpose.VerticalAlignment = VerticalAlignment.Center;
+        tools.Children.Add(purpose);
+        bool requestedCancel = false;
+        void CancelCheck()
+        {
+            requestedCancel = true;
+            active?.Cancel();
+        }
+        openChromeTools = async connect =>
+        {
+            section.IsExpanded = true;
+            if (active == null && connect && !File.Exists(BrowserPairingPath))
+            {
+                setupHelp.IsExpanded = false;
+                await Check(true);
+            }
+            else
+            {
+                Sync();
+                Reveal(code.Visibility == Visibility.Visible ? copyCode : review.IsEnabled ? review : pair);
+            }
+        };
         void ReleasePairingCode()
         {
             // Clear only the same unflushed OLE object. Never inspect other clipboard data.
@@ -108,7 +210,7 @@ public sealed partial class StudioWindow
                 clip.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4]));
                 Clipboard.SetDataObject(clip, false);
                 privateClipboard = clip;
-                status.Text = "Paste the private code in ReflexCore Local Page → Check this window and select Send window summary.";
+                status.Text = "Copied. In Chrome open Extensions → ReflexCore Local Page → Check this window. Paste in Studio pairing key and select Send window summary.";
             }
             catch (ExternalException) { status.Text = "Clipboard busy. Copy the code manually and select Send window summary in Chrome."; }
         });
@@ -126,13 +228,13 @@ public sealed partial class StudioWindow
             else editor.Open(selection.Width);
         });
         automatic.ToolTip = "Choose dimensions, file size, shape, formats and a collection limit for this site. Chrome approval is required.";
-        cancel = LivingButton("Cancel check", () => active?.Cancel());
+        cancel = LivingButton("Cancel check", CancelCheck);
         forget = LivingButton("Forget pairing", async () => await Forget());
         refresh.ToolTip = "Request fresh tab counts from the paired Chrome window.";
         review.ToolTip = "Select a PNG, JPEG or static WebP in the Chrome extension.";
         saveImage.ToolTip = "Save the original image now. Keep Studio open until verification finishes.";
         forget.ToolTip = "Disable automatic collection and remove the saved Chrome pairing.";
-        foreach (var button in new[] { pair, refresh, review, cancel, forget, saveImage, queueImage, automatic })
+        foreach (var button in new[] { review, refresh, cancel, forget, saveImage, queueImage, automatic })
         {
             button.Margin = new Thickness(0, 3, 8, 3);
             bool imageAction = button == saveImage || button == queueImage || button == automatic;
@@ -142,7 +244,13 @@ public sealed partial class StudioWindow
         {
             bool paired = File.Exists(BrowserPairingPath);
             cancel.IsEnabled = active != null;
-            pair.IsEnabled = active == null && !paired;
+            SetChromeEntry(overviewChrome, paired, pairingChrome);
+            SetChromeEntry(pair, paired, pairingChrome);
+            install.Visibility = purpose.Visibility = !paired && active == null ? Visibility.Visible : Visibility.Collapsed;
+            openQueue.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
+            cancel.Visibility = active == null ? Visibility.Collapsed : Visibility.Visible;
+            review.Visibility = refresh.Visibility = forget.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
+            imageActions.Visibility = selection == null ? Visibility.Collapsed : Visibility.Visible;
             firstRun.Visibility = paired || active != null ? Visibility.Collapsed : Visibility.Visible;
             copyPath.IsEnabled = repair.IsEnabled = active == null;
             remove.IsEnabled = active == null && !paired;
@@ -155,7 +263,7 @@ public sealed partial class StudioWindow
             expiry.Stop();
             selection = null;
             selectionBinding = null;
-            editor.Panel.Visibility = Visibility.Collapsed;
+            editor.Panel.Visibility = imageActions.Visibility = Visibility.Collapsed;
             preview.Text = "";
             automatic.IsEnabled = queueImage.IsEnabled = saveImage.IsEnabled = false;
         }
@@ -347,6 +455,8 @@ public sealed partial class StudioWindow
             if (active != null) return;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             active = timeout;
+            requestedCancel = false;
+            pairingChrome = first;
             Sync();
             result.Text = "";
             ClearSelection();
@@ -360,19 +470,24 @@ public sealed partial class StudioWindow
                     timeout.Token.ThrowIfCancellationRequested();
                     logs.Record(OperationalEvent.ChromeRegistered);
                     timeout.CancelAfter(TimeSpan.FromSeconds(60));
+                    lifetime.Restart();
+                    ShowRemaining();
+                    countdown.Start();
                 }
                 var (key, extension) = first ? (NewBrowserNonce(), ChromeHost.Extension) : ReadBrowserPairing();
                 using var sha = SHA256.Create();
                 string channel = HexBytes(sha.ComputeHash(Encoding.UTF8.GetBytes(BrowserSchema + "|" + key))).Substring(0, 32);
                 using var pipe = OpenCurrentUserPipe("ReflexCore.Chrome.Browser." + channel);
                 using var close = timeout.Token.Register(() => pipe.Dispose());
+                if (first) summaryCodeDigest = ChromeCodeDigest(key);
                 code.Text = first ? key : "";
-                copyCode.Visibility = code.Visibility = first ? Visibility.Visible : Visibility.Collapsed;
+                remaining.Visibility = copyCode.Visibility = code.Visibility = first ? Visibility.Visible : Visibility.Collapsed;
                 status.Text = first
-                    ? "Link registered. Paste this private code in ReflexCore Local Page → Check this window and select Send window summary within 60 seconds."
+                    ? "1. Copy the private code.\n2. In Chrome open Extensions → ReflexCore Local Page → Check this window.\n3. Paste in Studio pairing key and click Send window summary within 60 seconds."
                     : "Waiting for permission. Share the window summary in the paired Chrome toolbar within 60 seconds.";
                 BrowserImage selected = null;
                 if (imageReview) status.Text = "In Chrome, choose Media Hunter → Scan page. Select a PNG, JPEG or static WebP and click Send selection to Studio.";
+                if (first && section.IsVisible) Reveal(copyCode);
                 logs.Record(OperationalEvent.ChromeWaiting);
                 var text = await ReceiveBrowserSummary(pipe, channel, key, extension, first, timeout.Token,
                     imageReview ? image => selected = image : null);
@@ -389,13 +504,16 @@ public sealed partial class StudioWindow
                 }
                 logs.Record(OperationalEvent.ChromeVerified);
                 result.Text = text;
-                status.Text = "Connected for this check. Refresh to see later changes.";
+                status.Text = first ? "Paired. Choose Review Chrome image to start Media Hunter." :
+                    "Connected for this check. Refresh to see later changes.";
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
                 logs.Record(timeout.IsCancellationRequested ? OperationalEvent.ChromeCancelled :
                     error is ChromeHost.SetupError ? OperationalEvent.ChromeSetupFailed : OperationalEvent.ChromeFailed);
-                status.Text = error is ChromeHost.SetupError ? error.Message : timeout.IsCancellationRequested ? "Check cancelled or expired." :
+                status.Text = error is ChromeHost.SetupError ? error.Message :
+                    timeout.IsCancellationRequested ? requestedCancel ? "Check cancelled." :
+                    first ? "Code expired. Select Connect Chrome for a new code." : "Check expired. Start a new check when Chrome is ready." :
                     "Connection unconfirmed. Try Extension setup and repair → Repair link and check the selected profile.";
                 if (first && File.Exists(BrowserPairingPath))
                     status.Text += " Pairing saved locally. If Chrome did not save it, forget both sides and pair again.";
@@ -403,9 +521,12 @@ public sealed partial class StudioWindow
             finally
             {
                 active = null;
+                pairingChrome = false;
+                countdown.Stop();
+                lifetime.Stop();
                 ReleasePairingCode();
                 code.Clear();
-                copyCode.Visibility = code.Visibility = Visibility.Collapsed;
+                remaining.Visibility = copyCode.Visibility = code.Visibility = Visibility.Collapsed;
                 Sync();
             }
         }
@@ -417,31 +538,46 @@ public sealed partial class StudioWindow
         void StopCheck()
         {
             ClearSelection();
-            active?.Cancel();
+            CancelCheck();
         }
         stopBrowserSummary = StopCheck;
         section.Expanded += (_, e) =>
         {
             if (e.OriginalSource != section) return;
             Sync();
+            if (active != null) return;
             status.Text = refresh.IsEnabled ? "Pairing saved. Choose Review Chrome image for PNG, JPEG or static WebP, or Refresh summary for fresh tab counts."
-                : "No paired Chrome profile.";
+                : "";
         };
         section.Collapsed += (_, e) => { if (e.OriginalSource == section) StopCheck(); };
-        section.IsVisibleChanged += (_, _) => { if (!section.IsVisible) StopCheck(); };
+        // A user may look at Overview while copying the first link code. Keep only
+        // this explicit handshake alive until its original deadline. Stop, close
+        // and collapsing the check still revoke it. Image review never follows.
+        section.IsVisibleChanged += (_, _) => { if (!section.IsVisible && !pairingChrome) StopCheck(); };
         Closed += (_, _) => StopCheck();
+        var codeLine = new DockPanel();
+        DockPanel.SetDock(copyCode, Dock.Left);
+        copyCode.Margin = new Thickness(0, 0, 8, 0);
+        remaining.Margin = new Thickness(8, 0, 0, 0);
+        remaining.Visibility = Visibility.Collapsed;
+        remaining.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(remaining, Dock.Right);
+        codeLine.Children.Add(remaining);
+        codeLine.Children.Add(copyCode);
+        codeLine.Children.Add(code);
         Space(panel, firstRun, 4);
-        Space(panel, setupHelp, 4);
-        Space(panel, buttons, 4);
         Space(panel, status, 4);
-        Space(panel, code, 4);
-        Space(panel, copyCode, 4);
+        Space(panel, codeLine, 4);
+        Space(panel, buttons, 4);
         Space(panel, result, 4);
         Space(panel, preview, 4);
         Space(panel, imageActions, 4);
         Space(panel, editor.Panel, 4);
+        Space(panel, setupHelp, 4);
+        Space(content, tools, 8);
         Space(content, section, 4);
         Space(content, mediaQueue.Section, 4);
+        Sync();
     }
 
     static string ImageOrigin(BrowserImage image)

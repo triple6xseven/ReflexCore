@@ -6,11 +6,15 @@
 
 ## Check a Chrome window from Studio
 
-1. **Copy the folder path.** In Studio, open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**.
+**Have the extension already?** Skip to step 3. On the development build, **Connect Chrome** is on **Overview** and at the top of **Agent**. On Preview 6, open **Agent → Chrome window summary**.
+
+1. **Copy the folder path.** Choose **Agent → Set up extension… → Copy extension path**. In Preview 6 choose **Extension setup and repair → Copy extension path** inside **Chrome window summary**.
 2. **Load the extension.** In your chosen Chrome profile, enter `chrome://extensions` in the address bar. Turn on **Developer mode**, click **Load unpacked**, paste the path and select the folder. Pin **ReflexCore Local Page**.
-3. **Pair once.** In Studio, click **Connect Chrome → Copy pairing code**. Within 60 seconds, open the extension on an ordinary web page, paste the code under **Check this window** and click **Send window summary**.
+3. **Pair once.** In Studio click **Connect Chrome → Copy pairing code**. Within 60 seconds, open **Extensions → ReflexCore Local Page** on a regular web page in Chrome. Paste into **Check this window → Studio pairing key** and click **Send window summary**. Leave media counts off unless you want to share them.
 
 **Connected?** Studio shows the tab count and observation time. For your first save, choose **Review Chrome image** in Studio. In Chrome, open **Media Hunter → Scan page**, select an image and click **Send selection to Studio**. Review the address and choose **Save image…** in Studio.
+
+On the development build, **Show pairing code** returns you to an active request. Switching Studio pages keeps the original timer running. **Cancel check**, **Stop task**, closing Studio or collapsing the check cancels it. Studio clears only its own temporary copy when the request ends. A saved pairing changes the shortcut to **Media Hunter**. A new review still requires your permission in Chrome.
 
 [Save an image](#save-one-image-from-chrome) · [Queue and recovery](#media-hunter-queue-and-recovery) · [Match by subject](#find-saved-images-by-subject) · [Watch a page](#automatically-collect-images-from-one-page) · [Repair](#repair-or-remove-the-link)
 

@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Start [Chrome pairing](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) from Overview or Agent. Return to the same code during its one-minute lifetime. Studio distinguishes Chrome codes from task descriptions, supports pasting a multiline draft and opens the queue or its approval and readback view directly from Overview.
+
 - Find Windows Setup and the [add-on menu](docs/WINDOWS-DOWNLOADS.md#add-ons) at the top of the project and Wiki. The [Chrome guide](docs/CHROME-LOCAL-PAGE.md) starts with the included Media Hunter extension. [Current triage](docs/audit/TECHNICAL-AUDIT.md#current-triage) separates local practice from optional server discovery.
 
 - The owned World State visual diagnostics now bind a frame to an independent readback in the same session. They reject invalid geometry and signal transitions, timestamps that were in the future at header receipt and observations that expired during verification.
