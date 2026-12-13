@@ -1,8 +1,10 @@
 # Architecture and logic follow-up
 
+**Historical source review.** For current priorities, resolved items and separate compatibility checks, see [current triage](TECHNICAL-AUDIT.md#current-triage).
+
 Source baseline: `26164b105e67cdb84f730685e95a4d6ec75c6221`. The first audit counted 17 findings inside its reviewed scope. This pass followed concrete cross-component calls from input through approval, execution, evidence, and recovery. It adds 16 source-backed findings to the [defect register](FINDINGS.json). One queue projection result was also checked in a Windows fixture. The [coverage history](TECHNICAL-AUDIT.md) identifies the source revision of each inventory.
 
-## What actually breaks across boundaries
+## What the original review found
 
 | Workflow | Trace and failure mode | Findings |
 |---|---|---|
@@ -27,4 +29,4 @@ RC-AUD-020 is the next approval boundary. Explicit and preset MCP submissions co
 4. Align model mutation locks with the scope of the existing provider. Compare contested and uncontested paths on a bounded synthetic endpoint. Preserve unresolved-provider reservations until there is independent terminal evidence.
 5. Bind experience to the exact executed manifest and enforce the real traversal budget before queueing work. Extend tests from parser acceptance to independent receipt, expiry and recovery checks.
 
-This pass inspected the current code paths in `src/handoff.rs`, `src/local_files.rs`, `src/agent.rs`, `src/flow.rs`, `src/uia_actions.rs`, `src/skill_registry`, `src/world/tracking/reconcile/planning`, `src/neural_runtime`, the Studio/tray/queue and MCP launcher code, and the legacy provider/lab paths listed in the register. Dynamic reproduction of the other new findings, a full stored-data migration audit, and file-by-file review of remaining source remain open. No game, model or external-input scenario was run for these findings.
+This pass inspected the baseline code paths in `src/handoff.rs`, `src/local_files.rs`, `src/agent.rs`, `src/flow.rs`, `src/uia_actions.rs`, `src/skill_registry`, `src/world/tracking/reconcile/planning`, `src/neural_runtime`, the Studio/tray/queue and MCP launcher code, and the legacy provider/lab paths listed in the register. Dynamic reproduction of the other new findings, a full stored-data migration audit, and file-by-file review of remaining source remain open. No game, model or external-input scenario was run for these findings.

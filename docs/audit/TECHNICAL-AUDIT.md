@@ -1,8 +1,29 @@
 # ReflexCore technical audit
 
-The audit found eight high-severity items and nine medium-severity items in the reviewed paths. No critical defect was confirmed in that scope. The first repairs should protect approved file identity, cancellation, local perception data and owned-process cleanup. The gameplay and package findings also explain concrete operator reports. This pass records evidence and leaves production behavior unchanged.
+## Current triage
 
-[Defect register](FINDINGS.json) · [Current file-by-file coverage register](SOURCE-INVENTORY.tsv) · [Intelligence Bridge benchmarks](../INTELLIGENCE-BRIDGE-BENCHMARKS.md)
+The [register](FINDINGS.json) tracks evidence by finding ID. Check `repair_status` before treating an entry as current. Severity and line numbers refer to the original inspection. A confirmed defect, a compatibility limit and an untested scenario call for different work.
+
+| Priority | What still matters | Evidence to require |
+|---|---|---|
+| Protect approved actions | Proposal identity, atomic approval, crash recovery and visible receipts (020, 022–025). Legacy Shared Control still needs an exact window binding (033). | Correlate the approved input with the observed effect. Never retry an interrupted write on status alone. |
+| Make skills reusable | Bind an experience to the exact executed flow (028). Bound UI traversal and the bytes accepted by all entry points (029, 031). | A changed manifest or incomplete observation cannot establish success or a unique target. |
+| Keep recovery trustworthy | Worktree trust, checkpoint freshness and measurement timestamps (011, 012, 034). | Verify the actual evidence and preserve unavailable or pending results. |
+| Keep resource claims narrow | Model ownership, admission, independent evaluation and intermittent checks (006, 027, 030, 032, 035, 040, 043). Asset provenance has its own review (013). | Require a reproducible receipt for the exact build, model or asset. |
+| Optional game sandbox | Navigation and learning limits (004, 005, 007, 008, 014, 038), clean-machine setup (036), menu key compatibility (037), spectator automation (045) and list visibility (046). | [Direct join](../CS16-QUICK-START.md#join-directly-when-favorites-does-not-list-the-match) is sufficient for ordinary local practice. Verify optional workflows separately. |
+
+### Resolved in the current scope
+
+- **Windows distribution (003).** The [Preview 6 Setup check](../WINDOWS-DOWNLOADS.md#windows-preview-6) verified the capture executable inside the extracted installer. The original observation concerned Preview 3.
+- **Learning status (010).** Studio reads the live packet separately. The [history reader](../../ui/LocalPlayTools.cs) has a 12-second deadline for an unchanged session and skips overlapping reads. This is a source comparison. No CPU saving is inferred.
+- **Session freshness (017).** An isolated test of [the installed Studio session reader](../../ui/Cs16LobbySession.cs) at `f880163` used an inert process and a disposable packet. At seven seconds the UI withdrew readiness. A fresh packet restored it. Stop remained available and a late running packet could not override Stop.
+- **Local practice (039).** The operator confirmed startup and direct admission. [Lifecycle evidence](../EVIDENCE-OVERVIEW.md#private-cs-16-server-lifecycle) covers the isolated profile. No game launch was needed for this review.
+
+## Original review scope
+
+The initial review at `80d2ab7` found eight high-severity items and nine medium-severity items in the reviewed paths. No critical defect was confirmed in that scope. The findings below describe that historical source.
+
+[Defect register](FINDINGS.json) · [Historical file-by-file coverage register](SOURCE-INVENTORY.tsv) · [Intelligence Bridge benchmarks](../INTELLIGENCE-BRIDGE-BENCHMARKS.md)
 
 The [architecture and logic follow-up](ARCHITECTURE-FOLLOWUP.md) traces the next qualified main across component boundaries and records additional findings separately.
 
@@ -41,7 +62,7 @@ The stabilization passes traced Handoff publication, Studio-to-tray identity, ex
 | RC-AUD-016, Shared Control | The older HTTP client is separate from managed inference. Its .NET Framework defaults permit redirects and large buffering before the application-level size limit. Read-only reflection confirmed the defaults. No screenshot was taken or transmitted for this audit. |
 | RC-AUD-015, owned game cleanup | A legacy client probe matches multiple processes by executable and creation window. It needs the identity of the process it actually owns before requesting close or forced termination. |
 | RC-AUD-006, inference recovery | An uncertain provider result correctly holds the shared reservation. A demonstrated provider-terminal recovery path is missing. Preserve the refusal and charged evidence when adding reconciliation. |
-| RC-AUD-003, Windows payload | The central directory of the published Portable ZIP and the embedded ZIP inside published Setup each contained 745 entries. Both omitted the helper invoked by WPF native capture. The directory checks used validated HTTP byte ranges. They did not rehash the full packages or execute the installer. Both contained the runtime, Studio, Godot, four VRMs and font notices. The reviewed Portable directory contains no HLDS or CS executable. |
+| RC-AUD-003, Windows Preview 3 payload | The central directory of the Preview 3 Portable ZIP and the embedded ZIP inside published Setup each contained 745 entries. Both omitted the helper invoked by WPF native capture. The directory checks used validated HTTP byte ranges. They did not rehash the full packages or execute the installer. Both contained the runtime, Studio, Godot, four VRMs and font notices. The reviewed Portable directory contains no HLDS or CS executable. |
 
 The verified composition path already demonstrates safer primitives. It uses pinned directories and no-follow Windows opens, compares file identity, and independently reads the terminal bytes. The SDK's declarative bindings still require a separately qualified and approved runtime instance. Route reliability and compatible experience are SQLite-backed but separate from authority. Do not promote historical receipts to permission or a current success indicator.
 
@@ -82,9 +103,6 @@ Some navigational docs still identify Preview 2, Bridge 0.3.7 or earlier archite
 
 ## Repair order
 
-1. Protect same-file approval and readback and unify queue terminal cancellation. Address local provider confinement and exact child ownership before adding more automation.
-2. Qualify the independent ReflexVision packaging correction already in draft and add real payload acceptance. Resolve detector deadlines and stale Studio status separately.
-3. Qualify the existing direction fix with an asymmetric graph and independent movement witness. Add the post-plant positioning/observation panel and keep the previous shooting behavior. Preserve the suspended Adapt task, original comparison gate and historical spending.
-4. Clarify Learning consent, active-policy labels and managed inference reconciliation. Correct the documentation and benchmark boundaries. Measure polling and capture pressure before changing their architecture.
+The [current triage](#current-triage) supersedes the original repair sequence.
 
 For ordinary commits, review affected callers, verify success and the meaningful negative case, independently check effects and record what remains untested. Use a broader review for shared lifecycle or protocol changes. Future Tip-Top sessions should recover the open findings and current authorization before dispatch.

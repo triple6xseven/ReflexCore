@@ -80,7 +80,7 @@
       "severity": "High",
       "component": "Public Windows payload / ReflexVision",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source, published asset manifest and prior live local recovery",
+      "verification_status": "Resolved for the current Windows Setup. Checked the extracted Preview 6 binary and independent public download readback.",
       "confidence": "high",
       "source": [
         {
@@ -99,19 +99,19 @@
           "end": 96
         }
       ],
-      "observed_behavior": "Preview 3 stages the main executable but omits the native window-capture helper that the UI invokes.",
+      "observed_behavior": "The historical Preview 3 payload omitted the capture helper. Preview 6 Setup includes it.",
       "expected_behavior": "A payload advertising selected-window capture includes the matching helper.",
-      "evidence": "Both published central directories list 745 entries and omit the helper. Their headers and byte ranges were read directly, without downloading or launching the full packages. The prior local recovery independently verified the installed symptom. Draft PR #64 adds the staging line.",
-      "user_consequence": "Start preview fails on the affected package.",
+      "evidence": "At 8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa, the extracted target/release/reflex-vision-capture.exe had SHA-256 fe1899b95a2f5fde013eaa69f2c974438de5f0ec123778c946f1b9bb2fc8bfef. Public Setup matched the tested installer. This checks inclusion, not live capture on an arbitrary PC. No replacement portable build is claimed.",
+      "user_consequence": "The omitted helper applied to the old Preview 3 packages.",
       "reproduction": "Inspect an unchanged Preview 3 payload on an isolated local Windows installation.",
-      "smallest_repair": "Qualify the existing packaging fix independently of unrelated draft changes.",
+      "smallest_repair": "Keep the capture helper in the payload and check it in the extracted build.",
       "required_regression_test": "Extract the real Setup and Portable assets, then start native capture against an owned moving window from both payloads.",
       "dependencies": [
         "Windows release",
         "WPF Studio",
         "WGC helper"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -298,7 +298,7 @@
       "severity": "Medium",
       "component": "CS 1.6 Learning UI and session semantics",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed by source and installed setting readback",
+      "verification_status": "The Controller label and per-session acknowledgements shipped in #75. Mode persistence remains a separate choice.",
       "confidence": "high",
       "source": [
         {
@@ -322,12 +322,12 @@
           "end": 207
         }
       ],
-      "observed_behavior": "The writer checks a current session but persists a plain mode read by the next session. The UI can label the behavior/module hash as Live policy.",
+      "observed_behavior": "The actor reads mode.txt on a new session. It checks the current session and request ID independently for acknowledgement. The page labels the running hash Controller.",
       "expected_behavior": "Mode persistence is an explicit product decision. Behavior identity and active learned weights have distinct labels.",
       "evidence": "Mode data persists across session rotation; the actor rejects the legacy active-experience marker. Prior learning data does not attest activation.",
-      "user_consequence": "Users can misunderstand restarted collection and inactive candidates.",
+      "user_consequence": "A user may assume an old collection mode ends when the server stops.",
       "reproduction": "Inspect the mode after stopping and restarting a disposable lobby with a rotated session ID.",
-      "smallest_repair": "Make persistence explicit and session-scoped by default if the operator chooses it. Report module and active model identities separately.",
+      "smallest_repair": "Make the retained collection mode clear on first entry and after a restart. Keep controller identity separate from learned weights.",
       "required_regression_test": "Test stale requests, stop/restart, explicit collection, and a negative active-policy witness.",
       "dependencies": [
         "Learning store",
@@ -377,7 +377,7 @@
       "severity": "Medium",
       "component": "Studio Learning status polling",
       "classification": "Maintainability concern",
-      "verification_status": "confirmed work pattern; cost not measured",
+      "verification_status": "Source rechecked at f880163. The two-second process launch pattern was removed. No CPU or memory improvement is inferred.",
       "confidence": "high",
       "source": [
         {
@@ -396,19 +396,19 @@
           "end": 393
         }
       ],
-      "observed_behavior": "A visible panel can launch a status subprocess every two seconds and read retained records while the lobby packet already carries live actor state.",
+      "observed_behavior": "The old panel started a history reader on every two-second refresh. The updated view consumes live feedback independently from the bounded history read.",
       "expected_behavior": "Fast actor feedback uses the existing packet. Disk inspection refreshes only when needed.",
-      "evidence": "The process-start path is reachable while the configured server exists and the lobby is stopped.",
-      "user_consequence": "Recurring short processes may consume avoidable CPU and memory on the reference host.",
+      "evidence": "In ui/LocalPlayTools.cs, ReadStatus calls ReadLive first. During one stable identity the history deadline is 12 seconds. A read in progress blocks overlap. An invisible or minimized view disables the timer. PR #75 also verified actor acknowledgements in the installed environment.",
+      "user_consequence": "The previous recurring launch overhead was a concern for lower-memory systems.",
       "reproduction": "Count status subprocesses while idle and during actor acknowledgements in a disposable UI session.",
-      "smallest_repair": "Separate event-driven actor updates from a bounded experiment snapshot.",
+      "smallest_repair": "Keep live feedback in the session packet and throttle disk history independently.",
       "required_regression_test": "Verify correct mode feedback and fewer idle process starts, and measure private memory and CPU.",
       "dependencies": [
         "Lobby status",
         "SQLite",
         "UI dispatcher"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -645,7 +645,7 @@
       "severity": "Medium",
       "component": "Studio lobby freshness",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source; live hung worker not injected",
+      "verification_status": "Installed Studio f880163 passed a controlled status-packet test with an inert process and a disposable session. No server launch.",
       "confidence": "high",
       "source": [
         {
@@ -669,18 +669,18 @@
           "end": 181
         }
       ],
-      "observed_behavior": "A previously valid running packet can remain displayed after its writer stalls. UI readiness depends on the worker existing and its last accepted packet.",
+      "observed_behavior": "The previous UI could keep a running indication after the status writer stalled. Refresh now expires running status after six seconds.",
       "expected_behavior": "A bounded heartbeat determines readiness and command availability independently of the Stop action.",
-      "evidence": "The service emits periodic packets; the UI has no expiry for the last accepted packet.",
-      "user_consequence": "Stale aim and Learning status may look current and commands can be queued without a live broker.",
+      "evidence": "Eight observations covered idle, fresh running, expired, refreshed, expired again, stopping, a late running packet while stopping and terminal failure. A seven-second-old packet suppressed Ready and FreshLearningPacket. Stop wrote the expected signal to the owned fixture while the worker was still present.",
+      "user_consequence": "A stale observation no longer grants command readiness at refresh.",
       "reproduction": "Pause a disposable broker heartbeat while keeping the worker process alive.",
-      "smallest_repair": "Expire readiness and actor status without disabling Stop.",
+      "smallest_repair": "Retain the six-second expiry, independent actor freshness checks and Stop path.",
       "required_regression_test": "Test cold start, expiry, recovery with a new compatible packet, stopping and terminal failure.",
       "dependencies": [
         "Studio",
         "Lobby service packet"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -1346,21 +1346,21 @@
     {
       "id": "RC-AUD-036",
       "severity": "High",
-      "component": "Public CS 1.6 distribution",
-      "classification": "Confirmed defect",
-      "verification_status": "Published asset and source inspected. Replacement package pending clean client acceptance.",
+      "component": "CS 1.6 clean-machine add-on qualification",
+      "classification": "Qualification gap",
+      "verification_status": "The Preview 4 add-on and dependency inventory are public. A new-machine end-to-end installation remains unverified.",
       "confidence": "high",
       "source": [
         {"file": "packaging/Build-WindowsRelease.ps1", "start": 29, "end": 64},
         {"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 46, "end": 92}
       ],
-      "observed_behavior": "Windows Preview 3 includes the local lobby tools without a reproducible installation for the required HLDS, AMXX, pinned movement adapter and routes.",
+      "observed_behavior": "Preview 3 lacked a standalone package. The Preview 4 release supplies ReflexCore-CS16-Integration-Setup-win-x64.exe and CS16-INTEGRATION-INVENTORY.json.",
       "expected_behavior": "A new user can prepare a supported owned local match with the public installers and legitimate Valve files.",
-      "evidence": "The original public archive was downloaded and matched its published SHA-256. A fresh official SteamCMD app 90 source provided the supported Dust II BSP. The first corrected installer candidates stopped on dependency or archive overlap checks before selecting a profile.",
-      "user_consequence": "A clean download cannot start the demonstrated product workflow without separately prepared files.",
-      "reproduction": "Start with the published Windows package in a clean Windows profile and choose Start local teammate.",
-      "smallest_repair": "Provision the pinned server extensions and prebuilt ReflexCore artifacts in a dedicated practice directory. Read back the selected profile before starting the game.",
-      "required_regression_test": "Run the actual public-facing installers in a clean Windows environment, verify module loading and join the same server with a licensed client. Verify repair, rollback and uninstall.",
+      "evidence": "Release v0.7.1-alpha.2-windows.4 lists the add-on with SHA-256 45bb43ba03c26f58b5164bcd269598462854d1f55d8326c6574ab89a43a1e6e7. The operator's existing sandbox accepts a direct join. Clean installation on another PC has a different acceptance boundary.",
+      "user_consequence": "Setup on a fresh machine may still encounter dependency or compatibility issues.",
+      "reproduction": "Use the matching published Windows and add-on packages on a clean supported test machine.",
+      "smallest_repair": "Verify the published pair on a fresh profile before widening compatibility claims.",
+      "required_regression_test": "Use the published installers in a clean Windows environment. Verify loading, supported normal admission, repair, rollback and uninstall without accessing personal accounts.",
       "dependencies": ["Valve app 90", "Licensed client app 10", "AMX Mod X", "Metamod", "YaPB"],
       "repair_status": "open",
       "audited_revision": "5b1d7686cfc74b8136866060ad5649db838b06a4"
@@ -1368,17 +1368,17 @@
     {
       "id": "RC-AUD-037",
       "severity": "Medium",
-      "component": "GoldSrc F8 quick join",
-      "classification": "Runtime hypothesis",
-      "verification_status": "Operator reproduced physical F8 failure in the main menu. Client input boundary still unverified.",
+      "component": "Optional F8 quick join in client menus",
+      "classification": "Client-specific compatibility",
+      "verification_status": "The supported path is Join Studio server or Copy join command. Confirm physical F8 in each supported client separately.",
       "confidence": "high",
       "source": [{"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 231, "end": 300}],
-      "observed_behavior": "The selected client's quick-join binding and server endpoint can be configured, but the operator cannot join through physical F8 before a match.",
+      "observed_behavior": "Some clients ignore gameplay bindings while the main menu is open. The Studio direct join path is independent of F8.",
       "expected_behavior": "An action available before a match joins the current verified Studio server and shows the confirmed result.",
       "evidence": "Operator report and independent local Join fixture. The fixture establishes the offer, ordinary restart and exact endpoint ownership workflow only.",
       "user_consequence": "The first connection can require switching back to Studio even when the game bind has been saved.",
       "reproduction": "Launch the selected client at its main menu, start an owned Studio server and press physical F8 in the game.",
-      "smallest_repair": "When the client ignores gameplay binds in its menu, expose an explicit verified Join action in Studio.",
+      "smallest_repair": "Keep the direct connection path available in Studio. Treat the optional key as client-specific.",
       "required_regression_test": "Record physical input, matching client identity and actual destination before and after the Join action.",
       "dependencies": ["Selected client", "Quick-join endpoint", "Studio server"],
       "repair_status": "open",
@@ -1387,24 +1387,24 @@
     {
       "id": "RC-AUD-039",
       "severity": "Critical",
-      "component": "Preview 4 managed GoldSrc startup",
+      "component": "Private practice startup and direct join",
       "classification": "Confirmed defect",
-      "verification_status": "Installed Studio reproduced the assertion and confirmed the conflicting loaded provider. The same canonical path reached a live round and released its port after restoring the official signed provider registration. Startup beside the running selected client and actual client admission remain open.",
+      "verification_status": "Resolved for the installed local sandbox. The operator confirmed startup and direct client admission.",
       "confidence": "high",
       "source": [
         {"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 46, "end": 236},
         {"file": "tools/ReflexCore-CS16LobbyService.ps1", "start": 369, "end": 479},
         {"file": "packaging/cs16/Install-CS16Integration.ps1", "start": 358, "end": 430}
       ],
-      "observed_behavior": "HLDS can create the listener and load the game modules before Steam initialization fails. A filesystem shutdown assertion may leave the server stopped at a dialog.",
-      "expected_behavior": "Studio exposes Join and dependent development actions only after GoldSrc initializes and starts a round. A fatal owned process or dialog produces an actionable failure and scoped cleanup.",
-      "evidence": "Operator startup failed after map and navigation initialization. The pinned Steam libraries matched the official source. Stock Valve HLDS reproduced the shutdown assertion. With Steam running, the exact aeb13b2 managed build started from Studio, admitted the ordinary and Sandboxie clients, and logged a Reflex kill against an active YaPB opponent. Scoped Stop ended all three processes. A2S still timed out and the Sandboxie camera was never selected in that run. On installed Studio b383fd5, HLDS failed with a stale third-party provider registration and started after official Steam refreshed its registration. This is a recovery observation. An independent module readback after Steam closed confirmed HLDS loaded the official desktop Steam DLL. All three canonical runs reported the same CRC warnings. The failed child still held the private port after Studio reported exit code -1. Its later exit was observed; the termination mechanism and exact loaded provider of the failed child were not established. A later run of the same installed build ended with exit code -1 roughly 17.6 seconds after session creation. The engine reported the same CRCs, loaded YaPB and started navigation. The startup marker and Round_Start were absent. A third-party runtime trace was updated at the reported failure and the current 32-bit Steam registration pointed to the configured client folder. A later installed da38e16 reproduction identified an unsigned steamclient.dll actually loaded from the selected game folder and independently observed the Microsoft Visual C++ Runtime Library filesystem_stdio.dll assertion at line 84 (!m_bMounted). Signed SteamCMD bootstrap and anonymous login did not change the DLL location. Restoring only the Windows technical library location to the existing signed Valve installation let the same Studio button, server files, map and modules reach Round_Start. Both paths confirmed scoped cleanup. A separate supervisor fixture on 743617a retained its actual loopback socket when the Windows endpoint query threw. Both production supervision loops entered cleanup and terminated the fixture process without an operator Stop. This does not identify the cause of the historical process exits. Installed Studio 1913841 completed ten isolated starts with no graphical client. Eight reached ready, including 1v1, 2v2, 1v2 and 2v1. Two were intentionally cancelled. All ten released the UDP endpoint and isolation lease. A 1v1 held the same engine for 901.64 seconds and logged eleven additional round starts. A separate controlled termination of the owned engine produced the observed exit code -1 and released its port and lease. The next explicit Studio start reached a new 1v1 round. The historical assertion and startup with an ordinary client already running remain open.",
-      "user_consequence": "Studio can offer a lobby which never admits the game client. The release is blocked until the full product path is qualified.",
-      "reproduction": "Start the exact managed HLDS from Studio and compare cold starts with Steam running and closed. Keep A2S separate from actual admission.",
-      "smallest_repair": "Seal the Valve server configuration and Steam runtime identities. Require fresh engine and round witnesses, detect fatal initialization and owned dialogs, and confirm the owned process and its UDP listener are gone before reporting termination. After a Steam diagnostic or exit code -1 during startup, read the current registry path and explain the supported recovery for a conflicting selected client.",
-      "required_regression_test": "Reject a fatal record after module markers, reject an owned error dialog, and verify post-failure guidance for configured-client, desktop Steam and unreadable registrations. Confirm scoped cleanup and refuse a terminal stop while UDP still reports the old owner. Independently verify repeated installed starts and real joins.",
+      "observed_behavior": "The installed private profile starts a playable server and the operator can join it.",
+      "expected_behavior": "Allow ordinary play through a direct connection after owned server readiness.",
+      "evidence": "PR #122 delivered the isolated profile. At 1913841 the ten controlled starts yielded eight ready states, two deliberate cancellations and ten verified cleanups. The #129 candidate reached a round with a client already open. The operator independently confirmed direct join. Browser discovery has its own scope in RC-AUD-046.",
+      "user_consequence": "Use Join Studio server or the displayed connection command. Optional discovery and Dev test features are independent.",
+      "reproduction": "Only reopen for a newly reported failure on an identified supported configuration.",
+      "smallest_repair": "Preserve isolation, readiness checks and owned cleanup.",
+      "required_regression_test": "For a changed launch path, check readiness, admission and owned cleanup independently.",
       "dependencies": ["Valve app 90", "Steam runtime", "Studio local lobby worker"],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "bacd0a0e87ca6ab52f55a70a53bb19a98980ecb0"
     },
     {
@@ -1631,9 +1631,9 @@
     {
       "id": "RC-AUD-046",
       "severity": "Medium",
-      "component": "Private HLDS Favorites query availability",
+      "component": "Optional Favorites and LAN discovery",
       "classification": "Confirmed query failure",
-      "verification_status": "A running installed lobby timed out on both A2S_INFO and the legacy GoldSrc details query. A later trusted LAN run reached readiness but did not appear in the client LAN list. Favorites remains open.",
+      "verification_status": "Direct play works. Native server browser visibility has separate acceptance. The observed LAN list was empty and Favorites remains unverified.",
       "confidence": "high",
       "source": [
         {
@@ -1642,7 +1642,7 @@
           "end": 310
         }
       ],
-      "observed_behavior": "The current Favorites file already holds the intended private endpoint. The ready engine owns that endpoint but did not answer either query.",
+      "observed_behavior": "A saved endpoint and a playable server did not establish browser visibility. The tested local engine did not answer either information query.",
       "expected_behavior": "Keep the private endpoint stable and verify the persisted entry, native browser display and actual connection independently.",
       "evidence": "Installed Studio reported a live round at 127.0.0.1:27164 with official Steam running. Windows confirmed ownership of the UDP listener. Both information queries timed out. The older ReHLDS build 4419 answered A2S, while managed Valve build 10210 repeatedly timed out. Both used the same private address, port, sv_lan and -nomaster. The engine differs, and the original root cause of the missing response remains unverified. The next installed test host had only a Public Wi-Fi profile. Trusted LAN advertising and in-game LAN acceptance remain pending. On installed 1913841 the engine owned 127.0.0.1:27164 during the ordinary and 1v1 tests. Native A2S_INFO timed out from two loopback source addresses in the ordinary lobby and at both ends of the 1v1 soak. In a separate ordinary lobby, the same UDP socket received all three native GoldSrc ping acknowledgements from the owned endpoint. All three interleaved A2S_INFO requests timed out. This establishes bidirectional loopback traffic for the engine ping and leaves the information-query failure unresolved. Studio refused LAN startup on a Windows Public network before binding a server. In the later trusted LAN trial for PR #129, the isolated HLDS reached a round and returned an engine ping from the selected private interface. A2S_INFO timed out and the real client LAN list stayed empty after Refresh. The startup correction was deployed independently of discovery. See https://github.com/triple6xseven/ReflexCore/pull/129.",
       "user_consequence": "A saved local server may be unavailable from Favorites even when Studio reports a live lobby.",

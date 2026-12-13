@@ -1,20 +1,26 @@
-# Chrome Local Page
+# Media Hunter for Chrome
 
-**Prioritize a download.** Choose **Pause** before queuing several images if you want to decide the order first. In **Agent → Media Hunter queue**, choose **Priority** on a waiting row and select **High**, **Normal** or **Low**. In the expanded widget use the numbered priority button in the **Status** column. The number is the actual position among waiting downloads. Choose **Resume** to run them. The current transfer finishes first, then High, Normal and Low run in that order. Within a level, older approvals go first. Sorting a widget column only changes the display.
+**[Download Windows Setup with Media Hunter](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe)** · [Check SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
-The native worker accepts `browser media-priority` with a single JSON line containing an existing pending job's full `id` and a lowercase `priority`. A stale job cannot modify a replacement with the same filename. Existing jobs default to Normal. Overrides survive pause and restart. Before reverting to a build without priority support, reset pending overrides to Normal or let the queue drain. Old builds reject journals with pending override fields.
-
-Use [the priority check](../tasks/Test-MediaPriority.ps1) with `-RuntimeRoot` on an interactive Windows desktop to exercise both controls against an isolated paused queue. The [native fixture](../tasks/Test-BrowserMediaRecovery.py) independently records HTTP request order.
+**Already have Preview 6?** Skip the download. Media Hunter is inside **ReflexCore Local Page 0.7.1**, the Chrome extension included with Studio. No separate ZIP, PowerShell or model is required to save images.
 
 ## Check a Chrome window from Studio
 
-[Windows Preview 6](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6) includes ReflexCore Local Page 0.7.1. If an older unpacked copy still filters out 4K images, use **Copy extension path** to locate this build. At `chrome://extensions`, use **Load unpacked** for that folder and check the version. Keep your existing pairing. Preview 5 predates the browser bridge. Use a normal window in a Chrome profile you control. No PowerShell or extension ID entry is needed for a new connection.
+1. **Copy the folder path.** In Studio, open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**.
+2. **Load the extension.** In your chosen Chrome profile, enter `chrome://extensions` in the address bar. Turn on **Developer mode**, click **Load unpacked**, paste the path and select the folder. Pin **ReflexCore Local Page**.
+3. **Pair once.** In Studio, click **Connect Chrome → Copy pairing code**. Within 60 seconds, open the extension on an ordinary web page, paste the code under **Check this window** and click **Send window summary**.
 
-1. Open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**. In Chrome at `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and paste the path into the folder picker. Pin **ReflexCore Local Page**. Do this once for the matching extension folder. Chrome requires this [manual installation step](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
-2. In Studio choose **Connect Chrome**. This registers the matching native host for the current Windows user, verifies the registration and starts a private pairing request. Opening the panel alone changes nothing. No other profile is selected automatically.
-3. Choose **Copy pairing code**. Within 60 seconds, open the extension on an ordinary page, paste the private code under **Check this window** and choose **Send window summary**. Keep the key private. Clipboard managers may retain copied values. You can also enter the code by hand.
-4. Studio displays the observation time and counts of tabs, pinned, audible, discarded and grouped tabs. Categories can overlap. **Refresh summary** asks for new toolbar approval without entering the key again. A registered host is not evidence that Chrome responded.
-5. **Cancel check**, closing the panel or **Stop task** ends a pending request. It leaves the host registered. To disconnect use **Forget pairing** in Studio and **Forget key** in Chrome. If one side saved during an interruption, clear it before pairing again.
+**Connected?** Studio shows the tab count and observation time. For your first save, choose **Review Chrome image** in Studio. In Chrome, open **Media Hunter → Scan page**, select an image and click **Send selection to Studio**. Review the address and choose **Save image…** in Studio.
+
+[Save an image](#save-one-image-from-chrome) · [Queue and recovery](#media-hunter-queue-and-recovery) · [Match by subject](#find-saved-images-by-subject) · [Watch a page](#automatically-collect-images-from-one-page) · [Repair](#repair-or-remove-the-link)
+
+### Connection details
+
+Windows Preview 5 predates the extension. [Update Studio](WINDOWS-DOWNLOADS.md#download-and-open) before pairing. If an older extension filters out 4K images, use **Copy extension path** to locate the included version and [load that folder](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked). Keep the existing pairing.
+
+**Connect Chrome** registers and verifies the native host for this Windows user. It opens a private request for the profile you choose. Keep the code private. You can type it instead of copying it if you use a clipboard manager. **Refresh summary** asks for toolbar approval again. Counts of pinned, audible, discarded and grouped tabs can overlap.
+
+**Cancel check**, closing the panel or **Stop task** ends a pending request and leaves the host registered. To disconnect, use **Forget pairing** in Studio and **Forget key** in Chrome. If one side saved during an interruption, clear it before pairing again.
 
 ### Repair or remove the link
 
@@ -54,6 +60,12 @@ The [Rust worker](../src/browser_media.rs) accepts public HTTPS names on port 44
 The server can change its response after Chrome loads a page. **Quality unknown** means the browser dimensions are an observation, without proof of original quality or equality to Chrome's earlier bytes. A new fetch must return a static image with matching dimensions, format and HTTP media type, at most 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 pixels per axis. The Windows build uses the existing HTTP client with platform TLS and the Rust decoders [png](https://crates.io/crates/png), [zune-jpeg](https://crates.io/crates/zune-jpeg) and [image-webp](https://crates.io/crates/image-webp). The URL and destination suffixes alone cannot establish the format. A truncated image or a mismatch can fail verification even after a successful browser preview. It streams into an exclusive temporary file, validates it and publishes without replacement. A second handle confirms the final identity, size and digest. A hard process exit can leave a partial file. There is no automatic replay or cleanup of unknown files.
 
 ## Media Hunter queue and recovery
+
+**Prioritize a download.** Choose **Pause** before queuing several images if you want to decide the order first. In **Agent → Media Hunter queue**, choose **Priority** on a waiting row and select **High**, **Normal** or **Low**. In the expanded widget use the numbered priority button in the **Status** column. The number is the actual position among waiting downloads. Choose **Resume** to run them. The current transfer finishes first, then High, Normal and Low run in that order. Within a level, older approvals go first. Sorting a widget column only changes the display.
+
+The native worker accepts `browser media-priority` with a single JSON line containing an existing pending job's full `id` and a lowercase `priority`. A stale job cannot modify a replacement with the same filename. Existing jobs default to Normal. Overrides survive pause and restart. Before reverting to a build without priority support, reset pending overrides to Normal or let the queue drain. Old builds reject journals with pending override fields.
+
+Use [the priority check](../tasks/Test-MediaPriority.ps1) with `-RuntimeRoot` on an interactive Windows desktop to exercise both controls against an isolated paused queue. The [native fixture](../tasks/Test-BrowserMediaRecovery.py) independently records HTTP request order.
 
 **Start with a wallpaper preset.** Open **Set up auto collection…** after reviewing an image. **QHD wallpaper** sets landscape, a minimum of 2560 × 1440 pixels and a minimum of 500 kB. **Phone wallpaper** sets portrait and a minimum of 1080 × 1920 pixels, clearing the minimum file size. **Reset minimums** restores the reviewed width and accepts any height or shape with no minimum file size. You can edit each field.
 
