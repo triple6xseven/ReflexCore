@@ -28,6 +28,10 @@ $v6='0.7.1-alpha.2-windows.6'
 
 function Install-Candidate([Reflection.Assembly]$Assembly,[string]$Fault='none') {
     $method=$Assembly.GetType('InstallTransaction',$true).GetMethod('Install',$flags)
+    # Windows PowerShell can preserve the PSObject wrapper from Join-Path
+    # inside a reflection argument array. Bind both transactions by signature.
+    $signature=[Func[string,bool,bool,bool,Threading.CancellationToken,Action[int],Action,bool]]
+    $install=$method.CreateDelegate($signature)
     $cancel=[Threading.CancellationTokenSource]::new()
     $events=[Collections.Generic.List[int]]::new()
     $progress=[Action[int]]{param($value) $events.Add($value)}
@@ -41,7 +45,7 @@ function Install-Candidate([Reflection.Assembly]$Assembly,[string]$Fault='none')
         }
     }
     try {
-        $restart=$method.Invoke($null,@($root,$false,$false,$false,$cancel.Token,$progress,$sealing))
+        $restart=$install.Invoke($root,$false,$false,$false,$cancel.Token,$progress,$sealing)
         if($Fault -ne 'none' -or $restart -or !$events.Contains(100)){throw 'Unexpected installation outcome.'}
     } catch {
         $cause=$_.Exception.GetBaseException()
@@ -79,7 +83,8 @@ function Remove-Candidate([bool]$Keep) {
     $prior=Read-ManagedInstallation $v6
     # Load the embedded uninstaller from bytes so the installed file can go.
     $remover=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$root\ReflexCore-Uninstall.exe"))
-    $remover.GetType('InstallTransaction',$true).GetMethod('Remove',$flags).Invoke($null,@($root,$Keep))
+    $method=$remover.GetType('InstallTransaction',$true).GetMethod('Remove',$flags)
+    $method.CreateDelegate([Action[string,bool]]).Invoke($root,$Keep)
     if((Test-Path ($uninstall+$prior.Id)) -or (Test-Path $record) -or
        (Test-Path "$root\ReflexCore.exe") -or (Test-Path "$root\ReflexCore-Uninstall.exe")){
         throw 'Managed installation was not removed.'
