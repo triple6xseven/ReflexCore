@@ -147,7 +147,9 @@ public sealed partial class StudioWindow : Window
         mcpToggle.Padding=new Thickness(10,7,10,7);
         void UpdateMcpLabel()
         {
-            mcpToggle.Content=mcpToggle.IsChecked==true?"MCP On":"MCP Off";
+            var status=mcpToggle.IsChecked==true?"MCP On":"MCP Off";
+            mcpToggle.Content=ActualWidth<1000?"":status;
+            mcpToggle.ToolTip=status;
             AutomationProperties.SetName(mcpToggle,"Enable or disable MCP tools");
         }
         UpdateMcpLabel();
@@ -169,7 +171,16 @@ public sealed partial class StudioWindow : Window
         DockPanel.SetDock(mcpSettings,Dock.Bottom);
         sidebarLayout.Children.Add(mcpToggle);
         sidebarLayout.Children.Add(mcpSettings);
-        SizeChanged+=(_,_)=>support.Content=ActualWidth<1000?"♥":"GitHub Support";
+        mcpSettings.ToolTip="MCP settings";
+        SizeChanged+=(_,_)=>{
+            bool compact=ActualWidth<1000;
+            support.Content=compact?"♥":"GitHub Support";
+            mcpSettings.Content=compact?"MCP":"MCP settings";
+            if(compact)mcpSettings.Padding=new Thickness(1,6,1,6);
+            else mcpSettings.ClearValue(PaddingProperty);
+            mcpToggle.Padding=compact?new Thickness(2,7,2,7):new Thickness(10,7,10,7);
+            UpdateMcpLabel();
+        };
 
         var back=BuildHistoryButton();
         DockPanel.SetDock(back,Dock.Bottom);

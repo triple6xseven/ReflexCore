@@ -26,7 +26,15 @@ public static class StudioChromeHeadingWitness
         Tree(window).OfType<T>().SingleOrDefault(item =>
             item.IsVisible && AutomationProperties.GetName(item) == name);
 
-    static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    // Paired-only commands and unapproved saves stay collapsed until the user can act.
+    static Button Command(Window window, string name) =>
+        Tree(window).OfType<Button>().SingleOrDefault(item => AutomationProperties.GetName(item) == name);
+
+    static void Press(Button button)
+    {
+        if (!button.IsVisible || !button.IsEnabled) throw new InvalidOperationException("Command unavailable: " + button.Content);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
 
     // The existing machine registration must never be replaced. Start the
     // production pairing receiver directly after the read-only host check.
@@ -58,14 +66,17 @@ public static class StudioChromeHeadingWitness
 
     static bool CheckWindowSummary(Window window, int tabs, bool refresh, ref int stage)
     {
-        var pair = Find<Button>(window, "Connect Chrome");
-        var update = Find<Button>(window, "Refresh summary");
-        var cancel = Find<Button>(window, "Cancel check");
-        var forget = Find<Button>(window, "Forget pairing");
+        var pair = Tree(window).OfType<Button>().SingleOrDefault(button =>
+            button.IsVisible && AutomationProperties.GetAutomationId(button) == "AgentChrome");
+        var update = Command(window, "Refresh summary");
+        var cancel = Command(window, "Cancel check");
+        var forget = Command(window, "Forget pairing");
         if (pair == null || update == null || cancel == null || forget == null) return false;
         if (stage == 1)
         {
-            if (pair.IsEnabled == refresh || update.IsEnabled != refresh || forget.IsEnabled != refresh)
+            if (!pair.IsEnabled || !Equals(pair.Content, refresh ? "Media Hunter" : "Connect Chrome") ||
+                update.IsEnabled != refresh || forget.IsEnabled != refresh ||
+                update.IsVisible != refresh || forget.IsVisible != refresh || cancel.IsVisible)
                 throw new InvalidOperationException("Unexpected Studio pairing state on startup.");
             Press(refresh ? update : pair);
             stage = 2;
@@ -85,12 +96,30 @@ public static class StudioChromeHeadingWitness
             {
                 if (update.IsEnabled || forget.IsEnabled)
                     throw new InvalidOperationException("Registration was mistaken for a verified pairing.");
+                var code = Find<TextBox>(window, "Browser pairing code").Text;
+                var studio = (StudioWindow)window;
+                studio.SelectPage(8);
+                studio.UpdateLayout();
+                var back = Find<Button>(window, "Show pairing code");
+                if (back == null) throw new InvalidOperationException("Overview lost the pending connection.");
+                Press(back);
+                studio.UpdateLayout();
+                if (Find<TextBox>(window, "Browser pairing code")?.Text != code)
+                    throw new InvalidOperationException("Returning to the check changed the active code.");
+                var draft = Find<TextBox>(window, "Ask Reflex");
+                var original = draft.Text;
+                var data = new DataObject();
+                data.SetText(code);
+                var paste = new DataObjectPastingEventArgs(data, false, DataFormats.UnicodeText);
+                draft.RaiseEvent(paste);
+                if (!paste.CommandCancelled || draft.Text != original || Find<TextBlock>(window, "Task input guidance") == null)
+                    throw new InvalidOperationException("A private code was accepted as an Agent task.");
                 Press(cancel);
                 stage = 3;
             }
             return stage == 3 && !cancel.IsEnabled && pair.IsEnabled && !update.IsEnabled && !forget.IsEnabled &&
                 Find<TextBox>(window, "Browser pairing code") == null &&
-                Find<TextBlock>(window, "Browser connection")?.Text == "Check cancelled or expired.";
+                Find<TextBlock>(window, "Browser connection")?.Text == "Check cancelled.";
         }
         if (refresh && stage == 2 && cancel.IsEnabled)
         {
@@ -100,7 +129,7 @@ public static class StudioChromeHeadingWitness
         }
         if (stage == 3 && !cancel.IsEnabled && update.IsEnabled)
         {
-            if (Find<TextBlock>(window, "Browser connection")?.Text != "Check cancelled or expired." ||
+            if (Find<TextBlock>(window, "Browser connection")?.Text != "Check cancelled." ||
                 !String.IsNullOrEmpty(Find<TextBlock>(window, "Browser window result")?.Text))
                 throw new InvalidOperationException("Cancellation did not retire the pending inspection.");
             Press(update);
@@ -136,23 +165,24 @@ public static class StudioChromeHeadingWitness
             stage = 6;
             return false;
         }
-        return stage == 6 && pair.IsEnabled && !update.IsEnabled && !forget.IsEnabled;
+        return stage == 6 && pair.IsEnabled && Equals(pair.Content, "Connect Chrome") && !update.IsEnabled && !forget.IsEnabled;
     }
 
     static bool CheckImageSelection(Window window, ref int stage)
     {
-        var review = Find<Button>(window, "Review Chrome image");
-        var cancel = Find<Button>(window, "Cancel check");
-        var save = Find<Button>(window, "Save image\u2026");
-        var queue = Find<Button>(window, "Queue image\u2026");
-        var automatic = Find<Button>(window, "Set up auto collection\u2026");
+        var review = Command(window, "Review Chrome image");
+        var cancel = Command(window, "Cancel check");
+        var save = Command(window, "Save image\u2026");
+        var queue = Command(window, "Queue image\u2026");
+        var automatic = Command(window, "Set up auto collection\u2026");
         // Expansion updates IsVisible during layout. Use the existing dispatcher deadline for all controls.
         if (review == null || cancel == null || save == null || queue == null || automatic == null) return false;
         if (!Tree(window).OfType<Expander>().Any(e => e.IsVisible && Equals(e.Header, "Media Hunter queue")))
             throw new InvalidOperationException("The media queue is missing.");
         if (stage == 1)
         {
-            if (!review.IsEnabled || save?.IsEnabled == true || queue.IsEnabled || automatic.IsEnabled)
+            if (!review.IsEnabled || save.IsEnabled || queue.IsEnabled || automatic.IsEnabled ||
+                save.IsVisible || queue.IsVisible || automatic.IsVisible)
                 throw new InvalidOperationException("The paired Studio did not require a fresh selection.");
             Press(review);
             stage = 2;
@@ -289,6 +319,9 @@ public static class StudioChromeHeadingWitness
                             var section = Tree(window).OfType<Expander>().SingleOrDefault(element =>
                                 element.IsVisible && Equals(element.Header, header));
                             if (section == null) return;
+                            if (expectedTabs > 0 && !refresh && !reviewImage &&
+                                (section.IsExpanded || Find<Button>(window, "Connect Chrome") == null))
+                                throw new InvalidOperationException("Connect Chrome must be visible before expanding setup.");
                             section.IsExpanded = true;
                             stage = 1;
                         }
