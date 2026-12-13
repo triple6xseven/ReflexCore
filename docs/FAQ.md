@@ -1,5 +1,7 @@
 # ReflexCore FAQ
 
+**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe)** · [Add-ons](WINDOWS-DOWNLOADS.md#add-ons) · [Get Media Hunter](CHROME-LOCAL-PAGE.md)
+
 This FAQ covers [Windows Preview 6](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6), a supervised local-first Windows app. Use the [capability catalogue](FEATURES.md) for availability and evidence by feature. Intelligence Bridge 0.4.2 is a separate developer package.
 
 ## What can I do with ReflexCore today?
@@ -12,7 +14,7 @@ Download [Preview 6 Setup](https://github.com/triple6xseven/ReflexCore/releases/
 
 ## Why does Chrome need a separate step?
 
-Setup includes the unpacked extension. You decide which Chrome profile to connect. Open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**, then [load and pair it](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio). Reviewing an image, queueing a download and starting a page watch each require your approval.
+Preview 6 includes Media Hunter inside the **ReflexCore Local Page** extension. You decide which Chrome profile to connect. Open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**, then [load and pair it](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio). Reviewing an image, queueing a download and starting a page watch each require your approval.
 
 ## Can I collect and convert images without a model?
 
@@ -56,7 +58,7 @@ The Windows preview is an early alpha for supervised use. Use supported workflow
 
 ## Can ReflexCore play Counter-Strike 1.6?
 
-The published add-on provisions an owned Windows practice lobby with a deterministic Reflex teammate. Supply a compatible CS 1.6 installation. Studio offers **Start local teammate** and **Join Studio server**. Use the displayed direct-connect command if discovery fails. LAN and Favorites visibility have open audit findings. The separately configured Sandboxie spectator is optional for routine play. [CS 1.6 quick start](CS16-QUICK-START.md) · [Preview 4 release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4)
+The published add-on provisions an owned Windows practice lobby with a deterministic Reflex teammate. Supply a compatible CS 1.6 installation. Studio offers **Start local teammate** and **Join Studio server**. Use the displayed direct-connect command if discovery fails. A server can accept a direct connection without appearing in Favorites or LAN. The separately configured Sandboxie spectator is optional for routine play. [CS 1.6 quick start](CS16-QUICK-START.md) · [Preview 4 release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4)
 
 ## Can ReflexCore transfer learned skills between games?
 

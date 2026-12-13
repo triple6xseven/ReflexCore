@@ -1,5 +1,9 @@
 # Intelligence Bridge and Tip-Top
 
+**[Download Intelligence Bridge 0.4.2 for Codex](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+
+**For developers.** Extract the ZIP, then [install the plugin](#install-and-start) from its local marketplace. You need a Windows development checkout and its observer to resume a task. [Release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2)
+
 Tip-Top is the recommended entry point for ReflexCore development in Codex. It recovers one active or blocked structured task in the current enrolled worktree, reads its verified continuation, and prepares the next continuation after the authorized pass.
 
 [Benchmark status and protocol](INTELLIGENCE-BRIDGE-BENCHMARKS.md) documents the functional evidence and the planned controlled productivity comparison.

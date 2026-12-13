@@ -1,14 +1,20 @@
 # ReflexCore
 
-ReflexCore is a local-first Windows app for finding files, collecting images and running supervised desktop tasks. Studio lets you preview a supported operation, choose its scope and see what the Rust runtime verified. Start with a folder on your PC. Add Chrome or a local model when you need it.
+**[Download ReflexCore for Windows][setup]** · [Add-ons](#add-ons) · [Quick start](#your-first-task) · [Release notes][release] · [SHA-256][hashes]
 
-**[Download ReflexCore for Windows][setup]** · [Release notes][release] · [SHA-256 checksum][hashes]
+Windows 11 x64 · Preview 6 · Unsigned alpha. [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open) before running it.
 
-**Windows Preview 6** · **Windows 11 x64** · **Early alpha** · `0.7.1-alpha.2-windows.6`
+Find files, save images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
 
-[First tasks](docs/WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6) · [Install or update](docs/WINDOWS-DOWNLOADS.md) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
+## Add-ons
 
-Setup is unsigned. Check its SHA-256 before running it. The [portable ZIP][portable] and [CS 1.6 add-on][addon] are older Preview 4 downloads.
+| I want to… | Download | Get started |
+|---|---|---|
+| Save images with **Media Hunter** | [Included in Windows Setup][setup] | [Connect Chrome in 3 steps](docs/CHROME-LOCAL-PAGE.md) |
+| Resume work in **Codex** | [Intelligence Bridge 0.4.2 ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
+| Try the **CS 1.6** sandbox | [Practice add-on EXE][addon] | [Use the matching Preview 4 build][cs16] |
+
+**Already on Preview 6?** For Media Hunter, open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**. Chrome calls the extension **ReflexCore Local Page**. [Finish connecting](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
 
 ## Your first task
 
@@ -23,14 +29,14 @@ Setup is unsigned. Check its SHA-256 before running it. The [portable ZIP][porta
 ## What you can do with the Windows preview
 
 - **Inspect a folder** for empty files or exact duplicates. For an example that runs through the queue, try **Overview → Quick tasks → Run Agent Demo**, then look in **Queue & History**. [Studio guide](docs/STUDIO.md)
-- **Collect images from Chrome** with the included unpacked extension. Review one image or approve a limited page watch. Set priorities, see progress in the widget and check interrupted downloads. [Connect Chrome and use Media Hunter](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio)
+- **Collect images from Chrome** with the included unpacked extension. Review one image or approve a limited page watch. Set priorities, see progress in the widget and check interrupted downloads. [Connect Chrome and use Media Hunter](docs/CHROME-LOCAL-PAGE.md)
 - **Group files on [Shelf](docs/STUDIO.md#collect-files-on-reflex-shelf)** without moving the originals. Preview a set of names, then [convert eligible WebP images to PNG](docs/STUDIO.md#convert-webp-images) in Batch.
 - **Create a text file in an owned Notepad window** and verify the saved content by reading it back. The workflow requires an interactive foreground editor. [Windows setup and workflow requirements](docs/WINDOWS-DOWNLOADS.md)
 - **Search an indexed folder**, check today's largest log, or save a [Delta checkpoint](docs/FILE-INTELLIGENCE.md#what-changed) to compare file metadata after your next refresh.
 - **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
 - **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
-[Preview 6][release] packages [`8af05c8`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships, which features are experimental and how each result was checked.
+[Preview 6][release] packages [`8af05c8`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
 
 ## File Intelligence
 
@@ -59,7 +65,7 @@ Automated quality assurance is ReflexCore's first commercialization priority. Th
 
 ## Counter-Strike as an experimental environment
 
-Counter-Strike is actively maintained as a test environment for ReflexCore's wider research into observation, bounded actions, outcome verification, and multi-agent coordination. The published add-on provisions official Valve server files for an owned practice lobby. You supply the compatible game. Use **Join Studio server** or the displayed connection command. LAN and Favorites discovery are still open issues. The teammate runs a deterministic controller. Multi-agent and self-play research have their own acceptance boundaries. [Add-on setup][cs16] · [Game integration and limitations](docs/CS16-LOCAL-TEAM.md)
+The CS 1.6 sandbox lets us test observation, decisions and verification in a private match. Local startup and direct join work on the operator's installed setup. Choose **Start local teammate → Join Studio server**. You can [connect directly][cs16] even when the game browser omits the match. The teammate uses a deterministic controller. [Compatibility and optional features](docs/CS16-LOCAL-TEAM.md)
 
 [Watch an existing local teammate demonstration](https://youtu.be/zH8WdD5n7SI). The video also shows the Companion and Studio.
 
@@ -73,7 +79,7 @@ Project Genesis is the planned research and development program for ReflexCore a
 
 ## Project maturity and contribution
 
-The alpha is intended for supervised use with supported workflows. General unattended desktop operation, cross-game learned skill transfer, and production continual learning remain research goals. Follow measurable milestones and unresolved defects in the [roadmap](docs/ROADMAP.md) and [audit register](docs/audit/FINDINGS.json).
+The alpha is intended for supervised use with supported workflows. General unattended desktop operation, cross-game learned skill transfer, and production continual learning remain research goals. [Roadmap](docs/ROADMAP.md) · [Current engineering priorities](docs/audit/TECHNICAL-AUDIT.md#current-triage) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
 
 [Research and collaboration overview](docs/TECHNICAL-OVERVIEW.md) · [Contributing](AGENTS.md) · [Issues](https://github.com/triple6xseven/ReflexCore/issues) · [Security](SECURITY.md) · [Sponsor on GitHub][sponsor] · [Changelog](CHANGELOG.md)
 

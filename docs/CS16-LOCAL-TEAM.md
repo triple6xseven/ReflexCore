@@ -1,12 +1,14 @@
 # Local team play on Dust II
 
-If you're setting this up for the first time, start with the [CS 1.6 Add-on Setup Guide](CS16-QUICK-START.md). This development guide includes source changes after Windows Preview 4, such as managed Reflex matches and the trusted LAN isolation fix. For the published add-on, follow the setup guide. Check the [capability catalogue](FEATURES.md) for availability and qualification.
+**[Download the CS 1.6 add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe)** · [Matching Preview 4 setup guide](CS16-QUICK-START.md) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+
+This is the development guide for an optional local sandbox. The operator confirmed that the installed server starts and accepts a direct connection. Private Reflex matches and the trusted LAN isolation change followed the public Preview 4 add-on. [Check feature availability](FEATURES.md).
 
 In **CS 1.6 & Control**, choose **Private on this PC** or opt into **Show in LAN browser** on a trusted local network. Choose **Start local teammate**. Wait for **Server running**, check the displayed address, then choose **Join Studio server**. During startup, **Start local teammate** stays disabled. Use **Cancel startup** to abandon the request or **Stop local server** once it is running. If LAN admission fails, **Start privately on this PC** starts a loopback lobby. A loopback server can be joined directly on this PC. LAN browser discovery requires an eligible private network and a client that receives its discovery replies. **Launch Sandboxie spectator** starts a separate client using the installed Sandboxie Plus DefaultBox.
 
 During an isolated match, **Server status delayed** can mean Windows temporarily cannot confirm UDP ownership. Studio pauses commands, keeps the game process and checks again. **Stop local server** stays available. A conflicting listener or three consecutive observations of a missing endpoint end the owned session.
 
-If the ordinary private server fails with a conflicting Steam provider, select **Private on this PC (isolated)** and start the same lobby. This optional profile requires Sandboxie Plus and the managed CS 1.6 Integration. The game client still joins outside the server's private box. The selected profile is remembered for private play and for **Start Dev test**. Studio verifies that the exact HLDS process, its bundled Valve provider, and its exclusive loopback endpoint are ready before offering Join.
+**Private on this PC (isolated)** keeps the server in its own Sandboxie Plus box. The game client joins from outside. This profile needs the managed integration. Studio remembers it for private play and **Start Dev test**. Studio verifies the owned process, server libraries and exclusive loopback endpoint before offering Join.
 
 Choose the private server profile, then select **Reflex vs Reflex · 1v1**, **Reflex vs Reflex · 2v2**, or **Custom Reflex teams**. Custom teams remember your last T and CT counts. Both sides currently support one or two Reflex bots. Choose **Start private Reflex match**. Studio verifies the round and both team counts before enabling **Watch match**. Paste the copied command into an open CS client and choose **Spectate**, or join a team to play. The private match keeps a slot for a human player. Local Windows engine tests verified 1v2 and 2v1 through the Studio controls. Live graphical spectator admission still requires independent verification.
 
@@ -18,14 +20,12 @@ When playing through Steam, open CS yourself, select **Copy join command**, and 
 
 Use **Integration & Setup → Check integration** at the bottom of the CS page for a full file audit. The saved result shows the time of the last completed check. **Automatically check integration** is off by default. When on, it can run once per Studio session on that page if the selection or Studio build has changed since the saved result, or if a previous result is unavailable. Full checks can be cancelled. The server validates its required files and ownership at startup regardless of the preference.
 
-If HLDS reports the `filesystem_stdio.dll` assertion at line 84 (`!m_bMounted`), check which Steam provider the engine loads. An installed Windows comparison reproduced the assertion with an unsigned provider from the selected game folder and reached a real round with the existing signed Valve provider. The launcher reports the observed failure and verifies cleanup. Server startup leaves the operator's Steam account and provider configuration alone. See [RC-AUD-039](audit/TECHNICAL-AUDIT.md).
-
 ## Product qualification matrix
 
 | Requirement | Highest qualified stage | Remaining acceptance |
 | --- | --- | --- |
-| Local HLDS startup and Stop | Installed diagnostics and cleanup. Valve HLDS reached a round and stopped cleanly with CS closed in the recovered supported environment. | Retain RC-AUD-039 for failure details and startup beside an ordinary client. |
-| Private join, Favorites and Dev test | Stable private address installed. Dev admission candidate has fixture evidence. | Use an account-independent ordinary client through its supported engine handshake. Verify native browser display, direct admission, Sandboxie, fresh detached frames and real F9 separately. |
+| Private server, direct join and Stop | The operator confirmed local play. [Installed checks](EVIDENCE-OVERVIEW.md#private-cs-16-server-lifecycle) recorded eight ready launches, two deliberate cancellations and ten clean shutdowns. | New client or package combinations require their own checks. |
+| Optional discovery and Dev test | Direct join works independently. The selected LAN profile reached a round but the browser omitted it. Dev admission has fixture evidence. | Check Favorites and LAN visibility separately. Verify automatic Sandboxie admission, the detached view and physical F9 with a compatible client. |
 | Manual server administration | The canonical Servers workflow verifies installation and recovery for pinned Windows dedicated packages. | Qualify remote administration, Internet-hosted operation and an ordinary client independently. |
 | Shared actor and F9 behavior | Draft deterministic view projection passed Pawn fixtures. | Prove shared goal, navigation and recovery behavior on matching actor inputs. Verify real F9 independently. |
 | Multi-Reflex | 2v2 is the largest delivered owner package. An independent 5v5 test recorded ten active actors and a natural round result. | Qualify the larger package transaction and the Studio play flow. |

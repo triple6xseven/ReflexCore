@@ -1,4 +1,8 @@
-# Codex Intelligence Bridge v0.3 development checkpoint
+# Codex Intelligence Bridge
+
+**[Download the Bridge 0.4.2 developer ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+
+[Install Tip-Top and resume a task](TIP-TOP.md#install-and-start). The commands below document developer workflows, including the earlier v0.3 checkpoint protocol.
 
 [Intelligence Bridge benchmarks](INTELLIGENCE-BRIDGE-BENCHMARKS.md) separates historical functional and transport measurements from the prospective controlled productivity study.
 
