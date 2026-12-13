@@ -100,7 +100,7 @@ Review or correct the selected names before saving. Choose a new report filename
 
 Use one local folder with 1–16 direct files and at most 128 entries in all. File names must fit 80 UTF-8 bytes. Subfolders are excluded. Linked inputs, cloud placeholders and files that cannot be verified can prevent a complete check. For duplicates, a same-size group over 1 MiB per file stops the check. A name or size match alone cannot establish equal content. If the folder changes, review the selection and run a fresh check.
 
-The three checks use a bounded command vocabulary. A different request can still match an existing Agent workflow. Choosing a check never grants a follow-up change to a file. The command field does not run free-form instructions. This workflow is in development builds after Preview 5.
+The three checks use a bounded command vocabulary. A different request can still match an existing Agent workflow. Choosing a check never grants a follow-up change to a file. The command field does not run free-form instructions. This workflow ships in [Windows Preview 6](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6).
 
 ## Experimental local folder inspection
 

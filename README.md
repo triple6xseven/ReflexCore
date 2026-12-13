@@ -1,20 +1,20 @@
 # ReflexCore
 
-ReflexCore is a local-first Windows app for finding files, understanding storage and running supervised desktop tasks. File Intelligence gives Studio a reusable view of selected folders. The Rust runtime executes typed skills and records what it verified, with optional local models for supported workflows.
+ReflexCore is a local-first Windows app for finding files, collecting images and running supervised desktop tasks. Studio lets you preview a supported operation, choose its scope and see what the Rust runtime verified. Start with a folder on your PC. Add Chrome or a local model when you need it.
 
-**[Download ReflexCore for Windows][setup]** · [Preview 4 Portable][portable] · [Preview 4 CS 1.6 Add-on][addon]
+**[Download ReflexCore for Windows][setup]** · [Release notes][release] · [SHA-256 checksum][hashes]
 
-**Windows Preview 5** · **Windows 11 x64** · **Early alpha** · `0.7.1-alpha.2-windows.5`
+**Windows Preview 6** · **Windows 11 x64** · **Early alpha** · `0.7.1-alpha.2-windows.6`
 
-[Release notes][release] · [SHA-256 checksums][hashes] · [Getting started](docs/WINDOWS-DOWNLOADS.md) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
+[First tasks](docs/WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6) · [Install or update](docs/WINDOWS-DOWNLOADS.md) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
 
-If your Studio title bar already shows `windows.6`, start with the [Preview 6 quick guide](docs/WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6). It covers folder checks, Chrome pairing, Media Hunter, Shelf, Batch and Delta.
+Setup is unsigned. Check its SHA-256 before running it. The [portable ZIP][portable] and [CS 1.6 add-on][addon] are older Preview 4 downloads.
 
 ## Your first task
 
-1. Run Windows Setup and open **ReflexCore Studio**. The portable ZIP includes the app runtime too. Choose the named Setup executable for a standard installation. GitHub's generated **Source code** archives contain build inputs.
-2. Open **Overview → Quick tasks → Run Agent Demo**. This demo runs on your PC without a model, game, or developer tools.
-3. Open **Queue & History** and select the task to inspect its outcome. Use **Approve selected** for a request awaiting review, **Cancel selected** for pending work, or **Stop task** for active work.
+1. Run **ReflexCore-Setup-win-x64.exe** and open **ReflexCore Studio**. To update a managed Preview 5 installation, close Studio, the tray, widgets and running jobs first. Choose the same installation folder.
+2. Go to **Agent → Try: Find largest files**. Choose **Browse…** and select a local folder with 1–16 files directly inside it.
+3. Choose **Check folder**. Studio lists every file tied for largest, with its size. This read-only check runs without an index, a model or Chrome. [See the supported requests and limits](docs/HANDOFF-FOLDER.md#check-one-folder-without-a-model).
 
 ![ReflexCore Studio Overview showing the navigation and quick-task area](docs/screenshots/studio-current-overview.png)
 
@@ -22,17 +22,19 @@ If your Studio title bar already shows `windows.6`, start with the [Preview 6 qu
 
 ## What you can do with the Windows preview
 
-- **Check a folder** and inspect a report of what the workflow found. Preview an extension rename and review the proposed files before approval. [Studio guide](docs/STUDIO.md)
+- **Inspect a folder** for empty files or exact duplicates. For an example that runs through the queue, try **Overview → Quick tasks → Run Agent Demo**, then look in **Queue & History**. [Studio guide](docs/STUDIO.md)
+- **Collect images from Chrome** with the included unpacked extension. Review one image or approve a limited page watch. Set priorities, see progress in the widget and check interrupted downloads. [Connect Chrome and use Media Hunter](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio)
+- **Group files on [Shelf](docs/STUDIO.md#collect-files-on-reflex-shelf)** without moving the originals. Preview a set of names, then [convert eligible WebP images to PNG](docs/STUDIO.md#convert-webp-images) in Batch.
 - **Create a text file in an owned Notepad window** and verify the saved content by reading it back. The workflow requires an interactive foreground editor. [Windows setup and workflow requirements](docs/WINDOWS-DOWNLOADS.md)
-- **Search indexed folders** in File Intelligence in Windows Preview 5. Browse cached file metadata and review storage without a model. [File Intelligence guide](docs/FILE-INTELLIGENCE.md)
+- **Search an indexed folder**, check today's largest log, or save a [Delta checkpoint](docs/FILE-INTELLIGENCE.md#what-changed) to compare file metadata after your next refresh.
 - **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
 - **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
-The [capability catalogue](docs/FEATURES.md) distinguishes published features, development source, experimental work and the scope of each verification. Preview 5 Setup was built from [`08a0ef4`][windows-source].
+[Preview 6][release] packages [`8af05c8`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships, which features are experimental and how each result was checked.
 
 ## File Intelligence
 
-Choose a folder once, search its indexed metadata, and see which files and directories use space. Refresh on demand or enable live monitoring for that scope. Search and storage views work locally without a model, and indexing leaves source files read-only. Windows Preview 5 includes the File Intelligence workspace. [File Intelligence guide](docs/FILE-INTELLIGENCE.md)
+Choose **File Intelligence → Choose folder… → Start indexing** to search names and review storage. Indexing reads metadata and leaves the source files untouched. Refresh on demand or enable automatic updates for that scope while Studio is open. **Content** searches keywords in a limited sample of text and Markdown files on request. [Search limits and coverage](docs/FILE-INTELLIGENCE.md#search-an-indexed-folder)
 
 On a one-million-entry generated Windows index, common-substring search returned its first page in **8.35 ms p95** through a warm native worker. A separate selective-filter test measured an exact count in **27.91 ms p95** with the optimized plan. Both exclude Studio input and rendering. Exact counts and no-match queries can take substantially longer for other workloads. [Benchmarks and controls](docs/BENCHMARKS.md#file-intelligence-persistent-search-transport) · [Selective exact counts](docs/BENCHMARKS.md#file-intelligence-selective-exact-counts)
 
@@ -63,7 +65,7 @@ Counter-Strike is actively maintained as a test environment for ReflexCore's wid
 
 ## Developer integration
 
-The [MCP guide](docs/MCP.md) documents scoped requests and receipt lookup. [Intelligence Bridge 0.4.2][developer] is a separate developer package for Codex. [Download the Bridge ZIP][developer-zip]. Its Tip-Top workflow recovers an enrolled development task, evidence and a verified next prompt. [Tip-Top guide](docs/TIP-TOP.md)
+The [MCP guide](docs/MCP.md) documents scoped requests and receipt lookup. Preview 6 includes the Codex plugin files. Setup leaves enrollment to the developer. [Intelligence Bridge 0.4.2][developer] remains a [separate developer download][developer-zip]. Its [Tip-Top workflow](docs/TIP-TOP.md) recovers an enrolled development task, evidence and a verified next prompt.
 
 ## Project Genesis
 
@@ -77,13 +79,13 @@ The alpha is intended for supervised use with supported workflows. General unatt
 
 ReflexCore source is [MIT-licensed](LICENSE). See separate [asset attribution](docs/COMPANION-ASSET-LICENSE.md) and [game dependency notices](docs/CS16-INTEGRATION-DEPENDENCIES.md) for third-party components.
 
-[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/ReflexCore-Setup-win-x64.exe
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe
 [addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe
 [cs16]: docs/CS16-QUICK-START.md
 [portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip
-[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.5
-[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/SHA256SUMS.txt
-[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/08a0ef4688084552ce7f3afb05f01958d2e78d31
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/SHA256SUMS.txt
+[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa
 [developer]: https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2
 [developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip
 [wiki]: https://github.com/triple6xseven/ReflexCore/wiki

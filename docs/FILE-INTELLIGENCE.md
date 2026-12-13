@@ -2,19 +2,19 @@
 
 ## Send one search result to Shelf
 
-In the development build, select a local file in **Search** and choose **Add to Shelf**. Studio checks the current metadata. In Shelf, select or create a collection. **Hash and add** authorizes a local read of the selected file. **Dismiss** leaves it out of the collection.
+In Windows Preview 6, select a local file in **Search** and choose **Add to Shelf**. Studio checks the current metadata. In Shelf, select or create a collection. **Hash and add** authorizes a local read of the selected file. **Dismiss** leaves it out of the collection.
 
-The worker resolves the row against its committed scope and generation and checks the path, volume, file identity, size, attributes and timestamps. It checks the generation again after hashing. If the file or observation changes, refresh the scope and make a new selection. The reference lasts up to 24 hours. Only ordinary local files up to 64 MiB with a unique link and an eligible path are supported. A fresh digest describes the bytes observed at handoff. The earlier metadata scan did not check those bytes. The index receives no file content or digest. Preview 5 predates Shelf.
+The worker resolves the row against its committed scope and generation and checks the path, volume, file identity, size, attributes and timestamps. It checks the generation again after hashing. If the file or observation changes, refresh the scope and make a new selection. The reference lasts up to 24 hours. Only ordinary local files up to 64 MiB with a unique link and an eligible path are supported. A fresh digest describes the bytes observed at handoff. The earlier metadata scan did not check those bytes. The index receives no file content or digest.
 
 ## What changed?
 
-On the development branch, open **File Intelligence**, select an indexed folder and choose **What changed?**. Type a short name and use **Save checkpoint**. After you run **Refresh scope**, choose **Compare changes**. With **Compare on refresh** checked, Studio can also compare newly committed observations for the selected scope after you open the checkpoint in this session. It starts no scans. This control is separate from Live monitoring.
+In Windows Preview 6, open **File Intelligence**, select an indexed folder and choose **What changed?**. Type a short name and use **Save checkpoint**. After you run **Refresh scope**, choose **Compare changes**. With **Compare on refresh** checked, Studio can also compare newly committed observations for the selected scope after you open the checkpoint in this session. It starts no scans. This control is separate from Live monitoring.
 
 Reflex Delta compares the checkpoint with a newer observation of the same identified root. Both times and coverage refer to indexed observations. A missing entry is a difference between two snapshots. An identity found under another name can be a hard link, so both names remain uncertain. A changed identity at the same path counts as a replacement. A metadata change does not establish a content edit.
 
 The summary covers all changes within the supported scope. Inspect up to 200 changed entries and up to 20 direct directory size changes. Logical bytes count each file identity once. Incomplete coverage or unreliable identities can suppress size totals. Free space, physical allocation and the process responsible for a change cannot be inferred.
 
-One checkpoint per scope fits up to 20,000 files and 4 MiB of serialized metadata in the existing local database. A save replaces the previous checkpoint only after confirmation and successful commit. **Forget checkpoint…** removes this metadata. It leaves the indexed folder alone. No file copies, recovery of old contents, model or MCP connection are required. Preview 5 predates Delta.
+One checkpoint per scope fits up to 20,000 files and 4 MiB of serialized metadata in the existing local database. A save replaces the previous checkpoint only after confirmation and successful commit. **Forget checkpoint…** removes this metadata. It leaves the indexed folder alone. No file copies, recovery of old contents, model or MCP connection are required.
 
 ### Match Batch outputs
 
@@ -28,17 +28,19 @@ The local worker checks each receipt against the Windows user and run, the selec
 
 Batch verified the image when it wrote the PNG. Delta only compares metadata. An independent edit that preserves observed metadata may be undetectable. For a fresh content check use **Check saved results** in Reflex Batch. One local list holds up to 16 outputs. The entire Delta request must fit 64 KiB. Expired, mixed, invalid or oversized lists are refused as a unit. The correlation is displayed in Studio. No receipts, filenames or list IDs are added to shared activity.
 
-File Intelligence is a Windows Studio workspace for searching a saved local metadata index and reviewing storage. Windows Preview 5 includes this workspace. The public Windows Preview 4 predates it. [Download Preview 5 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5/ReflexCore-Setup-win-x64.exe).
+## Search an indexed folder
 
-1. In Studio, open **File Intelligence**, select **Index folder or drive…**, and choose a folder on a fixed local drive.
+[Windows Preview 6 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe) includes File Intelligence, Content, Shelf and Reflex Delta. Indexing reads metadata from folders you select. Content searches, hashing a file for Shelf and opening a verified folder in Explorer each require an explicit action.
+
+1. Choose **File Intelligence → Choose folder…**, review a folder on a fixed local drive and select **Start indexing**. **Enter a folder or drive path** lets you type a path instead.
 2. Wait for the first snapshot. Use **Search** for a filename or combine the extension, file type, location, size, and date filters. Select a sort order and browse the results by page.
 3. Use **Storage** for the largest indexed files and directories, file-type totals and recent files. Use **Activity** for the scan counts and **Statistics & Settings** for scope coverage, index size and management.
 
-In current development builds, use **Choose folder…**, review the selected folder, and select **Start indexing**. Type in **Search by name** as soon as the first snapshot is available. Expand **Filters** for exact names, file types, location, size, and dates. **Show in Explorer** verifies the selected result and opens its containing folder. Use **Enter a folder or drive path** to enter a fixed drive or folder directly.
+Type in **Search by name** as soon as the first snapshot is available. Expand **Filters** for exact names, file types, location, size and dates. **Show in Explorer** verifies the selected result and opens its containing folder.
 
 Select a result to inspect fresh metadata or copy the displayed path. The containing folder action requires a match between the cached and current file identity and metadata. Studio never opens a result file on its own.
 
-In development builds with Agent indexed search, open **Agent** and enter
+For indexed search in **Agent**, enter
 **Find file README.md** for an exact name or **Find filenames containing notes**
 for a substring. Preview the request, choose an indexed folder, then select
 **Search and verify**. Agent independently checks up to five matching files
@@ -79,7 +81,7 @@ exercise the ranked result. The [native Agent checks](../tasks/Test-AgentIndexed
 cover the day boundaries, scope isolation, ties, stale and partial
 snapshots, size and timestamp changes, and same-path replacement.
 
-Development builds with **Content** offer explicit whole-word search in the
+Use **Content** in Preview 6 for an explicit whole-word search in the
 selected indexed folder. Enter one to eight distinct keywords and choose
 **Search content**. A file must contain all the keywords. The search samples
 the first 16 indexed TXT and Markdown files ordered by indexed entry ID and

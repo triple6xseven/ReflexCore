@@ -7,7 +7,7 @@
         {
           "slug": "Home",
           "title": "ReflexCore Wiki",
-          "summary": "ReflexCore is a local-first AI agent runtime for Windows. The public alpha delivers supervised desktop automation. The Wiki links to downloads, versioned capabilities, native runtime design and verified experiments.",
+          "summary": "[Download Windows Preview 6](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6) for supervised desktop tasks. Check a local folder, search an index or collect images from a Chrome page you approve. Start with **Agent → Try: Find largest files**. No model or browser extension is needed for this check.",
           "sources": [
             "README.md",
             "docs/INTEGRATION.md"
@@ -16,12 +16,47 @@
         {
           "slug": "Getting-Started",
           "title": "Getting Started",
-          "summary": "Download the Windows preview, launch Studio and use an ordinary supervised desktop workflow. Game dependencies, local models and the developer plugin are optional.",
+          "summary": "[Download Setup and SHA256SUMS.txt](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6) for Windows 11 x64. Check the SHA-256 before running the unsigned installer. Upgrading a managed Preview 5 installation? Close Studio, widgets, the tray and running jobs, then select the existing folder. In Studio, look for `windows.6` in the title bar.",
           "sources": [
             "docs/WINDOWS-DOWNLOADS.md#download-and-open",
+            "docs/WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6",
+            "docs/WINDOWS-DOWNLOADS.md#windows-preview-6",
             "docs/WINDOWS-DOWNLOADS.md#choose-the-dependencies-you-need",
             "docs/CS16-QUICK-START.md#join-directly-when-favorites-does-not-list-the-match",
             "README.md#your-first-task"
+          ]
+        },
+        {
+          "slug": "Agent-Folder-Checks",
+          "title": "Agent folder checks",
+          "summary": "In **Agent**, choose **Try: Find largest files → Browse… → Check folder**. Use 1–16 direct local files. The result includes every tie. For other tasks, type **Find empty files** or **Group duplicates in this folder** and choose **Preview task**. For an indexed folder use **Find largest log today → Search and verify**.",
+          "sources": [
+            "docs/STUDIO.md#check-a-small-folder",
+            "docs/HANDOFF-FOLDER.md#check-one-folder-without-a-model",
+            "docs/FILE-INTELLIGENCE.md#search-an-indexed-folder"
+          ]
+        },
+        {
+          "slug": "Chrome-and-Media-Hunter",
+          "title": "Chrome and Media Hunter",
+          "summary": "Open **Agent → Chrome window summary → Extension setup and repair**. Copy the extension path, load it in your chosen Chrome profile and return to Studio to pair. Review one image before queueing it. Use the widget to track transfers, change priorities or inspect an interrupted save. Page watches require separate approval.",
+          "sources": [
+            "docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio",
+            "docs/CHROME-LOCAL-PAGE.md#save-one-image-from-chrome",
+            "docs/CHROME-LOCAL-PAGE.md#media-hunter-queue-and-recovery",
+            "docs/CHROME-LOCAL-PAGE.md#automatically-collect-images-from-one-page",
+            "docs/CHROME-LOCAL-PAGE.md#find-saved-images-by-subject"
+          ]
+        },
+        {
+          "slug": "Shelf-and-Batch",
+          "title": "Shelf and Batch",
+          "summary": "Use **Add to Shelf** on a verified image, choose a collection and confirm **Add here**. In Shelf, select a supported static WebP and choose **Add to Batch**. Check destination names in **Preview conversion**, then choose **Convert to PNG**. The original stays in place. An embedded ICC profile prevents conversion.",
+          "sources": [
+            "docs/STUDIO.md#collect-files-on-reflex-shelf",
+            "docs/STUDIO.md#convert-webp-images",
+            "docs/STUDIO.md#recheck-saved-batch-results",
+            "docs/FILE-INTELLIGENCE.md#send-one-search-result-to-shelf"
           ]
         },
         {
@@ -55,9 +90,12 @@
         {
           "slug": "File-Intelligence",
           "title": "File Intelligence",
-          "summary": "Windows Preview 5 includes local metadata search, storage review, scan progress and per-scope automatic updates. Select an owned folder to start.",
+          "summary": "Choose a local folder to index, search by name or check a limited sample of text files for keywords. Save a Delta checkpoint before a build, then refresh and compare. A checkpoint holds metadata and cannot restore files.",
           "sources": [
             "docs/FILE-INTELLIGENCE.md",
+            "docs/FILE-INTELLIGENCE.md#search-an-indexed-folder",
+            "docs/FILE-INTELLIGENCE.md#what-changed",
+            "docs/FILE-INTELLIGENCE.md#match-batch-outputs",
             "docs/FILE-INTELLIGENCE-REFERENCES.md"
           ]
         },
