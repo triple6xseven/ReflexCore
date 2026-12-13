@@ -483,9 +483,20 @@ public sealed partial class StudioWindow
         BuildPlayReplays(diagnostics);
         var advanced = new Expander { Header = "Advanced fixtures and Shared Control" };
         var fixture = new StackPanel { Margin = new Thickness(8) };
-        fixture.Children.Add(Detail("Shared Control is separate from teammate play. Physical input pauses it. Press F12 or Ctrl+Alt+P to stop."));
+        var permission = Detail("Only for private practice with consenting participants. Keep F9 in Manual. Physical input pauses Shared Control. Press F12 or Ctrl+Alt+P to stop.");
+        fixture.Children.Add(permission);
         var fixtureButtons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        Add(fixtureButtons, "Open Shared Control tools", () => Tool("lab"));
+        Add(fixtureButtons, "Open Shared Control tools", () =>
+        {
+            string target = csLobby.PracticeBinding();
+            if (target.Length == 0)
+            {
+                permission.Text = "Join the private Studio server, choose a team and connect your player. Leave F9 in Manual. Shared Control requires consent from everyone present.";
+                return;
+            }
+            permission.Text = "Only the selected private player is eligible. A different player, session or life requires reopening the tool. Press F12 or Ctrl+Alt+P to stop.";
+            Tool("lab:" + target);
+        });
         Add(fixtureButtons, "Open advanced plant fixture", () => Tool("practice"));
         fixture.Children.Add(fixtureButtons);
         advanced.Content = fixture;

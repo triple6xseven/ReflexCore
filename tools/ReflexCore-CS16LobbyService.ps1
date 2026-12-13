@@ -129,6 +129,24 @@ function Set-SelectedPlayerLink([string]$Request,[string]$Addons,[string]$Sessio
                 }catch{$reply.state='keys_unavailable';return $reply}
             }
             if((Get-ConnectedLobbyPlayer $client $Addons $SessionId) -ne $user -or (Test-InlineLobbyCancelled)){return $reply}
+            # Attach the optional legacy tool only to this confirmed ordinary client.
+            # Missing window details must not prevent a normal player connection.
+            if(!$ShowLan){
+                try{
+                    $client.Refresh()
+                    $reply.studio_pid=[string]$OwnerProcessId
+                    $reply.studio_created=[string]$OwnerCreationFileTime
+                    $reply.worker_pid=[string]$PID
+                    $worker=[Diagnostics.Process]::GetCurrentProcess()
+                    try{$reply.worker_created=[string]$worker.StartTime.ToUniversalTime().ToFileTimeUtc()}
+                    finally{$worker.Dispose()}
+                    $reply.client_pid=[string]$client.Id
+                    $reply.client_created=[string]$started.ToFileTimeUtc()
+                    $reply.client_window=[string]$client.MainWindowHandle.ToInt64()
+                    $reply.client_port=[string]$actor.host_port
+                    $reply.mode='connected'
+                }catch{$reply.mode='unavailable'}
+            }
         }
         $reply.written=[DateTime]::UtcNow.ToString('o')
         Write-InlineLobbyFile (Join-Path $Addons 'pilot-link.txt') "$SessionId $mode"

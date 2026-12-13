@@ -1,5 +1,7 @@
 ## Unreleased
 
+- [Shared Control](docs/STUDIO.md#shared-control-in-private-practice) checks the selected private player, window and session before input. A second client with the same executable name cannot inherit the selection.
+
 - [Handoff reports](docs/HANDOFF-FOLDER.md) can be published in deep local folders across the Windows 260-unit path boundary. An existing report still wins a name collision.
 
 - [Recover an interrupted model load](docs/NEURAL-MANAGED-EXECUTION.md#interrupted-model-loads) without repeating the request when the provider already confirmed completion. The Model Console text test now respects shared admission and Stop.

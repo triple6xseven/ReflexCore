@@ -8,7 +8,8 @@ param(
     [ValidateRange(0,5)][int]$CaptureDelaySec = 5,
     [ValidateRange(1,30)][int]$FocusWaitSec = 20,
     [string]$RequestId = '',
-    [string]$DecisionFile = ''
+    [string]$DecisionFile = '',
+    [string]$PracticeBinding = ''
 )
 $ErrorActionPreference = 'Stop'
 if((-not [string]::IsNullOrEmpty($DecisionFile)) -and $Action -notin @('Plan','Navigate')) { throw 'DecisionFile is allowed only with -Action Plan or -Action Navigate.' }
@@ -45,8 +46,9 @@ namespace ReflexCore.LocalVision {
       try {using(Process p=Process.GetProcessById((int)pid))return Allowed(p.ProcessName);}
       catch {return false;}
     }
-    public static byte[] ForegroundJpeg(int requestedWidth) {
+    public static byte[] ForegroundJpeg(int requestedWidth, Func<IntPtr,bool> permitted) {
       IntPtr hwnd=GetForegroundWindow(); if(hwnd==IntPtr.Zero)throw new Exception("No active window");
+      if(permitted!=null && !permitted(hwnd))throw new Exception("Selected practice window is no longer active.");
       uint pid;GetWindowThreadProcessId(hwnd,out pid);if(pid==0)throw new Exception("No active process");
       string name;
       using(Process process=Process.GetProcessById((int)pid)) name=process.ProcessName;
@@ -58,6 +60,7 @@ namespace ReflexCore.LocalVision {
       using(Bitmap original=new Bitmap(w,h,PixelFormat.Format24bppRgb)) {
         using(Graphics source=Graphics.FromImage(original))
           source.CopyFromScreen(pos.X,pos.Y,0,0,new Size(w,h),CopyPixelOperation.SourceCopy);
+        if(GetForegroundWindow()!=hwnd || (permitted!=null && !permitted(hwnd)))throw new Exception("Window changed during observation.");
         int tw=Math.Min(requestedWidth,w),th=Math.Max(1,(int)Math.Round((double)h*tw/w));
         using(Bitmap small=new Bitmap(tw,th,PixelFormat.Format24bppRgb)) {
           using(Graphics g=Graphics.FromImage(small)) {
@@ -92,7 +95,7 @@ namespace ReflexCore.LocalVision {
 $loadedCapture = 'ReflexCore.LocalVision.Capture' -as [type]
 if ($null -eq $loadedCapture) {
     Add-Type -TypeDefinition $cs -ReferencedAssemblies @('System.Drawing.dll','System.dll') -ErrorAction Stop
-} elseif ($null -eq $loadedCapture.GetMethod('ForegroundJpeg') -or $null -eq $loadedCapture.GetMethod('SelfTest')) {
+} elseif ($null -eq $loadedCapture.GetMethod('ForegroundJpeg',[type[]]@([int],[Func[IntPtr,bool]])) -or $null -eq $loadedCapture.GetMethod('SelfTest')) {
     throw 'Previously loaded Capture type is incompatible; start a fresh PowerShell process.'
 }
 # ReflexCore 0.4.5: pure deterministic action gate. NEVER runs model-generated commands.
@@ -285,7 +288,16 @@ if ($Action -eq 'Navigate') {
     }
     Write-Host '[ReflexCore] GAME FOCUSED. Capturing one frame.' -ForegroundColor Green
 }
-$image=[ReflexCore.LocalVision.Capture]::ForegroundJpeg($ImageWidth)
+$owner=$null
+try {
+    $permitted=$null
+    if ($PracticeBinding) {
+        Add-Type -Path (Join-Path $PSScriptRoot "ReflexCore-PracticeTarget.cs") -ReferencedAssemblies System.dll,System.Core.dll,System.Web.Extensions.dll
+        $owner=[ReflexCore.SharedControl.PracticeTarget]::Bind($PracticeBinding)
+        $permitted=[Delegate]::CreateDelegate([Func[IntPtr,bool]],$owner,'Allows')
+    }
+    $image=[ReflexCore.LocalVision.Capture]::ForegroundJpeg($ImageWidth,$permitted)
+} finally { if ($owner) { $owner.Dispose() } }
 Write-Host ('[ReflexCore] Screenshot in RAM: '+$image.Length+' bytes. Sending to LOCAL Ollama.')
 # Use a small output budget and a stable, concise policy prompt.
 if ($Action -eq 'Navigate') {

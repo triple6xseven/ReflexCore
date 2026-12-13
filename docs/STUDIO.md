@@ -96,6 +96,12 @@ Start with [Getting Started](WINDOWS-DOWNLOADS.md) for Preview 6. See the [scree
 
 **CS 1.6 & Control** runs the owned loopback lobby in the Play section. Choose **Start local teammate**, open the client, join T or CT and press **H** in the game. Stop and restart stay in the same workspace. Learning shows the server's acknowledged mode and policy. New fits remain inactive pending independent comparison. Vision offers selected-window capture and an optional detached stream. Offline Practice and Shared Control are available from the advanced section. See the [owned lobby qualification](CS16-PLAYABLE-TEAMMATE.md) for tested behavior and limits.
 
+### Shared Control in private practice
+
+Only use this experimental tool with everyone’s consent. In **CS 1.6 & Control**, join the private Studio server, choose a team and use **Connect Reflex to CS 1.6**. Keep F9 in **Manual**. Open **Diagnostics & Replays → Advanced fixtures and Shared Control → Open Shared Control tools**. Opening it does not start playback. Return to the same player window before the action starts. Press **F12** or **Ctrl+Alt+P** to stop.
+
+If the player, life, client window or server changes, close the tool and open it again from Studio. A missing, stale or disconnected selection blocks input. LAN sessions, spectators and a standalone script launch do not grant control. Ordinary play is independent. A Windows fixture exercised the checks with two hidden windows and no real input. The final Windows foreground check and operating system dispatch are separate operations.
+
 The primary launcher opens a WPF window at **Overview**. **Agent** and **Queue & History** are native WPF workspaces. The remaining runtime panels and workflow configuration dialogs reuse the existing authorized WinForms handlers in the same process. Appearance and Companion & Widgets retain their native WPF workspaces. The .NET Framework 4.8 host uses the .NET SDK's C# compiler and keeps the original single-instance routing.
 
 - **Overview** shows the local queue state, the current task when present, recent activity and the latest terminal evidence. **Ask Reflex** previews supported folder checks and extension changes before submission.
