@@ -124,8 +124,34 @@ fn private_bytes(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let file = scope::open_for_readback(path).map_err(|_| Fault::PreconditionFailed)?;
     bounded(file, limit).map_err(|_| Fault::PreconditionFailed)
 }
-fn private_json<T: serde::de::DeserializeOwned>(path: &Path, limit: u64) -> Result<T> {
-    decode(&private_bytes(path, limit)?)
+// Bind the bytes this worker decodes to the exact request claimed by Tray.
+// A queued review cannot acquire RUN authority by changing the manifest.
+fn approved_request(id: &str, manifest: &[u8], bytes: &[u8], proof: &str) -> Result<Request> {
+    let mode = match manifest {
+        b"RUN\nverify-handoff.ps1" => "RUN",
+        b"REVIEW\nverify-handoff.ps1" => "REVIEW",
+        _ => return Err(Fault::PreconditionFailed),
+    };
+    let mut hash = Sha256::new();
+    hash.update(format!("reflexcore.handoff.approval.v1\n{id}\n{mode}\n"));
+    hash.update(bytes);
+    if proof != format!("{:x}", hash.finalize()) {
+        return Err(Fault::PreconditionFailed);
+    }
+    let request: Request = decode(bytes)?;
+    if request.checklist_sha256.is_none() {
+        return Err(Fault::PreconditionFailed);
+    }
+    Ok(request)
+}
+
+fn queued_request(id: &str) -> Result<Request> {
+    let root = std::env::current_dir().map_err(|_| Fault::Infrastructure)?;
+    let proof =
+        std::env::var("REFLEXCORE_HANDOFF_APPROVAL").map_err(|_| Fault::PreconditionFailed)?;
+    let manifest = private_bytes(&root.join(format!("data/bridge/running/{id}.job")), 256)?;
+    let bytes = private_bytes(&root.join(format!("data/private/handoff/{id}.json")), 16384)?;
+    approved_request(id, &manifest, &bytes, &proof)
 }
 fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     serde_json::from_slice(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes))
@@ -373,7 +399,8 @@ fn write_report(
     }
     *summary = Some(
         json!({"ready":ready,"present":counts[0],"missing":counts[1],
-        "mismatched":counts[2],"unreadable":counts[3],"changed":counts[4]}),
+        "mismatched":counts[2],"unreadable":counts[3],"changed":counts[4],
+        "report_sha256":format!("{:x}", Sha256::digest(&encoded))}),
     );
     if incomplete {
         Err(Fault::EffectUnknown)
@@ -457,12 +484,7 @@ pub(crate) fn run(args: &[String]) -> std::result::Result<(), Box<dyn Error>> {
     let result = (|| {
         cancel()?;
         let req = match args {
-            [mode] if mode == "--queued" && task.is_some() => private_json(
-                &std::env::current_dir()
-                    .map_err(|_| Fault::Infrastructure)?
-                    .join(format!("data/private/handoff/{id}.json")),
-                16384,
-            )?,
+            [mode] if mode == "--queued" && task.is_some() => queued_request(&id)?,
             [folder, checklist, report] if task.is_none() => Request {
                 folder: folder.into(),
                 checklist: checklist.into(),

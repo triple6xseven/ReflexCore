@@ -340,16 +340,18 @@ namespace ReflexCore.Bridge
                          ((row.Receipt.skill.adapter=="winforms" && (row.Task=="uia" || row.Task=="uia-background")) ||
                           (row.Receipt.skill.adapter=="notepad" && (row.Task=="notepad" || row.Task=="visual"))))))
                         throw new ArgumentException("Task unavailable for this operation.");
-                    if(row.Task=="composition")return new {task_id=id,state=row.State=="pending"?"pending_approval":row.State,next_action=row.State=="pending"?"approve_in_studio":row.Receipt==null?"wait_for_status":"review_result",receipt=row.Receipt};
-                    if(row.Task!="handoff")return new {task_id=id,state=row.State,next_action="review_result",
+            if(row.Task!="handoff" && row.Task!="composition")return new {task_id=id,state=row.State,next_action="review_result",
                         receipt=row.Receipt,workflow=new {id=row.Receipt.skill.skill_id,version=row.Receipt.skill.skill_version}};
                     string state=row.State;
-                    if(state=="pending" && row.SubmissionMode=="REVIEW")
+                    if(state=="pending")
                         state=row.ApprovalRecorded?"queued":"pending_approval";
                     var next=state=="pending_approval"?"approve_in_studio":
                         new[]{"queued","pending","running","stopping"}.Contains(state)?"wait_for_status":"review_result";
+            if(row.Task=="composition")return new {task_id=id,state,next_action=next,receipt=row.Receipt};
                     string verdict=row.Receipt!=null && row.Receipt.handoff!=null?
                         (row.Receipt.handoff.ready?"ready":"needs_attention"):null;
+                    // Keep the private report fingerprint local to Studio and queue history.
+                    if(row.Receipt!=null && row.Receipt.handoff!=null)row.Receipt.handoff.report_sha256=null;
                     return new {task_id=id,state,next_action=next,receipt=row.Receipt,folder_verdict=verdict,
                         workflow=new {id="verify_handoff",version=1}};
                 default: throw new ArgumentException("Unknown tool.");

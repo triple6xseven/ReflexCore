@@ -734,7 +734,7 @@ namespace ReflexCore.Control
             string task=row.Task=="composition"?"Compose text":row.Task=="uia-background"?"UI Automation (background)":
                 row.Task=="uia"?"UI Automation":row.Task=="notepad"?"Notepad":row.Task=="visual"?"Notepad + model":
                 row.Task=="handoff"?"Verify a Handoff Folder":row.Task=="rename"?"Rename Extensions":"Local task";
-            string status=pending?(approved || row.SubmissionMode=="RUN"?"Queued":"Awaiting approval"):
+            string status=pending?(approved || (row.SubmissionMode=="RUN" && row.Task!="handoff" && row.Task!="composition")?"Queued":"Awaiting approval"):
                 row.State=="running"?(row.Progress!=null && (row.Progress.Contains("artifact.verify_saved_text") ||
                     row.Progress.Contains("artifact.verify_derived"))?"Verifying":"Executing"):
                 row.State=="stopping"?"Stopping":row.State=="completed"?(verified?"Verified":"Completed without verification"):
@@ -781,6 +781,16 @@ namespace ReflexCore.Control
             if(command=="approve"){
                 if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
                 try {
+                    var check=queue.ReviewHandoff(id);
+                    if(check!=null){
+                        string review="Check this folder and create a new report?"+Environment.NewLine+Environment.NewLine+
+                            "Folder: "+check.Folder+Environment.NewLine+"Checklist: "+check.Checklist+Environment.NewLine+
+                            "Report: "+check.Report+Environment.NewLine+"Checklist SHA-256: "+check.ChecklistSha256;
+                        if(MessageBox.Show(DialogOwner,review,"Approve folder check",MessageBoxButtons.OKCancel,
+                            MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return "Approval cancelled.";
+                        if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
+                        return queue.ApproveHandoff(id,check)?"Approved this folder check.":"The check changed. Review it again.";
+                    }
                     var reviewed=queue.ReviewComposition(id);
                     if(reviewed!=null){
                         if(MessageBox.Show(DialogOwner,CompositionReview(reviewed),"Approve composition",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)
@@ -788,9 +798,10 @@ namespace ReflexCore.Control
                         if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
                         return queue.ApproveComposition(id,reviewed)?"Approved this composition.":"Request changed. Review it again.";
                     }
+                    return queue.Request(id,command)?"Request sent to the task supervisor.":
+                        "This request is unavailable or changed. Cancel an outdated request and submit it again.";
                 }catch(IOException){return "Request unavailable or already approved.";}
                  catch(UnauthorizedAccessException){return "Request unavailable or already approved.";}
-                return queue.Request(id,command)?"Request sent to the task supervisor.":"The task status has changed.";
             }
             if(command=="cancel")return queue.Request(id,command)?"Cancellation requested.":"The task status has changed.";
             if(command=="report" || command=="continue"){

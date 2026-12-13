@@ -43,12 +43,24 @@ namespace ReflexCore.Bridge
         public int mismatched { get; set; }
         public int unreadable { get; set; }
         public int changed { get; set; }
+        // Optional for historical summaries. Only digest-bound files can be opened as current evidence.
+        public string report_sha256 { get; set; }
         internal bool IsComplete()
         {
             var counts=new[]{present,missing,mismatched,unreadable,changed};
             if(counts.Any(value=>value<0 || value>1024))return false;
             int total=counts.Sum();
             return total>0 && total<=1024 && ready==(present==total);
+        }
+    }
+    public sealed class HandoffReview
+    {
+        public readonly string Folder, Checklist, Report, ChecklistSha256;
+        internal readonly string Digest;
+        internal HandoffReview(FolderResultLink link,string digest)
+        {
+            Folder=link.folder;Checklist=link.checklist;Report=link.report;
+            ChecklistSha256=link.checklist_sha256;Digest=digest;
         }
     }
     public sealed class FolderResultLink
@@ -195,16 +207,101 @@ namespace ReflexCore.Bridge
             return Submit("compose-text",false,new JavaScriptSerializer().Serialize(input));
         }
         public string ReviewComposition(string id){
-            if(!ValidId(id) || ReadKind(Path.Combine(bridge,"pending",id+".job"))!="composition")return null;
+            string mode;
+            if(!ValidId(id) || ReadKind(Path.Combine(bridge,"pending",id+".job"),out mode)!="composition" || mode!="REVIEW")return null;
             return ReadPrivateInput(id);
         }
-        string ReadPrivateInput(string id){
-            var info=new FileInfo(HandoffInput(id));
-            if(!info.Exists || info.Length>24576 || (info.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Invalid private request");
-            return File.ReadAllText(info.FullName);
+        static string ReadUtf8(string path,int limit)
+        {
+            if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException("Linked request");
+            using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            using(var reader=new BinaryReader(file)){
+                var bytes=reader.ReadBytes(limit+1);
+                if(bytes.Length>limit)throw new IOException("Oversized request");
+                try{return new UTF8Encoding(false,true).GetString(bytes);}
+                catch(DecoderFallbackException e){throw new IOException("Invalid request encoding",e);}
+            }
         }
+        string ReadPrivateInput(string id){return ReadUtf8(HandoffInput(id),24576);}
         static string Digest(string text){
             using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text))).Replace("-","").ToLowerInvariant();
+        }
+#if REFLEX_QUEUE_COMMIT_FIXTURE
+        public static Action<string> BeforeApprovalPublication;
+#endif
+        bool PublishApproval(string id,string digest)
+        {
+            Directory.CreateDirectory(requests);
+            var final=Marker(id,"approve");
+            if(File.Exists(final))return false;
+            string stage=final+"."+Guid.NewGuid().ToString("N")+".tmp";
+            bool owned=false;
+            try{
+                using(var file=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                    owned=true;
+                    var bytes=Encoding.ASCII.GetBytes(digest);
+                    file.Write(bytes,0,bytes.Length);
+                    file.Flush(true);
+#if REFLEX_QUEUE_COMMIT_FIXTURE
+                    if(BeforeApprovalPublication!=null)BeforeApprovalPublication(id);
+#endif
+                }
+                File.Move(stage,final);
+                owned=false;
+                return true;
+            }finally{if(owned)DeleteMarker(stage);}
+        }
+        static string HandoffPayload(FolderResultLink link)
+        {
+            return new JavaScriptSerializer().Serialize(new {link.folder,link.checklist,link.report,link.checklist_sha256});
+        }
+        static string HandoffDigest(string id,string mode,string payload)
+        {
+            return Digest("reflexcore.handoff.approval.v1\n"+id+"\n"+mode+"\n"+payload);
+        }
+        public HandoffReview ReviewHandoff(string id)
+        {
+            if(!ValidId(id))return null;
+            return InspectHandoff(Path.Combine(bridge,"pending",id+".job"));
+        }
+        HandoffReview InspectHandoff(string path)
+        {
+            string mode,id=IdOf(path);
+            if(!ValidId(id) || ReadKind(path,out mode)!="handoff" || mode==null)return null;
+            var link=ReadFolderResult(id);
+            if(link==null || !Regex.IsMatch(link.checklist_sha256??"",@"\A[0-9a-fA-F]{64}\z") ||
+               new[]{link.folder,link.checklist,link.report}.Any(x=>String.IsNullOrWhiteSpace(x) || x.Any(Char.IsControl)))return null;
+            string payload=ReadUtf8(HandoffInput(id),16384);
+            if(payload!=HandoffPayload(link))return null;
+            return new HandoffReview(link,HandoffDigest(id,mode,payload));
+        }
+        public bool ApproveHandoff(string id,HandoffReview reviewed)
+        {
+            if(!ValidId(id) || reviewed==null)return false;
+            return UnderDecisionLock(id,()=>{
+                var current=ReviewHandoff(id);
+                return current!=null && current.Digest==reviewed.Digest &&
+                    !File.Exists(Marker(id,"cancel")) && PublishApproval(id,current.Digest);
+            });
+        }
+        internal string ClaimHandoff(string path)
+        {
+            var current=InspectHandoff(path);
+            if(current==null || ReadUtf8(Marker(IdOf(path),"approve"),64)!=current.Digest)
+                throw new IOException("Handoff does not match approval");
+            return current.Digest;
+        }
+        bool ApprovalRecorded(string path,string kind)
+        {
+            if(!Requested(path,"approve"))return false;
+            try{
+                if(kind=="handoff"){ ClaimHandoff(path);return true; }
+                if(kind!="composition")return true;
+                string id=IdOf(path);
+                string payload=ReviewComposition(id);
+                return payload!=null && ReadUtf8(Marker(id,"approve"),64)==Digest(id+"\n"+payload);
+            }catch(IOException){return false;}
+             catch(UnauthorizedAccessException){return false;}
         }
         public bool ApproveComposition(string id,string reviewed){
             if(!ValidId(id) || reviewed==null)return false;
@@ -212,15 +309,12 @@ namespace ReflexCore.Bridge
                 if(ReviewComposition(id)!=reviewed)return false;
                 var value=new JavaScriptSerializer().Deserialize<CompositionInput>(reviewed);
                 if(!value.Valid())return false;
-                Directory.CreateDirectory(requests);
-                using(var writer=new StreamWriter(new FileStream(Marker(id,"approve"),FileMode.CreateNew,FileAccess.Write,FileShare.None)))
-                    writer.Write(Digest(id+"\n"+reviewed));
-                return true;
+                return !File.Exists(Marker(id,"cancel")) && PublishApproval(id,Digest(id+"\n"+reviewed));
             });
         }
         internal EditorAttempt ClaimComposition(string path){
             string id=IdOf(path),text=ReadPrivateInput(id),digest=Digest(id+"\n"+text);
-            if(File.ReadAllText(Marker(id,"approve"))!=digest)throw new IOException("Approval changed");
+            if(ReadUtf8(Marker(id,"approve"),64)!=digest)throw new IOException("Approval changed");
             var input=new JavaScriptSerializer().Deserialize<CompositionInput>(text);
             if(!input.Valid())throw new IOException("Invalid approved request");
             var attempt=EditorAttempt.ForComposition(input);
@@ -230,7 +324,7 @@ namespace ReflexCore.Bridge
         }
         public string SubmitHandoff(string folder,string checklist,string report)
         {
-            return Submit("verify-handoff",true,new JavaScriptSerializer().Serialize(new {folder,checklist,report}));
+            return SubmitFolderCheck(new FolderResultLink{folder=folder,checklist=checklist,report=report});
         }
         string ResultLink(string id) { return Path.Combine(Path.GetDirectoryName(bridge),"private","folder-results",id+".json"); }
         string InterruptionEvidence(string id) { return Path.Combine(history,"recovery",id+".json"); }
@@ -245,9 +339,25 @@ namespace ReflexCore.Bridge
         }
         public string SubmitFolderCheck(FolderResultLink link,bool run=true)
         {
-            var json=new JavaScriptSerializer();
-            return Submit("verify-handoff",run,
-                json.Serialize(new {link.folder,link.checklist,link.report,link.checklist_sha256}),json.Serialize(link));
+            if(link==null)throw new ArgumentNullException("link");
+            // Freeze the caller's fields without mutating a reusable draft.
+            link=new FolderResultLink{folder=link.folder,checklist=link.checklist,report=link.report,
+                checklist_sha256=link.checklist_sha256,old_extension=link.old_extension,new_extension=link.new_extension};
+            if(link.checklist_sha256==null){
+                if((File.GetAttributes(link.checklist)&FileAttributes.ReparsePoint)!=0)
+                    throw new IOException("Linked checklist");
+                using(var file=File.OpenRead(link.checklist))
+                using(var sha=SHA256.Create()){
+                    if(file.Length>512*1024)throw new IOException("Checklist exceeds the supported size");
+                    link.checklist_sha256=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","");
+                }
+            }
+            string input=HandoffPayload(link),resultLink=new JavaScriptSerializer().Serialize(link);
+            if(!Regex.IsMatch(link.checklist_sha256??"",@"\A[0-9a-fA-F]{64}\z") ||
+                new[]{link.folder,link.checklist,link.report}.Any(x=>String.IsNullOrWhiteSpace(x) || x.Any(Char.IsControl)) ||
+                Encoding.UTF8.GetByteCount(input)>16384 || Encoding.UTF8.GetByteCount(resultLink)>16384)
+                throw new ArgumentException("Cannot review this folder request");
+            return Submit("verify-handoff",run,input,resultLink);
         }
         public FolderResultLink ReadFolderResult(string id)
         {
@@ -277,6 +387,7 @@ namespace ReflexCore.Bridge
             string id=DateTime.UtcNow.ToString("yyyyMMddHHmmssfff",System.Globalization.CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N");
             string dest=Path.Combine(pending,id+".job");
             string staging=dest+".tmp";
+            bool approved=false;
             try{
                 if(input!=null){
                     var privatePath=HandoffInput(id);
@@ -289,8 +400,12 @@ namespace ReflexCore.Bridge
                     using(var writer=new StreamWriter(new FileStream(linkPath,FileMode.CreateNew,FileAccess.Write,FileShare.None))){writer.Write(resultLink);}
                 }
                 File.WriteAllText(staging,(run?"RUN":"REVIEW")+"\n"+task+".ps1");
+                if(run && task=="verify-handoff" && input!=null){
+                    approved=PublishApproval(id,HandoffDigest(id,"RUN",input));
+                    if(!approved)throw new IOException("Conflicting handoff approval");
+                }
                 File.Move(staging,dest);
-            }catch{if(input!=null)DeleteMarker(HandoffInput(id));if(resultLink!=null)DeleteMarker(ResultLink(id));throw;}
+            }catch{if(approved)DeleteMarker(Marker(id,"approve"));if(input!=null)DeleteMarker(HandoffInput(id));if(resultLink!=null)DeleteMarker(ResultLink(id));throw;}
             finally{if(File.Exists(staging))File.Delete(staging);}
             return id;
         }
@@ -371,7 +486,7 @@ namespace ReflexCore.Bridge
                     found=new QueueEntry{
                         Id=id,Task=KindOfScript(lines[1]),SubmissionMode=lines[0],
                         State=state=="running" && Requested(path,"cancel")?"stopping":state,
-                        ApprovalRecorded=state=="pending" && Requested(path,"approve"),Receipt=receipt,
+                        ApprovalRecorded=state=="pending" && ApprovalRecorded(path,KindOfScript(lines[1])),Receipt=receipt,
                         Verification=receipt==null?"not_confirmed":receipt.verification,Reason=receipt==null?"":receipt.reason
                     };
                 }
@@ -416,7 +531,11 @@ namespace ReflexCore.Bridge
         bool RequestLocked(string id,string command,string marker)
         {
             string name=id+".job";
-            if(command=="approve" && File.Exists(Path.Combine(bridge,"pending",name)) && ReadKind(Path.Combine(bridge,"pending",name))=="composition")return false;
+            if(command=="approve"){
+                string mode;
+                var kind=ReadKind(Path.Combine(bridge,"pending",name),out mode);
+                if(mode==null || kind=="composition" || kind=="handoff")return false;
+            }
             if(!File.Exists(Path.Combine(bridge,"pending",name)) &&
                 !(command=="cancel" && File.Exists(Path.Combine(bridge,"running",name))))return false;
             Directory.CreateDirectory(requests);
@@ -578,9 +697,7 @@ namespace ReflexCore.Bridge
             if(ValidId(id) && Directory.Exists(requests)){
                 DeleteMarker(Marker(id,"cancel")); DeleteMarker(Marker(id,"approve"));
             }
-            var files=new DirectoryInfo(history).GetFiles().Where(f=>ValidId(IdOf(f.Name)) && Terminal(f.Extension.TrimStart('.')))
-                .OrderByDescending(f=>f.Name,StringComparer.Ordinal).Skip(HistoryLimit);
-            foreach(var file in files){
+            foreach(var file in RecentTerminals(dest).Skip(HistoryLimit)){
                 file.Delete();
                 string retired=IdOf(file.Name);
                 DeleteMarker(ResultLink(retired));
@@ -702,6 +819,16 @@ namespace ReflexCore.Bridge
         static bool Terminal(string state){
             return state=="completed" || state=="cancelled" || state=="failed" || state=="interrupted";
         }
+        IEnumerable<FileInfo> RecentTerminals(string published=null)
+        {
+            if(!Directory.Exists(history))return Enumerable.Empty<FileInfo>();
+            // Finish writes a new terminal record just before the move. IDs only date
+            // the request, which can wait for review longer than the entire history.
+            return new DirectoryInfo(history).EnumerateFiles()
+                .Where(f=>ValidId(IdOf(f.Name)) && Terminal(f.Extension.TrimStart('.')))
+                .OrderByDescending(f=>String.Equals(f.FullName,published,StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(f=>f.LastWriteTimeUtc).ThenByDescending(f=>f.Name,StringComparer.Ordinal);
+        }
         public bool DeleteHistory(string id,string state)
         {
             if(!ValidId(id) || !Terminal(state))return false;
@@ -721,8 +848,8 @@ namespace ReflexCore.Bridge
             foreach(string state in new[]{"running","pending","history"}){
                 bool ended=state=="history";
                 string dir=ended?history:Path.Combine(bridge,state);
-                var paths=Files(dir,ended?"*":"*.job");
-                paths=ended?paths.OrderByDescending(x=>x,StringComparer.Ordinal):paths.OrderBy(x=>x,StringComparer.Ordinal);
+                var paths=ended?RecentTerminals().Select(f=>f.FullName):
+                    Files(dir,"*.job").OrderBy(x=>x,StringComparer.Ordinal);
                 int shown=0;
                 foreach(string path in paths){
                     string id=IdOf(path);
@@ -751,7 +878,7 @@ namespace ReflexCore.Bridge
                         }
                     }catch(IOException){}
                     result.Add(new QueueEntry{Id=id,Task=kind,State=label,Progress=progress,SubmissionMode=mode,
-                        ApprovalRecorded=label=="pending" && Requested(path,"approve"),Verification=receipt==null?"not_confirmed":receipt.verification,
+                        ApprovalRecorded=label=="pending" && ApprovalRecorded(path,kind),Verification=receipt==null?"not_confirmed":receipt.verification,
                         Reason=receipt==null?"":receipt.reason,Receipt=receipt});
                     if(++shown==100)break;
                 }

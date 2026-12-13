@@ -120,7 +120,7 @@ try{
     $sources=@('Queue','Supervisor','Tray','ResourceCounters','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
     $assembly=Join-Path $fixture 'QueueFixture.dll'
     $references=@('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Management.dll','System.Web.Extensions.dll')
-    if($CrashDuringTerminalMove){
+    if($CrashDuringTerminalMove -or $Mcp){
         $compilerParameters=New-Object CodeDom.Compiler.CompilerParameters
         $compilerParameters.CompilerOptions='/define:REFLEX_QUEUE_COMMIT_FIXTURE'
         $compilerParameters.OutputAssembly=$assembly
@@ -520,6 +520,30 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
     [IO.File]::WriteAllText((Join-Path $folder $unicode),'test')
     $good=(Get-FileHash -LiteralPath (Join-Path $folder $unicode)).Hash
     if($Mcp){
+        # No worker may see a partial digest, even when the owner clicks Run next.
+        $manual=$type.GetMethod('StartPending',[Reflection.BindingFlags]'Instance,NonPublic')
+        $job=[ReflexCore.Bridge.CompositionInput]::new()
+        $job.version=1;$job.goal='editor.derive_copy';$job.editor='winforms-background'
+        $job.destination=Join-Path $folder 'blocked-copy.txt';$job.suffix=' draft'
+        $stagedId=$store.SubmitComposition($job)
+        $probe=[pscustomobject]@{observed=$false}
+        [ReflexCore.Bridge.QueueStore]::BeforeApprovalPublication=[Action[string]]{
+            param($publishing)
+            $final=$store.Marker($stagedId,'approve')
+            $stage=@([IO.Directory]::GetFiles((Split-Path $final),"$stagedId.approve.*.tmp"))
+            Require ($publishing -ceq $stagedId -and $stage.Count -eq 1 -and !(Test-Path -LiteralPath $final)) 'Partially written approval became visible'
+            [void]$manual.Invoke($tray,@($true))
+            Require (Test-Path -LiteralPath (Join-Path $bridge "pending/$stagedId.job")) 'Tray claimed an unpublished approval'
+            $probe.observed=$true
+        }
+        try{
+            Require ($store.ApproveComposition($stagedId,$store.ReviewComposition($stagedId))) 'Approval failed to publish'
+        }finally{[ReflexCore.Bridge.QueueStore]::BeforeApprovalPublication=$null}
+        Require ($probe.observed -and [IO.File]::ReadAllText($store.Marker($stagedId,'approve')) -cmatch '^[0-9a-f]{64}$') 'Incomplete approval'
+        Require ($store.Request($stagedId,'cancel')) 'Could not stop the staged request'
+        $stopped=Terminal-Job $stagedId
+        Require ($stopped.outcome -ceq 'cancelled' -and !(Test-Path -LiteralPath $job.destination)) 'Publication fixture executed'
+        Write-Host 'Composition review marker appeared only after close. Manual run preserved the pending task.'
         foreach($f in 'ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs','ReflexCore-Queue.cs'){
             Copy-Item -LiteralPath (Join-Path $root "tools/$f") -Destination (Join-Path $fixture "tools/$f")
         }
@@ -562,11 +586,15 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             $historyDir=Join-Path $bridge 'queue-history'
             [void][IO.Directory]::CreateDirectory($pendingDir)
             [void][IO.Directory]::CreateDirectory($runningDir)
-            $inert=@(1..101|ForEach-Object {'20260101000000000-'+('{0:x32}' -f $_)})
+            $inert=@(1..100|ForEach-Object {'20260101000000000-'+('{0:x32}' -f $_)})
             foreach($id in $inert){
                 [IO.File]::WriteAllText((Join-Path $pendingDir "$id.job"),"REVIEW`nverify-handoff.ps1")
             }
-            $exact=$inert[100]
+            Checklist @(@{path='absent'})
+            $proposal=[ReflexCore.Bridge.FolderResultLink]::new()
+            $proposal.folder=$folder;$proposal.checklist=$list;$proposal.report=Join-Path $fixture 'not-run.json'
+            $exact=$store.SubmitFolderCheck($proposal,$false)
+            Require (!$proposal.checklist_sha256) 'Submission changed the caller draft'
             $pendingPath=Join-Path $pendingDir "$exact.job"
             $runningPath=Join-Path $runningDir "$exact.job"
             $terminalPath=Join-Path $historyDir "$exact.cancelled"
@@ -583,7 +611,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                         !(Test-Path -LiteralPath $marker)) 'MCP wrote a contended cancellation'
                 }finally{$lock.ReleaseMutex()}
             }finally{$lock.Dispose()}
-            Require ($store.Request($exact,'approve')) 'Fixture could not record approval'
+            Require ($store.ApproveHandoff($exact,$store.ReviewHandoff($exact))) 'Fixture could not record approval'
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'queued') 'Approval status was lost'
             [IO.File]::Copy($pendingPath,$runningPath)
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).isError -and
@@ -659,6 +687,8 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                     $review=$store.ReviewComposition($id)
                     Require (!$store.ApproveComposition($id,($review+' '))) 'Accepted changed review'
                     Require ($store.ApproveComposition($id,$review)) 'Could not approve reviewed request'
+                    $waiting=(Invoke-Tool 'get_task_result' @{task_id=$id}).structuredContent
+                    Require ($waiting.state -ceq 'queued' -and $waiting.next_action -ceq 'wait_for_status') 'MCP repeated a completed approval'
                     $r=Terminal-Job $id -Attempt
                     Require ($r.verification -ceq 'verified' -and $r.editor -ceq $mode -and $r.goal -ceq $req.goal) ('Composition failed: '+$r.reason)
                     $actual=(Invoke-Tool 'get_task_result' @{task_id=$id}).structuredContent.receipt
@@ -705,7 +735,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             $savedId=$saved.structuredContent.task_id
             $pending=Invoke-Tool 'get_task_result' @{task_id=$savedId}
             Require ($pending.structuredContent.state -eq 'pending_approval' -and $pending.structuredContent.next_action -eq 'approve_in_studio') 'Missing approval state'
-            Require ($store.Request($savedId,'approve')) 'Saved workflow could not be approved'
+            Require ($store.ApproveHandoff($savedId,$store.ReviewHandoff($savedId))) 'Saved workflow could not be approved'
             $savedReceipt=Terminal-Job $savedId
             $savedResult=Invoke-Tool 'get_task_result' @{task_id=$savedId}
             Require ($savedResult.structuredContent.folder_verdict -eq 'needs_attention') 'Saved workflow lost folder verdict'
@@ -715,7 +745,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             $changed=(Invoke-Tool 'submit_saved_handoff' @{project='reflexcore';preset='release'}).structuredContent
             $changedId=$changed.task_id
             [IO.File]::AppendAllText((Join-Path $presetRoot 'reflexcore.release.json'),' ')
-            Require ($store.Request($changedId,'approve')) 'Changed-checklist job could not be approved for rejection'
+            Require ($store.ApproveHandoff($changedId,$store.ReviewHandoff($changedId))) 'Changed-checklist job could not be approved for rejection'
             $changedReceipt=Terminal-Job $changedId
             Require ($changedReceipt.verification -ne 'verified' -and !(Test-Path -LiteralPath ($store.ReadFolderResult($changedId).report))) 'Edited checklist was accepted after approval'
 
@@ -757,10 +787,35 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             Require ($job.state -eq 'pending_approval') 'MCP did not request approval'
             [void]$pump.Invoke($tray,@())
             Require (!(Test-Path (Join-Path $fixture $argsForCheck.report))) 'MCP executed without approval'
-            Require ($store.Request($id,'approve')) 'Could not approve MCP task'
+            # Keep the original MCP report path empty across both sides of the review boundary.
+            [void]$manual.Invoke($tray,@($true))
+            $pendingFile=Join-Path $bridge "pending/$id.job"
+            Require ((Test-Path -LiteralPath $pendingFile) -and !$store.Request($id,'approve')) 'Run next or generic approval admitted an MCP check'
+            $reviewed=$store.ReviewHandoff($id)
+            $payload=Join-Path $fixture "data/private/handoff/$id.json"
+            $linkFile=Join-Path $fixture "data/private/folder-results/$id.json"
+            $original=[IO.File]::ReadAllText($payload)
+            $previousLink=[IO.File]::ReadAllText($linkFile)
+            $changed=$original.Replace('mcp-report.json','changed.json')
+            Require ($null -ne $reviewed -and $changed -cne $original) 'No exact original review'
+            [IO.File]::WriteAllText($payload,$changed)
+            Require ($null -eq $store.ReviewHandoff($id)) 'Displayed folder data differed from private input'
+            [IO.File]::WriteAllText($linkFile,$previousLink.Replace('mcp-report.json','changed.json'))
+            Require (!$store.ApproveHandoff($id,$reviewed)) 'Stale review approved a changed request'
+            $edited=$store.ReviewHandoff($id)
+            Require ($store.ApproveHandoff($id,$edited)) 'Exact approval rejected'
+            [IO.File]::WriteAllText($payload,$original)
+            [IO.File]::WriteAllText($linkFile,$previousLink)
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$id}).structuredContent.state -ceq 'pending_approval') 'MCP trusted a stale marker'
+            $refused=Terminal-Job $id
+            Require ($refused.outcome -ceq 'failed' -and !(Test-Path (Join-Path $fixture 'changed.json')) -and
+                !(Test-Path (Join-Path $fixture $argsForCheck.report))) 'Changed handoff ran'
+            $id=(Invoke-Tool 'submit_handoff_check' $argsForCheck).structuredContent.task_id
+            Require ($store.ApproveHandoff($id,$store.ReviewHandoff($id))) 'Could not approve MCP task'
             $receipt=Terminal-Job $id
             $result=(Invoke-Tool 'get_task_result' @{task_id=$id}).content[0].text|ConvertFrom-Json
             Require ($receipt.verification -eq 'verified' -and $result.receipt.run_id -eq $id -and $result.receipt.handoff.missing -eq 1 -and $result.receipt.metrics.model_calls -eq 0) 'Wrong MCP handoff receipt'
+            Require (!$result.receipt.handoff.report_sha256) 'MCP exposed the report fingerprint'
             Evaluate (Join-Path $fixture $argsForCheck.report) $receipt @(@{path='absent'}) @('missing') 'Needs attention'
             $argsForCheck.report='mcp-cancelled.json'
             $cancelJob=(Invoke-Tool 'submit_handoff_check' $argsForCheck).content[0].text|ConvertFrom-Json
@@ -832,6 +887,14 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
         $link=$store.ReadFolderResult($task)
         $valid=[ReflexCore.Control.FolderWorkflow]::MatchesReport($link.report,$row.Receipt)
         Require $valid 'Local report did not match its receipt'
+        Require ($row.Receipt.handoff.report_sha256 -ceq (Get-FileHash $link.report).Hash.ToLowerInvariant()) 'Report digest mismatch'
+        $reportBytes=[IO.File]::ReadAllBytes($link.report)
+        try{
+            $altered=[Text.Encoding]::UTF8.GetString($reportBytes).Replace('README.md','CHANGE.md')
+            Require ($altered.Contains('CHANGE.md')) 'Report fixture path missing'
+            [IO.File]::WriteAllText($link.report,$altered)
+            Require (![ReflexCore.Control.FolderWorkflow]::MatchesReport($link.report,$row.Receipt)) 'Same counts hid a changed report'
+        }finally{[IO.File]::WriteAllBytes($link.report,$reportBytes)}
         Require (([ReflexCore.Control.FolderWorkflow]::CanContinue($row.Receipt,$link,$valid)) -eq $ready) 'Readiness gate failed'
         Require ($row.Receipt.handoff.present -eq [int]$ready -and $row.Receipt.handoff.missing -eq [int](!$ready)) 'Wrong card summary'
         if($ready){
