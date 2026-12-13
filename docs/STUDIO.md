@@ -65,7 +65,8 @@ A local caller can opt in to a reference for a verified conversion and pass the 
 1. In **Agent**, choose **Try: Preview WebP → PNG**. Open **Shelf**, select a single WebP and choose **Add to Batch**.
 2. Leave that one **From Shelf** row in **Reflex Batch**. Choose an existing output folder. Adjust the proposed naming and compression there.
 3. Use **Try: Preview WebP → PNG** again, or enter `Prepare a PNG from the selected WebP` in **Ask Reflex** and choose **Preview task**. Review the full destination, dimensions and source size. Changing the request clears its preview.
-4. Choose **Convert to PNG** only if you want to create that file. Studio rechecks the input and destination. If the file exists, choose another name or folder and preview again.
+4. The preview brings the destination and **Convert to PNG** into view together. Choose **Convert to PNG** only if you want that file. Studio rechecks the input and destination. If the file exists, choose another name or folder and preview again.
+5. To return the result to your collection, turn on **Keep verified results on Shelf for 24 hours** before converting. Then use **Check saved results**. In **Show Shelf**, choose the collection and **Import last Batch**. Check the PNG with **Check file** or **Preview image**.
 
 The request uses the item you added from Shelf. Pasting a path or selecting a row in another window cannot substitute for that step. For multiple images or files from a picker, use **Preview conversion** directly in Batch.
 
