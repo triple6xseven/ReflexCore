@@ -383,7 +383,17 @@ impl Witness {
         self.verify_file(file, id)
     }
 
-    fn verify_file(&self, mut file: File, id: scope::FileIdentity) -> Checked<File> {
+    fn verify_file(&self, file: File, id: scope::FileIdentity) -> Checked<File> {
+        self.verify_while(file, id, || Ok(()))
+    }
+
+    fn verify_while(
+        &self,
+        mut file: File,
+        id: scope::FileIdentity,
+        check: impl Fn() -> Checked<()>,
+    ) -> Checked<File> {
+        check()?;
         let metadata = file.metadata().map_err(|_| WRITE)?;
         if metadata.file_attributes() & UNSAFE_ATTRIBUTES != 0
             || metadata.len() != self.bytes
@@ -395,11 +405,13 @@ impl Witness {
         let mut buf = [0; 32768];
         let mut left = self.bytes as usize;
         while left > 0 {
+            check()?;
             let count = left.min(buf.len());
             file.read_exact(&mut buf[..count]).map_err(|_| WRITE)?;
             hash.update(&buf[..count]);
             left -= count;
         }
+        check()?;
         if file.read(&mut [0]).map_err(|_| WRITE)? != 0
             || format!("{:x}", hash.finalize()) != self.sha256
         {

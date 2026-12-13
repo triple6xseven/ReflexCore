@@ -1689,6 +1689,46 @@
       ],
       "repair_status": "fixed",
       "audited_revision": "b49bd7a2b6748d6ae6540d401f0eabe625d00277"
+    },
+    {
+      "id": "RC-AUD-048",
+      "severity": "Medium",
+      "component": "Studio image matching cancellation and vector retention",
+      "classification": "Confirmed defect",
+      "verification_status": "Reproduced with a registered Studio assembly, owned receipts and the pinned local pair. A deterministic journal test covers cancellation during serialization. A full WinML hang is not required for either reproduction.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "ui/StudioWindow.cs",
+          "start": 220,
+          "end": 221
+        },
+        {
+          "file": "ui/BrowserMediaSubjects.cs",
+          "start": 194,
+          "end": 295
+        },
+        {
+          "file": "src/browser_media/journal.rs",
+          "start": 91,
+          "end": 101
+        }
+      ],
+      "observed_behavior": "The header Stop callback ran during a local comparison but the result was presented and the opt-in vector cache changed. The cancellation check before saving also preceded serialization, encryption and sync.",
+      "expected_behavior": "Route Stop to the active comparison and suppress late results. Order a recognized cancellation against the atomic cache commit. Report uncertain worker exit separately.",
+      "evidence": "On Windows with an isolated profile, Stop was clicked at 152 ms while the exact owned rank process was live. A match appeared and the cache changed. The original 13 inputs and queue were unchanged. A serializer that signalled owner loss also published a new cache on the original journal path.",
+      "user_consequence": "A stopped task could continue work and retain vectors despite the stop request.",
+      "reproduction": "Run the header Stop test in Test-MediaSubjects with a separately provisioned model and the journal regression against the former save path.",
+      "smallest_repair": "Propagate header Stop, guard the commit boundary, check cancellation during file verification and confirm the exact worker exit.",
+      "required_regression_test": "Compare header Stop with local cancellation, selection invalidation and owner loss. Require no late rows, unchanged pre-existing cache, no new cache and a successful subsequent request.",
+      "dependencies": [
+        "Supervisor stop",
+        "Queue identities",
+        "Protected local cache",
+        "One-shot Windows ML worker"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "be1d6710eb5d237edee473a4268dbc435a2f3de0"
     }
   ]
 }

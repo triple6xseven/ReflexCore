@@ -108,7 +108,7 @@ pub(super) fn clear_cache(journal: &Journal) -> Checked<Value> {
             return Err(CACHE_ERROR);
         }
         if !cache.images.is_empty() {
-            journal.save_subject_cache(&Cache::empty(), true)?;
+            journal.save_subject_cache(&Cache::empty(), true, None)?;
             let checked = journal.subject_cache::<Cache>()?.ok_or(ERROR)?;
             if !checked.valid() || !checked.images.is_empty() {
                 return Err(ERROR);
@@ -175,9 +175,9 @@ fn rank(journal: &Journal, request: Search, stop: &watch::Receiver<()>) -> Check
     let jobs = selected(journal, &request.ids)?;
     active(stop)?;
     let home = std::env::var_os("LOCALAPPDATA").ok_or(ERROR)?;
-    let package = model::Package::open(Path::new(&home))?;
+    let package = model::Package::open(Path::new(&home), stop)?;
     active(stop)?;
-    let query = package.queries(&request.include, request.exclude.as_deref())?;
+    let query = package.queries(&request.include, request.exclude.as_deref(), stop)?;
     let text_ms = start.elapsed().as_millis();
     active(stop)?;
     let previous = if request.remember {
@@ -199,7 +199,8 @@ fn rank(journal: &Journal, request: Search, stop: &watch::Receiver<()>) -> Check
     let mut encoded = 0;
     for job in &jobs {
         active(stop)?;
-        let Ok((parent, mut file)) = job.checked_publication() else {
+        let Ok((parent, mut file)) = job.publication_while(|| active(stop)) else {
+            active(stop)?;
             unavailable.push(&job.id);
             continue;
         };
@@ -211,6 +212,7 @@ fn rank(journal: &Journal, request: Search, stop: &watch::Receiver<()>) -> Check
                 unavailable.push(&job.id);
                 continue;
             }
+            active(stop)?;
             let ext = Format::from_path(&job.request.output)?.extension();
             let Ok(pixels) = crate::batch::shelf::inventory::subject_pixels(
                 ext,
@@ -227,6 +229,7 @@ fn rank(journal: &Journal, request: Search, stop: &watch::Receiver<()>) -> Check
             }
             active(stop)?;
             let vector = visual.as_ref().ok_or(ERROR)?.image(&pixels)?;
+            active(stop)?;
             encoded += 1;
             cache.insert(&job.sha256, vector);
         }
@@ -249,7 +252,10 @@ fn rank(journal: &Journal, request: Search, stop: &watch::Receiver<()>) -> Check
     active(stop)?;
     let remembered = can_save
         && !rows.is_empty()
-        && (encoded == 0 || journal.save_subject_cache(&cache, replacing).is_ok());
+        && (encoded == 0
+            || journal
+                .save_subject_cache(&cache, replacing, Some(stop))
+                .is_ok());
     active(stop)?;
     Ok(
         json!({"status":"ok","version":model::VERSION,"rows":rows,"unavailable":unavailable,
@@ -258,22 +264,64 @@ fn rank(journal: &Journal, request: Search, stop: &watch::Receiver<()>) -> Check
     )
 }
 
+// Only the dedicated, one-request CLI owns this deadline. A synchronous
+// WinML call may never reach the next cooperative cancellation check.
+fn owner_gone(signal: watch::Sender<()>, done: std::sync::mpsc::Receiver<()>) {
+    if signal.send(()).is_ok()
+        && matches!(
+            done.recv_timeout(Duration::from_secs(5)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        )
+    {
+        std::process::exit(124);
+    }
+}
+
 pub(super) fn run() -> Checked<Value> {
     let request = read_input(io::stdin().lock(), INVALID_SEARCH)?;
     let (signal, stop) = watch::channel(());
+    let (finished, done) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("subject-owner".into())
         .spawn(move || {
             let _ = io::stdin().lock().read(&mut [0u8; 1]);
-            let _ = signal.send(());
+            owner_gone(signal, done);
         })
         .map_err(|_| ERROR)?;
-    rank(&Journal::open()?, request, &stop)
+    let result = rank(&Journal::open()?, request, &stop);
+    drop(finished);
+    result.map_err(|error| {
+        if error == CANCEL {
+            "Image matching cancelled."
+        } else {
+            error
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn held_rank_exits_after_owner_loss() {
+        const CHILD: &str = "REFLEX_SUBJECT_HELD_FIXTURE";
+        if std::env::var_os(CHILD).is_some() {
+            let (signal, _owner) = watch::channel(());
+            let (_busy, done) = std::sync::mpsc::channel();
+            owner_gone(signal, done);
+            panic!("held worker survived its deadline");
+        }
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "browser_media::queue::subjects::tests::held_rank_exits_after_owner_loss",
+            ])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(124));
+    }
 
     #[test]
     fn query_is_bounded_and_cannot_supply_a_path_or_repeat_a_job() {
