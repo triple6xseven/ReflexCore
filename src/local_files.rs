@@ -411,7 +411,19 @@ impl StagedFile {
     }
 
     fn rename_open_file(&mut self, output: &Path, replace: bool) -> io::Result<()> {
-        let name: Vec<_> = output.as_os_str().encode_wide().collect();
+        let mut name: Vec<_> = output.as_os_str().encode_wide().collect();
+        // FileRenameInfo still applies MAX_PATH to an ordinary DOS name.
+        // Rebuild only a validated local path in the stage's own directory.
+        // Never take a device path or a verbatim name from the caller.
+        let _pin;
+        if name.len() >= 260 {
+            let (parent, normal) = target(output)?;
+            if self.path.parent() != Some(&parent.path) {
+                return Err(invalid());
+            }
+            _pin = parent;
+            name = r"\\?\".encode_utf16().chain(normal.as_os_str().encode_wide()).collect();
+        }
         let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
         let mut words = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
         let record = words.as_mut_ptr().cast::<FILE_RENAME_INFO>();

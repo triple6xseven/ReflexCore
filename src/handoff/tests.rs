@@ -232,6 +232,40 @@ fn terminated_stage_cannot_be_adopted_as_new_output() {
 }
 
 #[test]
+fn long_report_keeps_its_identity_and_never_replaces_a_neighbor() {
+    let dir = std::env::temp_dir().join(format!("ReflexHandoff-{}", task_integrity::run_id()));
+    let parent = dir.join("a".repeat(90)).join("b".repeat(90));
+    fs::create_dir_all(&parent).unwrap();
+    let path = parent.join(format!("{}-📄.json", "r".repeat(80)));
+    assert!(path.to_str().unwrap().encode_utf16().count() > 260);
+    let temp = parent.join("stage.tmp");
+    let mut stage = scope::StagedFile::create(temp.clone()).unwrap();
+    stage.file.write_all(b"{}").unwrap();
+    let identity = scope::file_identity(&stage.file).unwrap();
+    stage.publish(&path).unwrap();
+    drop(stage);
+    assert!(!temp.exists());
+    assert!(readback(&path, &identity, b"{}").is_ok());
+
+    // A competing file may appear after we have written the stage.
+    let mut later = scope::StagedFile::create(temp.clone()).unwrap();
+    later.file.write_all(b"[]").unwrap();
+    assert!(later.publish(&path).is_err());
+    let other = parent.join("other");
+    fs::create_dir(&other).unwrap();
+    let redirected = other.join(path.file_name().unwrap());
+    assert!(later.publish(&redirected).is_err());
+    assert!(!redirected.exists());
+    assert!(later
+        .publish(&parent.join(format!("{}. ", "invalid".repeat(12))))
+        .is_err());
+    drop(later);
+    assert!(!temp.exists());
+    assert!(readback(&path, &identity, b"{}").is_ok());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn independent_readback_refuses_identical_bytes_on_another_object() {
     let dir = std::env::temp_dir().join(format!("ReflexHandoff-{}", task_integrity::run_id()));
     fs::create_dir(&dir).unwrap();
