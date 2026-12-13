@@ -1,5 +1,7 @@
 ## Unreleased - Intelligence Bridge and developer QA
 
+- Keep Windows Runtime active across text and image model loading in a single Media Hunter search. The first uncached comparison could terminate its worker before any results appeared.
+
 - Search recent verified Media Hunter saves by subject in **Agent → Media Hunter queue → Match by subject**. Compare an optional exclusion, review matched previews and choose which images to send to Shelf. Local CPU matching needs the optional, separately installed image model. Saving image vectors is off by default.
 
 - Use **Agent → Media Hunter queue → Edit filters** to change an automatic collection without restarting Chrome. Studio rechecks waiting images, keeps the original budget and leaves active saves and published files alone.

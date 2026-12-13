@@ -14,7 +14,9 @@ The smaller pair evaluated an image in 17.45 ms median and 20.69 ms p95. The B/3
 
 Run `powershell.exe -NoProfile -STA -File tasks/Test-MediaSubjects.ps1 -RuntimeRoot <protected-main-root> -ModelSource <verified-model-folder>` on Windows with Node 24. The isolated test uses a loopback source, independently checks every file, rejects replacement under the same name and checks UI cancellation, selection changes, explicit Shelf confirmation and cache clearing. The optional `-Photographs` directory must contain the eight original [scikit-image 0.24.0 samples](https://github.com/scikit-image/scikit-image/tree/v0.24.0/skimage/data) named and SHA-256 pinned in [the test source](../tasks/Test-MediaSubjects.mjs). No network download is part of the test.
 
-Report the 32 photo queries separately. Keep the 0.27 cutoff fixed, including misses and extra matches. Measure the first eight-image encoding separately from subsequent requests that reuse vectors. Each search starts a fresh process. The timer includes model verification, loading and fresh file checks. CPU time is summed across threads. Working set and private bytes are sampled every 20 ms while the process runs. UI latency includes generating previews and observing the result control.
+Report the 32 photo queries separately. Keep the 0.27 cutoff fixed, including misses and extra matches. Measure the first eight-image encoding separately from subsequent requests that reuse vectors. Each search starts a fresh process. The timer includes model verification, loading and fresh file checks. CPU time is summed across threads. Working set and private bytes are sampled every 20 ms while the process runs. The Studio test clears the isolated vector cache before measuring one uncached ranking, generating its preview and observing the result control.
+
+The first protected build of #186 failed local acceptance. The worker faulted in the second Windows ML model load with an access violation in an unloaded module. No ranking latency or accuracy is attributed to that run. Require a verified preview with one freshly encoded image and zero cache hits before accepting a new build.
 
 ## PNG publication and queue
 

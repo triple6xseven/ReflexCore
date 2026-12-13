@@ -45,6 +45,7 @@ pub(super) struct Package {
     _pins: Vec<File>,
     vocab: String,
     projection: Vec<f32>,
+    apartment: Apartment,
 }
 
 impl Package {
@@ -94,11 +95,16 @@ impl Package {
             }
             pins.push(pin);
         }
+        // One package per rank worker. The windows crate caches agile
+        // factories across both loads. Ending the apartment with the text
+        // session can unload WinML before the visual factory is reused.
+        unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| RUNTIME)?;
         Ok(Self {
             dir,
             _pins: pins,
             vocab,
             projection,
+            apartment: Apartment(std::marker::PhantomData),
         })
     }
 
@@ -116,7 +122,7 @@ impl Package {
             return Err("Use different subjects to include and exclude.");
         }
         drop(vocab);
-        let model = Encoder::open(&self.dir.path.join(TEXT))?;
+        let model = Encoder::open(&self.apartment, &self.dir.path.join(TEXT))?;
         let include = model.text(&tokens, &self.projection)?;
         let exclude = exclude
             .map(|ids| model.text(&ids, &self.projection))
@@ -124,8 +130,8 @@ impl Package {
         Ok(Query { include, exclude })
     }
 
-    pub(super) fn visual(&self) -> Checked<Encoder> {
-        Encoder::open(&self.dir.path.join(VISION))
+    pub(super) fn visual(&self) -> Checked<Encoder<'_>> {
+        Encoder::open(&self.apartment, &self.dir.path.join(VISION))
     }
 }
 
@@ -179,22 +185,20 @@ impl Drop for Apartment {
     }
 }
 
-pub(super) struct Encoder {
+pub(super) struct Encoder<'a> {
     session: LearningModelSession,
-    _apartment: Apartment,
+    _apartment: &'a Apartment,
 }
 
-impl Drop for Encoder {
+impl Drop for Encoder<'_> {
     fn drop(&mut self) {
         let _ = self.session.Close();
     }
 }
 
-impl Encoder {
-    fn open(path: &Path) -> Checked<Self> {
+impl<'a> Encoder<'a> {
+    fn open(apartment: &'a Apartment, path: &Path) -> Checked<Self> {
         let path = HSTRING::from(path.to_str().ok_or(MISSING)?);
-        unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| RUNTIME)?;
-        let apartment = Apartment(std::marker::PhantomData);
         let create = || -> windows::core::Result<LearningModelSession> {
             let model = LearningModel::LoadFromFilePath(&path)?;
             let cpu = LearningModelDevice::Create(LearningModelDeviceKind::Cpu)?;
