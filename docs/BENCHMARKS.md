@@ -1,5 +1,15 @@
 # Windows acceptance measurements
 
+## Goal and Flow attribution
+
+Run `powershell.exe -NoProfile -STA -File tasks\Test-FlowAttribution.ps1 -Native <path-to-reflexcore.exe>` on an interactive Windows desktop with Python 3 available through `py -3`. The script creates its own form and private goal memory.
+
+On Windows at `f880163`, a first skill replaced the second skill file. The second text box received the replacement's value. Its event handler restored the original bytes. Checking the path after execution could no longer identify which version ran.
+
+The regression checks the second box during substitution and compares both stored route digests with independently computed SHA-256 values. Separate controls refuse an oversized second document and an invalid path before the first effect. A wide tree and a direct path both stop at three enumerated nodes. An exact root path fits in one slot. A complete tree scan establishes one match with enough capacity. This is a correctness test. It makes no claim about execution speed or learning quality.
+
+The candidate wrote `original` to the second field while `replacement` was present on disk. Two of two history digests matched the original definitions. The whole-tree control visited 73 elements. At the three-element limit the walker visited the root and scheduled two children, then stopped without changing the field. The direct path stopped before inspecting a target. All three size refusals and the invalid selector left the first field untouched.
+
 ## World State frame evidence
 
 The Windows regression suite uses independent RVF1 bytes and controlled

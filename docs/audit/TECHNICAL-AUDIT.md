@@ -6,7 +6,6 @@ The [register](FINDINGS.json) preserves 49 original observations. Start with `re
 
 | Current work | What must hold |
 |---|---|
-| Skill reuse (028, 029, 031) | Use the same Flow definition through verification. Bound every read and UI traversal before queuing work. |
 | Reliability (035, 043) | Distinguish a delayed test process from a response timeout. Preserve the refusal of stale visual evidence. |
 | Distribution (013) | Bind the renderer, avatars and notices to approved artifacts before packaging. |
 
@@ -16,6 +15,8 @@ The [register](FINDINGS.json) preserves 49 original observations. Start with `re
 - **Qualification.** Practice behavior and learning controls (005, 007, 008, 014), a clean Windows integration install (036), independent evaluation (030) and a particular cold or slow model (040) need evidence in their own environments. Keep experiments and promotion closed without separate authorization.
 
 ### Resolved in the current scope
+
+- **Skill reuse (028, 029, 031).** [Each Goal run](../COGNITIVE-RUNTIME.md#what-the-goal-agent-runs) binds execution and reliability history to the selected Flow bytes. A [Windows fixture](../../tasks/Test-FlowAttribution.ps1) checks replacement during execution, manifest size and both direct and whole-tree traversal limits.
 
 - **Usage measurement (034).** [Managed task receipts](../INTELLIGENCE-BRIDGE-BENCHMARKS.md#managed-usage-checks) survive a missing allowance response. Tracking starts off. A failed read cannot give a previous observation a new timestamp.
 

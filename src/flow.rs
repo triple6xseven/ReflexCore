@@ -9,11 +9,14 @@ use std::{
     error::Error,
     fs,
     path::{Path, PathBuf},
-    io::Read,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+mod input;
+pub(crate) use input::{read_manifest, Inputs};
+use input::Prepared;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const REPORT: &str = "data/flow_last_run.json";
@@ -109,6 +112,9 @@ fn validate(flow: &Flow) -> Result<()> {
     if flow.steps.is_empty() {
         return Err("Flow has no steps".into());
     }
+    if flow.steps.len() > input::MAX_STEPS {
+        return Err("Flow exceeds 32768 steps".into());
+    }
     for (idx, step) in flow.steps.iter().enumerate() {
         if !matches!(step.action.as_str(),
             "inspect" | "focus" | "invoke" | "toggle" | "select" |
@@ -122,8 +128,7 @@ fn validate(flow: &Flow) -> Result<()> {
             return Err(format!("Step {}: empty window override", idx + 1).into());
         }
         if let Some(path) = &step.path {
-            let mut parts = path.split('/');
-            if parts.next() != Some("0") || !parts.all(|s| !s.is_empty() && s.parse::<usize>().is_ok()) {
+            if !crate::uia_actions::valid_path(path) {
                 return Err(format!("Step {}: invalid UIA path", idx + 1).into());
             }
         }
@@ -234,13 +239,6 @@ fn save_benchmark_report(dir: &Path, report: &FlowReport, run: &str) -> Result<(
     }
     result?;
     Ok(())
-}
-
-pub(super) fn has_terminal_assertion(bytes: &[u8]) -> bool {
-    std::str::from_utf8(bytes).ok()
-        .and_then(|source| parse_flow(source).ok())
-        .and_then(|flow| flow.steps.last().map(|step| is_assertion(&step.action)))
-        .unwrap_or(false)
 }
 
 fn execute_flow(flow: &Flow, fixture: Option<(&str, u32)>, fixture_ready_us: Option<u128>) -> Result<()> {
@@ -413,9 +411,13 @@ fn demo(execute: bool, count: usize) -> Result<()> {
         println!("[ReflexCore] To run against a temporary test window: flow demo --execute");
         return Ok(());
     }
+    execute_demo(&flow)
+}
+
+fn execute_demo(flow: &Flow) -> Result<()> {
     let started = Instant::now();
     let (fixture, hwnd) = start_fixture(None, false)?;
-    execute_flow(&flow, Some((&hwnd, fixture.child.id())), Some(started.elapsed().as_micros()))
+    execute_flow(flow, Some((&hwnd, fixture.child.id())), Some(started.elapsed().as_micros()))
 }
 
 fn start_fixture(save_to: Option<&Path>, background: bool) -> Result<(FixtureProcess, String)> {
@@ -826,15 +828,10 @@ impl GoalWindow {
         fixture_value_matches(reply)
     }
 
-    pub(crate) fn run_flow(&self, path: &str) -> Result<()> {
-        let mut text = String::new();
-        fs::File::open(path)?.take(2 * 1024 * 1024 + 1).read_to_string(&mut text)?;
-        if text.len() > 2 * 1024 * 1024 { return Err("Flow exceeds 2 MiB".into()); }
-        let flow = parse_flow(&text)?;
-        if flow.window != self.title || flow.steps.iter().any(|step| step.window.is_some() || step.path.is_some()) {
-            return Err("Guarded flows require one window and named selectors".into());
-        }
-        execute_scoped_flow(&flow, Some((&self.hwnd, self.pid)), false, None)
+    pub(crate) fn run_flow(&self, input: &Prepared) -> Result<()> {
+        let flow = &input.flow;
+        input.check_window(&self.title)?;
+        execute_scoped_flow(flow, Some((&self.hwnd, self.pid)), false, None)
     }
 }
 
@@ -860,7 +857,7 @@ pub fn run(args: &[String]) -> Result<()> {
             if command == "validate" && execute {
                 return Err("Validation is read-only; omit --execute".into());
             }
-            let flow = parse_flow(&fs::read_to_string(path)?)?;
+            let flow = parse_flow(&read_manifest(Path::new(path))?)?;
             println!("[ReflexCore] Valid flow: {} steps", flow.steps.len());
             if command == "validate" || !execute {
                 println!("[ReflexCore] Preview only. To perform actions: flow run <file> --execute");
