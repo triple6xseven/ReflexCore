@@ -3,6 +3,7 @@
 pub(super) mod labels;
 #[path = "visual/spatial.rs"]
 mod spatial;
+pub(super) use spatial::{valid_field_label, FieldUnit, MAX_FIELDS};
 use super::{
     elapsed_us, observer, task_integrity, Entity, Fact, FlowLock, Freshness, OwnedFixture,
     Presence, Result, Setup, Stream,
@@ -344,6 +345,13 @@ impl Clock {
         unsafe { QueryPerformanceCounter(&mut counter)? };
         Ok((i128::from(counter) * 10_000_000 / i128::from(self.0)).try_into()?)
     }
+}
+
+pub(super) fn current_capture(captured: i64) -> bool {
+    captured > 0
+        && Clock::start().and_then(|clock| clock.now()).is_ok_and(|now| {
+            captured <= now && now - captured <= MAX_AGE_100NS
+        })
 }
 
 struct Capture {

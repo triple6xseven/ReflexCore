@@ -1,4 +1,4 @@
-//! Focused semantic advice. The provider only returns a closed intent enum.
+//! Focused semantic advice. The provider may only choose from the offered options.
 use super::*;
 use crate::flow::world::{DiskFinding, EXPECTED};
 use crate::skill_registry::composition::{self, OwnedCopyReceipt};
@@ -22,6 +22,9 @@ const MAX_WIRE: usize = 16 * 1024;
 const MAX_PROPOSAL: usize = 256;
 const PORT: u16 = 11434;
 const TRANSPORT: &str = include_str!("focused_transport.ps1");
+
+#[path = "fields.rs"]
+mod fields;
 
 #[cfg(test)]
 #[path = "focused_fixture.rs"]
@@ -167,6 +170,8 @@ enum Status {
     InvalidProposal,
     Oversize,
     Unavailable,
+    MemoryPressure,
+    SettlementUnknown,
     ModelNotLocal,
     Timeout,
     EvidenceExpired,
@@ -516,6 +521,14 @@ fn interpret(
     model: &str,
     stats: &mut ProviderMeasurements,
 ) -> std::result::Result<Selection, Status> {
+    checked_response::<SemanticAnswer>(wire, model, stats).map(|answer| answer.operation.into())
+}
+
+fn checked_response<T: serde::de::DeserializeOwned>(
+    wire: Wire,
+    model: &str,
+    stats: &mut ProviderMeasurements,
+) -> std::result::Result<T, Status> {
     stats.generation_requested = Some(wire.sent);
     stats.provider_ms = wire.request_ms;
     stats.response_headers_ms = wire.header_ms;
@@ -560,9 +573,7 @@ fn interpret(
     if completion.response.len() > MAX_PROPOSAL {
         return Err(Status::Oversize);
     }
-    serde_json::from_str::<SemanticAnswer>(&completion.response)
-        .map(|answer| answer.operation.into())
-        .map_err(|_| Status::InvalidProposal)
+    serde_json::from_str(&completion.response).map_err(|_| Status::InvalidProposal)
 }
 
 fn identify_model(name: &str) -> bool {
@@ -599,6 +610,9 @@ fn explicitly_unsupported(preference: &str) -> bool {
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
+    if matches!(args, [cmd] if cmd == "--reviewed-fields") {
+        return fields::run();
+    }
     const USAGE: &str = "Usage: cognitive focused <case> --model <local-model> [--refresh] [--async-controller] [--profile matching|conflict|capability] [--execute-owned-copy], or cognitive focused example-copy --deterministic-copy";
     let mut args = args.iter().map(String::as_str);
     let (case, preference) = args.next().and_then(sentence).ok_or(USAGE)?;
@@ -1049,6 +1063,7 @@ mod tests {
 
     enum Reply {
         Body(String),
+        Delayed(String),
         Hold(std::sync::mpsc::Receiver<()>),
         WaitForClose,
     }
@@ -1070,11 +1085,84 @@ mod tests {
             sent.store(true, Ordering::Release);
             match reply {
                 Reply::Body(body) => send(&mut generate, "200 OK", &body),
+                Reply::Delayed(body) => {
+                    // Allow several cancellation polls after the server saw the POST.
+                    std::thread::sleep(Duration::from_millis(85));
+                    send(&mut generate, "200 OK", &body)
+                }
                 Reply::Hold(gate) => gate.recv_timeout(Duration::from_secs(8)).unwrap(),
                 Reply::WaitForClose => fixture::expect_close(generate),
             }
         });
         (port, active, handle)
+    }
+
+    #[test]
+    fn managed_calls_separate_preflight_expiry_withdrawal_and_unsettled_replies() {
+        use crate::neural_runtime::campaign::{Ledger, SharedRequest};
+        use ollama::{Submission, managed::{Session as Local, RequestError}};
+        for (detached, terminal) in [(true, true), (true, false), (false, true)] {
+            let root = std::env::temp_dir().join(task_integrity::run_id());
+            let slot = SharedRequest::begin_in(Ledger::open(&root).unwrap(), "focused", MODEL).unwrap();
+            let answer = if terminal {
+                mock_json(r#"{"field":1}"#)
+            } else {
+                json!({"model":"other","done":true}).to_string()
+            };
+            let (port, sent, server) = mock(Reply::Delayed(answer));
+            let mut session = Local::acquire(port).unwrap();
+            let mut state = Submission::default();
+            let output = session.fixture_exchange(
+                slot, &json!({"model":MODEL}).to_string(), Instant::now()+Duration::from_secs(8),
+                || detached && sent.load(Ordering::Acquire),
+                || !sent.load(Ordering::Acquire), &mut state,
+            );
+            fixture::finish(server, port);
+            assert!(sent.load(Ordering::Acquire));
+            let reopened = Ledger::open(&root).unwrap();
+            assert_eq!(reopened.active().unwrap().is_none(), terminal);
+            if terminal {
+                assert_eq!(state, Submission::CompletionReported);
+                if detached {
+                    assert!(matches!(output, Err(RequestError::Cancelled)));
+                } else {
+                    assert!(matches!(output, Ok(Wire { status: WireStatus::Ok, .. })));
+                }
+                SharedRequest::begin_in(reopened, "owned-handoff", MODEL).unwrap().close(true).unwrap();
+            } else {
+                assert!(matches!(output, Err(RequestError::SettlementUnknown)));
+                assert_eq!(state, Submission::EndpointResponded);
+                assert!(SharedRequest::begin_in(reopened, "owned-handoff", MODEL).is_err());
+            }
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn cancelled_catalog_read_never_posts_a_generation() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let signal = stop.clone();
+        let server = std::thread::spawn(move || {
+            let mut tags = fixture::accept(&listener);
+            serve(&mut tags, "GET", "/api/tags");
+            let catalog = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
+                "details":{"format":"gguf","quantization_level":"Q4_K_M"}}]});
+            signal.store(true, Ordering::Release);
+            let data = catalog.to_string();
+            // The caller can already have closed the body.
+            let _ = write!(tags, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}", data.len());
+            listener
+        });
+        let mut submission = ollama::Submission::default();
+        let reply = transport_backend(true, &json!({"model":MODEL}).to_string(), port,
+            Instant::now()+Duration::from_secs(8), |_| stop.load(Ordering::Acquire), &mut submission);
+        assert!(matches!(reply, Err(Status::Cancelled)));
+        assert_eq!(submission, ollama::Submission::NotAttempted);
+        let listener = server.join().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        assert!(matches!(listener.accept(), Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
     }
 
     #[test]

@@ -115,7 +115,7 @@ fn select(
     files: &[Candidate],
     findings: &[Finding],
     pending: &[Tool],
-    port: u16,
+    session: &mut LocalSession,
     deadline: Instant,
     cancelled: &impl Fn() -> bool,
 ) -> AgentResult<(Plan, RequestMetrics)> {
@@ -145,14 +145,7 @@ fn select(
         "options":{"temperature":0,"num_ctx":1024,"num_predict":64,"num_batch":64}
     })
     .to_string();
-    model_reply(
-        "folder-inspection",
-        &request.model,
-        &body,
-        port,
-        deadline,
-        cancelled,
-    )
+    model_reply(Purpose::Inspection, &body, session, deadline, cancelled)
 }
 
 fn admit(plan: Plan, pending: &[Tool]) -> AgentResult<Tool> {
@@ -352,7 +345,7 @@ pub(super) fn run(
     let clock = Instant::now();
     let goal = Goal::parse(&request.brief)?;
     let mut files = draft_inventory(root, boundary)?;
-    let _lease = ollama::lease(port)?;
+    let mut session = LocalSession::acquire(port)?;
     let mut requests = Vec::new();
     let mut findings = Vec::new();
     let mut trace = Vec::new();
@@ -370,7 +363,14 @@ pub(super) fn run(
         }
         eprintln!("reflexcore-inspection-progress:planning");
         let (plan, metrics) = select(
-            &request, &goal, &files, &findings, &pending, port, deadline, &cancelled,
+            &request,
+            &goal,
+            &files,
+            &findings,
+            &pending,
+            &mut session,
+            deadline,
+            &cancelled,
         )?;
         requests.push(metrics);
         if cancelled() {

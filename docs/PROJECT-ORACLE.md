@@ -20,9 +20,20 @@ Text recognition is optional. It uses the local Windows OCR language pack and th
 
 A hidden or minimized source can pause observation. A frame older than 650 ms clears the view even when the capture worker still responds. A completely static window can therefore produce an empty preview until it repaints. Window identity establishes the source of pixels. It says nothing about who operates the service behind that window.
 
+## Find a field
+
+Use the development build with an installed local Ollama model. Try a window that repaints regularly and shows English labels next to numbers, such as **Countdown 19** and **Complete 64%**.
+
+1. Enable **Read text** and **World State**. Leave **Small counters** off.
+2. Expand **Find a field**, choose a goal such as **Time remaining**, then choose **Review fields**. Check the detected labels, units and model. This step runs locally without inference.
+3. Choose **Ask local model** for one suggestion. Only the goal, numbered labels and units go to local Ollama. The model can select a row or decline. Look for its choice, elapsed time and token counts. A thicker outline marks the corresponding number in the preview only after a newer matching observation.
+4. Choose **Cancel proposal** during a request or close the section to withdraw it. An already submitted generation may finish in the background. Changing the goal requires a new review.
+
+If no fields appear, bring the labels and values closer together on one line and wait for two consistent readings. If the scene changes, review the new reading. You can keep observing without a model. A suggestion cannot confirm the value, click the source or change the selected application.
+
 ## Scope of the experiment
 
-This workspace is read-only. It uses [ReflexVision](REFLEXVISION.md#selected-window-capture) and the existing [dispatcher](../ui/VisionFrameDispatch.cs). The picker omits window titles. The viewer keeps pixels in memory, sends no input and contacts no model. Optional [operational logging](../ui/OperationalLog.cs) records bounded lifecycle events without screen content or the selected process name.
+This workspace is read-only. It uses [ReflexVision](REFLEXVISION.md#selected-window-capture) and the existing [dispatcher](../ui/VisionFrameDispatch.cs). The picker omits window titles. The viewer keeps pixels in memory and sends no input. Passive observation never calls a model. Only **Ask local model** submits a reviewed field list. Optional [operational logging](../ui/OperationalLog.cs) records bounded lifecycle events without screen content or the selected process name.
 
 Oracle investigates automation as an experimental mechanism in explicitly authorized environments. Future interaction requires a separately verified private session, fresh observations, scoped capabilities, physical override, Stop and independent effect readback. The research excludes public-game botting, farming, competitive advantage and unattended account progression. Private adapters, service details, proprietary assets, screenshots and raw evaluation data stay outside the public worktree and release packages.
 

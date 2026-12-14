@@ -67,6 +67,7 @@ fn print_help() {
     println!("cognitive route [profile] [goal] [--refresh]");
     println!("cognitive focused <case> --model <local-model> [--refresh] [--async-controller] [--profile matching|conflict|capability] [--execute-owned-copy]");
     println!("cognitive focused example-copy --deterministic-copy");
+    println!("cognitive focused --reviewed-fields  Local field suggestion from one bounded Studio request on stdin");
     println!("world track | world reconcile [matching|mismatching|empty|unrecognized|unreadable] | world observe [empty|matching|mismatching]");
     println!("learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory");
     println!("learning discover (fixture descriptor on stdin) | learning qualify (candidate on stdin) | learning registry | learning models | learning experiment | learning validate <checkpoint-id>");

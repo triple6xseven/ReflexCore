@@ -102,6 +102,14 @@ checks stay intact.
 
 ## B. Focused Reasoning
 
+### Reviewed visual fields
+
+[Oracle](PROJECT-ORACLE.md#find-a-field) uses a separate read-only [Focused request](../src/world/tracking/reconcile/planning/fields.rs). Studio writes one UTF-8 line of at most 4,096 bytes to `cognitive focused --reviewed-fields` and keeps the pipe open. The reply uses `reflexcore.cognitive.reviewed-fields.v1` and the SHA-256 of that exact line without the line feed. A unique request ID, session, generation, sequence, capture clock, model, goal and reviewed labels are bound together. The association digest prevents accidental cross-request attribution. It cannot prove the authenticity of arbitrary caller-supplied pixels.
+
+Only the selected objective and one to six field names with ordinal and unit reach the model. The context limit is 1,024 tokens with at most 896 reported input and 32 output tokens. One generation has at most 45 seconds within a 50-second operation. The result is a field number or zero for refusal. The validator checks completion, model, token counts, proposal schema and range. Only the live Studio owner can associate the suggestion with a still-visible number. A correct structured response alone cannot establish that the choice was useful.
+
+### Owned fixture qualification
+
 The frozen semantic workload passed on the installed
 `qwen3-vl:4b-instruct` under the final operation and verdict contract.
 Qualification covers the owned fixture and fixed English cases, and

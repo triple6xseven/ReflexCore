@@ -34,6 +34,13 @@ internal sealed class WindowTextReader : IDisposable
         public int? right_of { get; set; }
     }
 
+    internal sealed class FieldGroup
+    {
+        public int[] words { get; set; }
+        public int value { get; set; }
+        public string unit { get; set; }
+    }
+
     internal sealed class Layout
     {
         public long? previous { get; set; }
@@ -43,6 +50,7 @@ internal sealed class WindowTextReader : IDisposable
         public int? changed_tiles { get; set; }
         public int? unmatched { get; set; }
         public Anchor[] anchors { get; set; }
+        public FieldGroup[] fields { get; set; }
     }
 
     internal sealed class Reading
@@ -221,6 +229,25 @@ internal sealed class WindowTextReader : IDisposable
             if (a.seen > 1) linkedCount++;
         }
         if (linked && (linkedCount > priorCount || s.unmatched != priorCount - linkedCount)) throw new InvalidDataException();
+        if (s.fields == null || s.fields.Length == 0) return;
+        if (!linked || countersOnly || s.fields.Length > 6) throw new InvalidDataException();
+        var claimed = new System.Collections.Generic.HashSet<int>();
+        foreach (var group in s.fields)
+        {
+            if (group?.words == null || group.words.Length is < 1 or > 3 ||
+                group.unit is not ("number" or "quantity" or "percent")) throw new InvalidDataException();
+            int current = group.value;
+            if (current < 1 || current > s.anchors.Length || !s.anchors[current - 1].number_like ||
+                s.anchors[current - 1].seen < 2 || !claimed.Add(current)) throw new InvalidDataException();
+            for (int k = group.words.Length - 1; k >= 0; --k)
+            {
+                int n = group.words[k];
+                if (n < 1 || n > s.anchors.Length || s.anchors[current - 1].right_of != n ||
+                    s.anchors[n - 1].number_like || s.anchors[n - 1].seen < 2 || !claimed.Add(n))
+                    throw new InvalidDataException();
+                current = n;
+            }
+        }
     }
 
     // A window can stop repainting before OCR finishes. Only expose the
