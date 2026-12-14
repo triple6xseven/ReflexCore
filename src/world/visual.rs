@@ -1,6 +1,8 @@
 //! Read-only ReflexVision observations and World State fixture readback.
 #[path = "visual/labels.rs"]
 pub(super) mod labels;
+#[path = "visual/spatial.rs"]
+mod spatial;
 use super::{
     elapsed_us, observer, task_integrity, Entity, Fact, FlowLock, Freshness, OwnedFixture,
     Presence, Result, Setup, Stream,
@@ -227,6 +229,7 @@ struct Gate {
     captured: i64,
     geometry: Option<Geometry>,
     current: Option<FrameObservation>,
+    layout: Option<spatial::Layout>,
     retired: bool,
 }
 
@@ -240,6 +243,7 @@ impl Gate {
             captured: 0,
             geometry: None,
             current: None,
+            layout: None,
             retired: false,
         }
     }

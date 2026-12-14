@@ -1,0 +1,427 @@
+//! Bounded spatial readback for the existing World State frame gate.
+//! A correspondence relates two observed text boxes. It cannot identify
+//! a control, confer authority, or prove that a quantity or scene is real.
+use super::{labels::Label, FrameObservation, Geometry, MAX_AGE_100NS};
+use serde::Serialize;
+
+const COLS: usize = 16;
+const ROWS: usize = 12;
+const TILES: usize = ROWS * COLS;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Boundary {
+    First,
+    Geometry,
+    Gap,
+    Changed,
+    Prompt,
+    Partial,
+    Compared,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Cue {
+    Reconnect,
+    Inactivity,
+    Retry,
+    Connection,
+}
+
+// The identity is local to the source, generation and OCR reader. "seen"
+// counts consecutive matched observations, not elapsed time or confidence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub(super) struct Anchor {
+    first: u64,
+    ordinal: u8,
+    seen: u32,
+    cell: u8,
+    number_like: bool,
+    // Optional one-based index, within this response only.
+    right_of: Option<u8>,
+}
+
+#[derive(Serialize, Debug)]
+pub(super) struct Delta {
+    previous: Option<u64>,
+    boundary: Boundary,
+    cue: Option<Cue>,
+    cue_word: Option<u8>,
+    changed_tiles: Option<u16>,
+    unmatched: Option<u8>,
+    #[serde(skip)]
+    partial_input: bool,
+    anchors: Vec<Anchor>,
+}
+
+pub(super) struct Layout {
+    frame: FrameObservation,
+    tiles: [u8; TILES],
+    light: bool,
+    cue: Option<Cue>,
+    partial: bool,
+    labels: Vec<Label>,
+    anchors: Vec<Anchor>,
+}
+
+impl Layout {
+    // Read a fixed set of patch means from the frame already borrowed for
+    // OCR. Keep no image, and never use a signature match as positive proof.
+    fn sample(size: Geometry, pixels: &[u8]) -> [u8; TILES] {
+        let w = size.width as usize;
+        let h = size.height as usize;
+        std::array::from_fn(|i| {
+            let mut sum = 0u32;
+            for dy in [1, 3] {
+                let y = ((i / COLS) * 4 + dy) * h / (ROWS * 4);
+                for dx in [1, 3] {
+                    let x = ((i % COLS) * 4 + dx) * w / (COLS * 4);
+                    let offset = 4 * (y * w + x);
+                    let p = &pixels[offset..offset + 3];
+                    sum += u32::from(p[0]) + 2 * u32::from(p[1]) + u32::from(p[2]);
+                }
+            }
+            (sum / 16) as u8
+        })
+    }
+
+    pub(super) fn retain(
+        frame: FrameObservation,
+        delta: Delta,
+        labels: Vec<Label>,
+        light: bool,
+        tiles: [u8; TILES],
+    ) -> Self {
+        Self {
+            frame,
+            light,
+            tiles,
+            labels,
+            anchors: delta.anchors,
+            partial: delta.partial_input,
+            cue: delta.cue,
+        }
+    }
+
+    pub(super) fn compare(
+        old: Option<&Self>,
+        frame: FrameObservation,
+        pixels: &[u8],
+        labels: &[Label],
+        light: bool,
+        partial: bool,
+    ) -> (Delta, [u8; TILES]) {
+        let packet = frame.frame;
+        let tiles = Self::sample(packet.size, pixels);
+        let mut anchors = Vec::with_capacity(labels.len());
+        let mut cue = None;
+        let mut cue_word = None;
+        for (i, label) in labels.iter().enumerate() {
+            let left = neighbor(labels, label);
+            let word = clean(&label.text);
+            let before = left.map(|k| clean(&labels[k].text)).unwrap_or_default();
+            if cue.is_none() {
+                cue = hint(before, word);
+                cue_word = cue.map(|_| (i + 1) as u8);
+            }
+            let col = (label.left + label.right) * 3 / (2 * packet.size.width);
+            let row = (label.top + label.bottom) * 3 / (2 * packet.size.height);
+            anchors.push(Anchor {
+                first: packet.sequence,
+                ordinal: (i + 1) as u8,
+                seen: 1,
+                cell: (3 * row + col) as u8,
+                number_like: number_like(&label.text),
+                right_of: left.map(|k| (k + 1) as u8),
+            });
+        }
+        let mut result = Delta {
+            previous: None,
+            cue,
+            cue_word,
+            partial_input: partial,
+            boundary: Boundary::First,
+            changed_tiles: None,
+            unmatched: None,
+            anchors,
+        };
+        let Some(old) = old else {
+            if cue.is_some() {
+                result.boundary = Boundary::Prompt;
+            } else if partial {
+                result.boundary = Boundary::Partial;
+            }
+            return (result, tiles);
+        };
+        let last = old.frame.frame;
+        // Comparing two time stamps can delimit a historical observation.
+        // Old evidence can never be returned as a current observation.
+        result.boundary = if last.generation != packet.generation
+            || last.size != packet.size
+            || old.light != light
+        {
+            Boundary::Geometry
+        } else if packet.captured - last.captured > MAX_AGE_100NS {
+            Boundary::Gap
+        } else if cue.is_some() || old.cue.is_some() {
+            Boundary::Prompt
+        } else if partial || old.partial {
+            Boundary::Partial
+        } else {
+            let count = tiles
+                .iter()
+                .zip(old.tiles)
+                .filter(|(a, b)| a.abs_diff(*b) >= 36)
+                .count();
+            result.changed_tiles = Some(count as u16);
+            if count >= TILES / 4 {
+                Boundary::Changed
+            } else {
+                Boundary::Compared
+            }
+        };
+        if result.boundary == Boundary::Compared {
+            result.previous = Some(last.sequence);
+            let mut reused = 0;
+            for (i, label) in labels.iter().enumerate() {
+                if let Some(j) = unique_match(&old.labels, label) {
+                    if unique_match(labels, &old.labels[j]) == Some(i) {
+                        let prior = &old.anchors[j];
+                        result.anchors[i].first = prior.first;
+                        result.anchors[i].ordinal = prior.ordinal;
+                        result.anchors[i].seen = prior.seen.saturating_add(1);
+                        reused += 1;
+                    }
+                }
+            }
+            result.unmatched = Some((old.labels.len() - reused) as u8);
+        }
+        (result, tiles)
+    }
+}
+
+fn clean(s: &str) -> &str {
+    s.trim_matches(|c: char| c.is_ascii_punctuation())
+}
+
+fn number_like(s: &str) -> bool {
+    let v = s.strip_suffix('%').unwrap_or(s);
+    !v.is_empty() && v.bytes().all(|n| n.is_ascii_digit())
+}
+
+// Optional, conservative display hints. These are never a command to
+// reconnect or an assertion about a service. Missing a cue means unknown.
+fn hint(left: &str, word: &str) -> Option<Cue> {
+    let pair = |a: &str, b: &str| left.eq_ignore_ascii_case(a) && word.eq_ignore_ascii_case(b);
+    if word.eq_ignore_ascii_case("reconnect") {
+        Some(Cue::Reconnect)
+    } else if pair("still", "there") {
+        Some(Cue::Inactivity)
+    } else if pair("try", "again") {
+        Some(Cue::Retry)
+    } else if pair("connection", "lost") {
+        Some(Cue::Connection)
+    } else {
+        None
+    }
+}
+
+fn span(a: u32, b: u32, c: u32, d: u32) -> u32 {
+    b.min(d).saturating_sub(a.max(c))
+}
+
+fn neighbor(all: &[Label], next: &Label) -> Option<usize> {
+    let mut best = None;
+    let mut gap = u32::MAX;
+    for (i, w) in all.iter().enumerate() {
+        let Some(distance) = next.left.checked_sub(w.right) else {
+            continue;
+        };
+        let height = (next.bottom - next.top).max(w.bottom - w.top);
+        if distance > 2 * height || 2 * span(w.top, w.bottom, next.top, next.bottom) < height {
+            continue;
+        }
+        if distance < gap {
+            best = Some(i);
+            gap = distance;
+        } else if distance == gap {
+            best = None;
+        }
+    }
+    best
+}
+
+fn unique_match(all: &[Label], needle: &Label) -> Option<usize> {
+    let area = |l: &Label| (l.right - l.left) * (l.bottom - l.top);
+    let mut matching = all.iter().enumerate().filter(|(_, l)| {
+        if l.text != needle.text {
+            return false;
+        }
+        let overlap = span(l.left, l.right, needle.left, needle.right)
+            * span(l.top, l.bottom, needle.top, needle.bottom);
+        // Same spelling and at least 75% intersection over union in both directions.
+        4 * overlap >= 3 * (area(l) + area(needle) - overlap)
+    });
+    let (i, _) = matching.next()?;
+    matching.next().is_none().then_some(i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Packet, Signal};
+    use super::*;
+    use std::time::Instant;
+
+    fn observed(seq: u64) -> FrameObservation {
+        let captured = (seq * 5_000_000) as i64;
+        FrameObservation {
+            frame: Packet {
+                status: Signal::Live,
+                size: Geometry {
+                    width: 128,
+                    height: 96,
+                },
+                generation: 1,
+                sequence: seq,
+                captured,
+                received: captured + 10,
+                marker: None,
+            },
+            observed: captured + 20,
+            accepted_at: Instant::now(),
+        }
+    }
+
+    fn word(left: u32, top: u32, text: &str) -> Label {
+        Label {
+            left,
+            top,
+            right: left + 25,
+            bottom: top + 12,
+            text: text.to_owned(),
+        }
+    }
+
+    const DARK: &[u8] = &[0; 128 * 96 * 4];
+    const WHITE: &[u8] = &[255; 128 * 96 * 4];
+
+    fn start(labels: Vec<Label>, partial: bool) -> Layout {
+        let frame = observed(1);
+        let (delta, tiles) = Layout::compare(None, frame, DARK, &labels, false, partial);
+        Layout::retain(frame, delta, labels, false, tiles)
+    }
+
+    #[test]
+    fn readback_links_only_unique_nearby_words_and_keeps_counters_tentative() {
+        let prev = start(
+            vec![word(4, 4, "Open"), word(34, 5, "25"), word(8, 50, "Other")],
+            false,
+        );
+        let words = vec![
+            word(35, 5, "26"),
+            word(5, 5, "Open"),
+            word(100, 81, "Other"),
+        ];
+        let (delta, _) = Layout::compare(Some(&prev), observed(2), DARK, &words, false, false);
+        assert_eq!(delta.boundary, Boundary::Compared);
+        assert_eq!(delta.previous, Some(1));
+        assert_eq!(delta.unmatched, Some(2));
+        assert_eq!(delta.anchors[0].right_of, Some(2));
+        assert!(delta.anchors[0].number_like);
+        assert_eq!(delta.anchors[0].seen, 1);
+        assert_eq!(delta.anchors[1].seen, 2);
+        assert_eq!(delta.anchors[1].first, 1);
+        assert_eq!(delta.anchors[1].ordinal, 1);
+        assert_eq!(delta.anchors[1].cell, 0);
+        assert_eq!(delta.anchors[2].cell, 8);
+        assert_eq!(delta.anchors[2].seen, 1);
+        assert!(number_like("0%"));
+        assert!(!number_like("25GB"));
+        assert!(!number_like("%"));
+    }
+
+    #[test]
+    fn ambiguous_correspondence_does_not_duplicate_a_track_or_carry_hidden_text() {
+        let one = start(vec![word(8, 8, "A")], false);
+        let labels = vec![word(7, 8, "A"), word(9, 8, "A")];
+        let (delta, _) = Layout::compare(Some(&one), observed(2), DARK, &labels, false, false);
+        assert!(delta.anchors.iter().all(|a| a.seen == 1));
+        let many = start(labels, false);
+        let (delta, _) = Layout::compare(Some(&many), observed(2), DARK, &one.labels, false, false);
+        assert_eq!(delta.anchors[0].seen, 1);
+        let (blank, _) = Layout::compare(Some(&one), observed(2), DARK, &[], false, false);
+        assert_eq!(blank.unmatched, Some(1));
+        assert!(blank.anchors.is_empty());
+    }
+
+    #[test]
+    fn transition_partial_readback_resize_and_capture_gaps_reset_correspondence() {
+        let first = start(vec![word(8, 8, "A")], false);
+        let second = observed(2);
+        let mut reset = second;
+        reset.frame.generation += 1;
+        for (frame, img, mode, partial, expected) in [
+            (second, WHITE, false, false, Boundary::Changed),
+            (observed(3), DARK, false, false, Boundary::Gap),
+            (reset, DARK, false, false, Boundary::Geometry),
+            (second, DARK, true, false, Boundary::Geometry),
+            (second, DARK, false, true, Boundary::Partial),
+        ] {
+            let (delta, _) =
+                Layout::compare(Some(&first), frame, img, &first.labels, mode, partial);
+            assert_eq!(delta.boundary, expected);
+            assert_eq!(delta.anchors[0].first, frame.frame.sequence);
+            assert!(delta.previous.is_none() && delta.unmatched.is_none());
+        }
+        let incomplete = start(vec![word(8, 8, "A")], true);
+        let (delta, tiles) =
+            Layout::compare(Some(&incomplete), second, DARK, &first.labels, false, false);
+        assert_eq!(delta.boundary, Boundary::Partial);
+        let complete = Layout::retain(second, delta, first.labels, false, tiles);
+        let (delta, _) = Layout::compare(
+            Some(&complete),
+            observed(3),
+            DARK,
+            &complete.labels,
+            false,
+            false,
+        );
+        assert_eq!(delta.anchors[0].first, 2);
+        assert_eq!(delta.anchors[0].seen, 2);
+    }
+
+    #[test]
+    fn nearby_interruption_words_quarantine_both_sides_of_an_observation() {
+        for (a, b, expected) in [
+            ("please", "RECONNECT", Cue::Reconnect),
+            ("Still", "there?", Cue::Inactivity),
+            ("Try", "again", Cue::Retry),
+            ("Connection", "lost.", Cue::Connection),
+        ] {
+            let clear = start(vec![word(4, 72, "Status")], false);
+            let prompt = vec![word(4, 72, "Status"), word(4, 8, a), word(35, 8, b)];
+            let f = observed(2);
+            let (delta, tiles) = Layout::compare(Some(&clear), f, DARK, &prompt, false, false);
+            assert_eq!(delta.cue, Some(expected));
+            assert_eq!(delta.cue_word, Some(3));
+            assert_eq!(delta.boundary, Boundary::Prompt);
+            assert_eq!(delta.anchors[0].seen, 1);
+            let old = Layout::retain(f, delta, prompt, false, tiles);
+            let (again, _) =
+                Layout::compare(Some(&old), observed(3), DARK, &clear.labels, false, false);
+            assert_eq!(again.anchors[0].seen, 1);
+            assert_eq!(again.boundary, Boundary::Prompt);
+            assert!(again.cue.is_none());
+        }
+        assert!(start(vec![word(4, 8, "Try"), word(35, 78, "again")], false)
+            .cue
+            .is_none());
+        assert!(
+            start(vec![word(4, 8, "Still"), word(100, 8, "there?")], false)
+                .cue
+                .is_none()
+        );
+        assert!(start(vec![word(4, 8, "reconnecting")], false).cue.is_none());
+    }
+}

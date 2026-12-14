@@ -2,6 +2,25 @@
   "schema": 1,
   "records": [
     {
+      "id": "oracle-layout-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Project OCR corners into capture space before matching. Link only fresh unambiguous text in the same generation. Preserve the difference between tentative word matches, historical observations and authority to act.",
+      "rationale": "Matching recognition results missed a blank Studio overlay. Generated text returned a 4.5 degree angle. Measure independent ink coverage and clear links across partial readings, interruptions, changed geometry and observation gaps.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "d426e9600fbbd3ec4516bbec4556fd7b545eb14c",
+      "dependencies": [
+        "src/world/visual/labels.rs",
+        "src/world/visual/spatial.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleLayout.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
       "id": "oracle-local-ocr-01",
       "component": "universal",
       "topic": "vision-frame-lifecycle",

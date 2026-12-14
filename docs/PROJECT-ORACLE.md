@@ -12,7 +12,8 @@ Use the development build of **Studio → Project Oracle** on a Windows desktop 
 2. Select its process, window handle and client size. Different windows can belong to the same process. Leave observation off if the source is ambiguous.
 3. Choose **Start observation**. Watch the preview, frame age, generation, sequence and client-to-frame scale. The resource line measures the capture worker. The Studio footer reports system usage.
 4. Turn on **Read text** to outline possible words in the current picture. Try **Light on dark** for bright lettering on a textured background. These controls affect only observation. Text and boxes may disappear when a region changes or expires.
-5. Choose **Stop observation** to clear the picture and release capture. Leaving the page, minimizing or closing Studio stops it too. Reselect a replaced window explicitly.
+5. Choose **World State** beside the text controls to inspect the position of each current word. A repeat means the spelling and location matched unambiguously on consecutive readings. A possible interruption clears continuity. Reconnect manually if appropriate.
+6. Choose **Stop observation** to clear the picture and release capture. Leaving the page, minimizing or closing Studio stops it too. Reselect a replaced window explicitly.
 
 Text recognition is optional. It uses the local Windows OCR language pack and the matching native runtime. A missing pack, unavailable worker or timeout leaves observation usable. Turn **Read text** off and on to retry. Check the source size and language if labels are missing. A label is an unverified reading. It never makes a button clickable or confirms a resource quantity.
 
@@ -61,3 +62,13 @@ Compare Classic (deterministic), Neural (local proposals) and Hybrid (validated 
 **Negative results.** Every completed scene classification was incorrect and uncertain. Adding coarse spatial bins changed the answer without correcting it. The model failed on a full-size image and a warm request was refused under memory pressure.
 
 **Limits and next test.** These experiments cannot estimate classification accuracy, establish readiness for input or justify training. Test independently authored layouts and compare reconciled observations against one-frame decisions. Require a fresh readback when validating any delayed proposal.
+
+## Research update 003 — Which labels persisted?
+
+**Question.** Can we follow text in changing frames without confusing a stale overlay or a reconnect screen with the original scene?
+
+**Method.** The [paired Game X run](BENCHMARKS.md#game-x-private-laboratory-test) held the pixels constant within each comparison. The Rust worker now accounts for the estimated text angle and [matches nearby boxes](../src/world/visual/spatial.rs). The Studio inspector groups current candidates by screen region. It shows repeated observations, tentative numbers, neighboring labels and continuity resets. It retains no screenshot history.
+
+**Finding.** Agreement on 21 pairs did not catch a real blank-overlay failure. The generated Studio test exposed it. An independent bitmap probe identified an angle the earlier reader rejected. The revised test measures actual coverage of generated lettering, checks a changing counter and invalidates a link on interruption.
+
+**Limits.** Text may be missed or misread. Sparse image sampling can miss transitions. A repeated label does not prove that the underlying object stayed the same. No interruption screen authorizes a reconnect. The next comparison needs held-out observations and distinct model proposals under a fixed decision budget.
