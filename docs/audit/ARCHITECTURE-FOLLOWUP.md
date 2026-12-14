@@ -1,25 +1,27 @@
 # Architecture and logic follow-up
 
-**Historical source review.** For current priorities, resolved items and separate compatibility checks, see [current triage](TECHNICAL-AUDIT.md#current-triage).
+Use the [current triage](TECHNICAL-AUDIT.md#current-triage) to see outstanding work. The [register](FINDINGS.json) keeps the original failures and their evidence. Finding numbers below refer to that register.
 
-Source baseline: `26164b105e67cdb84f730685e95a4d6ec75c6221`. The first audit counted 17 findings inside its reviewed scope. This pass followed concrete cross-component calls from input through approval, execution, evidence, and recovery. It adds 16 source-backed findings to the [defect register](FINDINGS.json). One queue projection result was also checked in a Windows fixture. The [coverage history](TECHNICAL-AUDIT.md) identifies the source revision of each inventory.
+## What a successful check means
+
+| Boundary | Evidence and remaining limit | Findings |
+|---|---|---|
+| File work | [Queue review](../QUEUE.md#review-a-request) binds the approved task and payload. The worker publishes through a pinned file handle. Independent checks cover both file identity and report bytes. An approval alone proves neither publication nor a verified result. | 018, 020, 022, 023 |
+| Runtime and queue | A live supervisor must match its installation and process lifetime. [Exact MCP lookup](../MCP.md#use) is independent of the history page. [Interrupted outputs](../QUEUE.md#review-an-interrupted-composition) have their own readback. Terminal history uses completion order. | 019, 021, 024, 025 |
+| Observation and control | World State proposals remain diagnostic. The [practice gate](../STUDIO.md#shared-control-in-private-practice) checks an authorized, current player and window. Inert window tests prove refusal on identity changes. They do not prove live play. | 016, 033 |
+| Shared compute | Focused can wait for a provider without holding the deterministic Flow lock. [Provider admission](../NEURAL-MANAGED-EXECUTION.md#interrupted-model-loads) is shared across installation roots in the same profile. An interrupted request with no trustworthy completion can still block admission. | 026, 027, 032 |
+| Skill reuse | [Goal execution](../COGNITIVE-RUNTIME.md#what-the-goal-agent-runs) and route history share the prepared Flow within a run. Traversal budgets cover scheduled elements. An incomplete scan cannot establish a unique action target. | 028, 029, 031 |
+| Evaluation | The verifier consumes ledger-bound results. The reviewed producer of those rows is a test fixture. A trusted dataset, candidate training and independent evaluation require separate evidence and authorization. | 030 |
+
+### Why the launcher matters
+
+The original Windows check created 101 inert requests. A 100-row view missed one request even though the store could address it. The [stdio regression](../../tasks/Test-Handoff.ps1) now looks up that ID directly and checks contention, cancellation and terminal status. It launches no worker for these requests.
+
+A deployment check exposed a second way to see the same symptom. A separate developer launcher still loaded older queue and MCP readers. The same 101-request check failed with that launcher and passed with the canonical readers. After updating the readers, a fresh connection through the separate launcher passed too. Verify the reader files and a new process whenever the launcher and runtime live in different directories. A successful handshake alone does not establish exact lookup.
 
 ## What the original review found
 
-| Workflow | Trace and failure mode | Findings |
-|---|---|---|
-| Approved file work | Studio or MCP submits a private request, the tray claims it, the worker verifies an effect, and the queue publishes a terminal receipt. Composition binds its approval to review bytes. Ordinary handoff has a different consent boundary, closes its verified staging handle before publication by path, and the UI later matches report detail using aggregate counts. The rename repair in PR #66 protects a different worker. | RC-AUD-018, 020, 022, 023 |
-| Queue state across restarts and installations | The tray is unique per Windows session but reads one installation root. Studio uses mutex existence as readiness for its own root. MCP locates exact IDs through a bounded UI projection. A durable running receipt can be replaced during interruption recovery, and a late-completing old task can be pruned according to submission order. These issues have separate corrections even though they share a lifecycle boundary. | RC-AUD-019, 021, 024, 025 |
-| Observation, reasoning and action | Current World State proposals preserve runtime-owned witness identity, generation, sequence and expiry. They are diagnostic. Legacy Shared Control is an actual separate UI entry point. Its input gate checks the active executable name without binding an observed window generation or an owned session. The repair in this pass hardens both legacy provider routes. It establishes no new dispatch authority. | RC-AUD-016, 033 |
-| Shared compute | Focused no longer waits for a provider under the deterministic Flow lock. A [Windows ownership check](../NEURAL-MANAGED-EXECUTION.md#interrupted-model-loads) covered Stop across two installations using one profile. The legacy text test shares provider admission. Unconfirmed completions still block the shared slot. | RC-AUD-026, 027, 032 |
-| Result attribution and resource limits | [One prepared Flow](../COGNITIVE-RUNTIME.md#what-the-goal-agent-runs) now binds selection, execution and history in each Goal run. Direct and named scans account for UI elements before expanding the search. | RC-AUD-028, 029, 031 |
-| Neural evaluation | The current verifier consumes ledger-bound results. The only inspected producer of those exact receipt rows in main is the test fixture. Current evaluation tests establish validation, with trusted dataset generation and fitted-candidate execution still separate milestones. | RC-AUD-030 |
-
-For RC-AUD-021, the disposable Windows fixture created 101 inert pending manifests. The projection returned 100 rows and omitted the newest ID, even though a direct store cancellation accepted that exact ID. No worker ran. The connection to MCP is a source trace; the fixture did not run through MCP itself.
-
-The subsequent RC-AUD-021 repair exercises this boundary through the actual MCP stdio launcher. Its inert panel keeps the Studio projection cap while reading the 101st task, verifying exact cancellation and consuming its retained terminal receipt. Contention, malformed records and ambiguous entries yield unavailable without a cancellation marker. The [queue and MCP contracts](../MCP.md#use) record the limits.
-
-RC-AUD-020 originally identified a gap between the reviewed Handoff request and the claimed worker input. The [current approval path](../QUEUE.md#review-a-request) binds the reviewed task and exact payload. See the [qualified queue changes](TECHNICAL-AUDIT.md#resolved-in-the-current-scope) for 020, 022 and 023.
+The first review recorded 17 observations. A follow-up at `26164b105e67cdb84f730685e95a4d6ec75c6221` traced consent, ownership, dispatch, publication and readback across components and added 16 findings. The [coverage history](TECHNICAL-AUDIT.md#frozen-baseline-and-coverage) identifies the original inventory. The recommendations below preserve that review's scope.
 
 ## Original recommendations
 
@@ -29,4 +31,4 @@ RC-AUD-020 originally identified a gap between the reviewed Handoff request and 
 4. Align model mutation locks with the scope of the existing provider. Compare contested and uncontested paths on a bounded synthetic endpoint. Preserve unresolved-provider reservations until there is independent terminal evidence.
 5. Bind experience to the exact executed manifest and enforce the real traversal budget before queueing work. Extend tests from parser acceptance to independent receipt, expiry and recovery checks.
 
-This pass inspected the baseline code paths in `src/handoff.rs`, `src/local_files.rs`, `src/agent.rs`, `src/flow.rs`, `src/uia_actions.rs`, `src/skill_registry`, `src/world/tracking/reconcile/planning`, `src/neural_runtime`, the Studio/tray/queue and MCP launcher code, and the legacy provider/lab paths listed in the register. Dynamic reproduction of the other new findings, a full stored-data migration audit, and file-by-file review of remaining source remain open. No game, model or external-input scenario was run for these findings.
+The original follow-up was a source review with a Windows queue fixture. It did not cover all persisted data migrations, live games or real model performance. The table above summarizes subsequent checks.

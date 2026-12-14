@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$WorldStateQualification,[switch]$CrashComposition,[switch]$CrashDuringTerminalMove,[switch]$CompareComposition,[switch]$CompareManualComposition,[switch]$NotepadFocus,[switch]$Benchmark,[switch]$Mcp,[switch]$Composition,[switch]$BackgroundCompositionOnly,[ValidateRange(1,30)][int]$Sessions=4,
+param([switch]$WorldStateQualification,[switch]$CrashComposition,[switch]$CrashDuringTerminalMove,[switch]$CompareComposition,[switch]$CompareManualComposition,[switch]$NotepadFocus,[switch]$Benchmark,[switch]$Mcp,[string]$CompareMcpReaders,[switch]$Composition,[switch]$BackgroundCompositionOnly,[ValidateRange(1,30)][int]$Sessions=4,
       [ValidateRange(1,30)][int]$WarmRuns=5,[string]$MetricsFile,[switch]$RequireOllamaStopped,
       [ValidateSet('intact','absent','partial','foreign-same-bytes','changed','legacy','busy','swapped','torn','no-receipt','wrong-attempt','alias')][string]$CrashEffect='intact')
 $ErrorActionPreference='Stop'
@@ -10,6 +10,32 @@ if($CrashEffect -eq 'no-receipt' -and $CrashDuringTerminalMove){throw 'Use the w
 if($CrashEffect -in 'partial','swapped','torn' -and $WorldStateQualification){throw 'Partial readback requires two planned outputs'}
 if($BackgroundCompositionOnly -and !($Mcp -and $Composition)){throw 'BackgroundCompositionOnly requires -Mcp -Composition'}
 $root=Split-Path $PSScriptRoot -Parent
+# A separate MCP launcher compiles its own queue reader. Check those bytes
+# before exercising the reviewed sources. Never run code from the supplied directory.
+$readerFiles=@('ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs','ReflexCore-Queue.cs')
+if($PSBoundParameters.ContainsKey('CompareMcpReaders')){
+    if(!$Mcp -or $CompareMcpReaders -notmatch '^[A-Za-z]:[\\/]' -or $CompareMcpReaders.Substring(2).Contains(':')){
+        throw 'Use -Mcp -CompareMcpReaders with an absolute local launcher folder.'
+    }
+    $readerRoot=[IO.Path]::GetFullPath($CompareMcpReaders)
+    $tools=Join-Path $readerRoot 'tools'
+    foreach($part in $readerRoot,$tools){
+        $folderInfo=Get-Item -LiteralPath $part -Force
+        if(!$folderInfo.PSIsContainer -or ($folderInfo.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+            throw 'MCP reader comparison needs a regular launcher directory.'
+        }
+    }
+    foreach($name in $readerFiles){
+        $inputFile=Get-Item -LiteralPath (Join-Path $tools $name) -Force
+        $reference=Get-Item -LiteralPath (Join-Path $root "tools/$name")
+        if($inputFile.PSIsContainer -or ($inputFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+           $inputFile.Length -ne $reference.Length -or
+           (Get-FileHash -LiteralPath $inputFile.FullName).Hash -cne (Get-FileHash -LiteralPath $reference.FullName).Hash){
+            throw "MCP reader mismatch in $name. Check the launcher and runtime revisions before connecting."
+        }
+    }
+    Write-Host 'The four MCP queue reader files matched on disk. Check a fresh process separately.'
+}
 $temp=[IO.Path]::GetTempPath()
 $fixture=Join-Path $temp ('ReflexHandoff-'+[guid]::NewGuid().ToString('N'))
 $folder=Join-Path $fixture 'folder'
@@ -634,7 +660,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
         $stopped=Terminal-Job $stagedId
         Require ($stopped.outcome -ceq 'cancelled' -and !(Test-Path -LiteralPath $job.destination)) 'Publication fixture executed'
         Write-Host 'Composition review marker appeared only after close. Manual run preserved the pending task.'
-        foreach($f in 'ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs','ReflexCore-Queue.cs'){
+        foreach($f in $readerFiles){
             Copy-Item -LiteralPath (Join-Path $root "tools/$f") -Destination (Join-Path $fixture "tools/$f")
         }
         $settings=Join-Path $fixture 'data/settings'

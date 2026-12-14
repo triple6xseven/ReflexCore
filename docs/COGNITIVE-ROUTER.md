@@ -252,7 +252,7 @@ respectively. Both later encountered a separate Handoff fixture compile error.
 The [merged main run](https://github.com/triple6xseven/ReflexCore/actions/runs/47186275309)
 passed the Rust step in 8.20 s and completed the workflow.
 
-The three tests call the [legacy backend fixture](../src/world/tracking/reconcile/planning/focused.rs#L442)
+The three tests call the [legacy backend fixture](../src/world/tracking/reconcile/planning/focused.rs)
 and serve synthetic replies on loopback. The Rust and
 [PowerShell transport](../src/world/tracking/reconcile/planning/focused_transport.ps1)
 blobs are identical between the failed SHA and merged main `5ef7b84`. The
@@ -262,15 +262,16 @@ for those individual phases. It cannot identify a slow startup, a slow
 catalogue or generation exchange, or delayed child teardown as the cause.
 No live model or inference performance was measured by these fixtures.
 
-Track this as [RC-AUD-035](audit/FINDINGS.json). For the next diagnostic run,
-capture bounded, test-only elapsed times for spawning the child, mock
-`/api/tags` and `/api/generate` receipt, the cancellation witness and child
-exit/readback. Keep the fixtures isolated and give mock accept, read and join
-paths an explicit shutdown bound. Exercise a known startup delay and a
-separately witnessed response stall so the logs distinguish those failures
-from cancellation after request receipt. Compare both ordinary and contended
-Windows runs and retain any failures in the results. Keep the production
-50 s router and 45 s provider bounds and the no-retry behavior.
+The [Windows tests](../src/world/tracking/reconcile/planning/focused.rs) and their [loopback fixture](../src/world/tracking/reconcile/planning/focused_fixture.rs) now record elapsed microseconds at launch, process creation, full receipt of each request, cancellation or deadline, exit and output readback. A deliberate startup delay must expire before any connection. The stalled generation and cancellation cases must both reach the mock and close the client socket. The mock bounds connection acceptance, reads, writes and completion.
+
+Run `cargo test --locked --release --bin reflexcore focused::tests:: -- --test-threads=1 --nocapture` on Windows, then use six test threads. The values below come from one local run per setting. Times are in milliseconds from launch. Wait time for the test-only Windows PowerShell slot is separate and precedes the request deadline.
+
+| Test threads | Passed | Delayed start deadline | Stalled POST / deadline | Cancelled POST / cancellation | Longest slot wait |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 11 | 303.751 | 959.326 / 3014.417 | 966.869 / 973.837 | 0 |
+| 6 | 11 | 303.176 | 907.49 / 3003.322 | 994.93 / 1001.422 | 14953.452 |
+
+Both runs use local synthetic responses. The measurements distinguish the failure stages in [RC-AUD-035](audit/FINDINGS.json). They cannot explain the earlier hosted failure retrospectively. The slot applies only to tests that launch Windows PowerShell. Production retains the 50 s router limit, 45 s provider limit and no retries.
 
 ### Evidence after inference
 

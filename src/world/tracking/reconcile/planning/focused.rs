@@ -23,6 +23,10 @@ const MAX_PROPOSAL: usize = 256;
 const PORT: u16 = 11434;
 const TRANSPORT: &str = include_str!("focused_transport.ps1");
 
+#[cfg(test)]
+#[path = "focused_fixture.rs"]
+mod fixture;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Selection {
@@ -386,13 +390,18 @@ fn transport_backend(
     let root = std::env::var_os("SystemRoot").ok_or(Status::Unavailable)?;
     let shell =
         std::path::PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    #[cfg(test)]
+    fixture::note(port, "launch_start");
     let mut child = Command::new(shell)
         .args([
             "-NoLogo",
             "-NoProfile",
             "-NonInteractive",
             "-Command",
+            #[cfg(not(test))]
             TRANSPORT,
+            #[cfg(test)]
+            fixture::script(),
         ])
         .env("REFLEX_FOCUSED_PORT", port.to_string())
         .env(
@@ -406,6 +415,8 @@ fn transport_backend(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| Status::Unavailable)?;
+    #[cfg(test)]
+    fixture::note(port, "spawned");
     // The independently running legacy child may have submitted before an interruption.
     *submission = ollama::Submission::Unknown;
     let job = match crate::uia_actions::session::contain(&child) {
@@ -424,9 +435,13 @@ fn transport_backend(
     });
     let result = loop {
         if cancelled(*submission) {
+            #[cfg(test)]
+            fixture::note(port, "cancel_seen");
             break Err(Status::Cancelled);
         }
         if Instant::now() >= deadline {
+            #[cfg(test)]
+            fixture::note(port, "deadline_seen");
             break Err(Status::Timeout);
         }
         match child.try_wait() {
@@ -440,10 +455,14 @@ fn transport_backend(
         let _ = child.wait();
     }
     drop(job);
+    #[cfg(test)]
+    fixture::note(port, "child_retired");
     let bytes = reader
         .join()
         .map_err(|_| Status::Unavailable)?
         .map_err(|_| Status::Unavailable)?;
+    #[cfg(test)]
+    fixture::note(port, "readback");
     let parsed = if bytes.len() > MAX_WIRE {
         Err(Status::Oversize)
     } else {
@@ -472,6 +491,8 @@ fn transport_backend(
     }
     result?;
     if cancelled(*submission) {
+        #[cfg(test)]
+        fixture::note(port, "cancel_after_readback");
         return Err(Status::Cancelled);
     }
     if Instant::now() >= deadline {
@@ -995,7 +1016,8 @@ mod tests {
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        let mut reader = BufReader::new(stream);
+        let port = stream.local_addr().unwrap().port();
+        let mut reader = BufReader::new(stream.take((MAX_PACKET + 8192) as u64));
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
         assert_eq!(line.trim_end(), format!("{method} {path} HTTP/1.1"));
@@ -1010,6 +1032,7 @@ mod tests {
                 content = size.trim().parse::<usize>().unwrap();
             }
         }
+        assert_eq!(content > 0, method == "POST", "request body does not match the endpoint");
         if content > 0 {
             assert!(content <= MAX_PACKET);
             let mut body = vec![0; content];
@@ -1017,38 +1040,38 @@ mod tests {
             let packet: Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(packet["model"], MODEL);
         }
+        fixture::note(port, if method == "POST" { "generation_received" } else { "catalog_received" });
     }
 
     fn send(stream: &mut TcpStream, status: &str, body: &str) {
         write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
     }
 
-    fn mock(
-        body: Option<String>,
-        delay: Duration,
-    ) -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
-        mock_gated(body,delay,None)
+    enum Reply {
+        Body(String),
+        Hold(std::sync::mpsc::Receiver<()>),
+        WaitForClose,
     }
 
-    fn mock_gated(body: Option<String>, delay:Duration, hold:Option<std::sync::mpsc::Receiver<()>>) -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    fn mock(reply: Reply) -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let active = Arc::new(AtomicBool::new(false));
         let sent = active.clone();
         let handle = std::thread::spawn(move || {
-            let (mut tags, _) = listener.accept().unwrap();
+            let mut tags = fixture::accept(&listener);
             serve(&mut tags, "GET", "/api/tags");
             let catalog = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
                 "details":{"format":"gguf","quantization_level":"Q4_K_M"},"capabilities":["completion"]}]});
             send(&mut tags, "200 OK", &catalog.to_string());
             drop(tags);
-            let (mut generate, _) = listener.accept().unwrap();
+            let mut generate = fixture::accept(&listener);
             serve(&mut generate, "POST", "/api/generate");
             sent.store(true, Ordering::Release);
-            if let Some(hold)=hold { hold.recv_timeout(Duration::from_secs(8)).unwrap(); }
-            std::thread::sleep(delay);
-            if let Some(body) = body {
-                send(&mut generate, "200 OK", &body);
+            match reply {
+                Reply::Body(body) => send(&mut generate, "200 OK", &body),
+                Reply::Hold(gate) => gate.recv_timeout(Duration::from_secs(8)).unwrap(),
+                Reply::WaitForClose => fixture::expect_close(generate),
             }
         });
         (port, active, handle)
@@ -1056,16 +1079,16 @@ mod tests {
 
     #[test]
     fn complete_response_releases_both_transports_when_stop_wins() {
+        let _slot = fixture::legacy_slot();
         use crate::neural_runtime::campaign::{Ledger, SharedRequest};
         use ollama::Submission;
         for native in [true, false] {
             let root = std::env::temp_dir().join(task_integrity::run_id());
             let admission = SharedRequest::begin_in(Ledger::open(&root).unwrap(), "focused", MODEL).unwrap();
             let packet = json!({"model": MODEL}).to_string();
-            let (port, received, server) = mock(
-                Some(mock_json(r#"{"operation":"prepare_separate_copy"}"#)),
-                Duration::ZERO,
-            );
+            let (port, received, server) = mock(Reply::Body(mock_json(
+                r#"{"operation":"prepare_separate_copy"}"#,
+            )));
             let mut submission = Submission::default();
             let result = transport_backend(
                 native, &packet, port, Instant::now() + Duration::from_secs(8),
@@ -1074,7 +1097,7 @@ mod tests {
                 |observed| observed == Submission::CompletionReported,
                 &mut submission,
             );
-            server.join().unwrap();
+            fixture::finish(server, port);
             assert!(received.load(Ordering::Acquire));
             assert!(matches!(result, Err(Status::Cancelled)));
             assert_eq!(submission, Submission::CompletionReported);
@@ -1089,6 +1112,7 @@ mod tests {
 
     #[test]
     fn invalid_or_duplicate_terminal_fields_never_release_accounting() {
+        let _slot = fixture::legacy_slot();
         use ollama::Submission;
         let invalid = [
             r#"{"model":"fixture:local","done":true,"done":true}"#,
@@ -1102,7 +1126,7 @@ mod tests {
         ];
         for (index, body) in invalid.into_iter().enumerate() {
             assert!(!ollama::terminal_reply(body, MODEL));
-            let (port, _, server) = mock(Some(body.to_owned()), Duration::ZERO);
+            let (port, _, server) = mock(Reply::Body(body.to_owned()));
             let mut submission = Submission::default();
             let wire = transport_backend(
                 index % 2 == 0,
@@ -1112,7 +1136,7 @@ mod tests {
                 |_| false,
                 &mut submission,
             ).unwrap();
-            server.join().unwrap();
+            fixture::finish(server, port);
             assert_eq!(submission, Submission::EndpointResponded);
             assert!(!submission.release_proven());
             assert_eq!(interpret(wire, MODEL, &mut ProviderMeasurements::default()), Err(Status::InvalidProposal));
@@ -1121,19 +1145,20 @@ mod tests {
 
     #[test]
     fn transport_disconnect_after_headers_is_not_terminal() {
+        let _slot = fixture::legacy_slot();
         use crate::neural_runtime::campaign::{Ledger, SharedRequest};
         use ollama::Submission;
         for native in [true, false] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             let server = std::thread::spawn(move || {
-                let (mut tags, _) = listener.accept().unwrap();
+                let mut tags = fixture::accept(&listener);
                 serve(&mut tags, "GET", "/api/tags");
                 let catalog = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
                     "details":{"format":"gguf"}}]});
                 send(&mut tags, "200 OK", &catalog.to_string());
                 drop(tags);
-                let (mut generate, _) = listener.accept().unwrap();
+                let mut generate = fixture::accept(&listener);
                 serve(&mut generate, "POST", "/api/generate");
                 // Even a full-looking JSON prefix cannot prove a complete HTTP body.
                 let prefix = r#"{"model":"fixture:local","done":true}"#;
@@ -1147,7 +1172,7 @@ mod tests {
                 native, &json!({"model": MODEL}).to_string(), port,
                 Instant::now() + Duration::from_secs(8), |_| false, &mut submission,
             );
-            server.join().unwrap();
+            fixture::finish(server, port);
             assert!(result.map_or(true, |wire| !matches!(wire.status, WireStatus::Ok)));
             assert!(!submission.release_proven());
             admission.close(submission.release_proven()).unwrap();
@@ -1167,7 +1192,7 @@ mod tests {
         assert!(matches!(before_send, Err(ollama::Interrupted::Cancelled)));
         assert_eq!(submission, ollama::Submission::NotAttempted);
         let (release,hold)=std::sync::mpsc::channel();
-        let (port, server_received, handle) = mock_gated(None,Duration::ZERO,Some(hold));
+        let (port, server_received, handle) = mock(Reply::Hold(hold));
         use crate::neural_runtime::campaign::{Ledger,SharedRequest};
         let root=std::env::temp_dir().join(task_integrity::run_id());
         let admission=SharedRequest::begin_in(Ledger::open(&root).unwrap(),"focused",MODEL).unwrap();
@@ -1180,7 +1205,7 @@ mod tests {
         assert!(!handle.is_finished());
         assert!(SharedRequest::begin_in(Ledger::open(&root).unwrap(),"console",MODEL).is_err());
         release.send(()).unwrap();
-        handle.join().unwrap();
+        fixture::finish(handle, port);
         assert_eq!(Ledger::open(&root).unwrap().active().unwrap().unwrap().1,"unknown");
         std::fs::remove_dir_all(root).unwrap();
         assert!(server_received.load(Ordering::Acquire));
@@ -1190,7 +1215,7 @@ mod tests {
     fn native_completion_evidence_is_separate_from_semantic_validation() {
         let mut reply: Value = serde_json::from_str(&mock_json(r#"{"operation":"unrecognized"}"#)).unwrap();
         reply["prompt_eval_duration"] = json!(123);
-        let (port, _, handle) = mock(Some(reply.to_string()), Duration::ZERO);
+        let (port, _, handle) = mock(Reply::Body(reply.to_string()));
         let mut stats = ProviderMeasurements::default();
         let wire = ollama::generate(
             &json!({"model": MODEL}).to_string(), port, Instant::now() + Duration::from_secs(5),
@@ -1200,7 +1225,7 @@ mod tests {
         assert_eq!(interpret(wire, MODEL, &mut stats), Err(Status::InvalidProposal));
         assert_eq!(stats.generation_submission, ollama::Submission::CompletionReported);
         assert_eq!(stats.prompt_eval_ns, Some(123));
-        handle.join().unwrap();
+        fixture::finish(handle, port);
     }
 
     #[test]
@@ -1282,6 +1307,7 @@ mod tests {
 
     #[test]
     fn focused_transport_valid_reply_and_response_byte_limit() {
+        let _slot = fixture::legacy_slot();
         let request = json!({"model":MODEL}).to_string();
         for (body, expected) in [
             (
@@ -1290,7 +1316,7 @@ mod tests {
             ),
             ("0".repeat(8193), Err(Status::Oversize)),
         ] {
-            let (port, active, handle) = mock(Some(body), Duration::ZERO);
+            let (port, active, handle) = mock(Reply::Body(body));
             let wire = transport(
                 &request,
                 port,
@@ -1299,7 +1325,7 @@ mod tests {
             )
             .unwrap();
             assert!(active.load(Ordering::Acquire));
-            handle.join().unwrap();
+            fixture::finish(handle, port);
             assert_eq!(
                 interpret(wire, MODEL, &mut ProviderMeasurements::default()),
                 expected
@@ -1309,12 +1335,13 @@ mod tests {
 
     #[test]
     fn focused_transport_refuses_redirect_remote_tags_and_absent_service() {
+        let _slot = fixture::legacy_slot();
         let payload = json!({"model":MODEL}).to_string();
         for remote_tag in [false, true] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             let server = std::thread::spawn(move || {
-                let (mut stream, _) = listener.accept().unwrap();
+                let mut stream = fixture::accept(&listener);
                 serve(&mut stream, "GET", "/api/tags");
                 if remote_tag {
                     let catalog = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
@@ -1328,7 +1355,7 @@ mod tests {
                 let deadline = Instant::now() + Duration::from_millis(300);
                 while Instant::now() < deadline {
                     assert!(
-                        listener.accept().is_err(),
+                        matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
                         "unexpected redirected or generation request"
                     );
                     std::thread::sleep(Duration::from_millis(10));
@@ -1350,7 +1377,7 @@ mod tests {
                     Status::Unavailable
                 })
             );
-            server.join().unwrap();
+            fixture::finish(server, port);
         }
         let closed = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = closed.local_addr().unwrap().port();
@@ -1370,18 +1397,38 @@ mod tests {
     }
 
     #[test]
+    fn legacy_delayed_start_times_out_before_any_request() {
+        let _slot = fixture::legacy_slot();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        fixture::delay_next_start();
+        let outcome = transport(
+            &json!({"model":MODEL}).to_string(),
+            port,
+            Instant::now() + Duration::from_millis(300),
+            || false,
+        );
+        assert_eq!(outcome.err(), Some(Status::Timeout));
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        fixture::note(port, "no_request");
+    }
+
+    #[test]
     fn focused_transport_cancellation_and_timeout_close_client() {
+        let _slot = fixture::legacy_slot();
         let request = json!({"model":MODEL}).to_string();
-        let (port, active, handle) = mock(None, Duration::from_millis(2500));
+        let (port, active, handle) = mock(Reply::WaitForClose);
         let response = transport(
             &request,
             port,
             Instant::now() + Duration::from_secs(8),
             || active.load(Ordering::Acquire),
         );
+        assert!(active.load(Ordering::Acquire));
         assert_eq!(response.err(), Some(Status::Cancelled));
-        handle.join().unwrap();
-        let (port, active, handle) = mock(None, Duration::from_secs(4));
+        fixture::finish(handle, port);
+        let (port, active, handle) = mock(Reply::WaitForClose);
         let response = transport(
             &request,
             port,
@@ -1395,7 +1442,7 @@ mod tests {
                 .err(),
             Some(Status::Timeout)
         );
-        handle.join().unwrap();
+        fixture::finish(handle, port);
     }
 }
 

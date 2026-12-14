@@ -34,10 +34,13 @@
       "keys": [
         "src/bin/reflex-vision-capture/wgc.rs",
         "tools/ReflexVision-WindowSession.cs",
-        "tools/ReflexVision-PersonSession.cs"
+        "tools/ReflexVision-PersonSession.cs",
+        "RC-AUD-043",
+        "visual_gate_rejects_replayed_stale_and_replaced_frames"
       ],
       "record_ids": [
-        "vision-frame-lifecycle-01"
+        "vision-frame-lifecycle-01",
+        "vision-repaint-watermark-01"
       ]
     },
     {
@@ -117,8 +120,8 @@
       "component": "bridge",
       "topic": "mcp-exact-task-identity",
       "shard": "bridge-01",
-      "keys": ["RC-AUD-021", "get_task_result", "exact queue cancellation"],
-      "record_ids": ["mcp-exact-task-identity-01"]
+      "keys": ["RC-AUD-021", "get_task_result", "exact queue cancellation", "CompareMcpReaders"],
+      "record_ids": ["mcp-exact-task-identity-01", "mcp-exact-reader-drift-01"]
     },
     {
       "component": "bridge",
@@ -131,8 +134,8 @@
       "component": "universal",
       "topic": "focused-transport-reliability",
       "shard": "universal-01",
-      "keys": ["RC-AUD-035", "47182069194", "Focused Windows timeout"],
-      "record_ids": ["focused-transport-timeout-01"]
+      "keys": ["RC-AUD-035", "47182069194", "Focused Windows timeout", "focused_fixture.rs"],
+      "record_ids": ["focused-transport-timeout-01", "focused-transport-phases-01"]
     },
     {
       "component": "bridge",
@@ -588,10 +591,13 @@
         "docs/WINDOWS-DOWNLOADS.md",
         "packaging/Build-WindowsRelease.ps1",
         "release",
-        "companion qualification"
+        "companion qualification",
+        "RC-AUD-013",
+        "tools/ReflexCore-ReleaseInputs.ps1"
       ],
       "record_ids": [
-        "windows-preview-qualification-01"
+        "windows-preview-qualification-01",
+        "windows-preview-asset-pins-01"
       ]
     },
     {

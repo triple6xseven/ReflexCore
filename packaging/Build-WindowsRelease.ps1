@@ -3,22 +3,44 @@ param(
     [Parameter(Mandatory)][string]$Godot,
     [Parameter(Mandatory)][string]$AvatarDirectory,
     [Parameter(Mandatory)][string]$Net48,
-    [Parameter(Mandatory)][string]$OutputDirectory,
+    [Parameter(Mandatory,ParameterSetName='Package')][string]$OutputDirectory,
+    [Parameter(Mandatory,ParameterSetName='Inspect')][switch]$CheckInputsOnly,
     [ValidatePattern('^\d+\.\d+\.\d+-alpha\.\d+-windows\.\d+$')][string]$Version='0.7.1-alpha.2-windows.6',
     [string]$GodotNoticeDirectory,
-    [switch]$SetupOnly
+    [Parameter(ParameterSetName='Package')][switch]$SetupOnly
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
+. (Join-Path $root 'tools/ReflexCore-ReleaseInputs.ps1')
+$notices=@{'THIRD-PARTY.txt'='COPYRIGHT.txt';'LICENSE-GODOT.txt'='LICENSE.txt'}
+if($CheckInputsOnly -and !$GodotNoticeDirectory){throw 'Use a local notice directory for offline inspection.'}
+# Resolve paths before changing location. Preflight every supplied byte before
+# creating the package or invoking either compiler.
+$external=Get-ReflexReleaseInputs
+$sources=@{}
+foreach($relative in $external.Keys){
+    $name=[IO.Path]::GetFileName($relative)
+    if($name -ceq 'Godot.exe'){$inputFile=$Godot}
+    elseif($name -ceq 'net48.exe'){$inputFile=$Net48}
+    elseif($name.EndsWith('.vrm')){$inputFile=Join-Path $AvatarDirectory $name}
+    elseif($notices.ContainsKey($name)){
+        if(!$GodotNoticeDirectory){continue}
+        $inputFile=Join-Path $GodotNoticeDirectory $name
+    }else{throw "Unknown release input $relative"}
+    $path=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($inputFile)
+    Assert-ReflexReleaseInput $relative $path
+    $sources[$relative]=$path
+}
+if($CheckInputsOnly){
+    if($sources.Count -ne 8){throw 'Incomplete external input inventory.'}
+    Write-Output 'Verified eight offline Windows inputs. No build or package was created.'
+    return
+}
 $out=[IO.Directory]::CreateDirectory($OutputDirectory).FullName
 if ([IO.Directory]::EnumerateFileSystemEntries($out) | Select-Object -First 1) { throw 'Choose an empty output folder.' }
 $scratch=Join-Path ([IO.Path]::GetTempPath()) ('ReflexCore-package-'+[guid]::NewGuid().ToString('N'))
 $payload=Join-Path $scratch 'ReflexCore'
 Write-Output "Packaging scratch: $scratch"
-$signature=Get-AuthenticodeSignature -LiteralPath $Net48
-if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike '*Microsoft Corporation*'){
-    throw 'The .NET Framework redistributable needs a valid Microsoft signature.'
-}
 [void][IO.Directory]::CreateDirectory($payload)
 function Put([string]$Source,[string]$Relative){
     $target=Join-Path $scratch $Relative
@@ -85,10 +107,16 @@ try {
     Put 'ui/bin/Release/net48/ReflexCore.Studio.dll' 'ReflexCore/ui/bin/Release/net48/ReflexCore.Studio.dll'
     Put 'tools/bin/Release/net48/ReflexCore.StudioHost.exe' 'ReflexCore/ui/bin/Release/net48/ReflexCore.StudioHost.exe'
     Put 'tools/bin/Release/net48/ReflexCore.StudioHost.exe.config' 'ReflexCore/ui/bin/Release/net48/ReflexCore.StudioHost.exe.config'
-    Put $Godot 'ReflexCore/runtime/Godot.exe'
-    Put $Net48 'Prerequisites/net48.exe'
-    foreach($name in @('avatar.vrm','avatar-bare-legs.vrm','avatar-zxc.vrm','avatar-zxc-stockings.vrm')){
-        Put (Join-Path $AvatarDirectory $name) "ReflexCore/data/companion3d/$name"
+    foreach($relative in $external.Keys){
+        if($sources.ContainsKey($relative)){
+            Put $sources[$relative] $relative
+        }else{
+            $notice=$notices[[IO.Path]::GetFileName($relative)]
+            if(!$notice){throw "Missing release input $relative"}
+            [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+            $uri='https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable/'+$notice
+            Invoke-WebRequest -UseBasicParsing $uri -OutFile (Join-Path $scratch $relative) -TimeoutSec 60
+        }
     }
     $defaults='{"edition":"zxc","zoom":1.0,"mode":"roam","midnight_stockings":true,"legwear_den":40,"legwear_color":"white","top":true,"fullscreen_overlay":true,"bubble":true,"bubble_style":"glass","app_start":true}'
     [IO.File]::WriteAllText((Join-Path $payload 'data/companion3d/settings.json'),$defaults)
@@ -96,22 +124,6 @@ try {
     [IO.File]::WriteAllText((Join-Path $payload 'SOURCE-REVISION.txt'),$revision)
     $versionFile=Join-Path $payload 'VERSION.txt'
     [IO.File]::WriteAllText($versionFile,$Version)
-    [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-    $notices=@(
-        @('COPYRIGHT.txt','THIRD-PARTY.txt','CB1980C88089573BCACD7221D777C689BB8BBD778799F24C27FCA0FE5F774D6D'),
-        @('LICENSE.txt','LICENSE-GODOT.txt','B0435E3B3E4E55238F05F4B306F30524A1B2E20147810D436EAA554FA6855C80')
-    )
-    foreach($notice in $notices){
-        $target=Join-Path $payload ('runtime/'+$notice[1])
-        if($GodotNoticeDirectory){
-            Copy-Item -LiteralPath (Join-Path $GodotNoticeDirectory $notice[1]) -Destination $target
-        }else{
-            Invoke-WebRequest -UseBasicParsing ('https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable/'+$notice[0]) -OutFile $target
-        }
-        if((Get-FileHash -LiteralPath $target).Hash -cne $notice[2]){
-            throw 'Unexpected Godot 4.7.2 notice. Check the release inputs.'
-        }
-    }
     $compiler=Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'csc.exe'
     $launcher=Join-Path $payload 'ReflexCore.exe'
     $icon=Join-Path $root 'assets/reflexcore.ico'
@@ -119,6 +131,11 @@ try {
     Assert-Exit 'Launcher build'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip=if($SetupOnly){$scratch+'.payload.zip'}else{Join-Path $out 'ReflexCore-Portable-win-x64.zip'}
+    # Recheck what will ship, including downloaded notices. The source path
+    # may have changed since inspection.
+    foreach($relative in $external.Keys){
+        Assert-ReflexReleaseInput $relative (Join-Path $scratch $relative)
+    }
     [IO.Compression.ZipFile]::CreateFromDirectory($scratch,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
     $archiveCreated=$true
     $setup=Join-Path $out 'ReflexCore-Setup-win-x64.exe'

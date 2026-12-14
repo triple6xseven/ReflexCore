@@ -69,6 +69,8 @@ To remove a managed installation, exit Studio and the tray and open **Settings â
 
 ## Release qualification
 
+For future builds, see [external input checks and outstanding attribution](COMPANION-ASSET-LICENSE.md#windows-package-inputs). These checks apply to source builds. The published installer remains Preview 6.
+
 ### Windows Preview 6
 
 [Setup](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6) contains **986 files** in the extracted application. The executable is **281,594,880 bytes**. It was built from [protected main 8af05c8](https://github.com/triple6xseven/ReflexCore/tree/8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa) after [Windows runtime CI](https://github.com/triple6xseven/ReflexCore/actions/runs/49072074920) passed. The [Windows Setup job](https://github.com/triple6xseven/ReflexCore/actions/runs/49072981139) checked the installer before publication.

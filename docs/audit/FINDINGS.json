@@ -489,7 +489,7 @@
       "severity": "Medium",
       "component": "Release asset provenance",
       "classification": "Insufficient evidence",
-      "verification_status": "confirmed coverage gap; redistribution rights unresolved",
+      "verification_status": "The eight Windows input checks passed against the retained binaries and local notices. Release attribution remains incomplete for two ZXC variants.",
       "confidence": "high",
       "source": [
         {
@@ -513,14 +513,15 @@
       "evidence": "The .NET input has Authenticode validation, but the reviewed renderer/avatar staging lacks equivalent identity checks.",
       "user_consequence": "A rebuild may silently ship different or underdocumented content. No infringement was established.",
       "reproduction": "Compare an isolated payload inventory to an approved asset manifest.",
-      "smallest_repair": "Validate redistribution evidence and hashes before packaging and document every bundled variant.",
+      "smallest_repair": "Before publishing another package, record the origin and distribution grant for the separate ZXC illustrations and Lunar contribution. Preserve the existing renderer and model notices.",
       "required_regression_test": "Reject missing notices and mismatched input assets in the package check.",
       "dependencies": [
         "Windows packaging",
         "Godot",
         "Companion assets"
       ],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "repair_evidence": "Packaging validates sizes and SHA-256 digests before compilation and checks the staged set. The .NET installer still requires its Microsoft signature. Windows fixtures rejected missing files, truncated files and equal-length changes. No new installer was built.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -1337,7 +1338,7 @@
       "severity": "Medium",
       "component": "Legacy Focused loopback fixture reliability",
       "classification": "Confirmed defect",
-      "verification_status": "intermittent Windows CI failure observed; timing phase and cause unresolved",
+      "verification_status": "Windows tests recorded process startup, catalog and generation receipt, cancellation, exit and readback. The original hosted timeout has no per-phase timestamps.",
       "confidence": "high",
       "source": [
         {"file": "src/world/tracking/reconcile/planning/focused.rs", "start": 340, "end": 450},
@@ -1352,7 +1353,8 @@
       "smallest_repair": "Add test-only phase evidence and bounded mock shutdown. Replace timing assumptions with witnessed fixture boundaries where practical while preserving production limits and cancellation.",
       "required_regression_test": "Distinguish known child startup delay, stalled response and cancellation after the mock observes request receipt. Verify output and redirect bounds remain exercised.",
       "dependencies": ["Windows PowerShell transport fixture", "Focused reliability qualification"],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Normal and contended test schedules distinguished a child delayed before HTTP from a witnessed response stall and cancellation after receipt. The controlled mock observed client closure and bounded its own lifetime. Production deadlines and retry policy are unchanged.",
       "audited_revision": "ad8b2ccd06919286afdc084e6178d57b6f6d4044"
     },
     {
@@ -1547,7 +1549,7 @@
       "severity": "Low",
       "component": "ReflexVision desktop refresh fixture availability",
       "classification": "Confirmed intermittent fixture failure",
-      "verification_status": "One original release failure. Five release runs then passed with one bounded fresh-sample recovery in two runs. A separate producer trace measured source-side timestamp leads in four of 12 verified resize trials.",
+      "verification_status": "The installed Windows visual fixture at de87115 confirmed the new geometry, one World State refresh, foreground preservation and retirement. The Rust regression rejected future timestamps and accepted a valid successor.",
       "confidence": "high",
       "source": [
         {
@@ -1573,7 +1575,8 @@
         "Owned desktop fixture",
         "World State freshness"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "The existing freshness gate refuses a bad sample without advancing the accepted generation. A fixture can repaint once after an ordering or timestamp refusal inside its original deadline. Retain the earlier refusals and unresolved WGC timestamp origin separately.",
       "audited_revision": "e7496b7a7a24a0e05eef89e86ebf10bf928dcc39"
     },
     {
