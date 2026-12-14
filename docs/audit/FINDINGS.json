@@ -935,7 +935,7 @@
       "severity": "Medium",
       "component": "Queue terminal recovery",
       "classification": "Confirmed design limitation",
-      "verification_status": "reproduced on Windows; composition receipt retention fixture qualified",
+      "verification_status": "Windows crash fixtures for one and two derived text files. Recovery compared the private preparation records with independent file handles and SHA-256.",
       "confidence": "high",
       "source": [
         {
@@ -949,17 +949,17 @@
           "end": 205
         }
       ],
-      "observed_behavior": "Recovery replaces a running manifest's recorded receipt with interrupted/unknown if publication to history had not occurred.",
+      "observed_behavior": "Restart recovery retains the verified worker history and records each independently checked copy separately from the interrupted task. A busy claim requests scoped Stop and remains for a later recovery pass.",
       "expected_behavior": "Preserve interruption and track independently recoverable effect evidence separately.",
-      "evidence": "The original Windows fixture lost a staged composition receipt while both outputs remained intact. The scoped correction retains staged and worker-only receipts separately. Independent NTFS identity and SHA-256 readback distinguished intact, absent, partial and same-bytes replacement outputs. Recovery remained interrupted and did not replay the claim.",
-      "user_consequence": "Useful effect evidence can be lost when a supervisor dies between decisions.",
-      "reproduction": "Test interruptions before and after the durable terminal boundary with controlled readback and no replay.",
-      "smallest_repair": "Preserve interruption and matching historical evidence. Qualify durable per-output identity for independent post-restart attribution before considering any replay.",
+      "evidence": "The original staged receipt could be lost. Tests exercise interruption after publication and before terminal history, worker-only and staged receipts, a removed receipt, a torn second line, a second interruption during recovery, legacy data, unavailable files, changed bytes, a same-bytes replacement and exchanged copy proofs. The first restart observation stays immutable. No case authorizes replay.",
+      "user_consequence": "Select an interrupted Compose text task to review the last restart observation. Missing seals or unfinished work still require manual inspection.",
+      "reproduction": "Run tasks/Test-Handoff.ps1 with -CrashComposition or -CrashDuringTerminalMove and a controlled -CrashEffect.",
+      "smallest_repair": "Preserve historical completion, check each supported output from its original identity and bytes, and never replay on restart.",
       "required_regression_test": "Test interruptions before and after the durable terminal boundary with controlled readback and no replay.",
       "dependencies": [
         "Queue terminal recovery"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {

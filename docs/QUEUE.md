@@ -39,12 +39,23 @@ terminal history entry also removes its associated recovery record. An
 unavailable or conflicting recovery record defers that claim, requests scoped
 Stop and lets recovery continue for unrelated jobs.
 
-The historical receipt carries the previous observation. A current output
-needs separate readback. A file with equal bytes and a different NTFS file ID
-cannot establish that it came from the interrupted attempt. An absent path can
-also follow a completed write and later removal. Recovery neither reopens a
-claim nor grants replay authorization. The current composition receipt lacks
-the output identities needed for general, automatic attribution after restart.
+### Review an interrupted composition
+
+In **Queue & History**, select the interrupted **Compose text** task. The inspector shows the check time and one line per planned copy, in the order you approved. The task stays interrupted. Review the files before starting again.
+
+| Result at recovery | What the tray observed |
+|---|---|
+| Original file and contents matched | The Windows file identity, creation time and bytes all matched the prepared copy. |
+| Missing at the saved location | The parent folder was available and the name was absent. The tray cannot tell whether the name was ever published. |
+| Identity did not match | The file at this name did not match the recorded identity. The tray skipped its contents. |
+| Original file, changed contents | The original object remained and the byte check differed. |
+| Could not verify | A lock, hard link, placeholder, unsupported location or incomplete proof prevented verification. |
+
+Before the native worker publishes a copy, it verifies the staged bytes, records the open file's identity in the private `.spent` marker for this attempt and flushes the marker. Each `out1` line binds the reviewed request, attempt and copy number to two SHA-256 digests. The first includes the volume, Windows file ID and creation time. The second includes the first digest and the bytes. A dash means identity was unavailable. The marker contains no output paths or document text. Neither digest goes into the public task receipt or MCP response.
+
+At restart the tray checks the original claim against the approved request. It pins the parent directories and checks file identity before reading at most 8 KiB plus one overflow byte. A complete line can support a check even if the worker never wrote its completion receipt. A truncated second line cannot identify the second file. An older, empty marker leaves historical receipts readable without asserting a file match.
+
+The tray keeps the first recovery observation alongside any matching receipt. If saving the observation fails, the job stays out of the pending queue. If the worker still holds the marker, the tray requests a stop for that job and defers the check. No recovery step repeats the write. A prepared copy by itself proves neither publication nor completion. The check describes only what was present at the recorded time.
 
 The [MCP exact-ID path](MCP.md#use) reads at most six candidate names in the configured runtime, with a 2 KiB bound per manifest. It uses the per-task decision lock for classification and any cancellation request. The Studio projection remains capped at 100 results per state. If a concurrent claim briefly appears under more than one candidate name, the exact read returns unavailable instead of choosing one. The terminal history and receipt schema are unchanged.
 
@@ -70,7 +81,7 @@ The existing tray queue supervises both handoff checks and approved extension re
 
 Accepting Stop and publishing the terminal state use the same per-task decision lock. Stop accepted while a handoff or rename is still awaiting publication produces a cancelled task, even if its worker has exited successfully. If the matching receipt independently verified the effect, the cancelled receipt retains the verified counts and records `cancelled_effect_verified`. Cancellation does not roll back an already published report or rename. Unconfirmed effects remain unknown, and a cancelled handoff cannot authorize a follow-on rename.
 
-Composition discovery currently advertises direct CLI execution. The queue still rejects attempts to invoke compose-text through a job manifest pending exact-plan Studio approval.
+Direct CLI composition requires explicit permissions. In Studio, review the exact composition plan before approval. A job name alone cannot authorize publication.
 
 ## Phase C approved composition checkpoint
 

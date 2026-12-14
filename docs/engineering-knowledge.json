@@ -338,12 +338,17 @@
       "shard": "universal-01",
       "keys": [
         "approval",
+        "RC-AUD-024",
+        "docs/QUEUE.md",
         "docs/UNIVERSAL-SKILL-RUNTIME.md",
         "src/skill_registry/composition.rs",
+        "tasks/Test-Handoff.ps1",
+        "tools/ReflexCore-ExtensionRename.cs",
         "tools/ReflexCore-Queue.cs"
       ],
       "record_ids": [
-        "phase-c-queue-01"
+        "phase-c-queue-01",
+        "phase-c-copy-check-01"
       ]
     },
     {

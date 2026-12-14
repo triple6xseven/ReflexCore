@@ -424,6 +424,59 @@ namespace ReflexCore.Control
             } finally { Marshal.FreeHGlobal(buffer); }
         }
 
+        // Reuse the pinned local parent chain and the full Windows file ID.
+        // Attribute access comes first. Never read a replacement's contents.
+        internal static string InspectPublishedText(string path, string binding, string seal)
+        {
+            if (seal == "-" || path.Substring(2).Contains(":")) return "unknown";
+            try {
+                using (var pins = new FolderPins(Path.GetDirectoryName(path)))
+                using (var pin = CreateFile(NativePath(path), ReadAttributes, ShareRead, IntPtr.Zero,
+                       OpenExisting, OpenReparsePoint | BackupSemantics, IntPtr.Zero)) {
+                    if (pin.IsInvalid)
+                        return Marshal.GetLastWin32Error() == ErrorFileNotFound ? "missing" : "unknown";
+                    var info = ReadRegularFile(pin);
+                    const FileAttributes recall = (FileAttributes)(0x40000 | 0x400000);
+                    if (info.Created == 0 || info.Links != 1 ||
+                        (info.Attributes & (FileAttributes.Offline | recall)) != 0) return "unknown";
+                    var id = ReadIdentity(pin);
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    using (var data = new MemoryStream())
+                    using (var writer = new BinaryWriter(data)) {
+                        writer.Write(Encoding.ASCII.GetBytes(binding));
+                        writer.Write(id.Volume);
+                        writer.Write(id.Low);
+                        writer.Write(id.High);
+                        writer.Write(info.Created);
+                        byte[] identity = sha.ComputeHash(data.ToArray());
+                        string token = BitConverter.ToString(identity).Replace("-","").ToLowerInvariant();
+                        if (!seal.StartsWith(token, StringComparison.Ordinal)) return "replaced";
+                        if (info.Length > 8192) return "changed";
+                        const uint genericRead = 0x80000000;
+                        using (var handle = OpenLeaf(path, genericRead, ShareRead)) {
+                            if (!id.Matches(ReadIdentity(handle)) || ReadRegularFile(handle).Created != info.Created)
+                                return "unknown";
+                            using (var file = new FileStream(handle, FileAccess.Read))
+                            using (var reader = new BinaryReader(file)) {
+                                byte[] bytes = reader.ReadBytes(8193);
+                                if ((ulong)bytes.Length != info.Length) return "unknown";
+                                data.SetLength(0);
+                                writer.Write(identity);
+                                writer.Write(bytes);
+                                string content = BitConverter.ToString(sha.ComputeHash(data.ToArray())).Replace("-","").ToLowerInvariant();
+                                return token + content == seal ? "matched" : "changed";
+                            }
+                        }
+                    }
+                }
+            } catch (IOException) { return "unknown"; }
+            catch (UnauthorizedAccessException) { return "unknown"; }
+            catch (System.Security.SecurityException) { return "unknown"; }
+            catch (System.Security.Cryptography.CryptographicException) { return "unknown"; }
+            catch (ArgumentException) { return "unknown"; }
+            catch (NotSupportedException) { return "unknown"; }
+        }
+
         static bool NameAbsent(string path)
         {
             using (var handle = CreateFile(NativePath(path),ReadAttributes,ShareRead|ShareDelete,IntPtr.Zero,

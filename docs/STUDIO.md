@@ -152,6 +152,8 @@ Select a local VRM or GLB in **Companion & Widgets**, or use **Edition** to choo
 
 The **Agent** page submits workflow requests to the tray. Open **Queue & History**, select the entry, then use **Approve selected** or **Cancel selected** when available. For a folder check, confirm the listed paths and checklist digest. If they differ, cancel the job and submit a fresh check. Studio checks the report bytes before offering the next step. The WPF smoke checks the queue commands in an isolated workspace. See [queue and recovery](QUEUE.md).
 
+After a restart, select an interrupted **Compose text** task in **Queue & History**. For supported jobs, [the inspector](QUEUE.md#review-an-interrupted-composition) shows when the tray checked each copy and what it found. Review the destination before starting again. Recovery never repeats the job.
+
 Build with `dotnet build ui/ReflexCore.Studio.csproj -c Release`. The launcher builds the assembly when it is missing. After editing UI sources run the build again. The Windows UI smoke shows the real window, navigates the hosted and native workspaces, opens Appearance, switches all 47 themes in memory, filters the gallery, checks compact navigation and both caption modes, and checks history. It does not write the operator's theme preference.
 
 ~~~powershell

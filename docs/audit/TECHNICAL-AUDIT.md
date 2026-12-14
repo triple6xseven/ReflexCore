@@ -6,13 +6,14 @@ The [register](FINDINGS.json) tracks evidence by finding ID. Check `repair_statu
 
 | Priority | What still matters | Evidence to require |
 |---|---|---|
-| Protect approved actions | Verify post-crash output identity before considering replay (024). | Correlate the approved input with the observed effect. Never retry an interrupted write on status alone. |
 | Make skills reusable | Bind an experience to the exact executed flow (028). Bound UI traversal and the bytes accepted by all entry points (029, 031). | A changed manifest or incomplete observation cannot establish success or a unique target. |
 | Keep recovery trustworthy | Worktree trust, checkpoint freshness and measurement timestamps (011, 012, 034). | Verify the actual evidence and preserve unavailable or pending results. |
 | Keep resource claims narrow | Independent evaluation and intermittent checks (030, 035, 040, 043). Asset provenance has its own review (013). | Require a reproducible receipt for the exact build, model or asset. |
 | Optional game sandbox | Navigation and learning limits (004, 005, 007, 008, 014, 038), clean-machine setup (036), menu key compatibility (037), spectator automation (045) and list visibility (046). | [Direct join](../CS16-QUICK-START.md#join-directly-when-favorites-does-not-list-the-match) is sufficient for ordinary local practice. Verify optional workflows separately. |
 
 ### Resolved in the current scope
+
+- **Interrupted compositions (024).** [Queue & History](../QUEUE.md#review-an-interrupted-composition) separates a saved completion receipt from a file check at restart. The terminal state remains interrupted. The tray can also inspect a prepared copy when the completion receipt is missing. Missing evidence grants no replay.
 
 - **Shared Control (033).** The [private practice gate](../STUDIO.md#shared-control-in-private-practice) binds foreground work to one selected player and window. [Two owned windows](../../tasks/Test-PracticeTarget.ps1) exercised the decision before and after the authority check. The fixture used no real input or game session.
 
