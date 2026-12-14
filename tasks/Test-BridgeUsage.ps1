@@ -45,6 +45,39 @@ function Read-OfflineMcp {
         $packet.structuredContent.packet
     }
 }
+function Check-OfflineInput([string]$program){
+    # Exercise the first line from a UTF-8 parent even on an OEM console.
+    $p=[Diagnostics.Process]::new()
+    $p.StartInfo.FileName=$program
+    $p.StartInfo.WorkingDirectory=$bin
+    $p.StartInfo.CreateNoWindow=$true
+    $p.StartInfo.UseShellExecute=$false
+    $p.StartInfo.RedirectStandardInput=$true
+    $p.StartInfo.RedirectStandardOutput=$true
+    $p.StartInfo.RedirectStandardError=$true
+    [IO.File]::WriteAllText((Join-Path $bin 'offline.fixture'),'wire')
+    $started=$false
+    try {
+        $started=$p.Start()
+        if(!$started){throw 'Could not start the wire fixture'}
+        $p.BeginErrorReadLine()
+        $line='{"method":"initialize","id":9}'+[Environment]::NewLine
+        $bytes=[Text.Encoding]::UTF8.GetBytes($line)
+        $stream=$p.StandardInput.BaseStream
+        if(!$p.StandardInput.Encoding.GetPreamble().Length){
+            $prefix=[Text.Encoding]::UTF8.GetPreamble()
+            $stream.Write($prefix,0,$prefix.Length)
+        }
+        $stream.Write($bytes,0,$bytes.Length)
+        $p.StandardInput.Close()
+        Require ($p.WaitForExit(6000) -and $p.ExitCode -eq 0) 'UTF-8 wire initialization failed'
+        $ack=$p.StandardOutput.ReadToEnd()|ConvertFrom-Json
+        Require ($ack.id -eq 9 -and $ack.result.ready) 'No wire acknowledgement'
+    } finally {
+        if($started -and !$p.HasExited){$p.Kill();$p.WaitForExit()}
+        $p.Dispose()
+    }
+}
 function Set-Tracking([bool]$value){
     [ReflexCore.Studio.UsageFixture]::Set($profile,$value)
     Require ([ReflexCore.Studio.UsageFixture]::Enabled($profile) -eq $value) 'Preference readback failed'
@@ -65,6 +98,7 @@ namespace ReflexCore.Studio {
     $env:LOCALAPPDATA=$profile
     $env:PATH=$bin+';'+(Split-Path $git -Parent)+';'+(Join-Path $env:SystemRoot 'System32')
     Require ((Get-Command codex.exe).Source -ceq $mock) 'The offline fixture is unavailable'
+    Check-OfflineInput $mock
     $hash=(Get-FileHash -LiteralPath $Observer).Hash
     foreach($dir in $a,$b){
         & $git -C $dir init -q -b fixture
@@ -94,7 +128,14 @@ namespace ReflexCore.Studio {
     Require ((Run-Offline $runner 'error' 'Usage').state -ceq 'disabled') 'Malformed preference enabled usage'
     Require ((Count-Wire $a 'start') -eq 0) 'Disabled usage started a process'
     $untracked=Run-Offline $runner 'error' 'Develop'
-    Require ($untracked.managed_turn.state -ceq 'completed' -and $null -eq $untracked.managed_turn.total_tokens) 'Disabled tracking broke the turn or recorded tokens'
+    if($untracked.managed_turn.state -cne 'completed'){
+        $counts=foreach($step in 'start','initialize','thread/start','thread/read','turn/start'){
+            "$step=$(Count-Wire $a $step)"
+        }
+        $declared=Test-Path -LiteralPath (Join-Path $a '.git/reflex-dev-context-v1.sqlite')
+        throw "Unmetered turn incomplete. $($counts -join ', ') observer=$declared"
+    }
+    Require ($null -eq $untracked.managed_turn.total_tokens) 'Disabled tracking recorded tokens'
     Require ((Run-Offline $runner 'error' 'Resume').thread_resumed) 'Resume depended on account access'
     Require ((Count-Wire $a $usage) -eq 0 -and !(Test-Path $cache)) 'Disabled tracking persisted or requested an allowance'
 

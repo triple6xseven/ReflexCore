@@ -15,11 +15,21 @@ static class ManagedUsageFixture
         if (!File.Exists("offline.fixture")) return;
         File.AppendAllText("events.txt", "start\n");
         var mode = File.ReadAllText("offline.fixture");
+        // A redirected console can inherit an OEM code page even when
+        // Windows PowerShell writes a UTF-8 preamble on the input pipe.
+        using (var input = new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false, true), true))
+            Respond(input, mode);
+    }
+
+    static void Respond(TextReader input, string mode)
+    {
         var thread = new { id="fixture-9", cwd=Environment.CurrentDirectory };
         string line;
-        while ((line = Console.ReadLine()) != null)
+        while ((line = input.ReadLine()) != null)
         {
-            var rpc = Wire.Deserialize<Dictionary<string,object>>(line);
+            Dictionary<string, object> rpc;
+            try { rpc = Wire.Deserialize<Dictionary<string,object>>(line); }
+            catch (ArgumentException) { Environment.ExitCode = 2; return; }
             var method = (string)rpc["method"];
             File.AppendAllText("events.txt", method + "\n");
             if (method == "initialized") continue;
