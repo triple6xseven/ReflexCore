@@ -2,6 +2,42 @@
   "schema": 1,
   "records": [
     {
+      "id": "mcp-exact-reader-drift-01",
+      "component": "bridge",
+      "topic": "mcp-exact-task-identity",
+      "kind": "contract",
+      "statement": "Compare queue readers in the registered launcher and the approved checkout before validating a new process. Verify direct lookup of a known ID outside the recent history page.",
+      "rationale": "An older launcher completed the protocol handshake but missed the 101st request. Its current readers passed the same disposable check. Only compare reviewed reader files across trusted local roots. Preserve provider configuration and project registrations.",
+      "reference": "docs/MCP.md",
+      "commit": "815b6d66e0053102824a7ee7b5bcf3d659c87dab",
+      "dependencies": [
+        "tasks/Test-Handoff.ps1",
+        "tools/ReflexCore-Queue.cs",
+        "tools/ReflexCore-Mcp.cs",
+        "tools/ReflexCore-Mcp.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "windows-preview-asset-pins-01",
+      "component": "bridge",
+      "topic": "windows-preview-qualification",
+      "kind": "contract",
+      "statement": "Verify all eight external package files against the pinned sizes and hashes. The .NET installer also needs a valid Microsoft signature. Verify the staged inputs before archive creation.",
+      "rationale": "The ZXC builder inherits VRM metadata from a template. A matching license label cannot establish the provenance of separate artwork. Record the distribution terms before a future release. Offline inspection does not qualify installation.",
+      "reference": "docs/COMPANION-ASSET-LICENSE.md",
+      "commit": "815b6d66e0053102824a7ee7b5bcf3d659c87dab",
+      "dependencies": [
+        "tools/ReflexCore-ReleaseInputs.ps1",
+        "packaging/Build-WindowsRelease.ps1",
+        "tasks/Test-ReleaseInputs.ps1",
+        "examples/build_companion_zxc.py"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
       "id": "cs16-account-protection-01",
       "component": "bridge",
       "topic": "cs16-account-protection",

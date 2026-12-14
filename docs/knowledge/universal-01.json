@@ -2,6 +2,39 @@
   "schema": 1,
   "records": [
     {
+      "id": "vision-repaint-watermark-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "A refused frame must not advance the accepted timestamp or generation. A Windows fixture may repaint once within its original deadline. The consumer must still verify freshness and owner identity.",
+      "rationale": "A later current frame passed after an invalid timestamp. The Windows visual fixture also observed a changed frame and refreshed World State. This does not explain the origin of the earlier clock discrepancy.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "815b6d66e0053102824a7ee7b5bcf3d659c87dab",
+      "dependencies": [
+        "src/world/visual.rs",
+        "src/bin/reflex-vision-capture/wgc.rs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "focused-transport-phases-01",
+      "component": "universal",
+      "topic": "focused-transport-reliability",
+      "kind": "experiment",
+      "statement": "Windows tests separate delayed startup from a stalled generation and cancellation after receipt. Mock connections have shutdown bounds. Test slot wait is separate from the child request deadline.",
+      "rationale": "Collect elapsed times through child exit and output readback. The original hosted timeout has no phase timestamps. These fixtures do not measure model inference or justify changes to production limits.",
+      "reference": "docs/COGNITIVE-ROUTER.md",
+      "commit": "815b6d66e0053102824a7ee7b5bcf3d659c87dab",
+      "dependencies": [
+        "src/world/tracking/reconcile/planning/focused.rs",
+        "src/world/tracking/reconcile/planning/focused_fixture.rs",
+        "src/world/tracking/reconcile/planning/focused_transport.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
       "id": "semantic-shelf-preview-01",
       "component": "universal",
       "topic": "semantic-shelf-preview",
