@@ -207,6 +207,25 @@ namespace ReflexCore.Vision
             catch { Dispose(); throw; }
         }
 
+        // Sample only the worker owned by this session. A missing sample
+        // does not imply zero load or prove that a frame is current.
+        internal bool TryReadUsage(out double cpuMilliseconds, out long workingSetBytes)
+        {
+            cpuMilliseconds = 0;
+            workingSetBytes = 0;
+            if (disposed) return false;
+            try
+            {
+                child.Refresh();
+                if (child.HasExited) return false;
+                cpuMilliseconds = child.TotalProcessorTime.TotalMilliseconds;
+                workingSetBytes = child.WorkingSet64;
+                return true;
+            }
+            catch (InvalidOperationException) { return false; }
+            catch (Win32Exception) { return false; }
+        }
+
         // Do not retain or modify pixels. Busy or recursive consumers skip a frame.
         public bool WithLatest(long afterSequence, Action<VisionFrameInfo, byte[]> copy)
         {

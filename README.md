@@ -63,6 +63,8 @@ See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, n
 
 Automated quality assurance is ReflexCore's first commercialization priority. The planned tool would exercise authorized game builds and Windows apps from the outside, check rendered UI and level progression, and collect reproducible evidence for suspected regressions or softlocks. Initial pilots will focus on a few repeatable smoke tests with explicit pass criteria and independent verification. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
 
+[Project Oracle](docs/PROJECT-ORACLE.md) studies how a local agent can observe an authorized window, understand spatial changes and evaluate alternatives. The experimental Studio viewer shows frame age and stops on source loss. It has no interaction controls.
+
 ## Counter-Strike as an experimental environment
 
 The CS 1.6 sandbox lets us test observation, decisions and verification in a private match. Local startup and direct join work on the operator's installed setup. Choose **Start local teammate → Join Studio server**. You can [connect directly][cs16] even when the game browser omits the match. The teammate uses a deterministic controller. [Compatibility and optional features](docs/CS16-LOCAL-TEAM.md)

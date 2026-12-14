@@ -42,6 +42,8 @@ The Windows alpha supports supervised desktop tasks and file workflows. Authoriz
 
 The strongest evidence is deliberately narrow. Native execution has been measured on owned Windows fixtures with independent verification. A visual fixture supplied a presentation fact that the native accessibility observation could not see. An owned private 1v1 ran continuously for 901.64 seconds in one later development build, while native LAN and Favorites discovery remain unresolved. Other trials record negative results, including local model calls that produced the same useful answer at greater latency than a deterministic route. [Selected engineering evidence](EVIDENCE-OVERVIEW.md) · [Open and resolved findings](audit/FINDINGS.json)
 
+[Project Oracle](PROJECT-ORACLE.md) connects selected-window perception to research on spatial understanding, verified actions and counterfactual planning. The first experiment measures whether an operator can see a current, correctly bound source.
+
 ## Project Genesis
 
 Project Genesis is the planned phase after ReflexCore demonstrates a reliable autonomous Windows desktop agent. The entry criterion is an agent that can carry out authorized software and system configuration tasks from a user's goal, verify the result independently, and handle interruption without repeating uncertain actions. That verified execution loop will support training ReflexCore-owned models and testing whether they improve real desktop outcomes.

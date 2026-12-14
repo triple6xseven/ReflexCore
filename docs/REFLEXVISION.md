@@ -2,6 +2,8 @@
 
 ReflexVision provides a live preview for windowed Counter-Strike 1.6. The separately supervised Plant Drill controls a player in an isolated GoldSrc server.
 
+[Project Oracle](PROJECT-ORACLE.md) reuses the native helper for read-only observation of a selected application window. Its separate picker keeps the GoldSrc source list and control permissions unchanged.
+
 ## Selected-window capture
 
 From the project directory, run the launcher below to choose a source explicitly. The selected-window backend previews the explicitly chosen GoldSrc window. It does not publish to the control relay. The foreground compatibility backend still requires an owned lobby or verified local listen server. A synthetic source is available without a game.

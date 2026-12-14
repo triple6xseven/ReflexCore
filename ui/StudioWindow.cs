@@ -43,8 +43,8 @@ public sealed partial class StudioWindow : Window
     readonly List<TextBlock> navLabels = new();
     readonly List<int> history = new();
     readonly DispatcherTimer pulse = new() { Interval = TimeSpan.FromSeconds(1) };
-    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow", "Logs", "File Intelligence" };
-    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943", "\uE9D5", "\uE8B7" };
+    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow", "Logs", "File Intelligence", "Project Oracle" };
+    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943", "\uE9D5", "\uE8B7", "\uE890" };
     readonly string projectRoot;
     Theme current;
     int active = -1, historyIndex = -1;
@@ -92,8 +92,8 @@ public sealed partial class StudioWindow : Window
             ApplyBackdrop();
         };
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
-        StateChanged+=(_,_)=>{ UpdateStatusPolling(); RefreshBackground(); };
-        IsVisibleChanged+=(_,_)=>UpdateStatusPolling();
+        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized)oracle?.Stop(); UpdateStatusPolling(); RefreshBackground(); };
+        IsVisibleChanged+=(_,_)=>{if(!IsVisible)oracle?.Stop();UpdateStatusPolling();};
         SizeChanged+=(_,_)=>{
             SizeRail();
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RevealActiveNavigation));
@@ -103,7 +103,7 @@ public sealed partial class StudioWindow : Window
             if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;
             if(!e.Cancel && fileWorkspace?.WaitForMonitoringClose()==true)e.Cancel=true;
         };
-        Closed+=(_,_)=>{hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
+        Closed+=(_,_)=>{oracle?.Stop();hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
     }
     void UpdateStatusPolling() => pulse.IsEnabled=IsVisible && WindowState!=WindowState.Minimized;
     static Color Col(string hex)=>(Color)ColorConverter.ConvertFromString(hex);
@@ -211,7 +211,7 @@ public sealed partial class StudioWindow : Window
         navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
 
-        foreach (int index in new[]{ OverviewPage,0,FileIntelligencePage,QueuePage,SkillsPage,1,3,4,5,2,LogsPage,7,6 }) {
+        foreach (int index in new[]{ OverviewPage,0,FileIntelligencePage,QueuePage,SkillsPage,1,OraclePage,3,4,5,2,LogsPage,7,6 }) {
             if(index==FileIntelligencePage && actions?.FileIndex==null)continue;
             string group = index==1 ? "RUNTIME" : index==2 ? "ENGINEERING" : index==7 ? "CUSTOMIZATION" : null;
             if(group!=null){
@@ -230,6 +230,7 @@ public sealed partial class StudioWindow : Window
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
         var stopper = LivingButton("■  Stop task", () =>
         {
+            oracle?.Stop();
             stopAgentSearch?.Invoke();
             stopFolderCheck?.Invoke();
             stopChromeHeading?.Invoke();
@@ -239,7 +240,7 @@ public sealed partial class StudioWindow : Window
             fileWorkspace?.StopAllFileWork();
             stop();
         });
-        stopper.ToolTip = "Stop the current agent task, image matching, batch conversion, indexing and live monitoring";
+        stopper.ToolTip = "Stop the current agent task, image matching, batch conversion, indexing, live monitoring and observation";
         StudioText.SetBaseSize(stage,12);stage.Margin=new Thickness(12,0,16,0);stage.VerticalAlignment=VerticalAlignment.Center;stage.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         var find=LivingButton("Find action",ShowCommandPalette);find.ToolTip="Find an action (Ctrl+K)";
         find.Margin=new Thickness(6,0,0,0);
@@ -253,7 +254,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         RefreshResourceBar();
         body.Children.Add(native);body.Children.Add(localPlay);body.Children.Add(overview);body.Children.Add(agentWorkspace);
         body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(logsWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);
-        body.Children.Add(fileIntelligenceWorkspace);main.Children.Add(body);
+        body.Children.Add(fileIntelligenceWorkspace);body.Children.Add(oracleHost);main.Children.Add(body);
     }
     void SizeRail()
     {
@@ -280,6 +281,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;
         bool showFiles=index==FileIntelligencePage && actions?.FileIndex!=null;
         ShowFileIntelligence(showFiles);
+        ShowOracle(index == OraclePage);
         bool showLogs=index==LogsPage;
         if(showLogs && logsWorkspace.Children.Count==0)BuildLogsWorkspace();
         logsWorkspace.Visibility=showLogs?Visibility.Visible:Visibility.Collapsed;
@@ -299,7 +301,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         overview.Visibility=showOverview?Visibility.Visible:Visibility.Collapsed;
         agentWorkspace.Visibility=showNativeAgent?Visibility.Visible:Visibility.Collapsed;
         queueWorkspace.Visibility=showQueue?Visibility.Visible:Visibility.Collapsed;
-        native.Visibility=showFiles||showLogs||showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
+        native.Visibility=index==OraclePage||showFiles||showLogs||showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
         var actionHost=showOverview && caption.Visibility==Visibility.Visible?captionActions:(Panel)pageHead.Child;
         if(pageActions.Parent!=actionHost)
         {
