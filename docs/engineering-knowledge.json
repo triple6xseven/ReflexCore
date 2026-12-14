@@ -152,8 +152,8 @@
       "component": "bridge",
       "topic": "bridge-usage-attribution",
       "shard": "bridge-01",
-      "keys": ["RC-AUD-034", "tools/Read-DevUsage.ps1", "account allowance telemetry"],
-      "record_ids": ["bridge-usage-attribution-audit-01"]
+      "keys": ["ui/CodexUsagePreference.cs", "tools/ReflexCore-DevUsage.ps1", "RC-AUD-034", "tools/Read-DevUsage.ps1", "account allowance telemetry"],
+      "record_ids": ["bridge-usage-attribution-audit-01", "bridge-usage-consent-01"]
     },
     {
       "component": "bridge",
@@ -781,6 +781,9 @@
       "topic": "task-recovery",
       "shard": "bridge-01",
       "keys": [
+        "RC-AUD-011",
+        "RC-AUD-012",
+        "tools/DevContinuation.ps1",
         "SessionStart",
         "compaction recovery",
         "task checkpoint",
@@ -789,7 +792,8 @@
       ],
       "record_ids": [
         "cross-session-recovery-01",
-        "recovery-snapshot-pages-01"
+        "recovery-snapshot-pages-01",
+        "continuation-readiness-01"
       ]
     },
     {
