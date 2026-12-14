@@ -629,10 +629,14 @@
       "keys": [
         "skill memory",
         "compatibility",
+        "src/flow/input.rs",
+        "src/agent_memory.rs",
+        "RC-AUD-028",
         "src/skill_registry/experience.rs",
         "docs/UNIVERSAL-SKILL-RUNTIME.md"
       ],
       "record_ids": [
+        "goal-flow-input-binding-01",
         "phase-e-compatible-experience-01"
       ]
     },
