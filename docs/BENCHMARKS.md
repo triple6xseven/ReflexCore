@@ -37,6 +37,20 @@ Game X is an alias for the operator-selected application. The operator authorize
 
 On a single private calibration frame, Windows OCR matched 4 of 19 distinct reference tokens after 2× enlargement and a fixed threshold. A 3× contrast and edge treatment matched 10. A separate inverted 3× treatment matched 7. These counts exclude localization and false positives. A 710 ms recognition sample on that frame exceeded the 650 ms evidence lifetime. These private experiments informed the read-only reader below. They are separate from installed viewer measurements.
 
+**Paired reading on changing frames.** A separate probe used the protected main build `ca99770` on this PC. Each of 21 pairs after one warm-up used the same 882 × 496 capture, 3× light-text treatment and en-US Windows OCR on both paths. Preparation order alternated. Native recognition always ran first. Percentiles use nearest ranks in milliseconds.
+
+| Stage | Optimized C# calibration p50 / p95 | Rust worker p50 / p95 |
+| --- | ---: | ---: |
+| Prepare and populate the bitmap | 77.77 / 145.63 | 7.82 / 13.33 |
+| Windows OCR on the prepared bitmap | 57.50 / 82.87 | 44.34 / 66.14 |
+| Sum of those intervals within each frame | 137.89 / 212.84 | 51.53 / 79.47 |
+
+The calibration harness constructed two enlarged BGRA planes. Rust uses one Gray8 plane with a rolling row. The harness also pays interop costs. The different data layout, warming order and measurement boundaries prevent attribution to language alone. The Studio reader call through the worker pipe to completed readback took 54.34 / 82.66 ms. It excludes capture, drawing and the comparison path. The excluded warm-up call took 130.69 ms. All 21 native readings stayed within the capture deadline and agreed with the reference on ordered, trimmed, lowercased words. The reference changed on 11 transitions including the transition from warm-up. No interruption hint was observed. This is cross-path agreement, with no independent word-accuracy score.
+
+The native worker's sampled working set reached 17.23 MiB and sampled private commit 5.79 MiB. Its process peak working set reached 44.43 MiB. The capture helper peaked at 30.20 MiB. Native reader and capture consumed 1,109 and 469 ms of process CPU time between the end of warm-up and the last sample. The 16.75 s harness also ran the reference, so these deltas cannot estimate an independently running Studio's CPU percentage. The reference shares a process with the test driver. It has no isolated memory reading. Device-wide VRAM was 634 MiB at both endpoints. These endpoints cannot bound peaks or attribute memory to Oracle.
+
+**Failed Studio acceptance.** The same build showed no words for the generated `READY 125` label. A separate generated rendering produced both words with an estimated 4.5° clockwise rotation. The original filter dropped readings above 1°. This stopped deployment despite a passing build and matching private pairs. The correction projects every rectangle back into capture space. The generated viewer check independently counts bright text pixels inside the boxes, checks consecutive evidence and inserts a reconnect prompt without sending input.
+
 **Reproduce the viewer check.** Add `-CheckLabels` to the command above on a Windows desktop with English OCR resources. Use matching Studio, capture and runtime binaries. The generated source shows two different words and counters on either side of a blank interval and a resize. The test checks label bounds, changes, disposal and recovery independently of the recognizer. Initial display time, time from enabling recognition to the first expected text and per-frame preprocessing and recognition timings have different boundaries. This fixture cannot establish accuracy on Game X.
 
 ## Goal and Flow attribution

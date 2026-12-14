@@ -108,7 +108,7 @@ public sealed partial class StudioWindow
             surface.Children.Add(picture);
             surface.Children.Add(overlay);
             surface.Children.Add(prompt);
-            var viewport = studio.LivingCard(surface);
+            var viewport = studio.LivingCard(WithInspector(surface));
             viewport.Margin = new Thickness(0, 9, 0, 9);
             panel.Children.Add(viewport);
             studio.oracleHost.Children.Add(panel);

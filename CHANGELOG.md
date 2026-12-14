@@ -1,5 +1,6 @@
 ## Unreleased
 
+- In [Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window), **World State** shows where possible words appeared and which ones repeated. Studio clears links after interruptions. Corrected the projection of angled OCR boxes after a generated label disappeared.
 - Oracle can outline visible text using the local Rust runtime and Windows OCR. **Read text** starts off. **Light on dark** can help with bright labels. Read the [private laboratory results](docs/BENCHMARKS.md#game-x-private-laboratory-test) for failure cases.
 - [Project Oracle](docs/PROJECT-ORACLE.md) adds an experimental observation page to Studio. Select an authorized window, see its live frames and age, and stop without sending input or calling a model.
 - The Windows package builder checks the renderer, avatars, notices and .NET prerequisite before packaging. See [the input inventory and outstanding attribution](docs/COMPANION-ASSET-LICENSE.md#windows-package-inputs).

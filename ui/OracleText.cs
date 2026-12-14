@@ -28,21 +28,25 @@ public sealed partial class StudioWindow
 
         void AddTextControls(Panel parent)
         {
-            foreach (var toggle in new[] { read, light })
+            foreach (var toggle in new[] { read, light, inspect })
             {
                 toggle.Margin = new Thickness(0, 0, 12, 0);
                 toggle.VerticalAlignment = VerticalAlignment.Center;
                 toggle.SetResourceReference(Control.ForegroundProperty, "Text");
                 AutomationProperties.SetName(toggle, (string)toggle.Content);
-                toggle.Checked += ToggleReading;
-                toggle.Unchecked += ToggleReading;
+                if (toggle != inspect)
+                {
+                    toggle.Checked += ToggleReading;
+                    toggle.Unchecked += ToggleReading;
+                }
                 parent.Children.Add(toggle);
             }
             void ToggleReading(object sender, RoutedEventArgs e)
             {
                 StopReading(false);
                 readerFailed = false;
-                light.Visibility = read.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+                if (read.IsChecked != true) inspect.IsChecked = false;
+                inspect.Visibility = light.Visibility = read.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
                 if (read.IsChecked == true)
                     textStatus.Text = session == null ? "Start observation to read labels." : "Waiting for a fresh frame.";
                 textStatus.Visibility = light.Visibility;
@@ -66,6 +70,7 @@ public sealed partial class StudioWindow
 
         void ClearBoxes()
         {
+            ClearLayout();
             drawn = null;
             shown.Clear();
             boxes.Children.Clear();
@@ -148,6 +153,7 @@ public sealed partial class StudioWindow
                     shown.Count == 0 ? "Region changed" : $"{shown.Count} possible words";
                 string clipped = reader.Result.clipped || reader.Result.rejected > 0 ? " · Partial" : "";
                 textStatus.Text = $"{reader.Status} · Frame {support.Sequence} · {kind}{clipped}";
+                ShowLayout();
                 labels.Text = string.Join("   ", shown.Select(w => w.text));
                 labels.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             }

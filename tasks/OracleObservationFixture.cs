@@ -37,7 +37,7 @@ static class OracleObservationFixture
             int y = Stage == 1 ? 34 : 174;
             e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, x, y, 275, 60);
             using var font = new System.Drawing.Font("Segoe UI", 26, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
-            e.Graphics.DrawString(Stage == 1 ? "READY 125" : "PAUSED 938", font, System.Drawing.Brushes.White, x + 12, y + 9);
+            e.Graphics.DrawString(Stage == 1 ? "READY 125" : Stage == 2 ? "PAUSED 938" : "RECONNECT", font, System.Drawing.Brushes.White, x + 12, y + 9);
         }
     }
 
@@ -56,6 +56,7 @@ static class OracleObservationFixture
                 case "labels": field.Stage = 1; break;
                 case "blank": field.Stage = 0; break;
                 case "next": field.Stage = 2; break;
+                case "prompt": field.Stage = 3; break;
                 case "resize":
                     field.ClientSize = new System.Drawing.Size(488, 268);
                     field.BackColor = System.Drawing.Color.FromArgb(218, 91, 56);
@@ -198,9 +199,32 @@ static class OracleObservationFixture
             Named<TextBlock>("Observation geometry").Text.Contains(" DPI"), "Missing capture metadata");
         Require(image.ActualWidth > 100 && image.ActualHeight > 70 && !list.IsEnabled && !start.IsEnabled && stop.IsEnabled,
             "Small window could not present the observation");
-        long firstOcrMs = -1;
+        long firstOcrMs = -1, trackedMs = -1;
+        TextBlock locations = null;
+        bool heldPrompt = false;
+        int coverage = 0;
         Canvas outlines = null;
         TextBlock words = null;
+        // Count high-contrast ink in the known paint region independently of
+        // WinRT's reported rectangles. Coordinates alone missed a rotated box.
+        int Covered(int x, int y)
+        {
+            if (image.Source is not WriteableBitmap map) return 0;
+            var region = new Int32Rect(x, y, 275, 60);
+            int stride = region.Width * 4;
+            var px = new byte[region.Height * stride];
+            map.CopyPixels(region, px, stride, 0);
+            var boxes = outlines.Children.OfType<Border>().Select(b => new Rect(Canvas.GetLeft(b),
+                Canvas.GetTop(b), b.Width, b.Height)).ToArray();
+            int total = 0, matched = 0;
+            for (int j = 0; j < px.Length; j += 4)
+            {
+                if (Math.Min(px[j], Math.Min(px[j + 1], px[j + 2])) < 225) continue;
+                total++;
+                if (boxes.Any(b => b.Contains(x + 0.5 + (j % stride) / 4, y + 0.5 + j / stride))) matched++;
+            }
+            return total < 200 ? 0 : 100 * matched / total;
+        }
         bool Reading(string expected, string counter, double x, double y)
         {
             if (outlines == null || words == null || !words.Text.Contains(expected) || !words.Text.Contains(counter)) return false;
@@ -223,8 +247,21 @@ static class OracleObservationFixture
             try { await Until(() => Reading("READY", "125", 32, 34), "Missing independent first label or bounds"); }
             catch (TimeoutException ex) { throw new Exception(Named<TextBlock>("OCR status").Text + " [" + words.Text + "]", ex); }
             firstOcrMs = clock.ElapsedMilliseconds - clicked;
+            coverage = Covered(32, 34);
+            Require(coverage >= 90, "Projected coverage below 90%");
+            var inspect = Named<CheckBox>("World State");
+            Require(inspect.IsChecked != true, "Inspector was already open");
+            inspect.IsChecked = true;
+            window.UpdateLayout();
+            locations = Named<TextBlock>("Layout words");
+            var changes = Named<TextBlock>("Layout status");
+            await Until(() => locations.Text.Contains("Top left · READY") && locations.Text.Contains("125 · number?") &&
+                changes.Text.Contains("2 repeated"), "No consecutive layout match");
+            trackedMs = clock.ElapsedMilliseconds - clicked;
+            Require(stop.IsVisible && image.ActualWidth >= 90 && image.ActualHeight >= 55 &&
+                locations.ActualWidth >= 100, "Inspector displaced preview or Stop");
             child.StandardInput.WriteLine("blank");
-            await Until(() => outlines.Children.Count == 0 && words.Text == "", "Text persisted after the pixels changed");
+            await Until(() => outlines.Children.Count == 0 && words.Text == "" && locations.Text == "", "Text persisted after the pixels changed");
         }
         var before = (BitmapSource)image.Source;
         child.StandardInput.WriteLine("resize");
@@ -234,17 +271,27 @@ static class OracleObservationFixture
             child.StandardInput.WriteLine("next");
             try { await Until(() => Reading("PAUSED", "938", 98, 174), "Missing resized reading"); }
             catch (TimeoutException ex) { throw new Exception(Named<TextBlock>("OCR status").Text + " [" + words.Text + "]", ex); }
-            Require(!words.Text.Contains("125") && !words.Text.Contains("READY"), "Prior geometry leaked");
+            Require(!words.Text.Contains("125") && !words.Text.Contains("READY") && !locations.Text.Contains("READY") &&
+                locations.Text.Contains("938") && Covered(98, 174) >= 90, "Prior geometry leaked or ink was missed");
+            var changes = Named<TextBlock>("Layout status");
+            child.StandardInput.WriteLine("prompt");
+            await Until(() => words.Text.Contains("RECONNECT") && changes.Text.Contains("Possible reconnect prompt.") &&
+                !locations.Text.Contains("938") && locations.Text.Contains("1 read"), "Prompt carried prior links");
+            heldPrompt = Covered(98, 174) >= 90;
+            Require(heldPrompt && stop.IsEnabled && !start.IsEnabled, "Prompt was not observed independently");
+            child.StandardInput.WriteLine("next");
+            await Until(() => Reading("PAUSED", "938", 98, 174) && !locations.Text.Contains("RECONNECT") &&
+                !changes.Text.Contains("Possible reconnect"), "Scene after prompt did not recover");
         }
         child.StandardInput.WriteLine("minimize");
         await Until(() => image.Source == null && stop.IsEnabled, "Minimized surface retained");
-        if (recognize) Require(outlines.Children.Count == 0 && words.Text == "", "Hidden label retained");
+        if (recognize) Require(outlines.Children.Count == 0 && words.Text == "" && locations.Text == "", "Hidden label retained");
         child.StandardInput.WriteLine("restore");
         await Until(Red, "No restore after minimize");
         if (recognize) await Until(() => Reading("PAUSED", "938", 98, 174), "No text after restore");
         Click("Stop observation");
         Stopped();
-        if (recognize) Require(read.IsChecked != true && outlines.Children.Count == 0 && words.Text.Length == 0, "Text reader remained active");
+        if (recognize) Require(read.IsChecked != true && outlines.Children.Count == 0 && words.Text.Length == 0 && locations.Text.Length == 0 && !locations.IsVisible, "Text reader remained active");
         Click("Start observation");
         await Until(Red, "No restart");
         Click("Overview");
@@ -263,7 +310,7 @@ static class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

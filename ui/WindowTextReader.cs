@@ -24,6 +24,27 @@ internal sealed class WindowTextReader : IDisposable
         public string text { get; set; }
     }
 
+    internal sealed class Anchor
+    {
+        public long first { get; set; }
+        public int ordinal { get; set; }
+        public long seen { get; set; }
+        public int cell { get; set; }
+        public bool number_like { get; set; }
+        public int? right_of { get; set; }
+    }
+
+    internal sealed class Layout
+    {
+        public long? previous { get; set; }
+        public string boundary { get; set; }
+        public string cue { get; set; }
+        public int? cue_word { get; set; }
+        public int? changed_tiles { get; set; }
+        public int? unmatched { get; set; }
+        public Anchor[] anchors { get; set; }
+    }
+
     internal sealed class Reading
     {
         public Word[] labels { get; set; }
@@ -32,6 +53,8 @@ internal sealed class WindowTextReader : IDisposable
         public int rejected { get; set; }
         public long prepare_us { get; set; }
         public long recognize_us { get; set; }
+        public Layout spatial { get; set; }
+        public long reconcile_us { get; set; }
         public bool clipped { get; set; }
     }
 
@@ -55,6 +78,9 @@ internal sealed class WindowTextReader : IDisposable
     readonly Stopwatch clock = Stopwatch.StartNew();
     Task<Message> pending;
     VisionFrameInfo submitted;
+    // The single pipe worker retains only frame metadata from the previous reply.
+    VisionFrameInfo prior;
+    int priorCount;
     byte[] pixels, evidencePixels;
     long next;
     bool stopped;
@@ -129,14 +155,53 @@ internal sealed class WindowTextReader : IDisposable
             if (r.labels.Length > 48 || (reply.status != "observed" && r.labels.Length != 0) ||
                 (reply.status == "observed" && (r.scale is not (1 or 2 or 3) || string.IsNullOrEmpty(r.language) ||
                 r.language.Length > 32 || r.language.Any(c => !char.IsLetterOrDigit(c) && c != '-'))) ||
-                r.prepare_us < 0 || r.recognize_us < 0 || r.rejected < 0 ||
+                r.prepare_us < 0 || r.recognize_us < 0 || r.rejected is < 0 or > 96 || r.reconcile_us < 0 ||
                 r.labels.Any(w => w == null || w.left < 0 || w.top < 0 || w.right <= w.left || w.bottom <= w.top ||
                     w.right > frame.Width || w.bottom > frame.Height || string.IsNullOrWhiteSpace(w.text) ||
                     Encoding.UTF8.GetByteCount(w.text) > 96 || w.text.Any(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069'))) throw new InvalidDataException();
+            if (reply.status == "observed") ValidateLayout(r, frame);
+            else if (r.spatial != null) throw new InvalidDataException();
+            prior = reply.status == "observed" ? frame : null;
+            priorCount = r.labels.Length;
             if (Interlocked.Exchange(ref returned, 1) != 0) throw new TimeoutException();
             return reply;
         }
         finally { Interlocked.Exchange(ref returned, 1); }
+    }
+
+    void ValidateLayout(Reading r, VisionFrameInfo frame)
+    {
+        var s = r.spatial;
+        if (s?.anchors == null || s.anchors.Length != r.labels.Length ||
+            s.boundary is not ("first" or "geometry" or "gap" or "changed" or "prompt" or "partial" or "compared") ||
+            (s.cue != null) != s.cue_word.HasValue || s.cue_word is int index && (index < 1 || index > r.labels.Length) ||
+            s.cue is not (null or "reconnect" or "inactivity" or "retry" or "connection")) throw new InvalidDataException();
+        bool linked = s.boundary == "compared";
+        bool measured = linked || s.boundary == "changed";
+        if (s.previous.HasValue != linked || s.unmatched.HasValue != linked || measured != s.changed_tiles.HasValue ||
+            (linked && s.changed_tiles is < 0 or >= 48) || (!linked && s.changed_tiles is < 48 or > 192) ||
+            measured && (s.cue != null || r.clipped || r.rejected != 0 || prior == null ||
+                frame.Generation != prior.Generation || frame.Capture != prior.Capture ||
+                frame.Width != prior.Width || frame.Height != prior.Height ||
+                frame.Captured100ns - prior.Captured100ns is <= 0 or > 6500000) ||
+            linked && (s.previous != prior.Sequence || prior.Sequence >= frame.Sequence))
+            throw new InvalidDataException();
+        int linkedCount = 0;
+        var ids = new System.Collections.Generic.HashSet<(long, int)>();
+        for (int i = 0; i < s.anchors.Length; i++)
+        {
+            var a = s.anchors[i];
+            var w = r.labels[i];
+            int cell = (w.left + w.right) * 3 / (2 * frame.Width) + 3 * ((w.top + w.bottom) * 3 / (2 * frame.Height));
+            if (a == null || a.cell != cell || a.first <= 0 || a.ordinal is < 1 or > 48 || !ids.Add((a.first, a.ordinal)) ||
+                a.seen is < 1 or > uint.MaxValue ||
+                (a.seen == 1 ? a.first != frame.Sequence || a.ordinal != i + 1 :
+                    !linked || a.first > prior.Sequence || a.seen - 1 > frame.Sequence - a.first) ||
+                a.right_of is int position && (position < 1 || position > r.labels.Length ||
+                    r.labels[position - 1].right > w.left)) throw new InvalidDataException();
+            if (a.seen > 1) linkedCount++;
+        }
+        if (linked && (linkedCount > priorCount || s.unmatched != priorCount - linkedCount)) throw new InvalidDataException();
     }
 
     // A window can stop repainting before OCR finishes. Only expose the

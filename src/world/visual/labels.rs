@@ -1,5 +1,6 @@
 //! Windows OCR for one explicitly selected, session-bound RVF1 input.
 //! No window discovery, capture, input, network client or persistent state.
+use super::spatial::{Delta, Layout};
 use super::{
     elapsed_us, packet_into, Clock, Entity, FrameState, Gate, Geometry, Packet, Result, Signal,
 };
@@ -17,13 +18,13 @@ const MAX_LABELS: usize = 48;
 const MAX_OUTPUT: usize = 32 * 1024;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
-struct Label {
+pub(super) struct Label {
     // Half-open, outward rounded in capture pixels, never screen coordinates.
-    left: u32,
-    top: u32,
-    right: u32,
-    bottom: u32,
-    text: String,
+    pub(super) left: u32,
+    pub(super) top: u32,
+    pub(super) right: u32,
+    pub(super) bottom: u32,
+    pub(super) text: String,
 }
 
 fn bounds(x: f32, w: f32, size: u32, factor: u32) -> Option<(u32, u32)> {
@@ -40,6 +41,63 @@ fn bounds(x: f32, w: f32, size: u32, factor: u32) -> Option<(u32, u32)> {
     let a = (x / factor as f32).floor() as u32;
     let b = (edge / factor as f32).ceil() as u32;
     (a < b && b <= size).then_some((a, b))
+}
+
+// WinRT describes the word in deskewed bitmap coordinates. Rotate the four
+// corners clockwise about the image center, then round the enclosing region
+// outwards once. A box outside the capture cannot support a label.
+struct Projection {
+    size: Geometry,
+    scale: u32,
+    sin: f64,
+    cos: f64,
+}
+
+impl Projection {
+    fn new(size: Geometry, scale: u32, degrees: f64) -> Option<Self> {
+        if !(1..=3).contains(&scale) || !(-360.0..=360.0).contains(&degrees) {
+            return None;
+        }
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        Some(Self {
+            size,
+            scale,
+            sin,
+            cos,
+        })
+    }
+
+    fn region(&self, x: f32, y: f32, width: f32, height: f32) -> Option<(u32, u32, u32, u32)> {
+        let (left, right) = bounds(x, width, self.size.width, self.scale)?;
+        let (top, bottom) = bounds(y, height, self.size.height, self.scale)?;
+        if self.sin == 0.0 && self.cos == 1.0 {
+            return Some((left, top, right, bottom));
+        }
+        let cx = f64::from(self.size.width) / 2.0;
+        let cy = f64::from(self.size.height) / 2.0;
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (2.0 * cx, 2.0 * cy, 0.0_f64, 0.0_f64);
+        for col in [f64::from(x), f64::from(x) + f64::from(width)] {
+            for row in [f64::from(y), f64::from(y) + f64::from(height)] {
+                let dx = col / f64::from(self.scale) - cx;
+                let dy = row / f64::from(self.scale) - cy;
+                let x = cx + dx * self.cos - dy * self.sin;
+                let y = cy + dx * self.sin + dy * self.cos;
+                if !(0.0..=2.0 * cx).contains(&x) || !(0.0..=2.0 * cy).contains(&y) {
+                    return None;
+                }
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+        (min_x < max_x && min_y < max_y).then_some((
+            min_x.floor() as u32,
+            min_y.floor() as u32,
+            max_x.ceil() as u32,
+            max_y.ceil() as u32,
+        ))
+    }
 }
 
 fn safe_text(text: &str) -> bool {
@@ -112,6 +170,8 @@ struct Reading {
     scale: u32,
     prepare_us: u64,
     recognize_us: u64,
+    reconcile_us: u64,
+    spatial: Option<Delta>,
 }
 
 fn recognize(engine: &OcrEngine, size: Geometry, image: &[u8], light: bool) -> Result<Reading> {
@@ -140,14 +200,16 @@ fn recognize(engine: &OcrEngine, size: Geometry, image: &[u8], light: bool) -> R
     let result = engine.RecognizeAsync(&bitmap)?.join()?;
     bitmap.Close()?;
     reading.recognize_us = elapsed_us(ocr.elapsed());
-    // An angled text coordinate space would require its own transform.
-    if let Ok(angle) = result.TextAngle() {
-        let degrees = angle.Value()?;
-        if !degrees.is_finite() || degrees.abs() > 1.0 {
-            reading.rejected = 1;
-            return Ok(reading);
-        }
-    }
+    let angle = match result.TextAngle() {
+        Ok(value) => value.Value()?,
+        // The Windows projection maps a null optional IReference to Error::empty.
+        Err(err) if err.code() == windows::core::Error::empty().code() => 0.0,
+        Err(err) => return Err(err.into()),
+    };
+    let Some(projection) = Projection::new(size, factor, angle) else {
+        reading.rejected = 1;
+        return Ok(reading);
+    };
     let lines = result.Lines()?;
     'lines: for n in 0..lines.Size()? {
         if n >= 128 {
@@ -163,10 +225,8 @@ fn recognize(engine: &OcrEngine, size: Geometry, image: &[u8], light: bool) -> R
             let word = words.GetAt(i)?;
             let r = word.BoundingRect()?;
             let text = word.Text()?.to_string_lossy();
-            if let (Some((left, right)), Some((top, bottom))) = (
-                bounds(r.X, r.Width, size.width, factor),
-                bounds(r.Y, r.Height, size.height, factor),
-            ) {
+            if let Some((left, top, right, bottom)) = projection.region(r.X, r.Y, r.Width, r.Height)
+            {
                 if safe_text(&text) {
                     reading.labels.push(Label {
                         left,
@@ -244,6 +304,8 @@ pub(in super::super) fn run() -> Result<()> {
         let current = gate.get_or_insert_with(|| Gate::new(source.clone()));
         let mut reading = Reading::default();
         let mut status = "expired";
+        let last = current.layout.take();
+        let mut support = None;
         if validate(current, &source, packet, clock.now()?)? {
             if engine.is_none() {
                 engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()
@@ -253,15 +315,30 @@ pub(in super::super) fn run() -> Result<()> {
                 .and_then(|e| recognize(e, packet.size, &pixels, light).ok())
             {
                 None => status = "unavailable",
-                Some(value)
-                    if current
-                        .current_at_readback(&source, packet, clock.now()?)
-                        .is_some() =>
-                {
-                    status = "observed";
-                    reading = value;
+                Some(mut value) => {
+                    if let Some(frame) = current.current_at_readback(&source, packet, clock.now()?)
+                    {
+                        let start = Instant::now();
+                        let (delta, tiles) = Layout::compare(
+                            last.as_ref(),
+                            frame,
+                            &pixels,
+                            &value.labels,
+                            light,
+                            value.clipped || value.rejected != 0,
+                        );
+                        value.reconcile_us = elapsed_us(start.elapsed());
+                        if current
+                            .current_at_readback(&source, packet, clock.now()?)
+                            .is_some()
+                        {
+                            status = "observed";
+                            value.spatial = Some(delta);
+                            support = Some((frame, tiles));
+                            reading = value;
+                        }
+                    }
                 }
-                _ => {}
             }
         }
         pixels.fill(0);
@@ -274,6 +351,11 @@ pub(in super::super) fn run() -> Result<()> {
         }))?;
         if receipt.len() > MAX_OUTPUT {
             return Err("Labels too large".into());
+        }
+        // A single prior observation, moved rather than cloned. Its words are
+        // used only for correspondence and can never supply missing labels.
+        if let (Some((frame, tiles)), Some(delta)) = (support, reading.spatial) {
+            current.layout = Some(Layout::retain(frame, delta, reading.labels, light, tiles));
         }
         output.write_all(&(receipt.len() as u32).to_le_bytes())?;
         output.write_all(&receipt)?;
@@ -391,6 +473,26 @@ mod tests {
         assert!(!safe_text("A\u{202e}B"));
         assert!(!safe_text("\n"));
         assert!(!safe_text(&"x".repeat(97)));
+    }
+
+    #[test]
+    fn calibrated_word_boxes_are_projected_in_capture_space() {
+        // Independent en-US Windows OCR on the owned Studio fixture.
+        // The first label was rejected by the former one-degree cutoff.
+        let size = Geometry {
+            width: 336,
+            height: 240,
+        };
+        let p = Projection::new(size, 3, 4.5).unwrap();
+        assert_eq!(p.region(136., 171., 245., 73.), Some((48, 47, 133, 79)));
+        assert_eq!(p.region(411., 159., 123., 63.), Some((140, 50, 184, 75)));
+        let p = Projection::new(size, 3, -4.5).unwrap();
+        assert_eq!(p.region(627., 171., 245., 73.), Some((203, 47, 288, 79)));
+        assert_eq!(p.region(0., 0., 15., 12.), None);
+        assert!(p.region(100., 100., f32::NAN, 50.).is_none());
+        assert!(Projection::new(size, 3, f64::INFINITY).is_none());
+        assert!(Projection::new(size, 3, f64::NAN).is_none());
+        assert!(Projection::new(size, 0, 0.).is_none());
     }
 
     #[test]
