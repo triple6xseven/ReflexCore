@@ -2,6 +2,27 @@
   "schema": 1,
   "records": [
     {
+      "id": "oracle-focus-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Let one local request propose one field from a frozen review. Withdraw the suggestion on owner loss, changed bindings or a capture gap. Only emphasize a number after a newer matching observation. A proposal grants no interaction authority.",
+      "rationale": "Repeated adjacent labels can share an anchor. Reject the entire ambiguous choice list while preserving ordinary text. A cancelled client does not prove that the local provider finished. Preserve the request guard until settlement is known.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "542f2a565c77384c414bf2a527ef244d7ada344c",
+      "dependencies": [
+        "src/neural_runtime/ollama/managed.rs",
+        "src/world/tracking/reconcile/planning/fields.rs",
+        "src/world/visual/spatial.rs",
+        "ui/NativeRequest.cs",
+        "ui/OracleFieldReview.cs",
+        "ui/OracleFocus.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
       "id": "oracle-counters-01",
       "component": "universal",
       "topic": "vision-frame-lifecycle",
