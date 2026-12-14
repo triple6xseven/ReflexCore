@@ -218,6 +218,25 @@
       "validated": "2026-11-28"
     },
     {
+      "id": "phase-c-copy-check-01",
+      "component": "universal",
+      "topic": "phase-c-queue",
+      "kind": "contract",
+      "statement": "For an interrupted approved text composition, preserve the worker result separately. Check each prepared output against its exact request, attempt, ordinal, Windows identity and bytes. Never replay a write based on an observation.",
+      "rationale": "A worker can stop between publication and its completion receipt. Flush an identity record before publication and check the destination on restart. A prepared copy may never have reached that name. A same-byte replacement is a different object. Preserve the first observation if the tray stops during recovery.",
+      "reference": "docs/QUEUE.md",
+      "commit": "1db7c3679163f442255e922b709f39896f0380eb",
+      "dependencies": [
+        "src/skill_registry/composition.rs",
+        "tools/ReflexCore-Queue.cs",
+        "tools/ReflexCore-ExtensionRename.cs",
+        "tools/ReflexCore-Tray.cs",
+        "tasks/Test-Handoff.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
       "id": "phase-c-queue-01",
       "component": "universal",
       "topic": "phase-c-queue",
