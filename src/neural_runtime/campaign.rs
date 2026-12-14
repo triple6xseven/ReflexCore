@@ -116,6 +116,17 @@ fn ledger_root() -> Result<std::path::PathBuf> {
     Ok(std::path::PathBuf::from(local).join("ReflexCore").join("neural-runtime"))
 }
 
+#[derive(Debug)]
+pub(crate) struct HostPressure;
+
+impl std::fmt::Display for HostPressure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("provider admission deferred under measured host pressure")
+    }
+}
+
+impl std::error::Error for HostPressure {}
+
 /// The short SQLite transaction is complete before control returns to a caller.
 pub(crate) struct SharedRequest {
     ledger: Ledger,
@@ -134,7 +145,7 @@ impl SharedRequest {
         }
         let sampled=super::owned::headroom()?;
         if sampled.available < 768*1024*1024 || sampled.commit < 1024*1024*1024 {
-            return Err("provider admission deferred under measured host pressure".into());
+            return Err(HostPressure.into());
         }
         let ledger = Ledger::host()?;
         Self::begin_in(ledger, client, model)

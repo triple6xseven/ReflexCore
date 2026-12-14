@@ -54,7 +54,7 @@ public sealed partial class StudioWindow
                     textStatus.Text = session == null ? "Start observation to read labels." : "Waiting for a fresh frame.";
                 textStatus.Visibility = light.Visibility;
             }
-            read.ToolTip = "Highlight possible words with Windows OCR. Nothing is saved or sent.";
+            read.ToolTip = "Read possible words locally. Find a field can send reviewed labels to the local model on request.";
             light.ToolTip = "Isolate bright text on a dark or textured background.";
             counters.ToolTip = "Experimental. Small bright quantities and percentages may be missed or misread. Turn this off to read words and prompts.";
         }
@@ -72,9 +72,9 @@ public sealed partial class StudioWindow
             Space(stats, labels, 3);
         }
 
-        void ClearBoxes()
+        void ClearBoxes(bool replacing = false)
         {
-            ClearLayout();
+            ClearLayout(replacing);
             drawn = null;
             shown.Clear();
             boxes.Children.Clear();
@@ -137,7 +137,7 @@ public sealed partial class StudioWindow
                 var matching = words.Where(w => reader.Unchanged(w, data, buffer)).ToList();
                 if (!support.IsFresh(FreshMs) || !session.CanPresent(support)) { ClearBoxes(); return; }
                 if (drawn == support && matching.SequenceEqual(shown)) return;
-                ClearBoxes();
+                ClearBoxes(replacing: true);
                 drawn = support;
                 shown.AddRange(matching);
                 boxes.Width = data.Width;

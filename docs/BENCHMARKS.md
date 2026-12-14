@@ -68,6 +68,12 @@ These modes answer different questions. CPU deltas are process time after warm-u
 
 Development receipts identify the private comparison binary as SHA-256 `63a2cd913c3c62d8d757b5e84c8858545f438412d2010a090b704f830ba6e947`. For a public integration check use the generated `-CheckLabels` fixture above. It switches modes, changes both values, shows bare digits, then returns to words. It cannot reproduce the private scene.
 
+On installed Windows revision `3e583b2`, the generated window passed mode switching, retained words, interruption handling, size change, source loss and Stop with no owned worker left. The fixture reported 503 ms to first paint, 189 ms to the first ordinary OCR read after activation and 773 ms to its tracked reading. These are single observations with different starting points. They do not measure counter accuracy in another application.
+
+#### Reviewed field study
+
+For [Find a field](PROJECT-ORACLE.md#find-a-field), score selection separately from text recognition. The eight predeclared English lists cover changed goals on identical rows, reordered input, indirect wording and a missing match. Compare always choosing the first row, literal word matching and a single local model call with a refusal option. Require the exact offered ordinal. Count invalid, unavailable, interrupted, declined and wrong responses separately. A second test must show the selection in Studio on a newly rendered owned window. No model accuracy is inferred from validating the wire contract.
+
 ## Goal and Flow attribution
 
 Run `powershell.exe -NoProfile -STA -File tasks\Test-FlowAttribution.ps1 -Native <path-to-reflexcore.exe>` on an interactive Windows desktop with Python 3 available through `py -3`. The script creates its own form and private goal memory.

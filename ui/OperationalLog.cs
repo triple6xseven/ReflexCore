@@ -87,7 +87,12 @@ internal enum OperationalEvent
     MediaVectorsCleared,
     MediaFiltersApplied,
     MediaMatchCancelled,
-    MediaExitUnknown
+    MediaExitUnknown,
+    FieldRequested,
+    FieldProposed,
+    FieldHighlighted,
+    FieldWithheld,
+    FieldWithdrawn
 }
 
 internal sealed class OperationalLog
@@ -187,6 +192,11 @@ internal sealed class OperationalLog
             OperationalEvent.VisionUnsupported => ("ERROR", "ReflexVision", "Window capture is unsupported for this source."),
             OperationalEvent.VisionAccessDenied => ("ERROR", "ReflexVision", "Windows denied access to the capture source."),
             OperationalEvent.VisionUnresponsive => ("ERROR", "ReflexVision", "The capture worker did not respond."),
+            OperationalEvent.FieldRequested => ("INFO", "ReflexVision", "Oracle requested a local field proposal."),
+            OperationalEvent.FieldProposed => ("INFO", "ReflexVision", "The model proposed a reviewed field."),
+            OperationalEvent.FieldHighlighted => ("INFO", "ReflexVision", "Highlighted the proposed field in a newer reading."),
+            OperationalEvent.FieldWithheld => ("WARN", "ReflexVision", "No usable field proposal. Check World State."),
+            OperationalEvent.FieldWithdrawn => ("INFO", "ReflexVision", "Withdrew the pending field proposal."),
             _ => throw new ArgumentOutOfRangeException(nameof(evt))
         };
         if (retained.Count == Capacity)

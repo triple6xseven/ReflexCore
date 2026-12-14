@@ -32,6 +32,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetAutomationId(continuity, "Layout status");
             AutomationProperties.SetAutomationId(locations, "Layout words");
             Space(contents, continuity, 6);
+            AddFocus(contents);
             Space(contents, locations, 9);
             Space(contents, Detail("OCR candidates only. Position and repetition do not verify meaning.", 11), 9);
             var scroll = new ScrollViewer { Content = contents, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -53,8 +54,13 @@ public sealed partial class StudioWindow
             return viewport;
         }
 
-        void ClearLayout()
+        void ClearLayout(bool replacing = false)
         {
+            if (!replacing)
+            {
+                Withdraw();
+                focus.Visibility = counters.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+            }
             continuity.Text = "Waiting for a fresh reading.";
             locations.Text = "";
         }
@@ -64,6 +70,8 @@ public sealed partial class StudioWindow
             if (inspect.IsChecked != true || reader?.Result == null) return;
             var reading = reader.Result;
             var layout = reading.spatial;
+            focus.Visibility = counters.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+            ShowFocus();
             var current = new HashSet<WindowTextReader.Word>(shown);
             bool Visible(int index) => current.Contains(reading.labels[index]);
             bool cueVisible = layout.cue_word is int ordinal && Visible(ordinal - 1) &&

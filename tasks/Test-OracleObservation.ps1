@@ -76,7 +76,9 @@ try {
     if ($child.ExitCode -ne 0) { throw $errors.GetAwaiter().GetResult() }
     $witness = $response.GetAwaiter().GetResult() | ConvertFrom-Json
     if ($CheckLabels -and (!$witness.recognize -or $witness.firstOcrMs -lt 0 -or $witness.trackedMs -lt $witness.firstOcrMs -or
-        $witness.coverage -lt 90 -or !$witness.heldPrompt -or !$witness.verifiedCounters)) { throw 'Missing recognition, spatial readback, prompt recovery or counter readback' }
+        $witness.coverage -lt 90 -or !$witness.heldPrompt -or !$witness.verifiedCounters -or !$witness.fieldReview)) {
+        throw 'Missing recognition, spatial readback, prompt recovery, counter readback or field review'
+    }
     if (!$witness.start -or !$witness.paint -or !$witness.resized -or !$witness.hidden -or
         !$witness.restored -or !$witness.sourceLost -or !$witness.navigation -or !$witness.headerStop) {
         throw 'Observation qualification is incomplete.'

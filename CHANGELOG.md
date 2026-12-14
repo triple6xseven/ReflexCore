@@ -1,5 +1,8 @@
 ## Unreleased
 
+- In [Oracle → World State → Find a field](docs/PROJECT-ORACLE.md#find-a-field), review nearby labels and ask a local model which field matches a goal. A fresh reading must corroborate its position before Studio emphasizes the value. The model has no input controls.
+- Studio folder checks and Oracle now share request ownership and cancellation. Withdrawing a submitted request discards the result while the runtime accounts for provider completion.
+
 - In [Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window), try **Read text → Small counters** for small bright quantities or percentages. This experimental view can miss digits. Switch back to ordinary text for prompts. The reader now resets text tracking on two more English inactivity phrases.
 - In [Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window), **World State** shows where possible words appeared and which ones repeated. Studio clears links after interruptions. Corrected the projection of angled OCR boxes after a generated label disappeared.
 - Oracle can outline visible text using the local Rust runtime and Windows OCR. **Read text** starts off. **Light on dark** can help with bright labels. Read the [private laboratory results](docs/BENCHMARKS.md#game-x-private-laboratory-test) for failure cases.

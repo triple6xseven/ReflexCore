@@ -214,7 +214,7 @@ static class OracleObservationFixture
             "Small window could not present the observation");
         long firstOcrMs = -1, trackedMs = -1;
         TextBlock locations = null;
-        bool heldPrompt = false, verifiedCounters = false;
+        bool heldPrompt = false, verifiedCounters = false, fieldReview = false;
         int coverage = 0;
         Canvas outlines = null;
         TextBlock words = null;
@@ -273,8 +273,28 @@ static class OracleObservationFixture
             trackedMs = clock.ElapsedMilliseconds - clicked;
             Require(stop.IsVisible && image.ActualWidth >= 90 && image.ActualHeight >= 55 &&
                 locations.ActualWidth >= 100, "Inspector displaced preview or Stop");
+            var focus = Named<Expander>("Find a field");
+            Require(!focus.IsExpanded, "Implicit model review");
+            focus.IsExpanded = true;
+            window.UpdateLayout();
+            var goal = Named<ComboBox>("Field goal");
+            var offer = Named<TextBlock>("Reviewed fields");
+            var response = Named<TextBlock>("Local field proposal");
+            bool Offered() => Tree(window).OfType<Button>().Any(b => b.IsVisible &&
+                b.IsEnabled && AutomationProperties.GetName(b) == "Ask local model");
+            Require(!Offered(), "No review yet");
+            Click("Review fields");
+            Require(Offered() && offer.Text.Contains("1. READY · number") && !offer.Text.Contains("125") &&
+                response.Text == "" && stop.IsVisible, "Expected a reviewed label without the observed value");
+            goal.SelectedIndex = 1;
+            Require(!Offered() && offer.Text == "", "Changed objective retained consent");
+            Click("Review fields");
+            Require(Offered() && image.ActualWidth >= 90 && stop.IsVisible, "Review displaced preview");
             child.StandardInput.WriteLine("blank");
             await Until(() => outlines.Children.Count == 0 && words.Text == "" && locations.Text == "", "Text persisted after the pixels changed");
+            Require(!Offered() && offer.Text == "", "Changed source retained consent");
+            focus.IsExpanded = false;
+            fieldReview = true;
         }
         var before = (BitmapSource)image.Source;
         child.StandardInput.WriteLine("resize");
@@ -344,7 +364,7 @@ static class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

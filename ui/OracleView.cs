@@ -62,7 +62,7 @@ public sealed partial class StudioWindow
             bar.Children.Add(badge);
             bar.Children.Add(Heading("Observe a window", 17));
             header.Children.Add(bar);
-            Space(header, Detail("Experimental · Only observe windows you have permission to view. No input, recording or model calls.", 12), 4);
+            Space(header, Detail("Experimental · Observe authorized windows only. No input or recording. Local model runs only when asked.", 12), 4);
             var pick = new DockPanel();
             refresh = studio.LivingButton("Refresh windows", Refresh);
             DockPanel.SetDock(refresh, Dock.Right);
@@ -245,11 +245,11 @@ public sealed partial class StudioWindow
                 if (session.TryReadUsage(out double cpu, out long bytes))
                 {
                     double share = (cpu - lastCpu) * 100 / ((now - lastSample) * Environment.ProcessorCount);
-                    resources.Text = $"Capture helper  ·  {share:0.0}% CPU  ·  {bytes / 1048576d:0.0} MiB RAM  ·  {Fps} fps limit  ·  LLM off";
+                    resources.Text = $"Capture helper  ·  {share:0.0}% CPU  ·  {bytes / 1048576d:0.0} MiB RAM  ·  {Fps} fps limit  ·  {ModelState}";
                     lastSample = now;
                     lastCpu = cpu;
                 }
-                else resources.Text = "Capture resources unavailable  ·  LLM off";
+                else resources.Text = "Capture resources unavailable  ·  " + ModelState;
             }
             if (sequence == 0 && now > 10000)
             {

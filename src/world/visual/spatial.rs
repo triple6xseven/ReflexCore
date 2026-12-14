@@ -42,6 +42,107 @@ pub(super) struct Anchor {
     right_of: Option<u8>,
 }
 
+pub(in crate::flow::world) const MAX_FIELDS: usize = 6;
+
+pub(in crate::flow::world) fn valid_field_label(name: &str) -> bool {
+    name.len() <= 40
+        && name.split(' ').count() <= 3
+        && name
+            .split(' ')
+            .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_alphabetic()))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::flow::world) enum FieldUnit {
+    Number,
+    Percent,
+    Quantity,
+}
+
+// Ordinals reference this reading only. No extra copy of the value or OCR
+// vocabulary is sent over the observation pipe.
+#[derive(Debug, Serialize)]
+struct FieldGroup {
+    words: Vec<u8>,
+    value: u8,
+    unit: FieldUnit,
+}
+
+fn field_groups(labels: &[Label], current: &[Anchor], previous: &[Anchor]) -> Vec<FieldGroup> {
+    let edge_repeated = |a: Anchor| {
+        let identity = |item: &Anchor| (item.first, item.ordinal);
+        let Some(old) = previous.iter().find(|old| identity(old) == identity(&a)) else {
+            return false;
+        };
+        old.right_of.map(|n| identity(&previous[n as usize - 1]))
+            == a.right_of.map(|n| identity(&current[n as usize - 1]))
+    };
+    let mut groups: Vec<FieldGroup> = Vec::new();
+    let mut names = Vec::<String>::new();
+    for (i, anchor) in current.iter().enumerate() {
+        if !anchor.number_like || anchor.seen < 2 || !edge_repeated(*anchor) {
+            continue;
+        }
+        let mut words = Vec::new();
+        let mut next = anchor.right_of;
+        while let Some(ordinal) = next {
+            let item = current[ordinal as usize - 1];
+            if item.number_like {
+                break;
+            }
+            if words.len() >= 3 || item.seen < 2 || !edge_repeated(item) {
+                words.clear();
+                break;
+            }
+            words.push(ordinal);
+            next = item.right_of;
+        }
+        if words.is_empty() {
+            continue;
+        }
+        words.reverse();
+        let name = words
+            .iter()
+            .map(|n| labels[*n as usize - 1].text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !valid_field_label(&name) {
+            continue;
+        }
+        // A tall word may be the nearest left neighbor on two lines. Even
+        // different phrases then share an anchor. Withhold the proposals,
+        // keeping ordinary text available to the observer.
+        if names.len() == MAX_FIELDS
+            || names.iter().any(|old| old.eq_ignore_ascii_case(&name))
+            || groups
+                .iter()
+                .any(|g| g.words.iter().any(|w| words.contains(w)))
+        {
+            return Vec::new();
+        }
+        names.push(name);
+        let text = &labels[i].text;
+        let unit = if text.ends_with('%') {
+            FieldUnit::Percent
+        } else if text.starts_with(['x', 'X', '×']) {
+            FieldUnit::Quantity
+        } else {
+            FieldUnit::Number
+        };
+        groups.push(FieldGroup {
+            words,
+            value: (i + 1) as u8,
+            unit,
+        });
+    }
+    groups.sort_by_key(|g| {
+        let value = &labels[g.value as usize - 1];
+        (value.top, value.left)
+    });
+    groups
+}
+
 #[derive(Serialize, Debug)]
 pub(super) struct Delta {
     previous: Option<u64>,
@@ -53,6 +154,7 @@ pub(super) struct Delta {
     #[serde(skip)]
     partial_input: bool,
     anchors: Vec<Anchor>,
+    fields: Vec<FieldGroup>,
 }
 
 pub(super) struct Layout {
@@ -145,6 +247,7 @@ impl Layout {
             changed_tiles: None,
             unmatched: None,
             anchors,
+            fields: Vec::new(),
         };
         let Some(old) = old else {
             if cue.is_some() {
@@ -196,6 +299,7 @@ impl Layout {
                 }
             }
             result.unmatched = Some((old.labels.len() - reused) as u8);
+            result.fields = field_groups(labels, &result.anchors, &old.anchors);
         }
         (result, tiles)
     }
@@ -316,6 +420,112 @@ mod tests {
     }
 
     #[test]
+    fn fields_require_repeated_edges_and_sorted_non_overlapping_labels() {
+        // OCR order differs from display order. References remain local to the current reading.
+        let make = || {
+            vec![
+                word(37, 45, "71%"),
+                word(5, 45, "Done"),
+                word(66, 3, "x8"),
+                word(34, 3, "left"),
+                word(4, 3, "Tries"),
+            ]
+        };
+        let before = start(make(), false);
+        let mut now = make();
+        now.swap(0, 4);
+        let check = |items: &[Label]| {
+            Layout::compare(Some(&before), observed(2), DARK, items, false, false)
+                .0
+                .fields
+        };
+        let groups = check(&now);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].words, [1, 4]);
+        assert_eq!(groups[0].value, 3);
+        assert_eq!(groups[0].unit, FieldUnit::Quantity);
+        assert_eq!(groups[1].words, [2]);
+        assert_eq!(groups[1].value, 5);
+        assert_eq!(groups[1].unit, FieldUnit::Percent);
+
+        now[4].text = "70%".into();
+        assert_eq!(check(&now).len(), 1);
+        now[0] = word(4, 20, "Other");
+        // "left" now has no preceding word. It cannot inherit "Tries left".
+        assert!(check(&now).is_empty());
+        assert!(
+            Layout::compare(Some(&before), observed(2), DARK, &make(), false, true)
+                .0
+                .fields
+                .is_empty()
+        );
+        assert!(
+            Layout::compare(Some(&before), observed(3), DARK, &make(), false, false)
+                .0
+                .fields
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_repeated_word_cannot_own_two_different_fields() {
+        let make = || {
+            vec![
+                word(4, 8, "Time"),
+                word(34, 3, "left"),
+                word(64, 3, "82"),
+                word(36, 13, "8"),
+            ]
+        };
+        let (delta, _) = Layout::compare(
+            Some(&start(make(), false)),
+            observed(2),
+            DARK,
+            &make(),
+            false,
+            false,
+        );
+        assert_eq!(delta.anchors[2].right_of, Some(2));
+        assert_eq!(delta.anchors[1].right_of, Some(1));
+        assert_eq!(delta.anchors[3].right_of, Some(1));
+        assert!(delta.fields.is_empty());
+        assert!(delta.anchors.iter().all(|a| a.seen == 2));
+    }
+
+    #[test]
+    fn ambiguous_and_excess_field_lists_are_withheld_without_truncation() {
+        let check = |names: &[&str]| {
+            let make = || {
+                names
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, name)| {
+                        let y = 12 * i as u32;
+                        [word(5, y, name), word(36, y, "11")]
+                    })
+                    .collect::<Vec<_>>()
+            };
+            Layout::compare(
+                Some(&start(make(), false)),
+                observed(2),
+                DARK,
+                &make(),
+                false,
+                false,
+            )
+            .0
+            .fields
+        };
+        assert_eq!(
+            check(&["Open", "Free", "Used", "Coins", "Left", "Stage"]).len(),
+            6
+        );
+        assert!(check(&["Open", "Free", "Used", "Coins", "Left", "Stage", "Goal"]).is_empty());
+        assert!(check(&["Age", "AGE"]).is_empty());
+        assert!(check(&["a2", "http:", "C:/file"]).is_empty());
+    }
+
+    #[test]
     fn readback_links_only_unique_nearby_words_and_keeps_counters_tentative() {
         let prev = start(
             vec![word(4, 4, "Open"), word(34, 5, "25"), word(8, 50, "Other")],
@@ -429,8 +639,10 @@ mod tests {
         );
         assert!(start(vec![word(4, 8, "reconnecting")], false).cue.is_none());
         assert!(start(vec![word(4, 8, "there?")], false).cue.is_none());
-        assert!(start(vec![word(4, 8, "Anyone"), word(35, 68, "there?")], false)
-            .cue
-            .is_none());
+        assert!(
+            start(vec![word(4, 8, "Anyone"), word(35, 68, "there?")], false)
+                .cue
+                .is_none()
+        );
     }
 }

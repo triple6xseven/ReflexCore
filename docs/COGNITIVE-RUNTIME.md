@@ -248,6 +248,10 @@ Focused reports expose generation_submission and prompt_eval_ns. The former dist
 
 ## Neural Engine managed execution checkpoint
 
+Interactive [Oracle field review](COGNITIVE-ROUTER.md#reviewed-visual-fields) and owned-folder inference use the same [native session](../src/neural_runtime/ollama/managed.rs). A session holds a local port lease. Each submission separately admits a named recipe and model through the existing campaign guard. A folder replan can retain the lease without granting another submission automatically.
+
+The [Studio transport](../ui/NativeRequest.cs) launches only fixed routes. It reads both pipes with bounded buffers and holds stdin open after a single line. EOF or further input withdraws interest. Before sending, the runtime rechecks eligibility after provider discovery. After a possible send it waits within the original deadline, even when the owner cancels. Unknown settlement leaves the shared admission unresolved. A late reply cannot restore a cancelled review. No automatic retries or new background service.
+
 Focused model requests use [managed execution](NEURAL-MANAGED-EXECUTION.md) alongside their existing semantic validator and separate authorization boundary.
 
 The [frozen neural evaluator](NEURAL-EVALUATION.md) checks terminal qualification evidence and final-case prerequisites in the native diagnostic CLI. It has no model-execution, queue, promotion or operator-approval authority.
