@@ -1,4 +1,6 @@
-//! Read-only ReflexVision refresh for owned World State fixtures.
+//! Read-only ReflexVision observations and World State fixture readback.
+#[path = "visual/labels.rs"]
+pub(super) mod labels;
 use super::{
     elapsed_us, observer, task_integrity, Entity, Fact, FlowLock, Freshness, OwnedFixture,
     Presence, Result, Setup, Stream,
@@ -133,6 +135,17 @@ fn packet(
     sample_status: bool,
     receive_time: impl FnOnce() -> io::Result<i64>,
 ) -> io::Result<Packet> {
+    packet_into(reader, sample_status, receive_time, None)
+}
+
+// The optional destination receives the very same bounded RVF1 payload.
+// Existing fixture readers still drain or sample without allocating a frame.
+fn packet_into(
+    reader: &mut impl Read,
+    sample_status: bool,
+    receive_time: impl FnOnce() -> io::Result<i64>,
+    destination: Option<&mut Vec<u8>>,
+) -> io::Result<Packet> {
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
     let mut header = [0; 40];
     reader.read_exact(&mut header)?;
@@ -163,7 +176,10 @@ fn packet(
             return Err(bad());
         }
         let bytes = u64::from(width) * u64::from(height) * 4;
-        if sample_status && width >= 8 && height >= 8 {
+        if let Some(pixels) = destination {
+            pixels.resize(bytes as usize, 0);
+            reader.read_exact(pixels)?;
+        } else if sample_status && width >= 8 && height >= 8 {
             marker = read_marker(reader, width, height, bytes)?;
         } else {
             drain(reader, bytes)?;

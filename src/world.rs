@@ -785,6 +785,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             .collect::<Vec<_>>()
             .as_slice()
         {
+            ["read-labels"] => return visual::labels::run(),
             ["visual-fixture"] => return visual::run(false),
             ["visual-fixture", "wpf"] => return visual::run(true),
             ["visual-fixture", "wpf-status"] => return visual::run_status(),
@@ -798,7 +799,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             ["observe", "matching"] => Setup::Matching,
             ["observe", "mismatching"] => Setup::Mismatching,
             _ => return Err(
-                "Usage: world visual-fixture [wpf|wpf-status|wpf-discrepancy CASE] | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
+                "Usage: world read-labels | world visual-fixture [wpf|wpf-status|wpf-discrepancy CASE] | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
                     .into(),
             ),
         };

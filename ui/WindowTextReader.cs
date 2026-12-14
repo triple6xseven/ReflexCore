@@ -1,0 +1,211 @@
+using ReflexCore.Vision;
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace ReflexCore.Studio;
+
+// Submit only while a fresh authorized frame is on loan. One private copy
+// belongs to this reader until its result is retired. No queue of old frames.
+internal sealed class WindowTextReader : IDisposable
+{
+    const int MaxReply = 32768;
+    internal sealed class Word
+    {
+        public int left { get; set; }
+        public int top { get; set; }
+        public int right { get; set; }
+        public int bottom { get; set; }
+        public string text { get; set; }
+    }
+
+    internal sealed class Reading
+    {
+        public Word[] labels { get; set; }
+        public string language { get; set; }
+        public int scale { get; set; }
+        public int rejected { get; set; }
+        public long prepare_us { get; set; }
+        public long recognize_us { get; set; }
+        public bool clipped { get; set; }
+    }
+
+    sealed class Message
+    {
+        public string schema { get; set; }
+        public string source { get; set; }
+        public string status { get; set; }
+        public bool light { get; set; }
+        public int width { get; set; }
+        public int height { get; set; }
+        public long captured { get; set; }
+        public long sequence { get; set; }
+        public long generation { get; set; }
+        public Reading reading { get; set; }
+    }
+
+    readonly VisionWorker worker;
+    readonly string source;
+    readonly bool light;
+    readonly Stopwatch clock = Stopwatch.StartNew();
+    Task<Message> pending;
+    VisionFrameInfo submitted;
+    byte[] pixels, evidencePixels;
+    long next;
+    bool stopped;
+    internal string Status { get; private set; } = "Waiting for a fresh frame";
+    internal bool Failed { get; private set; }
+    internal VisionFrameInfo Evidence { get; private set; }
+    internal Reading Result { get; private set; }
+
+    internal WindowTextReader(string root, Guid session, bool lightText)
+    {
+        light = lightText;
+        source = session.ToString("N");
+        worker = new VisionWorker(new ProcessStartInfo(Path.Combine(root, "target", "release", "reflexcore.exe"), "world read-labels")
+        {
+            WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        });
+    }
+
+    // One observer at a time. Never take action on text from a source window.
+    internal void Update(VisionFrameInfo current, byte[] bgra)
+    {
+        if (stopped) return;
+        Finish();
+        if (stopped || pending != null || clock.ElapsedMilliseconds < next ||
+            current.Sequence <= (submitted?.Sequence ?? 0) || !current.IsFresh(650)) return;
+        if (bgra.Length < checked(current.Stride * current.Height)) throw new InvalidDataException();
+        int bytes = current.Stride * current.Height;
+        if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];
+        Buffer.BlockCopy(bgra, 0, pixels, 0, bytes);
+        submitted = current;
+        next = clock.ElapsedMilliseconds + 500;
+        if (Result == null) Status = "Reading visible text…";
+        // An expired request closes only this observer's kill-on-close job.
+        pending = Task.Run(() => Read(current, pixels));
+    }
+
+    Message Read(VisionFrameInfo frame, byte[] copy)
+    {
+        int returned = 0;
+        using var timeout = new Timer(_ =>
+        {
+            if (Interlocked.Exchange(ref returned, 1) == 0) worker.Stop(true);
+        }, null, 4500, Timeout.Infinite);
+        try
+        {
+            var input = new BinaryWriter(worker.Child.StandardInput.BaseStream);
+            input.Write(Encoding.ASCII.GetBytes("ROW1" + source));
+            input.Write(light);
+            input.Write(0x31465652);
+            input.Write(0);
+            input.Write(frame.Width);
+            input.Write(frame.Height);
+            input.Write(frame.Generation);
+            input.Write(frame.Sequence);
+            input.Write(frame.Captured100ns);
+            input.Write(copy);
+            input.Flush();
+            var reader = new BinaryReader(worker.Child.StandardOutput.BaseStream);
+            int length = reader.ReadInt32();
+            if (length <= 0 || length > MaxReply) throw new InvalidDataException();
+            byte[] data = reader.ReadBytes(length);
+            if (data.Length != length) throw new EndOfStreamException();
+            var json = new UTF8Encoding(false, true).GetString(data);
+            var reply = new JavaScriptSerializer { MaxJsonLength = MaxReply, RecursionLimit = 8 }.Deserialize<Message>(json);
+            if (reply == null || reply.schema != "reflexcore.world.labels.v1" || reply.source != source ||
+                reply.generation != frame.Generation || reply.sequence != frame.Sequence || reply.light != light ||
+                reply.captured != frame.Captured100ns || reply.width != frame.Width || reply.height != frame.Height ||
+                reply.status is not ("observed" or "unavailable" or "expired") || reply.reading?.labels == null)
+                throw new InvalidDataException();
+            var r = reply.reading;
+            if (r.labels.Length > 48 || (reply.status != "observed" && r.labels.Length != 0) ||
+                (reply.status == "observed" && (r.scale is not (1 or 2 or 3) || string.IsNullOrEmpty(r.language) ||
+                r.language.Length > 32 || r.language.Any(c => !char.IsLetterOrDigit(c) && c != '-'))) ||
+                r.prepare_us < 0 || r.recognize_us < 0 || r.rejected < 0 ||
+                r.labels.Any(w => w == null || w.left < 0 || w.top < 0 || w.right <= w.left || w.bottom <= w.top ||
+                    w.right > frame.Width || w.bottom > frame.Height || string.IsNullOrWhiteSpace(w.text) ||
+                    Encoding.UTF8.GetByteCount(w.text) > 96 || w.text.Any(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069'))) throw new InvalidDataException();
+            if (Interlocked.Exchange(ref returned, 1) != 0) throw new TimeoutException();
+            return reply;
+        }
+        finally { Interlocked.Exchange(ref returned, 1); }
+    }
+
+    // A window can stop repainting before OCR finishes. Only expose the
+    // submitted copy while that exact frame is still on the display.
+    internal byte[] CompletedPixels(VisionFrameInfo current) =>
+        !stopped && pending?.IsCompleted == true && submitted == current ? pixels : null;
+
+    void Finish()
+    {
+        if (pending == null || !pending.IsCompleted || stopped) return;
+        var done = pending;
+        pending = null;
+        if (done.IsFaulted || done.IsCanceled || worker.TimedOut)
+        {
+            _ = done.Exception;
+            Fail(worker.TimedOut ? "Text recognition timed out." : "Text reader unavailable. Check the installed runtime.");
+            return;
+        }
+        var reply = done.Result;
+        if (reply.status == "unavailable")
+        {
+            Fail("Windows text recognition unavailable. Check the OCR language pack.");
+            return;
+        }
+        Result = null;
+        Evidence = null;
+        if (reply.status == "expired" || !submitted.IsFresh(650))
+        {
+            Status = "Reading expired. Waiting for fresh text.";
+            return;
+        }
+        Result = reply.reading;
+        Evidence = submitted;
+        (evidencePixels, pixels) = (pixels, evidencePixels);
+        Status = $"Windows OCR · {Result.language} · Prep {Result.prepare_us / 1000d:0.#} ms · OCR {Result.recognize_us / 1000d:0.#} ms";
+    }
+
+    // Never carry a box over changed pixels. A newer matching frame
+    // corroborates the same region without extending the OCR deadline.
+    internal bool Unchanged(Word w, VisionFrameInfo live, byte[] bgra)
+    {
+        if (Evidence == null || Evidence.Capture != live.Capture || Evidence.Generation != live.Generation ||
+            Evidence.Width != live.Width || Evidence.Height != live.Height || Evidence.Sequence > live.Sequence ||
+            !Evidence.IsFresh(650) || !live.IsFresh(650)) return false;
+        int left = w.left * 4, right = w.right * 4;
+        for (int line = w.top * live.Stride; line < w.bottom * live.Stride; line += live.Stride)
+            for (int offset = line + left; offset < line + right; offset++)
+                if (evidencePixels[offset] != bgra[offset]) return false;
+        return true;
+    }
+
+    void Fail(string reason)
+    {
+        Failed = true;
+        Status = reason;
+        Dispose();
+    }
+
+    public void Dispose()
+    {
+        if (stopped) return;
+        stopped = true;
+        Result = null;
+        Evidence = null;
+        evidencePixels = null;
+        worker.Stop(false);
+        var task = pending;
+        pending = null;
+        if (task == null) worker.Child.Dispose();
+        else task.ContinueWith(t => { _ = t.Exception; worker.Child.Dispose(); }, TaskScheduler.Default);
+    }
+}

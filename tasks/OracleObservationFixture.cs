@@ -26,11 +26,18 @@ static class OracleObservationFixture
     {
         protected override bool ShowWithoutActivation => true;
         bool alternate;
+        internal int Stage;
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
             e.Graphics.FillRectangle(alternate ? System.Drawing.Brushes.Coral : System.Drawing.Brushes.White, 4, 4, 24, 24);
             alternate = !alternate;
+            if (Stage == 0) return;
+            int x = Stage == 1 ? 32 : 98;
+            int y = Stage == 1 ? 34 : 174;
+            e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, x, y, 275, 60);
+            using var font = new System.Drawing.Font("Segoe UI", 26, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
+            e.Graphics.DrawString(Stage == 1 ? "READY 125" : "PAUSED 938", font, System.Drawing.Brushes.White, x + 12, y + 9);
         }
     }
 
@@ -46,6 +53,9 @@ static class OracleObservationFixture
             if (!command.IsCompleted) return;
             switch (command.GetAwaiter().GetResult())
             {
+                case "labels": field.Stage = 1; break;
+                case "blank": field.Stage = 0; break;
+                case "next": field.Stage = 2; break;
                 case "resize":
                     field.ClientSize = new System.Drawing.Size(488, 268);
                     field.BackColor = System.Drawing.Color.FromArgb(218, 91, 56);
@@ -176,6 +186,9 @@ static class OracleObservationFixture
         }
         bool Red() => Match(218, 91, 56);
         void Stopped() => Require(!stop.IsEnabled && list.IsEnabled && image.Source == null, "Stale image or controls");
+        var read = Named<CheckBox>("Read text");
+        bool recognize = Environment.GetEnvironmentVariable("RC_ORACLE_FIXTURE_OCR") == "1";
+        Require(read.IsChecked != true, "Text reading was not opt-in");
         var clock = Stopwatch.StartNew();
         Click("Start observation");
         await Until(() => Match(33, 166, 119), "No initial WPF pixel");
@@ -185,15 +198,53 @@ static class OracleObservationFixture
             Named<TextBlock>("Observation geometry").Text.Contains(" DPI"), "Missing capture metadata");
         Require(image.ActualWidth > 100 && image.ActualHeight > 70 && !list.IsEnabled && !start.IsEnabled && stop.IsEnabled,
             "Small window could not present the observation");
+        long firstOcrMs = -1;
+        Canvas outlines = null;
+        TextBlock words = null;
+        bool Reading(string expected, string counter, double x, double y)
+        {
+            if (outlines == null || words == null || !words.Text.Contains(expected) || !words.Text.Contains(counter)) return false;
+            var bounds = outlines.Children.OfType<Border>().ToArray();
+            return bounds.Length >= 2 && bounds.All(b => Canvas.GetLeft(b) >= 0 && Canvas.GetTop(b) >= 0 &&
+                Canvas.GetLeft(b) + b.Width <= outlines.Width && Canvas.GetTop(b) + b.Height <= outlines.Height) &&
+                bounds.Any(b => Canvas.GetLeft(b) >= x && Canvas.GetLeft(b) < x + 48 && b.Width > 48 &&
+                    Canvas.GetTop(b) >= y && Canvas.GetTop(b) + b.Height <= y + 60);
+        }
+        if (recognize)
+        {
+            child.StandardInput.WriteLine("labels");
+            await Task.Delay(180);
+            long clicked = clock.ElapsedMilliseconds;
+            read.IsChecked = true;
+            var light = Named<CheckBox>("Light on dark");
+            light.IsChecked = true;
+            outlines = Tree(window).OfType<Canvas>().Single(c => AutomationProperties.GetAutomationId(c) == "OCR boxes");
+            words = Tree(window).OfType<TextBlock>().Single(c => AutomationProperties.GetAutomationId(c) == "OCR text");
+            try { await Until(() => Reading("READY", "125", 32, 34), "Missing independent first label or bounds"); }
+            catch (TimeoutException ex) { throw new Exception(Named<TextBlock>("OCR status").Text + " [" + words.Text + "]", ex); }
+            firstOcrMs = clock.ElapsedMilliseconds - clicked;
+            child.StandardInput.WriteLine("blank");
+            await Until(() => outlines.Children.Count == 0 && words.Text == "", "Text persisted after the pixels changed");
+        }
         var before = (BitmapSource)image.Source;
         child.StandardInput.WriteLine("resize");
         await Until(() => Red() && ((BitmapSource)image.Source).PixelWidth != before.PixelWidth, "No resized pixels");
+        if (recognize)
+        {
+            child.StandardInput.WriteLine("next");
+            try { await Until(() => Reading("PAUSED", "938", 98, 174), "Missing resized reading"); }
+            catch (TimeoutException ex) { throw new Exception(Named<TextBlock>("OCR status").Text + " [" + words.Text + "]", ex); }
+            Require(!words.Text.Contains("125") && !words.Text.Contains("READY"), "Prior geometry leaked");
+        }
         child.StandardInput.WriteLine("minimize");
         await Until(() => image.Source == null && stop.IsEnabled, "Minimized surface retained");
+        if (recognize) Require(outlines.Children.Count == 0 && words.Text == "", "Hidden label retained");
         child.StandardInput.WriteLine("restore");
         await Until(Red, "No restore after minimize");
+        if (recognize) await Until(() => Reading("PAUSED", "938", 98, 174), "No text after restore");
         Click("Stop observation");
         Stopped();
+        if (recognize) Require(read.IsChecked != true && outlines.Children.Count == 0 && words.Text.Length == 0, "Text reader remained active");
         Click("Start observation");
         await Until(Red, "No restart");
         Click("Overview");
@@ -212,7 +263,7 @@ static class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

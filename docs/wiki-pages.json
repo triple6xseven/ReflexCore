@@ -292,7 +292,7 @@
         {
           "slug": "Project-Oracle",
           "title": "Project Oracle",
-          "summary": "Use Studio's experimental Project Oracle page to observe an authorized application window. Check frame age, generation and scale. Stop clears the picture. The research viewer is read-only and is absent from Preview 6.",
+          "summary": "Use Studio's experimental Project Oracle page to observe an authorized application window. Inspect frame age or enable Read text for tentative local OCR overlays. Stop clears both. The research viewer is read-only and is absent from Preview 6.",
           "sources": [
             "docs/PROJECT-ORACLE.md",
             "docs/PROJECT-ORACLE.md#observe-a-window",

@@ -40,12 +40,17 @@
         "ui/ObservationWindows.cs",
         "ui/OracleView.cs",
         "tasks/Test-OracleObservation.ps1",
-        "oracle-observation"
+        "oracle-observation",
+        "src/world/visual/labels.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleText.cs",
+        "oracle-text"
       ],
       "record_ids": [
         "vision-frame-lifecycle-01",
         "vision-repaint-watermark-01",
-        "oracle-selected-observation-01"
+        "oracle-selected-observation-01",
+        "oracle-local-ocr-01"
       ]
     },
     {

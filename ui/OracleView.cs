@@ -25,7 +25,7 @@ public sealed partial class StudioWindow
         oracleHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    sealed class OracleView
+    sealed partial class OracleView
     {
         const int Fps = 8, WidthLimit = 960;
         const double FreshMs = 650;
@@ -84,6 +84,7 @@ public sealed partial class StudioWindow
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             controls.Children.Add(start);
             controls.Children.Add(stop);
+            AddTextControls(controls);
             controls.Children.Add(state);
             Space(header, controls, 8);
             var top = studio.LivingCard(header);
@@ -94,6 +95,7 @@ public sealed partial class StudioWindow
             stats.Children.Add(frame);
             Space(stats, geometry, 3);
             Space(stats, resources, 3);
+            AddReading(stats);
             Space(stats, timeline, 6);
             var bottom = studio.LivingCard(stats);
             DockPanel.SetDock(bottom, Dock.Bottom);
@@ -104,6 +106,7 @@ public sealed partial class StudioWindow
             prompt.HorizontalAlignment = HorizontalAlignment.Center;
             prompt.TextAlignment = TextAlignment.Center;
             surface.Children.Add(picture);
+            surface.Children.Add(overlay);
             surface.Children.Add(prompt);
             var viewport = studio.LivingCard(surface);
             viewport.Margin = new Thickness(0, 9, 0, 9);
@@ -176,6 +179,7 @@ public sealed partial class StudioWindow
 
         void Finish(string reason, OperationalEvent result)
         {
+            StopReading(true);
             delivery?.Dispose();
             delivery = null;
             session?.Dispose();
@@ -192,6 +196,7 @@ public sealed partial class StudioWindow
 
         void Clear(string message)
         {
+            StopReading(false);
             picture.Source = null;
             pixels = null;
             displayed = null;
@@ -240,11 +245,11 @@ public sealed partial class StudioWindow
                 if (session.TryReadUsage(out double cpu, out long bytes))
                 {
                     double share = (cpu - lastCpu) * 100 / ((now - lastSample) * Environment.ProcessorCount);
-                    resources.Text = $"Capture helper  ·  {share:0.0}% CPU  ·  {bytes / 1048576d:0.0} MiB RAM  ·  {Fps} fps limit  ·  Inference off";
+                    resources.Text = $"Capture helper  ·  {share:0.0}% CPU  ·  {bytes / 1048576d:0.0} MiB RAM  ·  {Fps} fps limit  ·  LLM off";
                     lastSample = now;
                     lastCpu = cpu;
                 }
-                else resources.Text = "Capture resources unavailable  ·  Inference off";
+                else resources.Text = "Capture resources unavailable  ·  LLM off";
             }
             if (sequence == 0 && now > 10000)
             {
@@ -272,6 +277,7 @@ public sealed partial class StudioWindow
                 sequence = data.Sequence;
                 displayed = data;
                 picture.Source = pixels;
+                ReadText(data, buffer);
                 prompt.Visibility = Visibility.Collapsed;
             });
             if (displayed == null || !session.CanPresent(displayed) || !displayed.IsFresh(FreshMs) ||
@@ -282,6 +288,7 @@ public sealed partial class StudioWindow
                 state.Text = "Waiting";
                 return;
             }
+            ExpireText();
             state.Text = "Live";
             frame.Text = $"Frame {sequence}  ·  Generation {displayed.Generation}  ·  Age {displayed.AgeMilliseconds:0} ms";
             geometry.Text = $"Client {size} at {size.Dpi} DPI  →  {displayed.Width} × {displayed.Height} px  ·  {100d * displayed.Width / size.Width:0.#}% scale";

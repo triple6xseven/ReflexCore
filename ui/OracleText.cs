@@ -1,0 +1,161 @@
+using ReflexCore.Vision;
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    sealed partial class OracleView
+    {
+        readonly Canvas boxes = new() { ClipToBounds = true };
+        readonly Viewbox overlay = new() { IsHitTestVisible = false, Stretch = Stretch.Uniform };
+        readonly TextBlock labels = Detail("", 12);
+        readonly TextBlock textStatus = Detail("", 12);
+        readonly CheckBox read = new() { Content = "Read text" };
+        readonly CheckBox light = new() { Content = "Light on dark", Visibility = Visibility.Collapsed };
+        WindowTextReader reader;
+        bool readerFailed;
+        VisionFrameInfo drawn;
+        readonly List<WindowTextReader.Word> shown = new();
+
+        void AddTextControls(Panel parent)
+        {
+            foreach (var toggle in new[] { read, light })
+            {
+                toggle.Margin = new Thickness(0, 0, 12, 0);
+                toggle.VerticalAlignment = VerticalAlignment.Center;
+                toggle.SetResourceReference(Control.ForegroundProperty, "Text");
+                AutomationProperties.SetName(toggle, (string)toggle.Content);
+                toggle.Checked += ToggleReading;
+                toggle.Unchecked += ToggleReading;
+                parent.Children.Add(toggle);
+            }
+            void ToggleReading(object sender, RoutedEventArgs e)
+            {
+                StopReading(false);
+                readerFailed = false;
+                light.Visibility = read.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+                if (read.IsChecked == true)
+                    textStatus.Text = session == null ? "Start observation to read labels." : "Waiting for a fresh frame.";
+                textStatus.Visibility = light.Visibility;
+            }
+            read.ToolTip = "Highlight possible words with Windows OCR. Nothing is saved or sent.";
+            light.ToolTip = "Isolate bright text on a dark or textured background.";
+        }
+
+        void AddReading(StackPanel stats)
+        {
+            overlay.Child = boxes;
+            AutomationProperties.SetAutomationId(textStatus, "OCR status");
+            AutomationProperties.SetAutomationId(labels, "OCR text");
+            AutomationProperties.SetAutomationId(boxes, "OCR boxes");
+            labels.TextWrapping = TextWrapping.NoWrap;
+            labels.TextTrimming = TextTrimming.CharacterEllipsis;
+            textStatus.Visibility = labels.Visibility = Visibility.Collapsed;
+            Space(stats, textStatus, 3);
+            Space(stats, labels, 3);
+        }
+
+        void ClearBoxes()
+        {
+            drawn = null;
+            shown.Clear();
+            boxes.Children.Clear();
+            labels.Text = "";
+            labels.Visibility = Visibility.Collapsed;
+        }
+
+        void StopReading(bool reset)
+        {
+            reader?.Dispose();
+            reader = null;
+            ClearBoxes();
+            if (reset)
+            {
+                readerFailed = false;
+                read.IsChecked = light.IsChecked = false;
+                light.Visibility = Visibility.Collapsed;
+            }
+            textStatus.Visibility = read.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            textStatus.Text = readerFailed ? "Turn Read text off and on to retry." : "Waiting for a fresh frame.";
+        }
+
+        void ExpireText()
+        {
+            if (displayed != null && reader?.CompletedPixels(displayed) is byte[] copy &&
+                session.IsCurrentFrame(displayed, FreshMs))
+                ReadText(displayed, copy);
+            if (drawn == null) return;
+            if (reader == null || displayed == null || !drawn.IsFresh(FreshMs) || !session.CanPresent(drawn) || displayed.Generation != drawn.Generation)
+            {
+                ClearBoxes();
+                textStatus.Text = "Reading expired. Waiting for fresh text.";
+            }
+        }
+
+        void ReadingUnavailable(string message)
+        {
+            StopReading(false);
+            readerFailed = true;
+            textStatus.Text = message;
+        }
+
+        void ReadText(VisionFrameInfo data, byte[] buffer)
+        {
+            if (read.IsChecked != true || readerFailed) return;
+            try
+            {
+                reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true);
+                reader.Update(data, buffer);
+                if (reader.Failed) { ReadingUnavailable(reader.Status); return; }
+                var support = reader.Evidence;
+                if (support == null || !support.IsFresh(FreshMs) || !session.CanPresent(support))
+                {
+                    ClearBoxes();
+                    textStatus.Text = support == null ? reader.Status : "Waiting for fresh text.";
+                    return;
+                }
+                var words = reader.Result.labels;
+                var matching = words.Where(w => reader.Unchanged(w, data, buffer)).ToList();
+                if (!support.IsFresh(FreshMs) || !session.CanPresent(support)) { ClearBoxes(); return; }
+                if (drawn == support && matching.SequenceEqual(shown)) return;
+                ClearBoxes();
+                drawn = support;
+                shown.AddRange(matching);
+                boxes.Width = data.Width;
+                boxes.Height = data.Height;
+                foreach (var w in shown)
+                {
+                    var outline = new Border
+                    {
+                        Width = w.right - w.left, Height = w.bottom - w.top,
+                        BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(2)
+                    };
+                    outline.SetResourceReference(Border.BorderBrushProperty, "Accent2");
+                    Canvas.SetLeft(outline, w.left);
+                    Canvas.SetTop(outline, w.top);
+                    boxes.Children.Add(outline);
+                }
+                string kind = words.Length == 0 ? "No words detected" :
+                    shown.Count == 0 ? "Region changed" : $"{shown.Count} possible words";
+                string clipped = reader.Result.clipped || reader.Result.rejected > 0 ? " · Partial" : "";
+                textStatus.Text = $"{reader.Status} · Frame {support.Sequence} · {kind}{clipped}";
+                labels.Text = string.Join("   ", shown.Select(w => w.text));
+                labels.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+            catch (Exception ex) when (ex is Win32Exception || ex is IOException ||
+                ex is InvalidOperationException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                ReadingUnavailable("Text recognition unavailable. Check the installed runtime.");
+            }
+        }
+    }
+}

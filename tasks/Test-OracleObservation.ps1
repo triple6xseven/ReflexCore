@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1. Uses only a generated visible surface on the interactive desktop.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$RuntimeRoot, [string]$Studio, [switch]$AllowVisibleFixture)
+param([Parameter(Mandatory)][string]$RuntimeRoot, [string]$Studio, [switch]$AllowVisibleFixture, [switch]$CheckLabels)
 $ErrorActionPreference='Stop'
 if (!$AllowVisibleFixture) { throw 'Use -AllowVisibleFixture on an unlocked desktop.' }
 $root = (Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
@@ -9,6 +9,7 @@ $studio = (Resolve-Path -LiteralPath $studio).ProviderPath
 $helper = Join-Path $root 'target\release\reflex-vision-capture.exe'
 $source = Join-Path $PSScriptRoot 'OracleObservationFixture.cs'
 $artifacts = @($studio, $helper, $source)
+if ($CheckLabels) { $artifacts += Join-Path $root 'target\release\reflexcore.exe' }
 $hashes = @(foreach ($path in $artifacts) { (Get-FileHash -LiteralPath $path).Hash })
 $compiler = (Get-ChildItem (Join-Path $env:ProgramFiles 'dotnet/sdk/*/Roslyn/bincore/csc.dll') |
     Sort-Object { [version]($_.Directory.Parent.Parent.Name -replace '-.*$') } -Descending |
@@ -67,12 +68,14 @@ try {
     $start.EnvironmentVariables['REFLEXCORE_COMPANION_DIRECTORY'] = $companion
     [void]$start.EnvironmentVariables.Remove('REFLEXCORE_QUEUE_MANIFEST')
     $start.EnvironmentVariables['REFLEXCORE_FILE_INTELLIGENCE_DISABLED'] = '1'
+    $start.EnvironmentVariables['RC_ORACLE_FIXTURE_OCR'] = if ($CheckLabels) { '1' } else { '0' }
     $child = [Diagnostics.Process]::Start($start)
     $response = $child.StandardOutput.ReadToEndAsync()
     $errors = $child.StandardError.ReadToEndAsync()
     if (!$child.WaitForExit(90000)) { throw 'The Oracle fixture did not retire.' }
     if ($child.ExitCode -ne 0) { throw $errors.GetAwaiter().GetResult() }
     $witness = $response.GetAwaiter().GetResult() | ConvertFrom-Json
+    if ($CheckLabels -and (!$witness.recognize -or $witness.firstOcrMs -lt 0)) { throw 'Missing text recognition' }
     if (!$witness.start -or !$witness.paint -or !$witness.resized -or !$witness.hidden -or
         !$witness.restored -or !$witness.sourceLost -or !$witness.navigation -or !$witness.headerStop) {
         throw 'Observation qualification is incomplete.'
@@ -105,6 +108,6 @@ try {
     }
 }
 [ordered]@{
-    studio_sha256=$hashes[0]; helper_sha256=$hashes[1]; witness_sha256=$hashes[2]; ui=$witness
+    studio_sha256=$hashes[0]; helper_sha256=$hashes[1]; witness_sha256=$hashes[2]; native_sha256=if($CheckLabels){$hashes[3]}else{$null}; ui=$witness
     scratch_removed=!(Test-Path -LiteralPath $scratch); free_before=$before; free_after=$free.AvailableFreeSpace
 } | ConvertTo-Json -Depth 4
