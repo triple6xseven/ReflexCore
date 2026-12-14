@@ -36,11 +36,16 @@
         "tools/ReflexVision-WindowSession.cs",
         "tools/ReflexVision-PersonSession.cs",
         "RC-AUD-043",
-        "visual_gate_rejects_replayed_stale_and_replaced_frames"
+        "visual_gate_rejects_replayed_stale_and_replaced_frames",
+        "ui/ObservationWindows.cs",
+        "ui/OracleView.cs",
+        "tasks/Test-OracleObservation.ps1",
+        "oracle-observation"
       ],
       "record_ids": [
         "vision-frame-lifecycle-01",
-        "vision-repaint-watermark-01"
+        "vision-repaint-watermark-01",
+        "oracle-selected-observation-01"
       ]
     },
     {

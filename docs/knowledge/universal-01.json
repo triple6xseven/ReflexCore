@@ -2,6 +2,25 @@
   "schema": 1,
   "records": [
     {
+      "id": "oracle-selected-observation-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Project Oracle binds an explicitly selected visible client to its window, process birth and capture session. Present fresh frames only. Navigation and Stop clear the preview and release the owned helper.",
+      "rationale": "Seeing a desktop surface does not prove a private environment or grant input authority. WPF display and native World State evidence have separate readback contracts. Preserve the specialized source picker for existing game workflows.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "5aaf7b6a46c3b238a10c083815905206ee2e874c",
+      "dependencies": [
+        "ui/ObservationWindows.cs",
+        "ui/OracleView.cs",
+        "ui/VisionFrameDispatch.cs",
+        "tools/ReflexVision-WindowSession.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
       "id": "vision-repaint-watermark-01",
       "component": "universal",
       "topic": "vision-frame-lifecycle",
