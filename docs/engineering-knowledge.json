@@ -47,14 +47,17 @@
         "oracle-text",
         "src/world/visual/spatial.rs",
         "ui/OracleLayout.cs",
-        "oracle-layout"
+        "oracle-layout",
+        "src/world/visual/counters.rs",
+        "oracle-counters"
       ],
       "record_ids": [
         "vision-frame-lifecycle-01",
         "vision-repaint-watermark-01",
         "oracle-selected-observation-01",
         "oracle-local-ocr-01",
-        "oracle-layout-01"
+        "oracle-layout-01",
+        "oracle-counters-01"
       ]
     },
     {

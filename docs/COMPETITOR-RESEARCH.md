@@ -1,5 +1,15 @@
 # Upstream engineering decisions
 
+## OpenCode and Oracle
+
+Reviewed [OpenCode at 221f2f8](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/cli-rs/README.md#L1-L21) on 2026-12-14. The Rust client in this revision talks to a TypeScript server. The useful comparison for Oracle is who owns each decision and what survives interruption. This was a source review. No upstream code or performance measurements are incorporated.
+
+* **A proposal has a bounded vocabulary.** OpenCode [validates choices against the request](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/ai/src/decision-client.ts#L76-L100). For Oracle, offer only reviewed observations with local identifiers and include a refusal. A response must refer to the same request. Check the current source, generation and visible evidence separately before highlighting a region.
+* **Stop and completion can be different events.** The [session coordinator](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/core/src/session/run-coordinator.ts#L146-L186) distinguishes pending work from settlement. Oracle should withdraw the preview immediately on Stop and keep accounting for any outstanding model request until it settles. A late reply cannot attach to a new observation session.
+* **Retry requires evidence.** The [restart contract](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/core/src/session/execution/restart.ts#L93-L107) describes repeated external effects after interruption. For a desktop skill, first verify the effect independently. Keep an ambiguous outcome unresolved. A restored conversation cannot renew permission or justify replay.
+
+These are design and test criteria for the [Oracle research program](PROJECT-ORACLE.md). The counter reader makes no model calls and performs no actions.
+
 ## ReflexVision v0.1
 
 * The CS2 bot separates capture, ONNX detection, HUD recognition and confirmation. Its settings expose inference confidence and NMS. Its detector selects CUDA if available and retains a CPU provider, and its localization tests exercise false flips and stale evidence. We adopted bounded input, independent HUD ROIs and confirmation. The repository exposed no license through GitHub metadata. We used only its documentation and source as references. [Capture](https://github.com/MrM0o0/cs2-deathmatch-bot/blob/9b34642875eb8150817973b26e1bdad20da6fb4f/src/capture/screen.py) · [Detector](https://github.com/MrM0o0/cs2-deathmatch-bot/blob/9b34642875eb8150817973b26e1bdad20da6fb4f/src/vision/detector.py) · [Confirmation](https://github.com/MrM0o0/cs2-deathmatch-bot/blob/9b34642875eb8150817973b26e1bdad20da6fb4f/src/vision/confirmation_filter.py) · [Localization tests](https://github.com/MrM0o0/cs2-deathmatch-bot/blob/9b34642875eb8150817973b26e1bdad20da6fb4f/tests/test_localizer.py)

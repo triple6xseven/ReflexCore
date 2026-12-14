@@ -33,6 +33,16 @@ static class OracleObservationFixture
             e.Graphics.FillRectangle(alternate ? System.Drawing.Brushes.Coral : System.Drawing.Brushes.White, 4, 4, 24, 24);
             alternate = !alternate;
             if (Stage == 0) return;
+            if (Stage is 4 or 5 or 6)
+            {
+                e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, 24, 128, 386, 98);
+                using var quantity = new System.Drawing.Font("Segoe UI", 18, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
+                using var small = new System.Drawing.Font("Segoe UI", 19, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
+                e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                e.Graphics.DrawString(Stage == 4 ? "x27" : Stage == 5 ? "x12" : "42", quantity, System.Drawing.Brushes.White, 46, 148);
+                e.Graphics.DrawString(Stage == 4 ? "82%" : Stage == 5 ? "46%" : "0", small, System.Drawing.Brushes.White, 206, 148);
+                return;
+            }
             int x = Stage == 1 ? 32 : 98;
             int y = Stage == 1 ? 34 : 174;
             e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, x, y, 275, 60);
@@ -57,6 +67,9 @@ static class OracleObservationFixture
                 case "blank": field.Stage = 0; break;
                 case "next": field.Stage = 2; break;
                 case "prompt": field.Stage = 3; break;
+                case "first-count": field.Stage = 4; break;
+                case "changed-count": field.Stage = 5; break;
+                case "bare": field.Stage = 6; break;
                 case "resize":
                     field.ClientSize = new System.Drawing.Size(488, 268);
                     field.BackColor = System.Drawing.Color.FromArgb(218, 91, 56);
@@ -201,7 +214,7 @@ static class OracleObservationFixture
             "Small window could not present the observation");
         long firstOcrMs = -1, trackedMs = -1;
         TextBlock locations = null;
-        bool heldPrompt = false;
+        bool heldPrompt = false, verifiedCounters = false;
         int coverage = 0;
         Canvas outlines = null;
         TextBlock words = null;
@@ -279,6 +292,27 @@ static class OracleObservationFixture
                 !locations.Text.Contains("938") && locations.Text.Contains("1 read"), "Prompt carried prior links");
             heldPrompt = Covered(98, 174) >= 90;
             Require(heldPrompt && stop.IsEnabled && !start.IsEnabled, "Prompt was not observed independently");
+            var small = Named<CheckBox>("Small counters");
+            Require(small.IsVisible && small.IsChecked != true, "Counters must be optional");
+            child.StandardInput.WriteLine("first-count");
+            small.IsChecked = true;
+            Require(!Named<CheckBox>("Light on dark").IsEnabled && words.Text.Length == 0 &&
+                locations.Text.Length == 0 && outlines.Children.Count == 0, "Previous reader leaked");
+            bool Positioned(int x) => outlines.Children.OfType<Border>().Any(b =>
+                Canvas.GetLeft(b) >= x && Canvas.GetLeft(b) + b.Width <= x + 54 &&
+                Canvas.GetTop(b) >= 148 && Canvas.GetTop(b) + b.Height <= 177 && b.Width > 20);
+            await Until(() => words.Text.Contains("x27") && words.Text.Contains("82%") && Positioned(46) && Positioned(206) &&
+                !words.Text.Contains("RECONNECT"), "Missing first small quantity");
+            child.StandardInput.WriteLine("changed-count");
+            await Until(() => words.Text.Contains("x12") && words.Text.Contains("46%") &&
+                !locations.Text.Contains("x27") && !words.Text.Contains("82%") &&
+                Positioned(46) && Positioned(206), "Counter change or source coordinates failed");
+            child.StandardInput.WriteLine("bare");
+            await Until(() => words.Text.Length == 0 && outlines.Children.Count == 0 &&
+                locations.Text.Contains("No small bright counters"), "Bare digits became counters");
+            verifiedCounters = stop.IsVisible && stop.IsEnabled && image.ActualWidth >= 90;
+            small.IsChecked = false;
+            Require(verifiedCounters && Named<CheckBox>("Light on dark").IsEnabled, "Could not return to full text");
             child.StandardInput.WriteLine("next");
             await Until(() => Reading("PAUSED", "938", 98, 174) && !locations.Text.Contains("RECONNECT") &&
                 !changes.Text.Contains("Possible reconnect"), "Scene after prompt did not recover");
@@ -310,7 +344,7 @@ static class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

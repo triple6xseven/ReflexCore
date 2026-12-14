@@ -21,6 +21,7 @@ public sealed partial class StudioWindow
         readonly TextBlock textStatus = Detail("", 12);
         readonly CheckBox read = new() { Content = "Read text" };
         readonly CheckBox light = new() { Content = "Light on dark", Visibility = Visibility.Collapsed };
+        readonly CheckBox counters = new() { Content = "Small counters", Visibility = Visibility.Collapsed };
         WindowTextReader reader;
         bool readerFailed;
         VisionFrameInfo drawn;
@@ -28,7 +29,7 @@ public sealed partial class StudioWindow
 
         void AddTextControls(Panel parent)
         {
-            foreach (var toggle in new[] { read, light, inspect })
+            foreach (var toggle in new[] { read, light, counters, inspect })
             {
                 toggle.Margin = new Thickness(0, 0, 12, 0);
                 toggle.VerticalAlignment = VerticalAlignment.Center;
@@ -45,14 +46,17 @@ public sealed partial class StudioWindow
             {
                 StopReading(false);
                 readerFailed = false;
-                if (read.IsChecked != true) inspect.IsChecked = false;
-                inspect.Visibility = light.Visibility = read.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+                if (read.IsChecked != true) inspect.IsChecked = counters.IsChecked = false;
+                inspect.Visibility = counters.Visibility = light.Visibility =
+                    read.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+                light.IsEnabled = counters.IsChecked != true;
                 if (read.IsChecked == true)
                     textStatus.Text = session == null ? "Start observation to read labels." : "Waiting for a fresh frame.";
                 textStatus.Visibility = light.Visibility;
             }
             read.ToolTip = "Highlight possible words with Windows OCR. Nothing is saved or sent.";
             light.ToolTip = "Isolate bright text on a dark or textured background.";
+            counters.ToolTip = "Experimental. Small bright quantities and percentages may be missed or misread. Turn this off to read words and prompts.";
         }
 
         void AddReading(StackPanel stats)
@@ -118,7 +122,8 @@ public sealed partial class StudioWindow
             if (read.IsChecked != true || readerFailed) return;
             try
             {
-                reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true);
+                bool small = counters.IsChecked == true;
+                reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true, small);
                 reader.Update(data, buffer);
                 if (reader.Failed) { ReadingUnavailable(reader.Status); return; }
                 var support = reader.Evidence;
@@ -149,8 +154,10 @@ public sealed partial class StudioWindow
                     Canvas.SetTop(outline, w.top);
                     boxes.Children.Add(outline);
                 }
-                string kind = words.Length == 0 ? "No words detected" :
-                    shown.Count == 0 ? "Region changed" : $"{shown.Count} possible words";
+                string kind = small
+                    ? $"Experimental · {shown.Count} possible counters · Prompts off"
+                    : words.Length == 0 ? "No words detected" :
+                        shown.Count == 0 ? "Region changed" : $"{shown.Count} possible words";
                 string clipped = reader.Result.clipped || reader.Result.rejected > 0 ? " · Partial" : "";
                 textStatus.Text = $"{reader.Status} · Frame {support.Sequence} · {kind}{clipped}";
                 ShowLayout();
