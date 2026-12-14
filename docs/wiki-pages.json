@@ -290,6 +290,16 @@
       "title": "Optional experiences",
       "pages": [
         {
+          "slug": "Project-Oracle",
+          "title": "Project Oracle",
+          "summary": "Use Studio's experimental Project Oracle page to observe an authorized application window. Check frame age, generation and scale. Stop clears the picture. The research viewer is read-only and is absent from Preview 6.",
+          "sources": [
+            "docs/PROJECT-ORACLE.md",
+            "docs/PROJECT-ORACLE.md#observe-a-window",
+            "docs/BENCHMARKS.md#oracle-selected-window-observation"
+          ]
+        },
+        {
           "slug": "ReflexVision",
           "title": "ReflexVision",
           "summary": "Preview a selected window or show a detached stream. Optional person detections and replay scores have separate model requirements and evidence limits.",

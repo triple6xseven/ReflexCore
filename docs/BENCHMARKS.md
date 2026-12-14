@@ -1,5 +1,22 @@
 # Windows acceptance measurements
 
+## Oracle selected-window observation
+
+A read-only Windows 11 probe used the installed `b94326f` Studio assembly and native Windows Graphics Capture helper against the same 882 × 496 client at 96 DPI. The host had a Ryzen 5 4600H, 7.37 GiB visible RAM and integrated Radeon / GTX 1650 Ti graphics. The probe borrowed 24 frames per cap. Ages measure WGC SystemRelativeTime to the consumer callback in the same QPC domain. CPU and peak working set describe the helper process only.
+
+| Cap | p50 / p95 age | Elapsed | CPU time | Peak working set |
+| --- | ---: | ---: | ---: | ---: |
+| 5 fps | 151.1 / 157.4 ms | 5.44 s | 343.8 ms | 30.75 MiB |
+| 8 fps | 90.5 / 96.0 ms | 3.36 s | 203.1 ms | 30.12 MiB |
+
+All 23 adjacent frame pairs per run differed on sampled pixels. Both workers exited on disposal. The higher cap reduced observed age in this short run. The two durations differ, so CPU time is not a matched-duration efficiency result. Sampling differences do not establish recognition, action success, presentation time or a private server identity. No input, image retention or inference was used for these timing samples.
+
+A separate Windows test drove the new WPF page against a generated window. One trial took 592 ms from Start to the expected central pixel in the displayed bitmap and 3.33 s for the sequence including resize, minimize, restore, Stop, navigation, global stop and loss of the source. It left no capture helper. This single sample includes worker startup and excludes physical monitor latency.
+
+A separate Windows OCR calibration returned zero words at native resolution. Upscaled contrast variants recovered some labels inconsistently. This result is unsuitable for action selection.
+
+Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -RuntimeRoot <build-root> -AllowVisibleFixture` with the matching Studio and capture helper. This is a separate interactive [Oracle](PROJECT-ORACLE.md) UI check. It uses a generated source, observes WPF bitmap pixels and counts startup time separately from frame age.
+
 ## Goal and Flow attribution
 
 Run `powershell.exe -NoProfile -STA -File tasks\Test-FlowAttribution.ps1 -Native <path-to-reflexcore.exe>` on an interactive Windows desktop with Python 3 available through `py -3`. The script creates its own form and private goal memory.

@@ -21,6 +21,8 @@
 *.gguf
 /tasks/*
 !/tasks/Test-ReflexVisionLifecycle.ps1
+!/tasks/Test-OracleObservation.ps1
+!/tasks/OracleObservationFixture.cs
 !/tasks/vision/
 /tasks/vision/*
 !/tasks/vision/Lifecycle.cs

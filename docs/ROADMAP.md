@@ -12,6 +12,8 @@ Main has delivered later changes to the task queue and evidence rules, bounded m
 
 The [capture lifecycle checks](REFLEXVISION.md#frame-validity-and-detector-recovery) address stale frames, a stalled detector and blocked readers. The next gates are cancellation at inference and publication, shared typed observations and a reusable local image and text encoder. A warm session must keep verified model identity, release resources on Stop and pass matched [measurements](BENCHMARKS.md). In parallel, extend the three direct folder intents with a preview of a selected Shelf item in Batch. Approval and independent output verification stay separate.
 
+[Project Oracle](PROJECT-ORACLE.md) will apply the existing perception and semantic work to selected windows. Qualify observation and reconciliation, then compare bounded proposals before authorizing any interaction. Keep private adapters separate from the shared runtime.
+
 ## Architecture milestones
 
 Version labels below identify engineering milestones. The release page records actual downloadable versions.

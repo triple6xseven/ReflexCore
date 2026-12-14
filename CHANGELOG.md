@@ -1,5 +1,6 @@
 ## Unreleased
 
+- [Project Oracle](docs/PROJECT-ORACLE.md) adds an experimental observation page to Studio. Select an authorized window, see its live frames and age, and stop without sending input or calling a model.
 - The Windows package builder checks the renderer, avatars, notices and .NET prerequisite before packaging. See [the input inventory and outstanding attribution](docs/COMPANION-ASSET-LICENSE.md#windows-package-inputs).
 - Maintainers can [check a separate MCP launcher](docs/MCP.md#test) for queue reader drift. Windows transport tests now distinguish a delayed startup from a stalled response and cancellation.
 
