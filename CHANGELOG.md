@@ -1,5 +1,8 @@
 ## Unreleased
 
+- The Windows package builder checks the renderer, avatars, notices and .NET prerequisite before packaging. See [the input inventory and outstanding attribution](docs/COMPANION-ASSET-LICENSE.md#windows-package-inputs).
+- Maintainers can [check a separate MCP launcher](docs/MCP.md#test) for queue reader drift. Windows transport tests now distinguish a delayed startup from a stalled response and cancellation.
+
 - Goal runs check all selected Flow documents before the first action and use the same definitions for execution and reliability history. An incomplete UI scan cannot establish a unique target. See [input limits](docs/COGNITIVE-RUNTIME.md#what-the-goal-agent-runs).
 
 - **Bridge usage** starts off in Studio → MCP settings. Cached reads stay local. A failed account check no longer blocks managed task receipts or makes an old allowance appear current.

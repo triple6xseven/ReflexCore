@@ -65,6 +65,12 @@ function Read-ManagedInstallation([string]$Version) {
         throw 'Setup record, launcher or shell registration mismatch.'
     }
     if($Version -ceq $v6){
+        . (Join-Path $PSScriptRoot '../tools/ReflexCore-ReleaseInputs.ps1')
+        foreach($relative in (Get-ReflexReleaseInputs).Keys){
+            if($relative.StartsWith('ReflexCore/')){
+                Assert-ReflexReleaseInput $relative (Join-Path $root $relative.Substring('ReflexCore/'.Length))
+            }
+        }
         if([IO.File]::ReadAllText("$root\SOURCE-REVISION.txt").Trim() -cne $SourceRevision){throw 'Wrong installed source.'}
         $files=@('target/release/reflexcore.exe','ui/bin/Release/net48/ReflexCore.Studio.dll','target/release/reflex-vision-capture.exe')+
             @(git ls-files browser/chrome plugins/reflexcore .agents/plugins)

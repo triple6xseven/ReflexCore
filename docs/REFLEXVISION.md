@@ -262,6 +262,17 @@ diagnostics. The exact-head WinForms control later retained the repeated
 ordering-or-timestamp refusal. Studio preview uses the same WGC producer and
 its own consumer. The diagnostic refusal does not execute in Studio preview.
 
+One installed Windows check at `de87115` used the nonactivating WinForms fixture.
+The client changed from 504 × 201 to 604 × 246 pixels. The changed sample
+took **1.798 ms** from capture to consumption. The separately timed World
+State refresh took **114.818 ms**, measured around the observation call
+after acceptance. That second clock excludes the earlier frame delivery and
+the later independent geometry check. The new size matched, the sequence
+advanced once, the source closed and foreground ownership stayed unchanged.
+No frame was rejected in this run. Rejected samples and the one-repaint
+limit remain covered separately. This single observation is not a latency
+distribution or a Studio preview measurement.
+
 ### World State frame evidence
 
 On development main after Preview 6, the owned `world visual-fixture`

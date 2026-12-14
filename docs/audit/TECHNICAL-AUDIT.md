@@ -2,19 +2,21 @@
 
 ## Current triage
 
-The [register](FINDINGS.json) preserves 49 original observations. Start with `repair_status`. **Open** means current engineering work. **Tracked** means a separate compatibility, experiment or optional workflow constraint. **Fixed** covers only the specific behavior checked, including original findings corrected by contrary evidence. Severity and source positions belong to the initial review.
+The [register](FINDINGS.json) preserves 49 original observations. Start with `repair_status`. **Open** means current engineering work. **Tracked** means a separate release, compatibility, experiment or optional workflow constraint. **Fixed** covers only the specific behavior checked, including original findings corrected by contrary evidence. Severity and source positions belong to the initial review.
 
-| Current work | What must hold |
-|---|---|
-| Reliability (035, 043) | Distinguish a delayed test process from a response timeout. Preserve the refusal of stale visual evidence. |
-| Distribution (013) | Bind the renderer, avatars and notices to approved artifacts before packaging. |
+Of the 49 original observations, **37 have verified corrections or bounded closures**. The other **12 remain tracked** below. These counts describe the register, not overall product readiness.
 
 ### Tracked separately
+
+- **Release review (013).** [Eight external Windows inputs](../COMPANION-ASSET-LICENSE.md#windows-package-inputs) have exact file checks. The ZXC illustrations and Lunar contribution still need a documented distribution grant before the next release.
 
 - **Optional practice.** Ordinary local [direct join](../CS16-QUICK-START.md#join-directly-when-favorites-does-not-list-the-match) works. The Dev test admission sequence (045) and list visibility (046) have separate unresolved failures. Key handling (037) varies by client. F9 resets on a life change (038).
 - **Qualification.** Practice behavior and learning controls (005, 007, 008, 014), a clean Windows integration install (036), independent evaluation (030) and a particular cold or slow model (040) need evidence in their own environments. Keep experiments and promotion closed without separate authorization.
 
 ### Resolved in the current scope
+
+- **Windows diagnostics (035, 043).** The [Focused mock](../COGNITIVE-ROUTER.md#windows-ci-transport-reliability) distinguishes startup, cancellation and response timeouts. The [capture fixture](../REFLEXVISION.md#capture-timestamps-and-freshness) still rejects future timestamps. Neither observation establishes the cause of the historical incident.
+- **Bridge and queue (021).** A [reader comparison](../MCP.md#test) checks the files used by a separate launcher. A new process with the current readers resolved the 101st request directly. The old launcher failed on the same panel.
 
 - **Skill reuse (028, 029, 031).** [Each Goal run](../COGNITIVE-RUNTIME.md#what-the-goal-agent-runs) binds execution and reliability history to the selected Flow bytes. A [Windows fixture](../../tasks/Test-FlowAttribution.ps1) checks replacement during execution, manifest size and both direct and whole-tree traversal limits.
 
