@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Goal runs check all selected Flow documents before the first action and use the same definitions for execution and reliability history. An incomplete UI scan cannot establish a unique target. See [input limits](docs/COGNITIVE-RUNTIME.md#what-the-goal-agent-runs).
+
 - **Bridge usage** starts off in Studio → MCP settings. Cached reads stay local. A failed account check no longer blocks managed task receipts or makes an old allowance appear current.
 
 - **[Tip-Top](docs/TIP-TOP.md#when-a-checkpoint-is-ready)** now distinguishes a recorded draft from a checkpoint ready to resume. Save, Check and Discover report missing evidence, pending work and completed tasks consistently.

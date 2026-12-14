@@ -353,6 +353,19 @@
       "validated": "2026-11-29"
     },
     {
+      "id": "goal-flow-input-binding-01",
+      "component": "universal",
+      "topic": "skill-experience",
+      "kind": "contract",
+      "statement": "A Goal invocation pins a parsed Flow and its eligible effect-proof v2 hash together. Selected inputs pass preflight before dispatch. A partial UI tree cannot establish a unique action target.",
+      "rationale": "A generated Windows witness changed the second command between steps and restored its path on input. Reopening the path after dispatch cannot prove the executed identity. Route history grants no execution authority or transferable skill qualification.",
+      "reference": "docs/COGNITIVE-RUNTIME.md",
+      "commit": "895d71b52e06eb1ad16b153f5c2c0b1001f86147",
+      "dependencies": ["src/agent.rs", "src/agent_memory.rs", "src/flow.rs", "src/flow/input.rs", "src/uia_actions.rs", "tasks/Test-FlowAttribution.ps1"],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
       "id": "phase-e-compatible-experience-01",
       "component": "universal",
       "topic": "skill-experience",

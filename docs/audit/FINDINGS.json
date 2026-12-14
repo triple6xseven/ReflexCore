@@ -1100,7 +1100,7 @@
       "severity": "Medium",
       "component": "Flow experience provenance",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows exercise with an owned form in tasks/Test-FlowAttribution.ps1",
       "confidence": "high",
       "source": [
         {
@@ -1129,7 +1129,8 @@
       "dependencies": [
         "Flow experience provenance"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "A Goal pins each parsed Flow and its effect-proof digest together. Replacing the next manifest and restoring its bytes during dispatch did not change the selected text. An independent reader matched both executed definitions in the private route memory.",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1137,7 +1138,7 @@
       "severity": "Medium",
       "component": "UI Automation traversal budget",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows exercise with an owned form in tasks/Test-FlowAttribution.ps1",
       "confidence": "high",
       "source": [
         {
@@ -1156,7 +1157,8 @@
       "dependencies": [
         "UI Automation traversal budget"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "The tree walker checks its allowance before fetching another element. A three-node tree scan and direct path both stopped at three returned nodes without taking action. The one-node root control and full enumeration succeeded.",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1217,7 +1219,7 @@
       "severity": "Medium",
       "component": "Flow and Goal input budgets",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows exercise with an owned form in tasks/Test-FlowAttribution.ps1",
       "confidence": "high",
       "source": [
         {
@@ -1246,7 +1248,8 @@
       "dependencies": [
         "Flow and Goal input budgets"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Size checks and bounded reads use one handle. Individual Goal and Flow files are limited to 2 MiB. A Goal budgets 16 MiB across distinct Flow paths and 32,768 planned steps. Oversized files and a later invalid selector were refused before any earlier effect.",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {

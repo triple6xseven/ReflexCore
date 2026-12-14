@@ -53,7 +53,6 @@ pub(crate) fn citadel_skill_score(kind: &str, s: &CitadelSignals, previous_failu
 const SCHEMA: &str = "reflexcore.goal.v1";
 const GUARDED_SCHEMA: &str = "reflexcore.goal.v2";
 const EVENT_DIR: &str = "data/agent/events";
-const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -177,10 +176,7 @@ fn parse(source: &str) -> Result<Goal> {
 }
 
 fn read_goal(path: &Path) -> Result<Goal> {
-    if fs::metadata(path)?.len() > MAX_MANIFEST_BYTES {
-        return Err("Goal file exceeds 2 MiB".into());
-    }
-    parse(&fs::read_to_string(path)?)
+    parse(&crate::flow::read_manifest(path)?)
 }
 
 // Dijkstra with positive skill costs. The sequence number and skill names are
@@ -282,9 +278,18 @@ fn print_status() -> Result<()> {
     Ok(())
 }
 
-fn execute(goal: &Goal, planned: &[usize], mut memory: Option<&mut memory::Memory>, run_id: &str) -> Result<()> {
+fn execute(goal: &Goal, planned: &[usize], inputs: &mut crate::flow::Inputs,
+           mut memory: Option<&mut memory::Memory>, run_id: &str) -> Result<()> {
     use crate::task_integrity::{self, Fault};
     let started = Instant::now();
+    // Resolve every selected input before the first effect. A late refusal cannot
+    // leave the first half of a plan applied.
+    let flows = inputs.prepare(planned.iter().map(|&i| goal.skills[i].flow.as_str()))?;
+    if let Some(guard) = &goal.guard {
+        for input in &flows {
+            input.check_window(&guard.window)?;
+        }
+    }
     let total = planned.len();
     let mut completed = 0;
     let initial = Event {
@@ -302,19 +307,14 @@ fn execute(goal: &Goal, planned: &[usize], mut memory: Option<&mut memory::Memor
     for (step, &index) in planned.iter().enumerate() {
         let skill = &goal.skills[index];
         println!("[Agent {:02}/{}] skill={} (running verified Flow Engine)", step + 1, total, skill.id);
-        let args = if skill.flow == "demo" {
-            vec!["demo".to_owned(), "--execute".to_owned()]
-        } else {
-            vec!["run".to_owned(), skill.flow.clone(), "--execute".to_owned()]
-        };
-        let version = memory.as_ref().and_then(|_| memory::Memory::fingerprint(&skill.flow));
+        let input = &flows[step];
         let outcome = if let Some((target, guard)) = guarded {
             (|| -> Result<()> {
                 task_integrity::check_cancel()?;
                 if !target.observe(&guard.states[&skill.from])? {
                     return Err(Fault::PreconditionFailed.into());
                 }
-                target.run_flow(&skill.flow)?;
+                target.run_flow(input)?;
                 task_integrity::check_cancel().map_err(|_| Fault::CancelledUnknown)?;
                 let verify = |state: &str| -> Result<()> {
                     match target.observe(&guard.states[state]) {
@@ -332,14 +332,13 @@ fn execute(goal: &Goal, planned: &[usize], mut memory: Option<&mut memory::Memor
                 Ok(())
             })()
         } else {
-            crate::flow::run(&args)
+            input.execute()
         };
         let fault = outcome.as_ref().err().map(|error| error.downcast_ref::<crate::task_integrity::Fault>()
             .copied().unwrap_or(crate::task_integrity::Fault::Infrastructure));
-        if let (Some(db), Some(version)) = (memory.as_deref_mut(), version) {
-            if memory::Memory::fingerprint(&skill.flow).as_ref() == Some(&version)
-                && matches!(fault, None | Some(crate::task_integrity::Fault::VerificationFailed))
-                && db.record(goal, index, &version, outcome.is_ok()).is_err() {
+        if let (Some(db), Some(digest)) = (memory.as_deref_mut(), input.fingerprint()) {
+            if matches!(fault, None | Some(Fault::VerificationFailed))
+                && db.record(goal, index, digest, outcome.is_ok()).is_err() {
                 eprintln!("[ReflexCore] Could not persist skill outcome.");
             }
         }
@@ -452,8 +451,9 @@ pub fn run(args: &[String]) -> Result<()> {
         None
     });
     let mut adjusted = goal.clone();
+    let mut inputs = crate::flow::Inputs::default();
     if let Some(db) = memory.as_ref().filter(|_| mode.adapts()) {
-        if db.apply(&mut adjusted).is_err() {
+        if db.apply(&mut adjusted, &mut inputs).is_err() {
             adjusted = goal.clone();
             eprintln!("[ReflexCore] Could not read skill history. Using manifest costs.");
         }
@@ -465,7 +465,7 @@ pub fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let run_id = crate::task_integrity::run_id();
-    let result = execute(&goal, &planned, memory.as_mut(), &run_id);
+    let result = execute(&goal, &planned, &mut inputs, memory.as_mut(), &run_id);
     let fault = result.as_ref().err().map(|error| error.downcast_ref::<crate::task_integrity::Fault>()
         .copied().unwrap_or(crate::task_integrity::Fault::Infrastructure));
     crate::task_integrity::write_receipt(&run_id, fault, result.is_ok())?;
