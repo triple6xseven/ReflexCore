@@ -75,6 +75,7 @@ internal sealed class WindowTextReader : IDisposable
     readonly VisionWorker worker;
     readonly string source;
     readonly bool light;
+    readonly bool countersOnly;
     readonly Stopwatch clock = Stopwatch.StartNew();
     Task<Message> pending;
     VisionFrameInfo submitted;
@@ -90,10 +91,15 @@ internal sealed class WindowTextReader : IDisposable
     internal Reading Result { get; private set; }
 
     internal WindowTextReader(string root, Guid session, bool lightText)
+        : this(root, session, lightText, false) { }
+
+    internal WindowTextReader(string root, Guid session, bool lightText, bool countersOnly)
     {
-        light = lightText;
+        this.countersOnly = countersOnly;
+        light = countersOnly || lightText;
         source = session.ToString("N");
-        worker = new VisionWorker(new ProcessStartInfo(Path.Combine(root, "target", "release", "reflexcore.exe"), "world read-labels")
+        string command = countersOnly ? "world read-counters" : "world read-labels";
+        worker = new VisionWorker(new ProcessStartInfo(Path.Combine(root, "target", "release", "reflexcore.exe"), command)
         {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
@@ -146,7 +152,8 @@ internal sealed class WindowTextReader : IDisposable
             if (data.Length != length) throw new EndOfStreamException();
             var json = new UTF8Encoding(false, true).GetString(data);
             var reply = new JavaScriptSerializer { MaxJsonLength = MaxReply, RecursionLimit = 8 }.Deserialize<Message>(json);
-            if (reply == null || reply.schema != "reflexcore.world.labels.v1" || reply.source != source ||
+            var schema = countersOnly ? "reflexcore.world.counters.v1" : "reflexcore.world.labels.v1";
+            if (reply == null || reply.schema != schema || reply.source != source ||
                 reply.generation != frame.Generation || reply.sequence != frame.Sequence || reply.light != light ||
                 reply.captured != frame.Captured100ns || reply.width != frame.Width || reply.height != frame.Height ||
                 reply.status is not ("observed" or "unavailable" or "expired") || reply.reading?.labels == null)
@@ -159,6 +166,8 @@ internal sealed class WindowTextReader : IDisposable
                 r.labels.Any(w => w == null || w.left < 0 || w.top < 0 || w.right <= w.left || w.bottom <= w.top ||
                     w.right > frame.Width || w.bottom > frame.Height || string.IsNullOrWhiteSpace(w.text) ||
                     Encoding.UTF8.GetByteCount(w.text) > 96 || w.text.Any(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069'))) throw new InvalidDataException();
+            if (countersOnly && (r.labels.Any(w => !IsCounter(w.text)) || r.spatial?.cue != null ||
+                (reply.status == "observed" && r.scale != 1))) throw new InvalidDataException();
             if (reply.status == "observed") ValidateLayout(r, frame);
             else if (r.spatial != null) throw new InvalidDataException();
             prior = reply.status == "observed" ? frame : null;
@@ -167,6 +176,16 @@ internal sealed class WindowTextReader : IDisposable
             return reply;
         }
         finally { Interlocked.Exchange(ref returned, 1); }
+    }
+
+    static bool IsCounter(string text)
+    {
+        if (text.Length is < 2 or > 6) return false;
+        bool percent = text.EndsWith("%", StringComparison.Ordinal);
+        if (!percent && text[0] is not ('x' or 'X' or '×')) return false;
+        string digits = percent ? text.Substring(0, text.Length - 1) : text.Substring(1);
+        return (digits.Length == 1 || digits[0] != '0') && digits.All(c => c is >= '0' and <= '9') &&
+            (!percent || digits.Length < 3 || digits == "100");
     }
 
     void ValidateLayout(Reading r, VisionFrameInfo frame)

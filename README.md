@@ -63,7 +63,7 @@ See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, n
 
 Automated quality assurance is ReflexCore's first commercialization priority. The planned tool would exercise authorized game builds and Windows apps from the outside, check rendered UI and level progression, and collect reproducible evidence for suspected regressions or softlocks. Initial pilots will focus on a few repeatable smoke tests with explicit pass criteria and independent verification. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
 
-[Project Oracle](docs/PROJECT-ORACLE.md) studies how a local agent can observe an authorized window, understand spatial changes and evaluate alternatives. The experimental Studio viewer shows frame age and can outline possible words using local Windows OCR. Open **World State** to compare consecutive text readings. It stops on source loss and sends no input.
+[Project Oracle](docs/PROJECT-ORACLE.md) studies how a local agent can observe an authorized window and reason about changes. Its experimental viewer outlines possible words, compares readings in **World State** and offers **Small counters** for bright quantities and percentages. [Accuracy varies by font](docs/BENCHMARKS.md#small-counters). The viewer sends no input.
 
 ## Counter-Strike as an experimental environment
 

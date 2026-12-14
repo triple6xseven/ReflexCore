@@ -292,7 +292,7 @@
         {
           "slug": "Project-Oracle",
           "title": "Project Oracle",
-          "summary": "Use Studio's experimental Project Oracle page to observe an authorized application window. Enable Read text for tentative OCR overlays. Open World State to see which words persist and when matching resets. The research viewer is read-only and is absent from Preview 6.",
+          "summary": "Observe an authorized window in Studio. Choose Read text for words or Small counters for tentative bright quantities. Return to ordinary text for prompts. Open World State to compare readings. This experimental viewer is read-only and absent from Preview 6.",
           "sources": [
             "docs/PROJECT-ORACLE.md",
             "docs/PROJECT-ORACLE.md#observe-a-window",

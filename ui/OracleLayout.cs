@@ -91,7 +91,9 @@ public sealed partial class StudioWindow
                 _ => "First reading."
             };
             continuity.Text = $"{state}\nFrame {drawn.Sequence} · Layout {reading.reconcile_us} µs";
-            locations.Text = cells.Count > 0 ? string.Join("\n\n", cells) : "No matching words in view.";
+            locations.Text = cells.Count > 0 ? string.Join("\n\n", cells) :
+                counters.IsChecked == true ? "No small bright counters in view. Turn off Small counters for ordinary text." :
+                "No matching words in view.";
         }
     }
 }

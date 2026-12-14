@@ -14,6 +14,9 @@ use windows::{
     Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
 };
 
+#[path = "counters.rs"]
+mod counters;
+
 const MAX_LABELS: usize = 48;
 const MAX_OUTPUT: usize = 32 * 1024;
 
@@ -174,17 +177,40 @@ struct Reading {
     spatial: Option<Delta>,
 }
 
-fn recognize(engine: &OcrEngine, size: Geometry, image: &[u8], light: bool) -> Result<Reading> {
+fn recognize(
+    engine: &OcrEngine,
+    size: Geometry,
+    image: &[u8],
+    light: bool,
+    counters_only: bool,
+) -> Result<Reading> {
     let start = Instant::now();
     let mut reading = Reading::default();
-    let factor =
-        scale(size, OcrEngine::MaxImageDimension()?, light).ok_or("Unsupported OCR dimensions")?;
-    reading.scale = factor;
+    let limit = OcrEngine::MaxImageDimension()?;
     reading.language = engine
         .RecognizerLanguage()?
         .LanguageTag()?
         .to_string_lossy();
-    let data = prepare(image, size, factor, light);
+    let (page, size, factor, data) = if counters_only {
+        reading.scale = 1;
+        let Some((page, raster, data)) = counters::Page::prepare(size, image) else {
+            reading.clipped = true;
+            reading.prepare_us = elapsed_us(start.elapsed());
+            return Ok(reading);
+        };
+        if data.is_empty() {
+            reading.prepare_us = elapsed_us(start.elapsed());
+            return Ok(reading);
+        }
+        if raster.width > limit || raster.height > limit {
+            return Err("Unsupported counter raster".into());
+        }
+        (Some(page), raster, 1, data)
+    } else {
+        let factor = scale(size, limit, light).ok_or("Unsupported OCR dimensions")?;
+        (None, size, factor, prepare(image, size, factor, light))
+    };
+    reading.scale = factor;
     let writer = DataWriter::new()?;
     writer.WriteBytes(&data)?;
     let pixels = writer.DetachBuffer()?;
@@ -241,6 +267,14 @@ fn recognize(engine: &OcrEngine, size: Geometry, image: &[u8], light: bool) -> R
             reading.rejected += 1;
         }
     }
+    if let Some(page) = page {
+        // A dropped word may be part of a larger number.
+        reading.labels = if reading.clipped || reading.rejected != 0 {
+            vec![]
+        } else {
+            page.project(reading.labels)
+        };
+    }
     Ok(reading)
 }
 
@@ -285,7 +319,7 @@ fn validate(gate: &mut Gate, source: &Entity, packet: Packet, now: i64) -> Resul
     }
 }
 
-pub(in super::super) fn run() -> Result<()> {
+pub(in super::super) fn run(counters_only: bool) -> Result<()> {
     let clock = Clock::start()?;
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
@@ -295,6 +329,9 @@ pub(in super::super) fn run() -> Result<()> {
     let _runtime = Runtime;
     let mut engine = None;
     while let Some((source, light)) = read_binding(&mut input)? {
+        if counters_only && !light {
+            return Err("Small counters require bright labels".into());
+        }
         let packet = packet_into(
             &mut input,
             false,
@@ -312,7 +349,7 @@ pub(in super::super) fn run() -> Result<()> {
             }
             match engine
                 .as_ref()
-                .and_then(|e| recognize(e, packet.size, &pixels, light).ok())
+                .and_then(|e| recognize(e, packet.size, &pixels, light, counters_only).ok())
             {
                 None => status = "unavailable",
                 Some(mut value) => {
@@ -343,7 +380,7 @@ pub(in super::super) fn run() -> Result<()> {
         }
         pixels.fill(0);
         let receipt = serde_json::to_vec(&serde_json::json!({
-            "schema": "reflexcore.world.labels.v1",
+            "schema": if counters_only { "reflexcore.world.counters.v1" } else { "reflexcore.world.labels.v1" },
             "source":source.id, "status":status,
             "generation":packet.generation,"sequence":packet.sequence, "captured":packet.captured,
             "width":packet.size.width, "height":packet.size.height, "light": light,
@@ -589,7 +626,7 @@ mod tests {
         };
         let pixels = vec![255u8; size.width as usize * size.height as usize * 4];
         for light in [false, true] {
-            let r = recognize(&engine, size, &pixels, light)?;
+            let r = recognize(&engine, size, &pixels, light, false)?;
             assert!(!r.language.is_empty());
             assert!(r.labels.is_empty());
             assert_eq!(r.scale, if light { 3 } else { 2 });

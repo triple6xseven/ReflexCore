@@ -206,7 +206,10 @@ fn clean(s: &str) -> &str {
 }
 
 fn number_like(s: &str) -> bool {
-    let v = s.strip_suffix('%').unwrap_or(s);
+    let v = s
+        .strip_suffix('%')
+        .or_else(|| s.strip_prefix(['X', 'x', '×']))
+        .unwrap_or(s);
     !v.is_empty() && v.bytes().all(|n| n.is_ascii_digit())
 }
 
@@ -216,7 +219,7 @@ fn hint(left: &str, word: &str) -> Option<Cue> {
     let pair = |a: &str, b: &str| left.eq_ignore_ascii_case(a) && word.eq_ignore_ascii_case(b);
     if word.eq_ignore_ascii_case("reconnect") {
         Some(Cue::Reconnect)
-    } else if pair("still", "there") {
+    } else if pair("still", "there") || pair("anyone", "there") || pair("to", "inactivity") {
         Some(Cue::Inactivity)
     } else if pair("try", "again") {
         Some(Cue::Retry)
@@ -396,6 +399,8 @@ mod tests {
         for (a, b, expected) in [
             ("please", "RECONNECT", Cue::Reconnect),
             ("Still", "there?", Cue::Inactivity),
+            ("Anyone", "there?", Cue::Inactivity),
+            ("to", "inactivity.", Cue::Inactivity),
             ("Try", "again", Cue::Retry),
             ("Connection", "lost.", Cue::Connection),
         ] {
@@ -423,5 +428,9 @@ mod tests {
                 .is_none()
         );
         assert!(start(vec![word(4, 8, "reconnecting")], false).cue.is_none());
+        assert!(start(vec![word(4, 8, "there?")], false).cue.is_none());
+        assert!(start(vec![word(4, 8, "Anyone"), word(35, 68, "there?")], false)
+            .cue
+            .is_none());
     }
 }

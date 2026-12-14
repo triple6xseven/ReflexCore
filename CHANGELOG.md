@@ -1,5 +1,6 @@
 ## Unreleased
 
+- In [Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window), try **Read text → Small counters** for small bright quantities or percentages. This experimental view can miss digits. Switch back to ordinary text for prompts. The reader now resets text tracking on two more English inactivity phrases.
 - In [Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window), **World State** shows where possible words appeared and which ones repeated. Studio clears links after interruptions. Corrected the projection of angled OCR boxes after a generated label disappeared.
 - Oracle can outline visible text using the local Rust runtime and Windows OCR. **Read text** starts off. **Light on dark** can help with bright labels. Read the [private laboratory results](docs/BENCHMARKS.md#game-x-private-laboratory-test) for failure cases.
 - [Project Oracle](docs/PROJECT-ORACLE.md) adds an experimental observation page to Studio. Select an authorized window, see its live frames and age, and stop without sending input or calling a model.

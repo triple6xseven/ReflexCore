@@ -13,7 +13,8 @@ Use the development build of **Studio → Project Oracle** on a Windows desktop 
 3. Choose **Start observation**. Watch the preview, frame age, generation, sequence and client-to-frame scale. The resource line measures the capture worker. The Studio footer reports system usage.
 4. Turn on **Read text** to outline possible words in the current picture. Try **Light on dark** for bright lettering on a textured background. These controls affect only observation. Text and boxes may disappear when a region changes or expires.
 5. Choose **World State** beside the text controls to inspect the position of each current word. A repeat means the spelling and location matched unambiguously on consecutive readings. A possible interruption clears continuity. Reconnect manually if appropriate.
-6. Choose **Stop observation** to clear the picture and release capture. Leaving the page, minimizing or closing Studio stops it too. Reselect a replaced window explicitly.
+6. For tiny bright labels such as **x27** or **82%**, try **Small counters**. It reads only marked quantities and percentages. Compare the boxes with the original picture. Turn the option off to see ordinary words and interruption hints again. Leave **Light on dark** off for normal dialog text.
+7. Choose **Stop observation** to clear the picture and release capture. Leaving the page, minimizing or closing Studio stops it too. Reselect a replaced window explicitly.
 
 Text recognition is optional. It uses the local Windows OCR language pack and the matching native runtime. A missing pack, unavailable worker or timeout leaves observation usable. Turn **Read text** off and on to retry. Check the source size and language if labels are missing. A label is an unverified reading. It never makes a button clickable or confirms a resource quantity.
 
@@ -72,3 +73,9 @@ Compare Classic (deterministic), Neural (local proposals) and Hybrid (validated 
 **Finding.** Agreement on 21 pairs did not catch a real blank-overlay failure. The generated Studio test exposed it. An independent bitmap probe identified an angle the earlier reader rejected. The revised test measures actual coverage of generated lettering, checks a changing counter and invalidates a link on interruption.
 
 **Limits.** Text may be missed or misread. Sparse image sampling can miss transitions. A repeated label does not prove that the underlying object stayed the same. No interruption screen authorizes a reconnect. The next comparison needs held-out observations and distinct model proposals under a fixed decision budget.
+
+## Research update 004 — Reading a number behind a dialog
+
+The same two small counters stayed visible after the selected application showed an inactivity dialog. [Ordinary text](../src/world/visual/spatial.rs) could read the prompt, while the high-contrast filter missed part of it. The [counter reader](../src/world/visual/counters.rs) found both numbers in 21 paired observations. Those numbers alone tell us nothing about whether the session is active.
+
+The [held-out font test](BENCHMARKS.md#small-counters) was much harder. Only 28 of 192 marked values matched numerically. A narrow digit could be lost or confused with another. Small counters are experimental and excluded from action decisions. The next question is whether a local model can select a relevant, independently reviewed field when the operator changes the objective. See the [OpenCode design review](COMPETITOR-RESEARCH.md#opencode-and-oracle) for the separation between proposals, permission and evidence.

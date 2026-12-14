@@ -53,6 +53,21 @@ The native worker's sampled working set reached 17.23 MiB and sampled private co
 
 **Reproduce the viewer check.** Add `-CheckLabels` to the command above on a Windows desktop with English OCR resources. Use matching Studio, capture and runtime binaries. The generated source shows two different words and counters on either side of a blank interval and a resize. The test checks label bounds, changes, disposal and recovery independently of the recognizer. Initial display time, time from enabling recognition to the first expected text and per-frame preprocessing and recognition timings have different boundaries. This fixture cannot establish accuracy on Game X.
 
+#### Small counters
+
+**Game X, private laboratory test.** On the same Windows PC, the selected 882 × 496 source had an inactivity dialog in front of two still visible counters. Each pair used the same frame and alternated the order of the installed ordinary reader (`16042b0`) and a native experiment with the [counter code](../src/world/visual/counters.rs). One warm-up pair excluded, 21 measured over 10.591 s. The harness sampled at roughly half-second intervals. Capture, display and source selection were outside the timed intervals.
+
+| Reader | p50 / p95, ms | CPU time, ms | Peak working set | Max sampled private commit | Both marked values | Inactivity words |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary text, preparation + Windows OCR | 100.65 / 106.96 | 2,031 | 32.50 MiB | 6.46 MiB | 0/21 | 21/21 |
+| Small counters, detection through projection | 6.01 / 7.50 | 266 | 15.68 MiB | 5.14 MiB | 21/21 | Not requested |
+
+These modes answer different questions. CPU deltas are process time after warm-up. The experimental process includes the measurement driver. Peak working sets include initialization. No Studio latency or model speedup is inferred. The source stayed interrupted throughout. Ordinary text read adjacent inactivity words. A separate light-text sample missed a title word. Counters do not inspect prompts. An earlier filter removed ambiguous regions before packing the image and lost one counter on all 21 pairs. Keeping the positions stable and rejecting at projection recovered it on this scene.
+
+**Generated Windows text.** A separate GDI+ set used four previously unused typefaces, four sizes, six new pairs of marked values and three pairs of bare digits per combination. Of 192 marked fields, 23 matched exact spelling and position, five had the right value with a capitalized unit, one had a wrong digit and 163 were omitted. None of the 96 bare fields was accepted. An earlier sample exposed a missing trailing digit. The revised detector excludes nearby detached stems. Rerunning the four-font set after changing the packing order produced the same counts. These repeated inputs are regression coverage. They do not establish accuracy on new sources.
+
+Development receipts identify the private comparison binary as SHA-256 `63a2cd913c3c62d8d757b5e84c8858545f438412d2010a090b704f830ba6e947`. For a public integration check use the generated `-CheckLabels` fixture above. It switches modes, changes both values, shows bare digits, then returns to words. It cannot reproduce the private scene.
+
 ## Goal and Flow attribution
 
 Run `powershell.exe -NoProfile -STA -File tasks\Test-FlowAttribution.ps1 -Native <path-to-reflexcore.exe>` on an interactive Windows desktop with Python 3 available through `py -3`. The script creates its own form and private goal memory.
