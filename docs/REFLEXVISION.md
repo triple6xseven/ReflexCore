@@ -4,6 +4,14 @@ ReflexVision provides a live preview for windowed Counter-Strike 1.6. The separa
 
 [Project Oracle](PROJECT-ORACLE.md) reuses the native helper for read-only observation of a selected application window. Its separate picker keeps the GoldSrc source list and control permissions unchanged.
 
+## Optional Oracle text recognition
+
+**Read text** starts one local [Rust reader](../src/world/visual/labels.rs) when a fresh frame is available. Studio lends no window handles to OCR. The worker consumes pixels through a private pipe, uses the installed Windows recognition language and returns tentative readings in capture coordinates. **Light on dark** selects a high-contrast filter for bright lettering. The enlarged single-channel image is limited to four million pixels. Once a result is available, the preview checks that each region still has the same pixels. Title, image and reading data are excluded from operational logs.
+
+The request is `ROW1`, a 32-byte ASCII session ID in hexadecimal, a single 0 or 1 for the light-text filter and one live RVF1 packet. The response is a little-endian 32-bit byte count followed by up to 32 KiB of UTF-8 JSON (`reflexcore.world.labels.v1`). The reply must match the session, generation, sequence, capture clock, dimensions and filter. At most 48 labels carry half-open rectangles and up to 96 UTF-8 bytes each. A partial response can omit text. A stale response carries no words. The 650 ms deadline applies to the captured frame even when its pixels match a later frame.
+
+[Studio](../ui/WindowTextReader.cs) permits one request in flight with a minimum 500 ms interval. A 4.5 second deadline retires an unresponsive reader independently of the capture worker. Turning recognition off, changing the filter or stopping observation disposes the owned reader. OCR can miss, misplace or misread words. It grants no permissions and provides no evidence that a control is enabled. See [measurements and limitations](BENCHMARKS.md#game-x-private-laboratory-test).
+
 ## Selected-window capture
 
 From the project directory, run the launcher below to choose a source explicitly. The selected-window backend previews the explicitly chosen GoldSrc window. It does not publish to the control relay. The foreground compatibility backend still requires an owned lobby or verified local listen server. A synthetic source is available without a game.

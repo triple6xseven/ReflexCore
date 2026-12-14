@@ -50,7 +50,7 @@ namespace ReflexCore.Vision
         private readonly int interval;
         private readonly ProcessStartInfo launch;
         private readonly Stopwatch clock = Stopwatch.StartNew();
-        private Worker worker;
+        private VisionWorker worker;
         private Task<VisionPeopleResult> pending;
         private VisionPeopleResult latest;
         private VisionFrameInfo submittedFrame;
@@ -124,54 +124,16 @@ namespace ReflexCore.Vision
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
             };
-            this.worker = new Worker(launch);
-        }
-
-        // Every attempt has its own kill-on-close job. An expired timer can
-        // never close a replacement job or terminate a different request.
-        private sealed class Worker
-        {
-            internal readonly Process Child;
-            private readonly SafeFileHandle job;
-            internal volatile bool Ready, TimedOut;
-
-            internal Worker(ProcessStartInfo launch)
-            {
-                job = DetectorJob.Create();
-                try
-                {
-                    Child = Process.Start(launch);
-                    if (!DetectorJob.AssignProcessToJobObject(job, Child.Handle))
-                        throw new Win32Exception(Marshal.GetLastWin32Error());
-                    Child.ErrorDataReceived += (sender, args) => {};
-                    Child.BeginErrorReadLine();
-                }
-                catch
-                {
-                    if (Child != null)
-                    {
-                        try { if (!Child.HasExited) Child.Kill(); } catch (InvalidOperationException) {}
-                        Child.Dispose();
-                    }
-                    job.Dispose();
-                    throw;
-                }
-            }
-
-            internal void Stop(bool timeout)
-            {
-                if (timeout) TimedOut = true;
-                job.Dispose();
-            }
+            this.worker = new VisionWorker(launch);
         }
 
         private sealed class Request
         {
             private int finished;
-            private readonly Worker owner;
+            private readonly VisionWorker owner;
             private readonly long start = Stopwatch.GetTimestamp();
 
-            internal Request(Worker worker) { owner = worker; }
+            internal Request(VisionWorker worker) { owner = worker; }
 
             internal void Expire(object unused)
             {
@@ -237,7 +199,7 @@ namespace ReflexCore.Vision
             if (worker == null)
             {
                 retried = true;
-                try { worker = new Worker(launch); }
+                try { worker = new VisionWorker(launch); }
                 catch (Win32Exception) { fault = VisionDetectorState.Failed; return false; }
                 catch (InvalidOperationException) { fault = VisionDetectorState.Failed; return false; }
             }
@@ -328,7 +290,7 @@ namespace ReflexCore.Vision
             worker = null;
         }
 
-        private static VisionPeopleResult Detect(Worker worker, VisionFrameInfo frame, int width, int height, byte[] pixels)
+        private static VisionPeopleResult Detect(VisionWorker worker, VisionFrameInfo frame, int width, int height, byte[] pixels)
         {
             var child = worker.Child;
             var input = new BinaryWriter(child.StandardInput.BaseStream);
@@ -380,6 +342,44 @@ namespace ReflexCore.Vision
             if (disposed) return;
             disposed = true;
             Retire();
+        }
+    }
+
+    // Every attempt has its own kill-on-close job. An expired timer can
+    // never close a replacement job or terminate a different request.
+    internal sealed class VisionWorker
+    {
+        internal readonly Process Child;
+        private readonly SafeFileHandle job;
+        internal volatile bool Ready, TimedOut;
+
+        internal VisionWorker(ProcessStartInfo launch)
+        {
+            job = DetectorJob.Create();
+            try
+            {
+                Child = Process.Start(launch);
+                if (!DetectorJob.AssignProcessToJobObject(job, Child.Handle))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                Child.ErrorDataReceived += (sender, args) => {};
+                Child.BeginErrorReadLine();
+            }
+            catch
+            {
+                if (Child != null)
+                {
+                    try { if (!Child.HasExited) Child.Kill(); } catch (InvalidOperationException) {}
+                    Child.Dispose();
+                }
+                job.Dispose();
+                throw;
+            }
+        }
+
+        internal void Stop(bool timeout)
+        {
+            if (timeout) TimedOut = true;
+            job.Dispose();
         }
 
         private static class DetectorJob

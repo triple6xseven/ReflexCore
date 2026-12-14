@@ -17,6 +17,28 @@ A separate Windows OCR calibration returned zero words at native resolution. Ups
 
 Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -RuntimeRoot <build-root> -AllowVisibleFixture` with the matching Studio and capture helper. This is a separate interactive [Oracle](PROJECT-ORACLE.md) UI check. It uses a generated source, observes WPF bitmap pixels and counts startup time separately from frame age.
 
+### Game X private laboratory test
+
+Game X is an alias for the operator-selected application. The operator authorized observation. The identity of any service behind the window was not independently verified. These tests sent no input. No game-specific adapter, recorded frames, prompts, account data or service details are included.
+
+**Installed viewer.** On the same Windows PC, the installed Studio at `2c83462` selected the existing 882 × 496 client at 96 DPI. A separate UI Automation process read 15 distinct sequence numbers from one generation. Start to first displayed live status took 768 ms. Displayed ages ranged from 82 to 201 ms with a 113 ms median. Stop to confirmed blank view and worker exit took 116 ms. Sampling includes polling delay. These are control readbacks, not display scan-out times. Across the 1.936 s from first to last sampled status, the largest sampled Studio and helper working sets were 126.1 and 30.2 MiB. The helper CPU delta was below the resolution of this short readback. The earlier capture-only timings above use a different boundary. A separate generated source exercised resize, minimize, restore, navigation, global Stop and source loss with that installed assembly.
+
+**Local scene interpretation.** We expected the pre-interaction state on one calibration screen. We tested the same local `qwen3-vl:2b-instruct` with a constrained output vocabulary and no action channel. Each completed row began with an unloaded model. Elapsed time spans the managed request and response. Provider load and prompt processing are components reported by the provider. Preparation of the input, capture and OCR are excluded.
+
+| Input | Prompt tokens | Load | Prompt processing | Request | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Original frame | — | — | — | ≈112 s | Provider failure, no classification |
+| Reduced frame, 448 × 252 | 1,122 | 10.34 s | 137.54 s | 149.02 s | Active, uncertain |
+| Ten matched OCR tokens | 126 | 9.51 s | 0.58 s | 11.11 s | Active, uncertain |
+| Matched tokens on another capture | 126 | 8.43 s | 0.61 s | 10.01 s | Active, uncertain |
+| Same latter tokens grouped by screen region | 131 | 13.11 s | 0.74 s | 15.18 s | Interrupted, uncertain |
+
+**Limitations.** None of the four completed classifications was correct. All are too late to establish a current frame. The text probes used an allowlist from the visible calibration example, so they measure transport and interpretation on selected words. They do not measure end-to-end OCR accuracy. A separate warm read-order trial was deferred under host memory pressure. The original provider error left an unresolved reservation that needed a separate, evidence-based local recovery. It was never counted as a completion. There was no training or change to weights.
+
+On a single private calibration frame, Windows OCR matched 4 of 19 distinct reference tokens after 2× enlargement and a fixed threshold. A 3× contrast and edge treatment matched 10. A separate inverted 3× treatment matched 7. These counts exclude localization and false positives. A 710 ms recognition sample on that frame exceeded the 650 ms evidence lifetime. These private experiments informed the read-only reader below. They are separate from installed viewer measurements.
+
+**Reproduce the viewer check.** Add `-CheckLabels` to the command above on a Windows desktop with English OCR resources. Use matching Studio, capture and runtime binaries. The generated source shows two different words and counters on either side of a blank interval and a resize. The test checks label bounds, changes, disposal and recovery independently of the recognizer. Initial display time, time from enabling recognition to the first expected text and per-frame preprocessing and recognition timings have different boundaries. This fixture cannot establish accuracy on Game X.
+
 ## Goal and Flow attribution
 
 Run `powershell.exe -NoProfile -STA -File tasks\Test-FlowAttribution.ps1 -Native <path-to-reflexcore.exe>` on an interactive Windows desktop with Python 3 available through `py -3`. The script creates its own form and private goal memory.

@@ -11,7 +11,10 @@ Use the development build of **Studio → Project Oracle** on a Windows desktop 
 1. Restore the application you are authorized to observe. Choose **Refresh windows** if it opened after Oracle.
 2. Select its process, window handle and client size. Different windows can belong to the same process. Leave observation off if the source is ambiguous.
 3. Choose **Start observation**. Watch the preview, frame age, generation, sequence and client-to-frame scale. The resource line measures the capture worker. The Studio footer reports system usage.
-4. Choose **Stop observation** to clear the picture and release capture. Leaving the page, minimizing or closing Studio stops it too. Reselect a replaced window explicitly.
+4. Turn on **Read text** to outline possible words in the current picture. Try **Light on dark** for bright lettering on a textured background. These controls affect only observation. Text and boxes may disappear when a region changes or expires.
+5. Choose **Stop observation** to clear the picture and release capture. Leaving the page, minimizing or closing Studio stops it too. Reselect a replaced window explicitly.
+
+Text recognition is optional. It uses the local Windows OCR language pack and the matching native runtime. A missing pack, unavailable worker or timeout leaves observation usable. Turn **Read text** off and on to retry. Check the source size and language if labels are missing. A label is an unverified reading. It never makes a button clickable or confirms a resource quantity.
 
 A hidden or minimized source can pause observation. A frame older than 650 ms clears the view even when the capture worker still responds. A completely static window can therefore produce an empty preview until it repaints. Window identity establishes the source of pixels. It says nothing about who operates the service behind that window.
 
@@ -42,3 +45,19 @@ Compare Classic (deterministic), Neural (local proposals) and Hybrid (validated 
 **Evidence and limitations.** [The measurement record](BENCHMARKS.md#oracle-selected-window-observation) separates helper latency from WPF presentation. Recognition quality, other display scales and permission to interact require separate evidence.
 
 **Next experiment.** Measure local recognition of labels and counters with validated geometry. Preserve missed text and contradictory readings. Do not send clicks on the strength of a proposed coordinate.
+
+## Research update 002 — Recognizing text on a constrained PC
+
+**Question.** How much work can local visual preprocessing remove from the model's critical path?
+
+**Hypothesis.** Resolving small high-contrast labels locally may reduce model input cost. A useful answer must still match the visible state before its evidence expires.
+
+**Implementation.** Studio can submit one bounded frame at a time to the [Rust reader](../src/world/visual/labels.rs). Windows OCR supplies possible words. Rust handles grayscale preprocessing, coordinate inversion, text bounds and observation validity. Studio clears old boxes and checks pixels before drawing them. No model or action is attached to these readings.
+
+**Method.** The [Game X measurements](BENCHMARKS.md#game-x-private-laboratory-test) compare image and compact inputs on a private laboratory screen. They include the installed observation view, an earlier calibration experiment and the procedure for a separate generated-window check. All experiments are read-only toward the observed application.
+
+**Evidence.** On this one example, ten selected words and the instructions used 126 prompt tokens. The reduced image request used 1,122. Model prompt processing fell from 137.54 s to 0.58 s. Model load still dominated the text run.
+
+**Negative results.** Every completed scene classification was incorrect and uncertain. Adding coarse spatial bins changed the answer without correcting it. The model failed on a full-size image and a warm request was refused under memory pressure.
+
+**Limits and next test.** These experiments cannot estimate classification accuracy, establish readiness for input or justify training. Test independently authored layouts and compare reconciled observations against one-frame decisions. Require a fresh readback when validating any delayed proposal.
