@@ -52,6 +52,8 @@
 !/tasks/Test-CS16IntegrationStatus.ps1
 !/tasks/Test-CS16CanonicalDeployment.ps1
 !/tasks/Test-CS16ProbeOwnership.ps1
+!/tasks/Test-PracticeTarget.ps1
+!/tasks/SharedControlTargetFixture.cs
 !/tasks/Test-CS16ListenProfile.ps1
 !/tasks/Test-CS16ClientKeys.ps1
 !/tasks/Test-CS16ModuleInventory.ps1

@@ -1106,7 +1106,7 @@ namespace ReflexCore.Control
         {
             string path=Path.Combine(root,"tools",file);
             if(!File.Exists(path))throw new IOException("The selected offline tool is unavailable.");
-            bool unique=arguments=="" && (file=="ReflexCore-ReflexVision.ps1" || file=="ReflexCore-CS16Lobby.ps1" || file=="ReflexCore-SharedControl.ps1");
+            bool unique=file=="ReflexCore-SharedControl.ps1" || (arguments=="" && (file=="ReflexCore-ReflexVision.ps1" || file=="ReflexCore-CS16Lobby.ps1"));
             if(unique){lock(openingWindows){if(!openingWindows.Add(file))return;}}
             var settings=new ProcessStartInfo {
                 FileName=PowerShellExe(),
@@ -1156,10 +1156,15 @@ namespace ReflexCore.Control
         }
         void OpenGameTool(string operation)
         {
+            if(operation!=null && System.Text.RegularExpressions.Regex.IsMatch(operation,
+                @"\Alab:[a-f0-9]{32}\.[a-f0-9]{32}\.[a-f0-9]{64}\z"))
+            {
+                OpenOfflineTool("ReflexCore-SharedControl.ps1","-PracticeBinding "+operation.Substring(4));
+                return;
+            }
             switch(operation)
             {
                 case "lobby": OpenOfflineTool("ReflexCore-CS16Lobby.ps1",""); break;
-                case "lab": OpenOfflineTool("ReflexCore-SharedControl.ps1",""); break;
                 case "vision": OpenOfflineTool("ReflexCore-ReflexVision.ps1",""); break;
                 case "close-vision": OpenOfflineTool("ReflexCore-ReflexVision.ps1","-Action Stop"); break;
                 case "practice": OpenOfflineTool("ReflexCore-CS16Practice.ps1",""); break;

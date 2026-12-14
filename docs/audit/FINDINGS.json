@@ -1278,7 +1278,7 @@
       "severity": "High",
       "component": "Legacy Shared Control action identity",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source; no input or game session exercised",
+      "verification_status": "Windows fixture with two real, hidden windows on one thread and an inert sink. No game, model or input dispatch.",
       "confidence": "high",
       "source": [
         {"file": "tools/ReflexCore-SharedControl.cs", "start": 795, "end": 812},
@@ -1286,15 +1286,15 @@
         {"file": "tools/ReflexCore-SharedControl.cs", "start": 1205, "end": 1238},
         {"file": "tools/ReflexCore-SharedControl.cs", "start": 1660, "end": 1694}
       ],
-      "observed_behavior": "The input gate identifies the foreground game by executable basename. The dispatch path does not carry the capture's window generation and owned server/session identity.",
+      "observed_behavior": "The former name-only check has been replaced by a private selection carried from Studio through capture and dispatch. A stale selection revokes access.",
       "expected_behavior": "Dispatch requires the same eligible local window and session as the applicable observation and authorization.",
-      "evidence": "Navigation, plant and playback check the shared foreground predicate independently. None of those calls passes the observation identity to that predicate.",
-      "user_consequence": "Switching between two game clients can apply a stale decision to the wrong one.",
-      "reproduction": "Use two harmless owned windows and a synchronized foreground switch before a synthetic input sink.",
-      "smallest_repair": "Hold one owned client/session witness through capture, intent and dispatch, and fail closed on changed identity.",
+      "evidence": "The worker published a selection for an owned loopback socket. Two stable checks reached the inert sink. Thirty invalid cases were refused, including switching windows during validation. Wrong thread and PID, stale owner lifetime, expired status, pending requests and Stop were refused separately. LAN preserved ordinary linking without input authority.",
+      "user_consequence": "The selected practice client must remain eligible. Changing the session requires reopening the tool.",
+      "reproduction": "Run tasks/Test-PracticeTarget.ps1 in Windows PowerShell. No game client is needed.",
+      "smallest_repair": "Keep one bound target through review, observation and dispatch. Never infer ownership from an executable name.",
       "required_regression_test": "Assert zero input dispatch after a window or session replacement and allow the unchanged fixture.",
       "dependencies": ["Legacy game capture", "Foreground input guard"],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {

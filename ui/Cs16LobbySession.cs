@@ -134,6 +134,24 @@ internal sealed class Cs16LobbySession : IDisposable
         packet.TryGetValue("selected_player", out var reply) && reply is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
 
+    internal string PracticeBinding()
+    {
+        try
+        {
+            Refresh();
+            if (OwnerMatch || !FreshActorPacket || stopRequested || HasLanEndpoint ||
+                !JoinAddress.StartsWith(LoopbackPrefix, StringComparison.Ordinal)) return "";
+            using var owner = Process.GetCurrentProcess();
+            if (PlayerReply("studio_pid") != owner.Id.ToString(CultureInfo.InvariantCulture) ||
+                PlayerReply("studio_created") != owner.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture) ||
+                PlayerReply("worker_pid") != worker.Id.ToString(CultureInfo.InvariantCulture) ||
+                PlayerReply("worker_created") != worker.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture))
+                return "";
+            return ReflexCore.SharedControl.PracticeTarget.Describe(packet);
+        }
+        catch { return ""; }
+    }
+
     internal string DevCamera(string key) =>
         Ready && packet.TryGetValue("dev_camera", out var source) && source is Dictionary<string, object> values
             ? WidgetSettings.String(values, key) : "";
