@@ -2,6 +2,25 @@
   "schema": 1,
   "records": [
     {
+      "id": "oracle-local-ocr-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Project Oracle reads optional text on a single bounded stream to the native World State reader. Accept only current labels from the selected session and generation. Retain the capture clock and check unchanged pixels before presenting each box.",
+      "rationale": "An OCR label can be wrong even if its geometry is correct. The 650 ms clock starts at capture and does not restart when text arrives. Keep readback separate from control, authority and verified facts.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "7836255c5c490755e239cdddaed85bd6f9508eeb",
+      "dependencies": [
+        "src/world/visual/labels.rs",
+        "src/world/visual.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleText.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
       "id": "oracle-selected-observation-01",
       "component": "universal",
       "topic": "vision-frame-lifecycle",
