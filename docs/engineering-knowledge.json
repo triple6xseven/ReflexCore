@@ -44,13 +44,17 @@
         "src/world/visual/labels.rs",
         "ui/WindowTextReader.cs",
         "ui/OracleText.cs",
-        "oracle-text"
+        "oracle-text",
+        "src/world/visual/spatial.rs",
+        "ui/OracleLayout.cs",
+        "oracle-layout"
       ],
       "record_ids": [
         "vision-frame-lifecycle-01",
         "vision-repaint-watermark-01",
         "oracle-selected-observation-01",
-        "oracle-local-ocr-01"
+        "oracle-local-ocr-01",
+        "oracle-layout-01"
       ]
     },
     {
