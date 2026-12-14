@@ -2,6 +2,26 @@
   "schema": 1,
   "records": [
     {
+      "id": "oracle-counters-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Use a separate reader mode for tentative bright counters. Reject split labels and detached digits at projection. An unchanged number behind a modal prompt cannot establish continuity or authorize an action.",
+      "rationale": "Removing ambiguous regions before packing the OCR image changed unrelated readings. A generated font test also exposed an incorrect digit despite the grammar. Measure precision and omissions separately. Return to ordinary text for interruption cues.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "11ec1331ecd1b8c8414c088e0205ca9ab44c2bfb",
+      "dependencies": [
+        "src/world/visual/counters.rs",
+        "src/world/visual/labels.rs",
+        "src/world/visual/spatial.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleText.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
       "id": "oracle-layout-01",
       "component": "universal",
       "topic": "vision-frame-lifecycle",
