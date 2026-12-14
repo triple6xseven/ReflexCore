@@ -133,6 +133,26 @@
       "validated": "2026-12-03"
     },
     {
+      "id": "bridge-usage-consent-01",
+      "component": "bridge",
+      "topic": "bridge-usage-attribution",
+      "kind": "contract",
+      "statement": "The updated Bridge defaults to cached status. A Studio opt-in gates explicit account queries and token totals for the current thread and turn. Use allowance receive time separately from the terminal task receipt.",
+      "rationale": "A failed optional request cannot relabel a previous sample. Resume and thread qualification need no allowance request. Recheck the consent epoch before publishing and reject a revoked response. A cached allowance cannot establish account identity or token savings.",
+      "reference": "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md",
+      "commit": "7b77719dbd7b44288a9a72883d4502cbfafd7f71",
+      "dependencies": [
+        "tools/Read-DevUsage.ps1",
+        "tools/ReflexCore-DevUsage.ps1",
+        "tools/ReflexCore-ManagedEvents.ps1",
+        "ui/CodexUsagePreference.cs",
+        "tasks/Test-BridgeUsage.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14",
+      "supersedes": "bridge-usage-attribution-audit-01"
+    },
+    {
       "id": "cs16-adaptive-v2-headroom-04",
       "component": "bridge",
       "topic": "cs16-adaptive-v2-headroom",
@@ -650,6 +670,27 @@
       "created": "2026-12-01",
       "validated": "2026-12-01",
       "supersedes": "cross-session-recovery-01"
+    },
+    {
+      "id": "continuation-readiness-01",
+      "component": "bridge",
+      "topic": "task-recovery",
+      "kind": "contract",
+      "statement": "Bind the task summary, evidence pages and verified continuation to one checkout and snapshot. Save can retain drafts. Only verified discovery returns a resumable prompt.",
+      "rationale": "Check must match the caller arguments. Discover restores them from the validated manifest. Missing evidence, unresolved operations, completed tasks and stale fingerprints prevent resume. Only an explicit task update can reconcile a pending effect. The launcher owns the wrapper and the approved checkout owns the observer pin.",
+      "reference": "docs/TIP-TOP.md",
+      "commit": "7b77719dbd7b44288a9a72883d4502cbfafd7f71",
+      "dependencies": [
+        "tools/DevContinuation.ps1",
+        "tools/ReflexCore-DevGuard.ps1",
+        "tools/ReflexCore-Mcp.ps1",
+        "tasks/Test-DevGuard.ps1",
+        "tasks/Test-DevContinuation.ps1",
+        "tasks/Test-TipTopDiscovery.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14",
+      "supersedes": "recovery-snapshot-pages-01"
     }
   ]
 }

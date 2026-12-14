@@ -33,6 +33,19 @@ See the [field report and measured recovery costs](INTELLIGENCE-BRIDGE-BENCHMARK
 
 Use the client's explicit skill picker when available. `reflex-continue-prompt` remains the canonical workflow. The alias uses the same Snapshot, Save, and Check implementation. Its Discover action opens one exact manifest in the current Git worktree metadata, restores its validation arguments, and returns verified bytes only after checking the current checkpoint, Git identities, evidence and prompt digest. Ambiguous tasks need an exact selection. An older manifest needs one fresh handoff before it can be recovered automatically. Reconcile pending receipts before dispatch.
 
+## When a checkpoint is ready
+
+In the current source, `Save`, `Check` and `Discover` apply the same readiness rules. Save can retain a diagnostic draft. Only verified discovery returns the prompt. A verified checkpoint still needs an authorized task.
+
+| Result | Next step |
+|---|---|
+| `evidence_unavailable` | Locate the required record or file and verify its identity. |
+| `pending_reconciliation` | Check the interrupted action's actual effect before updating its receipt. |
+| `inactive_task` | Keep the record for reference. Do not restart completed work. |
+| `stale`, `invalid_manifest`, `legacy_manifest` | Recover current evidence and generate a fresh handoff. |
+
+Check uses the caller's exact component, PRs, evidence paths and offline flag. Discovery validates and restores those arguments from the saved manifest. A helper upgrade changes its fingerprint. Reconcile existing work before saving again. An older enrolled helper keeps its original behavior until updated.
+
 ## Fast resume after a verified save
 
 For a matching worktree, use the saved prompt as the first working context of

@@ -58,7 +58,7 @@ Next milestones are to demonstrate native browser discovery and direct admission
 
 Handoff publication (018), Studio and tray ownership across two installations (019), approval binding (020, 022, 023), exact MCP task lookup (021), [interrupted copy readback](QUEUE.md#review-an-interrupted-composition) (024), terminal retention (025) and private window binding (033) have focused Windows evidence. Preserve the [earlier recovery results](https://github.com/triple6xseven/ReflexCore/pull/143). Continue with exact Flow attribution and input and traversal limits (028, 029, 031). Diagnose intermittent Focused transport fixture timeouts (035) using phase evidence. The [audit register](audit/FINDINGS.json) distinguishes current findings from historical observations.
 
-The Bridge [usage-limit recovery case](INTELLIGENCE-BRIDGE-BENCHMARKS.md#observed-recovery-after-a-reported-usage-limit) establishes an observed continuation, while productivity and usage attribution require controlled comparisons. A default-off, consistently attributed measurement gate is still needed before exposing tracking or history controls in Studio.
+The Bridge [usage-limit recovery case](INTELLIGENCE-BRIDGE-BENCHMARKS.md#observed-recovery-after-a-reported-usage-limit) establishes an observed continuation, while productivity and usage attribution require controlled comparisons. The updated Bridge checks a default-off Studio preference. A controlled comparison and history view are still pending.
 
 ## Historical implementation checkpoints
 

@@ -2,16 +2,25 @@
 
 ## Current triage
 
-The [register](FINDINGS.json) tracks evidence by finding ID. Check `repair_status` before treating an entry as current. Severity and line numbers refer to the original inspection. A confirmed defect, a compatibility limit and an untested scenario call for different work.
+The [register](FINDINGS.json) preserves 49 original observations. Start with `repair_status`. **Open** means current engineering work. **Tracked** means a separate compatibility, experiment or optional workflow constraint. **Fixed** covers only the specific behavior checked, including original findings corrected by contrary evidence. Severity and source positions belong to the initial review.
 
-| Priority | What still matters | Evidence to require |
-|---|---|---|
-| Make skills reusable | Bind an experience to the exact executed flow (028). Bound UI traversal and the bytes accepted by all entry points (029, 031). | A changed manifest or incomplete observation cannot establish success or a unique target. |
-| Keep recovery trustworthy | Worktree trust, checkpoint freshness and measurement timestamps (011, 012, 034). | Verify the actual evidence and preserve unavailable or pending results. |
-| Keep resource claims narrow | Independent evaluation and intermittent checks (030, 035, 040, 043). Asset provenance has its own review (013). | Require a reproducible receipt for the exact build, model or asset. |
-| Optional game sandbox | Navigation and learning limits (004, 005, 007, 008, 014, 038), clean-machine setup (036), menu key compatibility (037), spectator automation (045) and list visibility (046). | [Direct join](../CS16-QUICK-START.md#join-directly-when-favorites-does-not-list-the-match) is sufficient for ordinary local practice. Verify optional workflows separately. |
+| Current work | What must hold |
+|---|---|
+| Skill reuse (028, 029, 031) | Use the same Flow definition through verification. Bound every read and UI traversal before queuing work. |
+| Reliability (035, 043) | Distinguish a delayed test process from a response timeout. Preserve the refusal of stale visual evidence. |
+| Distribution (013) | Bind the renderer, avatars and notices to approved artifacts before packaging. |
+
+### Tracked separately
+
+- **Optional practice.** Ordinary local [direct join](../CS16-QUICK-START.md#join-directly-when-favorites-does-not-list-the-match) works. The Dev test admission sequence (045) and list visibility (046) have separate unresolved failures. Key handling (037) varies by client. F9 resets on a life change (038).
+- **Qualification.** Practice behavior and learning controls (005, 007, 008, 014), a clean Windows integration install (036), independent evaluation (030) and a particular cold or slow model (040) need evidence in their own environments. Keep experiments and promotion closed without separate authorization.
 
 ### Resolved in the current scope
+
+- **Usage measurement (034).** [Managed task receipts](../INTELLIGENCE-BRIDGE-BENCHMARKS.md#managed-usage-checks) survive a missing allowance response. Tracking starts off. A failed read cannot give a previous observation a new timestamp.
+
+- **Tip-Top readiness (011, 012).** [Checkpoint checks](../TIP-TOP.md#when-a-checkpoint-is-ready) refuse missing evidence and unresolved work consistently. A [Windows MCP test](../../tasks/Test-DevGuard.ps1) recovered from a target with no scripts through the registered launcher and refused the wrong branch and repository.
+- **Route direction (004).** Main and the installed source at `1461e3b` checked the forward arc used by the recorded path. The earlier reversal is absent. This source comparison makes no claim about live map coverage.
 
 - **Interrupted compositions (024).** [Queue & History](../QUEUE.md#review-an-interrupted-composition) separates a saved completion receipt from a file check at restart. The terminal state remains interrupted. The tray can also inspect a prepared copy when the completion receipt is missing. Missing evidence grants no replay.
 
@@ -39,7 +48,7 @@ The follow-up repair closes RC-AUD-001 and RC-AUD-002. Windows fixtures exercise
 
 The inventory accounts for all 549 tracked paths at `5ef7b84d181e6e75500cec9b6d041dc888a49c68`: 83 media/font assets, 51 third-party notices, 7 reviewed first-party files, 97 partially reviewed, and 311 inventoried without content review. Unchanged paths carry forward their historical classifications. Changed paths without a current review are marked as inventoried only. The earlier `ff0af3ee` inventory covered 543 paths, with 9 reviewed, 96 partial and 304 inventoried-only first-party files.
 
-The stabilization passes traced Handoff publication, Studio-to-tray identity, exact MCP task lookup, and the next Handoff approval boundary. They also examined [Bridge allowance attribution and observational recovery](../INTELLIGENCE-BRIDGE-BENCHMARKS.md) and [intermittent Focused fixture timing](../COGNITIVE-ROUTER.md#windows-ci-transport-reliability). RC-AUD-021 now has a real MCP regression with 101 inert entries. RC-AUD-034 and 035 remain open. No full product, game, or comparative productivity qualification follows from this coverage.
+The stabilization passes traced Handoff publication, Studio-to-tray identity, exact MCP task lookup, and the next Handoff approval boundary. They also examined [Bridge allowance attribution and observational recovery](../INTELLIGENCE-BRIDGE-BENCHMARKS.md) and [intermittent Focused fixture timing](../COGNITIVE-ROUTER.md#windows-ci-transport-reliability). RC-AUD-021 now has a real MCP regression with 101 inert entries. The Focused timing issue (035) remains open. No full product, game, or comparative productivity qualification follows from this coverage.
 
 ## Frozen baseline and coverage
 
@@ -72,7 +81,7 @@ The stabilization passes traced Handoff publication, Studio-to-tray identity, ex
 
 The verified composition path already demonstrates safer primitives. It uses pinned directories and no-follow Windows opens, compares file identity, and independently reads the terminal bytes. The SDK's declarative bindings still require a separately qualified and approved runtime instance. Route reliability and compatible experience are SQLite-backed but separate from authority. Do not promote historical receipts to permission or a current success indicator.
 
-Bridge recovery checks normalized worktree, repository and branch and rejects reparse paths on the inspected entry path. The guarded MCP path uses a script from the enrolled checkout, so enrollment is also a source-trust decision. Freshness validation compares bytes and worktree-bound fingerprints. Discover additionally refuses missing evidence or a pending operation. Align Check's evidence status with that distinction. No change was made to the registration or enrolled branches. Git-visible names were inventoried and existing private-data exclusions were checked. This is not a full Git history content scan or an ACL audit.
+[Guarded MCP recovery](../../tools/ReflexCore-Mcp.ps1) uses the launcher wrapper and the enrolled target's pinned executable. A Windows fixture with no target scripts verified the selected branch, head and Git directory. Tip-Top now checks required evidence and pending operations for every readiness result. Recovery grants no execution authority. The review did not inspect all Git history or system ACLs.
 
 The installer uses a signature check for the .NET redistributable. The reviewed staging path does not bind all supplied renderer/VRM inputs to known hashes and redistributable terms. The attribution reviewed establishes Lumen provenance; additional variant rights remain unverified. No infringement was established. AMXX/YaPB and proprietary game files stay separate dependencies; the existing fallback pins its YaPB package and DLL. Review exact binary and asset provenance before the next release.
 
@@ -81,7 +90,7 @@ The installer uses a signature check for the .NET redistributable. The reviewed 
 - **A — Initial site.** Life reset clears the site and failure counters. Selection starts from geometric distance, with ties favoring A. Hold, manual Follow and Precision live at different scopes and are not all cleared at life reset. This makes similar starts repeatable. It does not measure frequency or prove every path is the same.
 - **B — Route choice.** The reverse search ranks candidate attachments primarily by distance. Two first nodes more than 30 units apart can still converge on one tunnel. The existing learner logs these choices. It does not load a qualified neural route policy on main.
 - **C/D — Cover and camera.** Reachable cover is ranked by nearness and occlusion from the supplied point. After a successful plant, that point is the bomb, and the camera is fixed toward it. The selected cover can therefore occlude what the camera is asked to watch and fail to cover an approach lane. Contact acquisition requires visible targets inside the camera cone. Stabilized idle can keep an unhelpful heading unless movement, a goal, contact or a damage-triggered scan changes intent. Source confirms the interaction; ordinary match frequency remains unmeasured.
-- **E — Direction.** Edges are built in each direction independently. Main checks `g_nav_links[best][n]` in the backward search, although the recorded path executes `n → best`. Draft Adapt uses `g_nav_links[n][best]`. Qualifying that isolated fix does not require adopting the experimental obstruction controller.
+- **E — Direction.** The [current source](../../games/cs16-practice/reflexcore_lobby_navigation.inc#L286) checks `g_nav_links[n][best]` before storing `parents[n]=best`. Following that parent uses the same direction. This supersedes the older source observation.
 - **Lifecycle and control.** The motor, perception and tactical selection have distinct cadences. Own contact outranks fixed objective look. Follow uses an eligible leader, distance hysteresis and a bounded trail, while manual Follow can defer site work. Hold/Regroup and explicit goal changes can reset the active route. The documented LAN browser workflow is the legacy opt-in path and differs from Studio's intentional loopback bind. The normal Studio connection workflow needs its own acceptance.
 
 Leave the currently acceptable shooting behavior unchanged while verifying positioning. The minimum short panel uses ordinary owned starts at both sites and moving opponents with controlled opening paths. Record initial site, retained route and distinct prefixes, legitimate blocking edges, lead/lag by camera owner, cover visibility to the objective and approach lane, confirmed plant/defuse, and disturbances. Record the frozen success thresholds before a separately authorized run. Track route completion, objective, recovery, ordinary play and full product acceptance as distinct verdicts.

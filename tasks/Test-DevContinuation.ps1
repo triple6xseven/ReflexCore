@@ -9,14 +9,20 @@ $profile=Join-Path ([IO.Path]::GetTempPath()) ('reflex-continuation-profile-'+[g
 $previousLocal=$env:LOCALAPPDATA
 $previousEncoding=$OutputEncoding
 $OutputEncoding=[Text.UTF8Encoding]::new($false)
-$created=$false
-$branch='fixture/'+[IO.Path]::GetFileName($fixture)
 function Assert($Condition,[string]$Reason){if(!$Condition){throw $Reason}}
 
 try {
-    & git -C $root worktree add --quiet -b $branch $fixture HEAD
-    if($LASTEXITCODE){throw 'Disposable worktree could not be created'}
-    $created=$true
+    # A two-file disposable repository exercises native history without a
+    # checkout of the product or changes to its branch and worktree tables.
+    [void][IO.Directory]::CreateDirectory((Join-Path $fixture 'docs'))
+    & git -C $fixture init -q -b fixture
+    if($LASTEXITCODE){throw 'Could not initialize the fixture repository'}
+    [IO.File]::WriteAllText((Join-Path $fixture 'AGENTS.md'),'Isolated continuation fixture')
+    [IO.File]::WriteAllText((Join-Path $fixture 'docs/CODEX-INTEGRATION.md'),'Synthetic evidence source')
+    & git -C $fixture add -- AGENTS.md docs/CODEX-INTEGRATION.md
+    if($LASTEXITCODE){throw 'Could not stage the fixture reference'}
+    & git -C $fixture -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Create fixture reference'
+    if($LASTEXITCODE){throw 'Could not commit the fixture reference'}
     # Freeze one evidence record and its source commit independently of the
     # evolving production catalogue. Native lookup reads the committed blob.
     $evidenceCommit=(& git -C $fixture rev-parse HEAD).Trim()
@@ -152,9 +158,11 @@ try {
     Assert ($snapshot.context.ci.declared.run -eq 1 -and !$snapshot.context.ci.conclusion) 'Pending CI was lost or considered verified'
     Assert ($snapshot.context.detail.campaign -eq 'intent-repair-v2') 'Campaign identity was lost'
     $saved=& $helper @arguments -Action Save -ExpectedFingerprint $snapshot.fingerprint -PromptFile $draft|ConvertFrom-Json
-    Assert ($saved.status -eq 'verified') 'Fresh prompt save failed'
     $fresh=& $helper @arguments -Action Check|ConvertFrom-Json
-    Assert ($fresh.status -eq 'verified') 'Fresh process could not recover prompt'
+    $missing=& $helper @arguments -Action Discover|ConvertFrom-Json
+    Assert ($saved.status -ceq 'evidence_unavailable' -and $fresh.status -ceq $saved.status -and
+            $missing.status -ceq $saved.status -and !$missing.prompt -and
+            ([IO.File]::ReadAllText($saved.manifest_path)|ConvertFrom-Json).status -ceq $saved.status) 'Missing evidence was reported as ready'
 
     [IO.File]::AppendAllText($saved.prompt_path,'tampered')
     $changed=& $helper @arguments -Action Check|ConvertFrom-Json
@@ -176,7 +184,9 @@ try {
     $staleBatch=Get-NativeTaskPacket $summary.detail_batch_cursor
     Assert ($staleBatch.state -ceq 'stale_or_invalid_cursor' -and !$staleBatch.task_detail -and !$staleBatch.evidence) 'Batch returned evidence after the task changed'
     $pendingSnapshot=& $helper @arguments|ConvertFrom-Json
-    $null=& $helper @arguments -Action Save -ExpectedFingerprint $pendingSnapshot.fingerprint -PromptFile $draft
+    $recorded=& $helper @arguments -Action Save -ExpectedFingerprint $pendingSnapshot.fingerprint -PromptFile $draft|ConvertFrom-Json
+    $checked=& $helper @arguments -Action Check|ConvertFrom-Json
+    Assert ($recorded.status -ceq 'pending_reconciliation' -and $checked.status -ceq $recorded.status) 'Check or Save allowed pending work'
     $pendingFull=& $helper @arguments -Action Discover
     $pendingCompact=& $helper @arguments -Action Discover -Compact
     $pending=$pendingCompact|ConvertFrom-Json
@@ -192,6 +202,12 @@ try {
     $null=Update-Task
     $activeSnapshot=& $helper @arguments|ConvertFrom-Json
     $activeSaved=& $helper @arguments -Action Save -ExpectedFingerprint $activeSnapshot.fingerprint -PromptFile $draft|ConvertFrom-Json
+    $checked=& $helper @arguments -Action Check|ConvertFrom-Json
+    Assert ($activeSaved.status -ceq 'verified' -and $checked.status -ceq 'verified') 'Reconciled prompt was not available'
+    $other=$arguments.Clone()
+    $other.PullRequests=@(2)
+    $changed=& $helper @other -Action Check|ConvertFrom-Json
+    Assert ($changed.status -ceq 'stale') 'Check ignored explicit caller arguments'
     $discoverFull=& $helper @arguments -Action Discover
     $discoverCompact=& $helper @arguments -Action Discover -Compact
     $full=$discoverFull|ConvertFrom-Json
@@ -222,6 +238,8 @@ try {
         $invalidCompact=& $helper @arguments -Action Discover -Compact
         $invalid=$invalidCompact|ConvertFrom-Json
         Assert ($invalidFull -ceq $invalidCompact -and $invalid.status -ceq 'invalid_manifest' -and !$invalid.prompt) 'Compact recovery hid an invalid manifest or exposed its prompt'
+        $checked=& $helper @arguments -Action Check|ConvertFrom-Json
+        Assert ($checked.status -ceq 'invalid_manifest') 'Check accepted an invalid manifest'
     } finally {[IO.File]::WriteAllBytes($activeSaved.manifest_path,$manifestBytes)}
 
     $checkpoint.version=$activeSnapshot.context.task.version
@@ -231,7 +249,11 @@ try {
     $now=& $helper @arguments|ConvertFrom-Json
     Assert ($now.context.task.status -eq 'completed') 'Exact completed task was not recovered'
     Assert ($now.context.task.version -gt $checkpoint.version) 'Checkpoint revision did not advance'
-    $null=& $helper @arguments -Action Save -ExpectedFingerprint $now.fingerprint -PromptFile $draft
+    $completed=& $helper @arguments -Action Save -ExpectedFingerprint $now.fingerprint -PromptFile $draft|ConvertFrom-Json
+    $checked=& $helper @arguments -Action Check|ConvertFrom-Json
+    $closed=& $helper @arguments -Action Discover|ConvertFrom-Json
+    Assert ($completed.status -ceq 'inactive_task' -and $checked.status -ceq $completed.status -and
+            $closed.status -ceq $completed.status -and !$closed.prompt) 'A completed task was ready for replay'
     [IO.File]::AppendAllText((Join-Path $fixture 'docs/CODEX-INTEGRATION.md'),[Environment]::NewLine)
     $changed=& $helper @arguments -Action Check|ConvertFrom-Json
     Assert ($changed.status -eq 'stale') 'Dirty dependency did not invalidate the prompt'
@@ -239,16 +261,13 @@ try {
 } finally {
     $OutputEncoding=$previousEncoding
     $env:LOCALAPPDATA=$previousLocal
-    if($created){
-        # Only the disposable worktree created above can be removed here.
-        & git -C $root worktree remove --force $fixture
-        if($LASTEXITCODE){Write-Warning 'The disposable continuation worktree was retained'}
-        else{& git -C $root branch -D $branch | Out-Null}
-    }
-    if([IO.Directory]::Exists($profile)){
-        $resolved=(Resolve-Path -LiteralPath $profile).ProviderPath
-        if($resolved -eq $profile -and [IO.Path]::GetFileName($resolved) -match '^reflex-continuation-profile-[0-9a-f]{32}$'){
-            Remove-Item -LiteralPath $resolved -Recurse -Force
+    foreach($owned in $fixture,$profile){
+        if(![IO.Directory]::Exists($owned)){continue}
+        $resolved=(Resolve-Path -LiteralPath $owned).ProviderPath
+        if($resolved -ne $owned -or [IO.Path]::GetDirectoryName($resolved) -ne [IO.Path]::GetTempPath().TrimEnd('\') -or
+           [IO.Path]::GetFileName($resolved) -cnotmatch '^reflex-continuation-(test|profile)-[0-9a-f]{32}$'){
+            throw 'Unexpected continuation fixture root'
         }
+        Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }
