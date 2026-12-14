@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Queue & History** shows [what remained after an interrupted Compose text task](docs/QUEUE.md#review-an-interrupted-composition). A different file with identical bytes cannot pass the original copy check. The tray preserves the first observation and never retries the write.
+
 - [Shared Control](docs/STUDIO.md#shared-control-in-private-practice) checks the selected private player, window and session before input. A second client with the same executable name cannot inherit the selection.
 
 - [Handoff reports](docs/HANDOFF-FOLDER.md) can be published in deep local folders across the Windows 260-unit path boundary. An existing report still wins a name collision.

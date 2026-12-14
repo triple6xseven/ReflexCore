@@ -1,12 +1,13 @@
 ﻿[CmdletBinding()]
 param([switch]$WorldStateQualification,[switch]$CrashComposition,[switch]$CrashDuringTerminalMove,[switch]$CompareComposition,[switch]$CompareManualComposition,[switch]$NotepadFocus,[switch]$Benchmark,[switch]$Mcp,[switch]$Composition,[switch]$BackgroundCompositionOnly,[ValidateRange(1,30)][int]$Sessions=4,
       [ValidateRange(1,30)][int]$WarmRuns=5,[string]$MetricsFile,[switch]$RequireOllamaStopped,
-      [ValidateSet('intact','absent','partial','foreign-same-bytes')][string]$CrashEffect='intact')
+      [ValidateSet('intact','absent','partial','foreign-same-bytes','changed','legacy','busy','swapped','torn','no-receipt','wrong-attempt','alias')][string]$CrashEffect='intact')
 $ErrorActionPreference='Stop'
 if($PSBoundParameters.ContainsKey('CrashEffect') -and !($CrashComposition -or $CrashDuringTerminalMove)){
     throw 'CrashEffect requires a composition crash fixture'
 }
-if($CrashEffect -eq 'partial' -and $WorldStateQualification){throw 'Partial readback requires two planned outputs'}
+if($CrashEffect -eq 'no-receipt' -and $CrashDuringTerminalMove){throw 'Use the worker boundary to simulate missing completion'}
+if($CrashEffect -in 'partial','swapped','torn' -and $WorldStateQualification){throw 'Partial readback requires two planned outputs'}
 if($BackgroundCompositionOnly -and !($Mcp -and $Composition)){throw 'BackgroundCompositionOnly requires -Mcp -Composition'}
 $root=Split-Path $PSScriptRoot -Parent
 $temp=[IO.Path]::GetTempPath()
@@ -117,7 +118,7 @@ try{
     foreach($f in 'tasks/compose-text.ps1','tools/ReflexCore-Fixture.ps1','tools/ReflexCore-VisionHost.cs','tools/ReflexCore-VisionLoop.ps1','tools/ReflexCore-NotepadReceipt.ps1','tools/ReflexCore-SkillMemory.ps1','tools/ReflexCore-QueuedWorker.ps1','tools/ReflexCore-ExtensionRename.cs','tasks/rename-extensions.ps1','tasks/verify-handoff.ps1','target/release/reflexcore.exe'){
         Copy-Item -LiteralPath (Join-Path $root $f) -Destination (Join-Path $fixture $f)
     }
-    $sources=@('Queue','Supervisor','Tray','ResourceCounters','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
+    $sources=@('Queue','Supervisor','Tray','ExtensionRename','ResourceCounters','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
     $assembly=Join-Path $fixture 'QueueFixture.dll'
     $references=@('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Management.dll','System.Web.Extensions.dll')
     if($CrashDuringTerminalMove -or $Mcp){
@@ -135,7 +136,7 @@ try{
         Add-Type -Path $sources -OutputAssembly $assembly -ReferencedAssemblies $references
     }
     $null=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($assembly))
-    $workflowSources=@('ExtensionRename','HandoffDraft','FolderWorkflow')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
+    $workflowSources=@('HandoffDraft','FolderWorkflow')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
     Add-Type -Path $workflowSources -ReferencedAssemblies @($assembly,'System.Web.Extensions.dll')
     $store=[ReflexCore.Bridge.QueueStore]::new($fixture)
     $type=[ReflexCore.Bridge.TrayHost].Assembly.GetType('ReflexCore.Bridge.TrayWindow',$true)
@@ -264,10 +265,45 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
 
             $supervisor.Kill()
             Require ($supervisor.WaitForExit(5000)) 'Supervisor remained running'
+            $marker=[IO.Path]::ChangeExtension($claim,'spent')
+            $records=[IO.File]::ReadAllLines($marker)
+            $seals=@()
+            if($records.Count -gt 0 -or $CrashEffect -ne 'legacy'){
+                $authorization=Get-Content ([IO.Path]::ChangeExtension($claim,'claim.json')) -Raw|ConvertFrom-Json
+                Require ($records.Count -eq $expectedOutputs) 'Expected a separate private seal per output'
+                for($i=0;$i -lt $records.Count;$i++){
+                    $prefix="out1 $($proof.run_id) $($authorization.digest) $($i+1) "
+                    Require ($records[$i].StartsWith($prefix,[StringComparison]::Ordinal)) 'Misbound private seal'
+                    $token=$records[$i].Substring($prefix.Length)
+                    Require ($token -cmatch '^[0-9a-f]{128}$' -and !(Get-Content $worker -Raw).Contains($token)) 'Missing or public seal'
+                    $seals+=$token
+                }
+            }else{'Legacy worker marker observed.'}
             # These changes model the current state at restart. Absence now does not undo a past publication.
             switch($CrashEffect){
                 'absent' {foreach($name in $expectedText.Keys){[IO.File]::Delete((Join-Path $folder $name))}}
                 'partial' {[IO.File]::Delete((Join-Path $folder 'second.txt'))}
+                'changed' {[IO.File]::AppendAllText((Join-Path $folder 'first.txt'),' changed')}
+                'legacy' { [IO.File]::WriteAllText($marker,'') }
+                'no-receipt' { [IO.File]::Delete($worker) }
+                'alias' {
+                    $null=New-Item -ItemType HardLink -Path (Join-Path $folder 'alias.txt') -Target (Join-Path $folder 'first.txt')
+                }
+                'wrong-attempt' {
+                    $otherRun='0'*$proof.run_id.Length
+                    [IO.File]::WriteAllLines($marker,[string[]]@($records|ForEach-Object {$_.Replace($proof.run_id,$otherRun)}))
+                }
+                'torn' {
+                    $records[1]=$records[1].Substring(0,$records[1].Length-40)
+                    $seals[1]='-'
+                    [IO.File]::WriteAllLines($marker,$records)
+                }
+                'swapped' {
+                    $records[0]=$records[0].Replace($seals[0],$seals[1])
+                    $records[1]=$records[1].Replace($seals[1],$seals[0])
+                    [array]::Reverse($seals)
+                    [IO.File]::WriteAllLines($marker,$records)
+                }
                 'foreign-same-bytes' {
                     $first=Join-Path $folder 'first.txt'
                     [IO.File]::Move($first,(Join-Path $folder 'retired-first.txt'))
@@ -284,9 +320,15 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                 $other=$store.Submit('verify-handoff',$false)
                 [IO.File]::Move((Join-Path $bridge "pending/$other.job"),(Join-Path $bridge "running/$other.job"))
                 $claimHash=(Get-FileHash -LiteralPath $claim).Hash
+                $spend=[IO.File]::Open([IO.Path]::ChangeExtension($claim,'spent'),'Open','Read','None')
+                try{
+                    [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+                    Require ((Test-Path -LiteralPath $claim) -and !(Test-Path -LiteralPath $terminal) -and
+                        !(Test-Path -LiteralPath $archive) -and $store.Requested($claim,'cancel')) 'Consumed attempt still in use was discarded'
+                }finally{$spend.Dispose()}
                 $locked=[IO.File]::Open($claim,'Open','Read','None')
                 try{
-                    $store.Recover()
+                    [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
                     Require (!(Test-Path -LiteralPath $terminal) -and !(Test-Path -LiteralPath $archive) -and
                         $store.Requested($claim,'cancel') -and (Test-Path -LiteralPath $worker)) 'Locked evidence was discarded or left without Stop'
                     $otherRow=$store.Snapshot()|Where-Object Id -ceq $other
@@ -296,15 +338,19 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
 
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($archive))
                 [IO.File]::WriteAllText($archive,'unrelated fixture occupant')
-                $store.Recover()
+                [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
                 Require ([IO.File]::ReadAllText($archive) -ceq 'unrelated fixture occupant' -and
                     !(Test-Path -LiteralPath $terminal) -and $store.Requested($claim,'cancel') -and
                     (Get-FileHash -LiteralPath $claim).Hash -ceq $claimHash) 'Conflicting recovery output was overwritten or lost the claim'
+                [IO.File]::WriteAllBytes($archive,[byte[]]@(0xC0,0xAF))
+                [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+                Require ((Get-FileHash -LiteralPath $claim).Hash -ceq $claimHash -and
+                    !(Test-Path -LiteralPath $terminal) -and (Get-Item -LiteralPath $archive).Length -eq 2) 'Malformed recovery bytes discarded a running claim'
                 [IO.File]::Delete($archive)
 
                 [ReflexCore.Bridge.QueueStore]::BeforeFixtureTerminalMove=[Action[string]]{throw 'Fixture interrupted recovery before moving history'}
                 try {
-                    $store.Recover()
+                    [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
                     throw 'Recovery did not reach the history boundary'
                 } catch {
                     if($_.Exception.GetBaseException().Message -cne 'Fixture interrupted recovery before moving history'){throw}
@@ -315,11 +361,17 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                     !(Test-Path -LiteralPath $terminal)) 'Recovery did not commit evidence before rewriting history'
                 $interruptedRecoveryHash=(Get-FileHash -LiteralPath $archive).Hash
             }
-            $store.Recover()
+            $held=$null
+            try{
+                if($CrashEffect -eq 'busy' -or $interruptedRecoveryHash){
+                    $held=[IO.File]::Open((Join-Path $folder 'first.txt'),'Open','Read','None')
+                }
+                [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+            } finally {if($held){$held.Dispose()}}
             $archivePresent=Test-Path -LiteralPath $archive -PathType Leaf
             $archiveHash=if($archivePresent){(Get-FileHash -LiteralPath $archive).Hash}
             $terminalHash=(Get-FileHash -LiteralPath $terminal).Hash
-            $store.Recover()
+            [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
 
             $recovered=@($store.Snapshot()|Where-Object Id -CEQ $id)
             Require ($recovered.Count -eq 1 -and $recovered[0].State -ceq 'interrupted') 'Expected one interrupted record'
@@ -334,13 +386,18 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                     ($before[$name] -and $current -and $current.Identity -ceq $before[$name].Identity -and
                     $current.Sha256 -ceq $before[$name].Sha256)) "Recovery changed output state: $name"
                 $original=$outputs[$name]
-                $state=if(!$current){'absent'}elseif($current.Identity -cne $original.Identity){'foreign'}else{'intact'}
-                if($current){Require ($current.Sha256 -ceq $original.Sha256) "Observed bytes differ: $name"}
+                $state=if(!$current){'absent'}elseif($current.Identity -cne $original.Identity){'foreign'}
+                    elseif($current.Sha256 -cne $original.Sha256){'changed'}else{'intact'}
+                if($state -eq 'foreign'){Require ($current.Sha256 -ceq $original.Sha256) "Replacement bytes differ: $name"}
                 [ordered]@{name=$name;state=$state;original_id=$original.Identity;observed_id=$current.Identity;
                     expected_sha256=$original.Sha256;observed_sha256=$current.Sha256}
             })
             $expectedStates=switch($CrashEffect){
-                'intact' {foreach($name in $expectedText.Keys){'intact'}}
+                {$_ -in 'intact','busy','legacy','swapped','alias','wrong-attempt','torn','no-receipt'} {foreach($name in $expectedText.Keys){'intact'}}
+                'changed' {
+                    'changed'
+                    if(!$WorldStateQualification){'intact'}
+                }
                 'absent' {foreach($name in $expectedText.Keys){'absent'}}
                 'partial' {'intact';'absent'}
                 'foreign-same-bytes' {
@@ -349,23 +406,56 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                 }
             }
             Require (($effect.state -join ',') -ceq ($expectedStates -join ',')) 'Independent readback did not witness the selected effect control'
-            $phase=if($CrashDuringTerminalMove){'staged'}else{'worker'}
+            $phase=if($CrashDuringTerminalMove){'staged'}elseif($CrashEffect -eq 'no-receipt'){'prepared'}else{'worker'}
             $historical=if($CrashDuringTerminalMove){$staged}else{$proof}
             $archiveMatches=$false
             if($archivePresent){
                 $saved=Get-Content -Raw -LiteralPath $archive | ConvertFrom-Json
-                $archiveMatches=$saved.schema -ceq 'reflexcore.queue.interruption.v1' -and $saved.phase -ceq $phase
-                foreach($field in 'schema','task_id','run_id','stage','outcome','verification','reason','goal','editor','version','completed_steps','published_outputs'){
-                    $archiveMatches=$archiveMatches -and $saved.receipt.$field -ceq $historical.$field
+                $version=if($CrashEffect -in 'legacy','wrong-attempt'){'v1'}else{'v2'}
+                $archiveMatches=$saved.schema -ceq "reflexcore.queue.interruption.$version" -and $saved.phase -ceq $phase
+                if($version -ceq 'v2'){
+                    $archiveMatches=$archiveMatches -and $saved.task_id -ceq $id -and $saved.run_id -ceq $proof.run_id
+                }
+                if($phase -ceq 'prepared'){
+                    Require (!$saved.receipt) 'An observed file was presented as a worker completion'
+                }else{
+                    foreach($field in 'schema','task_id','run_id','stage','outcome','verification','reason','goal','editor','version','completed_steps','published_outputs'){
+                        $archiveMatches=$archiveMatches -and $saved.receipt.$field -ceq $historical.$field
+                    }
                 }
                 Require ((Get-FileHash -LiteralPath $archive).Hash -ceq $archiveHash) 'Repeated recovery rewrote the interruption evidence'
                 if($interruptedRecoveryHash){
                     Require ($archiveHash -ceq $interruptedRecoveryHash) 'Resuming interrupted recovery changed its first evidence'
                 }
             }
+            $summary=$store.InterruptedOutputSummary($id)
+            $seen=@()
+            if($archivePresent -and $CrashEffect -in 'legacy','wrong-attempt'){
+                Require (!$saved.PSObject.Properties['readback'] -and !$summary) 'Old receipts must not imply output identity'
+            }elseif($archivePresent){
+                $seen=@($saved.readback.states)
+                $checks=@(foreach($row in $effect){
+                    if($CrashEffect -in 'busy','alias' -and $row.name -eq 'first.txt'){'unknown'}
+                    elseif($CrashEffect -eq 'torn' -and $row.name -eq 'second.txt'){'unknown'}
+                    elseif($CrashEffect -eq 'swapped'){'replaced'}
+                    else{switch($row.state){'intact'{'matched'} 'absent'{'missing'} 'foreign'{'replaced'} 'changed'{'changed'}}}
+                })
+                Require (($seen -join ',') -ceq ($checks -join ',') -and $saved.readback.proofs -ceq ($seals -join '.')) 'Runtime readback disagrees with the independent observation'
+                Require ($summary -and $summary.Contains('No steps repeated') -and
+                    !$summary.Contains($folder) -and !$summary.Contains(($seals -join '.'))) 'Missing or unsafe Studio summary'
+                foreach($check in $checks){
+                    $phrase=@{matched='Original file and contents matched';missing='Missing at the saved location';changed='Original file, changed contents';replaced='Identity did not match';unknown='Could not verify'}[$check]
+                    Require ($summary.Contains($phrase)) 'Inspector text differs from the checked state'
+                }
+            }
+            Require (!(Test-Path -LiteralPath $marker)) 'Consumed proof remained in the running queue'
+            foreach($token in $seals){
+                if($token -ne '-'){Require (!(Get-Content -Raw -LiteralPath $terminal).Contains($token)) 'Private proof reached the terminal result'}
+            }
             # Save the independent witness even when a baseline loses its historical receipt.
             Write-CrashMetrics ([ordered]@{
                 schema='reflexcore.queue.recovery-fixture.v1';task_id=$id;run_id=$proof.run_id;phase=$phase
+                observed_at_restart=$seen;summary_verified=[bool]$summary
                 selected_control=$CrashEffect;terminal_state=$recovered[0].State;terminal_verification=$recovered[0].Receipt.verification
                 preserved_evidence=$archiveMatches;no_runnable_claim=$notRunnable;repeat_authorized=$false;effects=$effect
                 interrupted_recovery_evidence_preserved=[bool]$interruptedRecoveryHash
@@ -373,7 +463,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             })
             Require $archiveMatches 'Recovery lost or changed the bound interrupted attempt evidence'
             Require ($store.DeleteHistory($id,'interrupted') -and !(Test-Path -LiteralPath $archive)) 'Removing history did not retire the associated historical evidence'
-            "PASS: $phase interruption retained the exact task/attempt receipt as historical evidence. Independent output readback matched $CrashEffect and nothing was replayed."
+            "PASS: $phase interruption kept the available attempt evidence separate from the terminal result. Independent output readback matched $CrashEffect and nothing was replayed."
         } finally {
             if(!$supervisor.HasExited){$supervisor.Kill();[void]$supervisor.WaitForExit(5000)}
             $supervisor.Dispose()

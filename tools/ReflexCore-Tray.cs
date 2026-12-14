@@ -14,6 +14,10 @@ namespace ReflexCore.Bridge
 {
     public static class TrayHost
     {
+        public static void RecoverQueue(QueueStore queue)
+        {
+            queue.Recover(ReflexCore.Control.ExtensionRename.InspectPublishedText);
+        }
         public static void SelfTest(string root)
         {
             if(CompanionStateMachine.Resolve("Vision thinking")!=CompanionMood.Thinking ||
@@ -423,7 +427,7 @@ namespace ReflexCore.Bridge
             statusPath = Path.Combine(bridge, "status.json");
             Directory.CreateDirectory(pending);
             Directory.CreateDirectory(running);
-            queue=new QueueStore(root);queue.Recover();
+            queue=new QueueStore(root);TrayHost.RecoverQueue(queue);
             sessionStartedUtc = DateTime.UtcNow;
             activityPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ReflexCore", "runtime", "activity.json");

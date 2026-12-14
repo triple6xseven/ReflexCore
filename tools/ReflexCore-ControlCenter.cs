@@ -769,6 +769,11 @@ namespace ReflexCore.Control
                 item.Report=link!=null && FolderWorkflow.MatchesReport(link.report,row.Receipt);
                 item.Continue=FolderWorkflow.CanContinue(row.Receipt,link,item.Report);
             }
+            if(row.Task=="composition" && row.State=="interrupted"){
+                string summary=queue.InterruptedOutputSummary(id);
+                item.Evidence=summary??"No verified file check at restart. Check the destination before starting again.";
+                if(summary!=null)item.Status="Interrupted · review files";
+            }
             if(row.Task=="rename" && row.State=="interrupted"){
                 int? confirmed=ExtensionRename.ConfirmedCount(id);
                 item.Evidence=confirmed.HasValue?confirmed.Value+" changes confirmed by the rename journal.":"Completion count unavailable.";
