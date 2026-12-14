@@ -69,9 +69,9 @@ For local inspection, query the diagnostic table of reflex-hook-arrivals.sqlite 
 
 ## Managed App Server and pending CI
 
-See the [protocol and attribution audit](INTELLIGENCE-BRIDGE-BENCHMARKS.md#app-server-protocol-and-attribution-audit) for the installed CLI schema evidence, limitations of the current quota read path, and prospective tracking qualification.
+See the [protocol and attribution audit](INTELLIGENCE-BRIDGE-BENCHMARKS.md#app-server-protocol-and-attribution-audit) for the installed CLI schema evidence, the original attribution defect and Windows fixture results.
 
-Run tools/Read-DevUsage.ps1 -Action Qualify to start an explicit managed stdio connection, read official account windows, create and read one ephemeral thread, and correlate thread/started. This uses no model turns. Observed rate-limit update notifications are counted during the short request sequence. The latest successful window snapshot is saved under the worktree-specific Git directory. Reset times are official timestamps. Exhaustion forecasts remain unavailable. The probe stops with its connection and cannot observe unrelated Desktop activity. Resume requires an explicit thread ID in the same worktree, asks for no turns, and issues no model prompt.
+Run `tools/Read-DevUsage.ps1 -Action Qualify` to check a managed connection. It creates and reads one ephemeral thread and checks the start notification. `Resume` requires an explicit thread ID in the same worktree. Neither operation requests account limits or runs a model turn.
 
 Before ending work that triggered CI, use the installed observer with pending-ci, session ID, component, commit SHA, and GitHub run ID. Use unknown until a run ID is available. Recovery returns the last recorded CI operation for this session and component with an unknown outcome. Inspect the exact run when resuming. This avoids waiting in the current Codex turn. Observer installations must be refreshed from this revision before using the new checkpoint schema.
 
@@ -81,9 +81,15 @@ Plugin 0.3.1 is installed with all five skills. A subsequent Codex session expos
 
 The existing reflexcore registration can use -RuntimeRoot to keep the deployed queue, enable flag, project mappings and approvals in the runtime installation. The launcher worktree owns the developer observer, source fingerprint and build provenance. Before migration, save the current Codex configuration. Roll back by restoring the previous reflexcore entry from that backup. Keep only one registration and opt into developer tools with -DeveloperTools.
 
+For a guarded MCP read, the wrapper runs from the registered launcher. The approved target supplies an exact Git directory, branch and observer pin. Both pins must agree and the observer binary must match its digest. Enroll only trusted checkouts. An [isolated Windows exchange](../tasks/Test-DevGuard.ps1) used a target with no tools directory and rejected a different branch and repository.
+
 A fresh managed Codex App Server used the migrated registration through mcpServer/tool/call. The recovery packet identified the declared next step and the edit to docs/MCP.md. The previous context revision returned an unchanged acknowledgement after source and build evidence were reconciled. A changed revision returns the current recovery packet. Use a known revision only with context held by the current task. Clear it after a thread change, compaction or uncertain delivery.
 
-Usage reads default to the local snapshot and report age. The two-minute threshold describes snapshot recency. Account identity remains unverified for cached observations. Pass refresh=yes to query the currently signed-in account explicitly. Cached reads avoid starting a Codex App Server and the integration has no polling loop.
+**Usage tracking starts off.** In a source build, open **Studio → MCP settings → Record Codex usage for managed tasks**. The updated Bridge reads this setting across worktrees. Update the Bridge scripts too if they run from an older checkout. The preference has no effect on a legacy reader.
+
+- `get_usage_status` and the CLI default to the local snapshot. A recent snapshot is at most two minutes old. Its account identity remains unverified. Older records with unreliable timestamps are marked historical.
+- With tracking on, request `get_usage_status(refresh="yes")` or `tools/Read-DevUsage.ps1 -Action Usage` for an explicit sample. Managed turns can record matching token totals and request one sample after the terminal receipt. No background poller runs.
+- Turn tracking off to discard pending measurements and prevent new ones. Existing local history stays readable. An unavailable allowance leaves the new sample unknown. It never changes the task outcome.
 
 The installed connection measured 2623 ms and 1064 serialized packet bytes for a cold recovery. A warm unchanged reply took 925 ms and returned 107 bytes. A warm cache read took 144 ms. These are individual measurements with zero additional model turns. Component CPU costs, private memory and token savings remain unmeasured.
 
@@ -99,7 +105,7 @@ To use managed development, run tools/Read-DevUsage.ps1 -Action Develop with a c
 
 One installed development recovery returned a 1636-byte packet in 2326 ms, including the completed managed operation. A following unchanged response took 902 ms. Separate three-sample medians were 373 ms for the native observer, 446 ms through its already-running PowerShell wrapper, and 623 ms for a stale-build check including fresh Windows PowerShell startup. The timings describe different boundaries and cannot be summed. The build checker skips compiler and source hashing when the saved HEAD, stamp or executable already cannot match. Matching candidates still receive complete fingerprint and executable checks. Use Windows PowerShell 5.1 for build provenance commands, as the installed MCP server does.
 
-Keep usage refresh explicit. The latest observed account windows retain official reset timestamps. The cached view marks account identity unverified and separates recency from live state. Forecast, profiling by component, and a live interruption sample remain deferred. Continue the independent Universal Skill Runtime roadmap without requiring these optional bridge features.
+Account windows describe a shared allowance. A change in that allowance cannot be attributed to one task. Forecasts, component attribution and independent visibility into unrelated Desktop sessions remain unverified.
 
 ## Active worktree preflight
 

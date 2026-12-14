@@ -1,0 +1,60 @@
+// Deliberately offline App Server fixture. It accepts a fixed protocol, records
+// method names only, and runs on synthetic fixture messages only.
+using System;
+using System.IO;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Collections.Generic;
+
+static class ManagedUsageFixture
+{
+    static readonly JavaScriptSerializer Wire = new JavaScriptSerializer();
+    static void Send(object message) { Console.WriteLine(Wire.Serialize(message)); }
+    static void Main()
+    {
+        if (!File.Exists("offline.fixture")) return;
+        File.AppendAllText("events.txt", "start\n");
+        var mode = File.ReadAllText("offline.fixture");
+        var thread = new { id="fixture-9", cwd=Environment.CurrentDirectory };
+        string line;
+        while ((line = Console.ReadLine()) != null)
+        {
+            var rpc = Wire.Deserialize<Dictionary<string,object>>(line);
+            var method = (string)rpc["method"];
+            File.AppendAllText("events.txt", method + "\n");
+            if (method == "initialized") continue;
+            var id = rpc["id"];
+            switch (method)
+            {
+                case "initialize":
+                    Send(new {id, result=new {ready=true}});
+                    break;
+                case "thread/start":
+                case "thread/read":
+                case "thread/resume":
+                    if (method == "thread/start") Send(new {method="thread/started", @params=new {thread}});
+                    Send(new {id, result=new {thread}});
+                    break;
+                case "turn/start":
+                    var turn=new {id="owned",status="completed"};
+                    Send(new {id, result=new {turn}});
+                    Send(new {method="thread/tokenUsage/updated", @params=new {threadId=thread.id,turnId=turn.id,
+                        tokenUsage=new {total=new {totalTokens=17}}}});
+                    Send(new {method="turn/completed", @params=new {threadId=thread.id,turn}});
+                    break;
+                case "account/rateLimits/read":
+                    if (mode == "error") { Send(new {id,error=new {code=-1}}); break; }
+                    if (mode == "delay")
+                    {
+                        File.WriteAllText("awaiting","fixture");
+                        for (var i=0; i<500 && !File.Exists("release"); i++) Thread.Sleep(20);
+                    }
+                    var window = new {usedPercent=30,windowDurationMins=300,resetsAt=1928374650};
+                    var bucket = new {limitId="mock",primary=window,secondary=new {usedPercent=999},ignored="omit"};
+                    Send(new {id,result=new {rateLimits=bucket}});
+                    break;
+                default: throw new InvalidOperationException();
+            }
+        }
+    }
+}

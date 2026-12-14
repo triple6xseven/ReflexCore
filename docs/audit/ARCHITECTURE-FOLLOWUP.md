@@ -19,9 +19,9 @@ For RC-AUD-021, the disposable Windows fixture created 101 inert pending manifes
 
 The subsequent RC-AUD-021 repair exercises this boundary through the actual MCP stdio launcher. Its inert panel keeps the Studio projection cap while reading the 101st task, verifying exact cancellation and consuming its retained terminal receipt. Contention, malformed records and ambiguous entries yield unavailable without a cancellation marker. The [queue and MCP contracts](../MCP.md#use) record the limits.
 
-RC-AUD-020 is the next approval boundary. Explicit and preset MCP submissions converge on one Handoff request, and the reviewed Studio flow and direct local authorizations have distinct entry paths. The current review UI, queue worker sidecar and folder result link do not share one witnessed payload. Bind the operator's reviewed folder, checklist digest, report destination and task ID to the claimed worker input. A generic queue command cannot stand in for the required review. Preserve deliberate local CLI and Studio authorization paths and qualify them independently. Composition's marker publication (022) and report detail correlation (023) keep their own acceptance tests. See [MCP submission](../../tools/ReflexCore-Mcp.cs), [Studio approval](../../tools/ReflexCore-ControlCenter.cs), [queue and worker claims](../../tools/ReflexCore-Queue.cs) and [native Handoff verification](../../src/handoff.rs).
+RC-AUD-020 originally identified a gap between the reviewed Handoff request and the claimed worker input. The [current approval path](../QUEUE.md#review-a-request) binds the reviewed task and exact payload. See the [qualified queue changes](TECHNICAL-AUDIT.md#resolved-in-the-current-scope) for 020, 022 and 023.
 
-## Small corrections with high impact
+## Original recommendations
 
 1. Use one witnessed file identity through handoff publication and independent readback. Define the distinction between an approved request, a claimed execution, a published effect and a verified receipt. Qualify interrupted and unverified effects without replay. Reuse the composition and rename patterns.
 2. Verify supervisor root and ownership before reporting readiness or sending a command. Keep exact-ID queries separate from view pagination. Test startup mismatch and late approval with small disposable inputs.

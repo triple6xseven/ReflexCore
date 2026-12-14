@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **Bridge usage** starts off in Studio → MCP settings. Cached reads stay local. A failed account check no longer blocks managed task receipts or makes an old allowance appear current.
+
+- **[Tip-Top](docs/TIP-TOP.md#when-a-checkpoint-is-ready)** now distinguishes a recorded draft from a checkpoint ready to resume. Save, Check and Discover report missing evidence, pending work and completed tasks consistently.
+
 - **Queue & History** shows [what remained after an interrupted Compose text task](docs/QUEUE.md#review-an-interrupted-composition). A different file with identical bytes cannot pass the original copy check. The tray preserves the first observation and never retries the write.
 
 - [Shared Control](docs/STUDIO.md#shared-control-in-private-practice) checks the selected private player, window and session before input. A second client with the same executable name cannot inherit the selection.
