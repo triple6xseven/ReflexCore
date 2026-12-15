@@ -1,5 +1,7 @@
 # ReflexCore Studio
 
+On an enrolled private lab PC, **Runtime → [Strategy Games](PROJECT-ORACLE.md#strategy-games)** opens a field scan, one-attempt controls and local score history. The Game X adapter is excluded from public downloads.
+
 ## Check a small folder
 
 Open **Agent → Try: Find largest files**. Choose **Browse…** or paste a local folder path, then choose **Check folder**. All files tied for the largest size are included. For empty files or duplicates, type a [supported request](HANDOFF-FOLDER.md#check-one-folder-without-a-model) into **Ask Reflex** and choose **Preview task**. This read-only check supports up to 16 direct files. No indexing, Ollama or network connection is required. [Windows Preview 6](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6) includes this shortcut.

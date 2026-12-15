@@ -56,6 +56,11 @@ public sealed partial class StudioWindow
         void Preview()
         {
             string brief = input.Text.Trim();
+            if (gameXInstalled && IsStrategyGamesRequest(brief))
+            {
+                SelectPage(GameXPage);
+                return;
+            }
             if (RedirectChromeCode(brief)) return;
             if (indexedSearch?.Invoke(brief) == true) return;
             if (checkFolder != null) checkFolder();
@@ -105,7 +110,8 @@ public sealed partial class StudioWindow
         {
             pasteHint.Visibility = Visibility.Collapsed;
             bool secret = RedirectChromeCode(input.Text);
-            run.IsEnabled = !secret && !String.IsNullOrWhiteSpace(input.Text) && (actions?.Preview != null || indexedSearch != null);
+            run.IsEnabled = !secret && !String.IsNullOrWhiteSpace(input.Text) &&
+                (actions?.Preview != null || indexedSearch != null || gameXInstalled && IsStrategyGamesRequest(input.Text));
         };
         input.PreviewKeyDown += (_, e) =>
         {
