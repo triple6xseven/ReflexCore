@@ -17,10 +17,10 @@ namespace ReflexCore.Studio;
 // identity is part of this build. Never start a script named by a task or model.
 internal static class GameXProfile
 {
-    internal const string Digest = "376A3A83C2A16A0D6BA4F49E3CDA847D1782E44A174A8514CF918C24153239D5";
+    internal const string Digest = "ACA9996189D3740990ECEFF1D0502C4B1C35D39C377235FDCFE82E4ED136AB57";
     static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ReflexCore", "labs", "game-x");
-    static readonly string Program = Path.Combine(Folder, "Control.ps1");
+    static readonly string Program = Path.Combine(Folder, "Control-02.ps1");
     internal static bool Present => File.Exists(Program);
 
     static string Hash(Stream stream)
@@ -94,7 +94,7 @@ internal static class GameXProfile
             GetForegroundWindow() == source.Window;
     }
 
-    internal static GameXUpdate Run(string root, VisionWindowSource source, GameXAction action, int exercise,
+    internal static GameXUpdate Run(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
         uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report)
     {
         cancel.ThrowIfCancellationRequested();
@@ -104,17 +104,13 @@ internal static class GameXProfile
         if (!owns) throw new InvalidOperationException();
         try
         {
-            return Request(root, source, action, exercise, mark, id, cancel, report);
+            return Request(root, source, action, exercise, nativeOnly, mark, id, cancel, report);
         }
         finally { exclusive.ReleaseMutex(); }
     }
 
-    static GameXUpdate Request(string root, VisionWindowSource source, GameXAction action, int exercise,
-        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report)
+    internal static ProcessStartInfo WorkerStart(string root)
     {
-        var token = id.ToString("N");
-        using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ReflexCore.GameX." + token, out var created);
-        if (!created) throw new InvalidDataException();
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
             "-NoLogo -NoProfile -NonInteractive -STA -File \"" + Program + "\"")
         {
@@ -122,6 +118,20 @@ internal static class GameXProfile
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
         start.EnvironmentVariables["REFLEX_GAME_X_ROOT"] = root;
+        // A Studio launched from pwsh can otherwise pass PowerShell Core
+        // module paths to Windows PowerShell, breaking its built-in cmdlets.
+        // Let this child rebuild its defaults. Leave the host untouched.
+        start.EnvironmentVariables.Remove("PSModulePath");
+        return start;
+    }
+
+    static GameXUpdate Request(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
+        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report)
+    {
+        var token = id.ToString("N");
+        using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ReflexCore.GameX." + token, out var created);
+        if (!created) throw new InvalidDataException();
+        var start = WorkerStart(root);
         cancel.ThrowIfCancellationRequested();
         var owner = new VisionWorker(start);
         using var child = owner.Child;
@@ -133,11 +143,11 @@ internal static class GameXProfile
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, expiry.Token);
             using var hardStop = new Timer(_ => owner.Stop(true), null, Timeout.Infinite, Timeout.Infinite);
             using var registration = linked.Token.Register(() => { stop.Set(); hardStop.Change(5000, Timeout.Infinite); });
-            var contract = new GameXContract(action, token, exercise);
+            var contract = new GameXContract(action, token, exercise) { NativeOnly = nativeOnly };
             GameXUpdate terminal = null;
             linked.Token.ThrowIfCancellationRequested();
             child.StandardInput.WriteLine(FormattableString.Invariant(
-                $"GX1 {token} {action} {source.Pid} {source.Window.ToInt64()} {source.CreationFileTime} {mark} {exercise}"));
+                $"GX1 {token} {action} {source.Pid} {source.Window.ToInt64()} {source.CreationFileTime} {mark} {exercise} {(nativeOnly ? 1 : 0)}"));
             child.StandardInput.Close();
             var line = new StringBuilder(128);
             var pipe = child.StandardOutput.BaseStream;
@@ -190,7 +200,10 @@ internal sealed class GameXContract
     readonly string prefix;
     readonly int selected;
     bool thinking, planned, acting, watching, opening;
-    int exercise, views, groups, applied, rows, chosen;
+    int exercise, views, groups, applied, rows, chosen, widened;
+    bool drawingOutline, hasOutline, routes;
+    int allocations;
+    internal bool NativeOnly { get; set; }
     string screen;
     int[] board, progress, score;
     int[][] map;
@@ -239,6 +252,20 @@ internal sealed class GameXContract
                     "target" => "Practice found", "field" => "Training field", _ => "Previous result"
                 };
                 break;
+            // A partial silhouette is useful to the operator. It cannot satisfy
+            // a complete board, authorize planning or provide coordinates.
+            case "outline" when Args(2) && v[0] == exercise && screen == "field" &&
+                    action != GameXAction.Find && views == 0 && !hasOutline:
+                drawingOutline = true;
+                map = new int[16][];
+                rows = chosen = 0;
+                return null;
+            case "widen" when Args(4) && v[0] == widened + 1 && views == 0 && hasOutline &&
+                    action is GameXAction.Open or GameXAction.Again or GameXAction.Play:
+                widened++;
+                hasOutline = false;
+                text = $"Zooming out and checking the field again · {widened}/4";
+                break;
             case "board" when Args(2, 64, 43744, 3600000, 1) && screen == "field" && action != GameXAction.Find &&
                     !acting && v[0] == exercise && v[1] >= 4 && v[2] >= 3 && v[3] > 0 &&
                     (exercise == 1 || v[4] == 0) && (views == 0 || views == 1 && planned):
@@ -247,10 +274,20 @@ internal sealed class GameXContract
                 rows = chosen = 0;
                 return null;
             case "row" when map != null && Args(15, 0x3fffffff, 0x3fffffff, 0x3fffffff, 0x3fffffff)
-                    && v[0] == rows && (v[4] & ~v[3]) == 0:
+                    && v[0] == rows && (v[4] & ~v[3]) == 0 && (!drawingOutline || (v[2] | v[3] | v[4]) == 0):
                 for (int bits = v[4]; bits > 0; bits &= bits - 1) chosen++;
                 map[rows++] = v;
                 if (rows < map.Length) return null;
+                if (drawingOutline)
+                {
+                    if (!map.Any(r => r[1] != 0)) throw new InvalidDataException();
+                    var partial = new GameXUpdate { Kind = "outline", Text = "Checking the lineup and visible boundary",
+                        Numbers = Array.Empty<int>(), Map = map, Exercise = exercise };
+                    drawingOutline = false;
+                    hasOutline = true;
+                    map = null;
+                    return partial;
+                }
                 if (chosen != groups || !map.Any(r => r[1] != 0) || !map.Any(r => r[2] != 0) || !map.Any(r => r[3] != 0))
                     throw new InvalidDataException();
                 var ready = new GameXUpdate { Kind = "board", Text = planned ? "Entry points selected" : "Field scanned",
@@ -258,20 +295,35 @@ internal sealed class GameXContract
                 map = null;
                 views++;
                 return ready;
-            case "thinking" when Args() && views == 1 && !thinking && mayPlan:
+            case "routes" when Args(100000, 100000, 100000) && v.All(n => n > 0) &&
+                    views == 1 && !thinking && !routes:
+                routes = true;
+                text = "Compared three routes";
+                break;
+            case "thinking" when Args() && views == 1 && routes && !thinking && mayPlan:
                 thinking = true;
                 text = "Choosing a strategy locally";
                 break;
-            case "plan" when Args(3, 1, 1, 2, 2, 1, 60000) && v[0] > 0 && v[6] > 0 && thinking && !planned:
+            case "plan": case "ranked":
+                if (!Args(3, 1, 1, 2, 2, 1, 60000) || v[0] == 0 || !thinking || planned ||
+                    (kind == "ranked") != (v[6] == 0) || NativeOnly && kind != "ranked")
+                    throw new InvalidDataException();
                 planned = true;
                 groups = v[0];
-                text = "Local strategy ready";
+                text = kind == "plan" ? "Local model strategy ready" : "Strategy selected by local route ranking";
                 break;
             case "executing" when Args() && action == GameXAction.Play && views == 2 && !acting:
                 acting = true;
                 text = "Deploying on the live field";
                 break;
-            case "applied" when Args(total) && v[0] == Math.Min(total, applied + 5) && applied < total && acting && !watching:
+            case "wave" when Args(4, total) && acting && !watching && v[0] > 0 && v[1] > 0 &&
+                    (exercise == 1 || v[0] != 3) && allocations + v[1] <= total && allocations - applied is >= 0 and < 5:
+                allocations += v[1];
+                string role = v[0] switch { 1 => "main group", 2 => "support", 3 => "reserve", _ => "cleanup" };
+                text = $"Deploying {role} · {v[1]} planned";
+                break;
+            case "applied" when Args(total) && v[0] == Math.Min(total, applied + 5) && v[0] <= allocations &&
+                    applied < total && acting && !watching:
                 applied = v[0];
                 text = "Reading changes on screen";
                 break;
@@ -305,7 +357,7 @@ internal sealed class GameXContract
                 v = score ?? Array.Empty<int>();
                 text = "Complete";
                 break;
-            case "blocked" when Args(12):
+            case "blocked" when Args(19):
                 Complete = true;
                 text = v[0] switch
                 {
@@ -316,11 +368,18 @@ internal sealed class GameXContract
                     5 => "Control released after input or a window change.",
                     6 => "The model is busy or memory is low. No new plan was applied.",
                     7 => "Check the local model in Models. No compatible decision was returned.",
-                    8 => "Could not confirm the layout and full roster. Open a fresh practice field.",
+                    8 => "Field changed while reading it. Leave the camera still and check the screen.",
                     9 => "Effect unclear. Control stopped without repeating the action.",
                     10 => "Final score unavailable. Check screen can read a visible result.",
                     11 => "Play again needs the result screen of this practice.",
                     12 => "Choose the current exercise or return to Practice to switch.",
+                    13 => "The full starting lineup is missing. Open a fresh training field with all units available.",
+                    14 => "The deployment edge is partly hidden. Zoom out until the red outline is visible.",
+                    15 => "Could not locate the training targets. Center the field and zoom out one step.",
+                    16 => "The current screen does not match the selected exercise. Select Auto-detect or check the field.",
+                    17 => "The private reader could not start. Check the installed profile and Windows PowerShell.",
+                    18 => "No safe plan remained after the field changed. Check the field before trying again.",
+                    19 => "Could not read the battle controls and damage counter together. Keep the field visible, then use Check screen.",
                     _ => "Check the private profile and installed runtime."
                 };
                 break;

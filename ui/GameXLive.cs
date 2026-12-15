@@ -1,0 +1,221 @@
+using System;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Shell;
+using ReflexCore.Vision;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    sealed partial class GameXView
+    {
+        readonly Button live;
+        readonly Sw fast = new(false)
+        {
+            Content = "Rust only", Margin = new Thickness(3, 0, 0, 5), Padding = new Thickness(4),
+            ToolTip = "Skip model inference and use the lowest live route cost. Off prefers the local model when available."
+        };
+        LiveWindow display;
+        int[] costs;
+        int selected;
+
+        void ResetChoices()
+        {
+            selected = 0;
+            costs = null;
+            display?.ShowCosts(null, 0);
+        }
+
+        internal void Leave()
+        {
+            Stop();
+            display?.Close();
+        }
+
+        void ShowLive()
+        {
+            if (display != null)
+            {
+                display.WindowState = WindowState.Normal;
+                display.Activate();
+                return;
+            }
+            display = new LiveWindow(this);
+            display.Closed += (_, _) => display = null;
+            display.Map.Show(map.Rows);
+            display.ShowCosts(costs, selected);
+            display.Show();
+            if (windows.SelectedItem is VisionWindowSource source) display.CheckPosition(source.Window);
+        }
+
+        // Mirrors the current request. The viewer does not capture another
+        // stream, retain frames or own a second control session.
+        sealed class LiveWindow : Window
+        {
+            internal readonly PracticeMap Map = new() { Width = 330, Height = 176 };
+            readonly TextBlock[] route = new TextBlock[3];
+            readonly Border[] fill = new Border[3];
+            readonly StackPanel options = new();
+            readonly Sw pin;
+            bool placed;
+
+            static TextBlock Mirror(TextBlock source, int size, string key = "Text")
+            {
+                var block = Label("", size, key);
+                block.TextWrapping = TextWrapping.Wrap;
+                block.SetBinding(TextBlock.TextProperty, new Binding("Text") { Source = source });
+                return block;
+            }
+
+            internal LiveWindow(GameXView view)
+            {
+                Owner = view.studio;
+                Title = "ReflexCore · Live strategy";
+                WindowStyle = WindowStyle.None;
+                WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                ShowActivated = ShowInTaskbar = false;
+                UseLayoutRounding = true;
+                Width = 444; Height = 683; MinWidth = 328; MinHeight = 318;
+                FontFamily = view.studio.FontFamily;
+                Resources.MergedDictionaries.Add(view.studio.Resources);
+                SetResourceReference(BackgroundProperty, "SurfaceInset");
+                SetResourceReference(ForegroundProperty, "Text");
+                var frame = new DockPanel();
+                var caption = new DockPanel { Height = 42, LastChildFill = true };
+                caption.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "HeaderSurface");
+                DockPanel.SetDock(caption, Dock.Top);
+                frame.Children.Add(caption);
+
+                var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 6, 4) };
+                DockPanel.SetDock(bar, Dock.Right);
+                WindowChrome.SetIsHitTestVisibleInChrome(bar, true);
+                caption.Children.Add(bar);
+                pin = Switch("Pin", false, value => Topmost = value);
+                pin.ToolTip = "Keep the panel above other windows";
+                bar.Children.Add(pin);
+                var close = view.studio.LivingButton("×", Close);
+                close.Width = 36;
+                AutomationProperties.SetName(close, "Close live view");
+                bar.Children.Add(close);
+                var brand = Heading("Live strategy", 16);
+                brand.Margin = new Thickness(14, 0, 0, 0);
+                brand.TextTrimming = TextTrimming.CharacterEllipsis;
+                caption.Children.Add(brand);
+
+                var body = new StackPanel { Margin = new Thickness(15, 11, 15, 15) };
+                var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+                scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = view.studio.Resources["LivingScroll"];
+                var footer = new DockPanel { Margin = new Thickness(14, 5, 14, 10) };
+                DockPanel.SetDock(footer, Dock.Bottom);
+                var stop = view.studio.LivingButton("Stop", view.Stop);
+                stop.SetBinding(ContentControl.ContentProperty, new Binding("Content") { Source = view.stop });
+                stop.SetBinding(IsEnabledProperty, new Binding("IsEnabled") { Source = view.stop });
+                DockPanel.SetDock(stop, Dock.Right);
+                footer.Children.Add(stop);
+                footer.Children.Add(Detail("Set filters before Battle. Mouse input releases control.", 12));
+                frame.Children.Add(footer);
+                frame.Children.Add(scroll);
+                body.Children.Add(Mirror(view.screen, 16, "Accent2"));
+                var score = Mirror(view.outcome, 23);
+                score.FontWeight = FontWeights.SemiBold;
+                Space(body, score, 4);
+                Space(body, Mirror(view.state, 14, "Accent2"), 4);
+                Space(body, Mirror(view.summary, 13), 3);
+                var diagram = new Viewbox { Child = Map, MaxHeight = 244, Stretch = Stretch.Uniform };
+                diagram.SetBinding(VisibilityProperty, new Binding("Visibility") { Source = view.diagram });
+                Space(body, diagram, 8);
+                var filters = new WrapPanel();
+                filters.Children.Add(Switch("Edge", true, on => { Map.Edge = on; Map.InvalidateVisual(); }));
+                filters.Children.Add(Switch("Targets", true, on => { Map.Targets = on; Map.InvalidateVisual(); }));
+                filters.Children.Add(Switch("Entries", true, on => { Map.Entries = on; Map.InvalidateVisual(); }));
+                filters.Children.Add(Switch("Logic", true, on => options.Visibility = on ? Visibility.Visible : Visibility.Collapsed));
+                Space(body, filters, 4);
+                Space(body, Mirror(view.steps, 13, "Sub"), 3);
+                var logic = new StackPanel();
+                logic.Children.Add(Label("Route costs · lower ranks first", 13, "Accent2"));
+                for (int i = 0; i < 3; i++)
+                {
+                    var row = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+                    route[i] = Label("", 13);
+                    route[i].MinWidth = 140;
+                    DockPanel.SetDock(route[i], Dock.Left);
+                    row.Children.Add(route[i]);
+                    var track = new Border { CornerRadius = new CornerRadius(3), Height = 6, ClipToBounds = true };
+                    track.SetResourceReference(Border.BackgroundProperty, "LivingLine");
+                    fill[i] = new Border { CornerRadius = new CornerRadius(3) };
+                    track.Child = fill[i];
+                    row.Children.Add(track);
+                    logic.Children.Add(row);
+                }
+                options.Children.Add(logic);
+                Space(options, Mirror(view.plan, 14), 9);
+                Space(options, Mirror(view.timing, 12, "Sub"), 5);
+                Space(body, options, 9);
+                var outline = new Border { BorderThickness = new Thickness(1), Child = frame };
+                outline.SetResourceReference(Border.BorderBrushProperty, "LivingLine");
+                Content = outline;
+                WindowChrome.SetWindowChrome(this, CreateCaptionChrome(42));
+                StateChanged += (_, _) => frame.Margin = CaptionInset(WindowState == WindowState.Maximized);
+            }
+
+            static Sw Switch(string label, bool initial, Action<bool> handler)
+            {
+                var toggle = new Sw(initial) { Content = label, Padding = new Thickness(3), Margin = new Thickness(0, 0, 5, 0) };
+                AutomationProperties.SetName(toggle, label);
+                toggle.Changed += handler;
+                return toggle;
+            }
+
+            internal void ShowCosts(int[] values, int chosen)
+            {
+                options.Children[0].Visibility = values == null ? Visibility.Collapsed : Visibility.Visible;
+                if (values == null) return;
+                int largest = Math.Max(1, values.Max());
+                for (int i = 0; i < 3; i++)
+                {
+                    bool picked = chosen == i + 1;
+                    route[i].Text = $"{(picked ? "●" : "○")}  {i + 1} {(i == 0 ? "group" : "groups")}   ·   {values[i]}";
+                    route[i].SetResourceReference(TextBlock.ForegroundProperty, picked ? "Accent2" : "Text");
+                    fill[i].RenderTransform = new ScaleTransform((double)values[i] / largest, 1);
+                    fill[i].SetResourceReference(Border.BackgroundProperty, picked ? "Accent2" : "Sub");
+                }
+            }
+
+            [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
+
+            internal void CheckPosition(IntPtr target)
+            {
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (WindowState != WindowState.Normal || !GetWindowRect(target, out var game) || !GetWindowRect(hwnd, out var now))
+                {
+                    pin.Put(false);
+                    Topmost = false;
+                    return;
+                }
+                if (placed && (now.Left >= game.Right || now.Right <= game.Left || now.Top >= game.Bottom || now.Bottom <= game.Top)) return;
+                var area = System.Windows.Forms.Screen.FromHandle(target).WorkingArea;
+                var dpi = VisualTreeHelper.GetDpi(this);
+                int room = Math.Max(area.Right - game.Right, game.Left - area.Left) - 24;
+                double available = room / dpi.DpiScaleX;
+                bool fits = available >= MinWidth && area.Height / dpi.DpiScaleY >= MinHeight;
+                if (fits) Width = Math.Min(Width, available);
+                Height = Math.Min(Height, area.Height / dpi.DpiScaleY - 16);
+                int width = (int)Math.Ceiling(Width * dpi.DpiScaleX);
+                int x = !fits || area.Right - game.Right >= width + 24 ? area.Right - width - 12 : area.Left + 12;
+                Left += (x - now.Left) / dpi.DpiScaleX;
+                Top += (area.Top + 8 - now.Top) / dpi.DpiScaleY;
+                if (!placed || !fits) pin.Put(fits);
+                placed = true;
+                Topmost = pin.On;
+            }
+        }
+    }
+}
