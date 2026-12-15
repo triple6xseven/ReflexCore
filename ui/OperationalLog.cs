@@ -92,7 +92,12 @@ internal enum OperationalEvent
     FieldProposed,
     FieldHighlighted,
     FieldWithheld,
-    FieldWithdrawn
+    FieldWithdrawn,
+    GameXRequested,
+    GameXPlanned,
+    GameXFinished,
+    GameXStopped,
+    GameXWithheld
 }
 
 internal sealed class OperationalLog
@@ -197,6 +202,11 @@ internal sealed class OperationalLog
             OperationalEvent.FieldHighlighted => ("INFO", "ReflexVision", "Highlighted the proposed field in a newer reading."),
             OperationalEvent.FieldWithheld => ("WARN", "ReflexVision", "No usable field proposal. Check World State."),
             OperationalEvent.FieldWithdrawn => ("INFO", "ReflexVision", "Withdrew the pending field proposal."),
+            OperationalEvent.GameXRequested => ("INFO", "ReflexVision", "Started a Strategy Games request."),
+            OperationalEvent.GameXPlanned => ("INFO", "ReflexVision", "The local model selected a practice plan."),
+            OperationalEvent.GameXFinished => ("INFO", "ReflexVision", "Strategy Games confirmed the requested end state."),
+            OperationalEvent.GameXStopped => ("INFO", "ReflexVision", "Stopped Strategy Games control."),
+            OperationalEvent.GameXWithheld => ("WARN", "ReflexVision", "Check Strategy Games for the last confirmed step."),
             _ => throw new ArgumentOutOfRangeException(nameof(evt))
         };
         if (retained.Count == Capacity)

@@ -74,6 +74,23 @@ On installed Windows revision `3e583b2`, the generated window passed mode switch
 
 For [Find a field](PROJECT-ORACLE.md#find-a-field), score selection separately from text recognition. The eight predeclared English lists cover changed goals on identical rows, reordered input, indirect wording and a missing match. Compare always choosing the first row, literal word matching and a single local model call with a refusal option. Require the exact offered ordinal. Count invalid, unavailable, interrupted, declined and wrong responses separately. A second test must show the selection in Studio on a newly rendered owned window. No model accuracy is inferred from validating the wire contract.
 
+### Private solo study
+
+Two later Game X exercises ran on the same operator PC in an explicitly authorized private practice session. This session had a separate identity check before interaction. The lab adapter used the installed `8dcc9cc` runtime and capture, a 960 × 540 view and a single local `qwen3-vl:2b-instruct` decision per attempt. These are individual runs launched by the private controller before Studio integration. They measure neither general success rates nor the latency of pressing a Studio button.
+
+| Exercise | Initial combinations scored | Rust scoring, initial / recheck | Model request including load | Observed expenditures | Outcome |
+|---|---:|---:|---:|---:|---|
+| Air | 1,175 | 117 / 114 ms | 12.12 s including 9.37 s load | 59 | Three matching final readings, 100% and three stars |
+| Ground | 1,126 | 155 / 132 ms | 12.40 s including 9.59 s load | 26 | Control released on operator activity. Last recorded frame showed 74% and two stars. The operator reported a win. Final score unknown. |
+
+The air exercise used an earlier planner with two selected fronts. The later ground run used three fronts and a revised exterior check. The model chose high-level options from the observed alternatives. Rust generated the alternatives. The adapter checked each visible expenditure separately from the result. Earlier air trials reached 65% and 57%. There were no weight updates. The in-game Practice list did not reliably reflect observed results.
+
+**Boundary regression.** Three private pre-action frames from two exercises yielded 12 intact cases including translations and mirrors, three absent fields and two partially masked fields. The earlier detector proposed entries within a 10 px exclusion margin on five cases. The revised detector compared the full silhouette against exterior support lines. All 12 intact inputs returned three plans each, with a minimum estimated clearance of 14.3 px against independent hand traces. None of the five negative inputs returned a plan. The trace has approximately 5 px tolerance. These variants share calibration data and do not establish performance on unseen bases.
+
+**Score readback.** A separate replay of the two recorded HUDs checked persistence across three distinct frames. The new reader agreed at all 47 previously annotated percentage transitions on the air recording. Touching digits initially hid the final visible 74% on the ground recording. Splitting only an unambiguous pair recovered that reading. Neither a live HUD reading nor a local history entry proves that the game saved progress.
+
+The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status ordering, complete maps, stale and contradictory scores, interruption and local history using an owned temporary directory. It requires no private adapter, model or game.
+
 ## Goal and Flow attribution
 
 Run `powershell.exe -NoProfile -STA -File tasks\Test-FlowAttribution.ps1 -Native <path-to-reflexcore.exe>` on an interactive Windows desktop with Python 3 available through `py -3`. The script creates its own form and private goal memory.

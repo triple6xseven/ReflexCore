@@ -35,7 +35,23 @@ If no fields appear, bring the labels and values closer together on one line and
 
 This workspace is read-only. It uses [ReflexVision](REFLEXVISION.md#selected-window-capture) and the existing [dispatcher](../ui/VisionFrameDispatch.cs). The picker omits window titles. The viewer keeps pixels in memory and sends no input. Passive observation never calls a model. Only **Ask local model** submits a reviewed field list. Optional [operational logging](../ui/OperationalLog.cs) records bounded lifecycle events without screen content or the selected process name.
 
-Oracle investigates automation as an experimental mechanism in explicitly authorized environments. Future interaction requires a separately verified private session, fresh observations, scoped capabilities, physical override, Stop and independent effect readback. The research excludes public-game botting, farming, competitive advantage and unattended account progression. Private adapters, service details, proprietary assets, screenshots and raw evaluation data stay outside the public worktree and release packages.
+Oracle investigates automation in explicitly authorized environments. The separate private study below requires a verified session, fresh observations, scoped capabilities, physical override, Stop and independent effect readback. The research excludes public-game botting, farming, competitive advantage and unattended account progression. Private adapters, service details, proprietary assets, screenshots and raw evaluation data stay outside the public worktree and release packages.
+
+## Strategy Games
+
+Only a PC with the enrolled Game X lab profile can run this experiment. Preview 6 and the public checkout do not include the adapter. The ordinary **Project Oracle** page remains read-only.
+
+1. Restore the authorized solo practice window at its initial zoom. Open **Studio → Runtime → Strategy Games**. You can also enter `strategy games` or `game x` in Overview or Agent. Opening the page sends no input.
+2. Leave **Auto-detect** selected to use an open supported field or a matching row in Practice. Select one of the two enrolled exercises to request it explicitly. A different field already in progress needs manual attention.
+3. Choose **Battle** for one attempt. Leave the selected window visible and the mouse still. The controller checks the private session and visible controls, opens the exercise if needed, reads the roster and boundary, requests a local strategy and checks the field again. **Stop**, moving the mouse, pressing Esc, minimizing Studio or leaving the page interrupts control. The game stays open. Nothing schedules a rematch.
+
+**Check screen** reads the current view without a model. **Plan only** needs a fresh field and sends no input. **Find practice** navigates to the matching entry. **Open practice** and **Play again** stop at a fresh field. The latter requires a recognized result screen.
+
+The diagram is a coarse reading of a 960 × 540 capture. A red mark represents an observed edge. Dots show candidate exterior entries and rings indicate the selected fronts. Missing marks do not imply free space. A changed roster, zoom, uncertain boundary, interrupted capture or unconfirmed expenditure can stop the attempt. The adapter uses the shared Windows capture and model provider, a local Rust planner and an English-language calibration. The model chooses among bounded options. It cannot supply coordinates or commands. Python is unnecessary during play.
+
+**Practice history on this PC** keeps the latest 16 observations and the best final per exercise. A stable in-battle percentage can survive an interrupted attempt. Only a separate, repeated final screen can set a best score. An operator report stays labeled. Observations do not establish game-side stars, unlocks or a count of distinct wins. The local file `%LOCALAPPDATA%\ReflexCore\practice-results.v1` contains opaque request IDs, timestamps, exercise numbers, scores and evidence types. The Studio profile writes no frames or prompts to history. Repeated checks can observe the same result.
+
+The [source contract](../ui/GameXProfile.cs) holds the enrolled profile open, binds each request to a window, process creation time and nonce, and owns its child process tree. Studio only renders complete maps. A score stays provisional until the exact worker finishes successfully. Restoring the previous Studio removes the entry point without changing the game or its history. See the [private study](BENCHMARKS.md#private-solo-study) and [receipt fixture](../tasks/Test-StrategyGames.ps1).
 
 ## Milestones and evidence
 

@@ -248,6 +248,8 @@ Focused reports expose generation_submission and prompt_eval_ns. The former dist
 
 ## Neural Engine managed execution checkpoint
 
+The private [Strategy Games study](PROJECT-ORACLE.md#strategy-games) uses the existing local shared provider with one constrained decision per plan. Its [Studio session](../ui/GameXProfile.cs) owns the profile process. A plan selects a small set of options for a fresh observation. The private adapter controls the execution boundary. Its [result records](../ui/PracticeRecord.cs) grant no authority for model training or policy promotion.
+
 Interactive [Oracle field review](COGNITIVE-ROUTER.md#reviewed-visual-fields) and owned-folder inference use the same [native session](../src/neural_runtime/ollama/managed.rs). A session holds a local port lease. Each submission separately admits a named recipe and model through the existing campaign guard. A folder replan can retain the lease without granting another submission automatically.
 
 The [Studio transport](../ui/NativeRequest.cs) launches only fixed routes. It reads both pipes with bounded buffers and holds stdin open after a single line. EOF or further input withdraws interest. Before sending, the runtime rechecks eligibility after provider discovery. After a possible send it waits within the original deadline, even when the owner cancels. Unknown settlement leaves the shared admission unresolved. A late reply cannot restore a cancelled review. No automatic retries or new background service.

@@ -186,6 +186,7 @@ public sealed partial class StudioWindow
             ("Run Agent Demo", () => RunWorkflow("demo")), ("Verify a Handoff Folder", () => RunWorkflow("handoff")),
             ("Rename Extensions", () => RunWorkflow("rename")), ("Compose Text", () => RunWorkflow("compose")),
             ("Project Oracle", () => SelectPage(OraclePage)),
+            (StrategyGamesTitle, () => SelectPage(GameXPage)),
             ("Skill Flow", () => SelectPage(SkillsPage)), ("File Intelligence", () => SelectPage(FileIntelligencePage)), ("Diagnostics", () => SelectPage(2)), ("Logs", () => SelectPage(LogsPage)), ("Appearance", () => SelectPage(6))
         };
         var form = new DockPanel { Margin = new Thickness(14) };
@@ -193,18 +194,21 @@ public sealed partial class StudioWindow
         search.SetResourceReference(StyleProperty,"LivingInput");
         AutomationProperties.SetName(search,"Search commands");
         var results = new ListBox { DisplayMemberPath = "Name" };
-        var commands = entries.Where(item => item.Name != "File Intelligence" || actions?.FileIndex != null)
+        var commands = entries.Where(item => (item.Name != "File Intelligence" || actions?.FileIndex != null) &&
+                (item.Name != StrategyGamesTitle || gameXInstalled))
             .Select(item => new { item.Name, item.Invoke }).ToArray();
+        bool Match(string name) => name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0 ||
+            name == StrategyGamesTitle && IsStrategyGamesRequest(search.Text);
         void Update()
         {
-            results.ItemsSource = commands.Where(item => item.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+            results.ItemsSource = commands.Where(item => Match(item.Name)).ToArray();
             results.SelectedIndex = results.Items.Count == 0 ? -1 : 0;
         }
         void Run()
         {
             int index = results.SelectedIndex;
             if (index < 0) return;
-            var selection = commands.Where(item => item.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ElementAt(index);
+            var selection = commands.Where(item => Match(item.Name)).ElementAt(index);
             palette.Close();
             selection.Invoke();
         }

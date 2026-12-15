@@ -1,0 +1,447 @@
+using ReflexCore.Vision;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    const int GameXPage = 14;
+    const string StrategyGamesTitle = "Strategy Games";
+    readonly bool gameXInstalled = GameXProfile.Present;
+    GameXView gameX;
+
+    static bool IsStrategyGamesRequest(string text) =>
+        string.Equals(text?.Trim(), StrategyGamesTitle, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(text?.Trim(), "game x", StringComparison.OrdinalIgnoreCase);
+
+    void ShowGameX(bool show)
+    {
+        if (show) gameX ??= new GameXView(this);
+        if (gameX == null) return;
+        if (!show) gameX.Stop();
+        gameX.Panel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    sealed class GameXView
+    {
+        internal readonly DockPanel Panel = new() { Margin = new Thickness(14, 8, 14, 14) };
+        readonly StudioWindow studio;
+        readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
+        readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
+        readonly Button refresh, stop;
+        readonly List<Button> actions = new();
+        readonly TextBlock target = Heading("Looking for the practice window…", 19);
+        readonly TextBlock state = Detail("", 14);
+        readonly TextBlock screen = Heading("No reading", 17);
+        readonly TextBlock steps = Detail("");
+        readonly TextBlock plan = Detail("", 14);
+        readonly TextBlock outcome = Heading("No score yet", 18);
+        readonly TextBlock timing = Detail("");
+        readonly TextBlock history = Detail("");
+        readonly TextBlock summary = Detail("");
+        readonly TextBlock saved = Detail("");
+        readonly TextBlock legend = Detail("Red line · detected edge     + target     • entry     ◉ selected", 12);
+        readonly PracticeMap map = new() { Width = 330, Height = 176 };
+        readonly Queue<string> messages = new();
+        CancellationTokenSource activeRun;
+        bool scanning;
+        string lastScreen;
+        string[] names = Array.Empty<string>();
+
+        internal GameXView(StudioWindow studio)
+        {
+            this.studio = studio;
+            var top = new StackPanel { Margin = new Thickness(16, 12, 16, 12) };
+            var title = new DockPanel();
+            var badge = Label("PRIVATE PRACTICE", 11, "Accent2");
+            DockPanel.SetDock(badge, Dock.Right);
+            title.Children.Add(badge);
+            title.Children.Add(target);
+            top.Children.Add(title);
+            var row = new DockPanel { Margin = new Thickness(0, 9, 0, 8) };
+            refresh = studio.LivingButton("Refresh windows", Refresh);
+            refresh.Margin = new Thickness(8, 0, 0, 0);
+            DockPanel.SetDock(refresh, Dock.Right);
+            row.Children.Add(refresh);
+            AutomationProperties.SetName(windows, "Practice window");
+            AutomationProperties.SetName(exercise, "Exercise");
+            exercise.Margin = new Thickness(0, 0, 8, 0);
+            exercise.ToolTip = "Auto uses the current supported field or the first matching practice row.";
+            row.Children.Add(exercise);
+            row.Children.Add(windows);
+            top.Children.Add(row);
+
+            var startBar = new WrapPanel();
+            Add(startBar, "Battle", GameXAction.Play, "Use the mouse for one solo attempt. The model picks a new strategy from the current field.", true);
+            stop = studio.LivingButton("Stop", Stop);
+            stop.Margin = new Thickness(0, 0, 14, 5);
+            stop.ToolTip = "Release control. The game stays open.";
+            startBar.Children.Add(stop);
+            Add(startBar, "Check screen", GameXAction.Check, "Read this window without using the mouse or the model.");
+            Add(startBar, "Plan only", GameXAction.Plan, "Ask the local model about a fresh field without sending input.");
+            top.Children.Add(startBar);
+            AutomationProperties.SetName(state, "Practice status");
+            AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
+            state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
+            top.Children.Add(state);
+            top.Children.Add(Detail("Battle uses your mouse for one attempt. Move it or press Esc to take over.", 12));
+            var header = studio.LivingCard(top);
+            DockPanel.SetDock(header, Dock.Top);
+            Panel.Children.Add(header);
+
+            var content = new StackPanel();
+            var cards = new Grid();
+            cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
+            cards.ColumnDefinitions.Add(new ColumnDefinition());
+            var observed = Block("Field scan");
+            observed.Children.Add(screen);
+            var diagram = new Viewbox { Child = map, MaxHeight = 176, Stretch = Stretch.Uniform,
+                Margin = new Thickness(0, 6, 0, 3) };
+            AutomationProperties.SetName(diagram, "Approximate field outline and entry points");
+            observed.Children.Add(diagram);
+            legend.Visibility = Visibility.Collapsed;
+            observed.Children.Add(legend);
+            Space(observed, steps, 5);
+            var left = studio.LivingCard(observed);
+            left.Margin = new Thickness(0, 0, 5, 0);
+            cards.Children.Add(left);
+            var result = Block("Current attempt");
+            result.Children.Add(outcome);
+            Space(result, timing, 4);
+            Space(result, Label("Strategy", 13, "Accent2"), 14);
+            Space(result, plan, 4);
+            Space(result, summary, 5);
+            var right = studio.LivingCard(result);
+            right.Margin = new Thickness(5, 0, 0, 0);
+            Grid.SetColumn(right, 1);
+            cards.Children.Add(right);
+            content.Children.Add(cards);
+
+            var records = Block("Practice history on this PC");
+            records.Children.Add(saved);
+            Space(records, Detail("These readings stay in Studio. In-battle readings are separate from final scores and game progress.", 12), 5);
+            Space(content, studio.LivingCard(records), 10);
+
+            var navigation = Block("Open a practice screen");
+            var buttons = new WrapPanel();
+            Add(buttons, "Find practice", GameXAction.Find, "Find the row and stop before starting a match.");
+            Add(buttons, "Open practice", GameXAction.Open, "Open the exercise without deploying.");
+            Add(buttons, "Play again", GameXAction.Again, "Return from this result to a fresh field without deploying.");
+            navigation.Children.Add(buttons);
+            navigation.Children.Add(Detail("These controls use the mouse. Switching pages or minimizing Studio stops control."));
+            Space(content, studio.LivingCard(navigation), 10);
+            var events = Block("This session");
+            events.Children.Add(history);
+            Space(content, studio.LivingCard(events), 10);
+            var scroll = new ScrollViewer
+            {
+                Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 10, 0, 0)
+            };
+            scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = studio.Resources["LivingScroll"];
+            Panel.Children.Add(scroll);
+            studio.body.Children.Add(Panel);
+            foreach (var label in new[] { screen, target, outcome }) label.TextWrapping = TextWrapping.Wrap;
+            AutomationProperties.SetName(screen, "Current practice screen");
+            AutomationProperties.SetName(outcome, "Observed practice result");
+            AutomationProperties.SetName(saved, "Local practice results");
+            AutomationProperties.SetName(plan, "Local practice strategy");
+            windows.SelectionChanged += (_, _) => { if (!scanning) ResetWindow(); Buttons(); };
+            exercise.SelectionChanged += (_, _) => { if (!scanning) ResetWindow(); Buttons(); };
+            Refresh();
+        }
+
+        static StackPanel Block(string name)
+        {
+            var block = new StackPanel { Margin = new Thickness(16, 11, 16, 13) };
+            var heading = Label(name, 13, "Accent2");
+            heading.Margin = new Thickness(0, 0, 0, 7);
+            block.Children.Add(heading);
+            return block;
+        }
+
+        void Add(System.Windows.Controls.Panel bar, string name, GameXAction action, string help, bool primary = false)
+        {
+            var button = studio.LivingButton(name, () => Start(action), primary);
+            button.ToolTip = help;
+            button.Margin = new Thickness(0, 0, 8, 5);
+            AutomationProperties.SetHelpText(button, help);
+            bar.Children.Add(button);
+            actions.Add(button);
+        }
+
+        void Buttons()
+        {
+            bool free = !scanning && activeRun == null;
+            exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
+            stop.IsEnabled = activeRun != null && !activeRun.IsCancellationRequested;
+            foreach (var button in actions) button.IsEnabled = free && windows.SelectedItem != null && exercise.SelectedIndex >= 0;
+        }
+
+        void ResetWindow()
+        {
+            messages.Clear();
+            history.Text = "No actions yet.";
+            screen.Text = "No reading";
+            outcome.Text = "No score yet";
+            timing.Text = "Final scores come from the result screen.";
+            plan.Text = "Open a fresh field to preview a plan. Battle scans and chooses a new plan.";
+            steps.Text = "Use Check screen to see the detected field.";
+            summary.Text = "";
+            map.Show(null);
+            legend.Visibility = Visibility.Collapsed;
+            state.Text = windows.SelectedItem == null ? "Choose a practice window." : "Ready. Choose Battle for one attempt.";
+            Results(null);
+        }
+
+        string NameOf(int id) => id >= 1 && id <= names.Length ? names[id - 1] : "Practice";
+
+        void Results(PracticeRecord add)
+        {
+            try
+            {
+                string path = PracticeRecord.Location;
+                add?.Save(path);
+                var records = PracticeRecord.Load(path);
+                var lines = new List<string>();
+                for (int p = 1; p <= names.Length; p++)
+                {
+                    if (exercise.SelectedIndex > 0 && exercise.SelectedIndex != p) continue;
+                    var attempts = records.Where(r => r.Exercise == p).ToList();
+                    var best = PracticeRecord.Best(attempts);
+                    if (best != null) lines.Add($"{NameOf(p)}   ·   Best {best.Stars}/3 stars · {best.Damage}%");
+                    else lines.Add($"{NameOf(p)}   ·   No final screen recorded");
+                    foreach (var r in attempts.Take(exercise.SelectedIndex > 0 ? 5 : 1))
+                        lines.Add($"    {r.Utc.ToLocalTime():dd MMM, HH:mm}    {r.Describe()}");
+                }
+                saved.Text = string.Join(Environment.NewLine, lines);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+                                       ArgumentException or System.Security.SecurityException)
+            {
+                saved.Text = "Local history unavailable. Check the existing results file before saving more readings.";
+            }
+        }
+
+        async void Refresh()
+        {
+            if (scanning || activeRun != null) return;
+            scanning = true;
+            int choice = exercise.SelectedIndex;
+            windows.ItemsSource = exercise.ItemsSource = null;
+            names = Array.Empty<string>();
+            ResetWindow();
+            state.Text = "Checking the private profile…";
+            Buttons();
+            try
+            {
+                var found = await Task.Run(GameXProfile.Scan);
+                target.Text = "Solo training";
+                names = found.Exercises;
+                exercise.ItemsSource = new[] { "Auto-detect" }.Concat(names).ToArray();
+                exercise.SelectedIndex = choice > 0 && choice <= names.Length ? choice : 0;
+                windows.ItemsSource = found.Windows;
+                windows.SelectedIndex = found.Windows.Count == 1 ? 0 : -1;
+                ResetWindow();
+                if (found.Windows.Count == 0) state.Text = "Open or restore the practice window, then choose Refresh windows.";
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or
+                                       System.ComponentModel.Win32Exception or ArgumentException or System.Security.SecurityException)
+            {
+                target.Text = "Private practice unavailable";
+                state.Text = "The private profile is missing or changed. Restore the matching profile before trying again.";
+            }
+            finally { scanning = false; Buttons(); }
+        }
+
+        void Note(string line)
+        {
+            if (messages.Count == 5) messages.Dequeue();
+            messages.Enqueue($"{DateTime.Now:HH:mm:ss}   {line}");
+            history.Text = string.Join(Environment.NewLine, messages);
+        }
+
+        internal void Stop()
+        {
+            if (activeRun == null || activeRun.IsCancellationRequested) return;
+            activeRun.Cancel();
+            state.Text = "Releasing control…";
+            Buttons();
+        }
+
+        void ShowProgress(GameXUpdate update, Guid id, bool input)
+        {
+            int[] v = update.Numbers;
+            if (update.Kind is not ("applied" or "progress")) state.Text = update.Text;
+            if (update.Kind is "field" or "village" or "result" or "target" or "practice" or "tabs")
+            {
+                lastScreen = update.Kind;
+                screen.Text = update.Exercise == 0 ? update.Text : $"{NameOf(update.Exercise)} · {update.Text}";
+                steps.Text = input ? "Checking visible controls." : "Read only";
+            }
+            if (update.Kind == "board")
+            {
+                map.Show(update.Map);
+                legend.Visibility = Visibility.Visible;
+                steps.Text = $"{v[1]} possible entries · {v[2]:N0} options · {v[3] / 1000.0:0} ms in Rust";
+                if (v[4] == 1) steps.Text += "\nMatched earlier practice experience.";
+            }
+            if (update.Kind == "plan")
+            {
+                studio.logs.Record(OperationalEvent.GameXPlanned, id);
+                string flank = new[] { "left flank", "right flank", "rear" }[v[3]];
+                string finish = new[] { "spread out", "escort", "support the flank" }[v[4]];
+                string tactic = update.Exercise == 1 ?
+                    $"Boost {(v[2] == 0 || v[0] == 1 ? "after each wave" : "after all waves")}. Reserve on the {flank}." :
+                    $"Send {v[3] + 2} first. Breach {(v[2] == 0 || v[0] == 1 ? "together" : "on two fronts")}.";
+                plan.Text = $"Qwen3-VL 2B   ·   Local   ·   {v[6] / 1000.0:0.0} s\n" +
+                    $"{v[0]} {(v[0] == 1 ? "group" : "groups")}" +
+                    (v[0] > 1 ? $", {(v[1] == 0 ? "left" : "right")} first. " : ". ") +
+                    $"{tactic} Cleanup units {finish} {(v[5] == 0 ? "early" : "after a short wait for damage")}.";
+            }
+            if (update.Kind == "applied")
+            {
+                summary.Text = $"{v[0]} / {(update.Exercise == 1 ? 59 : 26)} on-screen changes observed";
+                return;
+            }
+            if (update.Kind == "progress")
+            {
+                outcome.Text = $"{v[1]}%   ·   {v[0]} / 3 stars";
+                timing.Text = "In battle · Waiting for a final screen.";
+                return;
+            }
+            Note(update.Text);
+        }
+
+        async void Start(GameXAction action)
+        {
+            int choice = exercise.SelectedIndex;
+            if (activeRun != null || scanning || studio.active != GameXPage || choice < 0 ||
+                windows.SelectedItem is not VisionWindowSource source) return;
+            bool input = action is not (GameXAction.Check or GameXAction.Plan);
+            using var run = activeRun = new CancellationTokenSource();
+            Buttons();
+            Guid id = Guid.NewGuid();
+            var clock = Stopwatch.StartNew();
+            string final = null;
+            state.Text = input ? "Checking the window. Release the controls." : "Reading the selected window…";
+            screen.Text = "Checking…";
+            outcome.Text = "No new result";
+            timing.Text = action == GameXAction.Play ? "Waiting for a reading." : "Local history is shown below.";
+            steps.Text = "Checking the practice session.";
+            summary.Text = "";
+            legend.Visibility = Visibility.Collapsed;
+            map.Show(null);
+            lastScreen = null;
+            plan.Text = action is GameXAction.Plan or GameXAction.Play ? "Waiting for a fresh field." : "This request uses no model.";
+            studio.logs.Record(OperationalEvent.GameXRequested, id);
+            var terminal = OperationalEvent.GameXWithheld;
+            PracticeRecord reading = null;
+            void Observe(GameXUpdate update)
+            {
+                if (activeRun != run || run.IsCancellationRequested) return;
+                ShowProgress(update, id, input);
+                if (update.Kind == "progress") reading = Observation(update, PracticeRecord.Evidence.Reading);
+            }
+            PracticeRecord Observation(GameXUpdate result, PracticeRecord.Evidence kind) => new()
+            {
+                Run = id, Utc = DateTime.UtcNow, Exercise = result.Exercise, Kind = kind,
+                Stars = result.Numbers[0], Damage = result.Numbers[1]
+            };
+            try
+            {
+                uint mark = 0;
+                if (input && !GameXProfile.Focus(source, out mark)) throw new InvalidOperationException();
+                var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, choice, mark, id,
+                    run.Token, update => studio.Dispatcher.Invoke(() => Observe(update))));
+                run.Token.ThrowIfCancellationRequested();
+                if (result.Kind == "blocked") final = result.Text;
+                else
+                {
+                    if (result.Numbers.Length > 0)
+                    {
+                        reading = Observation(result, PracticeRecord.Evidence.Final);
+                        outcome.Text = $"{reading.Damage}%   ·   {reading.Stars} / 3 stars";
+                        timing.Text = "Confirmed on the final screen.";
+                    }
+                    terminal = OperationalEvent.GameXFinished;
+                    final = action switch
+                    {
+                        GameXAction.Find => lastScreen == "target" ? "Practice found. Choose Open practice or Battle." : "Practice is already open.",
+                        GameXAction.Open or GameXAction.Again => "Field ready. Choose Plan only or Battle.",
+                        GameXAction.Check => "Screen checked. No input sent.",
+                        GameXAction.Plan => "Plan ready. Nothing deployed.",
+                        _ => "Attempt complete. Control released."
+                    };
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidDataException or InvalidOperationException or
+                                        TimeoutException or System.ComponentModel.Win32Exception or ArgumentException or
+                                        UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                final = ex is TimeoutException ? "Timed out. Check the visible result before retrying." :
+                    "Could not finish. Check the window and profile before retrying.";
+            }
+            finally
+            {
+                if (run.IsCancellationRequested)
+                {
+                    terminal = OperationalEvent.GameXStopped;
+                    final = "Stopped. Check the game before starting another attempt.";
+                }
+                if (reading?.Kind == PracticeRecord.Evidence.Reading) timing.Text = "Last seen during battle · No final score.";
+                else if (reading == null && action == GameXAction.Play) timing.Text = "No score confirmed.";
+                if (reading != null) Results(reading);
+                activeRun = null;
+                state.Text = final;
+                Note(final);
+                studio.logs.Record(terminal, id, clock.ElapsedMilliseconds);
+                Buttons();
+            }
+        }
+    }
+
+    // A non-interactive sketch. Display cells are deliberately much coarser
+    // than capture pixels. Only the private controller can select actual sites.
+    sealed class PracticeMap : FrameworkElement
+    {
+        int[][] rows;
+        internal void Show(int[][] value) { rows = value; InvalidateVisual(); }
+        protected override void OnRender(DrawingContext dc)
+        {
+            base.OnRender(dc);
+            Brush Get(string key) => (Brush)FindResource(key);
+            dc.DrawRoundedRectangle(Get("SurfaceInset"), null, new Rect(0, 0, Width, Height), 10, 10);
+            var active = Get("Accent2");
+            var point = Get("Text");
+            var mark = new Pen(point, 1.5);
+            var faint = Get("Sub");
+            var edge = new SolidColorBrush(Color.FromRgb(237, 86, 87));
+            for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 30; x++)
+            {
+                double a = 5.5 + 11 * x, b = 5.5 + 11 * y;
+                var center = new Point(a, b);
+                bool Has(int k) => rows != null && (rows[y][k] & 1 << x) != 0;
+                if (Has(1)) dc.DrawRoundedRectangle(edge, null, new Rect(a - 4.5, b - 2, 9, 4), 2, 2);
+                if (Has(2))
+                {
+                    dc.DrawLine(mark, new Point(a - 3.5, b), new Point(a + 3.5, b));
+                    dc.DrawLine(mark, new Point(a, b - 3.5), new Point(a, b + 3.5));
+                }
+                else if (Has(3)) dc.DrawEllipse(active, Has(4) ? mark : null, center, Has(4) ? 4.7 : 2.4, Has(4) ? 4.7 : 2.4);
+                else if (!Has(1)) dc.DrawEllipse(faint, null, center, .45, .45);
+            }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Added [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) to Studio for a privately enrolled solo lab. Review the field, preview a local strategy or request one supervised attempt. The local history distinguishes final scores from in-battle readings. The private adapter stays outside the installer.
 - In [Oracle → World State → Find a field](docs/PROJECT-ORACLE.md#find-a-field), review nearby labels and ask a local model which field matches a goal. A fresh reading must corroborate its position before Studio emphasizes the value. The model has no input controls.
 - Studio folder checks and Oracle now share request ownership and cancellation. Withdrawing a submitted request discards the result while the runtime accounts for provider completion.
 
