@@ -291,7 +291,17 @@ static class OracleObservationFixture
             Click("Review fields");
             Require(Offered() && image.ActualWidth >= 90 && stop.IsVisible, "Review displaced preview");
             child.StandardInput.WriteLine("blank");
-            await Until(() => outlines.Children.Count == 0 && words.Text == "" && locations.Text == "", "Text persisted after the pixels changed");
+            // A stable empty reading has an explicit message. A transient reset
+            // can have empty strings even while the old pixels are still shown.
+            bool FieldCleared()
+            {
+                if (image.Source is not WriteableBitmap frame || frame.PixelWidth < 307 || frame.PixelHeight < 94) return false;
+                var sample = new byte[4];
+                frame.CopyPixels(new Int32Rect(36, 38, 1, 1), sample, 4, 0);
+                return Math.Abs(sample[0] - 119) <= 3 && Math.Abs(sample[1] - 166) <= 3 && Math.Abs(sample[2] - 33) <= 3;
+            }
+            await Until(() => FieldCleared() && outlines.Children.Count == 0 && words.Text == "" &&
+                locations.Text == "No matching words in view.", "No confirmed blank reading after the field changed");
             Require(!Offered() && offer.Text == "", "Changed source retained consent");
             focus.IsExpanded = false;
             fieldReview = true;

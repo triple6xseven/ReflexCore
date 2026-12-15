@@ -35,6 +35,61 @@ function New-Board([int]$Selected=0,[int]$Stage=2) {
         "row $row 128 16 7 $pick"
     }
 }
+function Read-Outline($Request){
+    if($null -ne (Send-Receipt $Request 'outline 1')){throw 'Outline header leaked.'}
+    $changes=@(0..15|ForEach-Object {
+        $change=Send-Receipt $Request "row $_ 128 0 0 0"
+        if($null -ne $change){$change}
+    })
+    if($changes.Count -ne 1 -or $event.GetField('Kind',$instance).GetValue($changes[0]) -cne 'outline'){
+        throw 'A partial view needs its own status.'
+    }
+}
+$hostPath=$env:PSModulePath
+$worker=$asm.GetType('ReflexCore.Studio.GameXProfile',$true).GetMethod('WorkerStart',$static).Invoke($null,@($root))
+if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePath -cne $hostPath -or
+    $worker.EnvironmentVariables['REFLEX_GAME_X_ROOT'] -cne $root -or $worker.UseShellExecute -or
+    $worker.FileName -ine (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe')){
+    throw 'The worker inherited a conflicting shell configuration or changed its parent.'
+}
+$cut=New-Request Check
+Send-Receipt $cut 'field 1'|Out-Null
+Read-Outline $cut
+foreach($invalid in 'widen 1','done','thinking','outline 1','blocked 20'){
+    Assert-Rejection { Send-Receipt $cut $invalid }
+}
+Send-Receipt $cut 'blocked 14'|Out-Null
+$frame=New-Request Open
+Send-Receipt $frame 'field 1'|Out-Null
+foreach($n in 1..4){
+    Read-Outline $frame
+    Send-Receipt $frame "widen $n"|Out-Null
+    Assert-Rejection { Send-Receipt $frame "widen $n" }
+}
+Read-Outline $frame
+Assert-Rejection { Send-Receipt $frame 'widen 5' }
+New-Board 0 1|ForEach-Object {Send-Receipt $frame $_|Out-Null}
+Send-Receipt $frame done|Out-Null
+$partial=New-Request Plan
+Send-Receipt $partial 'field 1'|Out-Null
+Send-Receipt $partial 'outline 1'|Out-Null
+Assert-Rejection { Send-Receipt $partial 'row 0 128 1 4 0' }
+Assert-Rejection { Send-Receipt $partial 'thinking' }
+$ranked=New-Request Plan
+Send-Receipt $ranked 'field 2'|Out-Null
+New-Board|ForEach-Object {Send-Receipt $ranked $_|Out-Null}
+Assert-Rejection { Send-Receipt $ranked thinking }
+Assert-Rejection { Send-Receipt $ranked 'routes 400 420 0' }
+$contract.GetProperty('NativeOnly',$instance).SetValue($ranked,$true)
+Send-Receipt $ranked 'routes 400 420 440'|Out-Null
+Assert-Rejection { Send-Receipt $ranked 'routes 410 420 440' }
+Send-Receipt $ranked thinking|Out-Null
+Assert-Rejection { Send-Receipt $ranked 'plan 1 1 1 0 1 0 12' }
+Assert-Rejection { Send-Receipt $ranked 'ranked 1 1 1 0 1 0 123' }
+Assert-Rejection { Send-Receipt $ranked 'plan 1 1 1 0 1 0 0' }
+Send-Receipt $ranked 'ranked 1 1 1 0 1 0 0'|Out-Null
+New-Board 1|ForEach-Object {Send-Receipt $ranked $_|Out-Null}
+Send-Receipt $ranked done|Out-Null
 
 $a=New-Request Check
 Send-Receipt $a 'result 1'|Out-Null
@@ -67,6 +122,7 @@ foreach($mode in 'Check','Plan','Play','Again','Open'){
     $updates=@(New-Board|ForEach-Object {$item=Send-Receipt $test $_;if($null -ne $item){$item}})
     if($updates.Count -ne 1 -or $event.GetField('Map',$instance).GetValue($updates[0]).Length -ne 16){throw 'Partial map exposed.'}
     if($mode -in 'Plan','Play'){
+        Send-Receipt $test 'routes 310 290 312'|Out-Null
         Send-Receipt $test thinking|Out-Null
         Send-Receipt $test 'plan 3 0 1 0 0 1 11200'|Out-Null
         Assert-Rejection { Send-Receipt $test executing }
@@ -75,7 +131,16 @@ foreach($mode in 'Check','Plan','Play','Again','Open'){
     if($mode -ceq 'Play'){
         Send-Receipt $test executing|Out-Null
         Assert-Rejection { Send-Receipt $test watching }
-        foreach($n in 5,10,15,20,25,26){Send-Receipt $test "applied $n"|Out-Null}
+        Assert-Rejection { Send-Receipt $test 'applied 5' }
+        Assert-Rejection { Send-Receipt $test 'wave 3 11' }
+        Send-Receipt $test 'wave 1 3'|Out-Null
+        Send-Receipt $test 'wave 2 2'|Out-Null
+        Send-Receipt $test 'applied 5'|Out-Null
+        Send-Receipt $test 'wave 1 10'|Out-Null
+        foreach($n in 10,15){Send-Receipt $test "applied $n"|Out-Null}
+        Assert-Rejection { Send-Receipt $test 'wave 4 12' }
+        Send-Receipt $test 'wave 4 11'|Out-Null
+        foreach($n in 20,25,26){Send-Receipt $test "applied $n"|Out-Null}
         Assert-Rejection { Send-Receipt $test 'applied 26' }
         Send-Receipt $test watching|Out-Null
         Send-Receipt $test 'progress 2 74'|Out-Null
