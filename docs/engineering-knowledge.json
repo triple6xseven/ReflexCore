@@ -52,7 +52,12 @@
         "oracle-counters",
         "reviewed fields",
         "field-review",
-        "oracle-focus"
+        "oracle-focus",
+        "strategy games",
+        "ui/GameXView.cs",
+        "ui/GameXProfile.cs",
+        "ui/PracticeRecord.cs",
+        "tasks/Test-StrategyGames.ps1"
       ],
       "record_ids": [
         "vision-frame-lifecycle-01",
@@ -61,7 +66,8 @@
         "oracle-local-ocr-01",
         "oracle-layout-01",
         "oracle-counters-01",
-        "oracle-focus-01"
+        "oracle-focus-01",
+        "strategy-games-results-01"
       ]
     },
     {

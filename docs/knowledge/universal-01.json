@@ -2,6 +2,24 @@
   "schema": 1,
   "records": [
     {
+      "id": "strategy-games-results-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Keep the Strategy Games private profile separate from Oracle observation. Render the complete coarse field map for one request and preserve a live reading separately from an independently observed final result.",
+      "rationale": "A result panel can be missed after a takeover. The last visible score can understate progress, and a practice list can disagree with the final panel. Only a complete, matching terminal receipt and clean exit can publish a final. Never infer server-side unlocks or restart a stopped attempt.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "28050066d2bfcaad048f6c4229c0aeb4bd144c3b",
+      "dependencies": [
+        "ui/GameXProfile.cs",
+        "ui/GameXView.cs",
+        "ui/PracticeRecord.cs",
+        "tasks/Test-StrategyGames.ps1"
+      ],
+      "created": "2026-12-15",
+      "validated": "2026-12-15"
+    },
+    {
       "id": "oracle-focus-01",
       "component": "universal",
       "topic": "vision-frame-lifecycle",
