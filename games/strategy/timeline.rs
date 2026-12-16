@@ -58,6 +58,29 @@ impl Clock {
             .unwrap_or(0)
             .saturating_sub(COMMIT_MARGIN)
     }
+    /// A cue can close the opening without providing any evidence of a result.
+    pub fn interrupt(&mut self) {
+        if !matches!(self.state, Phase::Playback | Phase::Ended | Phase::Expired) {
+            self.state = Phase::Invalid;
+        }
+    }
+
+    /// Discard links between frames after a gap. A known deadline never moves
+    /// forward and an already retired opening never becomes available again.
+    pub fn lose_continuity(&mut self) {
+        if self.state == Phase::Waiting {
+            self.last = None;
+        }
+    }
+
+    pub fn opening_closed(&self, now: u64) -> bool {
+        match self.state {
+            Phase::Waiting | Phase::ObservedLate => false,
+            Phase::Scouting => self.remaining(now).is_none_or(|t| t <= COMMIT_MARGIN),
+            _ => true,
+        }
+    }
+
     pub fn update(&mut self, at: u64, event: Event) -> Phase {
         use Phase::*;
         if matches!(self.state, Ended | Invalid | Playback) {

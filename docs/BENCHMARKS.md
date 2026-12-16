@@ -109,6 +109,10 @@ The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status orderi
 
 #### Field observations without an exercise label
 
+**Screen transitions, 16 December 2026.** An owned Windows surface kept the geometry constant while Studio read an army menu, a preparation caption with a repeated `x27` and an active battle. Only the preparation screen showed the timed opening. Removing the active caption did not revive that opening. The first candidate run presented a pixel after 512 ms, the first OCR reading after 1,008 ms and a linked reading after 1,471 ms. These are individual viewer observations on generated inputs. They measure neither game response time nor attack success. The small-window check now waits for WPF layout to settle before applying the original size thresholds.
+
+On the earlier installed `f224768` build, the private reader stopped during startup on two window sizes after the session check. Scout saw the army menu at both sizes. A successful Scout reading cannot qualify private control.
+
 The optional ROW2 diagram shows the final proposal on a 30 × 16 grid. The progress comparison counts visible patches reached halfway through the ordinary one-group work estimate. The same cutoff applies to the selected plan, slower movement and a delayed start for each group in turn. These are geometric projections. They do not measure elapsed battle time, actual damage or win probability. A missed probe deadline omits this comparison without changing the selected route.
 
 Game X, private Windows lab. The operator requested one assisted transition to a timed field. There was no deployment or verified result. An installed solo request separately stopped at screen recognition (GX-03, 9.367 s, sampled process working sets up to 288.1 MiB). A previous solo victory is separate evidence.

@@ -2,6 +2,9 @@
 
 ### 0.7.1 Beta 1
 
+- **Scout new village** now distinguishes the army menu, preparation, a running field, replays and results. Visible slot counts require repeated evidence. An expired opening disappears even when the timer goes missing.
+- **Scan only** can recover one read-only scene from the same window when the private session passed but the reader failed to start. Practice history separates decisions linked to verified execution and outcomes from older scores.
+
 - **Scout new village** in Strategy Games opens a live, read-only route comparison for the selected window. Project Oracle marks proposed approaches and compares progress at the same work budget.
 
 - Oracle now presents completed text readings without waiting for another repaint. During a live field review it can refresh corroborating text sooner. The evidence still expires after 650 ms.

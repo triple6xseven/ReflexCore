@@ -64,6 +64,12 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 Select your private practice window and choose **Scout new village** to open Project Oracle on that window. Open the field in your simulator. Studio waits on the army screen. On a clear field the overlay marks the observed boundary with dashes, visible patches with dots and proposed approaches with rings. Hover over the estimate for the halfway comparison and the slowest case. Choose **Stop** to end observation. Scouting cannot start a match or deploy units.
 
+**What to watch.** On English screens, Scout can pick up an army menu or search, then a preparation caption. It shows a local time estimate only after observing that transition and a field edge. It counts from the previous observation and leaves a 1.5-second margin. Attaching late supplies no new timer. A running caption, replay, result or interruption retires the opening. Start a new observation for a new session.
+
+An `xN` must repeat inside one measured slot. The bar alone cannot tell Scout the army size. These partial counts do not identify troop types. The tooltip describes the Rust comparison and whether a previous plan was used. Practice history distinguishes a final score with a matching request, action and recheck from an older result. That distinction does not imply a model update.
+
+**If the private reader fails to start.** After a successful session check, **Scan only** can use Scout on the same window for up to six seconds and return a scene summary to Strategy Games. Stop or leave the page to cancel. No game input, score or model call follows from the summary. Battle, Bridge and failed session checks never trigger this recovery.
+
 **Compare routes** is available under **Project Oracle → Read text** for a selected 16:9 view. The optional ROW2 request reuses the same frame and worker. It compares a one-group baseline, beam search and a rechecked split under delayed movement. The result is relative work over visible features. Nothing here identifies units, predicts stars or issues input. ROW1 and FS01 keep their existing formats.
 
 **One group stalled** asks how much of the field the plan could still cover if one group made no progress. The deadline is the same one-group baseline for every proposal. Hover over the estimate to see the response for each group. A change must improve worst-case coverage and add at most 5% to both ordinary and delayed work. The observer never deploys the reserve.

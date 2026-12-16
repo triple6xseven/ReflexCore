@@ -33,7 +33,7 @@ static partial class OracleObservationFixture
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (Stage == 10)
+            if (Stage is >= 10 and <= 13)
             {
                 // Independent anonymous geometry. No real window, game asset
                 // or imported observation is used to manufacture a proposal.
@@ -52,10 +52,23 @@ static partial class OracleObservationFixture
                             e.Graphics.FillRectangle(System.Drawing.Brushes.White,x+i,y,2,30);
                 for (int i = 100; i < 580; i += 60)
                     e.Graphics.FillRectangle(System.Drawing.Brushes.White,i,468,2,60);
+                if (Stage != 10)
+                {
+                    // Same spatial evidence in all four views. Only actual
+                    // screen captions and a small count can change the decision.
+                    using var title = new System.Drawing.Font("Segoe UI", 26, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
+                    using var slot = new System.Drawing.Font("Segoe UI", 19, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
+                    e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 240, 14, 480, 48);
+                    e.Graphics.DrawString(Stage == 11 ? "My Army   Saved" : Stage == 12 ? "Battle starts in" : "Battle ends in",
+                        title, System.Drawing.Brushes.White, 365, 18);
+                    e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 102, 470, 58, 52);
+                    e.Graphics.DrawString("x27", slot, System.Drawing.Brushes.White, 109, 480);
+                }
             }
             e.Graphics.FillRectangle(alternate ? System.Drawing.Brushes.Coral : System.Drawing.Brushes.White, 4, 4, 24, 24);
             alternate = !alternate;
-            if (Stage is 0 or 10) return;
+            if (Stage is 0 or >= 10) return;
             if (Stage is >= 7 and <= 9) { PaintFields(e.Graphics, Stage); return; }
             if (Stage is 4 or 5 or 6)
             {
@@ -90,6 +103,9 @@ static partial class OracleObservationFixture
                 case "labels": field.Stage = 1; break;
                 case "blank": field.Stage = 0; break;
                 case "routes": field.Stage = 10; field.ClientSize = new System.Drawing.Size(960, 540); break;
+                case "army": field.Stage = 11; break;
+                case "preview": field.Stage = 12; break;
+                case "running": field.Stage = 13; break;
                 case "next": field.Stage = 2; field.ClientSize = new System.Drawing.Size(488, 268); break;
                 case "prompt": field.Stage = 3; break;
                 case "first-count": field.Stage = 4; break;
@@ -248,11 +264,14 @@ static partial class OracleObservationFixture
         await Until(() => Named<TextBlock>("Observation resources").Text.Contains("MiB"), "Missing resource measurement");
         Require(Named<TextBlock>("Observation frame").Text.Contains("Age ") &&
             Named<TextBlock>("Observation geometry").Text.Contains(" DPI"), "Missing capture metadata");
-        Require(image.ActualWidth > 100 && image.ActualHeight > 70 && !list.IsEnabled && !start.IsEnabled && stop.IsEnabled,
+        // The first WGC bitmap may arrive before the first arranged layout.
+        await Until(() => image.IsVisible && image.IsMeasureValid && image.IsArrangeValid &&
+            image.ActualWidth > 100 && image.ActualHeight > 70, "Small preview never settled");
+        Require(!list.IsEnabled && !start.IsEnabled && stop.IsEnabled,
             "Small window could not present the observation");
         long firstOcrMs = -1, trackedMs = -1;
         TextBlock locations = null;
-        bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false;
+        bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
         int coverage = 0;
         Canvas outlines = null;
         TextBlock words = null;
@@ -395,6 +414,25 @@ static partial class OracleObservationFixture
             catch (TimeoutException ex) { throw new Exception(forecast.Text + " " + Named<TextBlock>("OCR status").Text, ex); }
             Require(!small.IsEnabled && stop.IsEnabled, "Conflicting observation modes or Stop unavailable");
             Require(image.ActualWidth >= 90, $"Comparison displaced the preview ({image.ActualWidth} x {image.ActualHeight})");
+            try
+            {
+                child.StandardInput.WriteLine("army");
+                await Until(() => forecast.Text.Contains("Army screen") && forecast.ToolTip == null &&
+                    !map.IsVisible && new[] { "My", "Army", "Saved" }.All(w => System.Text.RegularExpressions.Regex.IsMatch(
+                        locations.Text, $@"· {w}\r?\n(?:[2-9]|[1-9][0-9]+) reads", System.Text.RegularExpressions.RegexOptions.IgnoreCase)), "Army menu retained the field");
+                child.StandardInput.WriteLine("preview");
+                await Until(() => forecast.Text.Contains("planning estimate") && forecast.Text.Contains("Estimated work") &&
+                    forecast.Text.Contains("Repeated counts x27") && map.IsVisible, "No timed preview with an observed count");
+                Require(stop.IsVisible && image.ActualWidth >= 90, "Phase label displaced Stop or the field");
+                child.StandardInput.WriteLine("running");
+                await Until(() => forecast.Text.Contains("Battle in progress") && !map.IsVisible &&
+                    !forecast.Text.Contains("Estimated work"), "Opening was still visible during play");
+                child.StandardInput.WriteLine("routes");
+                await Until(() => forecast.Text.Contains("Opening closed") && !map.IsVisible,
+                    "Removing the timer renewed the opening");
+                phaseAware = true;
+            }
+            catch (TimeoutException ex) { throw new Exception(forecast.Text + " | " + words.Text + " | " + locations.Text, ex); }
             compare.IsChecked = false;
             Require(small.IsEnabled, "Could not return to counters");
             Require(forecast.Text.Length == 0 && forecast.Visibility == Visibility.Collapsed &&
@@ -431,7 +469,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

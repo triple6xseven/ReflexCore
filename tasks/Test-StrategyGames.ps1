@@ -70,13 +70,23 @@ foreach($part in 1..4){
     foreach($step in 1..$part){Send-Receipt $probe "phase $step"|Out-Null}
     $halt=Send-Receipt $probe 'blocked 0'
     $reason=$event.GetField('Text',$instance).GetValue($halt)
-    if($event.GetField('Numbers',$instance).GetValue($halt)[0] -ne 94 -or
+    if($event.GetField('ReaderUnavailable',$instance).GetValue($halt) -ne ($part -eq 2) -or
+        $event.GetField('Numbers',$instance).GetValue($halt)[0] -ne 94 -or
         $reason -notlike @('*before capture*','*reader did not finish*','*Capture did not finish*','*screen recognition*')[$part-1]){
         throw 'A stopped worker lost its last stage or looked successful.'
     }
     Assert-Rejection { Send-Receipt $probe 'done' }
 }
 foreach($mode in 'Check','Plan','Play','Again','Find','Open'){
+    foreach($code in 0,1,2,5,17){
+        $stage=New-Request $mode
+        Send-Receipt $stage 'phase 1' | Out-Null
+        Send-Receipt $stage 'phase 2' | Out-Null
+        $blocked=Send-Receipt $stage "blocked $code"
+        if ($event.GetField('ReaderUnavailable',$instance).GetValue($blocked) -ne ($mode -eq 'Check' -and $code -eq 0)){
+            throw 'Observation recovery was offered for the wrong mode or reason.'
+        }
+    }
     $probe=New-Request $mode
     Assert-Rejection { Send-Receipt $probe 'phase 2' }
     foreach($part in 1..4){
@@ -317,11 +327,21 @@ try{
         } finally { $row.Dispose() }
     }
     $history=$forecastType.GetConstructors($instance)[0].Invoke(@($null,$false,$paired,$outcomes,$intents))
+    $experience=$forecastType.GetMethod('Experience',$instance)
+    $coverage=$experience.Invoke($history,@(('A'*24),2))
+    if($coverage.Item1 -ne 6 -or $coverage.Item2 -ne 0 -or
+       $experience.Invoke($history,@(('B'*24),0)).Item1 -ne 0 -or
+       $experience.Invoke($history,@(('A'*24),1)).Item1 -ne 0){throw 'Wrong experience coverage.'}
     $prefer=$forecastType.GetMethod('PreferRust',$instance)
     if(!$prefer.Invoke($history,@(('A'*24),2)) -or $prefer.Invoke($history,@(('A'*24),0)) -or
         $prefer.Invoke($history,@(('B'*24),2))){throw 'Planner selection crossed profiles or exercises.'}
     $intentType.GetField('Stop',$instance).SetValue($intent,'local')
     if($prefer.Invoke($history,@(('A'*24),2))){throw 'Unbound intent influenced a planner choice.'}
+    $coverage=$experience.Invoke($history,@(('A'*24),0))
+    if($coverage.Item1 -ne 5 -or $coverage.Item2 -ne 0){throw 'A mismatched request counted as experience.'}
+    [void]$intents.Remove($id)
+    $coverage=$experience.Invoke($history,@(('A'*24),0))
+    if($coverage.Item1 -ne 5 -or $coverage.Item2 -ne 1){throw 'Legacy results were mixed with applied plans.'}
     $flow=New-Request Play 2
     foreach($line in (@('field 2')+@(New-Board)+@('routes 75 54 100','thinking','ranked 2 0 0 1 1 1 0')+
         @(New-Board 3)+@('executing','wave 1 10','applied 5','ended 7'))){

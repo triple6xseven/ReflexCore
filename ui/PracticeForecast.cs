@@ -55,6 +55,23 @@ internal sealed class PracticeForecast
         intent.PlanMs >= 0 && intent.DispatchMs >= intent.PlanMs &&
         intent.AppliedMs >= intent.DispatchMs && intent.AppliedMs <= row.ElapsedMs;
 
+    // A final result alone cannot show what plan reached the field. Count
+    // older matched results separately from request-bound execution chains.
+    internal (int Linked, int Legacy) Experience(string profile, int exercise)
+    {
+        if (string.IsNullOrEmpty(profile) || profile == "-" || exercise is < 0 or > 2)
+            return (0, 0);
+        int linked = 0, legacy = 0;
+        foreach (var row in recent)
+        {
+            if (row.Profile != profile || exercise != 0 && row.Exercise != exercise ||
+                !MatchedScore(row) || row.Layout == "-" || row.Plan[0] == 0) continue;
+            if (!requests.TryGetValue(row.Run, out var intent)) legacy++;
+            else if (Complete(intent, row)) linked++;
+        }
+        return (linked, legacy);
+    }
+
     // Choose the planner before reserving an attempt. Only the planner can be
     // reused. The selected controller must still discover and recheck this field.
     // Compare the most recent three pairs, matched without looking at outcomes.

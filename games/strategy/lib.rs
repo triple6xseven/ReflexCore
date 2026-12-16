@@ -94,6 +94,7 @@ pub struct Evidence {
     rim: [u32; 16],
     pub drift: u32,
     pub pitch_tenths: u16,
+    pub(crate) bar: Option<Ruler>,
     points: Vec<Blob>,
     sites: Vec<Site>,
     routes: Routes,
@@ -108,6 +109,7 @@ impl Evidence {
             sample_rows: 0,
             rim: [0; 16],
             pitch_tenths: 0,
+            bar: None,
             points: vec![],
             sites: vec![],
             routes: Routes::default(),
@@ -370,7 +372,7 @@ impl Observer {
     // spent rechecking the shortlist.
     pub fn assess(&mut self, f: &Frame, budget: Duration) -> (Evidence, Option<outlook::Outlook>) {
         let start = Instant::now();
-        let evidence = self.observe(f, budget.min(Duration::from_millis(12)));
+        let evidence = self.observe(f, budget.min(Duration::from_millis(12)), true);
         if evidence.phase != Phase::Estimates {
             self.projected = None;
             return (evidence, None);
@@ -396,10 +398,10 @@ impl Observer {
 
     pub fn update(&mut self, f: &Frame, budget: Duration) -> Evidence {
         self.projected = None;
-        self.observe(f, budget)
+        self.observe(f, budget, true)
     }
 
-    fn observe(&mut self, f: &Frame, budget: Duration) -> Evidence {
+    fn observe(&mut self, f: &Frame, budget: Duration, compare: bool) -> Evidence {
         let start = Instant::now();
         if !valid(f) {
             return self.reset(Phase::Invalid);
@@ -504,6 +506,7 @@ impl Observer {
                     .all(|p| Ruler::from_rails(&p.bars).is_some_and(|b| r.compatible(&b)))
             });
             out.pitch_tenths = ruler.as_ref().map_or(0, |r| r.step_tenths);
+            out.bar = ruler;
             if f.age
                 .saturating_add(f.cost)
                 .saturating_add(start.elapsed().as_micros() as u64)
@@ -511,7 +514,11 @@ impl Observer {
             {
                 return self.reset(Phase::Late);
             }
-            if out.points.len() >= 4 && !out.sites.is_empty() && rails >= 4 && out.pitch_tenths > 0
+            if compare
+                && out.points.len() >= 4
+                && !out.sites.is_empty()
+                && rails >= 4
+                && out.pitch_tenths > 0
             {
                 out.routes = rank(
                     &out.points,

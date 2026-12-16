@@ -193,6 +193,16 @@ impl Observer {
         Some(self.assess(&frame, Duration::from_millis(12)))
     }
 
+    /// Follow the bar after the opening closes without scoring retired routes.
+    pub fn measure(&mut self, source: Source, pixels: &[u8]) -> Option<super::Evidence> {
+        let start = Instant::now();
+        let (frame, _) = self.extract(source, pixels, || {
+            start.elapsed().as_micros().min(u32::MAX as u128) as u32
+        })?;
+        self.projected = None;
+        Some(self.observe(&frame, Duration::ZERO, false))
+    }
+
     fn extract(
         &mut self,
         source: Source,
