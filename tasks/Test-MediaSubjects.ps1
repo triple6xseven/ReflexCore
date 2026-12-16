@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$ModelSource,
     [string]$Photographs,
     [string]$ViewEvidence,
+    [string]$ReferenceNative,
     [switch]$Uhd
 )
 $ErrorActionPreference = 'Stop'
@@ -39,8 +40,8 @@ $server = $null
 $window = $tabs = $app = $null
 $before = (Get-PSDrive C).Free
 
-function Invoke-SubjectWorker([string]$Operation, $Request, [switch]$Cancel) {
-    $s = [Diagnostics.ProcessStartInfo]::new($exe,"browser $Operation")
+function Invoke-SubjectWorker([string]$Operation, $Request, [switch]$Cancel, [string]$Native = $exe) {
+    $s = [Diagnostics.ProcessStartInfo]::new($Native,"browser $Operation")
     $s.WorkingDirectory = $scratch
     $s.UseShellExecute = $false
     $s.CreateNoWindow = $true
@@ -93,7 +94,7 @@ function Invoke-SubjectWorker([string]$Operation, $Request, [switch]$Cancel) {
         }
         return $data
     } finally {
-        if (!$proc.HasExited -and $proc.Path -ieq $exe) { $proc.Kill(); $proc.WaitForExit() }
+        if (!$proc.HasExited -and $proc.Path -ieq $Native) { $proc.Kill(); $proc.WaitForExit() }
         $proc.Dispose()
     }
 }
@@ -202,6 +203,35 @@ function Invoke-SubjectsView {
     $expectedPreview = if ($Uhd) { '224x126' } else { '160x160' }
     if (!$bitmap.IsFrozen -or "$($bitmap.PixelWidth)x$($bitmap.PixelHeight)" -cne $expectedPreview) { throw 'Wrong independently decoded Shelf preview.' }
     $shelf.Close()
+    $warmMs = $null
+    if ($ReferenceNative) {
+        # The same request should reuse the text encoder result but still
+        # recheck the selected file on every invocation, even on a cache hit.
+        $clock.Restart()
+        Invoke-ViewButton $match
+        [void](Wait-MediaControl $area 'Subject match: s1.png')
+        $warmMs = $clock.ElapsedMilliseconds
+        if ($status.Text -notmatch 'Model and query reused' -or $status.Text -notmatch '1 reused') {
+            throw "No warm refinement. $($status.Text)"
+        }
+        $original = Join-Path $scratch 's1.png'
+        $other = Join-Path $scratch 'original-s1.png'
+        [IO.File]::Move($original,$other)
+        try {
+            [IO.File]::Copy($other,$original,$false)
+            Invoke-ViewButton $match
+            [void](Wait-MediaControl $area 'Match images')
+            if ($status.Text -notmatch '1 unavailable' -or (Find-MediaControl $area 'Subject match: s1.png') -or
+                $status.Text -notmatch 'Model and query reused') { throw 'Warm request trusted a replacement.' }
+        } finally {
+            if ((Test-Path -LiteralPath $original) -and (Get-FileHash $original).Hash -ieq $fixture.expected[1].sha256) {
+                Remove-Item -LiteralPath $original
+            }
+            [IO.File]::Move($other,$original)
+        }
+        Invoke-ViewButton $match
+        [void](Wait-MediaControl $area 'Subject match: s1.png')
+    }
     $filter.Text = 's2.png'
     if ((Find-MediaControl $area 'Subject match: s1.png') -or $status.Text -notmatch 'selection changed') {
         throw 'A completed match survived a different selection.'
@@ -218,6 +248,17 @@ function Invoke-SubjectsView {
     if ($status.Text -notmatch '0 matches' -or $status.Text -notmatch '12 scored' -or
         (Find-MediaControl $area 'Subject suggestion: s0.png') -or (Find-MediaControl $area 'Subject match: s0.png')) {
         throw 'A suggestion appeared as a match or before review.'
+    }
+    $unload = Find-MediaControl $area 'Unload model'
+    if ($ReferenceNative -and (!$unload -or $status.Text -notmatch 'Model reused')) {
+        throw 'Edited description did not reuse the model independently of text.'
+    }
+    if ($unload) {
+        Invoke-ViewButton $unload
+        $review = Wait-MediaControl $area 'Show closest'
+        if ((Find-MediaControl $area 'Unload model') -or $status.Text -notmatch 'Model unloaded') {
+            throw 'No explicit unload confirmation.'
+        }
     }
     # Block the isolated vocabulary for reading while reviewing. The
     # saved ranking must suffice. Each preview still requires fresh bytes.
@@ -262,6 +303,7 @@ function Invoke-SubjectsView {
     [void](Wait-MediaControl $area 'Match images')
     if ($remember.IsChecked -or $status.Text -notmatch 'No saved vectors remain') { throw 'Cache clearing unconfirmed.' }
     [ordered]@{ preview=$true; cold_pair=$true; shelf_offer=$true; shelf_verified=$true; stale_view_refused=$true; stale_inflight_refused=$true;
+        unloaded=[bool]$unload; warm_preview_ms=$warmMs; warm_replacement_refused=[bool]$ReferenceNative;
         manual_review=$true; exclusion_preserved=$true; review_no_model=$true; review_ms=$reviewMs; review_cleared_on_edit=$true;
         cancelled=$true; global_stop_ms=$stopMs; cleared=$true; input_to_preview_ms=$latency; shelf_size=$expectedPreview }
 }
@@ -368,6 +410,12 @@ try {
         if ($row.score -ge 200000 -and !$row.keep) { $competing++ }
     }
     if (!$competing -or $third.encoded -or $third.reused -ne 13) { throw 'No witnessed exclusion or cache reuse.' }
+    $session = $null
+    $photoSessions = [Collections.Generic.List[object]]::new()
+    if ($ReferenceNative) {
+        . (Join-Path $PSScriptRoot 'Measure-MediaRankSession.ps1')
+        $session = Compare-SubjectRequests $ReferenceNative
+    }
     $copy = Join-Path $scratch 'copy.png'
     $held = Join-Path $scratch 'held.png'
     [IO.File]::Move($copy,$held)
@@ -389,10 +437,20 @@ try {
         $query.ids = @($photos | ForEach-Object { $byName[$_.name] })
         $query.minimum = 270
         $query.exclude = $null
+        if ($ReferenceNative) { $query.remember = $false }
+        $trials = [Collections.Generic.List[object]]::new()
         foreach ($lang in 0..3) {
             foreach ($example in $photos) {
                 $query.include = $example.words[$lang]
-                $run = Invoke-SubjectWorker 'media-rank' $query
+                $reference = if ($ReferenceNative) { $ReferenceNative } else { $exe }
+                $run = Invoke-SubjectWorker 'media-rank' $query -Native $reference
+                if ($ReferenceNative) {
+                    $trials.Add(@{request=$query.Clone(); expected=$run; baseline=$timings[$timings.Count-1]; hit=$false})
+                    if ($trials.Count -eq 16) {
+                        $photoSessions.Add((Measure-SubjectSession $ReferenceNative $trials.ToArray()))
+                        $trials.Clear()
+                    }
+                }
                 Assert-SubjectScores $run $query
                 $expected = $byName[$example.name]
                 $answers = @($run.rows | Where-Object keep)
@@ -452,7 +510,7 @@ try {
 }
 [ordered]@{
     path=$scratch; status='passed'; studio=$hashes[0].Hash; native=$hashes[1].Hash;
-    worker_samples=$timings.ToArray(); photo_results=$results.ToArray(); view=$view;
+    session=$session; photo_sessions=$photoSessions.ToArray(); worker_samples=$timings.ToArray(); photo_results=$results.ToArray(); view=$view;
     uhd=$Uhd.IsPresent; image_sha256=$fixture.expected[1].sha256; image_bytes=$imageBytes;
     uhd_samples=$uhdTimings.ToArray();
     verified=$received.Count; cache_bytes=$cacheBytes; competing_exclusions=$competing;

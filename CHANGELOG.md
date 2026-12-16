@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Media Hunter can reuse a local CPU model when you refine **Match by subject**. Choose **Unload model** to release it immediately. With limited memory the original one-shot search stays available. Every search still verifies the selected downloads. [How reuse works](docs/CHROME-LOCAL-PAGE.md#refining-a-subject-search).
+
 - The owned World State visual diagnostics now bind a frame to an independent readback in the same session. They reject invalid geometry and signal transitions, timestamps that were in the future at header receipt and observations that expired during verification.
 - Studio now shows the proposed PNG path and its confirmation together after an Agent preview. Previously the path could remain below the viewport even when the confirmation button was visible.
 - **Agent → Try: Preview WebP → PNG** checks one WebP added from Shelf and shows the proposed Batch destination. English and Russian requests support the same preview. Creating a file still requires **Convert to PNG**.

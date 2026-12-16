@@ -797,13 +797,17 @@ fn control(operation: &str) -> Checked<Value> {
     })
 }
 
+fn failed(reason: &'static str) -> Value {
+    json!({"status":"failed","reason":reason,"automatic":"Unknown","active":false,"paused":false,"jobs":[]})
+}
+
 pub(crate) fn command(operation: &str) -> crate::Result<()> {
     match operation {
         "save-png" => run(),
+        "media-rank-session" => subjects::session::run(),
         "run-media" => drain(&Journal::open()?).map_err(Into::into),
         _ => {
-            let response = control(operation).unwrap_or_else(|reason|
-                json!({"status":"failed","reason":reason,"automatic":"Unknown","active":false,"paused":false,"jobs":[]}));
+            let response = control(operation).unwrap_or_else(failed);
             println!("{}", serde_json::to_string(&response)?);
             Ok(())
         }

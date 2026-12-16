@@ -291,6 +291,37 @@ pub(crate) fn open_directory(path: &Path, protect_rename: bool) -> io::Result<Fi
     Ok(file)
 }
 
+/// Check a bounded, already pinned input without accepting a path or reopening it.
+/// The caller binds identity and maps any read or digest mismatch to its own error.
+pub(crate) fn verify_sha256(
+    file: &mut File,
+    bytes: u64,
+    digest: &str,
+    failure: &'static str,
+    check: impl Fn() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek};
+    let mut hash = Sha256::new();
+    let mut buf = [0; 32768];
+    let mut left = usize::try_from(bytes).map_err(|_| failure)?;
+    while left > 0 {
+        check()?;
+        let count = left.min(buf.len());
+        file.read_exact(&mut buf[..count]).map_err(|_| failure)?;
+        hash.update(&buf[..count]);
+        left -= count;
+    }
+    check()?;
+    if file.read(&mut [0]).map_err(|_| failure)? != 0
+        || format!("{:x}", hash.finalize()) != digest
+    {
+        return Err(failure);
+    }
+    file.rewind().map_err(|_| failure)?;
+    Ok(())
+}
+
 pub(super) fn open(path: &Path, read: bool, share: u32) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options

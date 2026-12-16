@@ -126,6 +126,11 @@ public sealed partial class StudioWindow
         Button forget = null;
         Button closest = null;
         Button stop = null;
+        Button release = null;
+        SubjectSession matcher = null;
+        matcher = new SubjectSession(Sync);
+        release = LivingButton("Unload model", async () => await Unload(true));
+        release.ToolTip = "Release the model now. It closes automatically after 20 seconds of inactivity or when you leave this panel.";
         stop = LivingButton("Cancel matching", RequestStop);
         stop.Visibility = Visibility.Collapsed;
         void RequestStop()
@@ -141,7 +146,25 @@ public sealed partial class StudioWindow
             stop.Visibility = active == null ? Visibility.Collapsed : Visibility.Visible;
             stop.IsEnabled = active != null && !active.IsCancellationRequested;
             closest.Visibility = belowMinimum != null && active == null && !clearing ? Visibility.Visible : Visibility.Collapsed;
+            release.Visibility = active == null && !clearing && matcher.Loaded ? Visibility.Visible : Visibility.Collapsed;
             fields.IsEnabled = remember.IsEnabled = forget.IsEnabled = !clearing && active == null;
+        }
+        async Task Unload(bool manual = false)
+        {
+            if (active != null || clearing) return;
+            clearing = true;
+            Sync();
+            try
+            {
+                await matcher.Unload();
+                if (manual) status.Text = "Model unloaded. Choose Match images to load it again.";
+            }
+            catch (Exception ex) when (BrowserCheckError(ex))
+            {
+                status.Text = "Could not confirm the image worker stopped. Check Logs before trying again.";
+                logs.Record(OperationalEvent.MediaExitUnknown);
+            }
+            finally { clearing = false; Sync(); }
         }
         void Clear()
         {
@@ -182,6 +205,7 @@ public sealed partial class StudioWindow
             status.Text = "Checking the local image cache…";
             try
             {
+                await matcher.Unload();
                 string reply = await MediaReply(projectRoot, "media-forget-vectors", null, 4096, 10000, default);
                 var reader = new JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 6 };
                 if (reader.DeserializeObject(reply) is not Dictionary<string, object> data ||
@@ -226,6 +250,7 @@ public sealed partial class StudioWindow
             var token = cancel.Token;
             Sync();
             var watch = Stopwatch.StartNew();
+            bool accepted = false;
             try
             {
                 if (!review)
@@ -235,7 +260,7 @@ public sealed partial class StudioWindow
                         exclude = negative.Length > 0 ? negative : null, minimum = limit, remember = retain };
                     byte[] line = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(request) + "\n");
                     status.Text = $"Checking {jobs.Length} selected files and comparing their pixels locally…";
-                    string reply = await MediaReply(projectRoot, "media-rank", line, 128 * 1024, 60000, token);
+                    string reply = await matcher.Match(projectRoot, line, token);
                     token.ThrowIfCancellationRequested();
                     result = ReadSubjects(reply, jobs, limit, negative.Length != 0, retain);
                 }
@@ -247,6 +272,7 @@ public sealed partial class StudioWindow
                 string summary = $"{count} · {result.Rows.Count} scored · {result.Missing} unavailable" +
                     (source.Length > jobs.Length ? $" · newest {jobs.Length} of {source.Length}" : "") +
                     $" · {result.Encoded} encoded · {result.Reused} reused · {result.Milliseconds} ms local matching" +
+                    (matcher.ReusedText ? " · Model and query reused" : matcher.Reused ? " · Model reused" : "") +
                     (!review && retain && !result.Remembered && result.Rows.Count > 0 ? " · Cache unavailable" : "");
                 status.Text = "Checking image previews…";
                 string cutoff = (limit / 1000.0).ToString("0.00", CultureInfo.InvariantCulture);
@@ -290,6 +316,7 @@ public sealed partial class StudioWindow
                         belowMinimum != null ? $" · Review suggestions below {cutoff} with Show closest." :
                         hits.Length == 0 ? " · No image scored higher for your subject than for the exclusion." :
                         $" · {watch.ElapsedMilliseconds} ms with previews");
+                accepted = true;
                 if (!review) logs.Record(OperationalEvent.MediaSubjects);
             }
             catch (MediaExitUnconfirmed)
@@ -310,6 +337,7 @@ public sealed partial class StudioWindow
             {
                 if (stopSubjectSearch == RequestStop) stopSubjectSearch = null;
                 active = null;
+                if (!accepted) await Unload();
                 Sync();
             }
         }
@@ -332,18 +360,20 @@ public sealed partial class StudioWindow
         buttons.Children.Add(run);
         buttons.Children.Add(closest);
         buttons.Children.Add(stop);
+        buttons.Children.Add(release);
         Space(body, buttons, 6);
         Space(body, status, 5);
         Space(body, scroll, 4);
         subject.TextChanged += (_, _) => Changed();
         exclude.TextChanged += (_, _) => Changed();
         minimum.SelectionChanged += (_, _) => Changed();
-        body.IsVisibleChanged += (_, _) =>
+        body.IsVisibleChanged += async (_, _) =>
         {
-            if (body.IsVisible || selection == null) return;
-            Changed();
+            if (body.IsVisible) return;
+            if (selection != null) Changed();
+            await Unload();
         };
-        Closed += (_, _) => RequestStop();
+        Closed += async (_, _) => { RequestStop(); await Unload(); };
         Sync();
         return (area, Refresh);
     }
