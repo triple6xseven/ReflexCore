@@ -488,6 +488,7 @@ internal sealed class GameXContract
                     0 when planned || acting => "Control stopped after planning. Check the field and the last confirmed change before retrying.",
                     0 when phase >= 4 => "The reader stopped during screen recognition. Check the current view with Scan only.",
                     1 => "Select the authorized practice window again.",
+                    2 when action == GameXAction.Check => "Private session not confirmed. Check the emulator connection. For read-only analysis, choose Scout new village.",
                     2 => "Open the private practice session and check the emulator connection.",
                     3 => "Screen not recognized. Close any open panels and use Scan only on the home screen or a supported practice field.",
                     4 => "Cannot read the window. Restore a visible 16:9 view at least 960 pixels wide and retry.",

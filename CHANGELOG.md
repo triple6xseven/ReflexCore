@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Scout new village** can compare two five-second forecasts with a later damage reading and switch methods during observation. The comparison stays in memory. **Scan only** explains a failed private session check separately from a reader failure.
+
 - **Scout new village** now distinguishes the army menu, preparation, a running field, replays and results. Visible slot counts require repeated evidence. An expired opening disappears even when the timer goes missing.
 - **Scan only** can recover one read-only scene from the same window when the private session passed but the reader failed to start. Practice history separates decisions linked to verified execution and outcomes from older scores.
 

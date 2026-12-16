@@ -3,6 +3,9 @@
 use super::{Delta, Label, Packet};
 #[path = "field_context.rs"]
 mod field_context;
+#[path = "field_progress.rs"]
+mod field_progress;
+pub(super) use field_progress::read_missing_value;
 use field_context::{Context, Scene};
 use serde::Serialize;
 
@@ -15,6 +18,7 @@ use strategy::{sensor::Source, Phase};
 pub(super) struct Study {
     observer: strategy::Observer,
     clock: strategy::timeline::Clock,
+    progress: field_progress::Watch,
     generation: u64,
 }
 
@@ -72,6 +76,7 @@ impl Field {
 impl Study {
     pub(super) fn gap(&mut self) {
         self.observer = Default::default();
+        self.progress = Default::default();
         self.clock.lose_continuity();
     }
 
@@ -103,6 +108,7 @@ impl Study {
         let mut context = Context::classify(labels, delta, packet);
         if context.overlay() {
             self.observer = Default::default();
+            self.progress = Default::default();
             context.advance(&mut self.clock, packet, delta, false);
             return Field {
                 state: "no_boundary",
@@ -126,6 +132,14 @@ impl Study {
             return Field::empty("late");
         }
         context.advance(&mut self.clock, packet, delta, evidence.sample_rows > 0);
+        context.meter = self.progress.observe(
+            context.phase,
+            &context.words,
+            packet,
+            labels,
+            delta,
+            self.clock.state(),
+        );
         if let Some(bar) = evidence.bar.as_ref() {
             context.quantities(bar, labels, delta, packet);
         }

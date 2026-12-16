@@ -28,10 +28,12 @@ pub(super) struct Context {
     pub phase: Scene,
     // One-based ordinals. Studio rechecks these boxes against the displayed
     // image. Neither raw strings nor a second copy of the count cross the pipe.
-    words: Vec<u8>,
+    pub(super) words: Vec<u8>,
     planning_ms: Option<u32>,
     pitch_tenths: u16,
     quantities: Vec<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) meter: Option<super::field_progress::Meter>,
 }
 
 impl Context {
@@ -230,6 +232,49 @@ mod tests {
         let mut c = Context::classify(&labels, &delta, p);
         c.advance(clock, p, &delta, edge);
         c
+    }
+
+    #[test]
+    fn a_single_percentage_or_another_caption_cannot_be_a_live_meter() {
+        use super::super::field_progress::Watch;
+        let mut samples = Watch::default();
+        let mut observe = |labels: &[Label], old: &[Label], clock: Phase| {
+            let p = frame(1700).frame;
+            let delta = pair(
+                labels,
+                1700,
+                old.iter().map(|w| word(w.left, w.top, &w.text)).collect(),
+            );
+            let c = Context::classify(labels, &delta, p);
+            samples.observe(c.phase, &c.words, p, labels, &delta, clock)
+        };
+        let scene = || {
+            vec![
+                word(380, 40, "Battle"),
+                word(410, 40, "ends"),
+                word(820, 370, "Overall"),
+                word(850, 370, "Damage"),
+                word(838, 392, "23%"),
+            ]
+        };
+        let good = scene();
+        assert!(observe(&good, &good, Phase::Battle).is_some());
+        assert!(observe(&good, &good, Phase::Playback).is_none());
+        assert!(observe(&good, &good, Phase::Ended).is_none());
+        let mut old = scene();
+        old[4].text = "22%".into();
+        assert!(observe(&good, &old, Phase::Battle).is_none());
+        for value in ["04%", "-1%", "101%", "1%2", "45", "22%%"] {
+            let mut v = scene();
+            v[4].text = value.to_string();
+            assert!(observe(&v, &v, Phase::Battle).is_none());
+        }
+        let mut wrong = scene();
+        wrong[3].text = "Bonus".into();
+        assert!(observe(&wrong, &wrong, Phase::Battle).is_none());
+        let mut both = good;
+        both.push(word(915, 396, "42%"));
+        assert!(observe(&both, &both, Phase::Battle).is_none());
     }
 
     #[test]

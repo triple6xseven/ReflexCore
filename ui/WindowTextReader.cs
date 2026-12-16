@@ -146,6 +146,66 @@ internal sealed class WindowTextReader : IDisposable
 
     // ROW2 can attach ordinals into this reply only. No account data,
     // target coordinates, roster identity or authority to control the game.
+    internal sealed class FieldMeter
+    {
+        public int[] labels { get; set; }
+        public Forecast window { get; set; }
+        internal int Percent { get; private set; }
+
+        internal class Check
+        {
+            public int start { get; set; } = -1;
+            public int pace { get; set; } = -1;
+            public bool? hold { get; set; }
+            public int observed { get; set; } = -1;
+            public int elapsed_ms { get; set; }
+            internal int Pick => hold == true ? start : pace;
+        }
+
+        internal sealed class Forecast
+        {
+            public int start { get; set; } = -1;
+            public int @base { get; set; } = -1;
+            public int elapsed_ms { get; set; }
+            public int ahead_ms { get; set; }
+            public int pace { get; set; } = -1;
+            public bool? hold { get; set; }
+            public Check prior { get; set; }
+            internal int Pick => hold == true ? @base : pace;
+
+            internal bool Valid(int current)
+            {
+                if (start < 0 || start > @base || @base > current || current == 100 ||
+                    !hold.HasValue || elapsed_ms is < 5000 or > 5650 || ahead_ms is < 1 or > 5000 ||
+                    ahead_ms == 5000 && @base != current ||
+                    pace != Math.Min(100, @base + ((@base - start) * 5000 + elapsed_ms / 2) / elapsed_ms)) return false;
+                if (prior == null) return hold == false;
+                if (!prior.hold.HasValue || prior.start != start || prior.observed != @base ||
+                    prior.pace < prior.start || prior.pace > 100 || prior.elapsed_ms != elapsed_ms) return false;
+                int steady = @base - start, moving = Math.Abs(@base - prior.pace);
+                return hold == (steady < moving || steady == moving && prior.hold == true);
+            }
+        }
+
+        internal bool Valid(Reading r, int width, int height)
+        {
+            if (labels?.Length != 3 || labels.Any(i => i < 1 || i > r.labels.Length || r.spatial.anchors[i-1].seen < 2)) return false;
+            var a = r.labels[labels[0]-1];
+            var b = r.labels[labels[1]-1];
+            var v = r.labels[labels[2]-1];
+            int bottom = Math.Max(a.bottom, b.bottom);
+            if (!a.text.Equals("overall", StringComparison.OrdinalIgnoreCase) ||
+                !b.text.Equals("damage", StringComparison.OrdinalIgnoreCase) ||
+                r.spatial.anchors[labels[1]-1].right_of != labels[0] ||
+                a.left * 3 < 2 * width || a.top * 2 < height || b.bottom * 10 >= 9 * height ||
+                v.top < bottom || (v.top - bottom) * 10 > height || v.bottom * 10 > 9 * height ||
+                v.left * 3 < 2 * width || v.left + v.right < 2 * a.left || v.left + v.right > 2 * b.right ||
+                !IsCounter(v.text) || !v.text.EndsWith("%", StringComparison.Ordinal)) return false;
+            Percent = int.Parse(v.text.Substring(0, v.text.Length - 1), System.Globalization.CultureInfo.InvariantCulture);
+            return window == null || window.Valid(Percent);
+        }
+    }
+
     internal sealed class FieldContext
     {
         public string phase { get; set; }
@@ -153,8 +213,9 @@ internal sealed class WindowTextReader : IDisposable
         public int? planning_ms { get; set; }
         public int pitch_tenths { get; set; }
         public int[] quantities { get; set; }
+        public FieldMeter meter { get; set; }
 
-        internal bool ValidFor(Reading r, int height)
+        internal bool ValidFor(Reading r, int width, int height)
         {
             if (words == null || quantities == null || quantities.Length > 32 ||
                 pitch_tenths != 0 && pitch_tenths is < 295 or > 870 ||
@@ -174,6 +235,8 @@ internal sealed class WindowTextReader : IDisposable
             };
             var used = new System.Collections.Generic.HashSet<int>();
             if (!references || words.Concat(quantities).Any(i => i < 1 || i > r.labels.Length || !used.Add(i)) ||
+                meter != null && (phase != "battle" || !meter.Valid(r, width, height) ||
+                    meter.labels.Any(i => !used.Add(i)) || words.Any(i => r.spatial.anchors[i-1].seen < 2)) ||
                 phase == "prompt" && words[0] != r.spatial.cue_word ||
                 planning_ms.HasValue && words.Any(i => r.spatial.anchors[i-1].seen < 2)) return false;
             int edge = 0;
@@ -190,7 +253,8 @@ internal sealed class WindowTextReader : IDisposable
         }
 
         internal bool Visible(Word[] labels, System.Collections.Generic.ICollection<Word> current) =>
-            words.All(i => current.Contains(labels[i-1])) && quantities.All(i => current.Contains(labels[i-1]));
+            words.All(i => current.Contains(labels[i-1])) && quantities.All(i => current.Contains(labels[i-1])) &&
+            (meter == null || meter.labels.All(i => current.Contains(labels[i-1])));
     }
 
     internal sealed class Field
@@ -351,7 +415,7 @@ internal sealed class WindowTextReader : IDisposable
             if (reply.status == "observed")
             {
                 ValidateLayout(r, frame);
-                if (r.field?.context?.ValidFor(r, frame.Height) == false) throw new InvalidDataException();
+                if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false) throw new InvalidDataException();
             }
             else if (r.spatial != null) throw new InvalidDataException();
             prior = reply.status == "observed" ? frame : null;
