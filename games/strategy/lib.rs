@@ -4,8 +4,12 @@
 // no handles and cannot open files, call a model or dispatch controls.
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+#[cfg(test)]
+mod palette;
 mod planner;
 pub mod ruler;
+pub mod sensor;
+mod silhouette;
 pub mod timeline;
 use self::planner::{rank, Choice, Routes};
 use self::ruler::Ruler;
@@ -36,7 +40,7 @@ pub struct Frame {
     pub edge: Vec<[u16; 3]>,
     /// [left, right, vertical contrast votes] in the inventory strip.
     pub rails: Vec<[u16; 3]>,
-    /// 96 x 44 cells. Little-endian byte counts of ground, texture, rim and contrast per 10 x 10 block.
+    /// 96 x 44 cells. Little-endian counts of flat, textured, red and high-contrast pixels per 10 x 10 block.
     pub cells: Vec<u32>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,9 +254,9 @@ fn features(f: &Frame) -> Vec<Blob> {
         for x in 0..W {
             let v = f.cells[y * W + x];
             if v != 0 && active(x, y) {
-                let [ground, edge, red, dark] = v.to_le_bytes().map(u32::from);
-                if edge >= 12 && ground < 89 && red < 70 {
-                    line += edge.min(72) * 2 + dark.min(60) + (100 - ground) / 3;
+                let [flat, edge, red, contrast] = v.to_le_bytes().map(u32::from);
+                if edge >= 12 && flat < 89 && red < 70 {
+                    line += edge.min(72) * 2 + contrast.min(60) + (100 - flat) / 3;
                 }
             }
             let idx = (y + 1) * (W + 1) + x + 1;

@@ -15,7 +15,7 @@ pub(super) struct Plan {
 #[derive(Debug, Default)]
 pub(super) struct Routes {
     pub(super) selected: Option<Plan>,
-    reason: Reason,
+    pub(super) reason: Reason,
     pub(super) greedy: Option<Plan>,
     pub(super) best: Option<Plan>,
     pub(super) alternatives: Vec<Plan>,
@@ -45,10 +45,10 @@ fn friction(from: Point, to: Point, c: &[u32]) -> u32 {
     for k in 1..13 {
         let cell = |i: usize| (usize::from(from[i]) * (14 - k) + usize::from(to[i]) * k) / 140;
         let v = c[cell(1) * W + cell(0)];
-        let [grass, edges, _red, dark] = v.to_le_bytes();
+        let [flat, edges, _red, contrast] = v.to_le_bytes();
         extra += if v == 0 {
             16
-        } else if dark > 32 && grass < 30 {
+        } else if contrast > 32 && flat < 30 {
             9
         } else if edges > 46 {
             6
@@ -271,14 +271,15 @@ impl Choice {
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Reason {
+#[repr(u32)]
+pub(super) enum Reason {
     #[default]
-    NoChoice,
-    New,
-    Stable,
-    Margin,
-    Changed,
-    Fallback,
+    NoChoice = 0,
+    New = 1,
+    Stable = 2,
+    Margin = 3,
+    Changed = 4,
+    Fallback = 5,
 }
 fn retain(incumbent: Option<Plan>, challenger: Option<Plan>) -> (Option<Plan>, Reason) {
     match (incumbent, challenger) {
