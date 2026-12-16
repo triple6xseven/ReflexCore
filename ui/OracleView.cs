@@ -50,6 +50,7 @@ public sealed partial class StudioWindow
         VisionFrameSession session;
         VisionFrameDispatch delivery;
         VisionFrameInfo displayed;
+        VisionWindowSource scanSource;
         WriteableBitmap pixels;
 
         internal OracleView(StudioWindow studio)
@@ -126,7 +127,7 @@ public sealed partial class StudioWindow
             UpdateButtons();
         }
 
-        internal void Scout(VisionWindowSource expected)
+        internal void Scout(VisionWindowSource expected, DateTime? singleScan)
         {
             if (studio.active != OraclePage || session != null || expected == null) return;
             Refresh();
@@ -143,7 +144,19 @@ public sealed partial class StudioWindow
             read.IsChecked = true;
             light.IsChecked = true;
             compare.IsChecked = true;
+            if (singleScan.HasValue && GlobalStop(singleScan.Value))
+            {
+                Clear("Scan cancelled by global stop.");
+                return;
+            }
             Start();
+            if (singleScan.HasValue && session != null)
+            {
+                scanSource = expected;
+                started = singleScan.Value;
+                read.IsEnabled = inspect.IsEnabled = compare.IsEnabled = light.IsEnabled = false;
+                state.Text = "Scout · One reading";
+            }
         }
 
         void UpdateButtons()
@@ -200,6 +213,11 @@ public sealed partial class StudioWindow
 
         void Finish(string reason, OperationalEvent result)
         {
+            if (scanSource != null)
+            {
+                scanSource = null;
+                read.IsEnabled = inspect.IsEnabled = compare.IsEnabled = light.IsEnabled = true;
+            }
             StopReading(true);
             delivery?.Dispose();
             delivery = null;
@@ -239,13 +257,55 @@ public sealed partial class StudioWindow
             }
         }
 
+        bool GlobalStop(DateTime since) =>
+            File.GetLastWriteTimeUtc(System.IO.Path.Combine(studio.projectRoot, "data", "bridge", "global-stop.signal")) >= since;
+
+        // A manual Scan only may fall back to a single observation. No pixels,
+        // labels, score, input ticket or plan cross back to Strategy Games.
+        void EndScan(string scene, int plans = 0, int quantities = 0)
+        {
+            var expected = scanSource;
+            if (GlobalStop(started))
+            {
+                Finish("Scan cancelled by global stop.", OperationalEvent.VisionGlobalStop);
+                return;
+            }
+            Finish($"Scout snapshot · {scene} · No input sent.", OperationalEvent.VisionStopped);
+            studio.gameX?.ShowScan(expected, scene, plans, quantities);
+        }
+
+        void ReadScene()
+        {
+            if (readerFailed) { EndScan("Text reader unavailable"); return; }
+            var reading = reader?.Result;
+            var field = reading?.field;
+            if (field == null || drawn == null || drawn != reader.Evidence || !drawn.IsFresh(500) ||
+                forecast.Visibility != Visibility.Visible || !session.IsCurrentFrame(displayed, FreshMs)) return;
+            var scene = field.context?.phase switch
+            {
+                "army" => "Army screen",
+                "searching" => "Looking for a field",
+                "battle" => "Battle in progress",
+                "preparation" => "Preparation",
+                "result" => "Result screen",
+                "replay" => "Replay",
+                "prompt" => "Prompt visible",
+                _ when field.estimates != null => "Field observed",
+                _ => null
+            };
+            if (scene == null || field.context == null || !field.context.Visible(reading.labels, shown)) return;
+            if (field.context.phase != "prompt" &&
+                field.context.words.Any(i => reading.spatial.anchors[i-1].seen < 2)) return;
+            EndScan(scene, field.estimates?.reviewed ?? 0, field.context.quantities.Length);
+        }
+
         void UpdateFrame()
         {
             var now = clock.ElapsedMilliseconds;
             if (now >= nextStop)
             {
                 nextStop = now + 250;
-                if (File.GetLastWriteTimeUtc(System.IO.Path.Combine(studio.projectRoot, "data", "bridge", "global-stop.signal")) >= started)
+                if (GlobalStop(started))
                 {
                     Finish("Observation stopped by global stop.", OperationalEvent.VisionGlobalStop);
                     return;
@@ -261,6 +321,7 @@ public sealed partial class StudioWindow
                 _ => (OperationalEvent?)null
             };
             if (failure.HasValue) { Finish(session.Status, failure.Value); return; }
+            if (scanSource != null && now >= 6000) { EndScan("No stable scene in six seconds"); return; }
             if (now - lastSample >= 1000)
             {
                 if (session.TryReadUsage(out double cpu, out long bytes))
@@ -310,9 +371,10 @@ public sealed partial class StudioWindow
                 return;
             }
             ExpireText();
-            state.Text = "Live";
+            state.Text = scanSource == null ? "Live" : "Scout · One reading";
             frame.Text = $"Frame {sequence}  ·  Generation {displayed.Generation}  ·  Age {displayed.AgeMilliseconds:0} ms";
             geometry.Text = $"Client {size} at {size.Dpi} DPI  →  {displayed.Width} × {displayed.Height} px  ·  {100d * displayed.Width / size.Width:0.#}% scale";
+            if (scanSource != null) ReadScene();
         }
     }
 }

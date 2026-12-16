@@ -104,7 +104,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetAutomationId(scout, "Scout new village");
             startBar.Children.Add(scout);
             Add(startBar, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
-            Add(startBar, "Scan only", GameXAction.Check, "Read this window without reconnecting, moving the mouse or calling a model.");
+            Add(startBar, "Scan only", GameXAction.Check, "Read this window once. If the private reader cannot start after session verification, Scout checks the same window for up to six seconds. No game input or model.");
             Add(startBar, "Plan only", GameXAction.Plan, "Compare routes and preview the local decision without sending input. Zoom out first if needed.");
             live = studio.LivingButton("Live view", ShowLive);
             live.Margin = new Thickness(0, 0, 8, 5);
@@ -230,7 +230,9 @@ public sealed partial class StudioWindow
                 (windows.SelectedItem != null || windows.Items.Count == 0);
         }
 
-        void Scout()
+        void Scout() => Scout(null);
+
+        void Scout(DateTime? singleScan)
         {
             if (studio.active != GameXPage || activeRun != null || owner.Armed || scanning ||
                 windows.SelectedItem is not VisionWindowSource source) return;
@@ -242,7 +244,26 @@ public sealed partial class StudioWindow
             // Never translate this navigation into a practice grant. Project
             // Oracle owns the existing read-only session, including Stop.
             studio.SelectPage(OraclePage);
-            studio.oracle?.Scout(source);
+            studio.oracle?.Scout(source, singleScan);
+        }
+
+        internal void ShowScan(VisionWindowSource expected, string scene, int plans, int quantities)
+        {
+            if (studio.active != OraclePage || studio.WindowState == WindowState.Minimized ||
+                activeRun != null || owner.Armed || scanning || !ReferenceEquals(windows.SelectedItem, expected) ||
+                !GameXProfile.Current(expected)) return;
+            studio.SelectPage(GameXPage);
+            if (studio.active != GameXPage) return;
+            state.Text = $"Scout snapshot · {scene} · Capture off";
+            screen.Text = scene;
+            steps.Text = $"Read at {DateTime.Now:HH:mm:ss} · The private reader did not start (GX-94).";
+            if (quantities > 0) steps.Text += $" Repeated counts in {quantities} slots. Partial inventory.";
+            outcome.Text = "Read only";
+            signal.Text = "No game input or score saved.";
+            plan.Text = plans > 0 ? $"Rust compared {plans} plans. Open Scout new village for a live comparison." :
+                "Choose Scout new village to watch for the next field.";
+            summary.Text = "This snapshot does not authorize an attack.";
+            Note(state.Text);
         }
 
         void DrawField(int[][] rows = null, bool partial = false)
@@ -332,6 +353,11 @@ public sealed partial class StudioWindow
                     $"Final averages   {finals.Average(r => r.Stars):0.0} stars   ·   {finals.Average(r => r.Damage):0.0}%";
                 attempts.Text = caution + $"Attempts {group.Length}   ·   Wins {finals.Length - lost}   ·   Losses {lost}   ·   " +
                     $"No final {group.Length - finals.Length}\n{typical}";
+                var evidence = new PracticeForecast(null, false, recent, readings, requests)
+                    .Experience(profile, exercise.SelectedIndex);
+                attempts.Text += $"\nThis profile · {evidence.Linked} plans linked to execution and final score" +
+                    (evidence.Legacy > 0 ? $" · {evidence.Legacy} older results without a request record" : "") +
+                    " · No weight updates";
                 var last = group[0];
                 string origin = last.Source == "model" ? $"Local model {last.Plan[6] / 1000.0:0.0}s" : last.Source == "native" ? (last.NativeOnly ? "Rust only" : "Rust fallback") : "No strategy";
                 string plan = last.Plan[0] == 0 ? "" : $"   ·   {last.Plan[0]} {(last.Plan[0] == 1 ? "group" : "groups")}   ·   {last.Confirmed} changes seen";
@@ -535,6 +561,8 @@ public sealed partial class StudioWindow
             var forecast = action is GameXAction.Plan or GameXAction.Play ?
                 new PracticeForecast(attempt, operation.Native, recent, readings, requests) : null;
             int issue = 90;
+            bool recoverScan = false;
+            var requested = DateTime.UtcNow;
             var clock = operation.Clock;
             Buttons();
             long lastEvent = -1, lastScan = -1;
@@ -641,6 +669,7 @@ public sealed partial class StudioWindow
                 {
                     issue = result.Numbers[0];
                     final = result.Text;
+                    recoverScan = result.ReaderUnavailable;
                 }
                 else
                 {
@@ -717,6 +746,7 @@ public sealed partial class StudioWindow
                 }
                 catch (Exception ex) when (BrowserCheckError(ex))
                 {
+                    recoverScan = false;
                     final += " Could not verify the local receipt. Do not retry until you check the result.";
                     ShowAttempts();
                 }
@@ -733,6 +763,11 @@ public sealed partial class StudioWindow
                 studio.logs.Record(terminal, id, clock.ElapsedMilliseconds);
                 Buttons();
             }
+            // Settle and release the private reader first. Never carry input
+            // authority, a Bridge request or a result into the read-only scan.
+            if (recoverScan && action == GameXAction.Check && !run.IsCancellationRequested &&
+                studio.WindowState != WindowState.Minimized && operation.Profile == profile &&
+                ReferenceEquals(windows.SelectedItem, source)) Scout(requested);
         }
     }
 

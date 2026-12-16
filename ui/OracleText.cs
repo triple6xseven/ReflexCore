@@ -179,10 +179,43 @@ public sealed partial class StudioWindow
             forecast.Visibility = Visibility.Collapsed;
         }
 
+        static string SceneLabel(WindowTextReader.FieldContext context, VisionFrameInfo frame) => context?.phase switch
+        {
+            "army" => "Army screen · Waiting for a field. Scouting does not press Attack.",
+            "searching" => "Looking for a field · No plan yet.",
+            "replay" => "Replay visible · Opening plan hidden.",
+            "result" => "Result screen · Scout does not record scores.",
+            "conflict" => "Conflicting screen cues · Waiting for a clear view.",
+            "prompt" => "Prompt visible · Opening plan cleared.",
+            "closed" => "Opening closed · Start a new observation for the next field.",
+            "battle" => "Battle in progress · Opening plan retired.",
+            "preparation" when context.planning_ms is int ms =>
+                $"Preparing · {Math.Max(0, Math.Floor((ms - frame.AgeMilliseconds) / 1000))}s planning estimate",
+            "preparation" => "Preparing · Start time unknown",
+            _ => ""
+        };
+
         void ShowForecast(VisionFrameInfo frame, WindowTextReader.Field field)
         {
             if (field == null || !frame.IsFresh(500)) { ClearForecast(); return; }
+            var context = field.context;
+            if (context?.Visible(reader.Result.labels, shown) == false ||
+                context?.planning_ms is int cutoff && frame.AgeMilliseconds >= cutoff)
+            {
+                ClearForecast();
+                return;
+            }
             var p = field.estimates;
+            string phase = SceneLabel(context, frame);
+            string counts = "";
+            if (context?.quantities.Length > 0)
+            {
+                counts = "Repeated counts " + string.Join("  ", context.quantities.Take(6)
+                    .Select(n => reader.Result.labels[n-1].text));
+                if (context.quantities.Length > 6) counts += " …";
+                counts += " · Partial";
+            }
+            else if (context?.pitch_tenths > 0) counts = "Bar visible · Counts uncertain";
             routeMap.Show(p?.diagram);
             if (p == null) forecast.ToolTip = null;
             string CompareTo(int baseline, int estimate)
@@ -221,17 +254,31 @@ public sealed partial class StudioWindow
                     $"Estimated work vs one group · Typical {CompareTo(p.single[0], work[0])} · Delayed {CompareTo(p.single[1], work[1])}\n" +
                     summary;
             }
+            else if (phase.Length != 0 && context.phase != "preparation")
+            {
+                forecast.Text = phase;
+                phase = "";
+            }
             else forecast.Text = field.state switch
             {
                 "size" => "Routes need a 16:9 view at least 480 pixels wide.",
                 "late" => "Waiting for a fresh field.",
-                "no_boundary" when ArmyVisible() => "Army screen · Waiting for a field. Scouting does not press Attack.",
+                "no_boundary" when context == null && ArmyVisible() => "Army screen · Waiting for a field. Scouting does not press Attack.",
                 "no_boundary" => "No clear field edge in this view.",
                 "changed" => "Field changed. Checking the new view.",
                 "partial" => "Waiting for a clear edge, visible controls and stable features.",
                 "budget" => "Comparison incomplete. Waiting for the next view.",
                 _ => "Checking the field across three frames…"
             };
+            string status = string.Join("   ·   ", new[] { phase, counts }.Where(s => s.Length > 0));
+            if (status.Length > 0)
+            {
+                forecast.Text = status + "\n" + forecast.Text;
+                forecast.ToolTip = $"{forecast.ToolTip}\nRepeated counts are visible xN labels in measured slots. " +
+                    "They do not identify troop types or the full roster. Planning time is a local bound, not the game timer.";
+            }
+            if (p != null)
+                forecast.ToolTip += "\nDecision source · Local Rust search. No prior result or learned policy applied.";
             forecast.Visibility = Visibility.Visible;
         }
 
@@ -267,7 +314,8 @@ public sealed partial class StudioWindow
                     });
             }
             if (drawn == null) return;
-            if (!drawn.IsFresh(500)) ClearForecast();
+            if (!drawn.IsFresh(500) || reader?.Result?.field?.context?.planning_ms is int cutoff &&
+                drawn.AgeMilliseconds >= cutoff) ClearForecast();
             if (reader == null || displayed == null || !drawn.IsFresh(FreshMs) || !session.CanPresent(drawn) || displayed.Generation != drawn.Generation)
             {
                 ClearBoxes();
@@ -305,7 +353,9 @@ public sealed partial class StudioWindow
                 var words = reader.Result.labels;
                 var matching = words.Where(w => reader.Unchanged(w, data, buffer)).ToList();
                 if (!support.IsFresh(FreshMs) || !session.CanPresent(support)) { ClearBoxes(); return; }
-                bool freshField = reader.Result.field?.estimates == null || reader.SameField(data, buffer);
+                var field = reader.Result.field;
+                bool freshField = (field?.estimates == null && field?.context?.pitch_tenths is null or 0 ||
+                    reader.SameField(data, buffer)) && field?.context?.Visible(words, matching) != false;
                 if (drawn == support && matching.SequenceEqual(shown))
                 {
                     if (!freshField || !support.IsFresh(500)) ClearForecast();

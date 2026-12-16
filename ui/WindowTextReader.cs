@@ -144,8 +144,58 @@ internal sealed class WindowTextReader : IDisposable
             (recovery == null || recovery.ValidFor(this)) && ValidDiagram();
     }
 
+    // ROW2 can attach ordinals into this reply only. No account data,
+    // target coordinates, roster identity or authority to control the game.
+    internal sealed class FieldContext
+    {
+        public string phase { get; set; }
+        public int[] words { get; set; }
+        public int? planning_ms { get; set; }
+        public int pitch_tenths { get; set; }
+        public int[] quantities { get; set; }
+
+        internal bool ValidFor(Reading r, int height)
+        {
+            if (words == null || quantities == null || quantities.Length > 32 ||
+                pitch_tenths != 0 && pitch_tenths is < 295 or > 870 ||
+                quantities.Length != 0 && pitch_tenths == 0 ||
+                planning_ms.HasValue && (phase != "preparation" || planning_ms is < 0 or > 28500) ||
+                phase is not ("unknown" or "preparation") && r.field.estimates != null)
+                return false;
+            bool references = phase switch
+            {
+                "army" => words.Length == 3,
+                "searching" or "preparation" or "battle" or "result" => words.Length == 2,
+                "replay" or "prompt" => words.Length == 1,
+                "closed" => words.Length is 0 or 2,
+                "conflict" => words.Length is >= 3 and <= 12,
+                "unknown" => words.Length == 0,
+                _ => false
+            };
+            var used = new System.Collections.Generic.HashSet<int>();
+            if (!references || words.Concat(quantities).Any(i => i < 1 || i > r.labels.Length || !used.Add(i)) ||
+                phase == "prompt" && words[0] != r.spatial.cue_word ||
+                planning_ms.HasValue && words.Any(i => r.spatial.anchors[i-1].seen < 2)) return false;
+            int edge = 0;
+            foreach (int i in quantities)
+            {
+                var w = r.labels[i-1];
+                if (r.spatial.anchors[i-1].seen < 2 || w.left < edge ||
+                    w.top * 540 < 440 * height || w.bottom * 540 > 529 * height ||
+                    !IsCounter(w.text) || w.text.Length > 4 || w.text.EndsWith("%", StringComparison.Ordinal) ||
+                    w.text[1] == '0') return false;
+                edge = w.right;
+            }
+            return true;
+        }
+
+        internal bool Visible(Word[] labels, System.Collections.Generic.ICollection<Word> current) =>
+            words.All(i => current.Contains(labels[i-1])) && quantities.All(i => current.Contains(labels[i-1]));
+    }
+
     internal sealed class Field
     {
+        public FieldContext context { get; set; }
         public string state { get; set; }
         public Comparison estimates { get; set; }
 
@@ -298,7 +348,11 @@ internal sealed class WindowTextReader : IDisposable
                     Encoding.UTF8.GetByteCount(w.text) > 96 || w.text.Any(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069'))) throw new InvalidDataException();
             if (countersOnly && (r.labels.Any(w => !IsCounter(w.text)) || r.spatial?.cue != null ||
                 (reply.status == "observed" && r.scale != 1))) throw new InvalidDataException();
-            if (reply.status == "observed") ValidateLayout(r, frame);
+            if (reply.status == "observed")
+            {
+                ValidateLayout(r, frame);
+                if (r.field?.context?.ValidFor(r, frame.Height) == false) throw new InvalidDataException();
+            }
             else if (r.spatial != null) throw new InvalidDataException();
             prior = reply.status == "observed" ? frame : null;
             priorCount = r.labels.Length;
@@ -416,7 +470,7 @@ internal sealed class WindowTextReader : IDisposable
     // distributed patches on the actual presented frame, without retaining it.
     internal bool SameField(VisionFrameInfo live, byte[] bgra)
     {
-        if (Result?.field?.estimates == null || Evidence == null || Evidence.Capture != live.Capture ||
+        if (Result?.field == null || Evidence == null || Evidence.Capture != live.Capture ||
             Evidence.Generation != live.Generation || Evidence.Sequence > live.Sequence ||
             !Evidence.IsFresh(500) || !live.IsFresh(500) || Evidence.Width != live.Width ||
             Evidence.Height != live.Height || Evidence.Stride != live.Stride) return false;

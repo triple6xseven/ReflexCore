@@ -270,6 +270,8 @@ internal sealed class GameXUpdate
     internal int[] Numbers;
     internal int[][] Map;
     internal int Exercise;
+    // Local to the strict decoder. A worker cannot request that Studio open Scout.
+    internal bool ReaderUnavailable;
 }
 
 // One-way status only. The coarse 30 by 16 display cannot instruct the pointer.
@@ -518,6 +520,7 @@ internal sealed class GameXContract
                 break;
             default: throw new InvalidDataException();
         }
-        return new GameXUpdate { Kind = kind, Text = text, Numbers = v, Exercise = exercise };
+        return new GameXUpdate { Kind = kind, Text = text, Numbers = v, Exercise = exercise,
+            ReaderUnavailable = action == GameXAction.Check && kind == "blocked" && phase == 2 && v[0] == 94 };
     }
 }
