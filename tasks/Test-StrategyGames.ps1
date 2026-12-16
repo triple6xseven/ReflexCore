@@ -1,8 +1,9 @@
 [CmdletBinding()]
-param([string]$Assembly = "$PSScriptRoot\..\ui\bin\Release\net48\ReflexCore.Studio.dll",
+param([string]$Assembly,
       [Parameter(Mandatory)][string]$Scratch)
 # Typed receipts and local history only. No private profile, input, model or game.
 $ErrorActionPreference='Stop'
+if (!$Assembly) { $Assembly = Join-Path $PSScriptRoot '..\ui\bin\Release\net48\ReflexCore.Studio.dll' }
 $root=[IO.Path]::GetFullPath($Scratch)
 if(Test-Path -LiteralPath $root){throw 'Use a new fixture directory.'}
 $asm=[Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($Assembly))
@@ -264,6 +265,14 @@ try{
     $begin=$visual.GetMethod('Begin',$instance)
     $begin.Invoke($live,@($true,$false))
     function Read-Step([string]$Name){$visual.GetProperty($Name,$instance).GetValue($live)}
+    # The forecast consumes existing typed events and cannot create evidence.
+    $forecastType=$asm.GetType('ReflexCore.Studio.PracticeForecast',$true)
+    $intentType=$asm.GetType('ReflexCore.Studio.PracticeIntent',$true)
+    $indexType=[Collections.Generic.Dictionary`2].MakeGenericType([Guid],$intentType)
+    $forecast=$forecastType.GetConstructors($instance)[0].Invoke(@($newTrial,$false,
+        [Array]::CreateInstance($trialType,0),[Array]::CreateInstance($state,0),[Activator]::CreateInstance($indexType)))
+    $notify=$forecastType.GetMethod('Observe',$instance)
+    $message=$forecastType.GetProperty('Text',$instance)
     $flow=New-Request Play 2
     foreach($line in (@('field 2')+@(New-Board)+@('routes 75 54 100','thinking','ranked 2 0 0 1 1 1 0')+
         @(New-Board 3)+@('executing','wave 1 10','applied 5','ended 7'))){
@@ -272,6 +281,18 @@ try{
             $event.GetField('Profile',$instance).SetValue($change,('A'*24))
             $observe.Invoke($newTrial,@($change))
             $visual.GetMethod('Observe',$instance).Invoke($live,@($change))
+            $notify.Invoke($forecast,@($change,0L))
+            if($line -eq 'applied 5'){
+                if($message.GetValue($forecast) -notlike '*No comparable*'){throw 'Invented a prior result.'}
+                foreach($n in 1..4){
+                    $point=Send-Receipt $flow ("progress 0 "+($n*5))
+                    $notify.Invoke($forecast,@($point,[long]($n*1000)))
+                    if($n -lt 4 -and $message.GetValue($forecast) -like '*pace*'){throw 'Too few samples for a projection.'}
+                }
+                if($message.GetValue($forecast) -notlike '*~16s*pace*'){throw 'Visible pace was lost.'}
+                $forecastType.GetMethod('Expire',$instance).Invoke($forecast,@(17000L))
+                if($message.GetValue($forecast) -like '*pace*'){throw 'A stale estimate was retained.'}
+            }
             if($line -like 'ranked *' -and ((Read-Step Stage) -ne 1 -or (Read-Step Comparison) -notlike 'Rust chose 2 groups*21 below*')){
                 throw 'Native comparison did not reflect the closest alternative.'
             }

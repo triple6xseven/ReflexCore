@@ -1,0 +1,267 @@
+//! Two plausible movement rules and one delayed group at a time.
+//! All work is relative to the same observation. No scores, units, seconds,
+//! target identities or input geometry can be inferred from these estimates.
+use super::planner::{friction, Choice, Plan};
+use super::{dist, site_xy, Blob, Evidence, Point, Site};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Projection {
+    pub shares: [u8; 4],
+    pub nominal: u32,
+    pub slow: u32,
+    pub sites: [u32; 16],
+}
+
+#[derive(Debug)]
+pub struct Outlook {
+    pub greedy: Projection,
+    pub beam: Projection,
+    pub robust: Projection,
+    pub selected: Projection,
+    pub retained: bool,
+    pub reviewed: u16,
+    pub capped: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Loss {
+    // First protect against stranded groups. Then prefer faster typical
+    // clearance and earlier coverage of the visible features.
+    tail: u32,
+    normal: u32,
+    area: u32,
+}
+
+struct Model {
+    n: usize,
+    // Source rows are all features followed by the admissible entry sites.
+    // Columns are features. The two costs describe alternate movement rules.
+    legs: Vec<[u16; 2]>,
+    work: Vec<u16>,
+}
+
+impl Model {
+    fn new(
+        points: &[Blob],
+        sites: &[Site],
+        cells: &[u32],
+        expired: &impl Fn() -> bool,
+    ) -> Option<Self> {
+        let n = points.len();
+        if !(4..=80).contains(&n) || !(1..=64).contains(&sites.len()) {
+            return None;
+        }
+        let mut legs = Vec::with_capacity(n * (n + sites.len()));
+        // A wide visible patch requires more work than a small one in both
+        // scenarios. No classification of the patch as a building is assumed.
+        let work = points.iter().map(|p| p.width).collect();
+        for from in points.iter().map(|p| p.at).chain(sites.iter().map(site_xy)) {
+            if expired() {
+                return None;
+            }
+            for b in points {
+                let d = dist(from, b.at);
+                let extra = friction(from, b.at, cells);
+                legs.push([d as u16, (d + d / 5 + extra) as u16]);
+            }
+        }
+        Some(Self { n, legs, work })
+    }
+
+    // Each group advances from its last serviced feature. Reserve a destination
+    // once, so several groups cannot all receive credit for the same work.
+    fn finish(&self, plan: &Plan, rough: bool, late: Option<usize>) -> (u32, u32) {
+        let mut from = plan.at.map(|x| self.n.saturating_add(x));
+        let mut ready = [0u32, 12, 24];
+        let mut remaining = (1u128 << self.n) - 1;
+        let mut area = 0;
+        let mut finished = 0;
+        // A group keeps its next nearest patch until another group claims
+        // it. The earliest arrival wins, not simply the first idle group.
+        let mut next = [None; 3];
+        if let Some(i) = late {
+            // Stress test an extra delay equal to that group's first leg.
+            ready[i] += self.legs[from[i] * self.n..][..self.n]
+                .iter()
+                .map(|pair| u32::from(pair[usize::from(rough)]))
+                .min()
+                .unwrap();
+        }
+        while remaining != 0 {
+            let mut first = (u32::MAX, usize::MAX, usize::MAX);
+            for g in 0..plan.count {
+                let (travel, dst) = *next[g].get_or_insert_with(|| {
+                    let start = from[g] * self.n;
+                    let mut candidates = remaining;
+                    let mut best = (u16::MAX, usize::MAX);
+                    while candidates != 0 {
+                        let i = candidates.trailing_zeros() as usize;
+                        candidates &= candidates - 1;
+                        best = best.min((self.legs[start + i][usize::from(rough)], i));
+                    }
+                    best
+                });
+                first = first.min((ready[g] + u32::from(travel), g, dst));
+            }
+            let (arrival, g, dst) = first;
+            for x in &mut next[..plan.count] {
+                if x.is_some_and(|(_, i)| i == dst) {
+                    *x = None;
+                }
+            }
+            remaining &= !(1u128 << dst);
+            from[g] = dst;
+            // Relative service cost, not a prediction of game damage.
+            let load = u32::from(self.work[dst]) * 100;
+            let available = u32::from(plan.shares[g]);
+            ready[g] = arrival + load.div_ceil(available);
+            finished = finished.max(ready[g]);
+            area += ready[g];
+        }
+        (finished, area)
+    }
+
+    fn evaluate(&self, plan: &Plan, expired: &impl Fn() -> bool) -> Option<Loss> {
+        if expired() {
+            return None;
+        }
+        let (normal, area) = self.finish(plan, false, None);
+        let mut tail = normal;
+        for late in std::iter::once(None).chain((0..plan.count).map(Some)) {
+            if expired() {
+                return None;
+            }
+            tail = tail.max(self.finish(plan, true, late).0);
+        }
+        (!expired()).then_some(Loss { tail, normal, area })
+    }
+}
+
+fn describe(plan: Plan, loss: Loss, positions: &[Site]) -> Projection {
+    let mut sites = [0; 16];
+    for &k in &plan.at[..plan.count] {
+        let [x, y]: Point = site_xy(&positions[k]);
+        sites[usize::from((y - 40) / 25)] |= 1 << ((x - 100) / 25);
+    }
+    let [a, b, c] = plan.shares;
+    Projection {
+        shares: [a, b, c, plan.reserve],
+        nominal: loss.normal,
+        slow: loss.tail,
+        sites,
+    }
+}
+
+impl Evidence {
+    // Only the owner of the current view calls this. Keep the two frozen
+    // baselines intact. A partial rollout never outranks a completed one.
+    pub(super) fn project(
+        &self,
+        cells: &[u32],
+        start: Instant,
+        budget: Duration,
+        previous: Option<&Choice>,
+    ) -> Option<(Outlook, Plan)> {
+        let greedy = self.routes.greedy?;
+        let beam = self.routes.best?;
+        let expired = || start.elapsed() >= budget;
+        let model = Model::new(&self.points, &self.sites, cells, &expired)?;
+        let first = model.evaluate(&greedy, &expired)?;
+        let normal = if greedy == beam {
+            first
+        } else {
+            model.evaluate(&beam, &expired)?
+        };
+        let mut selected = (first, greedy).min((normal, beam));
+
+        let mut capped = self.routes.limited;
+        // Reconsider imbalanced fronts as well as the best static split.
+        // Never spend the reserve or add a new site during this comparison.
+        let mut evaluated = vec![(first, greedy)];
+        if greedy != beam {
+            evaluated.push((normal, beam));
+        }
+        let mut prior = None;
+        if let Some(p) = previous.and_then(|x| x.rebind(&self.points, &self.sites)) {
+            prior = evaluated
+                .iter()
+                .copied()
+                .find(|(_, e)| e.at == p.at && e.shares == p.shares);
+            if prior.is_none() {
+                if let Some(loss) = model.evaluate(&p, &expired) {
+                    prior = Some((loss, p));
+                    evaluated.push((loss, p));
+                    if loss < selected.0 {
+                        selected = (loss, p);
+                    }
+                } else {
+                    capped = true;
+                }
+            }
+        }
+        'plans: for proposal in self
+            .routes
+            .shortlist
+            .iter()
+            .chain(&self.routes.alternatives)
+            .chain(self.routes.selected.iter())
+        {
+            let mut split = *proposal;
+            // The static planner keeps one split per ordering. Recovery and
+            // uneven demand can instead favor a leading group on either side.
+            let lead = match split.count {
+                2 => [split.shares.iter().sum::<u8>() - 30, 30, 0],
+                3 => [split.shares.iter().sum::<u8>() - 45, 25, 20],
+                _ => split.shares,
+            };
+            for k in 0..=split.count * 2 {
+                split.shares = proposal.shares;
+                if k < split.count * 2 {
+                    if k >= split.count {
+                        split.shares = lead;
+                    }
+                    split.shares[..split.count].rotate_left(k % split.count);
+                } else {
+                    let available = 100 - split.reserve;
+                    split.shares[..split.count].fill(available / split.count as u8);
+                    split.shares[0] += available % split.count as u8;
+                }
+                if evaluated
+                    .iter()
+                    .any(|(_, e)| e.at == split.at && e.shares == split.shares)
+                {
+                    continue;
+                }
+                let Some(loss) = model.evaluate(&split, &expired) else {
+                    capped = true;
+                    break 'plans;
+                };
+                evaluated.push((loss, split));
+                // The old cost belongs to the original split. Use only the
+                // measured loss and deterministic site order for new splits.
+                if loss < selected.0 {
+                    selected = (loss, split);
+                }
+            }
+        }
+        // Reject marginal changes only after re-binding and re-scoring the
+        // previous split against this frame, including every slowdown.
+        let retained = prior.filter(|(loss, _)| {
+            loss.tail * 95 <= selected.0.tail * 100 && loss.normal * 95 <= selected.0.normal * 100
+        });
+        let choice = retained.unwrap_or(selected);
+        Some((
+            Outlook {
+                greedy: describe(greedy, first, &self.sites),
+                beam: describe(beam, normal, &self.sites),
+                robust: describe(selected.1, selected.0, &self.sites),
+                selected: describe(choice.1, choice.0, &self.sites),
+                retained: retained.is_some(),
+                reviewed: evaluated.len() as u16,
+                capped,
+            },
+            choice.1,
+        ))
+    }
+}

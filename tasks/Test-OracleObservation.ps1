@@ -76,7 +76,7 @@ try {
     if ($child.ExitCode -ne 0) { throw $errors.GetAwaiter().GetResult() }
     $witness = $response.GetAwaiter().GetResult() | ConvertFrom-Json
     if ($CheckLabels -and (!$witness.recognize -or $witness.firstOcrMs -lt 0 -or $witness.trackedMs -lt $witness.firstOcrMs -or
-        $witness.coverage -lt 90 -or !$witness.heldPrompt -or !$witness.verifiedCounters -or !$witness.fieldReview)) {
+        $witness.coverage -lt 90 -or !$witness.heldPrompt -or !$witness.verifiedCounters -or !$witness.fieldReview -or !$witness.compared)) {
         throw 'Missing recognition, spatial readback, prompt recovery, counter readback or field review'
     }
     if (!$witness.start -or !$witness.paint -or !$witness.resized -or !$witness.hidden -or

@@ -56,6 +56,8 @@ public sealed partial class StudioWindow
         readonly TextBlock attempts = Detail("");
         readonly TextBlock receipt = Detail("", 12);
         PracticeAttempt[] recent = Array.Empty<PracticeAttempt>();
+        PracticeRecord[] readings = Array.Empty<PracticeRecord>();
+        Dictionary<Guid, PracticeIntent> requests = new();
         readonly TextBlock legend = Detail("", 12);
         readonly Viewbox diagram;
         readonly PracticeMap map = new() { Width = 330, Height = 176 };
@@ -184,6 +186,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(outcome, "Observed practice result");
             AutomationProperties.SetName(saved, "Local practice results");
             AutomationProperties.SetName(plan, "Local practice strategy");
+            AutomationProperties.SetName(earlier, "Outcome estimate");
             foreach (var label in new[] { state, screen, outcome, saved, plan })
                 label.SetBinding(AutomationProperties.HelpTextProperty, new System.Windows.Data.Binding("Text") { Source = label });
             windows.SelectionChanged += (_, _) => { if (!scanning) ResetWindow(); Buttons(); };
@@ -260,6 +263,7 @@ public sealed partial class StudioWindow
             {
                 string path = PracticeRecord.Location;
                 var records = PracticeRecord.Load(path);
+                readings = records.ToArray();
                 var lines = new List<string>();
                 for (int p = 1; p <= names.Length; p++)
                 {
@@ -276,6 +280,7 @@ public sealed partial class StudioWindow
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
                                        ArgumentException or System.Security.SecurityException)
             {
+                readings = Array.Empty<PracticeRecord>();
                 saved.Text = "Local history unavailable. Check the existing results file before saving more readings.";
             }
         }
@@ -288,6 +293,7 @@ public sealed partial class StudioWindow
                 var rows = PracticeAttempt.Load(path);
                 var intents = PracticeIntent.Load(PracticeIntent.Location);
                 var index = intents.ToDictionary(r => r.Run);
+                requests = index;
                 recent = rows.Where(r => !index.TryGetValue(r.Run, out var intent) || intent.Bound(r)).ToArray();
                 var unresolved = intents.Count(i => (exercise.SelectedIndex <= 0 || i.Choice == 0 || i.Choice == exercise.SelectedIndex)
                     && !recent.Any(r => i.Run == r.Run));
@@ -332,6 +338,7 @@ public sealed partial class StudioWindow
                                        ArgumentException or System.Security.SecurityException)
             {
                 recent = Array.Empty<PracticeAttempt>();
+                requests = new();
                 attempts.Text = "Attempt history unavailable. Score history remains separate.";
                 receipt.Text = "";
             }
@@ -437,17 +444,6 @@ public sealed partial class StudioWindow
             if (update.Kind == "board")
             {
                 DrawField(update.Map);
-                if (!update.Map.Any(row => row[4] != 0))
-                {
-                    string key = PracticeAttempt.Fingerprint(update);
-                    var records = recent.Where(r => r.Final && r.Profile == update.Profile &&
-                        r.Exercise == update.Exercise && r.Layout == key).ToArray();
-                    if (records.Length > 0)
-                    {
-                        var best = records.OrderByDescending(r => r.Stars).ThenByDescending(r => r.Damage).First();
-                        earlier.Text = $"Similar view · {records.Length} final screens · Best {best.Stars}/3, {best.Damage}%";
-                    }
-                }
                 steps.Text = $"{v[1]} entry points  ·  {v[2]:N0} combinations  ·  {v[3] / 1000.0:0.0} ms in Rust\n" +
                     (!update.Map.Any(row => row[4] != 0) ? "3 route options, one per group count." : "Selected entries are circled.");
                 if (v[4] == 1) steps.Text += " Matched the earlier practice notes.";
@@ -511,6 +507,8 @@ public sealed partial class StudioWindow
             var source = windows.SelectedItem as VisionWindowSource;
             bool input = action is not (GameXAction.Check or GameXAction.Plan);
             var attempt = operation.Attempt;
+            var forecast = action is GameXAction.Plan or GameXAction.Play ?
+                new PracticeForecast(attempt, operation.Native, recent, readings, requests) : null;
             int issue = 90;
             var clock = operation.Clock;
             Buttons();
@@ -522,6 +520,11 @@ public sealed partial class StudioWindow
             {
                 if (!run.IsCancellationRequested)
                 {
+                    if (forecast != null)
+                    {
+                        forecast.Expire(clock.ElapsedMilliseconds);
+                        earlier.Text = forecast.Text;
+                    }
                     stop.Content = $"Stop  {clock.Elapsed.Minutes}:{clock.Elapsed.Seconds:00}";
                     if (lastEvent >= 0)
                         signal.Text = $"Last event   {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago" +
@@ -557,6 +560,8 @@ public sealed partial class StudioWindow
                 signal.Text = "Just updated";
                 hasPlan |= update.Kind is "plan" or "ranked";
                 fullMap |= update.Kind == "board";
+                forecast?.Observe(update, lastEvent);
+                if (forecast != null) earlier.Text = forecast.Text;
                 ShowProgress(update, id, input);
             }
             try
@@ -687,6 +692,11 @@ public sealed partial class StudioWindow
                 {
                     final += " Could not verify the local receipt. Do not retry until you check the result.";
                     ShowAttempts();
+                }
+                if (forecast != null)
+                {
+                    forecast.Finish(reading, run.IsCancellationRequested || issue != 0);
+                    earlier.Text = forecast.Text;
                 }
                 presentation.End(run.IsCancellationRequested, reading?.Kind == PracticeRecord.Evidence.Final,
                     terminal == OperationalEvent.GameXFinished);

@@ -19,6 +19,7 @@ pub(super) struct Routes {
     pub(super) greedy: Option<Plan>,
     pub(super) best: Option<Plan>,
     pub(super) alternatives: Vec<Plan>,
+    pub(super) shortlist: Vec<Plan>,
     pub(super) sectors: usize,
     pub(super) nodes: u16,
     pub(super) limited: bool,
@@ -39,7 +40,7 @@ fn zone(a: Point, center: Point) -> u8 {
         _ => 7,
     }
 }
-fn friction(from: Point, to: Point, c: &[u32]) -> u32 {
+pub(super) fn friction(from: Point, to: Point, c: &[u32]) -> u32 {
     // Exclude the destination itself. An unobserved cell increases uncertainty.
     let mut extra = 0;
     for k in 1..13 {
@@ -58,6 +59,12 @@ fn friction(from: Point, to: Point, c: &[u32]) -> u32 {
     }
     extra
 }
+fn sectors(points: &[Blob], sites: &[Site]) -> Vec<u8> {
+    let center = std::array::from_fn(|i| {
+        (points.iter().map(|b| usize::from(b.at[i])).sum::<usize>() / points.len()) as u16
+    });
+    sites.iter().map(|s| zone(site_xy(s), center)).collect()
+}
 const LIMIT: u16 = 2048;
 const WIDTH: usize = 9;
 pub(super) fn rank(
@@ -69,10 +76,7 @@ pub(super) fn rank(
     previous: Option<&Choice>,
 ) -> Routes {
     let mut result = Routes::default();
-    let center = std::array::from_fn(|i| {
-        (points.iter().map(|b| usize::from(b.at[i])).sum::<usize>() / points.len()) as u16
-    });
-    let sectors: Vec<_> = sites.iter().map(|s| zone(site_xy(s), center)).collect();
+    let sectors = sectors(points, sites);
     result.sectors = sectors
         .iter()
         .fold(0u8, |mask, &i| mask | (1 << i))
@@ -207,6 +211,11 @@ pub(super) fn rank(
             }
             seen.push(key);
             frontier.push(p.at);
+            // Give each feasible group count a chance in the forward pass.
+            // Static cost alone can discard all the longer multi-stage routes.
+            if frontier.len() <= 3 {
+                result.shortlist.push(*p);
+            }
             winners.push(*p);
             if frontier.len() == WIDTH {
                 break;
@@ -216,6 +225,9 @@ pub(super) fn rank(
         if frontier.len() < WIDTH {
             for p in nodes {
                 if !frontier.contains(&p.at) {
+                    if frontier.len() < 3 {
+                        result.shortlist.push(p);
+                    }
                     frontier.push(p.at);
                 }
                 if frontier.len() == WIDTH {
@@ -247,6 +259,20 @@ impl Choice {
             sites: p.at[..p.count].iter().map(|&i| s[i]).collect(),
             shares: p.shares,
         }
+    }
+    pub(super) fn rebind(&self, points: &[Blob], sites: &[Site]) -> Option<Plan> {
+        let sectors = sectors(points, sites);
+        let at = self.bind(sites, &sectors)?;
+        Some(Plan {
+            at,
+            count: self.sites.len(),
+            shares: self.shares,
+            reserve: 100 - self.shares.iter().sum::<u8>(),
+            // Static metrics are not carried between observations.
+            cost: u32::MAX,
+            uncovered: u8::MAX,
+            longest: u16::MAX,
+        })
     }
     fn bind(&self, sites: &[Site], sectors: &[u8]) -> Option<[usize; 3]> {
         let mut found = [usize::MAX; 3];

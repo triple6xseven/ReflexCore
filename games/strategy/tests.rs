@@ -179,3 +179,62 @@ fn tiny_budget_or_repeated_timestamp_cannot_produce_a_new_plan() {
     f.stamp = field(4).stamp;
     assert_eq!(o.update(&f, BUDGET).phase, Phase::Late);
 }
+
+#[test]
+fn forecast_rechecks_each_approach_and_does_not_spend_the_reserve() {
+    let (mut o, _) = tracked();
+    let (base, outcome) = o.assess(&field(4), BUDGET);
+    let p = outcome.unwrap();
+    assert!(p.reviewed >= 3);
+    assert!(p.robust.slow <= p.beam.slow.min(p.greedy.slow));
+    assert!(p.robust.nominal <= p.robust.slow);
+    assert_eq!(p.selected.shares.iter().sum::<u8>(), 100);
+    assert!(p.selected.shares[3] >= 10);
+    assert_eq!(p.beam.shares, base.shares());
+    assert_eq!(p.selected, p.robust);
+    let (_, next) = o.assess(&field(5), BUDGET);
+    assert!(next.unwrap().retained);
+
+    let mut withdrawn = field(6);
+    withdrawn.sites.retain(|s| s[0] == 761);
+    let (_, reduced) = o.assess(&withdrawn, BUDGET);
+    let reduced = reduced.unwrap();
+    assert_eq!(reduced.selected.shares[1], 0);
+    assert!(!reduced.retained);
+    assert!(o.assess(&field(7), Duration::ZERO).1.is_none());
+}
+
+#[test]
+fn slight_camera_changes_eventually_invalidate_the_original_position() {
+    let (mut o, _) = tracked();
+    for seq in 4..=6 {
+        let mut f = field(seq);
+        for row in &mut f.edge {
+            row[1] += 3 * (seq - 3) as u16;
+            row[2] += 3 * (seq - 3) as u16;
+        }
+        let (e, p) = o.assess(&f, BUDGET);
+        if seq == 6 {
+            assert_eq!(e.phase, Phase::Changed);
+            assert!(p.is_none());
+        } else {
+            assert!(p.is_some());
+        }
+    }
+}
+
+#[test]
+fn a_second_approach_in_the_same_sector_gets_a_forward_comparison() {
+    let mut o = Observer::default();
+    for seq in 1..=3 {
+        let mut f = field(seq);
+        f.sites[1] = [199, 245, 235, 245, 97, 19];
+        let (e, p) = o.assess(&f, BUDGET);
+        if seq == 3 {
+            assert_eq!(e.sectors(), 1);
+            let p = p.unwrap();
+            assert_eq!(p.reviewed, 2);
+            assert_eq!(p.selected.shares[1], 0);
+        }
+    }
+}

@@ -19,6 +19,8 @@ public sealed partial class StudioWindow
         readonly Viewbox overlay = new() { IsHitTestVisible = false, Stretch = Stretch.Uniform };
         readonly TextBlock labels = Detail("", 12);
         readonly TextBlock textStatus = Detail("", 12);
+        readonly TextBlock forecast = Detail("", 13);
+        readonly CheckBox compare = new() { Content = "Compare routes", Visibility = Visibility.Collapsed };
         readonly CheckBox read = new() { Content = "Read text" };
         readonly CheckBox light = new() { Content = "Light on dark", Visibility = Visibility.Collapsed };
         readonly CheckBox counters = new() { Content = "Small counters", Visibility = Visibility.Collapsed };
@@ -29,7 +31,7 @@ public sealed partial class StudioWindow
 
         void AddTextControls(Panel parent)
         {
-            foreach (var toggle in new[] { read, light, counters, inspect })
+            foreach (var toggle in new[] { read, light, counters, compare, inspect })
             {
                 toggle.Margin = new Thickness(0, 0, 12, 0);
                 toggle.VerticalAlignment = VerticalAlignment.Center;
@@ -46,8 +48,10 @@ public sealed partial class StudioWindow
             {
                 StopReading(false);
                 readerFailed = false;
-                if (read.IsChecked != true) inspect.IsChecked = counters.IsChecked = false;
-                inspect.Visibility = counters.Visibility = light.Visibility =
+                if (read.IsChecked != true) inspect.IsChecked = counters.IsChecked = compare.IsChecked = false;
+                compare.IsEnabled = counters.IsChecked != true;
+                counters.IsEnabled = compare.IsChecked != true;
+                compare.Visibility = inspect.Visibility = counters.Visibility = light.Visibility =
                     read.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
                 light.IsEnabled = counters.IsChecked != true;
                 if (read.IsChecked == true)
@@ -55,6 +59,7 @@ public sealed partial class StudioWindow
                 textStatus.Visibility = light.Visibility;
             }
             read.ToolTip = "Read possible words locally. Find a field can send reviewed labels to the local model on request.";
+            compare.ToolTip = "Compare group splits on the visible field under normal and slow movement. Local estimates only. No game input.";
             light.ToolTip = "Isolate bright text on a dark or textured background.";
             counters.ToolTip = "Experimental. Small bright quantities and percentages may be missed or misread. Turn this off to read words and prompts.";
         }
@@ -70,16 +75,57 @@ public sealed partial class StudioWindow
             textStatus.Visibility = labels.Visibility = Visibility.Collapsed;
             Space(stats, textStatus, 3);
             Space(stats, labels, 3);
+            AutomationProperties.SetAutomationId(forecast, "Field outlook");
+            forecast.Visibility = Visibility.Collapsed;
+            Space(stats, forecast, 3);
         }
 
         void ClearBoxes(bool replacing = false)
         {
             ClearLayout(replacing);
+            ClearForecast();
             drawn = null;
             shown.Clear();
             boxes.Children.Clear();
             labels.Text = "";
             labels.Visibility = Visibility.Collapsed;
+        }
+
+        void ClearForecast()
+        {
+            forecast.Text = "";
+            forecast.Visibility = Visibility.Collapsed;
+        }
+
+        void ShowForecast(VisionFrameInfo frame, WindowTextReader.Field field)
+        {
+            if (field == null || !frame.IsFresh(500)) { ClearForecast(); return; }
+            var p = field.estimates;
+            string CompareTo(int baseline, int estimate)
+            {
+                double percent = Math.Round(100.0 * (estimate - baseline) / baseline);
+                return percent == 0 ? "similar" : $"{Math.Abs(percent):0}% {(percent < 0 ? "less" : "more")}";
+            }
+            if (p != null)
+            {
+                string split = string.Join(" / ", p.shares.Take(3).Where(n => n > 0).Select(n => $"{n}%"));
+                string limit = p.limited ? " · Partial search" : "";
+                string pick = p.retained ? "Kept after recheck" : "Proposed split";
+                forecast.Text = $"{pick}  {split}   ·   Reserve {p.shares[3]}%   ·   {p.reviewed} plans{limit}\n" +
+                    $"Estimated work vs one group   ·   Typical {CompareTo(p.single[0],p.selected[0])}   ·   Delayed {CompareTo(p.single[1],p.selected[1])}\n" +
+                    $"Delayed vs beam search   ·   {CompareTo(p.beam[1],p.selected[1])}   ·   Frame {frame.Sequence}   ·   No score prediction";
+            }
+            else forecast.Text = field.state switch
+            {
+                "size" => "Routes need a 16:9 view at least 480 pixels wide.",
+                "late" => "Waiting for a fresh field.",
+                "no_boundary" => "No clear field edge in this view.",
+                "changed" => "Field changed. Checking the new view.",
+                "partial" => "Waiting for a clear edge, visible controls and stable features.",
+                "budget" => "Comparison incomplete. Waiting for the next view.",
+                _ => "Checking the field across three frames…"
+            };
+            forecast.Visibility = Visibility.Visible;
         }
 
         void StopReading(bool reset)
@@ -103,6 +149,7 @@ public sealed partial class StudioWindow
                 session.IsCurrentFrame(displayed, FreshMs))
                 ReadText(displayed, copy);
             if (drawn == null) return;
+            if (!drawn.IsFresh(500)) ClearForecast();
             if (reader == null || displayed == null || !drawn.IsFresh(FreshMs) || !session.CanPresent(drawn) || displayed.Generation != drawn.Generation)
             {
                 ClearBoxes();
@@ -123,7 +170,7 @@ public sealed partial class StudioWindow
             try
             {
                 bool small = counters.IsChecked == true;
-                reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true, small);
+                reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true, small, compare.IsChecked == true);
                 reader.Update(data, buffer);
                 if (reader.Failed) { ReadingUnavailable(reader.Status); return; }
                 var support = reader.Evidence;
@@ -136,7 +183,11 @@ public sealed partial class StudioWindow
                 var words = reader.Result.labels;
                 var matching = words.Where(w => reader.Unchanged(w, data, buffer)).ToList();
                 if (!support.IsFresh(FreshMs) || !session.CanPresent(support)) { ClearBoxes(); return; }
-                if (drawn == support && matching.SequenceEqual(shown)) return;
+                if (drawn == support && matching.SequenceEqual(shown))
+                {
+                    if (!support.IsFresh(500)) ClearForecast();
+                    return;
+                }
                 ClearBoxes(replacing: true);
                 drawn = support;
                 shown.AddRange(matching);
@@ -161,6 +212,7 @@ public sealed partial class StudioWindow
                 string clipped = reader.Result.clipped || reader.Result.rejected > 0 ? " · Partial" : "";
                 textStatus.Text = $"{reader.Status} · Frame {support.Sequence} · {kind}{clipped}";
                 ShowLayout();
+                ShowForecast(support, reader.Result.field);
                 labels.Text = string.Join("   ", shown.Select(w => w.text));
                 labels.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             }

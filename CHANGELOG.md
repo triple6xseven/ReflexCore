@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- Added optional route comparisons to Project Oracle and local outcome estimates to Strategy Games. Matched final screens and current damage readings are separate from hypothetical route costs. The practice controller and its permissions are unchanged.
+
 - Moved the native package, Studio and StudioHost to 0.7.1 Beta 1. The title now identifies the running application independently of the original installer stamp. Windows Preview 6 remains the published alpha.
 - Added the [Game X case study](docs/PROJECT-ORACLE.md#from-one-scan-to-a-verified-result), [three native timings](docs/benchmarks/game-x-strategy-windows.json) and a withheld request. Individual observations cover two calibrated exercises.
 - Project Oracle can surface coherent movement of visible text rows. In Strategy Games a zoom step clears the previous field and its age before a rescan.

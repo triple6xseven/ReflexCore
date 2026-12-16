@@ -61,6 +61,35 @@ internal sealed class WindowTextReader : IDisposable
         public FieldGroup[] fields { get; set; }
     }
 
+    internal sealed class Comparison
+    {
+        public int reviewed { get; set; }
+        public bool limited { get; set; }
+        public bool retained { get; set; }
+        public int[] shares { get; set; }
+        public int[] single { get; set; }
+        public int[] beam { get; set; }
+        public int[] selected { get; set; }
+
+        static bool Pair(int[] costs) => costs?.Length == 2 && costs[0] > 0 &&
+            costs[1] >= costs[0] && costs[1] <= 1000000;
+
+        internal bool Valid => reviewed is >= 1 and <= 128 &&
+            shares?.Length == 4 && shares.All(n => n is >= 0 and <= 90) &&
+            shares.Sum() == 100 && shares[3] is 10 or 20 && shares[0] > 0 &&
+            (shares[1] > 0 || shares[2] == 0) && Pair(single) && Pair(beam) && Pair(selected) &&
+            (long)selected[1] * (retained ? 95 : 100) <= 100L * Math.Min(single[1], beam[1]);
+    }
+
+    internal sealed class Field
+    {
+        public string state { get; set; }
+        public Comparison estimates { get; set; }
+
+        internal bool Valid => state == "compared" ? estimates?.Valid == true :
+            estimates == null && state is "size" or "late" or "no_boundary" or "changed" or "observing" or "partial" or "budget";
+    }
+
     internal sealed class Reading
     {
         public Word[] labels { get; set; }
@@ -70,6 +99,7 @@ internal sealed class WindowTextReader : IDisposable
         public long prepare_us { get; set; }
         public long recognize_us { get; set; }
         public Layout spatial { get; set; }
+        public Field field { get; set; }
         public long reconcile_us { get; set; }
         public bool clipped { get; set; }
     }
@@ -92,6 +122,7 @@ internal sealed class WindowTextReader : IDisposable
     readonly string source;
     readonly bool light;
     readonly bool countersOnly;
+    readonly bool compare;
     readonly Stopwatch clock = Stopwatch.StartNew();
     Task<Message> pending;
     VisionFrameInfo submitted;
@@ -110,7 +141,12 @@ internal sealed class WindowTextReader : IDisposable
         : this(root, session, lightText, false) { }
 
     internal WindowTextReader(string root, Guid session, bool lightText, bool countersOnly)
+        : this(root, session, lightText, countersOnly, false) { }
+
+    internal WindowTextReader(string root, Guid session, bool lightText, bool countersOnly, bool compare)
     {
+        if (compare && countersOnly) throw new ArgumentException("Choose one observation mode.");
+        this.compare = compare;
         this.countersOnly = countersOnly;
         light = countersOnly || lightText;
         source = session.ToString("N");
@@ -134,7 +170,9 @@ internal sealed class WindowTextReader : IDisposable
         if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];
         Buffer.BlockCopy(bgra, 0, pixels, 0, bytes);
         submitted = current;
-        next = clock.ElapsedMilliseconds + 500;
+        // A route estimate expires at 500 ms, including processing time.
+        // Keep one in-flight frame and leave the ordinary reader unchanged.
+        next = clock.ElapsedMilliseconds + (compare ? 300 : 500);
         if (Result == null) Status = "Reading visible text…";
         // An expired request closes only this observer's kill-on-close job.
         pending = Task.Run(() => Read(current, pixels));
@@ -150,7 +188,7 @@ internal sealed class WindowTextReader : IDisposable
         try
         {
             var input = new BinaryWriter(worker.Child.StandardInput.BaseStream);
-            input.Write(Encoding.ASCII.GetBytes("ROW1" + source));
+            input.Write(Encoding.ASCII.GetBytes((compare ? "ROW2" : "ROW1") + source));
             input.Write(light);
             input.Write(0x31465652);
             input.Write(0);
@@ -168,13 +206,15 @@ internal sealed class WindowTextReader : IDisposable
             if (data.Length != length) throw new EndOfStreamException();
             var json = new UTF8Encoding(false, true).GetString(data);
             var reply = new JavaScriptSerializer { MaxJsonLength = MaxReply, RecursionLimit = 8 }.Deserialize<Message>(json);
-            var schema = countersOnly ? "reflexcore.world.counters.v1" : "reflexcore.world.labels.v1";
+            var schema = compare ? "reflexcore.world.routes.v1" : countersOnly ? "reflexcore.world.counters.v1" : "reflexcore.world.labels.v1";
             if (reply == null || reply.schema != schema || reply.source != source ||
                 reply.generation != frame.Generation || reply.sequence != frame.Sequence || reply.light != light ||
                 reply.captured != frame.Captured100ns || reply.width != frame.Width || reply.height != frame.Height ||
                 reply.status is not ("observed" or "unavailable" or "expired") || reply.reading?.labels == null)
                 throw new InvalidDataException();
             var r = reply.reading;
+            if ((compare && reply.status == "observed") ? r.field?.Valid != true : r.field != null)
+                throw new InvalidDataException();
             if (r.labels.Length > 48 || (reply.status != "observed" && r.labels.Length != 0) ||
                 (reply.status == "observed" && (r.scale is not (1 or 2 or 3) || string.IsNullOrEmpty(r.language) ||
                 r.language.Length > 32 || r.language.Any(c => !char.IsLetterOrDigit(c) && c != '-'))) ||

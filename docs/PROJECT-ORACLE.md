@@ -62,6 +62,10 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
+**Compare routes** is available under **Project Oracle → Read text** for a selected 16:9 view. The optional ROW2 request reuses the same frame and worker. It compares a one-group baseline, beam search and a rechecked split under delayed movement. The result is relative work over visible features. Nothing here identifies units, predicts stars or issues input. ROW1 and FS01 keep their existing formats.
+
+**Plan only** and **Scan & Battle** compare the current plan with up to 16 recent results per exercise. A median needs at least three matching final screens with linked requests, attempts and scores. The live pace estimate uses recent damage changes after confirmed deployments. It expires on interruptions, a new wave or 12 seconds without a new damage reading. It assumes the observed pace continues. A full-clear estimate has no authority to mark a battle complete.
+
 Only a PC with the enrolled Game X lab profile can run this experiment. Preview 6 and the public checkout do not include the adapter. The ordinary **Project Oracle** page remains read-only.
 
 1. Restore the authorized solo window. Open **Studio → Runtime → Strategy Games**. You can also enter `strategy games` or `game x` in Overview or Agent. Opening the page sends no input.

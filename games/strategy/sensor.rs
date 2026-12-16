@@ -133,35 +133,7 @@ impl Observer {
         pixels: &[u8],
         elapsed: impl Fn() -> u32,
     ) -> Option<Reading> {
-        if source.len_bgra() != Some(pixels.len()) {
-            self.reset(Phase::Invalid);
-            return None;
-        }
-        let scaled;
-        let img = if source.w == WIDTH && source.h == HEIGHT {
-            pixels
-        } else {
-            scaled = normal(pixels, source.w, source.h);
-            &scaled
-        };
-        let mut rim = [0; 16];
-        let (sites, edge, rows, cols) = silhouette::entries(img, &mut rim);
-        let (cells, rails) = pack(img);
-        let frame = Frame {
-            w: source.w as u64,
-            h: source.h as u64,
-            seq: source.seq,
-            epoch: source.epoch,
-            stamp: source.stamp,
-            age: source.age,
-            cost: u64::from(elapsed()),
-            rows: rows as u64,
-            cols: cols as u64,
-            cells,
-            rails,
-            edge,
-            sites,
-        };
+        let (frame, rim) = self.extract(source, pixels, &elapsed)?;
         let result = self.update(&frame, Duration::from_millis(12));
         let status = match result.phase {
             Phase::Invalid => 0,
@@ -205,5 +177,57 @@ impl Observer {
             stats,
             rows,
         })
+    }
+
+    /// Analyze the exact same loaned pixels as the other readers. The
+    /// baseline FS01 packet stays unchanged for callers that only sample.
+    pub fn forecast(
+        &mut self,
+        source: Source,
+        pixels: &[u8],
+    ) -> Option<(super::Evidence, Option<super::outlook::Outlook>)> {
+        let start = Instant::now();
+        let (frame, _) = self.extract(source, pixels, || {
+            start.elapsed().as_micros().min(u32::MAX as u128) as u32
+        })?;
+        Some(self.assess(&frame, Duration::from_millis(12)))
+    }
+
+    fn extract(
+        &mut self,
+        source: Source,
+        pixels: &[u8],
+        elapsed: impl Fn() -> u32,
+    ) -> Option<(Frame, [u32; 16])> {
+        if source.len_bgra() != Some(pixels.len()) {
+            self.reset(Phase::Invalid);
+            return None;
+        }
+        let scaled;
+        let img = if source.w == WIDTH && source.h == HEIGHT {
+            pixels
+        } else {
+            scaled = normal(pixels, source.w, source.h);
+            &scaled
+        };
+        let mut rim = [0; 16];
+        let (sites, edge, rows, cols) = silhouette::entries(img, &mut rim);
+        let (cells, rails) = pack(img);
+        let frame = Frame {
+            w: source.w as u64,
+            h: source.h as u64,
+            seq: source.seq,
+            epoch: source.epoch,
+            stamp: source.stamp,
+            age: source.age,
+            cost: u64::from(elapsed()),
+            rows: rows as u64,
+            cols: cols as u64,
+            cells,
+            rails,
+            edge,
+            sites,
+        };
+        Some((frame, rim))
     }
 }
