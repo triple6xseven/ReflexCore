@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Made **Scan & Battle** the primary [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) action. Studio checks for a stale selection, waits briefly for focus and shows the current phase. The private v3 profile supports one supervised idle recovery and signed updates. **Scan only** and **Plan only** stay read-only.
+
 - Added [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) to Studio for a privately enrolled solo lab. Review the field, preview a local strategy or request one supervised attempt. The local history distinguishes final scores from in-battle readings. The private adapter stays outside the installer.
 - Fixed blank field feedback and worker startup after launching Studio from a different PowerShell edition. Added a detachable **Live view** with map layers, route costs, deployment status and explicit decision source. **Rust only** previews and plays without a model. The lab remains limited to two enrolled exercises.
 - In [Oracle → World State → Find a field](docs/PROJECT-ORACLE.md#find-a-field), review nearby labels and ask a local model which field matches a goal. A fresh reading must corroborate its position before Studio emphasizes the value. The model has no input controls.

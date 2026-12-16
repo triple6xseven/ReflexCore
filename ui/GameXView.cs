@@ -83,13 +83,13 @@ public sealed partial class StudioWindow
             top.Children.Add(row);
 
             var startBar = new WrapPanel();
-            Add(startBar, "Find practice", GameXAction.Find, "Find the selected practice and stop at its entry. An open field is left alone.");
-            Add(startBar, "Battle", GameXAction.Play, "Find a practice or use the open field. Zoom out if needed, plan locally and play one attempt.", true);
+            Add(startBar, "Scan & Battle", GameXAction.Play, "Discover the window, resume an idle session if needed, scan and play one practice.", true);
             stop = studio.LivingButton("Stop", Stop);
             stop.Margin = new Thickness(0, 0, 14, 5);
             stop.ToolTip = "Release control. The game stays open.";
             startBar.Children.Add(stop);
-            Add(startBar, "Check screen", GameXAction.Check, "Read this window without using the mouse or the model.");
+            Add(startBar, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
+            Add(startBar, "Scan only", GameXAction.Check, "Read this window without reconnecting, moving the mouse or calling a model.");
             Add(startBar, "Plan only", GameXAction.Plan, "Compare routes and preview the local decision without sending input. Zoom out first if needed.");
             live = studio.LivingButton("Live view", ShowLive);
             live.Margin = new Thickness(0, 0, 8, 5);
@@ -101,7 +101,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             top.Children.Add(state);
-            top.Children.Add(Detail("Battle uses your mouse and may zoom out. Move it or press Esc to take over. Set up Live view before starting.", 12));
+            top.Children.Add(Detail("One solo attempt. May reload an idle session and fit the window. Move the mouse or press Esc to take over.", 12));
             var header = studio.LivingCard(top);
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
@@ -139,7 +139,7 @@ public sealed partial class StudioWindow
             Space(records, Detail("These readings stay in Studio. In-battle readings are separate from final scores and game progress.", 12), 5);
             Space(content, studio.LivingCard(records), 10);
 
-            var navigation = Block("Open a practice screen");
+            var navigation = Block("Advanced");
             var buttons = new WrapPanel();
             Add(buttons, "Open practice", GameXAction.Open, "Open the exercise and fit the camera without deploying.");
             Add(buttons, "Play again", GameXAction.Again, "Return from this result and fit the camera without deploying.");
@@ -194,7 +194,8 @@ public sealed partial class StudioWindow
             live.IsEnabled = fast.IsEnabled = free;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = activeRun != null && !activeRun.IsCancellationRequested;
-            foreach (var button in actions) button.IsEnabled = free && windows.SelectedItem != null && exercise.SelectedIndex >= 0;
+            foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
+                (windows.SelectedItem != null || windows.Items.Count == 0);
         }
 
         void DrawField(int[][] rows = null, bool partial = false)
@@ -214,12 +215,12 @@ public sealed partial class StudioWindow
             outcome.Text = "No score yet";
             timing.Text = "Final scores come from the result screen.";
             plan.Text = "Use Plan only to preview a strategy. Battle always scans the current field.";
-            steps.Text = "Use Check screen to see the detected field.";
+            steps.Text = "Scan only shows the current screen without taking control.";
             summary.Text = "";
             DrawField();
             ResetChoices();
             state.Text = windows.SelectedItem == null ? "Choose a practice window." :
-                exercise.SelectedIndex > 0 ? $"Selected {NameOf(exercise.SelectedIndex)}. Choose Find practice or Battle." :
+                exercise.SelectedIndex > 0 ? $"Selected {NameOf(exercise.SelectedIndex)}. Choose Scan & Battle." :
                 "Auto-detect uses the open training field or finds a supported practice.";
             Results(null);
         }
@@ -303,6 +304,15 @@ public sealed partial class StudioWindow
         {
             int[] v = update.Numbers;
             if (update.Kind is not ("applied" or "progress" or "routes")) state.Text = update.Text;
+            if (update.Kind is "phase" or "reconnect" or "resumed")
+            {
+                if (input && (update.Kind == "resumed" || update.Kind == "phase" && v[0] == 3) &&
+                    windows.SelectedItem is VisionWindowSource window)
+                    display?.CheckPosition(window.Window);
+                steps.Text = update.Text;
+                if (update.Kind != "phase") Note(update.Text);
+                return;
+            }
             if (update.Kind == "routes")
             {
                 costs = v;
@@ -372,11 +382,11 @@ public sealed partial class StudioWindow
         async void Start(GameXAction action)
         {
             int choice = exercise.SelectedIndex;
-            if (activeRun != null || scanning || studio.active != GameXPage || choice < 0 ||
-                windows.SelectedItem is not VisionWindowSource source) return;
+            if (activeRun != null || scanning || studio.active != GameXPage || choice < 0) return;
+            var source = windows.SelectedItem as VisionWindowSource;
+            if (source == null && windows.Items.Count > 0) return;
             bool input = action is not (GameXAction.Check or GameXAction.Plan);
             bool nativeOnly = fast.On;
-            if (input) display?.CheckPosition(source.Window);
             using var run = activeRun = new CancellationTokenSource();
             Buttons();
             Guid id = Guid.NewGuid();
@@ -419,8 +429,38 @@ public sealed partial class StudioWindow
             };
             try
             {
-                uint mark = 0;
-                if (input && !GameXProfile.Focus(source, out mark)) throw new InvalidOperationException();
+                uint mark = input ? GameXProfile.InputMark() : 0;
+                // A window can close and reopen while the page is already
+                // visible. Rebind only an unambiguous automatic selection.
+                if (!GameXProfile.Current(source))
+                {
+                    var found = await Task.Run(GameXProfile.Scan, run.Token);
+                    run.Token.ThrowIfCancellationRequested();
+                    bool choose = windows.Items.Count <= 1 && found.Windows.Count == 1;
+                    scanning = true;
+                    try
+                    {
+                        windows.ItemsSource = found.Windows;
+                        windows.SelectedIndex = choose ? 0 : -1;
+                    }
+                    finally { scanning = false; }
+                    if (!choose)
+                    {
+                        final = found.Windows.Count == 0 ? "Open or restore the practice window, then retry." :
+                            "Select the intended practice window before continuing.";
+                        return;
+                    }
+                    source = found.Windows[0];
+                }
+                if (input)
+                {
+                    display?.CheckPosition(source.Window);
+                    if (!await GameXProfile.Focus(source, mark, run.Token))
+                    {
+                        final = "Could not take control. Leave the window visible and release the mouse after pressing the button.";
+                        return;
+                    }
+                }
                 var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, choice, nativeOnly, mark, id,
                     run.Token, update => studio.Dispatcher.Invoke(() => Observe(update))));
                 run.Token.ThrowIfCancellationRequested();
@@ -436,8 +476,8 @@ public sealed partial class StudioWindow
                     terminal = OperationalEvent.GameXFinished;
                     final = action switch
                     {
-                        GameXAction.Find => lastScreen == "target" ? "Practice found. Open it in the game, then choose Battle." : "Practice is already open. Choose Battle.",
-                        GameXAction.Open or GameXAction.Again => "Field ready. Choose Plan only or Battle.",
+                        GameXAction.Find => lastScreen == "target" ? "Practice found. Choose Scan & Battle to open it and play." : "Practice is already open. Choose Scan & Battle.",
+                        GameXAction.Open or GameXAction.Again => "Field ready. Choose Plan only or Scan & Battle.",
                         GameXAction.Check => "Screen checked. No input sent.",
                         GameXAction.Plan => "Plan ready. Nothing deployed.",
                         _ => "Attempt complete. Control released."
@@ -448,8 +488,13 @@ public sealed partial class StudioWindow
                                         TimeoutException or System.ComponentModel.Win32Exception or ArgumentException or
                                         UnauthorizedAccessException or System.Security.SecurityException)
             {
-                final = ex is TimeoutException ? "Timed out. Check the visible result before retrying." :
-                    "Could not finish. Check the window and profile before retrying.";
+                final = ex switch
+                {
+                    TimeoutException => "Timed out. Check the visible result before retrying.",
+                    InvalidDataException => "The profile or its responses no longer match Studio. Check the installed version.",
+                    IOException or UnauthorizedAccessException => "Cannot read the profile or its worker output. Check access to the private installation.",
+                    _ => "Could not start or keep control of this window. Check for another active attempt."
+                };
             }
             finally
             {
