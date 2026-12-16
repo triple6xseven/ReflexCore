@@ -242,7 +242,7 @@ public sealed partial class StudioWindow
             if (context?.battle_ms is int ms && ms > frame.AgeMilliseconds)
                 counts = $"{Math.Floor((ms - frame.AgeMilliseconds) / 1000.0):0}s local budget" +
                     (counts.Length == 0 ? "" : "   ·   " + counts);
-            routeMap.Show(p?.diagram);
+            routeMap.Show(p?.capacity?.Map ?? p?.diagram);
             if (p == null) forecast.ToolTip = null;
             string CompareTo(int baseline, int estimate)
             {
@@ -274,10 +274,26 @@ public sealed partial class StudioWindow
                 }
                 if (p.midpoint is int[] mid)
                     detail += $"\nHalfway through the one-group work budget · {mid[2]}/{mid[0]} patches vs {mid[1]}/{mid[0]} alone, {mid[3]} in the slowest case.";
+                if (p.capacity is { } stock)
+                {
+                    string groups = string.Join(" / ", stock.groups.TakeWhile(x => x > 0)
+                        .Select((n, i) => $"{Bearings[stock.bearings[i]]} {n}"));
+                    detail += $"\nPercentage plan: {split} · Reserve {reserve}.\n" +
+                        $"One stack, same reserve in {stock.compared} feasible alternatives. " +
+                        (stock.original == null ? "The percentage split cannot fill each group." :
+                            $"Delayed work vs rounded split: {CompareTo(stock.original[1], stock.selected[1])}.") +
+                        "\nOther counters are excluded. Unit roles are unknown.";
+                    split = groups;
+                    reserve = stock.held.ToString();
+                    pick = $"If x{stock.count} alone";
+                    work = stock.selected;
+                    summary = $"{stock.compared} whole-count plan{(stock.compared == 1 ? "" : "s")} · Other stacks excluded";
+                }
+                var alone = p.capacity?.single ?? p.single;
                 forecast.ToolTip = detail + "\nOuter dashes · edge     Small circles · patches     Large rings · proposed sectors" +
                     "\nEstimates only. No damage prediction or game input.";
-                forecast.Text = $"{pick}  {split}   ·   Reserve {reserve}   ·   {p.reviewed} plans{limit}\n" +
-                    $"Estimated work vs one group · Typical {CompareTo(p.single[0], work[0])} · Delayed {CompareTo(p.single[1], work[1])}\n" +
+                forecast.Text = $"{pick}  {split}   ·   Reserve {reserve}   ·   {p.reviewed} routes{limit}\n" +
+                    $"Estimated work vs one group · Typical {CompareTo(alone[0], work[0])} · Delayed {CompareTo(alone[1], work[1])}\n" +
                     summary;
             }
             else if (context?.meter != null)

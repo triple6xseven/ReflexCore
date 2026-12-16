@@ -75,6 +75,65 @@ internal sealed class WindowTextReader : IDisposable
         public int[] bearings { get; set; }
         public int[] midpoint { get; set; }
 
+        public Stock capacity { get; set; }
+        // A hypothetical split for just one measured stack. The percentage
+        // comparison above is kept intact for readers without this extension.
+        internal sealed class Stock
+        {
+            public int label { get; set; }
+            public int count { get; set; }
+            public int held { get; set; }
+            public int[] groups { get; set; }
+            public int[] bearings { get; set; }
+            public int[] sites { get; set; }
+            public int compared { get; set; }
+            public int[] single { get; set; }
+            public int[] selected { get; set; }
+            public int[] original { get; set; }
+            internal int[][] Map { get; private set; }
+
+            internal bool ValidFor(Reading r)
+            {
+                var ctx = r.field.context;
+                var basis = r.field.estimates;
+                if (ctx?.phase != "preparation" || !(ctx.planning_ms > 0) || basis.diagram == null ||
+                    count is < 2 or > 999 || groups?.Length != 3 || bearings?.Length != 3 || sites?.Length != 16 ||
+                    compared is < 1 or > 12 || !Pair(single) || !Pair(selected) ||
+                    original != null && !Pair(original)) return false;
+                int largest = 0, at = 0;
+                foreach (int i in ctx.quantities)
+                {
+                    if (!int.TryParse(r.labels[i-1].text.Substring(1), out var value)) return false;
+                    if (value > largest) { at = i; largest = value; }
+                }
+                var split = basis.recovery?.shares ?? basis.shares;
+                if (largest != count || at != label || held != (count * split[3] + 99) / 100 ||
+                    groups.Any(n => n < 0 || n >= count) || groups.Sum() != count - held ||
+                    groups[0] == 0 || groups[1] == 0 && groups[2] > 0 ||
+                    original != null && split.Take(3).Count(x => x > 0) > count - held) return false;
+                bool NoWorse(int[] baseline) => selected[1] < baseline[1] ||
+                    selected[1] == baseline[1] && selected[0] <= baseline[0];
+                if (!NoWorse(single) || original != null && !NoWorse(original) ||
+                    compared == 1 && (!selected.SequenceEqual(single) || groups[1] != 0)) return false;
+                int sectors = 0, dots = 0;
+                for (int i = 0; i < 3; i++)
+                {
+                    if (bearings[i] is < 0 or > 8 || (groups[i] == 0) != (bearings[i] == 0)) return false;
+                    if (groups[i] == 0) continue;
+                    if ((sectors & (1 << bearings[i])) != 0) return false;
+                    sectors |= 1 << bearings[i];
+                }
+                for (int i = 0; i < 16; i++)
+                {
+                    if ((sites[i] & ~basis.diagram[i][3]) != 0) return false;
+                    for (int v = sites[i]; v != 0; v &= v - 1) dots++;
+                }
+                if (dots < 1 || dots > groups.Count(n => n > 0)) return false;
+                Map = basis.diagram.Select((row, i) => new[] { i, row[1], row[2], row[3], sites[i] }).ToArray();
+                return true;
+            }
+        }
+
         internal sealed class Recovery
         {
             public int features { get; set; }
@@ -435,7 +494,8 @@ internal sealed class WindowTextReader : IDisposable
             if (reply.status == "observed")
             {
                 ValidateLayout(r, frame);
-                if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false) throw new InvalidDataException();
+                if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false ||
+                    r.field?.estimates?.capacity?.ValidFor(r) == false) throw new InvalidDataException();
             }
             else if (r.spatial != null) throw new InvalidDataException();
             prior = reply.status == "observed" ? frame : null;

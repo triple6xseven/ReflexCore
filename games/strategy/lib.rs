@@ -370,9 +370,21 @@ impl Observer {
     // A caller can compare the baseline and forward estimates without changing
     // the original wire format. Discard both on expiry, including CPU time
     // spent rechecking the shortlist.
+    #[cfg(test)]
     pub fn assess(&mut self, f: &Frame, budget: Duration) -> (Evidence, Option<outlook::Outlook>) {
+        self.assess_with(f, budget, |_| None)
+    }
+
+    fn assess_with(
+        &mut self,
+        f: &Frame,
+        budget: Duration,
+        capacity: impl FnOnce(&Evidence) -> Option<u16>,
+    ) -> (Evidence, Option<outlook::Outlook>) {
         let start = Instant::now();
         let evidence = self.observe(f, budget.min(Duration::from_millis(12)));
+        // A count is eligible only inside a measured interval of this frame.
+        let stock = capacity(&evidence);
         if evidence.phase != Phase::Estimates {
             self.projected = None;
             return (evidence, None);
@@ -382,6 +394,7 @@ impl Observer {
             start,
             budget.min(Duration::from_millis(12)),
             self.projected.as_ref(),
+            stock,
         );
         if f.age
             .saturating_add(f.cost)

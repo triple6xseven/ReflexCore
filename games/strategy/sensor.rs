@@ -200,12 +200,13 @@ impl Observer {
         &mut self,
         source: Source,
         pixels: &[u8],
+        capacity: impl FnOnce(&super::Evidence) -> Option<u16>,
     ) -> Option<(super::Evidence, Option<super::outlook::Outlook>)> {
         let start = Instant::now();
         let (frame, _) = self.extract(source, pixels, || {
             start.elapsed().as_micros().min(u32::MAX as u128) as u32
         })?;
-        Some(self.assess(&frame, Duration::from_millis(12)))
+        Some(self.assess_with(&frame, Duration::from_millis(12), capacity))
     }
 
     fn extract(

@@ -91,7 +91,7 @@ try {
     $witness = $response.GetAwaiter().GetResult() | ConvertFrom-Json
     if ($CheckLabels -and (!$witness.recognize -or $witness.firstOcrMs -lt 0 -or $witness.trackedMs -lt $witness.firstOcrMs -or
         $witness.coverage -lt 90 -or !$witness.heldPrompt -or !$witness.verifiedCounters -or !$witness.fieldReview -or !$witness.compared -or
-        !$witness.phaseAware -or !$witness.changeChecked -or !$witness.forecastChecked -or $witness.frozenPercent -notin 39,40)) {
+        !$witness.phaseAware -or !$witness.capacityChecked -or !$witness.changeChecked -or !$witness.forecastChecked -or $witness.frozenPercent -notin 39,40)) {
         throw 'Missing recognition, spatial readback, prompt recovery, counter readback, field review or forecast comparison'
     }
     if ($fieldStudy) {

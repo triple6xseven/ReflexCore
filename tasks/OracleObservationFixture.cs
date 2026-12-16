@@ -33,13 +33,14 @@ static partial class OracleObservationFixture
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (Stage is >= 10 and <= 15)
+            if (Stage is >= 10 and <= 16)
             {
                 // Independent anonymous geometry. No real window, game asset
                 // or imported observation is used to manufacture a proposal.
                 e.Graphics.Clear(System.Drawing.Color.FromArgb(112,139,60));
                 using var rim = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(160,95,46));
-                for (int y = 68; Stage < 13 && y < 403; y++)
+                bool preview = Stage is 12 or 16;
+                for (int y = 68; (Stage < 13 || preview) && y < 403; y++)
                 {
                     int radius = 670 - Math.Abs(235-y)*4;
                     int left = Math.Max(0, (radius-4+2)/3), right = (radius+4)/3;
@@ -60,13 +61,13 @@ static partial class OracleObservationFixture
                     using var slot = new System.Drawing.Font("Segoe UI", 19, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
                     e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 240, 14, 480, 48);
-                    e.Graphics.DrawString(Stage == 11 ? "My Army   Saved" : Stage == 12 ? "Battle starts in" : "Battle ends in",
+                    e.Graphics.DrawString(Stage == 11 ? "My Army   Saved" : preview ? "Battle starts in" : "Battle ends in",
                         title, System.Drawing.Brushes.White, 365, 18);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 102, 470, 58, 52);
-                    e.Graphics.DrawString(Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
+                    e.Graphics.DrawString(Stage == 16 ? "x2" : Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 282, 470, 58, 52);
-                    e.Graphics.DrawString("x27", slot, System.Drawing.Brushes.White, 289, 480);
-                    if (Stage >= 13)
+                    e.Graphics.DrawString(Stage == 16 ? "x2" : "x27", slot, System.Drawing.Brushes.White, 289, 480);
+                    if (Stage is >= 13 and <= 15)
                     {
                         e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 712, 350, 248, 92);
                         e.Graphics.DrawString("Overall Damage", title, System.Drawing.Brushes.White, 723, 352);
@@ -114,6 +115,7 @@ static partial class OracleObservationFixture
                 case "routes": field.Stage = 10; field.ClientSize = new System.Drawing.Size(960, 540); break;
                 case "army": field.Stage = 11; break;
                 case "preview": field.Stage = 12; break;
+                case "small": field.Stage = 16; break;
                 case "running": field.Stage = 13; break;
                 case "advance": field.Stage = 14; break;
                 case "slow": field.Stage = 15; break;
@@ -283,7 +285,7 @@ static partial class OracleObservationFixture
         long firstOcrMs = -1, trackedMs = -1;
         TextBlock locations = null;
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
-        bool forecastChecked = false, changeChecked = false;
+        bool forecastChecked = false, changeChecked = false, capacityChecked = false;
         int? frozenPercent = null;
         int coverage = 0;
         Canvas outlines = null;
@@ -446,11 +448,21 @@ static partial class OracleObservationFixture
                         locations.Text, $@"· {w}\r?\n(?:[2-9]|[1-9][0-9]+) reads", System.Text.RegularExpressions.RegexOptions.IgnoreCase)), "Army menu retained the field");
                 child.StandardInput.WriteLine("preview");
                 await Until(() => forecast.Text.Contains("planning estimate") && forecast.Text.Contains("Estimated work") &&
-                    forecast.Text.Contains("Repeated counts x27") && map.IsVisible, "No timed preview with an observed count");
+                    forecast.Text.Contains("Repeated counts x27  x27") && forecast.Text.Contains("If x27 alone") &&
+                    map.IsVisible, "No timed preview with two equal counters and one stack selected");
+                child.StandardInput.WriteLine("small");
+                await Until(() => forecast.Text.Contains("Repeated counts x2  x2") && forecast.Text.Contains("If x2 alone") &&
+                    System.Text.RegularExpressions.Regex.IsMatch(forecast.Text, @"If x2 alone  [NESW]{1,2} 1   ·   Reserve 1 ") &&
+                    !forecast.Text.Contains("If x27") && map.IsVisible, "Small inventory failed to limit the number of groups");
+                child.StandardInput.WriteLine("preview");
+                await Until(() => forecast.Text.Contains("If x27 alone") && !forecast.Text.Contains("If x2 alone") &&
+                    forecast.Text.Contains("Repeated counts x27  x27") && map.IsVisible, "Old inventory leaked into the next proposal");
+                capacityChecked = true;
                 Require(stop.IsVisible && image.ActualWidth >= 90, "Phase label displaced Stop or the field");
                 child.StandardInput.WriteLine("running");
                 await Until(() => forecast.Text.Contains("Battle in progress") && !map.IsVisible &&
                     forecast.Text.Contains("Overall Damage 20%") && !forecast.Text.Contains("Estimated work") &&
+                    !forecast.Text.Contains("alone") &&
                     forecast.Text.Contains("local budget") && forecast.Text.Contains("Repeated counts x27  x27"),
                     "Opening remained or the repeated HUD reading did not appear");
                 child.StandardInput.WriteLine("advance");
@@ -514,7 +526,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, capacityChecked, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

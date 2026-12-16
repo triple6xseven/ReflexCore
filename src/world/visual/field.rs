@@ -52,6 +52,22 @@ struct Comparison {
     bearings: [u8; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     midpoint: Option<[u8; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capacity: Option<Stock>,
+}
+
+#[derive(Serialize)]
+struct Stock {
+    label: u8,
+    count: u16,
+    held: u16,
+    groups: [u16; 3],
+    bearings: [u8; 3],
+    sites: [u32; 16],
+    compared: u8,
+    single: [u32; 2],
+    selected: [u32; 2],
+    original: Option<[u32; 2]>,
 }
 
 #[derive(Serialize)]
@@ -159,7 +175,17 @@ impl Study {
         }
         self.slots = Default::default();
         self.progress = Default::default();
-        let Some((evidence, projection)) = self.observer.forecast(source, pixels) else {
+        let mut stack = None;
+        let Some((evidence, projection)) = self.observer.forecast(source, pixels, |evidence| {
+            if evidence.phase == Phase::Late {
+                return None;
+            }
+            context.advance(&mut self.clock, packet, delta, evidence.sample_rows > 0);
+            let bar = evidence.bar.as_ref()?;
+            context.quantities(bar, labels, delta, packet);
+            stack = context.capacity(labels);
+            stack.map(|(_, count)| count)
+        }) else {
             self.gap();
             return Field::empty("size");
         };
@@ -167,10 +193,7 @@ impl Study {
             self.gap();
             return Field::empty("late");
         }
-        context.advance(&mut self.clock, packet, delta, evidence.sample_rows > 0);
-        if let Some(bar) = evidence.bar.as_ref() {
-            context.quantities(bar, labels, delta, packet);
-        }
+
         if matches!(context.phase, Scene::Battle | Scene::Closed) {
             return Field {
                 state: "partial",
@@ -190,6 +213,20 @@ impl Study {
         };
         let estimates = projection.map(|p| Comparison {
             reviewed: p.reviewed,
+            capacity: stack.zip(p.capacity).and_then(|((label, count), a)| {
+                (a.count == count).then_some(Stock {
+                    label,
+                    count,
+                    held: a.held,
+                    groups: a.groups,
+                    bearings: a.bearings,
+                    sites: a.sites,
+                    compared: a.compared,
+                    single: a.single,
+                    selected: a.selected,
+                    original: a.original,
+                })
+            }),
             diagram: evidence.diagram(&p.selected.sites),
             bearings: p.bearings,
             midpoint: p

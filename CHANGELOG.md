@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Scout new village** can compare whole-unit plans for one repeated counter during a timed opening. The rings and the reserve reflect that count. Other stacks stay separate and the observer sends no input.
+
 - Added an opt-in Windows study of small marked counters using the existing Rust neural runtime. The [held-out comparison](docs/BENCHMARKS.md#can-an-isolated-reader-recover-missed-counters) measures recognition only. Studio continues to use its existing reader.
 
 - During **Scout new village**, Studio can keep following visible counts when the field outline disappears. It compares a single confirmed drop against a stable second count and shows the pace needed by the next check.
