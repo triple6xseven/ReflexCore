@@ -23,6 +23,8 @@
 !/tasks/Test-ReflexVisionLifecycle.ps1
 !/tasks/Test-OracleObservation.ps1
 !/tasks/Test-StrategyGames.ps1
+!/tasks/Test-PracticeBridge.ps1
+!/tasks/PracticeBridgeFixture.cs
 !/tasks/OracleObservationFixture.cs
 !/tasks/vision/
 /tasks/vision/*

@@ -112,9 +112,9 @@ internal static class GameXProfile
         return binary.Length < 256L * 1024 * 1024 && Hash(binary) == digest;
     }
 
-    internal static (string[] Exercises, List<VisionWindowSource> Windows) Scan()
+    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile) Scan()
     {
-        using var file = Open(out var name, out var digest, out var exercises, out _);
+        using var file = Open(out var name, out var digest, out var exercises, out var profile);
         var choices = new List<VisionWindowSource>();
         foreach (var source in ObservationWindows.Choices())
             try
@@ -123,7 +123,7 @@ internal static class GameXProfile
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
                                        ArgumentException or IOException or UnauthorizedAccessException) { }
-        return (exercises, choices);
+        return (exercises, choices, profile);
     }
 
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
@@ -164,11 +164,12 @@ internal static class GameXProfile
     }
 
     internal static GameXUpdate Run(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
-        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report)
+        uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report)
     {
         cancel.ThrowIfCancellationRequested();
         using var file = Open(out var name, out var digest, out var exercises, out var profile);
-        if (!Matches(source, name, digest) || exercise < 0 || exercise > exercises.Length) throw new InvalidDataException();
+        if (expectedProfile != profile || !Matches(source, name, digest) || exercise < 0 || exercise > exercises.Length)
+            throw new InvalidDataException();
         using var exclusive = new Mutex(true, @"Local\ReflexCore.SupervisedPractice", out var owns);
         if (!owns) throw new InvalidOperationException();
         try

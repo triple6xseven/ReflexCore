@@ -117,7 +117,7 @@ internal sealed class PracticeAttempt
             (Result == Finish.Defeat ? Stars == 0 && Damage < 50 : Stars > 0);
     }
 
-    string Encode()
+    internal string Encode()
     {
         if (!Valid()) throw new InvalidDataException();
         var values = new[] { Exercise, (int)Result, Stars, Damage, ElapsedMs, Confirmed, Reloads, Zoom, Candidates, Failure, RankingUs }

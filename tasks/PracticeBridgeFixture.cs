@@ -1,0 +1,142 @@
+// A disposable console owner for the real Studio pipe and practice transaction.
+// No profile, Desktop interaction, capture, game or real user-data directory.
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Threading;
+
+static class PracticeBridgeFixture
+{
+    const BindingFlags Methods = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    const string Profile = "1234567890ABCDEF12345678";
+    static Assembly studio;
+    static object owner, run, contract;
+    static string id;
+    static int dispatched;
+    static bool ready = true;
+    static Type Resolve(string name) { return studio.GetType("ReflexCore.Studio." + name, true); }
+    static object Call(object target, string method, params object[] args)
+    {
+        return target.GetType().GetMethod(method, Methods).Invoke(target, args);
+    }
+
+    static void ReceiveEvent(string fields)
+    {
+        var update = Call(contract, "Read", "GX1 " + id + " " + fields);
+        if (update == null) return;
+        update.GetType().GetField("Profile", Methods).SetValue(update, Profile);
+        Call(run, fields == "done" ? "FinishReading" : "Observe", update);
+    }
+
+    static void Begin(object attempt)
+    {
+        if (run != null) throw new InvalidOperationException("Duplicate execution");
+        run = attempt;
+        dispatched++;
+        id = ((Guid)run.GetType().GetField("Id", Methods).GetValue(run)).ToString("N");
+        contract = Resolve("GameXContract").GetConstructors(Methods)[0].Invoke(
+            new object[] { Enum.Parse(Resolve("GameXAction"), "Play"), id, 0 });
+        ReceiveEvent("field 2");
+    }
+
+    static void Board(int pick)
+    {
+        ReceiveEvent("board 2 9 23 146000 0");
+        for (int i = 0; i < 16; i++)
+            ReceiveEvent("row " + i + " 128 16 7 " + (i == 6 ? pick : 0));
+    }
+
+    static string Handle(string line)
+    {
+        try
+        {
+            return (string)Call(owner, "Receive", line, new Func<bool>(() => ready), new Action<object>(Begin));
+        }
+        catch (TargetInvocationException ex)
+        {
+            if (ex.GetBaseException() is InvalidDataException) return "unresolved";
+            throw;
+        }
+    }
+
+    static string Control(string name)
+    {
+        if (name == "arm") return ((Guid)Call(owner, "Arm", 0, Profile, 1u)).ToString("N");
+        if (name == "starts") return dispatched.ToString();
+        if (name == "invalidate") { ready = false; return "invalidated"; }
+        if (name == "restore") { ready = true; return "restored"; }
+        if (name == "stop") { Call(owner, "Cancel"); return "ok"; }
+        if (name == "deactivate") { Call(owner, "RequireReview"); return "review"; }
+        if (name == "confirm") { Begin(Call(owner, "Confirm", 2u)); return "accepted"; }
+        if (name == "gui")
+        {
+            try { Call(owner, "Begin", Enum.Parse(Resolve("GameXAction"), "Play"), 0, true, Profile, 1u); }
+            catch (TargetInvocationException ex)
+            {
+                if (ex.GetBaseException() is InvalidOperationException) return "busy";
+                throw;
+            }
+            return "started";
+        }
+        var stop = (CancellationTokenSource)run.GetType().GetField("Stop", Methods).GetValue(run);
+        if (stop.IsCancellationRequested)
+        {
+            Call(owner, "Settle", run, 5);
+            run = null;
+            return "cancelled";
+        }
+        if (name != "effect" && name != "finish" && name != "loss") throw new InvalidDataException();
+        Board(0);
+        ReceiveEvent("routes 310 290 312");
+        ReceiveEvent("thinking");
+        ReceiveEvent("ranked 3 0 1 0 0 1 0");
+        Board(7);
+        ReceiveEvent("executing");
+        ReceiveEvent("wave 1 10");
+        File.AppendAllText("effects", id + "\n");
+        ReceiveEvent("applied 5");
+        if (name == "effect") return "sent";
+        ReceiveEvent("ended 7");
+        ReceiveEvent(name == "loss" ? "defeat 0 28" : "score 3 100");
+        ReceiveEvent("done");
+        Call(owner, "Settle", run, 0);
+        run = null;
+        return "settled";
+    }
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        string folder = Path.GetFullPath(".");
+        if (!File.Exists("fixture.owned")) throw new InvalidOperationException();
+        studio = Assembly.LoadFrom(args[0]);
+        owner = Resolve("PracticeOwner").GetConstructors(Methods)[0].Invoke(new object[] { folder });
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+        var generation = Guid.NewGuid().ToString("N");
+        var process = Process.GetCurrentProcess();
+        File.WriteAllText(@"data\bridge\supervisor-Studio.txt", "reflexcore.supervisor.v1 " + process.Id +
+            " " + process.StartTime.ToUniversalTime().Ticks + " " + generation);
+        using (var lifetime = new CancellationTokenSource())
+        {
+            var serve = Resolve("StudioWindow").GetMethod("ServePractice", BindingFlags.Static | BindingFlags.NonPublic);
+            var task = (Task)serve.Invoke(null, new object[] { generation, new Func<bool>(() => true),
+                new Func<string, string>(Handle), lifetime.Token });
+            if (task.IsFaulted) throw task.Exception;
+            Console.WriteLine(generation);
+            Task.Run(() =>
+            {
+                for (string line; (line = Console.ReadLine()) != null;)
+                {
+                    if (line == "exit") break;
+                    dispatcher.Invoke(new Action(() => Console.WriteLine(Control(line))));
+                }
+                dispatcher.Invoke(new Action(() => { Call(owner, "Cancel"); lifetime.Cancel(); dispatcher.InvokeShutdown(); }));
+            });
+            Dispatcher.Run();
+        }
+    }
+}
