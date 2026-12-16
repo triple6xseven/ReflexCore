@@ -1,6 +1,9 @@
 //! Optional, read-only estimates from the existing observation stream.
 //! No target coordinates, OCR strings, click proposals or game outcomes.
-use super::Packet;
+use super::{Delta, Label, Packet};
+#[path = "field_context.rs"]
+mod field_context;
+use field_context::{Context, Scene};
 use serde::Serialize;
 
 #[path = "../../../games/strategy/lib.rs"]
@@ -9,11 +12,17 @@ mod strategy;
 use strategy::{sensor::Source, Phase};
 
 #[derive(Default)]
-pub(super) struct Study(strategy::Observer);
+pub(super) struct Study {
+    observer: strategy::Observer,
+    clock: strategy::timeline::Clock,
+    generation: u64,
+}
 
 #[derive(Serialize)]
 pub(super) struct Field {
     state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<Context>,
     estimates: Option<Comparison>,
 }
 
@@ -50,15 +59,38 @@ struct Recovery {
     work: [u32; 2],
 }
 
+impl Field {
+    fn empty(state: &'static str) -> Self {
+        Self {
+            state,
+            context: None,
+            estimates: None,
+        }
+    }
+}
+
 impl Study {
-    pub(super) fn observe(&mut self, packet: Packet, pixels: &[u8], now: i64) -> Field {
+    pub(super) fn gap(&mut self) {
+        self.observer = Default::default();
+        self.clock.lose_continuity();
+    }
+
+    pub(super) fn observe(
+        &mut self,
+        packet: Packet,
+        pixels: &[u8],
+        labels: &[Label],
+        delta: &Delta,
+        now: i64,
+    ) -> Field {
         let age = now.saturating_sub(packet.captured);
         if !(0..=5_000_000).contains(&age) || packet.captured <= 0 {
-            self.0 = Default::default();
-            return Field {
-                state: "late",
-                estimates: None,
-            };
+            self.gap();
+            return Field::empty("late");
+        }
+        if self.generation != packet.generation {
+            self.gap();
+            self.generation = packet.generation;
         }
         let source = Source {
             w: packet.size.width as usize,
@@ -68,12 +100,42 @@ impl Study {
             stamp: packet.captured as u64,
             age: age as u64 / 10,
         };
-        let Some((evidence, projection)) = self.0.forecast(source, pixels) else {
+        let mut context = Context::classify(labels, delta, packet);
+        if context.overlay() {
+            self.observer = Default::default();
+            context.advance(&mut self.clock, packet, delta, false);
             return Field {
-                state: "size",
+                state: "no_boundary",
+                context: Some(context),
                 estimates: None,
             };
+        }
+        let closed =
+            context.phase == Scene::Battle || self.clock.opening_closed(source.stamp / 10_000);
+        let observation = if closed {
+            self.observer.measure(source, pixels).map(|e| (e, None))
+        } else {
+            self.observer.forecast(source, pixels)
         };
+        let Some((evidence, projection)) = observation else {
+            self.gap();
+            return Field::empty("size");
+        };
+        if evidence.phase == Phase::Late {
+            self.gap();
+            return Field::empty("late");
+        }
+        context.advance(&mut self.clock, packet, delta, evidence.sample_rows > 0);
+        if let Some(bar) = evidence.bar.as_ref() {
+            context.quantities(bar, labels, delta, packet);
+        }
+        if matches!(context.phase, Scene::Battle | Scene::Closed) {
+            return Field {
+                state: "partial",
+                context: Some(context),
+                estimates: None,
+            };
+        }
         let state = match evidence.phase {
             Phase::Invalid => "size",
             Phase::Late => "late",
@@ -110,6 +172,10 @@ impl Study {
                 work: [p.selected.nominal, p.selected.slow],
             }),
         });
-        Field { state, estimates }
+        Field {
+            state,
+            context: Some(context),
+            estimates,
+        }
     }
 }

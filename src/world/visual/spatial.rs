@@ -162,6 +162,23 @@ pub(super) struct Delta {
     fields: Vec<FieldGroup>,
 }
 
+impl Delta {
+    pub(super) fn previous_word(&self, index: usize) -> Option<usize> {
+        self.anchors
+            .get(index)?
+            .right_of
+            .map(|n| usize::from(n - 1))
+    }
+
+    pub(super) fn repeated(&self, index: usize) -> bool {
+        self.boundary == Boundary::Compared && self.anchors.get(index).is_some_and(|a| a.seen > 1)
+    }
+
+    pub(super) fn prompt_word(&self) -> Option<u8> {
+        self.cue_word
+    }
+}
+
 pub(super) struct Layout {
     frame: FrameObservation,
     tiles: [u8; TILES],

@@ -383,6 +383,8 @@ pub(in super::super) fn run(counters_only: bool) -> Result<()> {
                                 Some(study.get_or_insert_with(field::Study::default).observe(
                                     packet,
                                     &pixels,
+                                    &value.labels,
+                                    &delta,
                                     clock.now()?,
                                 ));
                         }
@@ -400,7 +402,9 @@ pub(in super::super) fn run(counters_only: bool) -> Result<()> {
             }
         }
         if status != "observed" {
-            study = None;
+            if let Some(active) = study.as_mut() {
+                active.gap();
+            }
         }
         pixels.fill(0);
         let receipt = serde_json::to_vec(&serde_json::json!({

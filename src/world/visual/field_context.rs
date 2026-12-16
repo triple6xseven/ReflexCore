@@ -1,0 +1,343 @@
+//! Interpret only the selected reader's current English labels. A phase can
+//! withdraw an opening proposal, never authorize one or settle a score.
+use super::strategy::{
+    ruler::Ruler,
+    timeline::{Clock, Event, Phase},
+};
+use super::{Delta, Label, Packet};
+use serde::Serialize;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Scene {
+    #[default]
+    Unknown,
+    Army,
+    Searching,
+    Preparation,
+    Battle,
+    Replay,
+    Result,
+    Prompt,
+    Conflict,
+    Closed,
+}
+
+#[derive(Default, Debug, Serialize)]
+pub(super) struct Context {
+    pub phase: Scene,
+    // One-based ordinals. Studio rechecks these boxes against the displayed
+    // image. Neither raw strings nor a second copy of the count cross the pipe.
+    words: Vec<u8>,
+    planning_ms: Option<u32>,
+    pitch_tenths: u16,
+    quantities: Vec<u8>,
+}
+
+impl Context {
+    pub fn classify(labels: &[Label], delta: &Delta, packet: Packet) -> Self {
+        use Scene::*;
+        let mut seen = Self::default();
+        if let Some(i) = delta.prompt_word() {
+            seen.phase = Prompt;
+            seen.words.push(i);
+            return seen;
+        }
+        let top = |w: &Label| w.top * 5 < packet.size.height * 2;
+        let is = |w: &Label, text: &str| {
+            w.text
+                .trim_matches(|c: char| c.is_ascii_punctuation())
+                .eq_ignore_ascii_case(text)
+        };
+        let find = |name: &str| labels.iter().position(|w| top(w) && is(w, name));
+        let pair = |first: &str, second: &str| -> Option<[usize; 2]> {
+            labels.iter().enumerate().find_map(|(i, w)| {
+                let left = delta.previous_word(i)?;
+                (is(w, second) && is(&labels[left], first)).then_some([left, i])
+            })
+        };
+        let mut mark = |phase: Scene, indices: &[usize]| {
+            if seen.phase != Unknown && seen.phase != phase {
+                seen.phase = Conflict;
+            } else {
+                seen.phase = phase;
+            }
+            seen.words.extend(indices.iter().map(|&i| (i + 1) as u8));
+        };
+        if let (Some([a, b]), Some(c)) = (
+            pair("my", "army"),
+            find("saved").or_else(|| find("recipes")),
+        ) {
+            if top(&labels[a]) && top(&labels[b]) {
+                mark(Army, &[a, b, c]);
+            }
+        }
+        if let Some(ab) = pair("searching", "for") {
+            mark(Searching, &ab);
+        }
+        if let Some(i) = find("replay") {
+            mark(Replay, &[i]);
+        }
+        if let Some(ab) = pair("play", "again").or_else(|| pair("return", "home")) {
+            mark(Result, &ab);
+        }
+        for (verb, phase) in [("starts", Preparation), ("ends", Battle)] {
+            if let Some([a, b]) = pair("battle", verb) {
+                let first = &labels[a];
+                let width = packet.size.width;
+                if top(first) && first.left * 4 >= width && labels[b].right * 4 <= width * 3 {
+                    mark(phase, &[a, b]);
+                }
+            }
+        }
+        seen
+    }
+
+    pub fn overlay(&self) -> bool {
+        !matches!(
+            self.phase,
+            Scene::Unknown | Scene::Preparation | Scene::Battle
+        )
+    }
+
+    // Only the elapsed interval between a corroborated departure screen
+    // and a timed preview can start a local planning bound. A new camera,
+    // a late attach or a missing timer is not a new 30-second opportunity.
+    pub fn advance(&mut self, clock: &mut Clock, packet: Packet, delta: &Delta, edge: bool) {
+        use Scene::*;
+        let at = packet.captured as u64 / 10_000;
+        let stable = self
+            .words
+            .iter()
+            .all(|i| delta.repeated(usize::from(*i - 1)));
+        let event = match self.phase {
+            Army | Searching if stable => Some(Event::Transit),
+            Preparation if edge => Some(Event::Preview),
+            // If we attached during play there is no bound to resume. Keep
+            // the opening closed even if the running caption then disappears.
+            Battle if matches!(clock.state(), Phase::Waiting | Phase::ObservedLate) => {
+                clock.interrupt();
+                None
+            }
+            Battle => Some(Event::Running),
+            Replay => Some(Event::Replay),
+            Result => Some(Event::Final),
+            Prompt | Conflict => {
+                clock.interrupt();
+                None
+            }
+            _ => None,
+        };
+        if let Some(event) = event {
+            clock.update(at, event);
+        }
+        if self.phase == Preparation && stable && edge && clock.state() == Phase::Scouting {
+            self.planning_ms = Some(clock.planning_ms(at) as u32);
+        }
+        // Once the opening has closed, a momentarily missing caption must not
+        // bring it back. A late observation may still compare untimed geometry.
+        if matches!(self.phase, Unknown | Preparation) && clock.opening_closed(at) {
+            self.planning_ms = None;
+            self.phase = Closed;
+        }
+    }
+
+    pub fn quantities(&mut self, bar: &Ruler, labels: &[Label], delta: &Delta, packet: Packet) {
+        self.pitch_tenths = bar.step_tenths;
+        let width = packet.size.width;
+        let height = packet.size.height;
+        // A pitch is not a slot count. Require a complete measured interval,
+        // a single explicit xN and the same box and spelling in a second frame.
+        for r in bar.rails.windows(2) {
+            if ((r[1] - r[0]) * 10).abs_diff(bar.step_tenths) > (bar.step_tenths / 10).clamp(35, 65)
+            {
+                continue;
+            }
+            let mut candidates = labels.iter().enumerate().filter(|(_, w)| {
+                w.top * 540 >= 440 * height
+                    && w.bottom * 540 <= 529 * height
+                    && w.left * 960 >= u32::from(r[0]) * width
+                    && w.right * 960 <= u32::from(r[1]) * width
+                    && w.text.strip_prefix(['x', 'X', '×']).is_some_and(|s| {
+                        (1..=3).contains(&s.len())
+                            && !s.starts_with('0')
+                            && s.bytes().all(|c| c.is_ascii_digit())
+                    })
+            });
+            if let Some((i, _)) = candidates.next() {
+                if candidates.next().is_none() && delta.repeated(i) {
+                    self.quantities.push((i + 1) as u8);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flow::world::visual::{spatial::Layout, FrameObservation, Geometry, Signal};
+    use std::time::Instant;
+
+    fn frame(ms: i64) -> FrameObservation {
+        FrameObservation {
+            frame: Packet {
+                status: Signal::Live,
+                size: Geometry {
+                    width: 960,
+                    height: 540,
+                },
+                sequence: ms as u64,
+                generation: 1,
+                captured: ms * 10_000,
+                received: ms * 10_000,
+                marker: None,
+            },
+            observed: ms * 10_000,
+            accepted_at: Instant::now(),
+        }
+    }
+
+    fn word(left: u32, top: u32, text: &str) -> Label {
+        Label {
+            left,
+            top,
+            right: left + 24,
+            bottom: top + 14,
+            text: text.to_owned(),
+        }
+    }
+
+    fn pair(labels: &[Label], at: i64, old: Vec<Label>) -> Delta {
+        let pixels = vec![0; 960 * 540 * 4];
+        let first = frame(at - 300);
+        let (previous, tiles) = Layout::compare(None, first, &pixels, &old, true, false);
+        let prior = Layout::retain(first, previous, old, true, tiles);
+        Layout::compare(Some(&prior), frame(at), &pixels, labels, true, false).0
+    }
+
+    fn step(clock: &mut Clock, at: i64, words: &[&str], edge: bool) -> Context {
+        let make = || {
+            words
+                .iter()
+                .enumerate()
+                .map(|(i, w)| word(380 + i as u32 * 30, 40, w))
+                .collect::<Vec<_>>()
+        };
+        let labels = make();
+        let delta = pair(&labels, at, make());
+        let p = frame(at).frame;
+        let mut c = Context::classify(&labels, &delta, p);
+        c.advance(clock, p, &delta, edge);
+        c
+    }
+
+    #[test]
+    fn only_a_witnessed_transition_supplies_preparation_time() {
+        let mut c = Clock::default();
+        let start = ["Battle", "starts", "in:"];
+        assert_eq!(
+            step(&mut c, 900, &["MY", "ARMY", "Recipes"], true).phase,
+            Scene::Army
+        );
+        assert_eq!(step(&mut c, 1300, &start, false).planning_ms, None);
+        assert_eq!(step(&mut c, 1700, &start, true).planning_ms, Some(27_700));
+        assert_eq!(step(&mut c, 2200, &start, true).planning_ms, Some(27_200));
+        assert_eq!(
+            step(&mut c, 2700, &["Battle", "ends"], true).phase,
+            Scene::Battle
+        );
+        assert_eq!(step(&mut c, 3000, &[], true).phase, Scene::Closed);
+        assert_eq!(
+            step(&mut Clock::default(), 3000, &start, true).planning_ms,
+            None
+        );
+        let mut gap = Clock::default();
+        step(&mut gap, 900, &["Searching", "for"], false);
+        assert_eq!(step(&mut gap, 2800, &start, true).planning_ms, None);
+    }
+
+    #[test]
+    fn a_missing_caption_cannot_extend_the_opening_or_invent_a_result() {
+        let mut clock = Clock::default();
+        step(&mut clock, 900, &["Searching", "for"], false);
+        step(&mut clock, 1300, &["Battle", "starts"], true);
+        clock.lose_continuity();
+        assert_eq!(
+            step(&mut clock, 29_399, &["Battle", "starts"], true).planning_ms,
+            Some(1)
+        );
+        assert_eq!(step(&mut clock, 29_400, &[], true).phase, Scene::Closed);
+        assert_eq!(
+            step(&mut clock, 29_700, &["Battle", "starts"], true).phase,
+            Scene::Closed
+        );
+        for words in [&["Battle", "ends"][..], &["RECONNECT"][..]] {
+            let mut late = Clock::default();
+            step(&mut late, 850, words, true);
+            late.lose_continuity();
+            assert_eq!(late.state(), Phase::Invalid);
+            assert_eq!(step(&mut late, 1200, &[], true).phase, Scene::Closed);
+        }
+        let mut interrupted = Clock::default();
+        step(&mut interrupted, 900, &["Searching", "for"], false);
+        interrupted.lose_continuity();
+        assert_eq!(
+            step(&mut interrupted, 1350, &["Battle", "starts"], true).planning_ms,
+            None
+        );
+        let mut other = Clock::default();
+        assert_eq!(
+            step(&mut other, 900, &["My", "old", "Army", "Saved"], false).phase,
+            Scene::Unknown
+        );
+    }
+
+    #[test]
+    fn overlays_interrupt_geometry_even_when_the_edge_is_visible() {
+        for (text, kind) in [
+            (&["Play", "again"][..], Scene::Result),
+            (&["Replay"][..], Scene::Replay),
+            (&["RECONNECT"][..], Scene::Prompt),
+            (&["Battle", "starts", "Battle", "ends"][..], Scene::Conflict),
+        ] {
+            let mut c = Clock::default();
+            let found = step(&mut c, 450, text, true);
+            assert_eq!(found.phase, kind);
+            assert!(found.overlay());
+            assert_eq!(step(&mut c, 850, &[], true).phase, Scene::Closed);
+        }
+    }
+
+    #[test]
+    fn pitch_is_not_an_inventory_and_one_inconsistent_read_suppresses_that_slot() {
+        let mut c = Context::default();
+        let bar = Ruler::from_rails(&[
+            [100, 102, 60],
+            [160, 162, 60],
+            [220, 222, 60],
+            [280, 282, 60],
+            [340, 342, 60],
+            [400, 402, 60],
+            [460, 462, 60],
+        ])
+        .unwrap();
+        let labels = |n| {
+            vec![
+                word(120, 475, "x27"),
+                word(180, 475, n),
+                word(245, 475, "×3"),
+                word(295, 475, "x5"),
+                word(300, 495, "x7"),
+                word(365, 24, "x84"),
+                word(410, 475, "42"),
+                word(150, 475, "x2"),
+            ]
+        };
+        let latest = labels("x8");
+        let delta = pair(&latest, 900, labels("x9"));
+        c.quantities(&bar, &latest, &delta, frame(900).frame);
+        assert_eq!(c.pitch_tenths, 600);
+        assert_eq!(c.quantities, vec![1, 3]);
+    }
+}
