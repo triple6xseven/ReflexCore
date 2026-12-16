@@ -1,6 +1,20 @@
 #Requires -Version 5.1
 # Exact external inputs previously distributed by ReflexCore. The reviewed
 # versions, notices and limits of the attribution are in COMPANION-ASSET-LICENSE.md.
+function Get-ReflexSetupVersion([string]$Version) {
+    # Keep the application channel and Windows package revision separate.
+    $props=Join-Path $PSScriptRoot '../ui/StudioVersion.props'
+    $app=([xml](Get-Content -LiteralPath $props -Raw)).Project.PropertyGroup.Version
+    if($app -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta)\.[0-9]+\z'){
+        throw 'Missing or unsupported Studio application version.'
+    }
+    if(!$Version){return "$app-windows.1"}
+    if($Version -cnotmatch ('\A'+[regex]::Escape($app)+'-windows\.[1-9][0-9]*\z')){
+        throw "Setup version must match $app and end in a positive Windows package number."
+    }
+    return $Version
+}
+
 function Get-ReflexReleaseInputs {
     [ordered]@{
         'ReflexCore/runtime/Godot.exe' = @(180858888, 'AB1824F85BFD8E0E4128182C000C4003A3E042245B2967848D089B2A04B22424')

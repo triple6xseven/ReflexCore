@@ -17,12 +17,12 @@ Write-Output "Hosted build scratch $work. Available bytes $before."
 [void][IO.Directory]::CreateDirectory($work)
 $env:TEMP=$env:TMP=$work
 $env:REFLEXCORE_FILE_INTELLIGENCE_DISABLED='1'
-$old=Join-Path $work 'Preview5.exe'
-$baseline='774936EB4C0310D744CAFAB8E0B87EE745D6C7108073B412DD54E920B68101A8'
+$old=Join-Path $work 'Preview6.exe'
+$baseline='172337E77548F2A57D57BA6FC5A839376949D666D7F86B6C6DB6A0E0BCB44A0C'
 $ProgressPreference='SilentlyContinue'
-$base='https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.5'
+$base='https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6'
 Invoke-WebRequest -UseBasicParsing -Uri "$base/ReflexCore-Setup-win-x64.exe" -OutFile $old -TimeoutSec 300
-if((Get-FileHash $old).Hash -cne $baseline){throw 'Preview 5 checksum mismatch.'}
+if((Get-FileHash $old).Hash -cne $baseline){throw 'Preview 6 checksum mismatch.'}
 # Recover the approved redistributables from the exact published assembly.
 # Extract only named entries. No installed copy, account data or models.
 Add-Type -AssemblyName System.IO.Compression
@@ -37,13 +37,13 @@ try {
         'ReflexCore/data/companion3d/avatar.vrm','ReflexCore/data/companion3d/avatar-bare-legs.vrm',
         'ReflexCore/data/companion3d/avatar-zxc.vrm','ReflexCore/data/companion3d/avatar-zxc-stockings.vrm')){
         $entries=@($archive.Entries | Where-Object {$_.FullName.Replace('\','/') -ceq $part})
-        if($entries.Count -ne 1){throw "Missing or duplicate Preview 5 input $part"}
+        if($entries.Count -ne 1){throw "Missing or duplicate Preview 6 input $part"}
         $path=Join-Path $inputs ([IO.Path]::GetFileName($part))
         [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0],$path)
     }
 } finally {$archive.Dispose();$stream.Dispose()}
 $build=@{Godot="$inputs\Godot.exe";Net48="$inputs\net48.exe";AvatarDirectory=$inputs
-    GodotNoticeDirectory=$inputs;OutputDirectory=$dist;Version='0.7.1-alpha.2-windows.6';SetupOnly=$true}
+    GodotNoticeDirectory=$inputs;OutputDirectory=$dist;SetupOnly=$true}
 & "$PSScriptRoot\Build-WindowsRelease.ps1" @build
 if($LASTEXITCODE -ne 0){throw 'Windows build failed.'}
 $installer=Join-Path $dist 'ReflexCore-Setup-win-x64.exe'
