@@ -282,7 +282,7 @@ static partial class OracleObservationFixture
             image.ActualWidth > 100 && image.ActualHeight > 70, "Small preview never settled");
         Require(!list.IsEnabled && !start.IsEnabled && stop.IsEnabled,
             "Small window could not present the observation");
-        long firstOcrMs = -1, trackedMs = -1;
+        long firstOcrMs = -1, trackedMs = -1, trialMs = -1;
         TextBlock locations = null;
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
         bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false;
@@ -511,6 +511,7 @@ static partial class OracleObservationFixture
         {
             child.StandardInput.WriteLine("routes");
             Require(read.IsChecked != true, "Field test must also work from a closed reader");
+            long trialStart = clock.ElapsedMilliseconds;
             Click("Test this field");
             var routes = Named<CheckBox>("Compare routes");
             Require(read.IsChecked == true && routes.IsChecked == true && !routes.IsEnabled &&
@@ -525,6 +526,7 @@ static partial class OracleObservationFixture
                     ReadLabel("OCR status"), ReadLabel("Field outlook"), ReadLabel("OCR text")), ex);
             }
             Stopped();
+            trialMs = clock.ElapsedMilliseconds - trialStart;
             var totals = Named<TextBlock>("Next view comparison");
             var views = Named<ComboBox>("Test view");
             Require(views.Items.Count == 6 && views.SelectedIndex == 5 && totals.Text.Contains("Next views vs fixed") &&
@@ -536,6 +538,9 @@ static partial class OracleObservationFixture
             Require(stop.IsEnabled && !totals.IsVisible && routes.IsChecked == true, "A new test retained the previous result or lost comparison");
             Click("Stop observation");
             Stopped();
+            // Return the generated surface to the small red client used by
+            // the independent restart, navigation and global Stop checks.
+            child.StandardInput.WriteLine("next");
             trialChecked = true;
         }
         if (recognize) Require(read.IsChecked != true && outlines.Children.Count == 0 && words.Text.Length == 0 && locations.Text.Length == 0 && !locations.IsVisible, "Text reader remained active");
@@ -557,7 +562,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, capacityChecked, trialChecked, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, capacityChecked, trialChecked, trialMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }
