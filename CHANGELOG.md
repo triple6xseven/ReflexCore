@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Oracle now presents completed text readings without waiting for another repaint. During a live field review it can refresh corroborating text sooner. The evidence still expires after 650 ms.
+- **Find a field** asks the local model for an exact reviewed label or an explicit refusal. Studio keeps the original screen order. See [field selection results](docs/BENCHMARKS.md#reviewed-field-study).
+
 - In [Oracle → World State → Find a field](docs/PROJECT-ORACLE.md#find-a-field), review nearby labels and ask a local model which field matches a goal. A fresh reading must corroborate its position before Studio emphasizes the value. The model has no input controls.
 - Studio folder checks and Oracle now share request ownership and cancellation. Withdrawing a submitted request discards the result while the runtime accounts for provider completion.
 

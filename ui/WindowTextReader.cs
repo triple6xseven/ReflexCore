@@ -91,12 +91,14 @@ internal sealed class WindowTextReader : IDisposable
     VisionFrameInfo prior;
     int priorCount;
     byte[] pixels, evidencePixels;
-    long next;
+    long lastStart;
     bool stopped;
     internal string Status { get; private set; } = "Waiting for a fresh frame";
     internal bool Failed { get; private set; }
     internal VisionFrameInfo Evidence { get; private set; }
     internal Reading Result { get; private set; }
+    internal Action ReadingReady { private get; set; }
+    internal bool HasCompletion => !stopped && pending?.IsCompleted == true;
 
     internal WindowTextReader(string root, Guid session, bool lightText)
         : this(root, session, lightText, false) { }
@@ -115,21 +117,30 @@ internal sealed class WindowTextReader : IDisposable
     }
 
     // One observer at a time. Never take action on text from a source window.
-    internal void Update(VisionFrameInfo current, byte[] bgra)
+    internal void Update(VisionFrameInfo current, byte[] bgra, bool confirming)
     {
         if (stopped) return;
         Finish();
-        if (stopped || pending != null || clock.ElapsedMilliseconds < next ||
+        if (stopped || pending != null ||
             current.Sequence <= (submitted?.Sequence ?? 0) || !current.IsFresh(650)) return;
+        // A live review must survive provider startup. Budget from capture,
+        // including the wait for the next frame and OCR, not from UI arrival.
+        // Keep the normal 2 Hz cap elsewhere and never queue a second read.
+        long elapsed = clock.ElapsedMilliseconds - lastStart;
+        if (submitted != null && elapsed < 500 &&
+            (!confirming || elapsed < 250 || submitted.AgeMilliseconds < 350)) return;
         if (bgra.Length < checked(current.Stride * current.Height)) throw new InvalidDataException();
         int bytes = current.Stride * current.Height;
         if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];
         Buffer.BlockCopy(bgra, 0, pixels, 0, bytes);
         submitted = current;
-        next = clock.ElapsedMilliseconds + 500;
+        lastStart = clock.ElapsedMilliseconds;
         if (Result == null) Status = "Reading visible text…";
         // An expired request closes only this observer's kill-on-close job.
         pending = Task.Run(() => Read(current, pixels));
+        if (ReadingReady is Action schedule)
+            pending.ContinueWith(_ => schedule(), CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     Message Read(VisionFrameInfo frame, byte[] copy)
@@ -253,7 +264,7 @@ internal sealed class WindowTextReader : IDisposable
     // A window can stop repainting before OCR finishes. Only expose the
     // submitted copy while that exact frame is still on the display.
     internal byte[] CompletedPixels(VisionFrameInfo current) =>
-        !stopped && pending?.IsCompleted == true && submitted == current ? pixels : null;
+        HasCompletion && submitted == current ? pixels : null;
 
     void Finish()
     {
@@ -310,6 +321,7 @@ internal sealed class WindowTextReader : IDisposable
     {
         if (stopped) return;
         stopped = true;
+        ReadingReady = null;
         Result = null;
         Evidence = null;
         evidencePixels = null;
