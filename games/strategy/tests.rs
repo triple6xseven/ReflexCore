@@ -1,0 +1,169 @@
+use super::*;
+const BUDGET: Duration = Duration::from_secs(2);
+fn field(seq: u64) -> Frame {
+    let mut cells = vec![0; GRID];
+    for x in [29, 40, 52, 63] {
+        for y in [12, 26] {
+            for dy in 0..3 {
+                for dx in 0..3 {
+                    cells[W * (y + dy) + x + dx] = u32::from_le_bytes([5, 63, 0, 55]);
+                }
+            }
+        }
+    }
+    Frame {
+        w: 960,
+        h: 540,
+        seq,
+        epoch: 1,
+        stamp: seq * 2_500_000,
+        age: 30_000,
+        cost: 8_000,
+        rows: 340,
+        cols: 350,
+        cells,
+        sites: vec![[199, 200, 235, 200, 97, 19], [761, 200, 725, 200, 98, 19]],
+        edge: (60..400).step_by(4).map(|y| [y, 235, 725]).collect(),
+        rails: (0..7).map(|x| [100 + 60 * x, 101 + 60 * x, 60]).collect(),
+    }
+}
+fn tracked() -> (Observer, Evidence) {
+    let mut o = Observer::default();
+    for s in 1..3 {
+        let r = o.update(&field(s), BUDGET);
+        assert_eq!(r.phase, Phase::Observing);
+        assert_eq!(r.compared(), 0);
+    }
+    let r = o.update(&field(3), BUDGET);
+    assert_eq!(r.phase, Phase::Estimates);
+    (o, r)
+}
+
+#[test]
+fn separate_features_and_recheck_the_current_sites() {
+    let (mut o, r) = tracked();
+    assert_eq!(r.estimates(), 8);
+    assert_eq!(r.pitch_tenths, 600);
+    assert_eq!((r.candidates(), r.sectors()), (2, 2));
+    assert_eq!(r.shares().iter().sum::<u8>(), 100);
+    assert!(r.shares()[3] >= 10);
+    assert!(r.compared() <= 2048 && r.compared() > 0);
+    assert!(r.alternatives() <= 5);
+    assert!(r.costs()[1] <= r.costs()[0]);
+    let old = r.overlay();
+    assert_eq!(old.iter().map(|m| m[1].count_ones()).sum::<u32>(), 2);
+    assert_eq!(old.iter().map(|m| m[2].count_ones()).sum::<u32>(), 2);
+    let mut f = field(4);
+    f.sites.remove(0);
+    let next = o.update(&f, BUDGET);
+    assert_eq!(next.candidates(), 1);
+    assert_eq!(next.shares()[1], 0);
+    assert_ne!(old, next.overlay());
+    assert!(next.overlay().iter().all(|m| m[1] == m[2]));
+    f = field(5);
+    f.sites.clear();
+    let no = o.update(&f, BUDGET);
+    assert_eq!(
+        (no.phase, no.candidates(), no.compared()),
+        (Phase::Partial, 0, 0)
+    );
+    assert_eq!(no.shares(), [0; 4]);
+    for s in 6..9 {
+        assert_eq!(
+            o.update(&field(s), BUDGET).phase == Phase::Estimates,
+            s == 8
+        );
+    }
+}
+#[test]
+fn duplicate_age_gap_and_new_geometry_invalidate_estimates() {
+    let (mut o, r) = tracked();
+    assert_eq!(o.update(&field(3), BUDGET).phase, Phase::Late);
+    assert!(o.update(&field(4), BUDGET).epoch > r.epoch);
+    let mut f = field(5);
+    f.age = 499_999;
+    assert_eq!(o.update(&f, BUDGET).phase, Phase::Late);
+    let (mut o, _) = tracked();
+    let mut f = field(4);
+    f.epoch = 2;
+    assert_eq!(o.update(&f, BUDGET).phase, Phase::Changed);
+    assert_eq!(o.update(&field(5), BUDGET).phase, Phase::Late);
+    for mode in 0..4 {
+        let (mut o, _) = tracked();
+        let mut f = field(4);
+        match mode {
+            0 => f.cells.fill(0),
+            1 => {
+                for row in &mut f.edge {
+                    row[1] += 20;
+                }
+            }
+            2 => {
+                f.w = 882;
+                f.h = 496;
+            }
+            _ => f.stamp += 19_000_000,
+        }
+        let r = o.update(&f, BUDGET);
+        assert_eq!((r.phase, r.compared(), r.tracked), (Phase::Changed, 0, 1));
+    }
+}
+#[test]
+fn no_negative_space_as_boundary_and_no_inferred_roster() {
+    let (mut o, _) = tracked();
+    let mut f = field(4);
+    f.edge.clear();
+    assert_eq!(o.update(&f, BUDGET).phase, Phase::NoBoundary);
+    for s in 5..=7 {
+        let mut f = field(s);
+        f.rails.truncate(3);
+        let r = o.update(&f, BUDGET);
+        assert_eq!((r.compared(), r.pitch_tenths), (0, 0));
+        if s == 7 {
+            assert_eq!((r.phase, r.estimates()), (Phase::Partial, 8));
+        }
+    }
+    let (mut o, _) = tracked();
+    let mut f = field(4);
+    for rail in &mut f.rails {
+        rail[0] += 9;
+        rail[1] += 9;
+    }
+    let r = o.update(&f, BUDGET);
+    assert_eq!((r.phase, r.compared()), (Phase::Partial, 0));
+}
+#[test]
+fn reject_invalid_dimensions_and_data_without_retaining_a_plan() {
+    for mode in 0..10 {
+        let (mut o, _) = tracked();
+        let mut f = field(4);
+        match mode {
+            0 => f.w = u64::MAX,
+            1 => f.sites[0][0] = u16::MAX,
+            2 => f.cells.clear(),
+            3 => f.cells[0] = 101,
+            4 => f.edge[0][1] = u16::MAX,
+            5 => f.edge.reverse(),
+            6 => f.rails.reverse(),
+            7 => f.sites[0][2] += 1,
+            8 => f.sites.push(f.sites[0]),
+            _ => f.rails[0][1] = u16::MAX,
+        }
+        let r = o.update(&f, BUDGET);
+        assert_eq!(
+            (r.phase, r.overlay(), r.shares()),
+            (Phase::Invalid, [[0; 3]; 16], [0; 4])
+        );
+    }
+}
+#[test]
+fn tiny_budget_or_repeated_timestamp_cannot_produce_a_new_plan() {
+    let (mut o, _) = tracked();
+    let r = o.update(&field(4), Duration::ZERO);
+    assert!(r.capped());
+    assert_eq!(r.compared(), 0);
+    assert_eq!(r.shares(), [0; 4]);
+    let mut f = field(5);
+    f.stamp = field(4).stamp;
+    assert_eq!(o.update(&f, BUDGET).phase, Phase::Late);
+}
