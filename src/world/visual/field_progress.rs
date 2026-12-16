@@ -1,7 +1,9 @@
 //! Local, precommitted five-second forecasts of one visible HUD percentage.
 //! Nothing here identifies an actor, attributes an effect or settles a result.
+use super::super::{elapsed_us, recognize, Geometry, OcrEngine, Reading};
 use super::{field_context::Scene, strategy::timeline::Phase, Delta, Label, Packet};
 use serde::Serialize;
+use std::time::Instant;
 
 const HORIZON: u64 = 5_000;
 const LATEST: u64 = HORIZON + 650;
@@ -40,6 +42,92 @@ struct Check {
 pub(super) struct Watch(Option<Series>);
 
 type Track = (u64, u8);
+
+// The full-page OCR engine can drop a small isolated number when unrelated
+// scenery changes. Re-read only an empty strip under one current caption.
+// Never repair fragments, resolve conflicts or bring forward an older token.
+fn empty_strip(size: Geometry, labels: &[Label]) -> Option<(u32, u32, u32)> {
+    let (w, h) = (size.width, size.height);
+    if !(480..=960).contains(&w) || !(240..=540).contains(&h) || (w * 9).abs_diff(h * 16) > 85 {
+        return None;
+    }
+    let one = |text: &str| {
+        let mut words = labels.iter().filter(|l| l.text.eq_ignore_ascii_case(text));
+        let word = words.next()?;
+        words.next().is_none().then_some(word)
+    };
+    let (battle, ends) = (one("battle")?, one("ends")?);
+    let (a, b) = (one("overall")?, one("damage")?);
+    let left = w * 2 / 3;
+    let top = a.bottom.max(b.bottom);
+    let end = (top + h / 6).min(h * 9 / 10);
+    if battle.top > h / 3
+        || ends.top > h / 3
+        || battle.right > ends.left
+        || a.left < left
+        || a.top < h / 2
+        || a.right > b.left
+        || a.top >= b.bottom
+        || b.top >= a.bottom
+        || top + 12 > end
+        || labels
+            .iter()
+            .any(|l| l.right > left && l.top < end && l.bottom > top)
+    {
+        return None;
+    }
+    Some((left, top, end))
+}
+
+pub(in super::super) fn read_missing_value(
+    engine: &OcrEngine,
+    size: Geometry,
+    pixels: &[u8],
+    reading: &mut Reading,
+) {
+    let Some((left, top, end)) = empty_strip(size, &reading.labels) else {
+        return;
+    };
+    let before = Instant::now();
+    let strip = Geometry {
+        width: size.width - left,
+        height: end - top,
+    };
+    let stride = size.width as usize * 4;
+    let mut crop = Vec::with_capacity((strip.width * strip.height * 4) as usize);
+    for row in pixels
+        .chunks_exact(stride)
+        .skip(top as usize)
+        .take(strip.height as usize)
+    {
+        crop.extend_from_slice(&row[left as usize * 4..]);
+    }
+    let focused = recognize(engine, strip, &crop, true, false);
+    crop.fill(0);
+    let elapsed = elapsed_us(before.elapsed());
+    let ocr = focused.as_ref().map_or(elapsed, |r| r.recognize_us);
+    reading.prepare_us += elapsed.saturating_sub(ocr);
+    reading.recognize_us += ocr;
+    let Ok(mut focused) = focused else { return };
+    if focused.clipped || focused.rejected != 0 || focused.labels.len() != 1 {
+        return;
+    }
+    let mut value = focused.labels.pop().unwrap();
+    if !value.text.ends_with('%')
+        || !super::super::counters::eligible(&value.text)
+        || value.left <= 1
+        || value.top <= 1
+        || value.right + 1 >= strip.width
+        || value.bottom + 1 >= strip.height
+    {
+        return;
+    }
+    value.left += left;
+    value.right += left;
+    value.top += top;
+    value.bottom += top;
+    reading.labels.push(value);
+}
 
 struct Series {
     caption: [Track; 2],
@@ -208,6 +296,51 @@ impl Watch {
 mod tests {
     use super::*;
     const KEY: [Track; 2] = [(1, 2), (1, 3)];
+
+    #[test]
+    fn focused_read_needs_an_empty_area_below_one_current_caption() {
+        let size = Geometry {
+            width: 960,
+            height: 540,
+        };
+        let word = |left, top, text: &str| Label {
+            left,
+            top,
+            right: left + 35,
+            bottom: top + 15,
+            text: text.into(),
+        };
+        let mut labels = vec![
+            word(400, 40, "Battle"),
+            word(450, 40, "ends"),
+            word(710, 356, "Overall"),
+            word(758, 356, "Damage"),
+        ];
+        assert_eq!(empty_strip(size, &labels), Some((640, 371, 461)));
+        assert!(empty_strip(
+            Geometry {
+                width: 882,
+                height: 496
+            },
+            &labels
+        )
+        .is_some());
+        assert!(empty_strip(
+            Geometry {
+                width: 800,
+                height: 530
+            },
+            &labels
+        )
+        .is_none());
+        for token in ["18%", "2", "%", "8O", "Damage"] {
+            labels.push(word(745, 402, token));
+            assert!(empty_strip(size, &labels).is_none());
+            labels.pop();
+        }
+        labels.swap_remove(0);
+        assert!(empty_strip(size, &labels).is_none());
+    }
 
     #[test]
     fn compare_frozen_choices_then_change_only_the_next_forecast() {

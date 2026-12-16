@@ -5,6 +5,7 @@ use super::{Delta, Label, Packet};
 mod field_context;
 #[path = "field_progress.rs"]
 mod field_progress;
+pub(super) use field_progress::read_missing_value;
 use field_context::{Context, Scene};
 use serde::Serialize;
 

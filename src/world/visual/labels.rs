@@ -366,6 +366,17 @@ pub(in super::super) fn run(counters_only: bool) -> Result<()> {
             {
                 None => status = "unavailable",
                 Some(mut value) => {
+                    if compare
+                        && light
+                        && !value.clipped
+                        && value.rejected == 0
+                        && value.labels.len() < MAX_LABELS
+                        && clock.now()?.saturating_sub(packet.captured) < 3_500_000
+                    {
+                        if let Some(engine) = engine.as_ref() {
+                            field::read_missing_value(engine, packet.size, &pixels, &mut value);
+                        }
+                    }
                     if let Some(frame) = current.current_at_readback(&source, packet, clock.now()?)
                     {
                         let start = Instant::now();
