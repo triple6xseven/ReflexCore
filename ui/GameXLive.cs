@@ -127,6 +127,7 @@ public sealed partial class StudioWindow
                 score.FontWeight = FontWeights.SemiBold;
                 Space(body, score, 4);
                 Space(body, Mirror(view.state, 14, "Accent2"), 4);
+                Space(body, Mirror(view.signal, 12, "Sub"), 1);
                 Space(body, Mirror(view.summary, 13), 3);
                 var diagram = new Viewbox { Child = Map, MaxHeight = 244, Stretch = Stretch.Uniform };
                 diagram.SetBinding(VisibilityProperty, new Binding("Visibility") { Source = view.diagram });
@@ -156,6 +157,7 @@ public sealed partial class StudioWindow
                 }
                 options.Children.Add(logic);
                 Space(options, Mirror(view.plan, 14), 9);
+                Space(options, Mirror(view.earlier, 12, "Sub"), 4);
                 Space(options, Mirror(view.timing, 12, "Sub"), 5);
                 Space(body, options, 9);
                 var outline = new Border { BorderThickness = new Thickness(1), Child = frame };

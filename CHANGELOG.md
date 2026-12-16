@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Added local attempt history and per-strategy results to [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games). Incomplete attempts remain visible. Manual checks cannot increase the win count. Compatible private profiles can report an early end or a confirmed zero-star result.
+
 - Made **Scan & Battle** the primary [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) action. Studio checks for a stale selection, waits briefly for focus and shows the current phase. The private v3 profile supports one supervised idle recovery and signed updates. **Scan only** and **Plan only** stay read-only.
 
 - Added [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) to Studio for a privately enrolled solo lab. Review the field, preview a local strategy or request one supervised attempt. The local history distinguishes final scores from in-battle readings. The private adapter stays outside the installer.

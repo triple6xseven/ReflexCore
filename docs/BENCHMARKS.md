@@ -76,6 +76,10 @@ For [Find a field](PROJECT-ORACLE.md#find-a-field), score selection separately f
 
 ### Private solo study
 
+**Installed Studio follow-up, 16 December 2026.** On build `4421087`, one supervised Game X **Scan & Battle** request reloaded an idle private session, found the ground exercise and chose one group with **Rust only**. Native scoring took 28.9 ms for the initial 2,890 combinations and 19.6 ms for the recheck. Studio observed 26 deployment changes. The final screen showed 100% and three stars, but the worker kept only the live reading. **Scan only** confirmed the same result after the window returned to its original size. This is one battle with a failed automatic final read. It is not two wins.
+
+The sampled peak sum of Studio and observed workers' working sets was 314.9 MiB. Their sampled CPU time was 85.1 s, including the wait for final verification. The figures exclude the game and can include shared pages more than once. Sampling can miss short-lived processes. A subsequent **Find practice** request passed the intended row and stopped in the list without starting another exercise. See [Strategy Games](PROJECT-ORACLE.md#strategy-games) for the distinction between local readings and game progress.
+
 Two later Game X exercises ran on the same operator PC in an explicitly authorized private practice session. This session had a separate identity check before interaction. The lab adapter used the installed `8dcc9cc` runtime and capture, a 960 × 540 view and a single local `qwen3-vl:2b-instruct` decision per attempt. These are individual runs launched by the private controller before Studio integration. They measure neither general success rates nor the latency of pressing a Studio button.
 
 | Exercise | Initial combinations scored | Rust scoring, initial / recheck | Model request including load | Observed expenditures | Outcome |

@@ -66,7 +66,7 @@ internal static class GameXProfile
         catch (FileNotFoundException) { return (Program, Digest); }
     }
 
-    static FileStream Open(out string process, out string binary, out string[] exercises)
+    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile)
     {
         foreach (var path in new[] { Folder, Program })
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
@@ -76,6 +76,7 @@ internal static class GameXProfile
         try
         {
             if (file.Length is < 128 or > 262144 || Hash(file) != chosen.Digest) throw new InvalidDataException();
+            profile = chosen.Digest.Substring(0, 24);
             file.Position = 0;
             using var reader = new StreamReader(file, Encoding.ASCII, false, 128, true);
             var match = Regex.Match(reader.ReadLine() ?? "", @"\A# GX1 ([A-Za-z0-9._-]{1,48}) ([A-F0-9]{64}) ([A-Za-z0-9 -]{1,36})\|([A-Za-z0-9 -]{1,36})\z");
@@ -113,7 +114,7 @@ internal static class GameXProfile
 
     internal static (string[] Exercises, List<VisionWindowSource> Windows) Scan()
     {
-        using var file = Open(out var name, out var digest, out var exercises);
+        using var file = Open(out var name, out var digest, out var exercises, out _);
         var choices = new List<VisionWindowSource>();
         foreach (var source in ObservationWindows.Choices())
             try
@@ -166,13 +167,17 @@ internal static class GameXProfile
         uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report)
     {
         cancel.ThrowIfCancellationRequested();
-        using var file = Open(out var name, out var digest, out var exercises);
+        using var file = Open(out var name, out var digest, out var exercises, out var profile);
         if (!Matches(source, name, digest) || exercise < 0 || exercise > exercises.Length) throw new InvalidDataException();
         using var exclusive = new Mutex(true, @"Local\ReflexCore.SupervisedPractice", out var owns);
         if (!owns) throw new InvalidOperationException();
         try
         {
-            return Request(root, source, action, exercise, nativeOnly, mark, id, cancel, report, file);
+            return Request(root, source, action, exercise, nativeOnly, mark, id, cancel, update =>
+            {
+                update.Profile = profile;
+                report(update);
+            }, file);
         }
         finally { exclusive.ReleaseMutex(); }
     }
@@ -186,6 +191,9 @@ internal static class GameXProfile
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
         start.EnvironmentVariables["REFLEX_GAME_X_ROOT"] = root;
+        // Optional terminal vocabulary for compatible private profiles.
+        // Older profiles retain the original one-way GX1 contract.
+        start.EnvironmentVariables["REFLEX_GAME_X_RESULTS"] = "2";
         // A Studio launched from pwsh can otherwise pass PowerShell Core
         // module paths to Windows PowerShell, breaking its built-in cmdlets.
         // Let this child rebuild its defaults. Leave the host untouched.
@@ -225,7 +233,10 @@ internal static class GameXProfile
                 if (c == 13) { if (pipe.ReadByte() != 10) throw new InvalidDataException(); c = 10; }
                 if (c == 10)
                 {
-                    if (++count > 200) throw new InvalidDataException();
+                    // A request can have six maps (initial + four fits +
+                    // selected entries), 104 monotone HUD changes, up to 59
+                    // nonempty waves and a bounded set of control messages.
+                    if (++count > 320) throw new InvalidDataException();
                     var update = contract.Read(line.ToString());
                     line.Clear();
                     if (contract.Complete) terminal = update;
@@ -254,7 +265,7 @@ internal enum GameXAction { Check, Find, Open, Again, Plan, Play }
 
 internal sealed class GameXUpdate
 {
-    internal string Kind, Text;
+    internal string Kind, Text, Profile;
     internal int[] Numbers;
     internal int[][] Map;
     internal int Exercise;
@@ -267,10 +278,10 @@ internal sealed class GameXContract
     readonly GameXAction action;
     readonly string prefix;
     readonly int selected;
-    bool thinking, planned, acting, watching, opening;
+    bool thinking, planned, acting, watching, opening, early;
     int exercise, views, groups, applied, rows, chosen, widened;
     bool drawingOutline, hasOutline, routes;
-    int allocations, phase;
+    int allocations, phase, scrolls;
     bool reconnecting;
     internal bool NativeOnly { get; set; }
     string screen;
@@ -298,6 +309,7 @@ internal sealed class GameXContract
         if (reconnecting && kind is not ("resumed" or "blocked") ||
             phase is > 0 and < 4 && kind is not ("phase" or "blocked") ||
             map != null && kind is not ("row" or "blocked") ||
+            early && kind is not ("score" or "defeat" or "done" or "blocked") ||
             score != null && kind is not ("done" or "blocked")) throw new InvalidDataException();
         bool mayPlan = action is GameXAction.Plan or GameXAction.Play;
         int total = exercise == 1 ? 59 : 26;
@@ -323,6 +335,11 @@ internal sealed class GameXContract
                 reconnecting = false;
                 phase++;
                 text = "Private connection restored. Scanning again…";
+                break;
+            case "scroll" when Args(12, 1) && v[0] == scrolls + 1 && screen == "practice" &&
+                    action is GameXAction.Find or GameXAction.Open or GameXAction.Play:
+                scrolls = v[0];
+                text = $"Searching practice   ·   {(v[1] == 1 ? "Earlier" : "Later")} entries   ·   {scrolls}/12";
                 break;
             case "village": case "tabs": case "practice": case "target": case "field": case "result":
                 bool named = kind is "target" or "field" or "result";
@@ -422,14 +439,23 @@ internal sealed class GameXContract
                 watching = true;
                 text = "Deployment complete. Watching for the result.";
                 break;
+            case "ended" when Args(total - 1) && acting && !watching && v[0] > 0 &&
+                    v[0] >= applied && v[0] - applied < 5 && v[0] <= allocations:
+                // This is a stop signal, never proof that every planned action
+                // was applied or that the visible result is a win.
+                applied = v[0];
+                early = watching = true;
+                text = "Battle ended early. Checking the result.";
+                break;
             case "progress" when Args(3, 100) && acting && (v[0] < 3 || v[1] == 100) && (v[0] < 2 || v[1] >= 50) &&
                     (v[0] == 0 || v[1] > 0) && (progress == null ||
                         v[0] >= progress[0] && v[1] >= progress[1] && (v[0] > progress[0] || v[1] > progress[1])):
                 progress = v;
                 text = "Live reading";
                 break;
+            case "defeat" when Args(0, 49) && (watching || screen == "result" && action == GameXAction.Check):
             case "score" when Args(3, 100) && v[0] > 0 && (watching || screen == "result" && action == GameXAction.Check):
-                if ((v[0] == 3) != (v[1] == 100) || v[1] == 0 || (v[0] == 2 && v[1] < 50) ||
+                if ((v[0] == 3) != (v[1] == 100) || (v[0] > 0 && v[1] == 0) || (v[0] == 2 && v[1] < 50) ||
                     progress != null && (v[0] < progress[0] || v[1] < progress[1])) throw new InvalidDataException();
                 score = v;
                 return null;
@@ -448,7 +474,8 @@ internal sealed class GameXContract
                 v = score ?? Array.Empty<int>();
                 text = "Complete";
                 break;
-            case "blocked" when Args(22) && (v[0] < 20 || screen == null && phase >= 4):
+            case "blocked" when Args(25) && (v[0] < 20 || v[0] <= 22 && screen == null && phase >= 4 ||
+                    v[0] > 22 && screen == "practice" && action is GameXAction.Find or GameXAction.Open or GameXAction.Play):
                 Complete = true;
                 text = v[0] switch
                 {
@@ -474,6 +501,9 @@ internal sealed class GameXContract
                     20 => "Session idle. Find practice or Scan & Battle can reconnect once. No input sent.",
                     21 => "Could not confirm the reconnected session. Check the game before retrying.",
                     22 => "Connection absent. Restore the private session, then scan again.",
+                    23 => "The list did not move. Scroll until the exercise is visible and try again.",
+                    24 => "Exercise not found in the visible rows. Move closer in Practice and try again.",
+                    25 => "The list changed before selection. Let it settle and try again.",
                     _ => "Check the private profile and installed runtime."
                 };
                 break;
