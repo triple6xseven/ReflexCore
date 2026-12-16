@@ -74,6 +74,7 @@ internal sealed class WindowTextReader : IDisposable
             public long anchor { get; set; }
             public long previous { get; set; }
             public int[] work { get; set; }
+            public int[] hold { get; set; }
         }
 
         // A tied first check is a useful identity control. Both estimates
@@ -81,7 +82,13 @@ internal sealed class WindowTextReader : IDisposable
         internal bool BoundTo(long sequence) => frozen == null || !limited && recheck != null &&
             frozen.anchor > 0 && frozen.anchor <= frozen.previous && frozen.previous < sequence &&
             (Pair(frozen.work) || frozen.work?.Length == 2 && frozen.work[0] == 0 && frozen.work[1] == 0) &&
+            (frozen.hold == null || frozen.anchor < frozen.previous &&
+                (Pair(frozen.hold) || frozen.hold.Length == 2 && frozen.hold[0] == 0 && frozen.hold[1] == 0)) &&
             (frozen.anchor != frozen.previous || frozen.work.SequenceEqual(recheck));
+        internal bool Revised => !limited && recheck != null && recheck[0] > 0 && !Kept;
+        internal string HoldComparison => frozen?.hold == null ? "" :
+            frozen.hold[0] == 0 || recheck[0] == 0 ? "Next view · A route became unavailable" :
+            $"Next view · Switched {recheck[1]} vs kept {frozen.hold[1]}";
         // ROW2 retained applies before a reserve revision. The visible plan
         // changes if a later comparison improves the weakest coverage.
         internal bool Kept => retained && (recovery == null || recovery.initial == recovery.covered);
@@ -415,6 +422,7 @@ internal sealed class WindowTextReader : IDisposable
     VisionFrameInfo submitted;
     // The single pipe worker retains only frame metadata from the previous reply.
     VisionFrameInfo prior;
+    bool priorRevised;
     int priorCount;
     byte[] pixels, evidencePixels;
     long lastStart;
@@ -527,11 +535,14 @@ internal sealed class WindowTextReader : IDisposable
                 ValidateLayout(r, frame);
                 if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false ||
                     r.field?.estimates?.BoundTo(frame.Sequence) == false ||
-                    r.field?.estimates?.frozen is { } pair && pair.previous != prior?.Sequence ||
+                    r.field?.estimates?.frozen is { } pair && (pair.previous != prior?.Sequence ||
+                        pair.hold != null && (!priorRevised || frame.Capture != prior.Capture ||
+                            frame.Generation != prior.Generation || frame.Captured100ns <= prior.Captured100ns)) ||
                     r.field?.estimates?.capacity?.ValidFor(r) == false) throw new InvalidDataException();
             }
             else if (r.spatial != null) throw new InvalidDataException();
             prior = reply.status == "observed" ? frame : null;
+            priorRevised = r.field?.estimates?.Revised == true;
             priorCount = r.labels.Length;
             if (Interlocked.Exchange(ref returned, 1) != 0) throw new TimeoutException();
             return reply;

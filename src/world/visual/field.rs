@@ -67,6 +67,8 @@ struct Comparison {
 
 #[derive(Serialize)]
 struct Frozen {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hold: Option<[u32; 2]>,
     anchor: u64,
     previous: u64,
     work: [u32; 2],
@@ -118,6 +120,7 @@ fn compare(
         reviewed: p.reviewed,
         recheck: p.recheck,
         frozen: p.frozen.map(|(anchor, previous, work)| Frozen {
+            hold: p.hold,
             anchor,
             previous,
             work,

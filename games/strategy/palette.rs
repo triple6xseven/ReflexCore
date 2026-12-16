@@ -51,6 +51,40 @@ fn one_outline_across_background_colors() {
     }
 }
 #[test]
+fn dense_rim_finishes_all_group_counts_before_the_split_limit() {
+    let image = diamond([60, 139, 112], false);
+    let (sites, ..) = entries(&image, &mut [0; 16]);
+    let points: Vec<_> = [375, 445, 525, 595]
+        .into_iter()
+        .flat_map(|x| {
+            [195, 275].map(|y| super::Blob {
+                at: [x, y],
+                width: 30,
+                strength: 150,
+            })
+        })
+        .collect();
+    let routes = super::rank(
+        &points,
+        &sites,
+        &[0; super::GRID],
+        std::time::Instant::now(),
+        std::time::Duration::from_secs(2),
+        None,
+    );
+    assert!(sites.len() >= 32);
+    assert!(
+        !routes.limited && routes.nodes <= 2048,
+        "{} entries exhausted the budget at {} splits",
+        sites.len(),
+        routes.nodes
+    );
+    for groups in 1..=3 {
+        assert!(routes.shortlist.iter().any(|plan| plan.count == groups));
+    }
+}
+
+#[test]
 fn preserve_gaps_and_abstain_on_scenery_without_a_rim() {
     let mut mask = [0; 16];
     let image = diamond([202, 167, 96], true);

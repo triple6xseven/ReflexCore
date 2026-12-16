@@ -484,6 +484,17 @@ try{
              $bound.Invoke($serializer.Deserialize($pair.Replace('"work":[31,82]','"work":[31,83]'),$compareType),@(4L))){
             throw 'The first adaptive comparison must match the fixed plan on a later frame.'
         }
+        # Compare with the choice displaced one view earlier, never the
+        # proposal just chosen. An initial identity check cannot be a change.
+        $follow=$pair.Replace('"previous":3','"previous":4').Replace('"work":[31,82]','"work":[31,82],"hold":[33,91]')
+        $next=$serializer.Deserialize($follow,$compareType)
+        $feedback=$compareType.GetProperty('HoldComparison',$instance)
+        if(!$bound.Invoke($next,@(5L)) -or $feedback.GetValue($next) -notlike '*Switched 82 vs kept 91*' -or
+           $bound.Invoke($serializer.Deserialize($follow.Replace('"previous":4','"previous":3'),$compareType),@(5L)) -or
+           $bound.Invoke($serializer.Deserialize($follow.Replace('[33,91]','[0,91]'),$compareType),@(5L)) -or
+           $feedback.GetValue($serializer.Deserialize($follow.Replace('[33,91]','[0,0]'),$compareType)) -notlike '*unavailable*'){
+            throw 'Invalid follow-up to a revision.'
+        }
         foreach($bad in $wire.Replace($hash,'F'*64),$wire.Replace('0,7,15,3,1','0,6,15,3,1'),
             $wire.Replace('0,7,15,3,1','0,7,15,3,4'),$wire.Replace('"reviewed"', '"recheck":[31,82],"reviewed"'),
             $wire.Replace('null,null,','null,')){

@@ -133,6 +133,16 @@ public sealed partial class StudioWindow
             UpdateButtons();
         }
 
+        void EnableRouteReading()
+        {
+            inspect.IsChecked = counters.IsChecked = false;
+            // WPF raises Checked synchronously. Until Read text is on,
+            // ToggleReading clears Compare routes on every checkbox change.
+            read.IsChecked = true;
+            light.IsChecked = true;
+            compare.IsChecked = true;
+        }
+
         internal void Scout(VisionWindowSource expected, DateTime? singleScan, bool trial = false)
         {
             if (studio.active != OraclePage || session != null || expected == null) return;
@@ -147,10 +157,7 @@ public sealed partial class StudioWindow
             }
             windows.SelectedItem = matches[0];
             if (trial && !singleScan.HasValue) { StartTrial(); return; }
-            inspect.IsChecked = counters.IsChecked = false;
-            read.IsChecked = true;
-            light.IsChecked = true;
-            compare.IsChecked = true;
+            EnableRouteReading();
             if (singleScan.HasValue && GlobalStop(singleScan.Value))
             {
                 Clear("Scan cancelled by global stop.");

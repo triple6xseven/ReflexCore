@@ -37,6 +37,11 @@ pub struct Outlook {
     /// sequence numbers of the original and the immediately preceding plan.
     /// Both predate this observation. Zero work means no binding.
     pub frozen: Option<(u64, u64, [u32; 2])>,
+    /// On the observation after a revision only, re-evaluate the exact
+    /// alternative we could have kept. This is separate from the opener.
+    pub hold: Option<[u32; 2]>,
+    // Rebound on the decision frame, on equal footing with its replacement.
+    displaced: Option<Plan>,
     pub base_retained: bool,
     pub retained: bool,
     pub reviewed: u16,
@@ -49,6 +54,7 @@ pub struct Outlook {
 pub(super) struct History {
     latest: Option<Choice>,
     first: Option<(u64, Choice)>,
+    displaced: Option<Choice>,
     sequence: u64,
 }
 
@@ -57,9 +63,10 @@ impl History {
         self.sequence < sequence
     }
 
-    pub(super) fn record(&mut self, sequence: u64, plan: &Plan, sites: &[Site], capped: bool) {
+    pub(super) fn record(&mut self, sequence: u64, plan: &Plan, sites: &[Site], outlook: &Outlook) {
         let choice = Choice::new(*plan, sites);
-        if capped {
+        self.displaced = outlook.displaced.map(|p| Choice::new(p, sites));
+        if outlook.capped {
             self.first = None;
         } else if self.first.is_none() {
             self.first = Some((sequence, choice.clone()));
@@ -448,7 +455,7 @@ impl Evidence {
         });
         // Score the control last. It cannot seed the shortlist, alter the
         // winner or consume the time needed by the actual comparison.
-        let frozen = history.first.as_ref().and_then(|(seq, original)| {
+        let revalue = |original: &Choice| {
             if capped || expired() {
                 return None;
             }
@@ -463,11 +470,26 @@ impl Evidence {
                     [loss.normal, loss.tail]
                 }
             };
-            (!expired()).then_some((*seq, history.sequence, work))
+            (!expired()).then_some(work)
+        };
+        let frozen = history.first.as_ref().and_then(|(seq, original)| {
+            revalue(original).map(|work| (*seq, history.sequence, work))
         });
+        // A superseded plan is scored only after selection and the frozen
+        // comparison. Never feed an extra candidate back into the shortlist.
+        let hold = frozen.and_then(|_| history.displaced.as_ref().and_then(revalue));
+        let displaced = prior
+            .filter(|(_, old)| {
+                !capped
+                    && history.first.is_some()
+                    && (old.at != choice.1.at || old.shares != choice.1.shares)
+            })
+            .map(|(_, p)| p);
         Some((
             Outlook {
                 frozen,
+                hold,
+                displaced,
                 bearings,
                 progress,
                 capacity,

@@ -104,7 +104,9 @@ pub(super) fn rank(
                 .collect::<Vec<_>>(),
         );
     }
-    let evaluate = |chosen: [usize; 3], n: usize, shares: [u8; 3]| {
+    // Travel and ownership depend on entry order, not on how the available
+    // share is divided. Measure them once per ordered set of entries.
+    let measure = |chosen: [usize; 3], n: usize| {
         let mut demand = [0u32; 3];
         let mut sum = 0;
         let mut max = 0;
@@ -129,31 +131,29 @@ pub(super) fn rank(
             max = max.max(travel[1]);
         }
         let count = points.len() as u32;
-        let reserve = 100 - shares.iter().sum::<u8>();
-        let mut balance = 0;
-        for j in 0..n {
-            balance += (100 * demand[j] / count).saturating_sub(shares[j] as u32);
-        }
+        let demand = demand.map(|p| 100 * p / count);
         let caution = (uncertainty / count / 8).min(24);
-        let cost = sum / count
-            + max * 2
-            + u32::from(far) * 1100 / count
-            + n as u32 * 114
-            + balance * 7
-            + u32::from(reserve).abs_diff(caution) * 5;
-        Plan {
-            cost,
-            uncovered: far,
-            longest: max as u16,
-            count: n,
-            at: chosen,
-            shares,
-            reserve,
+        let base = sum / count + max * 2 + u32::from(far) * 1100 / count + n as u32 * 114;
+        move |shares: [u8; 3]| {
+            let reserve = 100 - shares.iter().sum::<u8>();
+            let mut balance = 0;
+            for j in 0..n {
+                balance += demand[j].saturating_sub(u32::from(shares[j]));
+            }
+            Plan {
+                cost: base + balance * 7 + u32::from(reserve).abs_diff(caution) * 5,
+                uncovered: far,
+                longest: max as u16,
+                count: n,
+                at: chosen,
+                shares,
+                reserve,
+            }
         }
     };
     let incumbent = previous.and_then(|p| {
         p.bind(sites, &sectors)
-            .map(|indices| evaluate(indices, p.sites.len(), p.shares))
+            .map(|indices| measure(indices, p.sites.len())(p.shares))
     });
     let mut frontier = vec![[usize::MAX; 3]];
     let shares: [&[[u8; 3]]; 3] = [
@@ -162,24 +162,39 @@ pub(super) fn rank(
         &[[30, 30, 30], [45, 25, 20], [40, 20, 20], [30, 25, 25]],
     ];
     let mut winners = Vec::new();
+    // One bit per validated entry (at most 64). Every further extension
+    // must satisfy all prior sectors and clearance constraints.
+    let mut allowed = [0u64; 64];
+    for (i, site) in sites.iter().enumerate() {
+        for j in 0..i {
+            if sectors[i] != sectors[j] && dist(site_xy(site), site_xy(&sites[j])) >= 94 {
+                allowed[i] |= 1 << j;
+                allowed[j] |= 1 << i;
+            }
+        }
+    }
+    let fanout = allowed
+        .iter()
+        .map(|m| m.count_ones() as usize)
+        .max()
+        .unwrap_or(0);
     'levels: for depth in 0..3 {
         let mut nodes = vec![];
         for prefix in frontier {
             for j in 0..sites.len() {
-                if prefix[..depth].iter().any(|&k| {
-                    sectors[k] == sectors[j] || dist(site_xy(&sites[k]), site_xy(&sites[j])) < 94
-                }) {
+                if prefix[..depth].iter().any(|&k| allowed[k] & (1 << j) == 0) {
                     continue;
                 }
                 let mut at = prefix;
                 at[depth] = j;
+                let evaluate = measure(at, depth + 1);
                 let mut winner = None;
                 for &split in shares[depth] {
                     if result.nodes >= LIMIT || started.elapsed() >= budget {
                         result.limited = true;
                         break 'levels;
                     }
-                    let plan = evaluate(at, depth + 1, split);
+                    let plan = evaluate(split);
                     result.nodes += 1;
                     if depth == 0 && result.greedy.is_none_or(|x| plan < x) {
                         result.greedy = Some(plan);
@@ -200,6 +215,15 @@ pub(super) fn rank(
             break;
         }
         nodes.sort_unstable();
+        // Allocate whole prefixes to all remaining layers. A dense rim
+        // used to spend the split budget partway through a layer, making
+        // every observation partial and starving all subsequent comparisons.
+        // Recompute after each layer to spend any unused room on the next.
+        let remaining = shares[depth + 1..].iter().map(|s| s.len()).sum::<usize>();
+        let width = usize::from(LIMIT - result.nodes)
+            .checked_div(fanout * remaining)
+            .unwrap_or(WIDTH)
+            .clamp(1, WIDTH);
         let mut seen = Vec::new();
         frontier = Vec::new();
         for p in &nodes {
@@ -217,12 +241,12 @@ pub(super) fn rank(
                 result.shortlist.push(*p);
             }
             winners.push(*p);
-            if frontier.len() == WIDTH {
+            if frontier.len() == width {
                 break;
             }
         }
         // Keep alternative entry geometry even if a single sector dominates.
-        if frontier.len() < WIDTH {
+        if frontier.len() < width {
             for p in nodes {
                 if !frontier.contains(&p.at) {
                     if frontier.len() < 3 {
@@ -230,7 +254,7 @@ pub(super) fn rank(
                     }
                     frontier.push(p.at);
                 }
-                if frontier.len() == WIDTH {
+                if frontier.len() == width {
                     break;
                 }
             }

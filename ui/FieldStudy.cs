@@ -42,7 +42,8 @@ internal static class FieldStudy
             if (p.recheck == null) first = i + 1;
             var scan = clip[i];
             if (p.capacity != null || p.diagram == null || !p.Valid || !p.BoundTo(i + 1) ||
-                p.frozen != null && (p.frozen.previous != i || p.frozen.anchor != first) ||
+                p.frozen != null && (p.frozen.previous != i || p.frozen.anchor != first ||
+                    p.frozen.hold != null && (i == 0 || r.estimates[i - 1]?.Revised != true)) ||
                 scan.Values[11] != 3 || scan.Values[1] == 0 ||
                 p.recheck != null && (i == 0 || r.estimates[i - 1] == null || r.estimates[i - 1].limited ||
                     scan.Time - clip[i - 1].Time > 1800 || Math.Abs(scan.Values[1] - clip[i - 1].Values[1]) > 10) ||
