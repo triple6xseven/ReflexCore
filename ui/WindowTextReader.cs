@@ -67,6 +67,21 @@ internal sealed class WindowTextReader : IDisposable
         public bool limited { get; set; }
         public bool retained { get; set; }
         public int[] recheck { get; set; }
+        public Frozen frozen { get; set; }
+
+        internal sealed class Frozen
+        {
+            public long anchor { get; set; }
+            public long previous { get; set; }
+            public int[] work { get; set; }
+        }
+
+        // A tied first check is a useful identity control. Both estimates
+        // must refer to the same split when only one earlier view exists.
+        internal bool BoundTo(long sequence) => frozen == null || !limited && recheck != null &&
+            frozen.anchor > 0 && frozen.anchor <= frozen.previous && frozen.previous < sequence &&
+            (Pair(frozen.work) || frozen.work?.Length == 2 && frozen.work[0] == 0 && frozen.work[1] == 0) &&
+            (frozen.anchor != frozen.previous || frozen.work.SequenceEqual(recheck));
         // ROW2 retained applies before a reserve revision. The visible plan
         // changes if a later comparison improves the weakest coverage.
         internal bool Kept => retained && (recovery == null || recovery.initial == recovery.covered);
@@ -206,7 +221,7 @@ internal sealed class WindowTextReader : IDisposable
             shares.Sum() == 100 && shares[3] is 10 or 20 && shares[0] > 0 && (shares[1] > 0 || shares[2] == 0);
 
         internal bool Valid => reviewed is >= 1 and <= 128 && Split(shares) &&
-            Pair(single) && Pair(beam) && Pair(selected) &&
+            Pair(single) && Pair(beam) && Pair(selected) && BoundTo(long.MaxValue) &&
             (recheck == null || !retained && recheck.Length == 2 && recheck[0] == 0 && recheck[1] == 0 ||
                 Pair(recheck) && (!retained || recheck.SequenceEqual(selected))) &&
             (long)selected[1] * (retained ? 95 : 100) <= 100L * Math.Min(single[1], beam[1]) &&
@@ -351,9 +366,15 @@ internal sealed class WindowTextReader : IDisposable
         public FieldContext context { get; set; }
         public string state { get; set; }
         public Comparison estimates { get; set; }
+        public int[] outline { get; set; }
 
-        internal bool Valid => state == "compared" ? estimates?.Valid == true :
-            estimates == null && state is "size" or "late" or "no_boundary" or "changed" or "observing" or "partial" or "budget";
+        internal int[][] PartialMap => outline?.Select((v, i) => new[] { i, v, 0, 0, 0 }).ToArray();
+
+        internal bool Valid => state == "compared" ? estimates?.Valid == true && outline == null :
+            estimates == null && state is ("size" or "late" or "no_boundary" or "changed" or "observing" or "partial" or "budget") &&
+            (outline == null || state is ("changed" or "observing" or "partial" or "budget") &&
+                context?.phase is ("unknown" or "preparation") && outline.Length == 16 &&
+                outline.Any(v => v != 0) && outline.All(v => v is >= 0 and <= 0x3fffffff));
     }
 
     internal sealed class Reading
@@ -505,6 +526,8 @@ internal sealed class WindowTextReader : IDisposable
             {
                 ValidateLayout(r, frame);
                 if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false ||
+                    r.field?.estimates?.BoundTo(frame.Sequence) == false ||
+                    r.field?.estimates?.frozen is { } pair && pair.previous != prior?.Sequence ||
                     r.field?.estimates?.capacity?.ValidFor(r) == false) throw new InvalidDataException();
             }
             else if (r.spatial != null) throw new InvalidDataException();

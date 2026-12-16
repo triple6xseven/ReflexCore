@@ -35,15 +35,19 @@ impl Evidence {
 /// or camera coordinate is recoverable from the output.
 #[derive(Default)]
 pub struct Replan {
-    previous: Option<super::Choice>,
+    history: super::outlook::History,
 }
 
 impl Replan {
     pub fn forecast(
         &mut self,
+        ordinal: u64,
         mask: &[[u32; 3]; 16],
     ) -> Option<(Evidence, super::outlook::Outlook)> {
-        let old = self.previous.take();
+        let old = std::mem::take(&mut self.history);
+        if ordinal == 0 || !old.precedes(ordinal) {
+            return None;
+        }
         let mut state = Evidence::new(Phase::Partial, 0);
         for (row, &[edge, patches, options]) in mask.iter().enumerate() {
             if (edge | patches | options) >> 30 != 0 {
@@ -74,9 +78,10 @@ impl Replan {
         let budget = std::time::Duration::from_millis(12);
         let unknown = [0; super::GRID];
         state.routes = super::rank(&state.points, &state.sites, &unknown, started, budget, None);
-        let (estimate, plan) = state.project(&unknown, started, budget, old.as_ref(), None)?;
+        let (estimate, plan) = state.project(&unknown, started, budget, &old, None)?;
         if !estimate.capped {
-            self.previous = Some(super::Choice::new(plan, &state.sites));
+            self.history = old;
+            self.history.record(ordinal, &plan, &state.sites, false);
         }
         Some((state, estimate))
     }

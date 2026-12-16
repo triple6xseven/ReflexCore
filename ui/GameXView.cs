@@ -39,7 +39,7 @@ public sealed partial class StudioWindow
         readonly StudioWindow studio;
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
-        readonly Button refresh, stop, scout;
+        readonly Button refresh, stop, scout, testVillage;
         readonly List<Button> actions = new();
         readonly TextBlock target = Heading("Looking for the practice window…", 19);
         readonly TextBlock state = Detail("", 14);
@@ -103,6 +103,10 @@ public sealed partial class StudioWindow
             scout.ToolTip = "Watch a new field, compare routes and follow the damage meter. Read-only. Does not start a match.";
             AutomationProperties.SetAutomationId(scout, "Scout new village");
             startBar.Children.Add(scout);
+            testVillage = studio.LivingButton("Test new village", () => Scout(null, true));
+            testVillage.Margin = scout.Margin;
+            testVillage.ToolTip = "Open a field in your simulator. Compare six fresh views with the opening plan, then stop automatically. No game input.";
+            startBar.Children.Add(testVillage);
             Add(startBar, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
             Add(startBar, "Scan only", GameXAction.Check, "Read this window once. If the private reader cannot start after session verification, Scout checks the same window for up to six seconds. No game input or model.");
             Add(startBar, "Plan only", GameXAction.Plan, "Compare routes and preview the local decision without sending input. Zoom out first if needed.");
@@ -127,7 +131,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             top.Children.Add(state);
-            top.Children.Add(Detail("Scan & Battle controls one supported practice. Move the mouse or press Esc to stop. Scout new village only observes.", 12));
+            top.Children.Add(Detail("Scan & Battle controls supported practice. Move the mouse or press Esc to stop. Scout and Test only observe.", 12));
             var header = studio.LivingCard(top);
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
@@ -228,7 +232,7 @@ public sealed partial class StudioWindow
             free &= ReferenceEquals(scroll.Content, content);
             UpdateGrant(free);
             review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
-            scout.IsEnabled = free && profile != null && windows.SelectedItem is VisionWindowSource;
+            testVillage.IsEnabled = scout.IsEnabled = free && profile != null && windows.SelectedItem is VisionWindowSource;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
@@ -237,7 +241,7 @@ public sealed partial class StudioWindow
 
         void Scout() => Scout(null);
 
-        void Scout(DateTime? singleScan)
+        void Scout(DateTime? singleScan, bool trial = false)
         {
             if (studio.active != GameXPage || activeRun != null || owner.Armed || scanning ||
                 windows.SelectedItem is not VisionWindowSource source) return;
@@ -249,7 +253,7 @@ public sealed partial class StudioWindow
             // Never translate this navigation into a practice grant. Project
             // Oracle owns the existing read-only session, including Stop.
             studio.SelectPage(OraclePage);
-            studio.oracle?.Scout(source, singleScan);
+            studio.oracle?.Scout(source, singleScan, trial);
         }
 
         internal void ShowScan(VisionWindowSource expected, string scene, int plans, int quantities)

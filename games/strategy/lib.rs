@@ -79,7 +79,7 @@ struct Anchor {
 }
 #[derive(Default)]
 pub struct Observer {
-    projected: Option<Choice>,
+    projected: outlook::History,
     current: Option<Choice>,
     previous: VecDeque<View>,
     epoch: u64,
@@ -115,6 +115,12 @@ impl Evidence {
             sites: vec![],
             routes: Routes::default(),
         }
+    }
+
+    /// Display only the edge sampled in this view. There are no proposal
+    /// dots or inferred deployment permissions before stable tracking.
+    pub fn outline(&self) -> Option<[u32; 16]> {
+        self.rim.iter().any(|&v| v != 0).then_some(self.rim)
     }
 
     pub fn estimates(&self) -> usize {
@@ -365,7 +371,7 @@ impl Observer {
         self.previous.clear();
         self.origin = None;
         self.current = None;
-        self.projected = None;
+        self.projected = Default::default();
         Evidence::new(cause, self.epoch)
     }
     // A caller can compare the baseline and forward estimates without changing
@@ -387,14 +393,14 @@ impl Observer {
         // A count is eligible only inside a measured interval of this frame.
         let stock = capacity(&evidence);
         if evidence.phase != Phase::Estimates {
-            self.projected = None;
+            self.projected = Default::default();
             return (evidence, None);
         }
         let estimate = evidence.project(
             &f.cells,
             start,
             budget.min(Duration::from_millis(12)),
-            self.projected.as_ref(),
+            &self.projected,
             stock,
         );
         if f.age
@@ -404,14 +410,17 @@ impl Observer {
         {
             return (self.reset(Phase::Late), None);
         }
-        self.projected = estimate
-            .as_ref()
-            .map(|(_, p)| Choice::new(*p, &evidence.sites));
+        if let Some((outcome, proposal)) = &estimate {
+            self.projected
+                .record(f.seq, proposal, &evidence.sites, outcome.capped);
+        } else {
+            self.projected = Default::default();
+        }
         (evidence, estimate.map(|(o, _)| o))
     }
 
     pub fn update(&mut self, f: &Frame, budget: Duration) -> Evidence {
-        self.projected = None;
+        self.projected = Default::default();
         self.observe(f, budget)
     }
 

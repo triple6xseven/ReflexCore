@@ -34,6 +34,8 @@ pub(super) struct Field {
     #[serde(skip_serializing_if = "Option::is_none")]
     context: Option<Context>,
     estimates: Option<Comparison>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outline: Option<[u32; 16]>,
 }
 
 #[derive(Serialize)]
@@ -43,6 +45,8 @@ struct Comparison {
     retained: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     recheck: Option<[u32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frozen: Option<Frozen>,
     shares: [u8; 4],
     // Typical and delayed relative work. Use the same scenarios even for
     // the single-group baseline, so a change of metric cannot win a route.
@@ -59,6 +63,13 @@ struct Comparison {
     midpoint: Option<[u8; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     capacity: Option<Stock>,
+}
+
+#[derive(Serialize)]
+struct Frozen {
+    anchor: u64,
+    previous: u64,
+    work: [u32; 2],
 }
 
 #[derive(Serialize)]
@@ -93,6 +104,7 @@ impl Field {
             state,
             context: None,
             estimates: None,
+            outline: None,
         }
     }
 }
@@ -105,6 +117,11 @@ fn compare(
     Comparison {
         reviewed: p.reviewed,
         recheck: p.recheck,
+        frozen: p.frozen.map(|(anchor, previous, work)| Frozen {
+            anchor,
+            previous,
+            work,
+        }),
         capacity: stack.zip(p.capacity).and_then(|((label, count), a)| {
             (a.count == count).then_some(Stock {
                 label,
@@ -188,6 +205,7 @@ impl Study {
                 state: "no_boundary",
                 context: Some(context),
                 estimates: None,
+                outline: None,
             };
         }
         let closed =
@@ -224,6 +242,7 @@ impl Study {
                 state: "partial",
                 context: Some(context),
                 estimates: None,
+                outline: None,
             };
         }
         self.slots = Default::default();
@@ -252,6 +271,7 @@ impl Study {
                 state: "partial",
                 context: Some(context),
                 estimates: None,
+                outline: None,
             };
         }
         let state = match evidence.phase {
@@ -265,9 +285,18 @@ impl Study {
             Phase::Estimates => "compared",
         };
         let estimates = projection.map(|p| compare(&evidence, p, stack));
+        let outline = if estimates.is_none()
+            && evidence.sample_rows >= 27
+            && matches!(context.phase, Scene::Unknown | Scene::Preparation)
+        {
+            evidence.outline()
+        } else {
+            None
+        };
         Field {
             state,
             context: Some(context),
+            outline,
             estimates,
         }
     }

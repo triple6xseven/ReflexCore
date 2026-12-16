@@ -32,6 +32,9 @@ fn tracked() -> (Observer, Evidence) {
     for s in 1..3 {
         let r = o.update(&field(s), BUDGET);
         assert_eq!(r.phase, Phase::Observing);
+        assert!(r
+            .outline()
+            .is_some_and(|edge| edge[1] == (1 << 5 | 1 << 25)));
         assert_eq!(r.compared(), 0);
     }
     let r = o.update(&field(3), BUDGET);
@@ -245,7 +248,10 @@ fn forecast_rechecks_each_approach_and_does_not_spend_the_reserve() {
     }
     assert_eq!(p.selected, p.robust);
     let (_, next) = o.assess(&field(5), BUDGET);
-    assert!(next.unwrap().retained);
+    let next = next.unwrap();
+    assert!(next.retained);
+    assert_eq!(p.frozen, None);
+    assert_eq!(next.frozen, Some((4, 4, next.recheck.unwrap())));
 
     let mut withdrawn = field(6);
     withdrawn.sites.retain(|s| s[0] == 761);
@@ -253,6 +259,7 @@ fn forecast_rechecks_each_approach_and_does_not_spend_the_reserve() {
     let reduced = reduced.unwrap();
     assert_eq!(reduced.selected.shares[1], 0);
     assert!(!reduced.retained);
+    assert_eq!(reduced.frozen, Some((4, 5, [0, 0])));
     assert!(o.assess(&field(7), Duration::ZERO).1.is_none());
 }
 

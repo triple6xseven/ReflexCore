@@ -33,10 +33,40 @@ pub struct Outlook {
     /// Same-view estimate of the last proposal, before deciding whether to
     /// replace it. None means no previous plan. A zero pair means unscored.
     pub recheck: Option<[u32; 2]>,
+    /// Score of the original proposal on the new observation with the
+    /// sequence numbers of the original and the immediately preceding plan.
+    /// Both predate this observation. Zero work means no binding.
+    pub frozen: Option<(u64, u64, [u32; 2])>,
     pub base_retained: bool,
     pub retained: bool,
     pub reviewed: u16,
     pub capped: bool,
+}
+
+/// Carry the first split unchanged as a control, never as a candidate.
+/// Drop the control on a gap or a limited search.
+#[derive(Default)]
+pub(super) struct History {
+    latest: Option<Choice>,
+    first: Option<(u64, Choice)>,
+    sequence: u64,
+}
+
+impl History {
+    pub(super) fn precedes(&self, sequence: u64) -> bool {
+        self.sequence < sequence
+    }
+
+    pub(super) fn record(&mut self, sequence: u64, plan: &Plan, sites: &[Site], capped: bool) {
+        let choice = Choice::new(*plan, sites);
+        if capped {
+            self.first = None;
+        } else if self.first.is_none() {
+            self.first = Some((sequence, choice.clone()));
+        }
+        self.latest = Some(choice);
+        self.sequence = sequence;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -294,7 +324,7 @@ impl Evidence {
         cells: &[u32],
         start: Instant,
         budget: Duration,
-        previous: Option<&Choice>,
+        history: &History,
         stock: Option<u16>,
     ) -> Option<(Outlook, Plan)> {
         let greedy = self.routes.greedy?;
@@ -316,6 +346,7 @@ impl Evidence {
         if greedy != beam {
             evaluated.push((normal, beam));
         }
+        let previous = history.latest.as_ref();
         let mut prior = None;
         if let Some(p) = previous.and_then(|x| x.rebind(&self.points, &self.sites)) {
             prior = evaluated
@@ -415,8 +446,28 @@ impl Evidence {
                 &expired,
             )
         });
+        // Score the control last. It cannot seed the shortlist, alter the
+        // winner or consume the time needed by the actual comparison.
+        let frozen = history.first.as_ref().and_then(|(seq, original)| {
+            if capped || expired() {
+                return None;
+            }
+            let work = match original.rebind(&self.points, &self.sites) {
+                None => [0, 0],
+                Some(p) => {
+                    let loss = evaluated
+                        .iter()
+                        .find(|(_, e)| e.at == p.at && e.shares == p.shares)
+                        .map(|(loss, _)| *loss)
+                        .or_else(|| model.evaluate(&p, &expired))?;
+                    [loss.normal, loss.tail]
+                }
+            };
+            (!expired()).then_some((*seq, history.sequence, work))
+        });
         Some((
             Outlook {
+                frozen,
                 bearings,
                 progress,
                 capacity,

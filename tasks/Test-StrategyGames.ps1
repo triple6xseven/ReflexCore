@@ -477,6 +477,13 @@ try{
         $testSplit=$serializer.Deserialize($reconsidered,$compareType)
         if(!$compareType.GetProperty('Valid',$instance).GetValue($testSplit) -or
            $compareType.GetProperty('Kept',$instance).GetValue($testSplit)){throw 'Reserve revision misidentified as retained.'}
+        $pair=$reconsidered.Replace('"reviewed":2','"reviewed":2,"frozen":{"anchor":3,"previous":3,"work":[31,82]}')
+        $bound=$compareType.GetMethod('BoundTo',$instance)
+        $proposal=$serializer.Deserialize($pair,$compareType)
+        if(!$bound.Invoke($proposal,@(4L)) -or $bound.Invoke($proposal,@(3L)) -or
+             $bound.Invoke($serializer.Deserialize($pair.Replace('"work":[31,82]','"work":[31,83]'),$compareType),@(4L))){
+            throw 'The first adaptive comparison must match the fixed plan on a later frame.'
+        }
         foreach($bad in $wire.Replace($hash,'F'*64),$wire.Replace('0,7,15,3,1','0,6,15,3,1'),
             $wire.Replace('0,7,15,3,1','0,7,15,3,4'),$wire.Replace('"reviewed"', '"recheck":[31,82],"reviewed"'),
             $wire.Replace('null,null,','null,')){
