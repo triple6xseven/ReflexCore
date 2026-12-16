@@ -32,7 +32,12 @@ pub(super) struct Stall {
 type Candidate = (Loss, Plan);
 
 impl Model {
-    fn support(&self, plan: &Plan, horizon: u32, expired: &impl Fn() -> bool) -> Option<Support> {
+    pub(super) fn support(
+        &self,
+        plan: &Plan,
+        horizon: u32,
+        expired: &impl Fn() -> bool,
+    ) -> Option<Support> {
         let n = self.n as u8;
         let mut result = Support {
             features: n,
@@ -105,10 +110,10 @@ impl Model {
         candidates: &[Candidate],
         horizon: u32,
         expired: &impl Fn() -> bool,
-    ) -> Option<(Candidate, Support)> {
+    ) -> Option<(Candidate, Support, Support)> {
         let mut winner = start;
         let mut impact = self.support(&start.1, horizon, expired)?;
-        let initial = impact.protected;
+        let baseline = impact;
         let mut compared = 1u8;
         let eligible = |loss: Loss| {
             loss.tail * 100 <= reference.tail * 105
@@ -151,12 +156,20 @@ impl Model {
             }
         }
         impact.compared = compared;
-        impact.initial = initial;
+        impact.initial = baseline.protected;
         let [a, b, c] = start.1.shares;
         impact.original = [a, b, c, start.1.reserve];
         impact.ordinary = [start.0.normal, start.0.tail];
         impact.extra = extra;
-        (!expired()).then_some((winner, impact))
+        // The original plan has its own fallback and coverage. If a
+        // challenger waits, retain these without repeating the simulation.
+        let unchanged = Support {
+            held: baseline.held,
+            protected: baseline.protected,
+            fallback: baseline.fallback,
+            ..impact
+        };
+        (!expired()).then_some((winner, impact, unchanged))
     }
 }
 /// What if only N interchangeable items were available? One measured
@@ -297,7 +310,7 @@ fn reserve_changes_the_choice_only_when_it_can_still_help() {
     let baseline = model.evaluate(&plan, &live).unwrap();
     assert_eq!(baseline.normal, 110);
     let unchanged = (baseline, plan);
-    let (pick, impact) = model
+    let (pick, impact, kept) = model
         .adapt(unchanged, baseline, &[unchanged], 110, &live)
         .unwrap();
     // With twice the reserve, the first delayed completion is at 37. The
@@ -308,10 +321,12 @@ fn reserve_changes_the_choice_only_when_it_can_still_help() {
     );
     assert_eq!(impact.fallback, [1, 0, 0]);
     assert_eq!(impact.held, 0);
+    assert_eq!((kept.protected, kept.fallback), (0, [0; 3]));
+    assert_eq!(kept.compared, impact.compared);
     // Exact boundary and one work unit short. A false positive here would
     // consume a reserve despite having no way to change the outcome.
     for (horizon, spent) in [(99, 20), (98, 10), (20, 10)] {
-        let (choice, info) = model
+        let (choice, info, _) = model
             .adapt(unchanged, baseline, &[unchanged], horizon, &live)
             .unwrap();
         assert_eq!(choice.1.reserve, spent);

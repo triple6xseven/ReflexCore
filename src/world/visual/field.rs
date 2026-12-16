@@ -47,6 +47,8 @@ struct Comparison {
     recheck: Option<[u32; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     frozen: Option<Frozen>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    confirmation: Option<Confirmation>,
     shares: [u8; 4],
     // Typical and delayed relative work. Use the same scenarios even for
     // the single-group baseline, so a change of metric cannot win a route.
@@ -69,9 +71,21 @@ struct Comparison {
 struct Frozen {
     #[serde(skip_serializing_if = "Option::is_none")]
     hold: Option<[u32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deferred: Option<[u32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prior_coverage: Option<u8>,
     anchor: u64,
     previous: u64,
     work: [u32; 2],
+}
+
+#[derive(Serialize)]
+struct Confirmation {
+    confirmed: bool,
+    shares: [u8; 4],
+    work: [u32; 2],
+    covered: u8,
 }
 
 #[derive(Serialize)]
@@ -121,9 +135,17 @@ fn compare(
         recheck: p.recheck,
         frozen: p.frozen.map(|(anchor, previous, work)| Frozen {
             hold: p.hold,
+            deferred: p.deferred,
+            prior_coverage: p.prior_coverage,
             anchor,
             previous,
             work,
+        }),
+        confirmation: p.confirmation.map(|c| Confirmation {
+            confirmed: c.confirmed,
+            shares: c.shares,
+            work: c.work,
+            covered: c.covered,
         }),
         capacity: stack.zip(p.capacity).and_then(|((label, count), a)| {
             (a.count == count).then_some(Stock {

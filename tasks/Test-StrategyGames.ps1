@@ -495,6 +495,44 @@ try{
            $feedback.GetValue($serializer.Deserialize($follow.Replace('[33,91]','[0,0]'),$compareType)) -notlike '*unavailable*'){
             throw 'Invalid follow-up to a revision.'
         }
+        # A deferred route keeps its own counterfactual. The following
+        # observation must not confuse it with a displaced route.
+        $held=$reconsidered.Replace('"covered":2','"covered":1').Replace('[1,0,0]','[0,0,0]').Replace('[80,0,0,20]','[90,0,0,10]').Replace('[32,84]','[31,82]')
+        $wait='"confirmation":{"confirmed":false,"shares":[80,0,0,20],"work":[32,84],"covered":2}'
+        $testWait=$serializer.Deserialize($held.Replace('"reviewed":2','"reviewed":2,'+$wait),$compareType)
+        $accept=$follow.Replace('"hold":[33,91]','"deferred":[32,84]').Replace('"reviewed":2','"reviewed":2,'+$wait.Replace('false','true'))
+        $testConfirm=$serializer.Deserialize($accept,$compareType)
+        $valid=$compareType.GetProperty('Valid',$instance)
+        $follows=$compareType.GetMethod('Follows',$instance)
+        $pending=$testWait.confirmation
+        if(!$valid.GetValue($testWait) -or !$valid.GetValue($testConfirm) -or
+            !$follows.Invoke($testConfirm,@($false,$pending)) -or $follows.Invoke($testConfirm,@($false,$null)) -or
+            !$compareType.GetProperty('Waited',$instance).GetValue($testWait) -or
+            $feedback.GetValue($testConfirm) -notlike '*Kept 82 vs alternative 84*'){
+            throw 'Missing second-view reserve evidence.'
+        }
+        foreach($bad in $accept.Replace('"deferred":[32,84]','"deferred":[32,83]'),
+            $accept.Replace('"deferred":','"hold":[33,91],"deferred":'),$accept.Replace('"confirmed":true,',''),
+            $accept.Replace('"covered":2','"covered":1'),$accept.Replace('[32,84]','[32,82]')){
+            if($valid.GetValue($serializer.Deserialize($bad,$compareType))){throw 'Invalid reserve decision accepted.'}
+        }
+        # Two different incoming routes at frame five. Compare only the
+        # common later view. Lower work can coincide with lower coverage.
+        $waitPair=$accept.Replace('"previous":4','"previous":4,"prior_coverage":1')
+        $nowPair=$follow.Replace('"previous":4','"previous":4,"prior_coverage":2').Replace('"retained":true','"retained":false').Replace('"recheck":[31,82]','"recheck":[32,84]')
+        $nowViews=[Array]::CreateInstance($compareType,5)
+        $waitViews=[Array]::CreateInstance($compareType,5)
+        $nowViews[3]=$testSplit; $nowViews[4]=$serializer.Deserialize($nowPair,$compareType)
+        $waitViews[3]=$testWait; $waitViews[4]=$serializer.Deserialize($waitPair,$compareType)
+        $score=$replan.GetMethod('Compare',$static)
+        $summary=$score.Invoke($null,@($nowViews,$waitViews))
+        if(!$valid.GetValue($nowViews[4]) -or !$valid.GetValue($waitViews[4]) -or
+            $summary -notlike '*1 lower*Wait 1 vs immediate 2 of 4*' -or
+            $valid.GetValue($serializer.Deserialize($waitPair.Replace('"prior_coverage":1','"prior_coverage":2'),$compareType))){
+            throw 'Mismatched timing comparison.'
+        }
+        $nowViews[4]=$null
+        if($score.Invoke($null,@($nowViews,$waitViews)) -notlike 'No later views*'){throw 'Unpaired view scored.'}
         foreach($bad in $wire.Replace($hash,'F'*64),$wire.Replace('0,7,15,3,1','0,6,15,3,1'),
             $wire.Replace('0,7,15,3,1','0,7,15,3,4'),$wire.Replace('"reviewed"', '"recheck":[31,82],"reviewed"'),
             $wire.Replace('null,null,','null,')){

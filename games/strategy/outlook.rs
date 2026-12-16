@@ -8,12 +8,30 @@ use std::time::{Duration, Instant};
 mod support;
 pub use support::{Capacity, Support};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Timing {
+    Live,
+    Replay,
+    ReplayWithConfirmation,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Projection {
     pub shares: [u8; 4],
     pub nominal: u32,
     pub slow: u32,
     pub sites: [u32; 16],
+}
+
+/// In the optional two-view replay, the same slower alternative must
+/// improve protection twice to displace a still competitive proposal.
+#[derive(Debug)]
+pub struct Confirmation {
+    pub confirmed: bool,
+    pub shares: [u8; 4],
+    pub work: [u32; 2],
+    pub covered: u8,
+    plan: Plan,
 }
 
 #[derive(Debug)]
@@ -40,6 +58,11 @@ pub struct Outlook {
     /// On the observation after a revision only, re-evaluate the exact
     /// alternative we could have kept. This is separate from the opener.
     pub hold: Option<[u32; 2]>,
+    /// What if we had taken the costlier proposal immediately?
+    pub deferred: Option<[u32; 2]>,
+    /// Replay only. Minimum coverage of the incoming plan on this view.
+    pub prior_coverage: Option<u8>,
+    pub confirmation: Option<Confirmation>,
     // Rebound on the decision frame, on equal footing with its replacement.
     displaced: Option<Plan>,
     pub base_retained: bool,
@@ -55,6 +78,7 @@ pub(super) struct History {
     latest: Option<Choice>,
     first: Option<(u64, Choice)>,
     displaced: Option<Choice>,
+    pending: Option<Choice>,
     sequence: u64,
 }
 
@@ -66,6 +90,11 @@ impl History {
     pub(super) fn record(&mut self, sequence: u64, plan: &Plan, sites: &[Site], outlook: &Outlook) {
         let choice = Choice::new(*plan, sites);
         self.displaced = outlook.displaced.map(|p| Choice::new(p, sites));
+        self.pending = outlook
+            .confirmation
+            .as_ref()
+            .filter(|c| !outlook.capped && !c.confirmed)
+            .map(|c| Choice::new(c.plan, sites));
         if outlook.capped {
             self.first = None;
         } else if self.first.is_none() {
@@ -333,6 +362,7 @@ impl Evidence {
         budget: Duration,
         history: &History,
         stock: Option<u16>,
+        timing: Timing,
     ) -> Option<(Outlook, Plan)> {
         let greedy = self.routes.greedy?;
         let beam = self.routes.best?;
@@ -426,8 +456,38 @@ impl Evidence {
         // Use the ordinary one-group completion as one common horizon.
         // A fast or slow proposal cannot change its own scoring deadline.
         let recovery = model.adapt(initial, selected.0, &evaluated, first.normal, &expired);
+        let mut confirmation = None;
         let (choice, support) = match recovery {
-            Some((plan, response)) => (plan, Some(response)),
+            Some((candidate, response, original))
+                if timing == Timing::ReplayWithConfirmation
+                    && !capped
+                    && retained.is_some()
+                    && history.first.is_some()
+                    && candidate.0.tail > initial.0.tail =>
+            {
+                // A pending split never seeds the search. Compare it only
+                // after this view independently selects a costlier winner.
+                let plan = candidate.1;
+                let confirmed = history
+                    .pending
+                    .as_ref()
+                    .and_then(|p| p.rebind(&self.points, &self.sites))
+                    .is_some_and(|p| p.at == plan.at && p.shares == plan.shares);
+                let [a, b, c] = plan.shares;
+                confirmation = Some(Confirmation {
+                    confirmed,
+                    shares: [a, b, c, plan.reserve],
+                    work: [candidate.0.normal, candidate.0.tail],
+                    covered: response.protected,
+                    plan,
+                });
+                if confirmed {
+                    (candidate, Some(response))
+                } else {
+                    (initial, Some(original))
+                }
+            }
+            Some((plan, response, _)) => (plan, Some(response)),
             None => {
                 capped = true;
                 (initial, None)
@@ -478,6 +538,21 @@ impl Evidence {
         // A superseded plan is scored only after selection and the frozen
         // comparison. Never feed an extra candidate back into the shortlist.
         let hold = frozen.and_then(|_| history.displaced.as_ref().and_then(revalue));
+        let deferred = frozen.and_then(|_| history.pending.as_ref().and_then(revalue));
+        // Only a completed replay can compare protection across decisions.
+        // Use the incoming route with the CURRENT one-group horizon. A
+        // reporting timeout is missing evidence, never zero coverage.
+        let prior_coverage = if timing != Timing::Live && frozen.is_some() {
+            if retained.is_some() {
+                support.map(|s| s.initial)
+            } else {
+                prior
+                    .and_then(|(_, plan)| model.support(&plan, first.normal, &expired))
+                    .map(|s| s.protected)
+            }
+        } else {
+            None
+        };
         let displaced = prior
             .filter(|(_, old)| {
                 !capped
@@ -489,6 +564,9 @@ impl Evidence {
             Outlook {
                 frozen,
                 hold,
+                deferred,
+                prior_coverage,
+                confirmation,
                 displaced,
                 bearings,
                 progress,
