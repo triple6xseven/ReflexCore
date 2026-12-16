@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- Project Oracle can compare holding a reserve with redirecting it after a missed first contact. The live view explains the expected coverage and the cost of changing the plan.
+
 - Added optional route comparisons to Project Oracle and local outcome estimates to Strategy Games. Studio can choose the Rust planner based on matched practice outcomes. The practice controller and its permissions are unchanged.
 
 - Moved the native package, Studio and StudioHost to 0.7.1 Beta 1. The title now identifies the running application independently of the original installer stamp. Windows Preview 6 remains the published alpha.

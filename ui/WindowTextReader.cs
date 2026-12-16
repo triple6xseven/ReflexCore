@@ -70,15 +70,46 @@ internal sealed class WindowTextReader : IDisposable
         public int[] single { get; set; }
         public int[] beam { get; set; }
         public int[] selected { get; set; }
+        public Recovery recovery { get; set; }
+
+        internal sealed class Recovery
+        {
+            public int features { get; set; }
+            public int? held { get; set; }
+            public int? initial { get; set; }
+            public int? covered { get; set; }
+            public int compared { get; set; }
+            public int[] fallback { get; set; }
+            public int[] shares { get; set; }
+            public int[] work { get; set; }
+
+            internal bool ValidFor(Comparison basis)
+            {
+                if (!Split(shares) || !Pair(work) || features is < 4 or > 80 ||
+                    held == null || initial == null || covered == null || held < 0 || initial < 0 ||
+                    covered < initial || covered < held || covered > features ||
+                    compared is < 1 or > 6 || compared > basis.reviewed || fallback?.Length != 3)
+                    return false;
+                int groups = shares.Take(3).Count(x => x > 0);
+                if (fallback.Any(i => i < 0 || i > groups) || fallback.Skip(groups).Any(i => i != 0) ||
+                    covered > held && fallback.All(i => i == 0)) return false;
+                if (initial == covered)
+                    return work.SequenceEqual(basis.selected) && shares.SequenceEqual(basis.shares);
+                return compared > 1 && 100L * work[0] <= 105L * basis.selected[0] &&
+                    100L * work[1] <= 105L * Math.Min(basis.selected[1], Math.Min(basis.single[1], basis.beam[1]));
+            }
+        }
 
         static bool Pair(int[] costs) => costs?.Length == 2 && costs[0] > 0 &&
             costs[1] >= costs[0] && costs[1] <= 1000000;
 
-        internal bool Valid => reviewed is >= 1 and <= 128 &&
-            shares?.Length == 4 && shares.All(n => n is >= 0 and <= 90) &&
-            shares.Sum() == 100 && shares[3] is 10 or 20 && shares[0] > 0 &&
-            (shares[1] > 0 || shares[2] == 0) && Pair(single) && Pair(beam) && Pair(selected) &&
-            (long)selected[1] * (retained ? 95 : 100) <= 100L * Math.Min(single[1], beam[1]);
+        static bool Split(int[] shares) => shares?.Length == 4 && shares.All(n => n is >= 0 and <= 90) &&
+            shares.Sum() == 100 && shares[3] is 10 or 20 && shares[0] > 0 && (shares[1] > 0 || shares[2] == 0);
+
+        internal bool Valid => reviewed is >= 1 and <= 128 && Split(shares) &&
+            Pair(single) && Pair(beam) && Pair(selected) &&
+            (long)selected[1] * (retained ? 95 : 100) <= 100L * Math.Min(single[1], beam[1]) &&
+            (recovery == null || recovery.ValidFor(this));
     }
 
     internal sealed class Field

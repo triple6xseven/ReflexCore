@@ -480,6 +480,11 @@ internal sealed class GameXContract
                 Complete = true;
                 text = v[0] switch
                 {
+                    0 when phase == 1 => "Private session check stopped before capture. Keep the emulator connected and try Scan only.",
+                    0 when phase == 2 => "The private session passed but the reader did not finish starting. Check the installed profile.",
+                    0 when phase == 3 => "Capture did not finish. Restore the practice window and try Scan only.",
+                    0 when planned || acting => "Control stopped after planning. Check the field and the last confirmed change before retrying.",
+                    0 when phase >= 4 => "The reader stopped during screen recognition. Check the current view with Scan only.",
                     1 => "Select the authorized practice window again.",
                     2 => "Open the private practice session and check the emulator connection.",
                     3 => "Screen not recognized. Close any open panels and use Scan only on the home screen or a supported practice field.",
@@ -507,6 +512,9 @@ internal sealed class GameXContract
                     25 => "The list changed before selection. Let it settle and try again.",
                     _ => "Check the private profile and installed runtime."
                 };
+                // Zero in a blocked packet is an unspecified worker failure.
+                // Keep zero for success in the outcome and Bridge records.
+                if (v[0] == 0) v[0] = 94;
                 break;
             default: throw new InvalidDataException();
         }

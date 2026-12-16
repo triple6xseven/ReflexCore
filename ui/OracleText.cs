@@ -77,6 +77,7 @@ public sealed partial class StudioWindow
             Space(stats, textStatus, 3);
             Space(stats, labels, 3);
             AutomationProperties.SetAutomationId(forecast, "Field outlook");
+            ToolTipService.SetInitialShowDelay(forecast, 180);
             forecast.Visibility = Visibility.Collapsed;
             Space(stats, forecast, 3);
             studio.oracleHost.SizeChanged += (_, _) => FitForecast();
@@ -107,6 +108,7 @@ public sealed partial class StudioWindow
 
         void ClearForecast()
         {
+            forecast.ToolTip = null;
             forecast.Text = "";
             forecast.Visibility = Visibility.Collapsed;
         }
@@ -115,6 +117,7 @@ public sealed partial class StudioWindow
         {
             if (field == null || !frame.IsFresh(500)) { ClearForecast(); return; }
             var p = field.estimates;
+            if (p == null) forecast.ToolTip = null;
             string CompareTo(int baseline, int estimate)
             {
                 double percent = Math.Round(100.0 * (estimate - baseline) / baseline);
@@ -122,12 +125,30 @@ public sealed partial class StudioWindow
             }
             if (p != null)
             {
-                string split = string.Join(" / ", p.shares.Take(3).Where(n => n > 0).Select(n => $"{n}%"));
+                var recovery = p.recovery;
+                var shares = recovery?.shares ?? p.shares;
+                var work = recovery?.work ?? p.selected;
+                bool revised = recovery != null && recovery.covered > recovery.initial;
+                string split = string.Join(" / ", shares.Take(3).Where(n => n > 0).Select(n => $"{n}%"));
                 string limit = p.limited ? " · Partial search" : "";
-                string pick = p.retained ? "Kept after recheck" : "Proposed split";
-                forecast.Text = $"{pick}  {split}   ·   Reserve {p.shares[3]}%   ·   {p.reviewed} plans{limit}\n" +
-                    $"Estimated work vs one group   ·   Typical {CompareTo(p.single[0],p.selected[0])}   ·   Delayed {CompareTo(p.single[1],p.selected[1])}\n" +
-                    $"Delayed vs beam search   ·   {CompareTo(p.beam[1],p.selected[1])}   ·   Frame {frame.Sequence}   ·   No score prediction";
+                string pick = revised ? "Revised plan" : p.retained ? "Kept after recheck" : "Proposed split";
+                string reserve = revised && p.shares[3] != shares[3] ? $"{p.shares[3]}% → {shares[3]}%" : $"{shares[3]}%";
+                string detail = $"Delayed vs beam search · {CompareTo(p.beam[1], work[1])} · Frame {frame.Sequence}";
+                string summary = detail + " · No score prediction";
+                if (recovery != null)
+                {
+                    string coverage = revised ? $"{recovery.initial} → {recovery.covered}" : $"{recovery.covered}";
+                    summary = $"One group stalled · {coverage} of {recovery.features} patches · {recovery.held} if held back";
+                    string[] options = recovery.fallback.Take(shares.Take(3).Count(x => x > 0))
+                        .Select((target, i) => $"If group {i + 1} stalls, " +
+                            (target == 0 ? "hold the reserve." : $"send the reserve via group {target}'s entry.")).ToArray();
+                    detail += $"\n{recovery.compared} plans under the same time limit. Worst estimated coverage.\n" +
+                        string.Join("\n", options);
+                }
+                forecast.ToolTip = detail + "\nVisual features only. No damage prediction or game input.";
+                forecast.Text = $"{pick}  {split}   ·   Reserve {reserve}   ·   {p.reviewed} plans{limit}\n" +
+                    $"Estimated work vs one group · Typical {CompareTo(p.single[0], work[0])} · Delayed {CompareTo(p.single[1], work[1])}\n" +
+                    summary;
             }
             else forecast.Text = field.state switch
             {
