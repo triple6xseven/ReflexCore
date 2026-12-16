@@ -24,6 +24,10 @@ pub struct Outlook {
     pub robust: Projection,
     pub selected: Projection,
     pub support: Option<Support>,
+    /// Coarse bearings for the selected groups, clockwise from east (1).
+    /// Zero marks an unused group. These are unrelated to the exercise ID.
+    pub bearings: [u8; 3],
+    pub progress: Option<Progress>,
     pub base_retained: bool,
     pub retained: bool,
     pub reviewed: u16,
@@ -37,6 +41,16 @@ struct Loss {
     tail: u32,
     normal: u32,
     area: u32,
+}
+
+/// Number of visible patches serviced by half the ordinary single-group
+/// work horizon. All alternatives use the same cutoff, including a late leg.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Progress {
+    pub features: u8,
+    pub single: u8,
+    pub ordinary: u8,
+    pub floor: u8,
 }
 
 #[derive(Default)]
@@ -91,6 +105,17 @@ impl Model {
         rough: bool,
         late: Option<usize>,
         fault: Option<support::Stall>,
+    ) -> Rollout {
+        self.until(plan, rough, late, fault, fault.map_or(0, |f| f.horizon))
+    }
+
+    fn until(
+        &self,
+        plan: &Plan,
+        rough: bool,
+        late: Option<usize>,
+        fault: Option<support::Stall>,
+        horizon: u32,
     ) -> Rollout {
         let mut from = plan.at.map(|x| self.n.saturating_add(x));
         let mut shares = plan.shares;
@@ -162,11 +187,35 @@ impl Model {
             result.first[g].get_or_insert(ready[g]);
             result.end = result.end.max(ready[g]);
             result.area += ready[g];
-            if fault.is_some_and(|s| ready[g] <= s.horizon) {
+            if ready[g] <= horizon {
                 result.covered += 1;
             }
         }
         result
+    }
+
+    fn progress(
+        &self,
+        single: &Plan,
+        selected: &Plan,
+        horizon: u32,
+        expired: &impl Fn() -> bool,
+    ) -> Option<Progress> {
+        let estimate = |p, rough, delay| {
+            (!expired()).then(|| self.until(p, rough, delay, None, horizon).covered)
+        };
+        let single = estimate(single, false, None)?;
+        let ordinary = estimate(selected, false, None)?;
+        let mut floor = ordinary;
+        for delay in std::iter::once(None).chain((0..selected.count).map(Some)) {
+            floor = floor.min(estimate(selected, true, delay)?);
+        }
+        (!expired()).then_some(Progress {
+            features: self.n as u8,
+            single,
+            ordinary,
+            floor,
+        })
     }
 
     fn evaluate(&self, plan: &Plan, expired: &impl Fn() -> bool) -> Option<Loss> {
@@ -312,8 +361,17 @@ impl Evidence {
                 (initial, None)
             }
         };
+        let sectors = super::planner::sectors(&self.points, &self.sites);
+        let mut bearings = [0; 3];
+        for (i, &slot) in choice.1.at[..choice.1.count].iter().enumerate() {
+            bearings[i] = 1 + sectors[slot];
+        }
+        // A missed reporting deadline must not invalidate a finished plan.
+        let progress = model.progress(&greedy, &choice.1, first.normal / 2, &expired);
         Some((
             Outlook {
+                bearings,
+                progress,
                 greedy: describe(greedy, first, &self.sites),
                 beam: describe(beam, normal, &self.sites),
                 robust: describe(selected.1, selected.0, &self.sites),

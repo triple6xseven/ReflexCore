@@ -385,18 +385,20 @@ static partial class OracleObservationFixture
             Require(compare.IsChecked != true && compare.IsEnabled, "Route estimates must be opt-in");
             var forecast = Tree(window).OfType<TextBlock>().Single(c => AutomationProperties.GetAutomationId(c) == "Field outlook");
             compare.IsChecked = true;
+            var map = Tree(window).OfType<FrameworkElement>().Single(c => AutomationProperties.GetAutomationId(c) == "Route map");
             child.StandardInput.WriteLine("routes");
             try { await Until(() => forecast.IsVisible && forecast.Text.Contains("Estimated work") &&
                 forecast.Text.Contains("Reserve") && forecast.Text.Contains("Delayed") &&
                 forecast.Text.Contains("One group stalled") && forecast.ToolTip is string details &&
-                details.Contains("If group 1 stalls"), "No reserve comparison"); }
+                details.Contains("If group 1 stalls") && details.Contains("Halfway") &&
+                map.IsVisible && map.ActualWidth >= 90, "No reserve comparison or field map"); }
             catch (TimeoutException ex) { throw new Exception(forecast.Text + " " + Named<TextBlock>("OCR status").Text, ex); }
             Require(!small.IsEnabled && stop.IsEnabled, "Conflicting observation modes or Stop unavailable");
             Require(image.ActualWidth >= 90, $"Comparison displaced the preview ({image.ActualWidth} x {image.ActualHeight})");
             compare.IsChecked = false;
             Require(small.IsEnabled, "Could not return to counters");
             Require(forecast.Text.Length == 0 && forecast.Visibility == Visibility.Collapsed &&
-                forecast.ToolTip == null, "Stale comparison");
+                forecast.ToolTip == null && !map.IsVisible, "Stale comparison");
             compared = true;
             child.StandardInput.WriteLine("next");
             await Until(() => Reading("PAUSED", "938", 98, 174) && !locations.Text.Contains("RECONNECT") &&

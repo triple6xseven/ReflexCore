@@ -62,6 +62,8 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
+Select your private practice window and choose **Scout new village** to open Project Oracle on that window. Open the field in your simulator. Studio waits on the army screen. On a clear field the overlay marks the observed boundary with dashes, visible patches with dots and proposed approaches with rings. Hover over the estimate for the halfway comparison and the slowest case. Choose **Stop** to end observation. Scouting cannot start a match or deploy units.
+
 **Compare routes** is available under **Project Oracle → Read text** for a selected 16:9 view. The optional ROW2 request reuses the same frame and worker. It compares a one-group baseline, beam search and a rechecked split under delayed movement. The result is relative work over visible features. Nothing here identifies units, predicts stars or issues input. ROW1 and FS01 keep their existing formats.
 
 **One group stalled** asks how much of the field the plan could still cover if one group made no progress. The deadline is the same one-group baseline for every proposal. Hover over the estimate to see the response for each group. A change must improve worst-case coverage and add at most 5% to both ordinary and delayed work. The observer never deploys the reserve.
@@ -85,7 +87,7 @@ Only a PC with the enrolled Game X lab profile can run this experiment. Preview 
 
 **Review without control.** If the lab has a local observation excerpt, select **Review scans** instead. Pick a scan and playback speed (0.5× to 4×), pause or restart it. Toggle the edge, coarse texture features and proposed approaches. The circles and reserve split describe one geometric proposal. Features have no confirmed building types. Scans are separate from practice history, carry no image or game result and cannot start a run. Opening Live view or starting a request closes the recording.
 
-The [field study](BENCHMARKS.md#field-observations-without-an-exercise-label) evaluates unfamiliar layouts offline. Only the two supported exercises can run under the existing private profile. An unknown screen can still stop a live request before a plan.
+The [field study](BENCHMARKS.md#field-observations-without-an-exercise-label) evaluates unfamiliar layouts offline. Live scouting also accepts layouts without an exercise label. Only two calibrated exercises support control under the existing private profile. An unknown screen can still stop a live request before a plan.
 
 **Find practice** stops at the exercise so you can open it yourself. **Open practice** and **Play again** can fit the camera but stop before deployment. Replay requires a matching result. Nothing schedules a rematch.
 

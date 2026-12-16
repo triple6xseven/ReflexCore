@@ -71,6 +71,9 @@ internal sealed class WindowTextReader : IDisposable
         public int[] beam { get; set; }
         public int[] selected { get; set; }
         public Recovery recovery { get; set; }
+        public int[][] diagram { get; set; }
+        public int[] bearings { get; set; }
+        public int[] midpoint { get; set; }
 
         internal sealed class Recovery
         {
@@ -100,6 +103,35 @@ internal sealed class WindowTextReader : IDisposable
             }
         }
 
+        internal bool ValidDiagram()
+        {
+            // Previous ROW2 readers had no diagram. Do not mix parts of two
+            // messages or assign forecast shares to the original shortlist.
+            if (diagram == null && bearings == null && midpoint == null) return true;
+            if (diagram?.Length != 16 || bearings?.Length != 3) return false;
+            var split = recovery?.shares ?? shares;
+            if (!Split(split)) return false;
+            int groups = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                if (bearings[i] is < 0 or > 8 || (split[i] == 0) != (bearings[i] == 0)) return false;
+                if (split[i] > 0) groups++;
+            }
+            int selectedSites = 0;
+            for (int i = 0; i < 16; i++)
+            {
+                int[] row = diagram[i];
+                if (row?.Length != 5 || row[0] != i || row.Any(mask => mask < 0 || mask > 0x3fffffff) ||
+                    (row[4] & ~row[3]) != 0) return false;
+                for (int v = row[4]; v != 0; v &= v - 1) selectedSites++;
+            }
+            // Two close approaches can occupy the same coarse display cell.
+            if (selectedSites == 0 || selectedSites > groups) return false;
+            return midpoint == null || midpoint.Length == 4 && midpoint[0] is >= 4 and <= 80 &&
+                midpoint.All(n => n >= 0 && n <= midpoint[0]) && midpoint[3] <= midpoint[2] &&
+                (recovery == null || recovery.features == midpoint[0]);
+        }
+
         static bool Pair(int[] costs) => costs?.Length == 2 && costs[0] > 0 &&
             costs[1] >= costs[0] && costs[1] <= 1000000;
 
@@ -109,7 +141,7 @@ internal sealed class WindowTextReader : IDisposable
         internal bool Valid => reviewed is >= 1 and <= 128 && Split(shares) &&
             Pair(single) && Pair(beam) && Pair(selected) &&
             (long)selected[1] * (retained ? 95 : 100) <= 100L * Math.Min(single[1], beam[1]) &&
-            (recovery == null || recovery.ValidFor(this));
+            (recovery == null || recovery.ValidFor(this)) && ValidDiagram();
     }
 
     internal sealed class Field
@@ -378,6 +410,26 @@ internal sealed class WindowTextReader : IDisposable
         Evidence = submitted;
         (evidencePixels, pixels) = (pixels, evidencePixels);
         Status = $"Windows OCR · {Result.language} · Prep {Result.prepare_us / 1000d:0.#} ms · OCR {Result.recognize_us / 1000d:0.#} ms";
+    }
+
+    // A scene change can leave text and window geometry unchanged. Compare
+    // distributed patches on the actual presented frame, without retaining it.
+    internal bool SameField(VisionFrameInfo live, byte[] bgra)
+    {
+        if (Result?.field?.estimates == null || Evidence == null || Evidence.Capture != live.Capture ||
+            Evidence.Generation != live.Generation || Evidence.Sequence > live.Sequence ||
+            !Evidence.IsFresh(500) || !live.IsFresh(500) || Evidence.Width != live.Width ||
+            Evidence.Height != live.Height || Evidence.Stride != live.Stride) return false;
+        if (Evidence.Sequence == live.Sequence) return true;
+        int changed = 0;
+        for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 30; x++)
+        {
+            int p = (52 + 25 * y) * live.Height / 540 * live.Stride + (112 + 25 * x) * live.Width / 960 * 4;
+            if (Math.Abs(bgra[p] - evidencePixels[p]) + Math.Abs(bgra[p+1] - evidencePixels[p+1]) +
+                Math.Abs(bgra[p+2] - evidencePixels[p+2]) > 75 && ++changed > 24) return false;
+        }
+        return true;
     }
 
     // Never carry a box over changed pixels. A newer matching frame

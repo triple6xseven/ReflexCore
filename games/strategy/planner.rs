@@ -59,7 +59,7 @@ pub(super) fn friction(from: Point, to: Point, c: &[u32]) -> u32 {
     }
     extra
 }
-fn sectors(points: &[Blob], sites: &[Site]) -> Vec<u8> {
+pub(super) fn sectors(points: &[Blob], sites: &[Site]) -> Vec<u8> {
     let center = std::array::from_fn(|i| {
         (points.iter().map(|b| usize::from(b.at[i])).sum::<usize>() / points.len()) as u16
     });

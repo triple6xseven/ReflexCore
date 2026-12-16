@@ -140,6 +140,22 @@ impl Evidence {
             [p.shares[0], p.shares[1], p.shares[2], p.reserve]
         })
     }
+    /// Same coarse display grid as the practice view. The highlighted entries
+    /// must come from this frame's final forecast, not the static shortlist.
+    pub fn diagram(&self, selected: &[u32; 16]) -> [[u32; 5]; 16] {
+        let mask = self.overlay();
+        std::array::from_fn(|i| {
+            let [patches, choices, _] = mask[i];
+            [
+                i as u32,
+                self.rim[i],
+                patches,
+                choices,
+                selected[i] & choices,
+            ]
+        })
+    }
+
     /// Lossy display only. Columns are texture peaks, possible approaches and
     /// the selected subset. Neither site coordinates nor input authority leave this observer.
     pub fn overlay(&self) -> [[u32; 3]; 16] {

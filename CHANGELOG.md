@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Scout new village** in Strategy Games opens a live, read-only route comparison for the selected window. Project Oracle marks proposed approaches and compares progress at the same work budget.
+
 - Oracle now presents completed text readings without waiting for another repaint. During a live field review it can refresh corroborating text sooner. The evidence still expires after 650 ms.
 - **Find a field** asks the local model for an exact reviewed label or an explicit refusal. Studio keeps the original screen order. See [field selection results](docs/BENCHMARKS.md#reviewed-field-study).
 

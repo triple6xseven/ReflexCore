@@ -31,6 +31,11 @@ struct Comparison {
     // Optional on ROW2. Older clients keep the pre-recovery comparison.
     #[serde(skip_serializing_if = "Option::is_none")]
     recovery: Option<Recovery>,
+    // Optional on ROW2. No pointer location or authority crosses this boundary.
+    diagram: [[u32; 5]; 16],
+    bearings: [u8; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    midpoint: Option<[u8; 4]>,
 }
 
 #[derive(Serialize)]
@@ -81,6 +86,11 @@ impl Study {
         };
         let estimates = projection.map(|p| Comparison {
             reviewed: p.reviewed,
+            diagram: evidence.diagram(&p.selected.sites),
+            bearings: p.bearings,
+            midpoint: p
+                .progress
+                .map(|x| [x.features, x.single, x.ordinary, x.floor]),
             limited: p.capped,
             retained: p.base_retained,
             shares: p.support.map_or(p.selected.shares, |s| s.original),

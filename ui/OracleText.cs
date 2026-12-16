@@ -15,6 +15,67 @@ public sealed partial class StudioWindow
 {
     sealed partial class OracleView
     {
+        // Read-only, 30 x 16 evidence in a normalized 960 x 540 plane.
+        // Keep OCR boxes separate so reviewed labels retain their indices.
+        sealed class FieldLayer : FrameworkElement
+        {
+            int[][] rows;
+
+            internal void Show(int[][] value)
+            {
+                if (ReferenceEquals(rows, value)) return;
+                rows = value;
+                Visibility = value == null ? Visibility.Collapsed : Visibility.Visible;
+                InvalidateVisual();
+            }
+
+            protected override void OnRender(DrawingContext dc)
+            {
+                if (rows == null || ActualWidth < 1 || ActualHeight < 1) return;
+                double sx = ActualWidth / 960, sy = ActualHeight / 540;
+                var entry = new Pen((Brush)FindResource("Accent2"), 3.5);
+                var edge = new Pen(Brushes.OrangeRed, 2.5);
+                var shadow = new Pen(Brushes.Black, 5);
+                var patch = new Pen(Brushes.White, 2);
+                for (int i = 0; i < rows.Length; i++)
+                {
+                    var r = rows[i];
+                    for (int j = 0; j < 30; j++)
+                    {
+                        int bit = 1 << j;
+                        if (((r[1] | r[2] | r[4]) & bit) == 0) continue;
+                        double x = (112.5 + j * 25) * sx, y = (52.5 + i * 25) * sy;
+                        var center = new Point(x, y);
+                        if ((r[1] & bit) != 0)
+                        {
+                            dc.DrawLine(shadow, new Point(x - 5, y), new Point(x + 5, y));
+                            dc.DrawLine(edge, new Point(x - 5, y), new Point(x + 5, y));
+                        }
+                        if ((r[2] & bit) != 0)
+                        {
+                            dc.DrawEllipse(null, shadow, center, 3.2, 3.2);
+                            dc.DrawEllipse(null, patch, center, 3.2, 3.2);
+                        }
+                        if ((r[4] & bit) != 0)
+                        {
+                            dc.DrawEllipse(null, shadow, center, 11, 11);
+                            dc.DrawEllipse(null, entry, center, 11, 11);
+                        }
+                    }
+                }
+            }
+        }
+
+        readonly FieldLayer routeMap = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+        static readonly string[] Bearings = { "", "E", "SE", "S", "SW", "W", "NW", "N", "NE" };
+
+        bool ArmyVisible()
+        {
+            bool Word(string text) => shown.Any(w => w.top * 5 < drawn.Height * 2 &&
+                string.Equals(w.text, text, StringComparison.OrdinalIgnoreCase));
+            return Word("My") && Word("Army") && (Word("Saved") || Word("Recipes"));
+        }
+
         readonly Canvas boxes = new() { ClipToBounds = true };
         readonly Viewbox overlay = new() { IsHitTestVisible = false, Stretch = Stretch.Uniform };
         readonly TextBlock labels = Detail("", 12);
@@ -67,7 +128,11 @@ public sealed partial class StudioWindow
 
         void AddReading(StackPanel stats)
         {
-            overlay.Child = boxes;
+            var layers = new Grid();
+            layers.Children.Add(routeMap);
+            layers.Children.Add(boxes);
+            overlay.Child = layers;
+            AutomationProperties.SetAutomationId(routeMap, "Route map");
             AutomationProperties.SetAutomationId(textStatus, "OCR status");
             AutomationProperties.SetAutomationId(labels, "OCR text");
             AutomationProperties.SetAutomationId(boxes, "OCR boxes");
@@ -108,6 +173,7 @@ public sealed partial class StudioWindow
 
         void ClearForecast()
         {
+            routeMap.Show(null);
             forecast.ToolTip = null;
             forecast.Text = "";
             forecast.Visibility = Visibility.Collapsed;
@@ -117,6 +183,7 @@ public sealed partial class StudioWindow
         {
             if (field == null || !frame.IsFresh(500)) { ClearForecast(); return; }
             var p = field.estimates;
+            routeMap.Show(p?.diagram);
             if (p == null) forecast.ToolTip = null;
             string CompareTo(int baseline, int estimate)
             {
@@ -129,7 +196,8 @@ public sealed partial class StudioWindow
                 var shares = recovery?.shares ?? p.shares;
                 var work = recovery?.work ?? p.selected;
                 bool revised = recovery != null && recovery.covered > recovery.initial;
-                string split = string.Join(" / ", shares.Take(3).Where(n => n > 0).Select(n => $"{n}%"));
+                string split = string.Join(" / ", shares.Take(3).Where(n => n > 0).Select((n, i) =>
+                    p.bearings == null ? $"{n}%" : $"{Bearings[p.bearings[i]]} {n}%"));
                 string limit = p.limited ? " · Partial search" : "";
                 string pick = revised ? "Revised plan" : p.retained ? "Kept after recheck" : "Proposed split";
                 string reserve = revised && p.shares[3] != shares[3] ? $"{p.shares[3]}% → {shares[3]}%" : $"{shares[3]}%";
@@ -145,7 +213,10 @@ public sealed partial class StudioWindow
                     detail += $"\n{recovery.compared} plans under the same time limit. Worst estimated coverage.\n" +
                         string.Join("\n", options);
                 }
-                forecast.ToolTip = detail + "\nVisual features only. No damage prediction or game input.";
+                if (p.midpoint is int[] mid)
+                    detail += $"\nHalfway through the one-group work budget · {mid[2]}/{mid[0]} patches vs {mid[1]}/{mid[0]} alone, {mid[3]} in the slowest case.";
+                forecast.ToolTip = detail + "\nOuter dashes · edge     Small circles · patches     Large rings · proposed sectors" +
+                    "\nEstimates only. No damage prediction or game input.";
                 forecast.Text = $"{pick}  {split}   ·   Reserve {reserve}   ·   {p.reviewed} plans{limit}\n" +
                     $"Estimated work vs one group · Typical {CompareTo(p.single[0], work[0])} · Delayed {CompareTo(p.single[1], work[1])}\n" +
                     summary;
@@ -154,6 +225,7 @@ public sealed partial class StudioWindow
             {
                 "size" => "Routes need a 16:9 view at least 480 pixels wide.",
                 "late" => "Waiting for a fresh field.",
+                "no_boundary" when ArmyVisible() => "Army screen · Waiting for a field. Scouting does not press Attack.",
                 "no_boundary" => "No clear field edge in this view.",
                 "changed" => "Field changed. Checking the new view.",
                 "partial" => "Waiting for a clear edge, visible controls and stable features.",
@@ -233,9 +305,10 @@ public sealed partial class StudioWindow
                 var words = reader.Result.labels;
                 var matching = words.Where(w => reader.Unchanged(w, data, buffer)).ToList();
                 if (!support.IsFresh(FreshMs) || !session.CanPresent(support)) { ClearBoxes(); return; }
+                bool freshField = reader.Result.field?.estimates == null || reader.SameField(data, buffer);
                 if (drawn == support && matching.SequenceEqual(shown))
                 {
-                    if (!support.IsFresh(500)) ClearForecast();
+                    if (!freshField || !support.IsFresh(500)) ClearForecast();
                     return;
                 }
                 ClearBoxes(replacing: true);
@@ -262,7 +335,7 @@ public sealed partial class StudioWindow
                 string clipped = reader.Result.clipped || reader.Result.rejected > 0 ? " · Partial" : "";
                 textStatus.Text = $"{reader.Status} · Frame {support.Sequence} · {kind}{clipped}";
                 ShowLayout();
-                ShowForecast(support, reader.Result.field);
+                if (freshField) ShowForecast(support, reader.Result.field);
                 labels.Text = string.Join("   ", shown.Select(w => w.text));
                 labels.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             }
