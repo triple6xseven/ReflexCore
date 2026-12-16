@@ -142,7 +142,7 @@ public sealed partial class StudioWindow
                         int revised = rows.Count(p => p?.recheck != null && !p.Kept && p.recheck[0] > 0);
                         int missed = rows.Count(p => p?.recheck != null && p.recheck[0] == 0);
                         caption.Text = $"{rows.Count(p => p != null)} / {rows.Length} frames planned   ·   {revised} revised   ·   {missed} could not reuse   ·   {duration.ElapsedMilliseconds} ms\n" +
-                            "Only the coarse map was available. Work is relative. Lower is better. No game input or outcome.";
+                            LaterSummary(rows) + "\nRelative work on later maps. Lower is better. No game input or outcome.";
                         view.studio.logs.Record(OperationalEvent.GameXStudied, durationMs: duration.ElapsedMilliseconds);
                         Start();
                     }
@@ -188,6 +188,7 @@ public sealed partial class StudioWindow
                         detail.Text = $"{p.reviewed} routes{(p.limited ? " · Partial search" : "")}   ·   Delayed work {delayed} vs {p.single[1]} with one group";
                         decision.Text = p.RevisionLabel;
                         alternatives.Text = p.DelayComparison;
+                        if (p.frozen != null) alternatives.Text += "\n" + LaterWork(p);
                         if (p.recovery is { } support && support.covered > support.initial)
                             alternatives.Text += $"\nIf a group stalls · {support.initial} → {support.covered} patches in the weakest case";
                         return;

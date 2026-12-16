@@ -76,7 +76,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetAutomationId(resources, "Observation resources");
             AutomationProperties.SetAutomationId(state, "Observation status");
             windows.ToolTip = "Application, client size, process ID and window handle";
-            windows.SelectionChanged += (_, _) => UpdateButtons();
+            windows.SelectionChanged += (_, _) => { CloseTrialReview(); UpdateButtons(); };
             pick.Children.Add(windows);
             Space(header, pick, 9);
             var controls = new WrapPanel();
@@ -86,6 +86,10 @@ public sealed partial class StudioWindow
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             controls.Children.Add(start);
             controls.Children.Add(stop);
+            trialButton = studio.LivingButton("Test this field", StartTrial);
+            trialButton.ToolTip = "Observe six estimates, compare earlier decisions on later views and stop. No input or saved recording.";
+            trialButton.Margin = new Thickness(0, 0, 10, 0);
+            controls.Children.Add(trialButton);
             AddTextControls(controls);
             controls.Children.Add(state);
             Space(header, controls, 8);
@@ -110,6 +114,7 @@ public sealed partial class StudioWindow
             surface.Children.Add(picture);
             surface.Children.Add(overlay);
             surface.Children.Add(prompt);
+            surface.Children.Add(trialReview);
             var viewport = studio.LivingCard(WithInspector(surface));
             viewport.Margin = new Thickness(0, 9, 0, 9);
             panel.Children.Add(viewport);
@@ -120,6 +125,7 @@ public sealed partial class StudioWindow
         void Refresh()
         {
             if (session != null) return;
+            CloseTrialReview();
             windows.ItemsSource = ObservationWindows.Choices();
             windows.SelectedIndex = -1;
             prompt.Text = windows.Items.Count == 0 ? "Restore a window and choose Refresh windows." : Select;
@@ -127,7 +133,7 @@ public sealed partial class StudioWindow
             UpdateButtons();
         }
 
-        internal void Scout(VisionWindowSource expected, DateTime? singleScan)
+        internal void Scout(VisionWindowSource expected, DateTime? singleScan, bool trial = false)
         {
             if (studio.active != OraclePage || session != null || expected == null) return;
             Refresh();
@@ -140,6 +146,7 @@ public sealed partial class StudioWindow
                 return;
             }
             windows.SelectedItem = matches[0];
+            if (trial && !singleScan.HasValue) { StartTrial(); return; }
             inspect.IsChecked = counters.IsChecked = false;
             read.IsChecked = true;
             light.IsChecked = true;
@@ -164,6 +171,7 @@ public sealed partial class StudioWindow
             windows.IsEnabled = refresh.IsEnabled = session == null;
             start.IsEnabled = session == null && windows.SelectedItem is VisionWindowSource;
             stop.IsEnabled = session != null;
+            trialButton.IsEnabled = start.IsEnabled;
         }
 
         void Note(string message)
@@ -182,6 +190,7 @@ public sealed partial class StudioWindow
                 prompt.Text = "Window unavailable. Restore it and select it again.";
                 return;
             }
+            CloseTrialReview();
             started = DateTime.UtcNow;
             id = Guid.NewGuid();
             nextStop = sequence = lastSample = 0;
@@ -209,12 +218,14 @@ public sealed partial class StudioWindow
         internal void Stop()
         {
             if (session != null) Finish("Observation stopped.", OperationalEvent.VisionStopped);
+            CloseTrialReview();
         }
 
         void Finish(string reason, OperationalEvent result)
         {
-            if (scanSource != null)
+            if (scanSource != null || trial != null)
             {
+                trial = null;
                 scanSource = null;
                 read.IsEnabled = inspect.IsEnabled = compare.IsEnabled = light.IsEnabled = true;
             }
@@ -235,6 +246,7 @@ public sealed partial class StudioWindow
 
         void Clear(string message)
         {
+            trial?.Reset();
             StopReading(false);
             picture.Source = null;
             pixels = null;
@@ -321,6 +333,12 @@ public sealed partial class StudioWindow
                 _ => (OperationalEvent?)null
             };
             if (failure.HasValue) { Finish(session.Status, failure.Value); return; }
+            if (trial != null && (now >= 20000 || readerFailed))
+            {
+                Finish(readerFailed ? "Text reader unavailable. Check the Windows OCR language pack." :
+                    $"No continuous field in 20 seconds. {trial.Hint}", OperationalEvent.VisionStopped);
+                return;
+            }
             if (scanSource != null && now >= 6000) { EndScan("No stable scene in six seconds"); return; }
             if (now - lastSample >= 1000)
             {
@@ -375,6 +393,7 @@ public sealed partial class StudioWindow
             frame.Text = $"Frame {sequence}  ·  Generation {displayed.Generation}  ·  Age {displayed.AgeMilliseconds:0} ms";
             geometry.Text = $"Client {size} at {size.Dpi} DPI  →  {displayed.Width} × {displayed.Height} px  ·  {100d * displayed.Width / size.Width:0.#}% scale";
             if (scanSource != null) ReadScene();
+            else if (trial != null) TrialFrame();
         }
     }
 }

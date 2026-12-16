@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Test new village** compares six fresh views of an open field without sending input. Inspect the routes after capture stops. **Replan** also compares adaptive and fixed plans on later recorded views.
+
 - **Strategy Games → Review scans → Replan** runs the current Rust planner on the recorded diagrams with old choices withheld. Compare the previous and new split under the same conditions. Scout also shows when a proposal changes.
 
 - **Strategy Games → Study attacks** lets Rust choose a split from saved route costs before you reveal the actual attack. Only earlier matched, request-bound outcomes can change the choice. This offline mode sends no game input.

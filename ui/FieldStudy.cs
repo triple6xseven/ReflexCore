@@ -34,12 +34,15 @@ internal static class FieldStudy
         string digest = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(Request(clip)))).Replace("-", "");
         var r = Wire().Deserialize<Reply>(reply);
         if (r?.digest != digest || r.estimates?.Length != clip.Length) throw new InvalidDataException();
+        int first = 0;
         for (int i = 0; i < clip.Length; i++)
         {
             var p = r.estimates[i];
-            if (p == null) continue;
+            if (p == null) { first = 0; continue; }
+            if (p.recheck == null) first = i + 1;
             var scan = clip[i];
-            if (p.capacity != null || p.diagram == null || !p.Valid ||
+            if (p.capacity != null || p.diagram == null || !p.Valid || !p.BoundTo(i + 1) ||
+                p.frozen != null && (p.frozen.previous != i || p.frozen.anchor != first) ||
                 scan.Values[11] != 3 || scan.Values[1] == 0 ||
                 p.recheck != null && (i == 0 || r.estimates[i - 1] == null || r.estimates[i - 1].limited ||
                     scan.Time - clip[i - 1].Time > 1800 || Math.Abs(scan.Values[1] - clip[i - 1].Values[1]) > 10) ||

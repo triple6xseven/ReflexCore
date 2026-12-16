@@ -79,7 +79,9 @@ fn review(input: impl Read) -> Result<Reply> {
             planner = Replan::default()
         }
         let result = if ready {
-            planner.forecast(&s.rows).map(|(e, p)| compare(&e, p, None))
+            planner
+                .forecast((i + 1) as u64, &s.rows)
+                .map(|(e, p)| compare(&e, p, None))
         } else {
             None
         };
@@ -133,11 +135,25 @@ mod tests {
         assert!(data[0].is_none() && data[1].is_none());
         let pick = |i: usize| data[i].as_ref().unwrap();
         assert_eq!(pick(2).diagram[7][4], 1 << 4);
-        assert!(pick(2).recheck.is_none());
+        assert!(pick(2).recheck.is_none() && pick(2).frozen.is_none());
+        let control = pick(3).frozen.as_ref().unwrap();
+        assert_eq!((control.anchor, control.previous), (3, 3));
+        assert_eq!(Some(control.work), pick(3).recheck);
         assert!(pick(3).recheck.is_some_and(|cost| cost[0] > 0));
         assert_eq!(pick(4).recheck, Some([0, 0]));
         assert_eq!(pick(4).diagram[7][4], 1 << 23);
-        assert!(pick(5).recheck.is_none());
+        assert_eq!(pick(4).frozen.as_ref().unwrap().work, [0, 0]);
+        assert!(pick(5).recheck.is_none() && pick(5).frozen.is_none());
+        // The new entry persists. Only the adaptive proposal can bind now.
+        let mut moved = frames[4].clone();
+        moved["ms"] = json!(1250);
+        let mut follow = frames[..5].to_vec();
+        follow.push(moved);
+        let checked = run(&follow).unwrap();
+        let later = checked.estimates[5].as_ref().unwrap();
+        let fixed = later.frozen.as_ref().unwrap();
+        assert_eq!((fixed.anchor, fixed.previous, fixed.work), (3, 5, [0, 0]));
+        assert!(later.recheck.is_some_and(|cost| cost[0] > 0));
         frames[3]["pitch"] = json!(0);
         let b = run(&frames).unwrap().estimates;
         assert!(b[3].is_none() && b[4].as_ref().unwrap().recheck.is_none());

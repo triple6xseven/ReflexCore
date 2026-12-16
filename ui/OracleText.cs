@@ -242,7 +242,7 @@ public sealed partial class StudioWindow
             if (context?.battle_ms is int ms && ms > frame.AgeMilliseconds)
                 counts = $"{Math.Floor((ms - frame.AgeMilliseconds) / 1000.0):0}s local budget" +
                     (counts.Length == 0 ? "" : "   ·   " + counts);
-            routeMap.Show(p?.capacity?.Map ?? p?.diagram);
+            routeMap.Show(p?.capacity?.Map ?? p?.diagram ?? field.PartialMap);
             if (p == null) forecast.ToolTip = null;
             string CompareTo(int baseline, int estimate)
             {
@@ -280,6 +280,7 @@ public sealed partial class StudioWindow
                     detail += $"\nPercentage plan · {p.RevisionLabel}";
                     if (p.DelayComparison.Length != 0) detail += "\n" + p.DelayComparison;
                 }
+                if (p.frozen != null) detail += "\n" + LaterWork(p);
                 if (p.capacity is { } stock)
                 {
                     string groups = string.Join(" / ", stock.groups.TakeWhile(x => x > 0)
@@ -331,6 +332,7 @@ public sealed partial class StudioWindow
                 "budget" => "Comparison incomplete. Waiting for the next view.",
                 _ => "Checking the field across three frames…"
             };
+            if (field.outline != null) forecast.Text = "Edge only   ·   " + forecast.Text;
             string status = string.Join("   ·   ", new[] { phase, counts }.Where(s => s.Length > 0));
             if (status.Length > 0)
             {
@@ -416,7 +418,7 @@ public sealed partial class StudioWindow
                 var matching = words.Where(w => reader.Unchanged(w, data, buffer)).ToList();
                 if (!support.IsFresh(FreshMs) || !session.CanPresent(support)) { ClearBoxes(); return; }
                 var field = reader.Result.field;
-                bool freshField = (field?.estimates == null && field?.context?.pitch_tenths is null or 0 ||
+                bool freshField = (field?.estimates == null && field?.outline == null && field?.context?.pitch_tenths is null or 0 ||
                     reader.SameField(data, buffer)) && field?.context?.Visible(words, matching) != false;
                 if (drawn == support && matching.SequenceEqual(shown))
                 {
