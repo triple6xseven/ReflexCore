@@ -14,6 +14,9 @@ use windows::{
     Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
 };
 
+#[cfg(test)]
+#[path = "counter_study.rs"]
+mod counter_study;
 #[path = "counters.rs"]
 mod counters;
 #[path = "field.rs"]

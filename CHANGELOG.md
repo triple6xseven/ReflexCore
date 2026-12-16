@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- Added an opt-in Windows study of small marked counters using the existing Rust neural runtime. The [held-out comparison](docs/BENCHMARKS.md#can-an-isolated-reader-recover-missed-counters) measures recognition only. Studio continues to use its existing reader.
+
 - **Scout new village** can compare two five-second forecasts with a later damage reading and switch methods during observation. The comparison stays in memory. **Scan only** explains a failed private session check separately from a reader failure.
 
 - **Scout new village** now distinguishes the army menu, preparation, a running field, replays and results. Visible slot counts require repeated evidence. An expired opening disappears even when the timer goes missing.

@@ -32,6 +32,9 @@
 !/tasks/vision/Lifecycle.cs
 !/tasks/vision/Packets.cs
 !/tasks/vision/Held.py
+!/tasks/vision/CounterPanels.cs
+!/tasks/vision/New-CounterPanels.ps1
+!/tasks/vision/counter-contract.json
 !/tasks/MediaSubjectFixtures.mjs
 !/tasks/MediaUhdFixture.mjs
 !/tasks/MediaViewHelpers.ps1

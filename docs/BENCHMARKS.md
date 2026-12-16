@@ -1,5 +1,22 @@
 # Windows acceptance measurements
 
+## Can an isolated reader recover missed counters?
+
+On 16 December 2026 a single Windows host ran the current compact Windows reader and a test-only Rust classifier on identical generated 112 × 40 BGRA panels. Each panel contained one token. A success required exact spelling and all four bounds within two pixels of the visible ink. No expected rectangle or spelling went into either recognizer. The split in [the frozen protocol](../tasks/vision/counter-contract.json) separates training, development and held-out typefaces. Token strings recur across the last two splits.
+
+| Set and reader | Exact | Case only | Missed | Wrong value or location | Accepted negatives | p50 / p95 per panel |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development · compact | 17/384 | 1 | 366 | 0 | 0/384 | 0.64 / 4.33 ms |
+| Development · glyph | 270/384 | 0 | 114 | 0 | 0/384 | 2.16 / 3.51 ms |
+| Held · compact | 32/480 | 7 | 441 | 0 | 0/480 | 0.69 / 6.38 ms |
+| Held · glyph | 300/480 | 0 | 180 | 0 | 0/480 | 2.47 / 5.69 ms |
+
+These are paired debug-build observations with the compact reader first, including its quick rejections. Panel times exclude fitting, OCR initialization and capture. The candidate had a slower median and missed 37.5% on the held set. A uniform black background and known token isolation leave clutter, outlines, localization and live accuracy open. Nothing here measures play quality.
+
+The test reuses the runtime's dense CPU updates. Of 4,256 generated single-character panels, 4,255 supplied 16,895 bounded training variants. The 4,453 parameters started at SHA-256 `bc5c0c95a009749f8d6940bccb0983c1e6146ac23d0c4d63be98e8c1a2b47205` and ended at `440bd23181ebb84f65be96dbbdcb59c29fdea866c6a2b7ff2822e446987ba57b` after 2,200 batches of 24. Both processes started from seed 901231 and independently reached the same digest, taking 15.85 and 20.20 seconds including data preparation. No model file was written. One held evaluation followed the development run.
+
+To reproduce with Windows OCR and the listed fonts, create the empty folder `%LOCALAPPDATA%\ReflexCore\testing\oracle-counter-227`. From the repository run [New-CounterPanels.ps1](../tasks/vision/New-CounterPanels.ps1) in Windows PowerShell with that absolute `-Scratch` path and `-Pass development`. Set `REFLEXCORE_COUNTER_SET=development` and run `cargo test --locked --bin reflexcore generated_counter_comparison -- --ignored --nocapture --test-threads=1`. Freeze the reader before generating and scoring `held` with the same steps. Keep the aggregate output and remove only the three generated GCV files.
+
 ## Oracle selected-window observation
 
 A read-only Windows 11 probe used the installed `b94326f` Studio assembly and native Windows Graphics Capture helper against the same 882 × 496 client at 96 DPI. The host had a Ryzen 5 4600H, 7.37 GiB visible RAM and integrated Radeon / GTX 1650 Ti graphics. The probe borrowed 24 frames per cap. Ages measure WGC SystemRelativeTime to the consumer callback in the same QPC domain. CPU and peak working set describe the helper process only.
