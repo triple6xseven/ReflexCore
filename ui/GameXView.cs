@@ -413,6 +413,23 @@ public sealed partial class StudioWindow
                     input ? "Checking visible controls." : "Read only";
                 if (input) timing.Text = update.Text;
             }
+            if (update.Kind == "study")
+            {
+                lastScreen = "study";
+                DrawField(update.Map);
+                legend.Text = "Red · observed edge     + feature     • possible approach     ◉ proposed";
+                screen.Text = "Partial field · 3 observations";
+                outcome.Text = "Lineup unknown";
+                string pitch = v[1] > 0 ? $"Card spacing ≈ {v[1] / 10.0:0.#} px at 960 px" : "Card spacing uncertain";
+                steps.Text = $"{v[2]} boundary samples · {v[3]} features · {v[4]} possible approaches\n{pitch}";
+                summary.Text = $"3 frames over {v[11]} ms · {v[10] / 1000.0:0.0} ms total in Rust";
+                string split = string.Join(" / ", v.Skip(6).Take(3).Where(n => n > 0).Select(n => n + "%"));
+                plan.Text = v[5] == 0 ? "Insufficient evidence for a route. The map is an observation." :
+                    $"Geometry only · {v[5]:N0} options checked{(v[12] != 0 ? " (budget reached)" : "")}\n" +
+                    $"Proposed split {split} · Reserve {v[9]}%\nNo verified unit counts or battle timer.";
+                Note(update.Text);
+                return;
+            }
             if (update.Kind == "outline")
             {
                 DrawField(update.Map, true);
@@ -534,7 +551,7 @@ public sealed partial class StudioWindow
                 if (activeRun != run || run.IsCancellationRequested) return;
                 operation.Observe(update);
                 lastEvent = clock.ElapsedMilliseconds;
-                if (update.Kind is "board" or "outline") lastScan = lastEvent;
+                if (update.Kind is "board" or "outline" or "study") lastScan = lastEvent;
                 signal.Text = "Just updated";
                 hasPlan |= update.Kind is "plan" or "ranked";
                 fullMap |= update.Kind == "board";
@@ -604,6 +621,7 @@ public sealed partial class StudioWindow
                     terminal = OperationalEvent.GameXFinished;
                     final = action switch
                     {
+                        _ when lastScreen == "study" => result.Text,
                         GameXAction.Find => lastScreen == "target" ? "Practice found. Choose Scan & Battle to open it and play." : "Practice is already open. Choose Scan & Battle.",
                         GameXAction.Open or GameXAction.Again => "Field ready. Choose Plan only or Scan & Battle.",
                         GameXAction.Check => "Screen checked. No input sent.",
@@ -649,9 +667,9 @@ public sealed partial class StudioWindow
                     if (lastScreen == null) screen.Text = "Check stopped";
                     if (lastScreen == "field" && !fullMap) steps.Text = final;
                     else if (lastScreen == null) steps.Text = "No field reading.";
-                    if (!hasPlan && action is (GameXAction.Plan or GameXAction.Play)) plan.Text = "No strategy selected.";
+                    if (!hasPlan && lastScreen != "study" && action is (GameXAction.Plan or GameXAction.Play)) plan.Text = "No strategy selected.";
                     if (reading == null) outcome.Text = run.IsCancellationRequested ? "Stopped" : "Could not continue";
-                    if (fullMap || lastScreen != "field") summary.Text = string.IsNullOrEmpty(summary.Text) ? final :
+                    if (fullMap || lastScreen is not ("field" or "study")) summary.Text = string.IsNullOrEmpty(summary.Text) ? final :
                         summary.Text + Environment.NewLine + final;
                 }
                 try
@@ -712,8 +730,8 @@ public sealed partial class StudioWindow
                     dc.DrawLine(mark, new Point(a - 3.5, b), new Point(a + 3.5, b));
                     dc.DrawLine(mark, new Point(a, b - 3.5), new Point(a, b + 3.5));
                 }
-                else if (Entries && Has(3)) dc.DrawEllipse(active, Has(4) ? mark : null, center, Has(4) ? 4.7 : 2.4, Has(4) ? 4.7 : 2.4);
-                else if (!Edge || !Has(1)) dc.DrawEllipse(faint, null, center, .45, .45);
+                if (Entries && Has(3)) dc.DrawEllipse(active, Has(4) ? mark : null, center, Has(4) ? 4.7 : 2.4, Has(4) ? 4.7 : 2.4);
+                else if ((!Edge || !Has(1)) && (!Targets || !Has(2))) dc.DrawEllipse(faint, null, center, .45, .45);
             }
         }
     }

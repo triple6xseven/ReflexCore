@@ -53,6 +53,68 @@ if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePat
     $worker.FileName -ine (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe')){
     throw 'The worker inherited a conflicting shell configuration or changed its parent.'
 }
+# A private worker may supply a single unknown-layout observation after negotiation.
+# No board, execution, score or live ledger entry can follow it.
+if($worker.EnvironmentVariables['REFLEX_GAME_X_STUDY'] -cne '1'){throw 'Missing study opt-in.'}
+function New-ObserverRequest([string]$Name){
+    $item=New-Request $Name
+    foreach($part in 1..4){Send-Receipt $item "phase $part"|Out-Null}
+    $contract.GetProperty('StudyAllowed',$instance).SetValue($item,$true)
+    $item
+}
+$study='study 1 440 75 4 2 4 90 0 0 10 50193 455 0'
+$partial='study 1 0 52 1 0 0 0 0 0 0 18101 308 0'
+foreach($mode in 'Check','Plan','Play'){
+    $scan=New-ObserverRequest $mode
+    if($null -ne (Send-Receipt $scan $study)){throw 'Study header leaked.'}
+    Assert-Rejection { Send-Receipt $scan 'row 1 0 0 0 0' }
+    Assert-Rejection { Send-Receipt $scan 'row 0 1 0 1 2' }
+    Assert-Rejection { Send-Receipt $scan 'done' }
+    if($null -ne (Send-Receipt $scan 'row 0 7 15 3 2')){throw 'First row leaked.'}
+    foreach($i in 1..14){if($null -ne (Send-Receipt $scan "row $i 3 0 0 0")){throw 'Incomplete study.'}}
+    $observation=Send-Receipt $scan 'row 15 0 0 0 0'
+    if($event.GetField('Kind',$instance).GetValue($observation) -cne 'study' -or
+       $event.GetField('Exercise',$instance).GetValue($observation) -ne 0 -or
+       $event.GetField('Map',$instance).GetValue($observation).Length -ne 16){throw 'Wrong partial result.'}
+    foreach($bad in @($study,'field 1','routes 1 2 3','board 1 9 23 146000 0','thinking','executing','score 3 100','defeat 0 21')){
+        Assert-Rejection { Send-Receipt $scan $bad }
+    }
+    if($mode -ceq 'Play'){
+        Assert-Rejection { Send-Receipt $scan 'done' }
+        $stop=Send-Receipt $scan 'blocked 16'
+        if($event.GetField('Numbers',$instance).GetValue($stop)[0] -ne 16){throw 'Wrong hold.'}
+    }else{
+        $endStudy=Send-Receipt $scan 'done'
+        if($event.GetField('Numbers',$instance).GetValue($endStudy).Length){throw 'Score leaked.'}
+    }
+    Assert-Rejection { Send-Receipt $scan 'done' }
+}
+foreach($mode in 'Open','Again','Find'){
+    $wrongAction=New-ObserverRequest $mode
+    Assert-Rejection { Send-Receipt $wrongAction $study }
+}
+$old=New-Request Check
+foreach($part in 1..4){Send-Receipt $old "phase $part"|Out-Null}
+Assert-Rejection { Send-Receipt $old $study }
+$limited=New-ObserverRequest Plan
+foreach($bad in @($study.Replace('study 1','study 2'),$study.Replace('440','0'),$study.Replace('440','90'),
+    $study.Replace('90 0','85 0'),$study.Replace('75','11'),$study.Replace('455','4'),
+    $partial.Replace('0 18101','1 18101'),($partial+' 0'))){
+    Assert-Rejection { Send-Receipt $limited $bad }
+}
+Send-Receipt $limited 'field 1'|Out-Null
+Read-Outline $limited
+Send-Receipt $limited $partial|Out-Null
+Send-Receipt $limited 'row 0 3 1 0 0'|Out-Null
+foreach($i in 1..15){Send-Receipt $limited "row $i 0 0 0 0"|Out-Null}
+Send-Receipt $limited 'done'|Out-Null
+foreach($row in '0 15 3 1','2 0 3 1','2 15 7 1','2 15 3 3'){
+    $badMap=New-ObserverRequest Check
+    Send-Receipt $badMap $study|Out-Null
+    Send-Receipt $badMap "row 0 $row"|Out-Null
+    foreach($i in 1..14){Send-Receipt $badMap "row $i 0 0 0 0"|Out-Null}
+    Assert-Rejection { Send-Receipt $badMap 'row 15 0 0 0 0' }
+}
 # The signed digest below is of the ASCII string "ReflexCore signature fixture".
 # It can't authorize a runnable profile. Verify the protocol, number and hash.
 $proof='GX1 3 9999 009DE49BD40527B9BEA2904B87B76E9DEBCA55B4028707738F4BF06263BF50E0 QyGlv28WLqUNqO2Igi1c+JBQZXisImAyvqP7iXs7kuhn4CymmlA93gVhbpeJ6BB5aXVUKhRAGeC4YckFKPc8Zw=='

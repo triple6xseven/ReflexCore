@@ -62,6 +62,7 @@ public sealed partial class StudioWindow
             readonly TextBlock[] route = new TextBlock[3];
             readonly Border[] fill = new Border[3];
             readonly StackPanel options = new();
+            readonly StackPanel logic = new();
             readonly Sw pin;
             bool placed;
 
@@ -139,7 +140,7 @@ public sealed partial class StudioWindow
                 filters.Children.Add(Switch("Logic", true, on => options.Visibility = on ? Visibility.Visible : Visibility.Collapsed));
                 Space(body, filters, 4);
                 Space(body, Mirror(view.steps, 13, "Sub"), 3);
-                var logic = new StackPanel();
+                logic.Visibility = Visibility.Collapsed;
                 logic.Children.Add(Label("Route costs · lower ranks first", 13, "Accent2"));
                 for (int i = 0; i < 3; i++)
                 {
@@ -177,6 +178,7 @@ public sealed partial class StudioWindow
 
             internal void ShowCosts(int[] values, int chosen)
             {
+                logic.Visibility = values == null ? Visibility.Collapsed : Visibility.Visible;
                 options.Children[0].Visibility = values == null ? Visibility.Collapsed : Visibility.Visible;
                 if (values == null) return;
                 int largest = Math.Max(1, values.Max());

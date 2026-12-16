@@ -40,6 +40,8 @@ internal sealed class PracticeRun : IDisposable
     internal void Observe(GameXUpdate update)
     {
         Stop.Token.ThrowIfCancellationRequested();
+        // A preview never establishes the exercise, layout, decision source or score.
+        if (update.Kind == "study") return;
         Attempt?.Observe(update);
         Intent?.Observe(update, (int)Clock.ElapsedMilliseconds);
         if (update.Kind == "progress") Reading = Score(update, PracticeRecord.Evidence.Reading);
