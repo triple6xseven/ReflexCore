@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
@@ -127,16 +128,28 @@ static class PracticeBridgeFixture
                 new Func<string, string>(Handle), lifetime.Token });
             if (task.IsFaulted) throw task.Exception;
             Console.WriteLine(generation);
-            Task.Run(() =>
+            var input = Task.Run(() =>
             {
-                for (string line; (line = Console.ReadLine()) != null;)
+                try
                 {
-                    if (line == "exit") break;
-                    dispatcher.Invoke(new Action(() => Console.WriteLine(Control(line))));
+                    // Windows PowerShell may prefix redirected stdin with the host's UTF-8 BOM.
+                    // Console.ReadLine can expose it as part of the first command.
+                    using (var commands = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true), true))
+                    {
+                        for (string line; (line = commands.ReadLine()) != null;)
+                        {
+                            if (line == "exit") break;
+                            dispatcher.Invoke(new Action(() => Console.WriteLine(Control(line))));
+                        }
+                    }
                 }
-                dispatcher.Invoke(new Action(() => { Call(owner, "Cancel"); lifetime.Cancel(); dispatcher.InvokeShutdown(); }));
+                finally
+                {
+                    dispatcher.Invoke(new Action(() => { Call(owner, "Cancel"); lifetime.Cancel(); dispatcher.InvokeShutdown(); }));
+                }
             });
             Dispatcher.Run();
+            input.GetAwaiter().GetResult();
         }
     }
 }
