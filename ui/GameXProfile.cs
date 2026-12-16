@@ -340,7 +340,7 @@ internal sealed class GameXContract
             case "scroll" when Args(12, 1) && v[0] == scrolls + 1 && screen == "practice" &&
                     action is GameXAction.Find or GameXAction.Open or GameXAction.Play:
                 scrolls = v[0];
-                text = $"Searching practice   ·   {(v[1] == 1 ? "Earlier" : "Later")} entries   ·   {scrolls}/12";
+                text = $"Looking for {(v[1] == 1 ? "earlier" : "later")} entries   ·   Scroll {scrolls}/12   ·   Checking the list";
                 break;
             case "village": case "tabs": case "practice": case "target": case "field": case "result":
                 bool named = kind is "target" or "field" or "result";
@@ -502,7 +502,7 @@ internal sealed class GameXContract
                     20 => "Session idle. Find practice or Scan & Battle can reconnect once. No input sent.",
                     21 => "Could not confirm the reconnected session. Check the game before retrying.",
                     22 => "Connection absent. Restore the private session, then scan again.",
-                    23 => "The list did not move. Scroll until the exercise is visible and try again.",
+                    23 => "No list movement confirmed. Move the pointer over the list, scroll a little and wait for the rows to settle before retrying.",
                     24 => "Exercise not found in the visible rows. Move closer in Practice and try again.",
                     25 => "The list changed before selection. Let it settle and try again.",
                     _ => "Check the private profile and installed runtime."

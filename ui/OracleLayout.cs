@@ -98,6 +98,8 @@ public sealed partial class StudioWindow
                 "partial" => "Partial reading. Tracking reset.",
                 _ => "First reading."
             };
+            if (layout.row_motion is WindowTextReader.RowMotion m && Visible(m.upper - 1) && Visible(m.lower - 1))
+                state += $"\nText rows moved {(m.dy > 0 ? "down" : "up")} ≈ {Math.Abs(m.dy)} px.";
             continuity.Text = $"{state}\nFrame {drawn.Sequence} · Layout {reading.reconcile_us} µs";
             locations.Text = cells.Count > 0 ? string.Join("\n\n", cells) :
                 counters.IsChecked == true ? "No small bright counters in view. Turn off Small counters for ordinary text." :

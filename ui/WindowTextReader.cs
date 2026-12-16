@@ -41,6 +41,13 @@ internal sealed class WindowTextReader : IDisposable
         public string unit { get; set; }
     }
 
+    internal sealed class RowMotion
+    {
+        public int dy { get; set; }
+        public int upper { get; set; }
+        public int lower { get; set; }
+    }
+
     internal sealed class Layout
     {
         public long? previous { get; set; }
@@ -48,6 +55,7 @@ internal sealed class WindowTextReader : IDisposable
         public string cue { get; set; }
         public int? cue_word { get; set; }
         public int? changed_tiles { get; set; }
+        public RowMotion row_motion { get; set; }
         public int? unmatched { get; set; }
         public Anchor[] anchors { get; set; }
         public FieldGroup[] fields { get; set; }
@@ -212,6 +220,11 @@ internal sealed class WindowTextReader : IDisposable
                 frame.Width != prior.Width || frame.Height != prior.Height ||
                 frame.Captured100ns - prior.Captured100ns is <= 0 or > 6500000) ||
             linked && (s.previous != prior.Sequence || prior.Sequence >= frame.Sequence))
+            throw new InvalidDataException();
+        if (s.row_motion is RowMotion m &&
+            (!linked || countersOnly || m.upper < 1 || m.lower < 1 || m.upper > r.labels.Length || m.lower > r.labels.Length ||
+             m.dy is > -5 and < 5 || Math.Abs((long)m.dy) > frame.Height / 2 ||
+             r.labels[m.upper - 1].bottom + 4 > r.labels[m.lower - 1].top))
             throw new InvalidDataException();
         int linkedCount = 0;
         var ids = new System.Collections.Generic.HashSet<(long, int)>();
