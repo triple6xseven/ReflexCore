@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Added one-shot [Bridge practice](docs/MCP.md#one-private-practice) for enrolled Strategy Games labs. Studio owns execution after acceptance, verifies receipts locally and marks interrupted requests unresolved. Existing manual checks and history stay separate.
+
 - Added local attempt history and per-strategy results to [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games). Incomplete attempts remain visible. Manual checks cannot increase the win count. Compatible private profiles can report an early end or a confirmed zero-star result.
 
 - Made **Scan & Battle** the primary [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) action. Studio checks for a stale selection, waits briefly for focus and shows the current phase. The private v3 profile supports one supervised idle recovery and signed updates. **Scan only** and **Plan only** stay read-only.
