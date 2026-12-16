@@ -412,7 +412,7 @@ impl Observer {
         }
         if let Some((outcome, proposal)) = &estimate {
             self.projected
-                .record(f.seq, proposal, &evidence.sites, outcome.capped);
+                .record(f.seq, proposal, &evidence.sites, outcome);
         } else {
             self.projected = Default::default();
         }

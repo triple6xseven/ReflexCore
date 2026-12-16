@@ -81,7 +81,7 @@ impl Replan {
         let (estimate, plan) = state.project(&unknown, started, budget, &old, None)?;
         if !estimate.capped {
             self.history = old;
-            self.history.record(ordinal, &plan, &state.sites, false);
+            self.history.record(ordinal, &plan, &state.sites, &estimate);
         }
         Some((state, estimate))
     }

@@ -129,6 +129,66 @@ mod tests {
     }
 
     #[test]
+    fn only_a_real_revision_can_be_scored_on_the_following_view() {
+        let mut frames = observations();
+        // Keep the west entry, add an east entry next to the newly observed
+        // patches. Expect a switch, then evaluate it on a separate view.
+        frames.truncate(5);
+        frames[4]["rows"][7][2] = json!((1 << 4) | (1 << 23));
+        for y in 6..10 {
+            frames[4]["rows"][y][1] = json!(1 << 21);
+        }
+        let mut next = frames[4].clone();
+        next["ms"] = json!(1250);
+        frames.push(next);
+        let mut last = frames[5].clone();
+        last["ms"] = json!(1500);
+        frames.push(last);
+        let before = run(&frames[..5]).unwrap();
+        let change = before.estimates[4].as_ref().unwrap();
+        assert!(!change.retained);
+        assert!(change.frozen.as_ref().unwrap().hold.is_none());
+        let data = run(&frames).unwrap();
+        let scored = data.estimates[5].as_ref().unwrap();
+        let pair = scored.frozen.as_ref().unwrap();
+        assert_eq!(pair.previous, 5);
+        assert_eq!(pair.hold, Some(pair.work));
+        assert!(scored.recheck.unwrap()[1] < pair.work[1]);
+        assert!(data.estimates[6]
+            .as_ref()
+            .unwrap()
+            .frozen
+            .as_ref()
+            .unwrap()
+            .hold
+            .is_none());
+
+        // Losing the alternative is not a win. A gap loses the comparison.
+        frames[5]["rows"][7][2] = json!(1 << 23);
+        let missing = run(&frames[..6]).unwrap();
+        assert_eq!(
+            missing.estimates[4].as_ref().unwrap().diagram,
+            change.diagram
+        );
+        assert_eq!(
+            missing.estimates[5]
+                .as_ref()
+                .unwrap()
+                .frozen
+                .as_ref()
+                .unwrap()
+                .hold,
+            Some([0, 0])
+        );
+        frames[5]["ms"] = json!(4000);
+        assert!(run(&frames[..6]).unwrap().estimates[5]
+            .as_ref()
+            .unwrap()
+            .frozen
+            .is_none());
+    }
+
+    #[test]
     fn rechecks_only_a_present_approach_on_the_same_recording() {
         let mut frames = observations();
         let data = run(&frames).unwrap().estimates;

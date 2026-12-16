@@ -23,6 +23,15 @@ public sealed partial class StudioWindow
         return $"Delayed work on arrival   ·   Adaptive {p.recheck[1]}   ·   Fixed {p.frozen.work[1]}";
     }
 
+    // Call only in a completed review. Later evidence never enters the
+    // planner on the frame where a new proposal was chosen.
+    static string CheckChange(Comparison[] views, int index)
+    {
+        if (index + 1 >= views.Length) return "Last view · No later observation";
+        var next = views[index + 1];
+        return next?.frozen?.hold == null ? "Next view · No comparison available" : next.HoldComparison;
+    }
+
     static string LaterSummary(IEnumerable<Comparison> frames)
     {
         int lower = 0, same = 0, higher = 0, missing = 0;
@@ -178,7 +187,8 @@ public sealed partial class StudioWindow
                 split.Text = string.Join("   /   ", shares.Take(3).TakeWhile(n => n > 0)
                     .Select((n, k) => $"{Bearings[p.bearings[k]]} {n}%")) + $"   ·   Reserve {shares[3]}%";
                 info.Text = $"{p.RevisionLabel}   ·   {p.reviewed} routes   ·   Delayed work {(p.recovery?.work ?? p.selected)[1]} vs {p.single[1]} alone\n" +
-                    (i == 0 ? "First view in this sample" : LaterWork(p));
+                    (i == 0 ? "First view in this sample" : LaterWork(p)) +
+                    (p.Revised ? "\n" + CheckChange(views, i) : "");
             };
             choose.SelectedIndex = views.Length - 1;
             trialReview.Content = body;
