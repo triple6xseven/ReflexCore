@@ -112,7 +112,7 @@ public sealed partial class StudioWindow
             startBar.Children.Add(live);
             review = studio.LivingButton("Review scans", OpenReview);
             review.Margin = live.Margin;
-            review.ToolTip = "Replay recorded field observations. Never sends input or records a result.";
+            review.ToolTip = "Play a recorded scan or choose Replan to let Rust work from the geometry alone. No game input.";
             review.Visibility = File.Exists(PracticeReview.Location) ? Visibility.Visible : Visibility.Collapsed;
             startBar.Children.Add(review);
             study = studio.LivingButton("Study attacks", ToggleStudy);

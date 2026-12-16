@@ -30,6 +30,9 @@ pub struct Outlook {
     pub progress: Option<Progress>,
     /// A separate single-stack comparison, never retained as a live route.
     pub capacity: Option<Capacity>,
+    /// Same-view estimate of the last proposal, before deciding whether to
+    /// replace it. None means no previous plan. A zero pair means unscored.
+    pub recheck: Option<[u32; 2]>,
     pub base_retained: bool,
     pub retained: bool,
     pub reviewed: u16,
@@ -422,6 +425,8 @@ impl Evidence {
                 robust: describe(selected.1, selected.0, &self.sites),
                 selected: describe(choice.1, choice.0, &self.sites),
                 support,
+                recheck: previous
+                    .map(|_| prior.map_or([0, 0], |(cost, _)| [cost.normal, cost.tail])),
                 base_retained: retained.is_some(),
                 retained: retained == Some(choice),
                 reviewed: evaluated.len() as u16 + u16::from(support.is_some_and(|s| s.extra)),

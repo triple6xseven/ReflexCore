@@ -28,3 +28,56 @@ impl Evidence {
         Some(line)
     }
 }
+
+/// Offline only. A reduced diagram cannot stand in for a live Frame. Use
+/// one common texture-unknown penalty, one cell per feature and the least
+/// favorable patch/clearance accepted by the original observer. No gesture
+/// or camera coordinate is recoverable from the output.
+#[derive(Default)]
+pub struct Replan {
+    previous: Option<super::Choice>,
+}
+
+impl Replan {
+    pub fn forecast(
+        &mut self,
+        mask: &[[u32; 3]; 16],
+    ) -> Option<(Evidence, super::outlook::Outlook)> {
+        let old = self.previous.take();
+        let mut state = Evidence::new(Phase::Partial, 0);
+        for (row, &[edge, patches, options]) in mask.iter().enumerate() {
+            if (edge | patches | options) >> 30 != 0 {
+                return None;
+            }
+            state.rim[row] = edge;
+            for x in 0..30u16 {
+                let (u, v) = (112 + 25 * x, 52 + 25 * row as u16);
+                if patches & (1 << x) != 0 {
+                    state.points.push(super::Blob {
+                        at: [u, v],
+                        width: 25,
+                        strength: 96,
+                    });
+                }
+                if options & (1 << x) != 0 {
+                    state.sites.push([u, v, u, v, 95, 15]);
+                }
+            }
+        }
+        if !(4..=80).contains(&state.points.len())
+            || !(1..=64).contains(&state.sites.len())
+            || state.rim.iter().all(|n| *n == 0)
+        {
+            return None;
+        }
+        let started = std::time::Instant::now();
+        let budget = std::time::Duration::from_millis(12);
+        let unknown = [0; super::GRID];
+        state.routes = super::rank(&state.points, &state.sites, &unknown, started, budget, None);
+        let (estimate, plan) = state.project(&unknown, started, budget, old.as_ref(), None)?;
+        if !estimate.capped {
+            self.previous = Some(super::Choice::new(plan, &state.sites));
+        }
+        Some((state, estimate))
+    }
+}

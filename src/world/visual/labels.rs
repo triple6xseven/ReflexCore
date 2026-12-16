@@ -21,6 +21,7 @@ mod counter_study;
 mod counters;
 #[path = "field.rs"]
 mod field;
+pub(crate) use field::review_scan;
 
 const MAX_LABELS: usize = 48;
 const MAX_OUTPUT: usize = 32 * 1024;

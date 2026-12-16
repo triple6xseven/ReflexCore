@@ -452,6 +452,36 @@ try{
             $view[0][2].GetType().GetProperty('Distribution',$instance).GetValue($view[0][2]) -ne '90%'){
             throw 'The second recording or proposed distribution did not survive.'
         }
+        $replan=$asm.GetType('ReflexCore.Studio.FieldStudy',$true)
+        $pixels=$replan.GetMethod('Request',$static)
+        $verify=$replan.GetMethod('Read',$static)
+        $targetClip=$view[0]
+        $payload=$pixels.Invoke($null,(,$targetClip))
+        $other=$clip.Replace('7 15 3 2','7 15 3 1').Replace('90 0 0 10 339','80 0 0 20 335')
+        [IO.File]::WriteAllText($clipPath,$other)
+        $another=$reader.Invoke($null,@($clipPath))
+        if($pixels.Invoke($null,(,$another[0])) -cne $payload -or !$payload.Contains('[7,15,3]')){
+            throw 'The saved choice or original runtime leaked into the geometry request.'
+        }
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{$hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($payload))).Replace('-','')}
+        finally{$sha.Dispose()}
+        $drawing=@('[0,7,15,3,1]')+@(1..15|ForEach-Object {"[$_,7,0,0,0]"})
+        $estimate='{"reviewed":2,"shares":[90,0,0,10],"bearings":[5,0,0],"selected":[31,82],"single":[31,82],"beam":[31,82],"diagram":['+($drawing -join ',')+']}'
+        $wire='{"digest":"'+$hash+'","estimates":[null,null,'+$estimate+']}'
+        if($verify.Invoke($null,@($targetClip,$wire)).Count -ne 3){throw 'Missing offline comparison'}
+        # The base can survive the recheck but yield to a reserve revision.
+        $serializer=New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $compareType=$asm.GetType('ReflexCore.Studio.WindowTextReader+Comparison',$true)
+        $reconsidered=$estimate.Replace('"reviewed":2','"reviewed":2,"retained":true,"recheck":[31,82],"recovery":{"features":4,"held":1,"initial":1,"covered":2,"compared":2,"fallback":[1,0,0],"shares":[80,0,0,20],"work":[32,84]}')
+        $testSplit=$serializer.Deserialize($reconsidered,$compareType)
+        if(!$compareType.GetProperty('Valid',$instance).GetValue($testSplit) -or
+           $compareType.GetProperty('Kept',$instance).GetValue($testSplit)){throw 'Reserve revision misidentified as retained.'}
+        foreach($bad in $wire.Replace($hash,'F'*64),$wire.Replace('0,7,15,3,1','0,6,15,3,1'),
+            $wire.Replace('0,7,15,3,1','0,7,15,3,4'),$wire.Replace('"reviewed"', '"recheck":[31,82],"reviewed"'),
+            $wire.Replace('null,null,','null,')){
+            Assert-Rejection {$verify.Invoke($null,@($targetClip,$bad))}
+        }
         foreach($bad in @(
             $clip.Replace('500 440','240 440')
             $clip.Replace('7 15 3 2','7 15 3 4')

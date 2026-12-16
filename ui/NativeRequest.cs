@@ -11,7 +11,7 @@ namespace ReflexCore.Studio;
 // withdraw on EOF, but the child can still settle an already sent generation.
 internal static class NativeRequest
 {
-    internal enum Route { Checklist, InspectFolder, PreviewSelection, CheckFolder, ReviewedFields, Study }
+    internal enum Route { Checklist, InspectFolder, PreviewSelection, CheckFolder, ReviewedFields, Study, Replan }
 
     // Drain both streams even on overflow so the child can report provider
     // completion and retire normally. Never accept a partially read reply.
@@ -51,10 +51,12 @@ internal static class NativeRequest
             Route.PreviewSelection => ("handoff --preview-selection", 5000, false),
             Route.CheckFolder => ("handoff --check-folder", 15000, false),
             Route.Study => ("world study-routes", 5000, false),
+            Route.Replan => ("world review-scan", 8000, false),
             Route.ReviewedFields => ("cognitive focused --reviewed-fields", 55000, true),
             _ => throw new ArgumentOutOfRangeException(nameof(route))
         };
-        if (Encoding.UTF8.GetByteCount(json) + 1 > (route == Route.ReviewedFields ? 4097 : 16384)) return null;
+        int limit = route switch { Route.ReviewedFields => 4097, Route.Replan => 192 * 1024, _ => 16384 };
+        if (Encoding.UTF8.GetByteCount(json) + 1 > limit) return null;
         var bytes = Encoding.UTF8.GetBytes(json + "\n");
         var start = new ProcessStartInfo(Path.Combine(root, "target", "release", "reflexcore.exe"), command)
         {
@@ -73,13 +75,34 @@ internal static class NativeRequest
         }
         try
         {
-            var output = Drain(child.StandardOutput, 16384);
+            var output = Drain(child.StandardOutput, route == Route.Replan ? 512 * 1024 : 16384);
             var errors = Drain(child.StandardError, 4096, progress);
-            using var registration = token.Register(CloseInput);
+            // A whole scan can exceed the pipe buffer. Never block the UI's
+            // cancellation callback behind a writer to an unresponsive reader.
+            using var registration = route == Route.Replan ? default : token.Register(CloseInput);
             token.ThrowIfCancellationRequested();
-            input.Write(bytes, 0, bytes.Length);
-            input.Flush();
             var timer = Stopwatch.StartNew();
+            if (route == Route.Replan)
+            {
+                var feed = Task.Run(() =>
+                {
+                    try { input.Write(bytes, 0, bytes.Length); input.Flush(); return true; }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { return false; }
+                });
+                while (!feed.Wait(50))
+                    if (token.IsCancellationRequested || timer.ElapsedMilliseconds >= timeout)
+                    {
+                        if (!child.HasExited) { try { child.Kill(); } catch (InvalidOperationException) when (child.HasExited) { } }
+                        return null;
+                    }
+                if (!feed.Result) return null;
+            }
+            else
+            {
+                input.Write(bytes, 0, bytes.Length);
+                input.Flush();
+                timer.Restart();
+            }
             while (!child.WaitForExit(100))
                 if ((!model && token.IsCancellationRequested) || timer.ElapsedMilliseconds >= timeout) return null;
             if (!Task.WaitAll(new Task[] { output, errors }, 1000) || token.IsCancellationRequested) return null;

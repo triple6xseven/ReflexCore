@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Strategy Games → Review scans → Replan** runs the current Rust planner on the recorded diagrams with old choices withheld. Compare the previous and new split under the same conditions. Scout also shows when a proposal changes.
+
 - **Strategy Games → Study attacks** lets Rust choose a split from saved route costs before you reveal the actual attack. Only earlier matched, request-bound outcomes can change the choice. This offline mode sends no game input.
 
 - **Scout new village** can compare whole-unit plans for one repeated counter during a timed opening. The rings and the reserve reflect that count. Other stacks stay separate and the observer sends no input.
