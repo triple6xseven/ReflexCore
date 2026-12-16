@@ -26,6 +26,7 @@
 !/tasks/Test-PracticeBridge.ps1
 !/tasks/PracticeBridgeFixture.cs
 !/tasks/OracleObservationFixture.cs
+!/tasks/OracleFieldSample.cs
 !/tasks/vision/
 /tasks/vision/*
 !/tasks/vision/Lifecycle.cs

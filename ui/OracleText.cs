@@ -180,9 +180,20 @@ public sealed partial class StudioWindow
 
         void ExpireText()
         {
-            if (displayed != null && reader?.CompletedPixels(displayed) is byte[] copy &&
+            if (displayed != null && reader?.HasCompletion == true &&
                 session.IsCurrentFrame(displayed, FreshMs))
-                ReadText(displayed, copy);
+            {
+                if (reader.CompletedPixels(displayed) is byte[] copy)
+                    ReadText(displayed, copy);
+                else
+                    // Capture advanced during recognition. Check the original
+                    // regions against the actual frame now on display.
+                    session.WithLatest(displayed.Sequence - 1, (current, pixels) =>
+                    {
+                        if (current == displayed && session.IsCurrentFrame(current, FreshMs))
+                            ReadText(current, pixels);
+                    });
+            }
             if (drawn == null) return;
             if (!drawn.IsFresh(500)) ClearForecast();
             if (reader == null || displayed == null || !drawn.IsFresh(FreshMs) || !session.CanPresent(drawn) || displayed.Generation != drawn.Generation)
@@ -205,8 +216,12 @@ public sealed partial class StudioWindow
             try
             {
                 bool small = counters.IsChecked == true;
-                reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true, small, compare.IsChecked == true);
-                reader.Update(data, buffer);
+                reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true, small, compare.IsChecked == true)
+                {
+                    ReadingReady = delivery.Schedule
+                };
+                bool confirming = reviewed != null && (reviewed.Submitted == 0 || pendingModel != null || choice >= 0);
+                reader.Update(data, buffer, confirming);
                 if (reader.Failed) { ReadingUnavailable(reader.Status); return; }
                 var support = reader.Evidence;
                 if (support == null || !support.IsFresh(FreshMs) || !session.CanPresent(support))

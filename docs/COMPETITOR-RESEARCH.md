@@ -10,6 +10,18 @@ Reviewed [OpenCode at 221f2f8](https://github.com/anomalyco/opencode/blob/221f2f
 
 These are design and test criteria for the [Oracle research program](PROJECT-ORACLE.md). The counter reader makes no model calls and performs no actions.
 
+### What a live update can prove
+
+We exercised the published transport code in [OpenCode SDK](https://opencode.ai/docs/build/sdk/) and [client](https://opencode.ai/docs/build/client/) 2.5.1 under Node 24.11.0 with controlled streams and delayed handlers. These were isolated tests of `SharedEvents` and `OwnedFetch`. No provider or OpenCode server participated.
+
+* One reader stopped without closing the stream for another. An active subscriber saw all 4,098 events. A stalled subscriber lost its subscription after exhausting its 4,096-slot buffer. A filtered subscriber received the final event.
+* After a disconnect, the test had to subscribe again. The new reader received no business event from before the gap.
+* Aborting a call rejected the caller before the handler finished. Disposal waited for the handler. A separate open response body was cancelled once.
+
+Oracle can discard old frames. It must withdraw a review across a gap, retain ownership of any unsettled inference and check a new observation before presenting a suggestion. The SDK remains a research reference. Studio uses its existing Rust worker.
+
+[Microsoft Hybrid Computer Use](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/ExactFocusSettlement.cs) checks the identity of the object that acquired focus. [OpenAdapt](https://github.com/OpenAdaptAI/OpenAdapt/blob/469ba81c085ca7b25b06f9f2defa22431169d46e/packages/flow/openadapt_flow/agent_guard/readback.py#L107-L115) distinguishes independent readback from a reported effect. Our [window check](../tasks/OracleFieldSample.cs) compares pixels in predefined regions after a proposal. A valid model reply alone cannot pass that check. [modl](https://modl.ai/) is a product reference for presenting reproducible QA evidence. We have no measurements of its implementation.
+
 ### What changed in the local architecture
 
 | Design question | Reference behavior reviewed | ReflexCore decision |

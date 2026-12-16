@@ -34,7 +34,9 @@ namespace ReflexCore.Studio
             Schedule();
         }
 
-        private void Schedule()
+        // A completed recognition can wake this same bounded delivery slot.
+        // No worker owns a reference to pixels or makes a presentation decision.
+        internal void Schedule()
         {
             if (stopped || dispatcher.HasShutdownStarted || Interlocked.Exchange(ref queued, 1) != 0) return;
             dispatcher.BeginInvoke(DispatcherPriority.Background, scheduled);

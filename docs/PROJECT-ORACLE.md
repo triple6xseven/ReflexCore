@@ -49,7 +49,7 @@ Use the development build with an installed local Ollama model. Try a window tha
 
 1. Enable **Read text** and **World State**. Leave **Small counters** off.
 2. Expand **Find a field**, choose a goal such as **Time remaining**, then choose **Review fields**. Check the detected labels, units and model. This step runs locally without inference.
-3. Choose **Ask local model** for one suggestion. Only the goal, numbered labels and units go to local Ollama. The model can select a row or decline. Look for its choice, elapsed time and token counts. A thicker outline marks the corresponding number in the preview only after a newer matching observation.
+3. Choose **Ask local model** for one suggestion. Ollama sees the goal, labels and units. It can name a reviewed label or decline. The numbers and screen positions stay in Studio. Look for its choice, elapsed time and token counts. A thicker outline marks the corresponding number only after a newer matching observation.
 4. Choose **Cancel proposal** during a request or close the section to withdraw it. An already submitted generation may finish in the background. Changing the goal requires a new review.
 
 If no fields appear, bring the labels and values closer together on one line and wait for two consistent readings. If the scene changes, review the new reading. You can keep observing without a model. A suggestion cannot confirm the value, click the source or change the selected application.
