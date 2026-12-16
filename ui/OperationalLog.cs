@@ -97,7 +97,10 @@ internal enum OperationalEvent
     GameXPlanned,
     GameXFinished,
     GameXStopped,
-    GameXWithheld
+    GameXWithheld,
+    GameXRanked,
+    GameXStudied,
+    GameXStudyUnavailable
 }
 
 internal sealed class OperationalLog
@@ -204,6 +207,9 @@ internal sealed class OperationalLog
             OperationalEvent.FieldWithdrawn => ("INFO", "ReflexVision", "Withdrew the pending field proposal."),
             OperationalEvent.GameXRequested => ("INFO", "ReflexVision", "Started a Strategy Games request."),
             OperationalEvent.GameXPlanned => ("INFO", "ReflexVision", "The local model selected a practice plan."),
+            OperationalEvent.GameXRanked => ("INFO", "ReflexVision", "Rust ranked the practice routes."),
+            OperationalEvent.GameXStudied => ("INFO", "ReflexVision", "Compared saved routes offline in Rust."),
+            OperationalEvent.GameXStudyUnavailable => ("WARN", "ReflexVision", "No offline comparison returned. Check Strategy Games."),
             OperationalEvent.GameXFinished => ("INFO", "ReflexVision", "Strategy Games confirmed the requested end state."),
             OperationalEvent.GameXStopped => ("INFO", "ReflexVision", "Stopped Strategy Games control."),
             OperationalEvent.GameXWithheld => ("WARN", "ReflexVision", "Check Strategy Games for the last confirmed step."),

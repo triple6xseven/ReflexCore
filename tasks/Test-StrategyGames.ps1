@@ -305,12 +305,16 @@ try{
     $paired=[Array]::CreateInstance($trialType,6)
     $outcomes=[Array]::CreateInstance($state,6)
     $intents=[Activator]::CreateInstance($indexType)
+    $origin=[DateTime]::UtcNow.AddMinutes(-20)
     foreach($k in 0..5){
         $native=$k % 2 -eq 0
         $id=[Guid]::NewGuid()
         $row=$session.GetConstructors($instance)[0].Invoke(@($id,[Enum]::Parse($action,'Play'),2,$native,('A'*24),[uint32]0,$false))
         try {
             $intent=$session.GetField('Intent',$instance).GetValue($row)
+            $start=$origin.AddMinutes(2*$k)
+            $intentType.GetField('Utc',$instance).SetValue($intent,$start)
+            $trialType.GetField('Utc',$instance).SetValue($session.GetField('Attempt',$instance).GetValue($row),$start)
             $intentType.GetMethod('Reserve',$instance).Invoke($intent,@($policyPath))
             $flow=New-Request Play 2
             $decision=if($native){'ranked 2 0 0 1 1 1 0'}else{'plan 2 1 0 1 1 1 10'}
@@ -325,6 +329,7 @@ try{
             $session.GetMethod('FinishReading',$instance).Invoke($row,@((Send-Receipt $flow done)))
             $paired[$k]=$session.GetField('Attempt',$instance).GetValue($row)
             $outcomes[$k]=$session.GetProperty('Reading',$instance).GetValue($row)
+            $state.GetField('Utc',$instance).SetValue($outcomes[$k],$start.AddSeconds(50))
             $end.Invoke($paired[$k],@($outcomes[$k],$false,0,60000L))
             $intentType.GetMethod('Seal',$instance).Invoke($intent,@($policyPath,$paired[$k]))
             $intents.Add($id,$intent)
@@ -336,11 +341,34 @@ try{
     if($coverage.Item1 -ne 6 -or $coverage.Item2 -ne 0 -or
        $experience.Invoke($history,@(('B'*24),0)).Item1 -ne 0 -or
        $experience.Invoke($history,@(('A'*24),1)).Item1 -ne 0){throw 'Wrong experience coverage.'}
+    $study=$forecastType.GetMethod('Study',$instance)
+    $routeType=$asm.GetType('ReflexCore.Studio.RouteStudy',$true)
+    $inputFor=$routeType.GetMethod('Request',$instance)
+    $parse=$routeType.GetMethod('Read',$instance)
+    # Of six attempts, only the first shares the held third run's policy
+    # and settled before it. The held answer and later outcomes are absent.
+    $blind=$study.Invoke($history,@($paired[2]))
+    if($inputFor.Invoke($blind,@()) -cne '{"costs":[75,54,100],"earlier":[[2,3,100]]}' -or
+       $inputFor.Invoke($study.Invoke($history,@($paired[0])),@()) -cne '{"costs":[75,54,100],"earlier":[]}'){
+        throw 'Study included an answer key, a later result or a different policy.'
+    }
+    $choice=$parse.Invoke($blind,@('RR1 75 54 100 2 1 -1'))
+    if($choice.Item1 -ne 2 -or $choice.Item2 -ne -1 -or $choice.Item3 -ne 1){throw 'Wrong blind ranking.'}
+    foreach($bad in 'RR1 74 54 100 2 1 -1','RR1 75 54 100 2 1 100','RR1 75 54 100 3 0 -1','RR1 75 54 100 2 0 -1'){
+        Assert-Rejection { $parse.Invoke($blind,@($bad)) }
+    }
+    $state.GetField('Damage',$instance).SetValue($outcomes[0],99)
+    Assert-Rejection { $study.Invoke($history,@($paired[0])) }
+    if($inputFor.Invoke($study.Invoke($history,@($paired[2])),@()) -cne '{"costs":[75,54,100],"earlier":[]}'){
+        throw 'Unmatched score influenced route evidence.'
+    }
+    $state.GetField('Damage',$instance).SetValue($outcomes[0],100)
     $prefer=$forecastType.GetMethod('PreferRust',$instance)
     if(!$prefer.Invoke($history,@(('A'*24),2)) -or $prefer.Invoke($history,@(('A'*24),0)) -or
         $prefer.Invoke($history,@(('B'*24),2))){throw 'Planner selection crossed profiles or exercises.'}
     $intentType.GetField('Stop',$instance).SetValue($intent,'local')
     if($prefer.Invoke($history,@(('A'*24),2))){throw 'Unbound intent influenced a planner choice.'}
+    Assert-Rejection { $study.Invoke($history,@($paired[5])) }
     $coverage=$experience.Invoke($history,@(('A'*24),0))
     if($coverage.Item1 -ne 5 -or $coverage.Item2 -ne 0){throw 'A mismatched request counted as experience.'}
     [void]$intents.Remove($id)

@@ -115,6 +115,10 @@ public sealed partial class StudioWindow
             review.ToolTip = "Replay recorded field observations. Never sends input or records a result.";
             review.Visibility = File.Exists(PracticeReview.Location) ? Visibility.Visible : Visibility.Collapsed;
             startBar.Children.Add(review);
+            study = studio.LivingButton("Study attacks", ToggleStudy);
+            study.Margin = live.Margin;
+            study.ToolTip = "Let Rust choose from an earlier scan, then reveal the recorded outcome. No game window needed.";
+            startBar.Children.Add(study);
             startBar.Children.Add(fast);
             AddBridge(startBar);
             top.Children.Add(startBar);
@@ -128,7 +132,6 @@ public sealed partial class StudioWindow
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
 
-            var content = new StackPanel();
             var cards = new Grid();
             cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
             cards.ColumnDefinitions.Add(new ColumnDefinition());
@@ -178,11 +181,10 @@ public sealed partial class StudioWindow
             var events = Block("This session");
             events.Children.Add(history);
             Space(content, studio.LivingCard(events), 10);
-            var scroll = new ScrollViewer
-            {
-                Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 10, 0, 0)
-            };
+            scroll.Content = content;
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            scroll.Margin = new Thickness(0, 10, 0, 0);
             scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = studio.Resources["LivingScroll"];
             Panel.Children.Add(scroll);
             studio.body.Children.Add(Panel);
@@ -221,6 +223,9 @@ public sealed partial class StudioWindow
         void Buttons()
         {
             bool free = !scanning && activeRun == null && !owner.Armed;
+            if (!free && !ReferenceEquals(scroll.Content, content)) CloseStudy(false);
+            study.IsEnabled = free;
+            free &= ReferenceEquals(scroll.Content, content);
             UpdateGrant(free);
             review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
             scout.IsEnabled = free && profile != null && windows.SelectedItem is VisionWindowSource;
@@ -277,6 +282,7 @@ public sealed partial class StudioWindow
 
         void ResetWindow()
         {
+            CloseStudy();
             presentation = new PracticePresentation();
             display?.Present(presentation);
             messages.Clear();
@@ -501,7 +507,7 @@ public sealed partial class StudioWindow
             {
                 selected = v[0];
                 display?.ShowCosts(costs, selected);
-                studio.logs.Record(OperationalEvent.GameXPlanned, id);
+                studio.logs.Record(update.Kind == "plan" ? OperationalEvent.GameXPlanned : OperationalEvent.GameXRanked, id);
                 string flank = new[] { "left flank", "right flank", "rear" }[v[3]];
                 string finish = new[] { "spread out", "escort", "support the flank" }[v[4]];
                 string tactic = update.Exercise == 1 ?

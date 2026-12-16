@@ -72,6 +72,37 @@ internal sealed class PracticeForecast
         return (linked, legacy);
     }
 
+    internal PracticeAttempt[] StudyCases(int choice) =>
+        recent.Where(r => (choice == 0 || r.Exercise == choice) && MatchedScore(r) &&
+            (!requests.TryGetValue(r.Run, out var intent) || Complete(intent, r)))
+            .OrderByDescending(r => r.Utc).ToArray();
+
+    // Compare the same initial view and planner mode, before the held run.
+    // The newest earlier complete run fixes the remaining policy settings.
+    // Do not filter the sample using the held plan, its recheck or its result.
+    internal RouteStudy Study(PracticeAttempt held)
+    {
+        if (!StudyCases(held.Exercise).Contains(held)) throw new System.IO.InvalidDataException();
+        var previous = new List<int[]>();
+        PracticeAttempt anchor = null;
+        int prior = -1;
+        foreach (var r in recent.OrderByDescending(r => r.Utc))
+        {
+            if (r.Run == held.Run || r.Exercise != held.Exercise || r.Profile != held.Profile ||
+                r.Layout != held.Layout || r.NativeOnly != held.NativeOnly || r.Candidates != held.Candidates ||
+                !r.Costs.SequenceEqual(held.Costs) || (held.Utc - r.Utc).TotalMilliseconds <= r.ElapsedMs ||
+                !MatchedScore(r) || scores[r.Run].Utc >= held.Utc ||
+                !requests.TryGetValue(r.Run, out var seal) || !Complete(seal, r) ||
+                seal.FieldMs < 0 || seal.FieldMs > seal.PlanMs || seal.Prior < 0 ||
+                seal.Recheck != r.Layout || (scores[r.Run].Utc - r.Utc).TotalMilliseconds < seal.AppliedMs) continue;
+            if (anchor == null) { anchor = r; prior = seal.Prior; }
+            if (seal.Prior != prior || r.Source != anchor.Source ||
+                !r.Plan.Skip(1).Take(5).SequenceEqual(anchor.Plan.Skip(1).Take(5))) continue;
+            previous.Add(new[] { r.Plan[0], r.Stars, r.Damage });
+        }
+        return new RouteStudy(held.Costs, previous.ToArray());
+    }
+
     // Choose the planner before reserving an attempt. Only the planner can be
     // reused. The selected controller must still discover and recheck this field.
     // Compare the most recent three pairs, matched without looking at outcomes.
