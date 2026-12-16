@@ -215,7 +215,7 @@ static partial class OracleObservationFixture
                 finally { window.Close(); app.Shutdown(); }
             };
             app.Run(window);
-            if (failure != null) throw failure;
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         }
         finally
         {
@@ -226,8 +226,10 @@ static partial class OracleObservationFixture
 
     static async Task Exercise(StudioWindow window, Process child, Func<bool> headerStopped)
     {
-        T Named<T>(string name) where T : UIElement => Tree(window).OfType<T>()
-            .Single(e => e.IsVisible && (AutomationProperties.GetName(e) == name || AutomationProperties.GetAutomationId(e) == name));
+        IEnumerable<T> Visible<T>(string name) where T : UIElement => Tree(window).OfType<T>()
+            .Where(e => e.IsVisible && (AutomationProperties.GetName(e) == name || AutomationProperties.GetAutomationId(e) == name));
+        T Named<T>(string name) where T : UIElement => Visible<T>(name).SingleOrDefault()
+            ?? throw new InvalidOperationException($"Missing visible {typeof(T).Name}: {name}");
         void Click(string name)
         {
             var button = Named<Button>(name);
@@ -285,7 +287,7 @@ static partial class OracleObservationFixture
         long firstOcrMs = -1, trackedMs = -1, trialMs = -1;
         TextBlock locations = null;
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
-        bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false;
+        bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false, trialLayoutPending = false;
         int? frozenPercent = null;
         int coverage = 0;
         Canvas outlines = null;
@@ -526,6 +528,13 @@ static partial class OracleObservationFixture
                     ReadLabel("OCR status"), ReadLabel("Field outlook"), ReadLabel("OCR text")), ex);
             }
             Stopped();
+            // A stopped capture can precede realization of the new scroll content.
+            // Wait for the result to be visible without forcing a layout pass.
+            Require(status.Text == "Field test complete · Capture off", "Unexpected field stop: " + status.Text);
+            var pendingLayout = !Visible<TextBlock>("Next view comparison").Any() || !Visible<ComboBox>("Test view").Any();
+            await Until(() => Visible<TextBlock>("Next view comparison").Any() && Visible<ComboBox>("Test view").Any(),
+                "The completed field test did not present its result and view selector");
+            trialLayoutPending = pendingLayout;
             trialMs = clock.ElapsedMilliseconds - trialStart;
             var totals = Named<TextBlock>("Next view comparison");
             var views = Named<ComboBox>("Test view");
@@ -562,7 +571,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, capacityChecked, trialChecked, trialMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, capacityChecked, trialChecked, trialLayoutPending, trialMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }
