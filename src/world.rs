@@ -786,6 +786,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             .as_slice()
         {
             ["study-routes"] => return route_study::run(),
+            ["review-scan"] => return visual::labels::review_scan(),
             ["read-labels"] => return visual::labels::run(false),
             ["read-counters"] => return visual::labels::run(true),
             ["visual-fixture"] => return visual::run(false),
@@ -801,7 +802,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             ["observe", "matching"] => Setup::Matching,
             ["observe", "mismatching"] => Setup::Mismatching,
             _ => return Err(
-                "Usage: world study-routes | world read-labels | world read-counters | world visual-fixture [wpf|wpf-status|wpf-discrepancy CASE] | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
+                "Usage: world study-routes | world review-scan | world read-labels | world read-counters | world visual-fixture [wpf|wpf-status|wpf-discrepancy CASE] | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
                     .into(),
             ),
         };

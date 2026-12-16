@@ -1,6 +1,9 @@
 //! Optional, read-only estimates from the existing observation stream.
 //! No target coordinates, OCR strings, click proposals or game outcomes.
 use super::{Delta, Label, Packet};
+#[path = "field_review.rs"]
+mod field_review;
+pub(crate) use field_review::review_scan;
 #[path = "field_context.rs"]
 mod field_context;
 #[path = "field_progress.rs"]
@@ -38,6 +41,8 @@ struct Comparison {
     reviewed: u16,
     limited: bool,
     retained: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recheck: Option<[u32; 2]>,
     shares: [u8; 4],
     // Typical and delayed relative work. Use the same scenarios even for
     // the single-group baseline, so a change of metric cannot win a route.
@@ -89,6 +94,54 @@ impl Field {
             context: None,
             estimates: None,
         }
+    }
+}
+
+fn compare(
+    evidence: &strategy::Evidence,
+    p: strategy::outlook::Outlook,
+    stack: Option<(u8, u16)>,
+) -> Comparison {
+    Comparison {
+        reviewed: p.reviewed,
+        recheck: p.recheck,
+        capacity: stack.zip(p.capacity).and_then(|((label, count), a)| {
+            (a.count == count).then_some(Stock {
+                label,
+                count,
+                held: a.held,
+                groups: a.groups,
+                bearings: a.bearings,
+                sites: a.sites,
+                compared: a.compared,
+                single: a.single,
+                selected: a.selected,
+                original: a.original,
+            })
+        }),
+        diagram: evidence.diagram(&p.selected.sites),
+        bearings: p.bearings,
+        midpoint: p
+            .progress
+            .map(|x| [x.features, x.single, x.ordinary, x.floor]),
+        limited: p.capped,
+        retained: p.base_retained,
+        shares: p.support.map_or(p.selected.shares, |s| s.original),
+        single: [p.greedy.nominal, p.greedy.slow],
+        beam: [p.beam.nominal, p.beam.slow],
+        selected: p
+            .support
+            .map_or([p.selected.nominal, p.selected.slow], |s| s.ordinary),
+        recovery: p.support.map(|s| Recovery {
+            features: s.features,
+            held: s.held,
+            initial: s.initial,
+            covered: s.protected,
+            compared: s.compared,
+            fallback: s.fallback,
+            shares: p.selected.shares,
+            work: [p.selected.nominal, p.selected.slow],
+        }),
     }
 }
 
@@ -211,46 +264,7 @@ impl Study {
             Phase::Estimates if projection.is_none() => "budget",
             Phase::Estimates => "compared",
         };
-        let estimates = projection.map(|p| Comparison {
-            reviewed: p.reviewed,
-            capacity: stack.zip(p.capacity).and_then(|((label, count), a)| {
-                (a.count == count).then_some(Stock {
-                    label,
-                    count,
-                    held: a.held,
-                    groups: a.groups,
-                    bearings: a.bearings,
-                    sites: a.sites,
-                    compared: a.compared,
-                    single: a.single,
-                    selected: a.selected,
-                    original: a.original,
-                })
-            }),
-            diagram: evidence.diagram(&p.selected.sites),
-            bearings: p.bearings,
-            midpoint: p
-                .progress
-                .map(|x| [x.features, x.single, x.ordinary, x.floor]),
-            limited: p.capped,
-            retained: p.base_retained,
-            shares: p.support.map_or(p.selected.shares, |s| s.original),
-            single: [p.greedy.nominal, p.greedy.slow],
-            beam: [p.beam.nominal, p.beam.slow],
-            selected: p
-                .support
-                .map_or([p.selected.nominal, p.selected.slow], |s| s.ordinary),
-            recovery: p.support.map(|s| Recovery {
-                features: s.features,
-                held: s.held,
-                initial: s.initial,
-                covered: s.protected,
-                compared: s.compared,
-                fallback: s.fallback,
-                shares: p.selected.shares,
-                work: [p.selected.nominal, p.selected.slow],
-            }),
-        });
+        let estimates = projection.map(|p| compare(&evidence, p, stack));
         Field {
             state,
             context: Some(context),

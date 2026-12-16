@@ -66,6 +66,14 @@ internal sealed class WindowTextReader : IDisposable
         public int reviewed { get; set; }
         public bool limited { get; set; }
         public bool retained { get; set; }
+        public int[] recheck { get; set; }
+        // ROW2 retained applies before a reserve revision. The visible plan
+        // changes if a later comparison improves the weakest coverage.
+        internal bool Kept => retained && (recovery == null || recovery.initial == recovery.covered);
+        internal string RevisionLabel => recheck == null ? "New estimate" :
+            recheck[0] == 0 ? "Previous route unavailable" : Kept ? "Kept after recheck" : "Changed after recheck";
+        internal string DelayComparison => recheck == null || recheck[0] == 0 ? "" :
+            $"Delayed work on this frame · Previous {recheck[1]} · Selected {(recovery?.work ?? selected)[1]}";
         public int[] shares { get; set; }
         public int[] single { get; set; }
         public int[] beam { get; set; }
@@ -199,6 +207,8 @@ internal sealed class WindowTextReader : IDisposable
 
         internal bool Valid => reviewed is >= 1 and <= 128 && Split(shares) &&
             Pair(single) && Pair(beam) && Pair(selected) &&
+            (recheck == null || !retained && recheck.Length == 2 && recheck[0] == 0 && recheck[1] == 0 ||
+                Pair(recheck) && (!retained || recheck.SequenceEqual(selected))) &&
             (long)selected[1] * (retained ? 95 : 100) <= 100L * Math.Min(single[1], beam[1]) &&
             (recovery == null || recovery.ValidFor(this)) && ValidDiagram();
     }

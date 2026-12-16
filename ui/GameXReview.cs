@@ -1,6 +1,9 @@
 using ReflexCore.Vision;
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -40,7 +43,8 @@ public sealed partial class StudioWindow
             // GameXUpdate or writes to the live owner, practice ledger or queue.
             void ShowClips(GameXView view, PracticeReview[][] clips, StackPanel body)
             {
-                body.Children.Add(Label("RECORDING    /    RUST ANALYSIS", 12, "Accent2"));
+                var mode = Label("RECORDING    /    STORED PLAN", 12, "Accent2");
+                body.Children.Add(mode);
                 var bar = new WrapPanel();
                 var choose = new ComboBox { MinWidth = 146, Margin = new Thickness(0, 0, 8, 4),
                     ItemsSource = clips.Select((c, i) => $"Scan {i + 1}  ·  {c.Length} frames").ToArray(), SelectedIndex = 0 };
@@ -83,9 +87,12 @@ public sealed partial class StudioWindow
                 Space(body, detail, 7);
                 Space(body, decision, 12);
                 Space(body, alternatives, 4);
-                Space(body, Detail("Recorded geometry only. Circles mark proposals. No game input, verified lineup or battle result.", 12), 12);
+                var caption = Detail("Recorded geometry only. Circles mark proposals. No game input, verified lineup or battle result.", 12);
+                Space(body, caption, 10);
 
-                Button play = null;
+                WindowTextReader.Comparison[] fresh = null;
+                CancellationTokenSource job = null;
+                Button play = null, replan = null;
                 play = view.studio.LivingButton("Pause", Toggle);
                 play.MinWidth = 78;
                 play.Margin = new Thickness(0, 0, 6, 4);
@@ -93,6 +100,70 @@ public sealed partial class StudioWindow
                 var restart = view.studio.LivingButton("Restart", Start);
                 restart.Margin = new Thickness(0, 0, 0, 4);
                 bar.Children.Add(restart);
+                replan = view.studio.LivingButton("Replan", Replan, true);
+                replan.Margin = new Thickness(6, 0, 0, 4);
+                replan.ToolTip = "Run Rust on this recording without giving it any saved choices. Watch it check each earlier proposal against the next frame.";
+                bar.Children.Add(replan);
+
+                void Reset()
+                {
+                    job?.Cancel();
+                    job = null;
+                    fresh = null;
+                    replan.Content = "Replan";
+                    mode.Text = "RECORDING    /    STORED PLAN";
+                    caption.Text = "Recorded geometry only. Circles mark proposals. No game input, verified lineup or battle result.";
+                    play.IsEnabled = restart.IsEnabled = speed.IsEnabled = true;
+                }
+
+                async void Replan()
+                {
+                    if (job != null || fresh != null) { Reset(); Start(); return; }
+                    var selected = clip;
+                    var root = view.studio.projectRoot;
+                    timer.Stop();
+                    clock.Reset();
+                    play.IsEnabled = restart.IsEnabled = speed.IsEnabled = false;
+                    replan.Content = "Cancel";
+                    mode.Text = "RECORDING    /    COMPARING";
+                    headline.Text = "Calculating new routes…";
+                    detail.Text = decision.Text = alternatives.Text = "";
+                    Map.Show(null);
+                    using var pending = new CancellationTokenSource();
+                    job = pending;
+                    var duration = Stopwatch.StartNew();
+                    try
+                    {
+                        var rows = await Task.Run(() => FieldStudy.Run(root, selected, pending.Token), pending.Token);
+                        if (job != pending || pending.IsCancellationRequested || !IsVisible || clip != selected) return;
+                        fresh = rows;
+                        mode.Text = "RECORDING    /    NEW RUST PLAN";
+                        replan.Content = "Stored plan";
+                        int revised = rows.Count(p => p?.recheck != null && !p.Kept && p.recheck[0] > 0);
+                        int missed = rows.Count(p => p?.recheck != null && p.recheck[0] == 0);
+                        caption.Text = $"{rows.Count(p => p != null)} / {rows.Length} frames planned   ·   {revised} revised   ·   {missed} could not reuse   ·   {duration.ElapsedMilliseconds} ms\n" +
+                            "Only the coarse map was available. Work is relative. Lower is better. No game input or outcome.";
+                        view.studio.logs.Record(OperationalEvent.GameXStudied, durationMs: duration.ElapsedMilliseconds);
+                        Start();
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or
+                        UnauthorizedAccessException or InvalidDataException or Win32Exception or OperationCanceledException)
+                    {
+                        if (job != pending) return;
+                        Reset();
+                        view.studio.logs.Record(OperationalEvent.GameXStudyUnavailable, durationMs: duration.ElapsedMilliseconds);
+                        Start();
+                        caption.Text = "Only the stored scan is visible. Rust could not replan this scan. Check the installed runtime.";
+                    }
+                    finally
+                    {
+                        if (job == pending)
+                        {
+                            job = null;
+                            play.IsEnabled = restart.IsEnabled = speed.IsEnabled = true;
+                        }
+                    }
+                }
 
                 void Render()
                 {
@@ -100,6 +171,27 @@ public sealed partial class StudioWindow
                     previous = index;
                     var f = clip[index];
                     var v = f.Values;
+                    if (fresh != null)
+                    {
+                        var p = fresh[index];
+                        Map.Show(p?.diagram ?? f.Map.Select(row => new[] { row[0], row[1], row[2], row[3], 0 }).ToArray());
+                        headline.Text = "Waiting for a stable view";
+                        detail.Text = "Saved decisions withheld";
+                        decision.Text = v[11] < 3 ? "Waiting for three observations" : v[1] == 0 ?
+                            "Card spacing uncertain" : "Too little geometry or no estimate in time";
+                        alternatives.Text = "";
+                        if (p == null) return;
+                        var split = p.recovery?.shares ?? p.shares;
+                        headline.Text = string.Join(" / ", split.TakeWhile((s, k) => k < 3 && s > 0).Select(s => $"{s}%")) +
+                            $"  ·  {split[3]}% reserve";
+                        int delayed = (p.recovery?.work ?? p.selected)[1];
+                        detail.Text = $"{p.reviewed} routes{(p.limited ? " · Partial search" : "")}   ·   Delayed work {delayed} vs {p.single[1]} with one group";
+                        decision.Text = p.RevisionLabel;
+                        alternatives.Text = p.DelayComparison;
+                        if (p.recovery is { } support && support.covered > support.initial)
+                            alternatives.Text += $"\nIf a group stalls · {support.initial} → {support.covered} patches in the weakest case";
+                        return;
+                    }
                     Map.Show(f.Map);
                     headline.Text = f.Proposed ? $"{f.Distribution}  ·  {v[9]}% reserve" : "Reading the field";
                     string pitch = v[1] > 0 ? $"Card spacing ≈ {v[1] / 10.0:0.#} px at 960 px" : "Card spacing uncertain";
@@ -149,10 +241,10 @@ public sealed partial class StudioWindow
                     else { clock.Restart(); timer.Start(); play.Content = "Pause"; }
                 }
 
-                choose.SelectionChanged += (_, _) => { if (choose.SelectedIndex >= 0) Start(); };
+                choose.SelectionChanged += (_, _) => { if (choose.SelectedIndex >= 0) { Reset(); Start(); } };
                 speed.SelectionChanged += (_, _) => { if (speed.SelectedIndex >= 0) { Update(); rate = rates[speed.SelectedIndex]; } };
                 timer.Tick += (_, _) => Update();
-                Closed += (_, _) => { timer.Stop(); clock.Reset(); };
+                Closed += (_, _) => { job?.Cancel(); job = null; timer.Stop(); clock.Reset(); };
                 Loaded += (_, _) => Start();
             }
         }

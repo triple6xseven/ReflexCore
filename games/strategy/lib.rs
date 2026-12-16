@@ -9,6 +9,7 @@ pub mod outlook;
 mod palette;
 mod planner;
 mod review;
+pub use self::review::Replan;
 pub mod ruler;
 pub mod sensor;
 mod silhouette;

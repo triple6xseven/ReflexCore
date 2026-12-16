@@ -258,7 +258,8 @@ public sealed partial class StudioWindow
                 string split = string.Join(" / ", shares.Take(3).Where(n => n > 0).Select((n, i) =>
                     p.bearings == null ? $"{n}%" : $"{Bearings[p.bearings[i]]} {n}%"));
                 string limit = p.limited ? " · Partial search" : "";
-                string pick = revised ? "Revised plan" : p.retained ? "Kept after recheck" : "Proposed split";
+                string pick = p.recheck != null ? p.RevisionLabel :
+                    revised ? "Revised plan" : p.retained ? "Kept after recheck" : "Proposed split";
                 string reserve = revised && p.shares[3] != shares[3] ? $"{p.shares[3]}% → {shares[3]}%" : $"{shares[3]}%";
                 string detail = $"Delayed vs beam search · {CompareTo(p.beam[1], work[1])} · Frame {frame.Sequence}";
                 string summary = detail + " · No score prediction";
@@ -274,6 +275,11 @@ public sealed partial class StudioWindow
                 }
                 if (p.midpoint is int[] mid)
                     detail += $"\nHalfway through the one-group work budget · {mid[2]}/{mid[0]} patches vs {mid[1]}/{mid[0]} alone, {mid[3]} in the slowest case.";
+                if (p.recheck != null)
+                {
+                    detail += $"\nPercentage plan · {p.RevisionLabel}";
+                    if (p.DelayComparison.Length != 0) detail += "\n" + p.DelayComparison;
+                }
                 if (p.capacity is { } stock)
                 {
                     string groups = string.Join(" / ", stock.groups.TakeWhile(x => x > 0)
