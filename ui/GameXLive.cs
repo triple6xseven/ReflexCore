@@ -20,7 +20,7 @@ public sealed partial class StudioWindow
         readonly Sw fast = new(false)
         {
             Content = "Rust only", Margin = new Thickness(3, 0, 0, 5), Padding = new Thickness(4),
-            ToolTip = "Skip model inference and use the lowest live route cost. Off prefers the local model when available."
+            ToolTip = "On always uses Rust. Off prefers the local model unless Rust did better in three matched pairs of practice results."
         };
         LiveWindow display;
         int[] costs;

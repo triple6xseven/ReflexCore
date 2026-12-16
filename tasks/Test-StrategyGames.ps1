@@ -234,6 +234,7 @@ $save=$state.GetMethod('Save',$instance)
 $load=$state.GetMethod('Load',$static)
 $path=[IO.Path]::Combine($root,'practice-results.v1')
 $attemptPath=[IO.Path]::Combine($root,'practice-attempts.v1')
+$policyPath=[IO.Path]::Combine($root,'policy.v1')
 [void][IO.Directory]::CreateDirectory($root)
 try{
     for($i=0;$i -lt 21;$i++){
@@ -273,6 +274,43 @@ try{
         [Array]::CreateInstance($trialType,0),[Array]::CreateInstance($state,0),[Activator]::CreateInstance($indexType)))
     $notify=$forecastType.GetMethod('Observe',$instance)
     $message=$forecastType.GetProperty('Text',$instance)
+    # Six sealed attempts on the same exercise. A damaged request or an
+    # unobserved exercise must not change the default planner.
+    $session=$asm.GetType('ReflexCore.Studio.PracticeRun',$true)
+    $paired=[Array]::CreateInstance($trialType,6)
+    $outcomes=[Array]::CreateInstance($state,6)
+    $intents=[Activator]::CreateInstance($indexType)
+    foreach($k in 0..5){
+        $native=$k % 2 -eq 0
+        $id=[Guid]::NewGuid()
+        $row=$session.GetConstructors($instance)[0].Invoke(@($id,[Enum]::Parse($action,'Play'),2,$native,('A'*24),[uint32]0,$false))
+        try {
+            $intent=$session.GetField('Intent',$instance).GetValue($row)
+            $intentType.GetMethod('Reserve',$instance).Invoke($intent,@($policyPath))
+            $flow=New-Request Play 2
+            $decision=if($native){'ranked 2 0 0 1 1 1 0'}else{'plan 2 1 0 1 1 1 10'}
+            $finish=if($native){'score 3 100'}else{'defeat 0 39'}
+            foreach($line in (@('field 2')+@(New-Board)+@('routes 75 54 100','thinking',$decision)+
+                @(New-Board 3)+@('executing','wave 1 10','applied 5','ended 7',$finish))){
+                $change=Send-Receipt $flow $line
+                if($null -eq $change){continue}
+                $event.GetField('Profile',$instance).SetValue($change,('A'*24))
+                $session.GetMethod('Observe',$instance).Invoke($row,@($change))
+            }
+            $session.GetMethod('FinishReading',$instance).Invoke($row,@((Send-Receipt $flow done)))
+            $paired[$k]=$session.GetField('Attempt',$instance).GetValue($row)
+            $outcomes[$k]=$session.GetProperty('Reading',$instance).GetValue($row)
+            $end.Invoke($paired[$k],@($outcomes[$k],$false,0,60000L))
+            $intentType.GetMethod('Seal',$instance).Invoke($intent,@($policyPath,$paired[$k]))
+            $intents.Add($id,$intent)
+        } finally { $row.Dispose() }
+    }
+    $history=$forecastType.GetConstructors($instance)[0].Invoke(@($null,$false,$paired,$outcomes,$intents))
+    $prefer=$forecastType.GetMethod('PreferRust',$instance)
+    if(!$prefer.Invoke($history,@(('A'*24),2)) -or $prefer.Invoke($history,@(('A'*24),0)) -or
+        $prefer.Invoke($history,@(('B'*24),2))){throw 'Planner selection crossed profiles or exercises.'}
+    $intentType.GetField('Stop',$instance).SetValue($intent,'local')
+    if($prefer.Invoke($history,@(('A'*24),2))){throw 'Unbound intent influenced a planner choice.'}
     $flow=New-Request Play 2
     foreach($line in (@('field 2')+@(New-Board)+@('routes 75 54 100','thinking','ranked 2 0 0 1 1 1 0')+
         @(New-Board 3)+@('executing','wave 1 10','applied 5','ended 7'))){
@@ -369,6 +407,7 @@ try{
     if([IO.File]::ReadAllText($path) -cne 'interrupted'){throw 'Attempt storage touched original scores.'}
 }finally{
     if([IO.File]::Exists($attemptPath)){[IO.File]::Delete($attemptPath)}
+    if([IO.File]::Exists($policyPath)){[IO.File]::Delete($policyPath)}
     if([IO.File]::Exists($path)){[IO.File]::Delete($path)}
     [IO.Directory]::Delete($root,$false)
 }

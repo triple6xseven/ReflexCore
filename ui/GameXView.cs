@@ -489,7 +489,9 @@ public sealed partial class StudioWindow
             try
             {
                 var mark = action is GameXAction.Check or GameXAction.Plan ? 0 : GameXProfile.InputMark();
-                Execute(owner.Begin(action, choice, fast.On, profile, mark));
+                bool adapt = !fast.On && action is (GameXAction.Plan or GameXAction.Play) &&
+                    new PracticeForecast(null, false, recent, readings, requests).PreferRust(profile, choice);
+                Execute(owner.Begin(action, choice, fast.On || adapt, profile, mark));
             }
             catch (Exception ex) when (BrowserCheckError(ex))
             {
@@ -507,6 +509,8 @@ public sealed partial class StudioWindow
             var source = windows.SelectedItem as VisionWindowSource;
             bool input = action is not (GameXAction.Check or GameXAction.Plan);
             var attempt = operation.Attempt;
+            bool adapted = operation.Native && operation.Intent?.Bridge != true && !fast.On &&
+                action is (GameXAction.Plan or GameXAction.Play);
             var forecast = action is GameXAction.Plan or GameXAction.Play ?
                 new PracticeForecast(attempt, operation.Native, recent, readings, requests) : null;
             int issue = 90;
@@ -563,6 +567,8 @@ public sealed partial class StudioWindow
                 forecast?.Observe(update, lastEvent);
                 if (forecast != null) earlier.Text = forecast.Text;
                 ShowProgress(update, id, input);
+                if (adapted && update.Kind == "ranked")
+                    plan.Text += "\nRust selected from history · Better results in three matched pairs for this exercise.";
             }
             try
             {

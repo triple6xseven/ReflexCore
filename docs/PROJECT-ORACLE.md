@@ -66,6 +66,8 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 **Plan only** and **Scan & Battle** compare the current plan with up to 16 recent results per exercise. A median needs at least three matching final screens with linked requests, attempts and scores. The live pace estimate uses recent damage changes after confirmed deployments. It expires on interruptions, a new wave or 12 seconds without a new damage reading. It assumes the observed pace continues. A full-clear estimate has no authority to mark a battle complete.
 
+With **Rust only** off, Studio prefers the local model. It can select Rust before a run if the last three trials of each planner form three matched pairs for this profile and exercise. Rust must win every comparison on stars then damage, with at least one star advantage. Fallbacks and incomplete pairs cannot justify a switch. Auto requires support on both exercises. This selects a planner from past outcomes. The controller still scans the current field. No action sequence is replayed.
+
 Only a PC with the enrolled Game X lab profile can run this experiment. Preview 6 and the public checkout do not include the adapter. The ordinary **Project Oracle** page remains read-only.
 
 1. Restore the authorized solo window. Open **Studio → Runtime → Strategy Games**. You can also enter `strategy games` or `game x` in Overview or Agent. Opening the page sends no input.

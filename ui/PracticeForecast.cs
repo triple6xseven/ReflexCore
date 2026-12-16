@@ -55,6 +55,38 @@ internal sealed class PracticeForecast
         intent.PlanMs >= 0 && intent.DispatchMs >= intent.PlanMs &&
         intent.AppliedMs >= intent.DispatchMs && intent.AppliedMs <= row.ElapsedMs;
 
+    // Choose the planner before reserving an attempt. Only the planner can be
+    // reused. The selected controller must still discover and recheck this field.
+    // Compare the most recent three pairs, matched without looking at outcomes.
+    internal bool PreferRust(string profile, int exercise)
+    {
+        if (exercise == 0) return PreferRust(profile, 1) && PreferRust(profile, 2);
+        if (exercise is not (1 or 2) || string.IsNullOrEmpty(profile) || profile == "-") return false;
+        var rows = recent.Where(r => r.Profile == profile && r.Exercise == exercise)
+            .OrderByDescending(r => r.Utc).ToArray();
+        if (requests.Values.Any(i => i.Profile == profile && (i.Choice == exercise || i.Choice == 0) &&
+            !recent.Any(r => r.Run == i.Run))) return false;
+        var native = rows.Where(r => r.NativeOnly).Take(3).ToList();
+        var model = rows.Where(r => !r.NativeOnly).Take(3).ToArray();
+        if (native.Count != 3 || model.Length != 3) return false;
+        var paired = native.Concat(model).ToArray();
+        if (paired.Select(r => r.Run).Distinct().Count() != 6 ||
+            paired.Any(r => !requests.TryGetValue(r.Run, out var intent) ||
+                !Complete(intent, r) || !MatchedScore(r) || intent.Prior < 0 ||
+                r.Source != (r.NativeOnly ? "native" : "model"))) return false;
+        bool starAdvantage = false;
+        foreach (var m in model)
+        {
+            var n = native.FirstOrDefault(r => r.Layout == m.Layout && r.Candidates == m.Candidates &&
+                r.Costs.SequenceEqual(m.Costs) && requests[r.Run].Prior == requests[m.Run].Prior &&
+                requests[r.Run].Recheck == requests[m.Run].Recheck);
+            if (n == null || n.Stars < m.Stars || (n.Stars == m.Stars && n.Damage <= m.Damage)) return false;
+            starAdvantage |= n.Stars > m.Stars;
+            native.Remove(n);
+        }
+        return starAdvantage;
+    }
+
     void Compare(string recheck)
     {
         estimate = null;

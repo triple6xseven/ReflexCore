@@ -51,6 +51,7 @@ public sealed partial class StudioWindow
                 if (read.IsChecked != true) inspect.IsChecked = counters.IsChecked = compare.IsChecked = false;
                 compare.IsEnabled = counters.IsChecked != true;
                 counters.IsEnabled = compare.IsChecked != true;
+                FitForecast();
                 compare.Visibility = inspect.Visibility = counters.Visibility = light.Visibility =
                     read.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
                 light.IsEnabled = counters.IsChecked != true;
@@ -78,6 +79,19 @@ public sealed partial class StudioWindow
             AutomationProperties.SetAutomationId(forecast, "Field outlook");
             forecast.Visibility = Visibility.Collapsed;
             Space(stats, forecast, 3);
+            studio.oracleHost.SizeChanged += (_, _) => FitForecast();
+            frame.ToolTipOpening += (_, _) =>
+                frame.ToolTip = $"{geometry.Text}\n{resources.Text}\n{timeline.Text}";
+        }
+
+        void FitForecast()
+        {
+            // In a short window give the projection the three diagnostic
+            // lines. The current frame still exposes them on hover.
+            bool compact = compare.IsChecked == true && studio.oracleHost.ActualHeight < 680;
+            geometry.Visibility = resources.Visibility = timeline.Visibility =
+                compact ? Visibility.Collapsed : Visibility.Visible;
+            frame.ToolTip = compact ? "Frame details" : null;
         }
 
         void ClearBoxes(bool replacing = false)

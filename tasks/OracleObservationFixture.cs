@@ -63,11 +63,11 @@ static class OracleObservationFixture
                 e.Graphics.DrawString(Stage == 4 ? "82%" : Stage == 5 ? "46%" : "0", small, System.Drawing.Brushes.White, 206, 148);
                 return;
             }
-            int x = Stage == 1 ? 32 : 98;
-            int y = Stage == 1 ? 34 : 174;
-            e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, x, y, 275, 60);
+            int textLeft = Stage == 1 ? 32 : 98;
+            int textTop = Stage == 1 ? 34 : 174;
+            e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, textLeft, textTop, 275, 60);
             using var font = new System.Drawing.Font("Segoe UI", 26, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
-            e.Graphics.DrawString(Stage == 1 ? "READY 125" : Stage == 2 ? "PAUSED 938" : "RECONNECT", font, System.Drawing.Brushes.White, x + 12, y + 9);
+            e.Graphics.DrawString(Stage == 1 ? "READY 125" : Stage == 2 ? "PAUSED 938" : "RECONNECT", font, System.Drawing.Brushes.White, textLeft + 12, textTop + 9);
         }
     }
 
@@ -372,9 +372,12 @@ static class OracleObservationFixture
             try { await Until(() => forecast.IsVisible && forecast.Text.Contains("Estimated work") &&
                 forecast.Text.Contains("Reserve") && forecast.Text.Contains("Delayed"), "No comparison"); }
             catch (TimeoutException ex) { throw new Exception(forecast.Text + " " + Named<TextBlock>("OCR status").Text, ex); }
-            compared = !small.IsEnabled && stop.IsEnabled && image.ActualWidth >= 90;
+            Require(!small.IsEnabled && stop.IsEnabled, "Conflicting observation modes or Stop unavailable");
+            Require(image.ActualWidth >= 90, $"Comparison displaced the preview ({image.ActualWidth} x {image.ActualHeight})");
             compare.IsChecked = false;
-            Require(compared && small.IsEnabled && forecast.Text.Length == 0, "Stale comparison");
+            Require(small.IsEnabled, "Could not return to counters");
+            Require(forecast.Text.Length == 0 && forecast.Visibility == Visibility.Collapsed, "Stale comparison");
+            compared = true;
             child.StandardInput.WriteLine("next");
             await Until(() => Reading("PAUSED", "938", 98, 174) && !locations.Text.Contains("RECONNECT") &&
                 !changes.Text.Contains("Possible reconnect"), "Scene after prompt did not recover");
