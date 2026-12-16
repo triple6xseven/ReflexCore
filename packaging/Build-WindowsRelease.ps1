@@ -5,13 +5,14 @@ param(
     [Parameter(Mandatory)][string]$Net48,
     [Parameter(Mandatory,ParameterSetName='Package')][string]$OutputDirectory,
     [Parameter(Mandatory,ParameterSetName='Inspect')][switch]$CheckInputsOnly,
-    [ValidatePattern('^\d+\.\d+\.\d+-alpha\.\d+-windows\.\d+$')][string]$Version='0.7.1-alpha.2-windows.6',
+    [string]$Version,
     [string]$GodotNoticeDirectory,
     [Parameter(ParameterSetName='Package')][switch]$SetupOnly
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . (Join-Path $root 'tools/ReflexCore-ReleaseInputs.ps1')
+$Version=Get-ReflexSetupVersion $Version
 $notices=@{'THIRD-PARTY.txt'='COPYRIGHT.txt';'LICENSE-GODOT.txt'='LICENSE.txt'}
 if($CheckInputsOnly -and !$GodotNoticeDirectory){throw 'Use a local notice directory for offline inspection.'}
 # Resolve paths before changing location. Preflight every supplied byte before

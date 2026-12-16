@@ -23,8 +23,9 @@ $marker=Join-Path $root 'data\owned-check.txt'
 $sentinel=[Guid]::NewGuid().ToString('N')
 $record=Join-Path $root '.reflexcore-install.json'
 $uninstall='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ReflexCore.'
-$v5='0.7.1-alpha.2-windows.5'
-$v6='0.7.1-alpha.2-windows.6'
+. (Join-Path $PSScriptRoot '../tools/ReflexCore-ReleaseInputs.ps1')
+$baselineVersion='0.7.1-alpha.2-windows.6'
+$candidateVersion=Get-ReflexSetupVersion
 
 function Install-Candidate([Reflection.Assembly]$Assembly,[string]$Fault='none') {
     $method=$Assembly.GetType('InstallTransaction',$true).GetMethod('Install',$flags)
@@ -64,8 +65,7 @@ function Read-ManagedInstallation([string]$Version) {
        !(Test-Path "$root\ReflexCore.exe") -or !(Test-Path "$root\ReflexCore-Uninstall.exe")){
         throw 'Setup record, launcher or shell registration mismatch.'
     }
-    if($Version -ceq $v6){
-        . (Join-Path $PSScriptRoot '../tools/ReflexCore-ReleaseInputs.ps1')
+    if($Version -ceq $candidateVersion){
         foreach($relative in (Get-ReflexReleaseInputs).Keys){
             if($relative.StartsWith('ReflexCore/')){
                 Assert-ReflexReleaseInput $relative (Join-Path $root $relative.Substring('ReflexCore/'.Length))
@@ -86,7 +86,7 @@ function Read-ManagedInstallation([string]$Version) {
     return $current
 }
 function Remove-Candidate([bool]$Keep) {
-    $prior=Read-ManagedInstallation $v6
+    $prior=Read-ManagedInstallation $candidateVersion
     # Load the embedded uninstaller from bytes so the installed file can go.
     $remover=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$root\ReflexCore-Uninstall.exe"))
     $method=$remover.GetType('InstallTransaction',$true).GetMethod('Remove',$flags)
@@ -102,36 +102,36 @@ function Remove-Candidate([bool]$Keep) {
 }
 
 Install-Candidate $setup
-$fresh=Read-ManagedInstallation $v6
+$fresh=Read-ManagedInstallation $candidateVersion
 & python -B "$root\tasks\Test-FolderDiscovery.py" "$root\target\release\reflexcore.exe"
 if($LASTEXITCODE){throw 'Fresh installed folder workflow failed.'}
 Remove-Candidate $false
 Write-Output 'Verified fresh Setup, installed folder checks and removal.'
 
 Install-Candidate $Baseline
-$previous=Read-ManagedInstallation $v5
+$previous=Read-ManagedInstallation $baselineVersion
 [IO.File]::WriteAllText($marker,$sentinel)
 $oldHash=(Get-FileHash "$root\target\release\reflexcore.exe").Hash
 foreach($fault in 'cancel','withdraw'){
     Install-Candidate $setup $fault
-    $recovered=Read-ManagedInstallation $v5
+    $recovered=Read-ManagedInstallation $baselineVersion
     if($recovered.Id -cne $previous.Id -or $recovered.Transaction -cne $previous.Transaction -or
        (Get-FileHash "$root\target\release\reflexcore.exe").Hash -cne $oldHash -or
        [IO.File]::ReadAllText($marker) -cne $sentinel){throw "Rollback failed for $fault"}
 }
-Write-Output 'Verified cancellation and actual publication rollback to Preview 5.'
+Write-Output 'Verified cancellation and actual publication rollback to Preview 6.'
 Install-Candidate $setup
-$updated=Read-ManagedInstallation $v6
+$updated=Read-ManagedInstallation $candidateVersion
 if($updated.Id -cne $previous.Id -or $updated.Transaction -ceq $previous.Transaction -or
    [IO.File]::ReadAllText($marker) -cne $sentinel){throw 'Update failed to preserve data.'}
 # Only the generated hosted installation is damaged for this repair check.
 Remove-Item -LiteralPath "$root\browser\chrome\popup.css"
 Install-Candidate $setup
-$repaired=Read-ManagedInstallation $v6
+$repaired=Read-ManagedInstallation $candidateVersion
 if($repaired.Transaction -ceq $updated.Transaction -or $repaired.Id -cne $updated.Id){throw 'Repair did not replace the managed program.'}
 Remove-Candidate $true
 Install-Candidate $setup
-$restored=Read-ManagedInstallation $v6
+$restored=Read-ManagedInstallation $candidateVersion
 if($restored.Id -cne $previous.Id -or [IO.File]::ReadAllText($marker) -cne $sentinel){throw 'Retained data was not restored.'}
 Remove-Candidate $false
 Write-Output 'Verified update, missing-file repair by reinstall, retained data and complete removal.'

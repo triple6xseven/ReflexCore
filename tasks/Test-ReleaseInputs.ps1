@@ -33,6 +33,12 @@ try {
         Expect-Refusal { Assert-ReflexReleaseInput $rel $sample } 'Unexpected size or link'
     }
     $refuse=@{Godot=$sample;Net48=$sample;AvatarDirectory=$testRoot;GodotNoticeDirectory=$testRoot;CheckInputsOnly=$true}
+    $app=([xml](Get-Content -LiteralPath (Join-Path $root 'ui/StudioVersion.props') -Raw)).Project.PropertyGroup.Version
+    if((Get-ReflexSetupVersion) -cne "$app-windows.1" -or
+       (Get-ReflexSetupVersion "$app-windows.2") -cne "$app-windows.2"){throw 'Wrong Windows package version.'}
+    foreach($invalid in '0.7.1-alpha.2-windows.6',"$app-windows.0","$app-windows.1-extra"){
+        Expect-Refusal { & $builder @refuse -Version $invalid } 'Setup version must match'
+    }
     Expect-Refusal { & $builder @refuse } 'Unexpected size or link'
     foreach($rel in @($notes)+@('ReflexCore/data/companion3d/avatar.vrm')){
         [IO.File]::WriteAllBytes($sample,[byte[]]::new($files[$rel][0]))

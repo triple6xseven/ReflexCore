@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- Windows Setup now uses the Studio version with a separate package number. The hosted upgrade check starts from Preview 6.
+
 - **Review scans → Replan → Next change** pauses at a revised decision. Compare switching and keeping the previous route on the following view. Numbered buttons switch recordings directly.
 
 - **Test new village** now turns on text reading before route comparison. Starting from a stopped reader used to capture frames without producing a comparison.
