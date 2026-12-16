@@ -53,68 +53,6 @@ if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePat
     $worker.FileName -ine (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe')){
     throw 'The worker inherited a conflicting shell configuration or changed its parent.'
 }
-# A private worker may supply a single unknown-layout observation after negotiation.
-# No board, execution, score or live ledger entry can follow it.
-if($worker.EnvironmentVariables['REFLEX_GAME_X_STUDY'] -cne '1'){throw 'Missing study opt-in.'}
-function New-ObserverRequest([string]$Name){
-    $item=New-Request $Name
-    foreach($part in 1..4){Send-Receipt $item "phase $part"|Out-Null}
-    $contract.GetProperty('StudyAllowed',$instance).SetValue($item,$true)
-    $item
-}
-$study='study 1 440 75 4 2 4 90 0 0 10 50193 455 0'
-$partial='study 1 0 52 1 0 0 0 0 0 0 18101 308 0'
-foreach($mode in 'Check','Plan','Play'){
-    $scan=New-ObserverRequest $mode
-    if($null -ne (Send-Receipt $scan $study)){throw 'Study header leaked.'}
-    Assert-Rejection { Send-Receipt $scan 'row 1 0 0 0 0' }
-    Assert-Rejection { Send-Receipt $scan 'row 0 1 0 1 2' }
-    Assert-Rejection { Send-Receipt $scan 'done' }
-    if($null -ne (Send-Receipt $scan 'row 0 7 15 3 2')){throw 'First row leaked.'}
-    foreach($i in 1..14){if($null -ne (Send-Receipt $scan "row $i 3 0 0 0")){throw 'Incomplete study.'}}
-    $observation=Send-Receipt $scan 'row 15 0 0 0 0'
-    if($event.GetField('Kind',$instance).GetValue($observation) -cne 'study' -or
-       $event.GetField('Exercise',$instance).GetValue($observation) -ne 0 -or
-       $event.GetField('Map',$instance).GetValue($observation).Length -ne 16){throw 'Wrong partial result.'}
-    foreach($bad in @($study,'field 1','routes 1 2 3','board 1 9 23 146000 0','thinking','executing','score 3 100','defeat 0 21')){
-        Assert-Rejection { Send-Receipt $scan $bad }
-    }
-    if($mode -ceq 'Play'){
-        Assert-Rejection { Send-Receipt $scan 'done' }
-        $stop=Send-Receipt $scan 'blocked 16'
-        if($event.GetField('Numbers',$instance).GetValue($stop)[0] -ne 16){throw 'Wrong hold.'}
-    }else{
-        $endStudy=Send-Receipt $scan 'done'
-        if($event.GetField('Numbers',$instance).GetValue($endStudy).Length){throw 'Score leaked.'}
-    }
-    Assert-Rejection { Send-Receipt $scan 'done' }
-}
-foreach($mode in 'Open','Again','Find'){
-    $wrongAction=New-ObserverRequest $mode
-    Assert-Rejection { Send-Receipt $wrongAction $study }
-}
-$old=New-Request Check
-foreach($part in 1..4){Send-Receipt $old "phase $part"|Out-Null}
-Assert-Rejection { Send-Receipt $old $study }
-$limited=New-ObserverRequest Plan
-foreach($bad in @($study.Replace('study 1','study 2'),$study.Replace('440','0'),$study.Replace('440','90'),
-    $study.Replace('90 0','85 0'),$study.Replace('75','11'),$study.Replace('455','4'),
-    $partial.Replace('0 18101','1 18101'),($partial+' 0'))){
-    Assert-Rejection { Send-Receipt $limited $bad }
-}
-Send-Receipt $limited 'field 1'|Out-Null
-Read-Outline $limited
-Send-Receipt $limited $partial|Out-Null
-Send-Receipt $limited 'row 0 3 1 0 0'|Out-Null
-foreach($i in 1..15){Send-Receipt $limited "row $i 0 0 0 0"|Out-Null}
-Send-Receipt $limited 'done'|Out-Null
-foreach($row in '0 15 3 1','2 0 3 1','2 15 7 1','2 15 3 3'){
-    $badMap=New-ObserverRequest Check
-    Send-Receipt $badMap $study|Out-Null
-    Send-Receipt $badMap "row 0 $row"|Out-Null
-    foreach($i in 1..14){Send-Receipt $badMap "row $i 0 0 0 0"|Out-Null}
-    Assert-Rejection { Send-Receipt $badMap 'row 15 0 0 0 0' }
-}
 # The signed digest below is of the ASCII string "ReflexCore signature fixture".
 # It can't authorize a runnable profile. Verify the protocol, number and hash.
 $proof='GX1 3 9999 009DE49BD40527B9BEA2904B87B76E9DEBCA55B4028707738F4BF06263BF50E0 QyGlv28WLqUNqO2Igi1c+JBQZXisImAyvqP7iXs7kuhn4CymmlA93gVhbpeJ6BB5aXVUKhRAGeC4YckFKPc8Zw=='
@@ -321,6 +259,11 @@ try{
     $run=[Guid]::NewGuid()
     $trialType.GetField('Run',$instance).SetValue($newTrial,$run)
     $trialType.GetField('Utc',$instance).SetValue($newTrial,[DateTime]::UtcNow)
+    $visual=$asm.GetType('ReflexCore.Studio.PracticePresentation',$true)
+    $live=[Activator]::CreateInstance($visual,$true)
+    $begin=$visual.GetMethod('Begin',$instance)
+    $begin.Invoke($live,@($true,$false))
+    function Read-Step([string]$Name){$visual.GetProperty($Name,$instance).GetValue($live)}
     $flow=New-Request Play 2
     foreach($line in (@('field 2')+@(New-Board)+@('routes 75 54 100','thinking','ranked 2 0 0 1 1 1 0')+
         @(New-Board 3)+@('executing','wave 1 10','applied 5','ended 7'))){
@@ -328,8 +271,23 @@ try{
         if($null -ne $change){
             $event.GetField('Profile',$instance).SetValue($change,('A'*24))
             $observe.Invoke($newTrial,@($change))
+            $visual.GetMethod('Observe',$instance).Invoke($live,@($change))
+            if($line -like 'ranked *' -and ((Read-Step Stage) -ne 1 -or (Read-Step Comparison) -notlike 'Rust chose 2 groups*21 below*')){
+                throw 'Native comparison did not reflect the closest alternative.'
+            }
+            if($line -like 'wave *' -and ((Read-Step Stage) -ne 2 -or (Read-Step Observed) -ne 0)){
+                throw 'A planned wave became an observed effect.'
+            }
         }
     }
+    if((Read-Step Stage) -ne 3 -or (Read-Step Observed) -ne 7 -or (Read-Step Total) -ne 26){
+        throw 'Early stop changed the observed fraction.'
+    }
+    $visual.GetMethod('End',$instance).Invoke($live,@($false,$false,$false))
+    if((Read-Step Stage) -ne -1 -or (Read-Step Status) -ne 'No final confirmation'){throw 'Missing score became a result.'}
+    $begin.Invoke($live,@($false,$true))
+    if((Read-Step Observed) -ne 0 -or (Read-Step Total) -ne 0 -or (Read-Step Comparison) -ne '' -or
+        (Read-Step Status) -ne 'Read only'){throw 'Previous operation leaked into a read-only request.'}
     $zeroScore=[Activator]::CreateInstance($state,$true)
     $attrs=@{Utc=[DateTime]::UtcNow;Run=$run;Exercise=2;Damage=39;Stars=0;Kind=[Enum]::Parse($kind,'Final')}
     foreach($key in $attrs.Keys){$state.GetField($key,$instance).SetValue($zeroScore,$attrs[$key])}
@@ -356,6 +314,37 @@ try{
     [IO.File]::WriteAllText($attemptPath,$row.Replace(' native ',' corrupt '))
     Assert-Rejection {$store.Invoke($newTrial,@($attemptPath))}
     if(![IO.File]::ReadAllText($attemptPath).Contains(' corrupt ')){throw 'Invalid trace overwritten.'}
+    $reader=$asm.GetType('ReflexCore.Studio.PracticeReview',$true).GetMethod('Read',$static)
+    $clipPath=[IO.Path]::Combine($root,'field-review.v1')
+    try {
+        $frames=@(
+            'FS1 3'
+            ('0 0 75 0 0 0 0 0 0 0 330 1 0 0 0 0 0 0'+(' 7 0 0 0'*16))
+            ('240 0 75 0 0 0 0 0 0 0 330 2 0 0 0 0 0 0'+(' 7 0 0 0'*16))
+            ('500 440 75 4 2 4 90 0 0 10 339 3 0 4100 4100 4100 1 1 7 15 3 2'+(' 7 0 0 0'*15))
+        )
+        $clip=$frames -join [Environment]::NewLine
+        [IO.File]::WriteAllText($clipPath,($clip+[Environment]::NewLine+$clip))
+        $view=$reader.Invoke($null,@($clipPath))
+        if($view.Count -ne 2 -or $view[0].Count -ne 3 -or
+            $view[0][2].GetType().GetProperty('Distribution',$instance).GetValue($view[0][2]) -ne '90%'){
+            throw 'The second recording or proposed distribution did not survive.'
+        }
+        foreach($bad in @(
+            $clip.Replace('500 440','240 440')
+            $clip.Replace('7 15 3 2','7 15 3 4')
+            $clip.Replace(' 7 0 0 0',' 1073741824 0 0 0')
+            $clip.Replace('90 0 0','89 0 0')
+            $clip.Replace(' 2 4 90',' 2 4 0')
+            $clip.Replace('FS1 3','FS1 257')
+            $clip.Substring(0,$clip.Length-2)
+            ($clip+[Environment]::NewLine+'done')
+            $clip.Replace('FS1','GX1')
+        )){
+            [IO.File]::WriteAllText($clipPath,$bad)
+            Assert-Rejection {$reader.Invoke($null,@($clipPath))}
+        }
+    } finally { if([IO.File]::Exists($clipPath)){[IO.File]::Delete($clipPath)} }
     if([IO.File]::ReadAllText($path) -cne 'interrupted'){throw 'Attempt storage touched original scores.'}
 }finally{
     if([IO.File]::Exists($attemptPath)){[IO.File]::Delete($attemptPath)}

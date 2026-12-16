@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 #[cfg(test)]
 mod palette;
 mod planner;
+mod review;
 pub mod ruler;
 pub mod sensor;
 mod silhouette;
@@ -84,6 +85,7 @@ pub struct Evidence {
     pub epoch: u64,
     pub tracked: usize,
     pub sample_rows: usize,
+    rim: [u32; 16],
     pub drift: u32,
     pub pitch_tenths: u16,
     points: Vec<Blob>,
@@ -98,6 +100,7 @@ impl Evidence {
             tracked: 0,
             drift: 0,
             sample_rows: 0,
+            rim: [0; 16],
             pitch_tenths: 0,
             points: vec![],
             sites: vec![],
@@ -391,6 +394,16 @@ impl Observer {
         out.drift = drift;
         out.tracked = self.previous.len() + 1;
         out.sample_rows = now.edge.len();
+        // Bind the edge display to this observation before rotating the window.
+        // No subsequent caller can splice in another observation's edge.
+        for &[y, x, z] in &now.edge {
+            if (40..440).contains(&y) {
+                let row = usize::from((y - 40) / 25);
+                for i in [x, z] {
+                    out.rim[row] |= 1u32 << ((i - 100) / 25);
+                }
+            }
+        }
         if self.previous.len() == 2 && now.stamp - self.previous[0].stamp >= 1_250_000 {
             let rails = now
                 .bars

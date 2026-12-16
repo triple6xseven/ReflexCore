@@ -16,6 +16,7 @@ public sealed partial class StudioWindow
     sealed partial class GameXView
     {
         readonly Button live;
+        readonly Button review;
         readonly Sw fast = new(false)
         {
             Content = "Rust only", Margin = new Thickness(3, 0, 0, 5), Padding = new Thickness(4),
@@ -24,6 +25,7 @@ public sealed partial class StudioWindow
         LiveWindow display;
         int[] costs;
         int selected;
+        PracticePresentation presentation = new();
 
         void ResetChoices()
         {
@@ -40,6 +42,7 @@ public sealed partial class StudioWindow
 
         void ShowLive()
         {
+            if (display?.Reviewing == true) display.Close();
             if (display != null)
             {
                 display.WindowState = WindowState.Normal;
@@ -50,19 +53,26 @@ public sealed partial class StudioWindow
             display.Closed += (_, _) => display = null;
             display.Map.Show(map.Rows);
             display.ShowCosts(costs, selected);
+            display.Present(presentation);
             display.Show();
             if (windows.SelectedItem is VisionWindowSource source) display.CheckPosition(source.Window);
         }
 
         // Mirrors the current request. The viewer does not capture another
         // stream, retain frames or own a second control session.
-        sealed class LiveWindow : Window
+        sealed partial class LiveWindow : Window
         {
+            internal bool Reviewing { get; }
             internal readonly PracticeMap Map = new() { Width = 330, Height = 176 };
             readonly TextBlock[] route = new TextBlock[3];
             readonly Border[] fill = new Border[3];
             readonly StackPanel options = new();
             readonly StackPanel logic = new();
+            readonly TextBlock sourceLabel = Label("", 12, "Sub");
+            readonly TextBlock comparison = Label("", 13, "Accent2");
+            readonly TextBlock[] stages = new TextBlock[4];
+            readonly Border observed = new() { Height = 5, CornerRadius = new CornerRadius(2) };
+            readonly Border remaining = new() { Height = 5, CornerRadius = new CornerRadius(2) };
             readonly Sw pin;
             bool placed;
 
@@ -74,10 +84,11 @@ public sealed partial class StudioWindow
                 return block;
             }
 
-            internal LiveWindow(GameXView view)
+            internal LiveWindow(GameXView view, PracticeReview[][] clips = null)
             {
                 Owner = view.studio;
-                Title = "ReflexCore · Live strategy";
+                Reviewing = clips != null;
+                Title = Reviewing ? "ReflexCore · Recorded scans" : "ReflexCore · Live strategy";
                 WindowStyle = WindowStyle.None;
                 WindowStartupLocation = WindowStartupLocation.CenterOwner;
                 ShowActivated = ShowInTaskbar = false;
@@ -102,9 +113,9 @@ public sealed partial class StudioWindow
                 bar.Children.Add(pin);
                 var close = view.studio.LivingButton("×", Close);
                 close.Width = 36;
-                AutomationProperties.SetName(close, "Close live view");
+                AutomationProperties.SetName(close, Reviewing ? "Close recordings" : "Close live view");
                 bar.Children.Add(close);
-                var brand = Heading("Live strategy", 16);
+                var brand = Heading(Reviewing ? "Recorded scans" : "Live strategy", 16);
                 brand.Margin = new Thickness(14, 0, 0, 0);
                 brand.TextTrimming = TextTrimming.CharacterEllipsis;
                 caption.Children.Add(brand);
@@ -113,6 +124,17 @@ public sealed partial class StudioWindow
                 var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
                 scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = view.studio.Resources["LivingScroll"];
+                var outline = new Border { BorderThickness = new Thickness(1), Child = frame };
+                outline.SetResourceReference(Border.BorderBrushProperty, "LivingLine");
+                Content = outline;
+                WindowChrome.SetWindowChrome(this, CreateCaptionChrome(42));
+                StateChanged += (_, _) => frame.Margin = CaptionInset(WindowState == WindowState.Maximized);
+                if (Reviewing)
+                {
+                    frame.Children.Add(scroll);
+                    ShowClips(view, clips, body);
+                    return;
+                }
                 var footer = new DockPanel { Margin = new Thickness(14, 5, 14, 10) };
                 DockPanel.SetDock(footer, Dock.Bottom);
                 var stop = view.studio.LivingButton("Stop", view.Stop);
@@ -123,13 +145,27 @@ public sealed partial class StudioWindow
                 footer.Children.Add(Detail("Set filters before Scan & Battle. Move the mouse to take over.", 12));
                 frame.Children.Add(footer);
                 frame.Children.Add(scroll);
-                body.Children.Add(Mirror(view.screen, 16, "Accent2"));
+                body.Children.Add(sourceLabel);
+                var sequence = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+                string[] titles = { "Scan", "Plan", "Deploy", "Check" };
+                for (int i = 0; i < stages.Length; i++)
+                {
+                    var step = stages[i] = Label(titles[i], 13, "Sub");
+                    step.TextAlignment = TextAlignment.Center;
+                    sequence.Children.Add(step);
+                }
+                Space(body, sequence, 4);
+                Space(body, Mirror(view.screen, 16, "Accent2"), 8);
                 var score = Mirror(view.outcome, 23);
                 score.FontWeight = FontWeights.SemiBold;
                 Space(body, score, 4);
                 Space(body, Mirror(view.state, 14, "Accent2"), 4);
                 Space(body, Mirror(view.signal, 12, "Sub"), 1);
                 Space(body, Mirror(view.summary, 13), 3);
+                remaining.SetResourceReference(Border.BackgroundProperty, "LivingLine");
+                observed.SetResourceReference(Border.BackgroundProperty, "Accent2");
+                remaining.Child = observed;
+                Space(body, remaining, 4);
                 var diagram = new Viewbox { Child = Map, MaxHeight = 244, Stretch = Stretch.Uniform };
                 diagram.SetBinding(VisibilityProperty, new Binding("Visibility") { Source = view.diagram });
                 Space(body, diagram, 8);
@@ -141,6 +177,10 @@ public sealed partial class StudioWindow
                 Space(body, filters, 4);
                 Space(body, Mirror(view.steps, 13, "Sub"), 3);
                 logic.Visibility = Visibility.Collapsed;
+                comparison.TextWrapping = TextWrapping.Wrap;
+                comparison.Margin = new Thickness(0, 0, 0, 4);
+                AutomationProperties.SetName(comparison, "Route comparison");
+                logic.Children.Add(comparison);
                 logic.Children.Add(Label("Route costs · lower ranks first", 13, "Accent2"));
                 for (int i = 0; i < 3; i++)
                 {
@@ -161,11 +201,23 @@ public sealed partial class StudioWindow
                 Space(options, Mirror(view.earlier, 12, "Sub"), 4);
                 Space(options, Mirror(view.timing, 12, "Sub"), 5);
                 Space(body, options, 9);
-                var outline = new Border { BorderThickness = new Thickness(1), Child = frame };
-                outline.SetResourceReference(Border.BorderBrushProperty, "LivingLine");
-                Content = outline;
-                WindowChrome.SetWindowChrome(this, CreateCaptionChrome(42));
-                StateChanged += (_, _) => frame.Margin = CaptionInset(WindowState == WindowState.Maximized);
+            }
+
+            internal void Present(PracticePresentation state)
+            {
+                if (Reviewing) return;
+                sourceLabel.Text = state.Status;
+                comparison.Text = state.Comparison;
+                comparison.Visibility = state.Comparison.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                for (int i = 0; i < stages.Length; i++)
+                {
+                    bool current = i == state.Stage;
+                    stages[i].FontWeight = current ? FontWeights.Bold : FontWeights.Normal;
+                    stages[i].SetResourceReference(TextBlock.ForegroundProperty, current ? "Accent2" : "Sub");
+                }
+                remaining.Visibility = state.Total == 0 ? Visibility.Collapsed : Visibility.Visible;
+                if (state.Total > 0)
+                    observed.RenderTransform = new ScaleTransform((double)state.Observed / state.Total, 1);
             }
 
             static Sw Switch(string label, bool initial, Action<bool> handler)
@@ -178,8 +230,8 @@ public sealed partial class StudioWindow
 
             internal void ShowCosts(int[] values, int chosen)
             {
+                if (Reviewing) return;
                 logic.Visibility = values == null ? Visibility.Collapsed : Visibility.Visible;
-                options.Children[0].Visibility = values == null ? Visibility.Collapsed : Visibility.Visible;
                 if (values == null) return;
                 int largest = Math.Max(1, values.Max());
                 for (int i = 0; i < 3; i++)

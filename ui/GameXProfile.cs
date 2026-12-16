@@ -195,7 +195,6 @@ internal static class GameXProfile
         // Optional terminal vocabulary for compatible private profiles.
         // Older profiles retain the original one-way GX1 contract.
         start.EnvironmentVariables["REFLEX_GAME_X_RESULTS"] = "2";
-        start.EnvironmentVariables["REFLEX_GAME_X_STUDY"] = "1";
         // A Studio launched from pwsh can otherwise pass PowerShell Core
         // module paths to Windows PowerShell, breaking its built-in cmdlets.
         // Let this child rebuild its defaults. Leave the host untouched.
@@ -221,7 +220,7 @@ internal static class GameXProfile
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, expiry.Token);
             using var hardStop = new Timer(_ => owner.Stop(true), null, Timeout.Infinite, Timeout.Infinite);
             using var registration = linked.Token.Register(() => { stop.Set(); hardStop.Change(5000, Timeout.Infinite); });
-            var contract = new GameXContract(action, token, exercise) { NativeOnly = nativeOnly, StudyAllowed = true };
+            var contract = new GameXContract(action, token, exercise) { NativeOnly = nativeOnly };
             GameXUpdate terminal = null;
             linked.Token.ThrowIfCancellationRequested();
             child.StandardInput.WriteLine(FormattableString.Invariant(
@@ -286,8 +285,6 @@ internal sealed class GameXContract
     int allocations, phase, scrolls;
     bool reconnecting;
     internal bool NativeOnly { get; set; }
-    internal bool StudyAllowed { get; set; }
-    int[] study;
     string screen;
     int[] board, progress, score;
     int[][] map;
@@ -311,7 +308,6 @@ internal sealed class GameXContract
                 throw new InvalidDataException();
         bool Args(params int[] max) => v.Length == max.Length && !v.Where((n, i) => n < 0 || n > max[i]).Any();
         if (reconnecting && kind is not ("resumed" or "blocked") ||
-            study != null && kind is not ("row" or "done" or "blocked") ||
             phase is > 0 and < 4 && kind is not ("phase" or "blocked") ||
             map != null && kind is not ("row" or "blocked") ||
             early && kind is not ("score" or "defeat" or "done" or "blocked") ||
@@ -365,22 +361,6 @@ internal sealed class GameXContract
                     "target" => "Practice found", "field" => "Training field", _ => "Previous result"
                 };
                 break;
-            // A study is a terminal display branch, never a calibrated board or plan.
-            // v1: pitch x10, boundary rows, peaks, approaches, comparisons, three
-            // hypothetical shares + reserve, total Rust us, capture span ms, cutoff flag.
-            case "study" when StudyAllowed && phase >= 4 && screen is null or "field" &&
-                    action is GameXAction.Check or GameXAction.Plan or GameXAction.Play &&
-                    views == 0 && !thinking && !opening && !drawingOutline && study == null &&
-                    Args(1, 870, 110, 80, 64, 2048, 100, 100, 100, 100, 1500000, 3600, 1):
-                if (v[0] != 1 || v[1] is > 0 and < 295 || v[2] < 27 || v[10] == 0 || v[11] < 125 ||
-                    (v[5] == 0 ? (v[6] | v[7] | v[8] | v[9]) != 0 :
-                        v[1] == 0 || v[3] < 4 || v[4] == 0 || v[6] == 0 || v[7] == 0 && v[8] > 0 ||
-                        v[6] + v[7] + v[8] + v[9] != 100 || v[9] is not (10 or 20)))
-                    throw new InvalidDataException();
-                study = v;
-                map = new int[16][];
-                rows = chosen = 0;
-                return null;
             // A partial silhouette is useful to the operator. It cannot satisfy
             // a complete board, authorize planning or provide coordinates.
             case "outline" when Args(2) && v[0] == exercise && screen == "field" &&
@@ -407,25 +387,6 @@ internal sealed class GameXContract
                 for (int bits = v[4]; bits > 0; bits &= bits - 1) chosen++;
                 map[rows++] = v;
                 if (rows < map.Length) return null;
-                if (study != null)
-                {
-                    // Coarsening can merge peaks. It cannot add one or change
-                    // the number of well-separated selected sectors.
-                    bool Corresponds(int column, int totalPoints)
-                    {
-                        int dots = 0;
-                        foreach (var row in map)
-                            for (int mask = row[column]; mask > 0; mask &= mask - 1) dots++;
-                        return dots <= totalPoints && (dots == 0) == (totalPoints == 0);
-                    }
-                    if (!map.Any(r => r[1] != 0) || !Corresponds(2, study[3]) || !Corresponds(3, study[4]) ||
-                        chosen != study.Skip(6).Take(3).Count(n => n > 0))
-                        throw new InvalidDataException();
-                    var observation = new GameXUpdate { Kind = "study", Text = "Partial field · Observation only",
-                        Numbers = study, Map = map, Exercise = 0 };
-                    map = null;
-                    return observation;
-                }
                 if (drawingOutline)
                 {
                     if (!map.Any(r => r[1] != 0)) throw new InvalidDataException();
@@ -499,11 +460,7 @@ internal sealed class GameXContract
                     progress != null && (v[0] < progress[0] || v[1] < progress[1])) throw new InvalidDataException();
                 score = v;
                 return null;
-            case "done" when Args() && study != null && action is GameXAction.Check or GameXAction.Plan:
-                Complete = true;
-                text = "Partial scan complete. No input sent.";
-                break;
-            case "done" when Args() && study == null:
+            case "done" when Args():
                 if (!(action switch
                 {
                     GameXAction.Check => screen != null && (screen != "field" || views == 1) && (screen != "result" || score != null),
@@ -523,10 +480,9 @@ internal sealed class GameXContract
                 Complete = true;
                 text = v[0] switch
                 {
-                    16 when study != null => "Partial field only. Exercise and lineup unconfirmed. Nothing deployed.",
                     1 => "Select the authorized practice window again.",
                     2 => "Open the private practice session and check the emulator connection.",
-                    3 => "Return to the home screen or Practice, then check the screen again.",
+                    3 => "Screen not recognized. Close any open panels and use Scan only on the home screen or a supported practice field.",
                     4 => "Cannot read the window. Restore a visible 16:9 view at least 960 pixels wide and retry.",
                     5 => "Control released after input or a window change.",
                     6 => "The model is busy or memory is low. No new plan was applied.",

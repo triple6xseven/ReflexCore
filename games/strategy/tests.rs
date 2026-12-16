@@ -51,6 +51,18 @@ fn separate_features_and_recheck_the_current_sites() {
     assert!(r.alternatives() <= 5);
     assert!(r.costs()[1] <= r.costs()[0]);
     let old = r.overlay();
+    let excerpt = r.review_row(201, 1400).unwrap();
+    let parts: Vec<_> = excerpt
+        .split_whitespace()
+        .map(|x| x.parse::<u32>().unwrap())
+        .collect();
+    assert_eq!(parts.len(), 18 + 4 * 16);
+    assert_eq!(&parts[..5], &[201, 600, 85, 8, 2]);
+    assert_eq!(parts[10], 1400);
+    assert!(r.review_row(220001, 10).is_none());
+    for (row, expected) in parts[18..].chunks_exact(4).zip(old) {
+        assert_eq!(&row[1..], &expected);
+    }
     assert_eq!(old.iter().map(|m| m[1].count_ones()).sum::<u32>(), 2);
     assert_eq!(old.iter().map(|m| m[2].count_ones()).sum::<u32>(), 2);
     let mut f = field(4);
