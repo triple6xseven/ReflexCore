@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Strategy Games → Review scans → Compare timing** shows what happens if a slower route needs a second view to justify its extra coverage. Switch between both plans on the same recorded frame. Live control is unchanged.
+
 - Windows Setup now uses the Studio version with a separate package number. The hosted upgrade check starts from Preview 6.
 
 - **Review scans → Replan → Next change** pauses at a revised decision. Compare switching and keeping the previous route on the following view. Numbered buttons switch recordings directly.

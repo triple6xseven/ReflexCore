@@ -402,6 +402,7 @@ impl Observer {
             budget.min(Duration::from_millis(12)),
             &self.projected,
             stock,
+            outlook::Timing::Live,
         );
         if f.age
             .saturating_add(f.cost)

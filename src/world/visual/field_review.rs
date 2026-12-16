@@ -50,6 +50,15 @@ impl Scan {
     }
 }
 
+// Existing arrays retain the ordinary strategy. Only an explicit replay
+// request can select the experimental rule. The digest includes that choice.
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Request {
+    Immediate(Vec<Scan>),
+    Confirm { two_view_reserve: Vec<Scan> },
+}
+
 #[derive(Serialize)]
 struct Reply {
     digest: String,
@@ -63,11 +72,14 @@ fn review(input: impl Read) -> Result<Reply> {
     if line.len() as u64 > LIMIT || line.pop() != Some(b'\n') {
         return Err("Expected one bounded recording".into());
     }
-    let clip: Vec<Scan> = serde_json::from_slice(&line)?;
+    let (clip, new_plan): (_, fn() -> Replan) = match serde_json::from_slice(&line)? {
+        Request::Immediate(rows) => (rows, Replan::default),
+        Request::Confirm { two_view_reserve } => (two_view_reserve, Replan::with_confirmation),
+    };
     if !(3..=256).contains(&clip.len()) {
         return Err("Invalid recording length".into());
     }
-    let mut planner = Replan::default();
+    let mut planner = new_plan();
     let mut estimates = Vec::with_capacity(clip.len());
     let mut previous = None;
     for (i, s) in clip.iter().enumerate() {
@@ -76,7 +88,7 @@ fn review(input: impl Read) -> Result<Reply> {
         }
         let ready = s.tracked == 3 && s.pitch != 0;
         if !ready || !previous.is_some_and(|p| s.follows(p)) {
-            planner = Replan::default()
+            planner = new_plan()
         }
         let result = if ready {
             planner
@@ -126,6 +138,91 @@ mod tests {
     fn run(steps: &[serde_json::Value]) -> Result<Reply> {
         let line = serde_json::to_string(steps)? + "\n";
         review(line.as_bytes())
+    }
+
+    #[test]
+    fn a_slower_reserve_must_earn_its_gain_on_two_views() {
+        fn delayed(rows: &[serde_json::Value]) -> Result<Reply> {
+            let line = json!({"two_view_reserve":rows}).to_string() + "\n";
+            review(line.as_bytes())
+        }
+        let mut frames = observations();
+        frames.truncate(4);
+        for shot in &mut frames {
+            for y in 6..10 {
+                shot["rows"][y][1] = json!(0);
+            }
+            shot["rows"][7][1] = json!((1 << 5) | (1 << 9) | (1 << 13) | (1 << 17));
+        }
+        // One approach, eight features and 25 cells of travel. At the
+        // one-group horizon of 625 + 8 * 28 = 849, a replacement can
+        // finish once at 476 + 222 + 125 but never at 472 + 222 + 250.
+        let mut larger = frames[3].clone();
+        larger["ms"] = json!(1000);
+        larger["rows"][7][1] = json!(
+            frames[3]["rows"][7][1].as_u64().unwrap()
+                | (1 << 21)
+                | (1 << 24)
+                | (1 << 27)
+                | (1 << 29)
+        );
+        frames.push(larger.clone());
+        let immediate = run(&frames).unwrap();
+        let early = delayed(&frames).unwrap();
+        assert_ne!(immediate.digest, early.digest);
+        let base = immediate.estimates[4].as_ref().unwrap();
+        assert!(base.confirmation.is_none());
+        assert_eq!(base.recovery.as_ref().unwrap().shares[3], 20);
+        let p = early.estimates[4].as_ref().unwrap();
+        let wait = p.confirmation.as_ref().unwrap();
+        assert!(!wait.confirmed && p.retained);
+        assert_eq!((wait.covered, wait.work[0], wait.shares[3]), (1, 881, 20));
+        let kept = p.recovery.as_ref().unwrap();
+        assert_eq!((kept.covered, kept.work[0], kept.shares[3]), (0, 849, 10));
+        assert_eq!(kept.fallback, [0; 3]);
+        larger["ms"] = json!(1250);
+        frames.push(larger.clone());
+        let later = delayed(&frames).unwrap();
+        let p = later.estimates[5].as_ref().unwrap();
+        let pair = p.frozen.as_ref().unwrap();
+        assert!(p.confirmation.as_ref().unwrap().confirmed);
+        assert_eq!(pair.deferred, Some(wait.work));
+        assert!(pair.hold.is_none());
+        assert_eq!(pair.prior_coverage, Some(0));
+        let ordinary = run(&frames).unwrap();
+        let paired = ordinary.estimates[5]
+            .as_ref()
+            .unwrap()
+            .frozen
+            .as_ref()
+            .unwrap();
+        assert_eq!(paired.prior_coverage, Some(1));
+        assert_eq!(p.recovery.as_ref().unwrap().work, wait.work);
+        // A transient advantage must expire, including during a gap.
+        frames[5] = frames[3].clone();
+        frames[5]["ms"] = json!(1250);
+        larger["ms"] = json!(1500);
+        frames.push(larger);
+        let transient = delayed(&frames).unwrap();
+        assert!(transient.estimates[5]
+            .as_ref()
+            .unwrap()
+            .confirmation
+            .is_none());
+        assert!(
+            !transient.estimates[6]
+                .as_ref()
+                .unwrap()
+                .confirmation
+                .as_ref()
+                .unwrap()
+                .confirmed
+        );
+        frames[6]["ms"] = json!(3750);
+        let reset = delayed(&frames).unwrap();
+        let opening = reset.estimates[6].as_ref().unwrap();
+        assert!(opening.confirmation.is_none() && opening.recheck.is_none());
+        assert_eq!(opening.recovery.as_ref().unwrap().shares[3], 20);
     }
 
     #[test]

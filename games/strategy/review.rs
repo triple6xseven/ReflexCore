@@ -36,9 +36,17 @@ impl Evidence {
 #[derive(Default)]
 pub struct Replan {
     history: super::outlook::History,
+    confirm_reserve: bool,
 }
 
 impl Replan {
+    pub fn with_confirmation() -> Self {
+        Self {
+            confirm_reserve: true,
+            ..Self::default()
+        }
+    }
+
     pub fn forecast(
         &mut self,
         ordinal: u64,
@@ -78,7 +86,12 @@ impl Replan {
         let budget = std::time::Duration::from_millis(12);
         let unknown = [0; super::GRID];
         state.routes = super::rank(&state.points, &state.sites, &unknown, started, budget, None);
-        let (estimate, plan) = state.project(&unknown, started, budget, &old, None)?;
+        let timing = if self.confirm_reserve {
+            super::outlook::Timing::ReplayWithConfirmation
+        } else {
+            super::outlook::Timing::Replay
+        };
+        let (estimate, plan) = state.project(&unknown, started, budget, &old, None, timing)?;
         if !estimate.capped {
             self.history = old;
             self.history.record(ordinal, &plan, &state.sites, &estimate);

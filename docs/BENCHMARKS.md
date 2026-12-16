@@ -126,6 +126,15 @@ The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status orderi
 
 #### Field observations without an exercise label
 
+**Is delaying a switch worth it?** On 16 December 2026 the Windows candidate replayed two local Game X recordings without the stored choices. The ordinary pass reproduced all 55 proposals' costs and revision flags from `c0a153f`. The timing trial waits only for costlier changes to a competitive plan that would protect more patches during a stall. [Compare timing](PROJECT-ORACLE.md#strategy-games) scores incoming proposals on the following view, before the next selection. Both use the same one-group horizon on that view.
+
+| Frames | Revisions, immediate → wait | Later delayed work, summed | Wait lower / tied / higher | Stall coverage, immediate → wait |
+|---|---|---|---|---|
+| 40 | 18 → 12 | 284,247 → 282,773 | 5 / 26 / 0 | 846 → 838 of 1,782 |
+| 19 | 5 → 5 | 299,653 → 299,653 | 0 / 15 / 0 | 203 → 203 of 1,007 |
+
+Across 59 views, four had no plan. The paired totals exclude the two last proposals, two identical opening controls and five unavailable follow-ups. The first recording gave up eight covered patches despite less estimated work. The second showed no difference. Both recordings informed development. These estimates do not measure battle results or generalization. The trial stays optional in replay.
+
 **Screen transitions, 16 December 2026.** An owned Windows surface kept the geometry constant while Studio read an army menu, a preparation caption with a repeated `x27` and an active battle. Only the preparation screen showed the timed opening. Removing the active caption did not revive that opening. The first candidate run presented a pixel after 512 ms, the first OCR reading after 1,008 ms and a linked reading after 1,471 ms. These are individual viewer observations on generated inputs. They measure neither game response time nor attack success. The small-window check now waits for WPF layout to settle before applying the original size thresholds.
 
 On the earlier installed `f224768` build, the private reader stopped during startup on two window sizes after the session check. Scout saw the army menu at both sizes. A successful Scout reading cannot qualify private control.

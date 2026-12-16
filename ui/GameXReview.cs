@@ -89,9 +89,11 @@ public sealed partial class StudioWindow
                 var caption = Detail("Recorded geometry only. Circles mark proposals. No game input, verified lineup or battle result.", 12);
                 Space(body, caption, 10);
 
-                WindowTextReader.Comparison[] fresh = null;
+                WindowTextReader.Comparison[] fresh = null, immediate = null, waiting = null;
+                string comparison = "";
+                long elapsed = 0;
                 CancellationTokenSource job = null;
-                Button play = null, replan = null, step = null;
+                Button play = null, replan = null, step = null, timing = null;
                 play = view.studio.LivingButton("Pause", Toggle);
                 play.MinWidth = 78;
                 play.Margin = new Thickness(0, 0, 6, 4);
@@ -99,13 +101,16 @@ public sealed partial class StudioWindow
                 var restart = view.studio.LivingButton("Restart", Start);
                 restart.Margin = new Thickness(0, 0, 0, 4);
                 bar.Children.Add(restart);
+                timing = view.studio.LivingButton("Compare timing", CompareTiming);
+                timing.Margin = new Thickness(0, 0, 6, 4);
+                timing.ToolTip = "Check whether waiting one view before switching to a slower plan helps when a group stalls.";
                 replan = view.studio.LivingButton("Replan", Replan, true);
                 replan.Margin = new Thickness(6, 0, 0, 4);
                 SetAction("Replan");
                 bar.Children.Add(replan);
-                step = view.studio.LivingButton("Next change", NextChange);
+                step = view.studio.LivingButton("Next change", NextDecision);
                 step.Margin = new Thickness(6, 0, 0, 4);
-                step.ToolTip = "Pause on the next change of plan. At the end, return to the first change.";
+                step.ToolTip = "Pause when Rust switches routes or waits for another view. Wrap to the first decision.";
                 step.Visibility = Visibility.Collapsed;
                 bar.Children.Add(step);
 
@@ -125,7 +130,11 @@ public sealed partial class StudioWindow
                 {
                     job?.Cancel();
                     job = null;
-                    fresh = null;
+                    fresh = immediate = waiting = null;
+                    comparison = "";
+                    timing.IsEnabled = true;
+                    timing.Content = "Compare timing";
+                    AutomationProperties.SetName(timing, "Compare timing");
                     SetAction("Replan");
                     step.Visibility = Visibility.Collapsed;
                     mode.Text = "RECORDING    /    STORED PLAN";
@@ -133,14 +142,51 @@ public sealed partial class StudioWindow
                     play.IsEnabled = restart.IsEnabled = speed.IsEnabled = true;
                 }
 
-                async void Replan()
+                void Replan()
                 {
                     if (job != null || fresh != null) { Reset(); Start(); return; }
+                    Calculate(false);
+                }
+
+                void CompareTiming()
+                {
+                    if (job != null) return;
+                    if (waiting == null) { Calculate(true); return; }
+                    ShowPolicy(fresh != waiting);
+                    StopAt(index);
+                }
+
+                void ShowPolicy(bool delayed)
+                {
+                    fresh = delayed ? waiting : immediate;
+                    mode.Text = delayed ? "RECORDING    /    WAIT ONE VIEW" : "RECORDING    /    IMMEDIATE";
+                    SetAction("Stored plan");
+                    string label = delayed ? "Show immediate" : waiting == null ? "Compare timing" : "Show wait";
+                    timing.Content = label;
+                    AutomationProperties.SetName(timing, label);
+                    timing.ToolTip = delayed ? "Show the immediate plan at this frame." :
+                        "Compare a slower alternative only after it improves coverage on two views.";
+                    int revised = fresh.Count(p => p?.Revised == true);
+                    int held = fresh.Count(p => p?.Waited == true);
+                    int missed = fresh.Count(p => p?.recheck != null && p.recheck[0] == 0);
+                    string advance = held > 0 ? "Next decision" : "Next change";
+                    step.Content = advance;
+                    AutomationProperties.SetName(step, advance);
+                    step.Visibility = revised + held > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    caption.Text = $"{fresh.Count(p => p != null)}/{fresh.Length} planned · {revised} revised · {held} deferred · {missed} unbound · {elapsed} ms\n" +
+                        (waiting == null ? LaterSummary(fresh) : comparison) +
+                        "\nLower work is better. No game input or outcome.";
+                }
+
+                async void Calculate(bool compare)
+                {
                     var selected = clip;
                     var root = view.studio.projectRoot;
+                    var baseline = immediate;
                     timer.Stop();
                     clock.Reset();
-                    play.IsEnabled = restart.IsEnabled = speed.IsEnabled = false;
+                    play.IsEnabled = restart.IsEnabled = speed.IsEnabled = timing.IsEnabled = false;
+                    step.Visibility = Visibility.Collapsed;
                     SetAction("Cancel");
                     mode.Text = "RECORDING    /    COMPARING";
                     headline.Text = "Calculating new routes…";
@@ -151,25 +197,36 @@ public sealed partial class StudioWindow
                     var duration = Stopwatch.StartNew();
                     try
                     {
-                        var rows = await Task.Run(() => FieldStudy.Run(root, selected, pending.Token), pending.Token);
+                        var rows = await Task.Run(() =>
+                        {
+                            var regular = baseline ?? FieldStudy.Run(root, selected, pending.Token);
+                            var trial = compare ? FieldStudy.WaitForCover(root, selected, pending.Token) : null;
+                            return (regular, trial);
+                        }, pending.Token);
                         if (job != pending || pending.IsCancellationRequested || !IsVisible || clip != selected) return;
-                        fresh = rows;
-                        mode.Text = "RECORDING    /    NEW RUST PLAN";
-                        SetAction("Stored plan");
-                        int revised = rows.Count(p => p?.Revised == true);
-                        step.Visibility = revised > 0 ? Visibility.Visible : Visibility.Collapsed;
-                        int missed = rows.Count(p => p?.recheck != null && p.recheck[0] == 0);
-                        caption.Text = $"{rows.Count(p => p != null)} / {rows.Length} frames planned   ·   {revised} revised   ·   {missed} could not reuse   ·   {duration.ElapsedMilliseconds} ms\n" +
-                            LaterSummary(rows) + "\nRelative work on later maps. Lower is better. No game input or outcome.";
-                        view.studio.logs.Record(OperationalEvent.GameXStudied, durationMs: duration.ElapsedMilliseconds);
-                        Start();
+                        immediate = rows.regular;
+                        waiting = rows.trial;
+                        if (compare) comparison = FieldStudy.Compare(immediate, waiting);
+                        elapsed = duration.ElapsedMilliseconds;
+                        ShowPolicy(compare);
+                        view.studio.logs.Record(OperationalEvent.GameXStudied, durationMs: elapsed);
+                        int firstWait = compare ? Array.FindIndex(waiting, p => p?.Waited == true) : -1;
+                        if (firstWait >= 0) StopAt(firstWait);
+                        else Start();
                     }
                     catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or
                         UnauthorizedAccessException or InvalidDataException or Win32Exception or OperationCanceledException)
                     {
                         if (job != pending) return;
-                        Reset();
                         view.studio.logs.Record(OperationalEvent.GameXStudyUnavailable, durationMs: duration.ElapsedMilliseconds);
+                        if (baseline != null)
+                        {
+                            ShowPolicy(false);
+                            StopAt(index);
+                            caption.Text = "Timing comparison unavailable. Showing the immediate plan.\n" + caption.Text;
+                            return;
+                        }
+                        Reset();
                         Start();
                         caption.Text = "Only the stored scan is visible. Rust could not replan this scan. Check the installed runtime.";
                     }
@@ -178,7 +235,7 @@ public sealed partial class StudioWindow
                         if (job == pending)
                         {
                             job = null;
-                            play.IsEnabled = restart.IsEnabled = speed.IsEnabled = true;
+                            play.IsEnabled = restart.IsEnabled = speed.IsEnabled = timing.IsEnabled = true;
                         }
                     }
                 }
@@ -206,10 +263,18 @@ public sealed partial class StudioWindow
                         detail.Text = $"{p.reviewed} routes{(p.limited ? " · Partial search" : "")}   ·   Delayed work {delayed} vs {p.single[1]} with one group";
                         decision.Text = p.RevisionLabel;
                         alternatives.Text = p.DelayComparison;
-                        if (p.Revised)
+                        if (p.Waited)
+                        {
+                            var feedback = index + 1 < fresh.Length ? fresh[index + 1]?.HoldComparison : null;
+                            alternatives.Text = p.CoverTrade + "\n" +
+                                (string.IsNullOrEmpty(feedback) ? "Next view · No comparison available" : feedback);
+                        }
+                        else if (p.Revised)
                             alternatives.Text += "\n" + CheckChange(fresh, index);
                         else if (p.frozen != null) alternatives.Text += "\n" + LaterWork(p);
-                        if (p.recovery is { } support && support.covered > support.initial)
+                        if (p.confirmation?.confirmed == true)
+                            alternatives.Text += "\n" + p.CoverTrade;
+                        else if (p.recovery is { } support && support.covered > support.initial)
                             alternatives.Text += $"\nIf a group stalls · {support.initial} → {support.covered} patches in the weakest case";
                         return;
                     }
@@ -268,19 +333,25 @@ public sealed partial class StudioWindow
                     else { clock.Restart(); timer.Start(); SetPlayback("Pause"); }
                 }
 
-                void NextChange()
+                void StopAt(int target)
+                {
+                    timer.Stop();
+                    clock.Reset();
+                    position = clip[target].Time;
+                    index = target;
+                    previous = -1;
+                    SetPlayback("Resume");
+                    Update();
+                }
+
+                void NextDecision()
                 {
                     if (job != null || fresh == null) return;
                     for (int offset = 1; offset <= fresh.Length; offset++)
                     {
                         int target = (index + offset) % fresh.Length;
-                        if (fresh[target]?.Revised != true) continue;
-                        timer.Stop();
-                        clock.Reset();
-                        position = clip[target].Time;
-                        index = target;
-                        SetPlayback("Resume");
-                        Update();
+                        if (fresh[target]?.Revised != true && fresh[target]?.Waited != true) continue;
+                        StopAt(target);
                         return;
                     }
                 }
@@ -301,6 +372,7 @@ public sealed partial class StudioWindow
                     button.Margin = new Thickness(0, 0, 6, 4);
                     sources.Children.Add(button);
                 }
+                sources.Children.Add(timing);
                 sources.Children.Add(speed);
                 speed.SelectionChanged += (_, _) => { if (speed.SelectedIndex >= 0) { Update(); rate = rates[speed.SelectedIndex]; } };
                 timer.Tick += (_, _) => Update();

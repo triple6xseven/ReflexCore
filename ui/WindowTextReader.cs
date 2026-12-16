@@ -68,6 +68,28 @@ internal sealed class WindowTextReader : IDisposable
         public bool retained { get; set; }
         public int[] recheck { get; set; }
         public Frozen frozen { get; set; }
+        public Confirmation confirmation { get; set; }
+
+        internal sealed class Confirmation
+        {
+            public bool? confirmed { get; set; }
+            public int[] shares { get; set; }
+            public int[] work { get; set; }
+            public int covered { get; set; }
+
+            internal bool ValidFor(Comparison p)
+            {
+                var r = p.recovery;
+                if (!confirmed.HasValue || p.limited || !p.retained || !Pair(p.recheck) ||
+                    r == null || r.compared < 2 || !Split(shares) || !Pair(work) ||
+                    work[1] <= p.selected[1] || !Affordable(work, p) ||
+                    covered <= r.initial || covered > r.features) return false;
+                return confirmed.Value
+                    ? covered == r.covered && shares.SequenceEqual(r.shares) && work.SequenceEqual(r.work) &&
+                        (p.frozen?.deferred == null || work.SequenceEqual(p.frozen.deferred))
+                    : p.Kept;
+            }
+        }
 
         internal sealed class Frozen
         {
@@ -75,6 +97,8 @@ internal sealed class WindowTextReader : IDisposable
             public long previous { get; set; }
             public int[] work { get; set; }
             public int[] hold { get; set; }
+            public int[] deferred { get; set; }
+            public int? prior_coverage { get; set; }
         }
 
         // A tied first check is a useful identity control. Both estimates
@@ -82,18 +106,29 @@ internal sealed class WindowTextReader : IDisposable
         internal bool BoundTo(long sequence) => frozen == null || !limited && recheck != null &&
             frozen.anchor > 0 && frozen.anchor <= frozen.previous && frozen.previous < sequence &&
             (Pair(frozen.work) || frozen.work?.Length == 2 && frozen.work[0] == 0 && frozen.work[1] == 0) &&
-            (frozen.hold == null || frozen.anchor < frozen.previous &&
-                (Pair(frozen.hold) || frozen.hold.Length == 2 && frozen.hold[0] == 0 && frozen.hold[1] == 0)) &&
+            (frozen.hold == null || frozen.deferred == null) &&
+            ((frozen.hold ?? frozen.deferred) is not int[] alternative || frozen.anchor < frozen.previous &&
+                (Pair(alternative) || alternative.Length == 2 && alternative[0] == 0 && alternative[1] == 0)) &&
             (frozen.anchor != frozen.previous || frozen.work.SequenceEqual(recheck));
+        internal bool Follows(bool revised, Confirmation prior) =>
+            (frozen?.hold == null || revised) &&
+            (frozen?.deferred == null || prior?.confirmed == false) &&
+            (confirmation?.confirmed != true || prior?.confirmed == false && prior.shares.SequenceEqual(confirmation.shares));
+        internal bool TrialData => confirmation != null || frozen?.deferred != null;
         internal bool Revised => !limited && recheck != null && recheck[0] > 0 && !Kept;
-        internal string HoldComparison => frozen?.hold == null ? "" :
-            frozen.hold[0] == 0 || recheck[0] == 0 ? "Next view · A route became unavailable" :
-            $"Next view · Switched {recheck[1]} vs kept {frozen.hold[1]}";
+        internal bool Waited => confirmation?.confirmed == false;
+        internal string HoldComparison => (frozen?.hold ?? frozen?.deferred) is not int[] other ? "" :
+            other[0] == 0 || recheck[0] == 0 ? "Next view · A route became unavailable" :
+            frozen.hold != null ? $"Next view · Switched {recheck[1]} vs kept {other[1]}" :
+            $"Next view · Kept {recheck[1]} vs alternative {other[1]}";
         // ROW2 retained applies before a reserve revision. The visible plan
         // changes if a later comparison improves the weakest coverage.
         internal bool Kept => retained && (recovery == null || recovery.initial == recovery.covered);
-        internal string RevisionLabel => recheck == null ? "New estimate" :
+        internal string RevisionLabel => Waited ? "Kept · Waiting for a second view" :
+            confirmation != null ? "Changed · Confirmed on two views" : recheck == null ? "New estimate" :
             recheck[0] == 0 ? "Previous route unavailable" : Kept ? "Kept after recheck" : "Changed after recheck";
+        internal string CoverTrade => confirmation == null ? "" :
+            $"If a group stalls · {recovery.initial} → {confirmation.covered} patches for +{confirmation.work[1] - selected[1]} delayed work";
         internal string DelayComparison => recheck == null || recheck[0] == 0 ? "" :
             $"Delayed work on this frame · Previous {recheck[1]} · Selected {(recovery?.work ?? selected)[1]}";
         public int[] shares { get; set; }
@@ -187,10 +222,12 @@ internal sealed class WindowTextReader : IDisposable
                     covered > held && fallback.All(i => i == 0)) return false;
                 if (initial == covered)
                     return work.SequenceEqual(basis.selected) && shares.SequenceEqual(basis.shares);
-                return compared > 1 && 100L * work[0] <= 105L * basis.selected[0] &&
-                    100L * work[1] <= 105L * Math.Min(basis.selected[1], Math.Min(basis.single[1], basis.beam[1]));
+                return compared > 1 && Affordable(work, basis);
             }
         }
+
+        static bool Affordable(int[] work, Comparison basis) => 100L * work[0] <= 105L * basis.selected[0] &&
+            100L * work[1] <= 105L * Math.Min(basis.selected[1], Math.Min(basis.single[1], basis.beam[1]));
 
         internal bool ValidDiagram()
         {
@@ -232,7 +269,10 @@ internal sealed class WindowTextReader : IDisposable
             (recheck == null || !retained && recheck.Length == 2 && recheck[0] == 0 && recheck[1] == 0 ||
                 Pair(recheck) && (!retained || recheck.SequenceEqual(selected))) &&
             (long)selected[1] * (retained ? 95 : 100) <= 100L * Math.Min(single[1], beam[1]) &&
-            (recovery == null || recovery.ValidFor(this)) && ValidDiagram();
+            (recovery == null || recovery.ValidFor(this)) && (confirmation == null || confirmation.ValidFor(this)) &&
+            (frozen?.prior_coverage is not int count || recovery != null && Pair(recheck) &&
+                count >= 0 && count <= recovery.features && (!retained || count == recovery.initial)) &&
+            ValidDiagram();
     }
 
     // ROW2 can attach ordinals into this reply only. No account data,
@@ -535,7 +575,9 @@ internal sealed class WindowTextReader : IDisposable
                 ValidateLayout(r, frame);
                 if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false ||
                     r.field?.estimates?.BoundTo(frame.Sequence) == false ||
+                    r.field?.estimates?.TrialData == true ||
                     r.field?.estimates?.frozen is { } pair && (pair.previous != prior?.Sequence ||
+                        pair.prior_coverage != null ||
                         pair.hold != null && (!priorRevised || frame.Capture != prior.Capture ||
                             frame.Generation != prior.Generation || frame.Captured100ns <= prior.Captured100ns)) ||
                     r.field?.estimates?.capacity?.ValidFor(r) == false) throw new InvalidDataException();
