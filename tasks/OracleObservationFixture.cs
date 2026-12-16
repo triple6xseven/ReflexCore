@@ -30,9 +30,29 @@ static class OracleObservationFixture
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
+            if (Stage == 7)
+            {
+                // Independent anonymous geometry. No real window, game asset
+                // or imported observation is used to manufacture a proposal.
+                e.Graphics.Clear(System.Drawing.Color.FromArgb(112,139,60));
+                using var rim = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(160,95,46));
+                for (int y = 68; y < 403; y++)
+                {
+                    int radius = 670 - Math.Abs(235-y)*4;
+                    int left = Math.Max(0, (radius-4+2)/3), right = (radius+4)/3;
+                    e.Graphics.FillRectangle(rim,480-right,y,right-left+1,1);
+                    e.Graphics.FillRectangle(rim,480+left,y,right-left+1,1);
+                }
+                foreach (int x in new[] { 360, 430, 510, 580 })
+                    foreach (int y in new[] { 180, 260 })
+                        for (int i = 0; i < 30; i += 4)
+                            e.Graphics.FillRectangle(System.Drawing.Brushes.White,x+i,y,2,30);
+                for (int i = 100; i < 580; i += 60)
+                    e.Graphics.FillRectangle(System.Drawing.Brushes.White,i,468,2,60);
+            }
             e.Graphics.FillRectangle(alternate ? System.Drawing.Brushes.Coral : System.Drawing.Brushes.White, 4, 4, 24, 24);
             alternate = !alternate;
-            if (Stage == 0) return;
+            if (Stage is 0 or 7) return;
             if (Stage is 4 or 5 or 6)
             {
                 e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, 24, 128, 386, 98);
@@ -43,11 +63,11 @@ static class OracleObservationFixture
                 e.Graphics.DrawString(Stage == 4 ? "82%" : Stage == 5 ? "46%" : "0", small, System.Drawing.Brushes.White, 206, 148);
                 return;
             }
-            int x = Stage == 1 ? 32 : 98;
-            int y = Stage == 1 ? 34 : 174;
-            e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, x, y, 275, 60);
+            int textLeft = Stage == 1 ? 32 : 98;
+            int textTop = Stage == 1 ? 34 : 174;
+            e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, textLeft, textTop, 275, 60);
             using var font = new System.Drawing.Font("Segoe UI", 26, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
-            e.Graphics.DrawString(Stage == 1 ? "READY 125" : Stage == 2 ? "PAUSED 938" : "RECONNECT", font, System.Drawing.Brushes.White, x + 12, y + 9);
+            e.Graphics.DrawString(Stage == 1 ? "READY 125" : Stage == 2 ? "PAUSED 938" : "RECONNECT", font, System.Drawing.Brushes.White, textLeft + 12, textTop + 9);
         }
     }
 
@@ -65,7 +85,8 @@ static class OracleObservationFixture
             {
                 case "labels": field.Stage = 1; break;
                 case "blank": field.Stage = 0; break;
-                case "next": field.Stage = 2; break;
+                case "routes": field.Stage = 7; field.ClientSize = new System.Drawing.Size(960, 540); break;
+                case "next": field.Stage = 2; field.ClientSize = new System.Drawing.Size(488, 268); break;
                 case "prompt": field.Stage = 3; break;
                 case "first-count": field.Stage = 4; break;
                 case "changed-count": field.Stage = 5; break;
@@ -214,7 +235,7 @@ static class OracleObservationFixture
             "Small window could not present the observation");
         long firstOcrMs = -1, trackedMs = -1;
         TextBlock locations = null;
-        bool heldPrompt = false, verifiedCounters = false, fieldReview = false;
+        bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false;
         int coverage = 0;
         Canvas outlines = null;
         TextBlock words = null;
@@ -343,6 +364,20 @@ static class OracleObservationFixture
             verifiedCounters = stop.IsVisible && stop.IsEnabled && image.ActualWidth >= 90;
             small.IsChecked = false;
             Require(verifiedCounters && Named<CheckBox>("Light on dark").IsEnabled, "Could not return to full text");
+            var compare = Named<CheckBox>("Compare routes");
+            Require(compare.IsChecked != true && compare.IsEnabled, "Route estimates must be opt-in");
+            var forecast = Tree(window).OfType<TextBlock>().Single(c => AutomationProperties.GetAutomationId(c) == "Field outlook");
+            compare.IsChecked = true;
+            child.StandardInput.WriteLine("routes");
+            try { await Until(() => forecast.IsVisible && forecast.Text.Contains("Estimated work") &&
+                forecast.Text.Contains("Reserve") && forecast.Text.Contains("Delayed"), "No comparison"); }
+            catch (TimeoutException ex) { throw new Exception(forecast.Text + " " + Named<TextBlock>("OCR status").Text, ex); }
+            Require(!small.IsEnabled && stop.IsEnabled, "Conflicting observation modes or Stop unavailable");
+            Require(image.ActualWidth >= 90, $"Comparison displaced the preview ({image.ActualWidth} x {image.ActualHeight})");
+            compare.IsChecked = false;
+            Require(small.IsEnabled, "Could not return to counters");
+            Require(forecast.Text.Length == 0 && forecast.Visibility == Visibility.Collapsed, "Stale comparison");
+            compared = true;
             child.StandardInput.WriteLine("next");
             await Until(() => Reading("PAUSED", "938", 98, 174) && !locations.Text.Contains("RECONNECT") &&
                 !changes.Text.Contains("Possible reconnect"), "Scene after prompt did not recover");
@@ -374,7 +409,7 @@ static class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

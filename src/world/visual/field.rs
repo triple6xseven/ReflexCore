@@ -1,0 +1,78 @@
+//! Optional, read-only estimates from the existing observation stream.
+//! No target coordinates, OCR strings, click proposals or game outcomes.
+use super::Packet;
+use serde::Serialize;
+
+#[path = "../../../games/strategy/lib.rs"]
+mod strategy;
+
+use strategy::{sensor::Source, Phase};
+
+#[derive(Default)]
+pub(super) struct Study(strategy::Observer);
+
+#[derive(Serialize)]
+pub(super) struct Field {
+    state: &'static str,
+    estimates: Option<Comparison>,
+}
+
+#[derive(Serialize)]
+struct Comparison {
+    reviewed: u16,
+    limited: bool,
+    retained: bool,
+    shares: [u8; 4],
+    // Typical and delayed relative work. Use the same scenarios even for
+    // the single-group baseline, so a change of metric cannot win a route.
+    single: [u32; 2],
+    beam: [u32; 2],
+    selected: [u32; 2],
+}
+
+impl Study {
+    pub(super) fn observe(&mut self, packet: Packet, pixels: &[u8], now: i64) -> Field {
+        let age = now.saturating_sub(packet.captured);
+        if !(0..=5_000_000).contains(&age) || packet.captured <= 0 {
+            self.0 = Default::default();
+            return Field {
+                state: "late",
+                estimates: None,
+            };
+        }
+        let source = Source {
+            w: packet.size.width as usize,
+            h: packet.size.height as usize,
+            seq: packet.sequence,
+            epoch: packet.generation,
+            stamp: packet.captured as u64,
+            age: age as u64 / 10,
+        };
+        let Some((evidence, projection)) = self.0.forecast(source, pixels) else {
+            return Field {
+                state: "size",
+                estimates: None,
+            };
+        };
+        let state = match evidence.phase {
+            Phase::Invalid => "size",
+            Phase::Late => "late",
+            Phase::NoBoundary => "no_boundary",
+            Phase::Changed => "changed",
+            Phase::Observing => "observing",
+            Phase::Partial => "partial",
+            Phase::Estimates if projection.is_none() => "budget",
+            Phase::Estimates => "compared",
+        };
+        let estimates = projection.map(|p| Comparison {
+            reviewed: p.reviewed,
+            limited: p.capped,
+            retained: p.retained,
+            shares: p.selected.shares,
+            single: [p.greedy.nominal, p.greedy.slow],
+            beam: [p.beam.nominal, p.beam.slow],
+            selected: [p.selected.nominal, p.selected.slow],
+        });
+        Field { state, estimates }
+    }
+}

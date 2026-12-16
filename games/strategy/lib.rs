@@ -4,6 +4,7 @@
 // no handles and cannot open files, call a model or dispatch controls.
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+pub mod outlook;
 #[cfg(test)]
 mod palette;
 mod planner;
@@ -71,13 +72,18 @@ struct View {
     blobs: Vec<Blob>,
     bars: Vec<[u16; 3]>,
 }
+struct Anchor {
+    cells: Vec<u32>,
+    edge: Vec<[u16; 3]>,
+}
 #[derive(Default)]
 pub struct Observer {
+    projected: Option<Choice>,
     current: Option<Choice>,
     previous: VecDeque<View>,
     epoch: u64,
     last: Option<(u64, u64, u64)>,
-    origin: Option<Vec<u32>>,
+    origin: Option<Anchor>,
 }
 #[derive(Debug)]
 pub struct Evidence {
@@ -340,9 +346,44 @@ impl Observer {
         self.previous.clear();
         self.origin = None;
         self.current = None;
+        self.projected = None;
         Evidence::new(cause, self.epoch)
     }
+    // A caller can compare the baseline and forward estimates without changing
+    // the original wire format. Discard both on expiry, including CPU time
+    // spent rechecking the shortlist.
+    pub fn assess(&mut self, f: &Frame, budget: Duration) -> (Evidence, Option<outlook::Outlook>) {
+        let start = Instant::now();
+        let evidence = self.observe(f, budget.min(Duration::from_millis(12)));
+        if evidence.phase != Phase::Estimates {
+            self.projected = None;
+            return (evidence, None);
+        }
+        let estimate = evidence.project(
+            &f.cells,
+            start,
+            budget.min(Duration::from_millis(12)),
+            self.projected.as_ref(),
+        );
+        if f.age
+            .saturating_add(f.cost)
+            .saturating_add(start.elapsed().as_micros() as u64)
+            > 500_000
+        {
+            return (self.reset(Phase::Late), None);
+        }
+        self.projected = estimate
+            .as_ref()
+            .map(|(_, p)| Choice::new(*p, &evidence.sites));
+        (evidence, estimate.map(|(o, _)| o))
+    }
+
     pub fn update(&mut self, f: &Frame, budget: Duration) -> Evidence {
+        self.projected = None;
+        self.observe(f, budget)
+    }
+
+    fn observe(&mut self, f: &Frame, budget: Duration) -> Evidence {
         let start = Instant::now();
         if !valid(f) {
             return self.reset(Phase::Invalid);
@@ -374,7 +415,7 @@ impl Observer {
         let mut phase = Phase::Observing;
         if let Some(prev) = self.previous.back() {
             drift = grid_drift(&prev.cells, &now.cells).max(grid_drift(
-                self.origin.as_deref().unwrap_or(&prev.cells),
+                self.origin.as_ref().map_or(&prev.cells, |a| &a.cells),
                 &now.cells,
             ));
             if prev.geometry != now.geometry
@@ -382,13 +423,20 @@ impl Observer {
                 || prev.seq >= now.seq
                 || drift > 214
                 || !anchorage(&prev.edge, &now.edge)
+                || self
+                    .origin
+                    .as_ref()
+                    .is_some_and(|a| !anchorage(&a.edge, &now.edge))
             {
                 self.reset(Phase::Changed);
                 phase = Phase::Changed;
             }
         }
         if self.origin.is_none() {
-            self.origin = Some(now.cells.clone());
+            self.origin = Some(Anchor {
+                cells: now.cells.clone(),
+                edge: now.edge.clone(),
+            });
         }
         let mut out = Evidence::new(phase, self.epoch);
         out.drift = drift;

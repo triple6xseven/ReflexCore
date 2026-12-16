@@ -16,6 +16,8 @@ use windows::{
 
 #[path = "counters.rs"]
 mod counters;
+#[path = "field.rs"]
+mod field;
 
 const MAX_LABELS: usize = 48;
 const MAX_OUTPUT: usize = 32 * 1024;
@@ -175,6 +177,8 @@ struct Reading {
     recognize_us: u64,
     reconcile_us: u64,
     spatial: Option<Delta>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    field: Option<field::Field>,
 }
 
 fn recognize(
@@ -285,13 +289,14 @@ impl Drop for Runtime {
     }
 }
 
-fn read_binding(reader: &mut impl Read) -> io::Result<Option<(Entity, bool)>> {
+fn read_binding(reader: &mut impl Read) -> io::Result<Option<(Entity, bool, bool)>> {
     let mut header = [0u8; 37];
     if reader.read(&mut header[..1])? == 0 {
         return Ok(None);
     }
     reader.read_exact(&mut header[1..])?;
-    if &header[..4] != b"ROW1"
+    let compare = &header[..4] == b"ROW2";
+    if (!compare && &header[..4] != b"ROW1")
         || !header[4..36].iter().all(|c| c.is_ascii_hexdigit())
         || header[36] > 1
     {
@@ -303,6 +308,7 @@ fn read_binding(reader: &mut impl Read) -> io::Result<Option<(Entity, bool)>> {
             generation: "selected-window".to_owned(),
         },
         header[36] == 1,
+        compare,
     )))
 }
 
@@ -328,7 +334,14 @@ pub(in super::super) fn run(counters_only: bool) -> Result<()> {
     unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
     let _runtime = Runtime;
     let mut engine = None;
-    while let Some((source, light)) = read_binding(&mut input)? {
+    let mut study = None;
+    while let Some((source, light, compare)) = read_binding(&mut input)? {
+        if counters_only && compare {
+            return Err("Field estimates require the label stream".into());
+        }
+        if !compare {
+            study = None;
+        }
         if counters_only && !light {
             return Err("Small counters require bright labels".into());
         }
@@ -365,6 +378,14 @@ pub(in super::super) fn run(counters_only: bool) -> Result<()> {
                             value.clipped || value.rejected != 0,
                         );
                         value.reconcile_us = elapsed_us(start.elapsed());
+                        if compare {
+                            value.field =
+                                Some(study.get_or_insert_with(field::Study::default).observe(
+                                    packet,
+                                    &pixels,
+                                    clock.now()?,
+                                ));
+                        }
                         if current
                             .current_at_readback(&source, packet, clock.now()?)
                             .is_some()
@@ -378,9 +399,12 @@ pub(in super::super) fn run(counters_only: bool) -> Result<()> {
                 }
             }
         }
+        if status != "observed" {
+            study = None;
+        }
         pixels.fill(0);
         let receipt = serde_json::to_vec(&serde_json::json!({
-            "schema": if counters_only { "reflexcore.world.counters.v1" } else { "reflexcore.world.labels.v1" },
+            "schema": if compare { "reflexcore.world.routes.v1" } else if counters_only { "reflexcore.world.counters.v1" } else { "reflexcore.world.labels.v1" },
             "source":source.id, "status":status,
             "generation":packet.generation,"sequence":packet.sequence, "captured":packet.captured,
             "width":packet.size.width, "height":packet.size.height, "light": light,
@@ -639,7 +663,12 @@ mod tests {
         let mut bytes = b"ROW10123456789abcdef0123456789abcdef\x01".to_vec();
         let parsed = read_binding(&mut Cursor::new(&bytes)).unwrap().unwrap();
         assert_eq!(parsed.0.id, "0123456789abcdef0123456789abcdef");
-        assert!(parsed.1);
+        assert!(parsed.1 && !parsed.2);
+        bytes[3] = b'2';
+        assert!(read_binding(&mut Cursor::new(&bytes)).unwrap().unwrap().2);
+        bytes[3] = b'3';
+        assert!(read_binding(&mut Cursor::new(&bytes)).is_err());
+        bytes[3] = b'1';
         assert!(read_binding(&mut Cursor::new(&bytes[..36])).is_err());
         bytes[36] = 3;
         assert!(read_binding(&mut Cursor::new(&bytes)).is_err());
