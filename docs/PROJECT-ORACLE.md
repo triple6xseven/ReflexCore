@@ -43,8 +43,14 @@ Only a PC with the enrolled Game X lab profile can run this experiment. Preview 
 
 1. Restore the authorized solo window. Open **Studio → Runtime → Strategy Games**. You can also enter `strategy games` or `game x` in Overview or Agent. Opening the page sends no input.
 2. Leave **Auto-detect** selected to use an open field or the first supported practice. To choose a specific exercise, select it before starting.
-3. Optional for recording, open **Live view**. Adjust **Edge**, **Targets**, **Entries**, **Logic** and **Pin** before the attempt. The panel shares Studio's current observations. Its diagram is the last field scan, not live unit tracking.
+3. Open **Live view** before starting. Adjust **Edge**, **Targets**, **Entries**, **Logic** and **Pin**. The panel follows the same request as Studio. The diagram shows the last scan. It cannot track individual moving units.
 4. Choose **Scan & Battle** and release the mouse. Studio checks the private session and the visible screen. It can find an exercise, open it and play one attempt. A small window may temporarily expand to read the lineup. The controller checks a fresh field before deployment. **Stop**, mouse movement, Esc, minimizing Studio or leaving the page interrupts control.
+
+**Reading a run.** The highlighted step follows accepted session events. In **Logic**, compare the chosen group count with the closest competing cost. Lower costs rank first. The model can choose a higher-cost alternative. The bar counts visible deployment changes. A planned wave adds nothing to it. An early ending can leave part of the bar empty even after a confirmed win. Only the final screen settles a score.
+
+**Review without control.** If the lab has a local observation excerpt, select **Review scans** instead. Pick a scan and playback speed (0.5× to 4×), pause or restart it. Toggle the edge, coarse texture features and proposed approaches. The circles and reserve split describe one geometric proposal. Features have no confirmed building types. Scans are separate from practice history, carry no image or game result and cannot start a run. Opening Live view or starting a request closes the recording.
+
+The [field study](BENCHMARKS.md#field-observations-without-an-exercise-label) evaluates unfamiliar layouts offline. Only the two supported exercises can run under the existing private profile. An unknown screen can still stop a live request before a plan.
 
 **Find practice** stops at the exercise so you can open it yourself. **Open practice** and **Play again** can fit the camera but stop before deployment. Replay requires a matching result. Nothing schedules a rematch.
 

@@ -103,6 +103,23 @@ The air exercise used an earlier planner with two selected fronts. The later gro
 
 The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status ordering, complete maps, stale and contradictory scores, interruption and local history using an owned temporary directory. It requires no private adapter, model or game.
 
+#### Field observations without an exercise label
+
+Game X, private Windows lab. The operator requested one assisted transition to a timed field. There was no deployment or verified result. An installed solo request separately stopped at screen recognition (GX-03, 9.367 s, sampled process working sets up to 288.1 MiB). A previous solo victory is separate evidence.
+
+The [Rust observer](../games/strategy/lib.rs) compared two sequences of local aggregates without input. The first excerpt omits ten preceding frames without a boundary. The second uses a different acquisition interval and a revised contrast detector. Neither establishes an independent layout family or a controlled before-and-after comparison.
+
+| Excerpt | Field observations | First estimate after field | First alternatives | First split and reserve | Observer p50 / p95 |
+|---|---:|---:|---:|---|---:|
+| A | 40 (38 estimates) | 2,017 ms | 200 | 45% + 45%, 10% held | 0.425 / 0.586 ms |
+| B | 19 (17 estimates) | 500 ms | 4 | 90%, 10% held | 0.323 / 0.532 ms |
+
+Nearest ranks across all excerpt frames, one offline pass per sequence. Time covers the aggregate observer including route scoring. Capture, extraction, waiting between observations and WPF rendering are excluded. In A the first comparison favored two groups (3,053 versus 3,711 for one). On 29 observations a previously checked split stayed within the score tolerance. In B the only represented sector yielded equal first costs. Geometric cost does not predict stars or prove legal entry. Five earlier observations of a dark surface yielded no contour.
+
+The [color controls](../games/strategy/palette.rs) keep one analytic boundary fixed against six flat backgrounds. Tests check clearance, a missing segment and distractors. This controls for tint only. Varied textures, themes and real occlusion remain unqualified. The separate [clock](../games/strategy/timeline.rs) models a 30 s preview and a 180 s action phase. Early deployment starts the latter immediately. A late observation cannot invent remaining preview time. A replay grants no budget.
+
+Reproduce the public controls with `cargo test --locked --test strategy_observer` and the [Studio protocol test](../tasks/Test-StrategyGames.ps1). The source contains no private captures, exercise adapter or observation excerpts. Preview 6 does not include this work.
+
 ## Goal and Flow attribution
 
 Run `powershell.exe -NoProfile -STA -File tasks\Test-FlowAttribution.ps1 -Native <path-to-reflexcore.exe>` on an interactive Windows desktop with Python 3 available through `py -3`. The script creates its own form and private goal memory.
