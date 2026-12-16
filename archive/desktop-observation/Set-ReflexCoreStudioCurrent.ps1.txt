@@ -1,0 +1,24 @@
+#requires -Version 5.1
+param(
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Revision,
+    [Parameter(Mandatory)][string]$RuntimeRoot
+)
+$ErrorActionPreference='Stop'
+$base=Join-Path $env:LOCALAPPDATA 'ReflexCore/studio'
+$runtime=(Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
+$version=Join-Path $base $Revision
+$exe=Join-Path $version 'ui/bin/Release/net48/ReflexCore.StudioHost.exe'
+if(!(Test-Path -LiteralPath $exe -PathType Leaf) -or
+   (Get-Content -LiteralPath (Join-Path $version 'source-revision.txt') -Raw).Trim() -ne $Revision){
+    throw 'The requested Studio build is missing or its revision does not match.'
+}
+foreach($file in 'tasks/verify-handoff.ps1','tools/ReflexCore-Tray.ps1'){
+    if(!(Test-Path -LiteralPath (Join-Path $runtime $file) -PathType Leaf)){throw 'Incomplete runtime installation.'}
+}
+$current=Join-Path $base 'current.json'
+$next=Join-Path $base ([guid]::NewGuid().ToString('N')+'.tmp')
+try{
+    [IO.File]::WriteAllText($next,(@{Revision=$Revision;RuntimeRoot=$runtime}|ConvertTo-Json -Compress))
+    if([IO.File]::Exists($current)){[IO.File]::Replace($next,$current,($current+'.previous'))}
+    else{[IO.File]::Move($next,$current)}
+}finally{if([IO.File]::Exists($next)){[IO.File]::Delete($next)}}
