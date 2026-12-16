@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -105,19 +106,22 @@ public sealed partial class StudioWindow
 
     static string ReadCaptionBuild()
     {
-        // Resolve the package hosting this assembly. The runtime can be a different checkout.
+        // A managed update can keep an earlier installer and add-on contract.
+        // Show the executing Studio version, with the hosting revision when available.
+        var product = typeof(StudioWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (string.IsNullOrEmpty(product) || !Regex.IsMatch(product, @"\A[0-9][0-9A-Za-z.+-]{0,47}\z"))
+            product = "Development build";
+        string version = Regex.Replace(product, @"-beta\.([0-9]+)\z", " Beta $1");
         var root=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","..","..",".."));
         try
         {
-            var version=ReadCaptionStamp(Path.Combine(root,"VERSION.txt"));
             var revision=ReadCaptionStamp(Path.Combine(root,"SOURCE-REVISION.txt"));
-            if(Regex.IsMatch(version,@"\A[0-9][0-9A-Za-z.+-]{0,47}\z") &&
-                Regex.IsMatch(revision,@"\A[0-9a-f]{40}\z"))
+            if(Regex.IsMatch(revision,@"\A[0-9a-f]{40}\z"))
                 return version+" · "+revision.Substring(0,7);
         }
         catch(IOException) { }
         catch(UnauthorizedAccessException) { }
-        return "Development build";
+        return version;
     }
 
     static string ReadCaptionStamp(string path)

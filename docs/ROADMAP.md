@@ -1,5 +1,7 @@
 # Engineering roadmap
 
+**0.7.1 Beta 1** is the active source line. The focus is reliability on previously unseen inputs, traceable decisions and verified effects. The installer remains on its existing release channel.
+
 ## Product maturity
 
 The current downloadable Windows build is [Preview 6](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6), an alpha at `8af05c8`. It includes three direct folder checks, File Intelligence, Reflex Delta, Chrome image collection, Shelf and Batch. [Setup verification](WINDOWS-DOWNLOADS.md#windows-preview-6) records what was exercised. The separate [Preview 4 CS 1.6 Add-on](CS16-QUICK-START.md) remains available for owned practice environments. [Intelligence Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) is a separate development plugin. Use the [capability catalogue](FEATURES.md) to distinguish downloadable features, source implementations, experimental work and qualification.
@@ -12,7 +14,7 @@ Main has delivered later changes to the task queue and evidence rules, bounded m
 
 The [capture lifecycle checks](REFLEXVISION.md#frame-validity-and-detector-recovery) address stale frames, a stalled detector and blocked readers. The next gates are cancellation at inference and publication, shared typed observations and a reusable local image and text encoder. A warm session must keep verified model identity, release resources on Stop and pass matched [measurements](BENCHMARKS.md). In parallel, extend the three direct folder intents with a preview of a selected Shelf item in Batch. Approval and independent output verification stay separate.
 
-[Project Oracle](PROJECT-ORACLE.md) will apply the existing perception and semantic work to selected windows. Qualify observation and reconciliation, then compare bounded proposals before authorizing any interaction. Keep private adapters separate from the shared runtime.
+[Project Oracle](PROJECT-ORACLE.md) now reads selected windows, and [the solo lab](PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) has observed final results on two supported exercises. Next, measure recognition on varied terrain and changing zoom, recover from menus that stall and compare adaptive plans against the same recorded inputs. Keep unfamiliar fields read-only until their boundaries, inventory and effects have independent checks.
 
 ## Architecture milestones
 

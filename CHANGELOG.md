@@ -1,5 +1,11 @@
 ## Unreleased
 
+### 0.7.1 Beta 1
+
+- Moved the native package, Studio and StudioHost to 0.7.1 Beta 1. The title now identifies the running application independently of the original installer stamp. Windows Preview 6 remains the published alpha.
+- Added the [Game X case study](docs/PROJECT-ORACLE.md#from-one-scan-to-a-verified-result), [three native timings](docs/benchmarks/game-x-strategy-windows.json) and a withheld request. Individual observations cover two calibrated exercises.
+- Project Oracle can surface coherent movement of visible text rows. In Strategy Games a zoom step clears the previous field and its age before a rescan.
+
 - [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) now shows decision source, relative route costs and observed deployment progress in Live view. Review scans replays local field estimates separately, when available. The read-only [Rust field study](docs/BENCHMARKS.md#field-observations-without-an-exercise-label) adds scenery controls and a bounded comparison on two private sequences. It grants no additional control.
 
 - Added one-shot [Bridge practice](docs/MCP.md#one-private-practice) for enrolled Strategy Games labs. Studio owns execution after acceptance, verifies receipts locally and marks interrupted requests unresolved. Existing manual checks and history stay separate.

@@ -76,6 +76,10 @@ For [Find a field](PROJECT-ORACLE.md#find-a-field), score selection separately f
 
 ### Private solo study
 
+**Three recorded decisions.** See the [Game X case study](PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) and [machine-readable observations](benchmarks/game-x-strategy-windows.json). These are selected runs on different builds, with different elapsed-time boundaries. They cannot establish a typical latency or a win rate.
+
+On Studio `4421087` with private controller 0007, a repeat from the result screen found 19 entries, ranked **721** sets in **31.943 ms**, then selected three groups. It observed 59 of 59 changes and confirmed a 100% three-star final. Worker observation lasted 87.337 s. The peak sampled working-set sum reached 298.9 MiB. This was the one automatic final among four diagnostic requests across changing controller versions. Two other visible wins needed manual result checks and one request stopped before deployment.
+
 **Installed Studio `6ceb1da` · private profile 0008 · 16 December 2026.** One supervised **Auto-detect → Rust only → Scan & Battle** request reached an automatic 100% three-star final on the ground exercise. The operator reported the home screen at the start. The controller chose one group from costs 338, 386 and 449. Studio observed 26 of 26 deployment changes. The final and attempt records matched by ID. There was no manual result check or tactical guidance from the engineering client. The build did not independently count human interventions. One calibrated exercise cannot establish an unseen-layout success rate.
 
 The attempt took 207.594 s in Studio. Native interpretation and ranking for 981 initial combinations took 16.724 ms. The first observed capture worker appeared 10.140 s after the profile process started. Across 523 samples the peak simultaneous sum of Studio and observed workers was 267.0 MiB and sampled CPU time was 46.31 s. Sampling can miss short-lived processes and counts shared resident pages per process. The game is excluded. This measurement predates the Bridge change.

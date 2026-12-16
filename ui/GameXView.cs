@@ -427,7 +427,13 @@ public sealed partial class StudioWindow
                 DrawField(update.Map, true);
                 steps.Text = "Checking the lineup and entry points…";
             }
-            if (update.Kind == "widen") steps.Text = update.Text;
+            if (update.Kind == "widen")
+            {
+                // A wheel gesture can change the camera. Never leave the old
+                // outline on the operator's panel while waiting for a rescan.
+                DrawField();
+                steps.Text = update.Text;
+            }
             if (update.Kind == "board")
             {
                 DrawField(update.Map);
@@ -547,6 +553,7 @@ public sealed partial class StudioWindow
                 operation.Observe(update);
                 lastEvent = clock.ElapsedMilliseconds;
                 if (update.Kind is "board" or "outline") lastScan = lastEvent;
+                if (update.Kind == "widen") lastScan = -1;
                 signal.Text = "Just updated";
                 hasPlan |= update.Kind is "plan" or "ranked";
                 fullMap |= update.Kind == "board";

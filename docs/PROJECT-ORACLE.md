@@ -1,8 +1,31 @@
 # Project Oracle
 
-Project Oracle is ReflexCore's experimental research initiative for embodied artificial intelligence, multimodal perception, spatial reasoning, counterfactual planning, verified interaction and continual learning in controlled, authorized digital environments.
+Project Oracle studies a practical question for software testing. Can a local agent watch a changing screen, choose a useful action and show the evidence for its result? The read-only viewer is part of the Beta source. The separate [Strategy Games](#strategy-games) experiment requires a private profile.
 
-The first question is practical. Can a modest Windows PC show an operator what an agent is actually seeing, indicate when that view stops being current and release the source on Stop?
+## From one scan to a verified result
+
+**How much strategy can a PC evaluate before the screen changes?** In three recorded Game X practice observations, the local Rust planner evaluated **721, 981 and 1,175 candidate entry combinations**. Each pass took **under 120 ms** after reading its frame. These are three individual measurements across different builds. Each count describes alternative ways to approach one field. No full battle was simulated for each candidate.
+
+| Private lab observation | Candidates | Native time | What happened next |
+|---|---:|---:|---|
+| Air, repeat from a result screen | 721 | 31.943 ms | Three groups selected. 59 of 59 deployment changes observed. Three stars, 100%. |
+| Ground, installed Studio | 981 | 16.724 ms | One group selected. 26 of 26 deployment changes observed. Three stars, 100%. |
+| Air, earlier local model experiment | 1,175 | 117.036 ms | Two fronts selected. 59 changes observed. The result protocol reported three stars, 100%. |
+
+### One decision in detail
+
+In the ground run, the agent compared one, two and three groups. Their costs were **338**, **386** and **449**. The first route won by 48 cost units. The score reflects spacing, coverage and approach distance. It cannot predict a win percentage.
+
+1. **Observe.** Read the field boundary, visible landmarks and available lineup. An incomplete view can stop the attempt.
+2. **Choose.** Rust ranks candidate groups locally. The ground run used Rust alone. The earlier air run also asked one local model to choose a high-level option.
+3. **Check the effects.** Compare expected deployment changes with fresh observations. Keep the final score separate from the last in-battle reading.
+4. **Account for the whole run.** The installed ground attempt took **207.594 seconds**. Its native ranking pass took **16.724 milliseconds**. The earlier air model request alone took **12.12 seconds**, including model loading.
+
+The QA use case is visible in the failures. One earlier attempt showed a winning result but the automatic final reader missed it. Another stopped when the screen changed. A dashboard that counts only wins would hide both defects. [Timings and failed attempts](BENCHMARKS.md#private-solo-study) · [Measurements in JSON](benchmarks/game-x-strategy-windows.json) · [Unfamiliar fields](BENCHMARKS.md#field-observations-without-an-exercise-label)
+
+**Scope.** These selected runs cover two calibrated exercises on a supervised Windows lab PC. The study also compared proposals on two unfamiliar recordings without acting. There is no measured win rate on random layouts, cross-game transfer claim or neural weight update. Public code includes [geometry and timing tests](../tests/strategy_observer.rs). The private adapter, game assets, credentials and recordings are excluded.
+
+**Independent research.** Game X is an alias for an operator-selected laboratory task. Results describe the observed session only. The project makes no claim of publisher endorsement or permission to automate a third-party service.
 
 ## Observe a window
 
@@ -12,7 +35,7 @@ Use the development build of **Studio → Project Oracle** on a Windows desktop 
 2. Select its process, window handle and client size. Different windows can belong to the same process. Leave observation off if the source is ambiguous.
 3. Choose **Start observation**. Watch the preview, frame age, generation, sequence and client-to-frame scale. The resource line measures the capture worker. The Studio footer reports system usage.
 4. Turn on **Read text** to outline possible words in the current picture. Try **Light on dark** for bright lettering on a textured background. These controls affect only observation. Text and boxes may disappear when a region changes or expires.
-5. Choose **World State** beside the text controls to inspect the position of each current word. A repeat means the spelling and location matched unambiguously on consecutive readings. A possible interruption clears continuity. Reconnect manually if appropriate.
+5. Choose **World State** to compare readings. A repeat needs matching spelling and location. A movement hint requires at least two distinct, visible rows to move vertically together. Repeated buttons and changing counters cannot establish a scroll. The hint describes content direction, which can differ from wheel direction. An interruption clears continuity.
 6. For tiny bright labels such as **x27** or **82%**, try **Small counters**. It reads only marked quantities and percentages. Compare the boxes with the original picture. Turn the option off to see ordinary words and interruption hints again. Leave **Light on dark** off for normal dialog text.
 7. Choose **Stop observation** to clear the picture and release capture. Leaving the page, minimizing or closing Studio stops it too. Reselect a replaced window explicitly.
 
@@ -48,6 +71,8 @@ Only a PC with the enrolled Game X lab profile can run this experiment. Preview 
 
 **Reading a run.** The highlighted step follows accepted session events. In **Logic**, compare the chosen group count with the closest competing cost. Lower costs rank first. The model can choose a higher-cost alternative. The bar counts visible deployment changes. A planned wave adds nothing to it. An early ending can leave part of the bar empty even after a confirmed win. Only the final screen settles a score.
 
+**Wheel behavior in the lab.** Before starting, scroll over the list in short steps and watch for different headings. Over a field the wheel can change zoom. Wait for a stable view with the outer boundary visible. During an automated zoom step Studio hides the previous outline and scan age until a new reading arrives. The separate World State hint does not drive the private controller.
+
 **Review without control.** If the lab has a local observation excerpt, select **Review scans** instead. Pick a scan and playback speed (0.5× to 4×), pause or restart it. Toggle the edge, coarse texture features and proposed approaches. The circles and reserve split describe one geometric proposal. Features have no confirmed building types. Scans are separate from practice history, carry no image or game result and cannot start a run. Opening Live view or starting a request closes the recording.
 
 The [field study](BENCHMARKS.md#field-observations-without-an-exercise-label) evaluates unfamiliar layouts offline. Only the two supported exercises can run under the existing private profile. An unknown screen can still stop a live request before a plan.
@@ -58,7 +83,7 @@ The [field study](BENCHMARKS.md#field-observations-without-an-exercise-label) ev
 
 **Rust only** skips inference and uses the lowest current route cost. With the switch off, the local model can choose among three alternatives. If it is unavailable or its proposal is late or invalid, the controller can fall back to local ranking. Cancellation takes precedence. Live view identifies the chosen source. Lower route costs rank first under the planner's heuristics. Scores are not win probabilities.
 
-**Reading a run.** The combination count is the number of candidate entry groups ranked against one scan. Native time includes field interpretation and ranking after the frame is read. It excludes capture, process launch, model calls and execution. The last event timer reflects Studio updates, which can be sparse during a battle. The field diagram remains the last complete observation. A missing final screen, manual interruption or incomplete deployment is visible separately. Only a compatible profile that recognizes an explicit defeat can report a zero-star final.
+**Reading the numbers.** The native timer starts after the frame is read. It includes field interpretation and ranking. Capture, process launch, model calls and execution have separate costs. Session updates can be sparse during a battle. The diagram keeps the last scan. Only a compatible profile that recognizes an explicit defeat can report a zero-star final.
 
 **Start from a local client.** With MCP on, choose **Allow Bridge once**. This grants one Rust-only request for the selected exercise and window for 90 seconds. Use [submit_practice](MCP.md#one-private-practice). If you copied the request or switched windows, return and choose **Start request**. You can close the requesting client after acceptance. Keep Strategy Games open. **Stop** revokes a pending permission or stops the running worker.
 

@@ -50,7 +50,7 @@ The native runtime records eligible verified outcomes and can use existing route
 
 ## Is ReflexCore autonomous enough for unattended production use?
 
-The Windows preview is an early alpha for supervised use. Use supported workflows and review the displayed outcome. Foreground operations depend on a correctly focused owned window and can stop if it changes. General-purpose unattended execution remains a roadmap objective. [Studio guide](STUDIO.md) · [Roadmap](ROADMAP.md) · [Audit register](audit/FINDINGS.json)
+The downloadable Windows Preview 6 remains an unsigned alpha. The current source and Studio development line are **0.7.1 Beta 1**. There is no Beta installer yet. The [private strategy research](PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) requires separate lab access. Both channels are supervised. [Capabilities by build](FEATURES.md) · [Audit register](audit/FINDINGS.json)
 
 ## What is the difference between Studio, MCP and Intelligence Bridge?
 

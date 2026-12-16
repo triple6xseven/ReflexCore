@@ -4,6 +4,9 @@
 use super::{labels::Label, FrameObservation, Geometry, MAX_AGE_100NS};
 use serde::Serialize;
 
+#[path = "row_motion.rs"]
+mod row_motion;
+
 const COLS: usize = 16;
 const ROWS: usize = 12;
 const TILES: usize = ROWS * COLS;
@@ -150,6 +153,8 @@ pub(super) struct Delta {
     cue: Option<Cue>,
     cue_word: Option<u8>,
     changed_tiles: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    row_motion: Option<row_motion::RowMotion>,
     unmatched: Option<u8>,
     #[serde(skip)]
     partial_input: bool,
@@ -245,6 +250,7 @@ impl Layout {
             partial_input: partial,
             boundary: Boundary::First,
             changed_tiles: None,
+            row_motion: None,
             unmatched: None,
             anchors,
             fields: Vec::new(),
@@ -286,6 +292,9 @@ impl Layout {
         };
         if result.boundary == Boundary::Compared {
             result.previous = Some(last.sequence);
+            // Report motion independently from identity. A displaced word
+            // never inherits the authority of an old, stationary target.
+            result.row_motion = row_motion::estimate(&old.labels, labels, packet.size.height);
             let mut reused = 0;
             for (i, label) in labels.iter().enumerate() {
                 if let Some(j) = unique_match(&old.labels, label) {
@@ -417,6 +426,44 @@ mod tests {
         let frame = observed(1);
         let (delta, tiles) = Layout::compare(None, frame, DARK, &labels, false, partial);
         Layout::retain(frame, delta, labels, false, tiles)
+    }
+
+    #[test]
+    fn list_motion_requires_two_unique_rows_in_the_same_fresh_view() {
+        let rows = |shift: u32, other: u32| {
+            vec![
+                word(10, 4, "Title"),
+                word(8, 24 + shift, "Lake"),
+                word(8, 52 + other, "Peak"),
+                word(80, 52 + other, "Start"),
+                word(80, 24 + shift, "Start"),
+            ]
+        };
+        let old = start(rows(0, 0), false);
+        let compare = |seq, labels: &[Label], partial| {
+            Layout::compare(Some(&old), observed(seq), DARK, labels, false, partial).0
+        };
+        let moved = rows(14, 15);
+        let delta = compare(2, &moved, false);
+        let hint = delta.row_motion.unwrap();
+        assert_eq!((hint.dy, hint.upper, hint.lower), (14, 2, 3));
+        assert_eq!(delta.anchors[0].seen, 2);
+        assert_eq!(delta.anchors[1].seen, 1);
+        assert_eq!(
+            row_motion::estimate(&moved, &old.labels, 96).unwrap().dy,
+            -14
+        );
+        for invalid in [rows(0, 0), rows(1, 1), rows(12, 0), rows(7, 19)] {
+            assert!(compare(2, &invalid, false).row_motion.is_none());
+        }
+        let mut scaled = rows(15, 15);
+        scaled[2].right += 8;
+        assert!(compare(2, &scaled, false).row_motion.is_none());
+        assert!(compare(3, &moved, false).row_motion.is_none());
+        assert!(compare(2, &moved, true).row_motion.is_none());
+        let mut prompt = moved;
+        prompt.push(word(30, 62, "Reconnect"));
+        assert!(compare(2, &prompt, false).row_motion.is_none());
     }
 
     #[test]
