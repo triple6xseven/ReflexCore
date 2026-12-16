@@ -1,0 +1,267 @@
+//! Local, precommitted five-second forecasts of one visible HUD percentage.
+//! Nothing here identifies an actor, attributes an effect or settles a result.
+use super::{field_context::Scene, strategy::timeline::Phase, Delta, Label, Packet};
+use serde::Serialize;
+
+const HORIZON: u64 = 5_000;
+const LATEST: u64 = HORIZON + 650;
+const MAX_PAIR_GAP: u64 = 1_300;
+
+#[derive(Debug, Serialize)]
+pub(super) struct Meter {
+    // One-based caption and value references into the same validated frame.
+    labels: [u8; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    window: Option<Window>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Window {
+    start: u8,
+    base: u8,
+    elapsed_ms: u16,
+    ahead_ms: u16,
+    pace: u8,
+    hold: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prior: Option<Check>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Check {
+    start: u8,
+    pace: u8,
+    hold: bool,
+    observed: u8,
+    elapsed_ms: u16,
+}
+
+#[derive(Default)]
+pub(super) struct Watch(Option<Series>);
+
+type Track = (u64, u8);
+
+struct Series {
+    caption: [Track; 2],
+    last: u64,
+    latest: u8,
+    since: u64,
+    start: u8,
+    frozen: Option<Window>,
+}
+
+impl Series {
+    fn new(caption: [Track; 2], at: u64, value: u8) -> Self {
+        Self {
+            caption,
+            last: at,
+            latest: value,
+            since: at,
+            start: value,
+            frozen: None,
+        }
+    }
+
+    fn observe(&mut self, caption: [Track; 2], at: u64, value: u8) -> Option<Window> {
+        if self.caption != caption
+            || at <= self.last
+            || at - self.last > MAX_PAIR_GAP
+            || value < self.latest
+            || at - self.since > LATEST
+        {
+            *self = Self::new(caption, at, value);
+            return None;
+        }
+        let elapsed = at - self.since;
+        self.last = at;
+        self.latest = value;
+        if elapsed >= HORIZON {
+            // Score the forecasts made at the PREVIOUS boundary, including the
+            // alternative we did not choose. Never move the prediction forward.
+            let prior = self.frozen.map(|w| Check {
+                start: self.start,
+                pace: w.pace,
+                hold: w.hold,
+                observed: value,
+                elapsed_ms: elapsed as u16,
+            });
+            let hold = prior.is_some_and(|p| {
+                let steady = value.abs_diff(p.start);
+                let moving = value.abs_diff(p.pace);
+                steady < moving || (steady == moving && p.hold)
+            });
+            let gain = (u64::from(value - self.start) * HORIZON + elapsed / 2) / elapsed;
+            self.frozen = Some(Window {
+                start: self.start,
+                base: value,
+                elapsed_ms: elapsed as u16,
+                ahead_ms: HORIZON as u16,
+                pace: (u64::from(value) + gain).min(100) as u8,
+                hold,
+                prior,
+            });
+            self.since = at;
+            self.start = value;
+        }
+        // A 100% in-battle label is still not a verified final. Never predict
+        // another interval at the upper limit.
+        self.frozen.filter(|_| value < 100).map(|w| Window {
+            ahead_ms: (HORIZON - (at - self.since)) as u16,
+            ..w
+        })
+    }
+}
+
+// One heading in the lower right, one unambiguous counter beneath it.
+// The ordinal is not stable across readings. The caption tracks must be.
+fn locate(packet: Packet, labels: &[Label], delta: &Delta) -> Option<([usize; 3], [Track; 2], u8)> {
+    let h = packet.size.height;
+    let w = packet.size.width;
+    let mut headings = labels.iter().enumerate().filter_map(|(i, b)| {
+        let j = delta.previous_word(i)?;
+        let a = &labels[j];
+        (a.text.eq_ignore_ascii_case("overall")
+            && b.text.eq_ignore_ascii_case("damage")
+            && a.left * 3 >= 2 * w
+            && a.top * 2 >= h
+            && b.bottom * 10 < 9 * h)
+            .then_some((j, i))
+    });
+    let (a, b) = headings.next()?;
+    if headings.next().is_some() {
+        return None;
+    }
+    let bottom = labels[a].bottom.max(labels[b].bottom);
+    let mut nearby = labels.iter().enumerate().filter(|(_, l)| {
+        l.top >= bottom
+            && (l.top - bottom) * 10 <= h
+            && l.left * 3 >= 2 * w
+            && l.bottom * 10 <= 9 * h
+            && l.text.contains('%')
+    });
+    let (i, label) = nearby.next()?;
+    let center = label.left + label.right;
+    if nearby.next().is_some() || center < 2 * labels[a].left || center > 2 * labels[b].right {
+        return None;
+    }
+    let digits = label.text.strip_suffix('%')?;
+    if !(1..=3).contains(&digits.len())
+        || (digits.len() > 1 && digits.starts_with('0'))
+        || !digits.bytes().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let value = digits.parse::<u8>().ok().filter(|n| *n <= 100)?;
+    Some(([a, b, i], [delta.track(a)?, delta.track(b)?], value))
+}
+
+impl Watch {
+    pub(super) fn observe(
+        &mut self,
+        scene: Scene,
+        words: &[u8],
+        packet: Packet,
+        labels: &[Label],
+        delta: &Delta,
+        clock: Phase,
+    ) -> Option<Meter> {
+        // A witnessed opening is necessary for a forecast. A late attachment
+        // can still report a repeated current reading without inferred time.
+        if scene != Scene::Battle
+            || !matches!(clock, Phase::Battle | Phase::Invalid)
+            || words.len() != 2
+            || !words.iter().all(|&n| delta.repeated(usize::from(n - 1)))
+        {
+            self.0 = None;
+            return None;
+        }
+        let Some((ids, caption, value)) = locate(packet, labels, delta) else {
+            self.0 = None;
+            return None;
+        };
+        if !delta.repeated(ids[2]) {
+            // The first frame of a changed percentage is not a measurement.
+            // Retain a possible comparison only over a short confirmation gap.
+            return None;
+        }
+        let at = packet.captured as u64 / 10_000;
+        let window = if clock == Phase::Battle {
+            match &mut self.0 {
+                Some(track) => track.observe(caption, at, value),
+                None => {
+                    self.0 = Some(Series::new(caption, at, value));
+                    None
+                }
+            }
+        } else {
+            self.0 = None;
+            None
+        };
+        Some(Meter {
+            labels: ids.map(|i| (i + 1) as u8),
+            window,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const KEY: [Track; 2] = [(1, 2), (1, 3)];
+
+    #[test]
+    fn compare_frozen_choices_then_change_only_the_next_forecast() {
+        let mut series = Series::new(KEY, 0, 10);
+        for sec in 1..5 {
+            assert!(series.observe(KEY, sec * 1000, 11).is_none());
+        }
+        let w = series.observe(KEY, 5000, 20).unwrap();
+        assert_eq!((w.start, w.base, w.pace, w.hold), (10, 20, 30, false));
+        assert!(w.prior.is_none());
+        for sec in 6..10 {
+            let frozen = series.observe(KEY, sec * 1000, 21).unwrap();
+            assert_eq!(frozen.pace, 30);
+            assert_eq!(frozen.ahead_ms as u64, 10000 - sec * 1000);
+        }
+        let w = series.observe(KEY, 10000, 22).unwrap();
+        let scored = w.prior.unwrap();
+        assert_eq!((scored.start, scored.pace, scored.observed), (20, 30, 22));
+        assert_eq!((w.hold, w.base, w.pace), (true, 22, 24));
+        for sec in 11..15 {
+            series.observe(KEY, sec * 1000, 23);
+        }
+        let next = series.observe(KEY, 15000, 24).unwrap();
+        assert!(next.prior.unwrap().hold);
+        assert!(!next.hold);
+        assert_eq!(next.pace, 26);
+    }
+
+    #[test]
+    fn no_backfill_on_a_gap_regression_overshoot_or_caption_change() {
+        for (at, value, track) in [
+            (5000, 31, KEY),
+            (6301, 31, KEY),
+            (5500, 19, KEY),
+            (5500, 30, [(3, 2), (3, 3)]),
+            (5500, 100, KEY),
+        ] {
+            let mut s = Series::new(KEY, 0, 10);
+            for sec in 1..=4 {
+                s.observe(KEY, sec * 1000, 15);
+            }
+            assert!(s.observe(KEY, 5000, 20).is_some());
+            assert!(s.observe(track, at, value).is_none());
+        }
+        let mut s = Series::new(KEY, 0, 60);
+        for t in (1000..=4000).step_by(1000) {
+            s.observe(KEY, t, 70);
+        }
+        let f = s.observe(KEY, 5200, 95).unwrap();
+        assert_eq!(f.pace, 100);
+        for t in (6200..=10200).step_by(1000).take(4) {
+            s.observe(KEY, t, 97);
+        }
+        s.observe(KEY, 9800, 98);
+        assert!(s.observe(KEY, 10900, 99).is_none());
+    }
+}

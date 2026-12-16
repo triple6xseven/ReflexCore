@@ -174,6 +174,13 @@ impl Delta {
         self.boundary == Boundary::Compared && self.anchors.get(index).is_some_and(|a| a.seen > 1)
     }
 
+    pub(super) fn track(&self, index: usize) -> Option<(u64, u8)> {
+        self.repeated(index).then(|| {
+            let a = self.anchors[index];
+            (a.first, a.ordinal)
+        })
+    }
+
     pub(super) fn prompt_word(&self) -> Option<u8> {
         self.cue_word
     }
