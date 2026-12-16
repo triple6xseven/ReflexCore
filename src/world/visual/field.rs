@@ -28,6 +28,21 @@ struct Comparison {
     single: [u32; 2],
     beam: [u32; 2],
     selected: [u32; 2],
+    // Optional on ROW2. Older clients keep the pre-recovery comparison.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery: Option<Recovery>,
+}
+
+#[derive(Serialize)]
+struct Recovery {
+    features: u8,
+    held: u8,
+    initial: u8,
+    covered: u8,
+    compared: u8,
+    fallback: [u8; 3],
+    shares: [u8; 4],
+    work: [u32; 2],
 }
 
 impl Study {
@@ -67,11 +82,23 @@ impl Study {
         let estimates = projection.map(|p| Comparison {
             reviewed: p.reviewed,
             limited: p.capped,
-            retained: p.retained,
-            shares: p.selected.shares,
+            retained: p.base_retained,
+            shares: p.support.map_or(p.selected.shares, |s| s.original),
             single: [p.greedy.nominal, p.greedy.slow],
             beam: [p.beam.nominal, p.beam.slow],
-            selected: [p.selected.nominal, p.selected.slow],
+            selected: p
+                .support
+                .map_or([p.selected.nominal, p.selected.slow], |s| s.ordinary),
+            recovery: p.support.map(|s| Recovery {
+                features: s.features,
+                held: s.held,
+                initial: s.initial,
+                covered: s.protected,
+                compared: s.compared,
+                fallback: s.fallback,
+                shares: p.selected.shares,
+                work: [p.selected.nominal, p.selected.slow],
+            }),
         });
         Field { state, estimates }
     }

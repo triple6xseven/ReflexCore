@@ -65,6 +65,17 @@ foreach($bad in @($proof.Replace('GX1','GX2'),$proof.Replace(' 3 ',' 4 '),$proof
     $proof.Replace($choice.Item2,('0'*64)),($proof+' '),($proof.Substring(0,125)+'!'+$proof.Substring(126)))){
     Assert-Rejection {$verify.Invoke($null,@($bad))}
 }
+foreach($part in 1..4){
+    $probe=New-Request Check
+    foreach($step in 1..$part){Send-Receipt $probe "phase $step"|Out-Null}
+    $halt=Send-Receipt $probe 'blocked 0'
+    $reason=$event.GetField('Text',$instance).GetValue($halt)
+    if($event.GetField('Numbers',$instance).GetValue($halt)[0] -ne 94 -or
+        $reason -notlike @('*before capture*','*reader did not finish*','*Capture did not finish*','*screen recognition*')[$part-1]){
+        throw 'A stopped worker lost its last stage or looked successful.'
+    }
+    Assert-Rejection { Send-Receipt $probe 'done' }
+}
 foreach($mode in 'Check','Plan','Play','Again','Find','Open'){
     $probe=New-Request $mode
     Assert-Rejection { Send-Receipt $probe 'phase 2' }

@@ -4,6 +4,9 @@
 use super::planner::{friction, Choice, Plan};
 use super::{dist, site_xy, Blob, Evidence, Point, Site};
 use std::time::{Duration, Instant};
+#[path = "support.rs"]
+mod support;
+pub use support::Support;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Projection {
@@ -17,8 +20,11 @@ pub struct Projection {
 pub struct Outlook {
     pub greedy: Projection,
     pub beam: Projection,
+    /// Fastest robust route before retention and recovery.
     pub robust: Projection,
     pub selected: Projection,
+    pub support: Option<Support>,
+    pub base_retained: bool,
     pub retained: bool,
     pub reviewed: u16,
     pub capped: bool,
@@ -31,6 +37,14 @@ struct Loss {
     tail: u32,
     normal: u32,
     area: u32,
+}
+
+#[derive(Default)]
+struct Rollout {
+    end: u32,
+    area: u32,
+    covered: u8,
+    first: [Option<u32>; 3],
 }
 
 struct Model {
@@ -71,12 +85,18 @@ impl Model {
 
     // Each group advances from its last serviced feature. Reserve a destination
     // once, so several groups cannot all receive credit for the same work.
-    fn finish(&self, plan: &Plan, rough: bool, late: Option<usize>) -> (u32, u32) {
+    fn run(
+        &self,
+        plan: &Plan,
+        rough: bool,
+        late: Option<usize>,
+        fault: Option<support::Stall>,
+    ) -> Rollout {
         let mut from = plan.at.map(|x| self.n.saturating_add(x));
+        let mut shares = plan.shares;
+        let mut result = Rollout::default();
         let mut ready = [0u32, 12, 24];
         let mut remaining = (1u128 << self.n) - 1;
-        let mut area = 0;
-        let mut finished = 0;
         // A group keeps its next nearest patch until another group claims
         // it. The earliest arrival wins, not simply the first idle group.
         let mut next = [None; 3];
@@ -88,9 +108,27 @@ impl Model {
                 .min()
                 .unwrap();
         }
+        if let Some(s) = fault {
+            let i = s.lost;
+            if let Some(front) = s.reinforce {
+                // The original group does no work. Its replacement can spend
+                // only the held share, after the expected progress deadline.
+                ready[i] = s.release;
+                from[i] = from[front];
+                shares[i] = plan.reserve;
+            } else {
+                shares[i] = 0;
+                if plan.count == 1 {
+                    return result;
+                }
+            }
+        }
         while remaining != 0 {
             let mut first = (u32::MAX, usize::MAX, usize::MAX);
             for g in 0..plan.count {
+                if shares[g] == 0 {
+                    continue;
+                }
                 let (travel, dst) = *next[g].get_or_insert_with(|| {
                     let start = from[g] * self.n;
                     let mut candidates = remaining;
@@ -105,6 +143,11 @@ impl Model {
                 first = first.min((ready[g] + u32::from(travel), g, dst));
             }
             let (arrival, g, dst) = first;
+            // Subsequent arrivals cannot precede this one. Stop a stalled
+            // rollout as soon as the shared work budget has expired.
+            if fault.is_some_and(|s| arrival >= s.horizon) {
+                break;
+            }
             for x in &mut next[..plan.count] {
                 if x.is_some_and(|(_, i)| i == dst) {
                     *x = None;
@@ -114,27 +157,35 @@ impl Model {
             from[g] = dst;
             // Relative service cost, not a prediction of game damage.
             let load = u32::from(self.work[dst]) * 100;
-            let available = u32::from(plan.shares[g]);
+            let available = u32::from(shares[g]);
             ready[g] = arrival + load.div_ceil(available);
-            finished = finished.max(ready[g]);
-            area += ready[g];
+            result.first[g].get_or_insert(ready[g]);
+            result.end = result.end.max(ready[g]);
+            result.area += ready[g];
+            if fault.is_some_and(|s| ready[g] <= s.horizon) {
+                result.covered += 1;
+            }
         }
-        (finished, area)
+        result
     }
 
     fn evaluate(&self, plan: &Plan, expired: &impl Fn() -> bool) -> Option<Loss> {
         if expired() {
             return None;
         }
-        let (normal, area) = self.finish(plan, false, None);
-        let mut tail = normal;
+        let baseline = self.run(plan, false, None, None);
+        let mut tail = baseline.end;
         for late in std::iter::once(None).chain((0..plan.count).map(Some)) {
             if expired() {
                 return None;
             }
-            tail = tail.max(self.finish(plan, true, late).0);
+            tail = tail.max(self.run(plan, true, late, None).end);
         }
-        (!expired()).then_some(Loss { tail, normal, area })
+        (!expired()).then_some(Loss {
+            tail,
+            normal: baseline.end,
+            area: baseline.area,
+        })
     }
 }
 
@@ -250,15 +301,27 @@ impl Evidence {
         let retained = prior.filter(|(loss, _)| {
             loss.tail * 95 <= selected.0.tail * 100 && loss.normal * 95 <= selected.0.normal * 100
         });
-        let choice = retained.unwrap_or(selected);
+        let initial = retained.unwrap_or(selected);
+        // Use the ordinary one-group completion as one common horizon.
+        // A fast or slow proposal cannot change its own scoring deadline.
+        let recovery = model.adapt(initial, selected.0, &evaluated, first.normal, &expired);
+        let (choice, support) = match recovery {
+            Some((plan, response)) => (plan, Some(response)),
+            None => {
+                capped = true;
+                (initial, None)
+            }
+        };
         Some((
             Outlook {
                 greedy: describe(greedy, first, &self.sites),
                 beam: describe(beam, normal, &self.sites),
                 robust: describe(selected.1, selected.0, &self.sites),
                 selected: describe(choice.1, choice.0, &self.sites),
-                retained: retained.is_some(),
-                reviewed: evaluated.len() as u16,
+                support,
+                base_retained: retained.is_some(),
+                retained: retained == Some(choice),
+                reviewed: evaluated.len() as u16 + u16::from(support.is_some_and(|s| s.extra)),
                 capped,
             },
             choice.1,

@@ -189,6 +189,11 @@ fn forecast_rechecks_each_approach_and_does_not_spend_the_reserve() {
     assert!(p.robust.slow <= p.beam.slow.min(p.greedy.slow));
     assert!(p.robust.nominal <= p.robust.slow);
     assert_eq!(p.selected.shares.iter().sum::<u8>(), 100);
+    let support = p.support.unwrap();
+    assert!(support.protected >= support.held.max(support.initial));
+    assert!(support.protected <= support.features);
+    assert!(support.compared > 0 && support.compared <= 6);
+    assert_eq!(support.ordinary, [p.robust.nominal, p.robust.slow]);
     assert!(p.selected.shares[3] >= 10);
     assert_eq!(p.beam.shares, base.shares());
     assert_eq!(p.selected, p.robust);
@@ -233,7 +238,9 @@ fn a_second_approach_in_the_same_sector_gets_a_forward_comparison() {
         if seq == 3 {
             assert_eq!(e.sectors(), 1);
             let p = p.unwrap();
-            assert_eq!(p.reviewed, 2);
+            // Two distinct entries and the other reserve size at the winner.
+            assert_eq!(p.reviewed, 3);
+            assert_eq!(p.support.unwrap().original[1], 0);
             assert_eq!(p.selected.shares[1], 0);
         }
     }

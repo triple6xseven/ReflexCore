@@ -370,13 +370,16 @@ static class OracleObservationFixture
             compare.IsChecked = true;
             child.StandardInput.WriteLine("routes");
             try { await Until(() => forecast.IsVisible && forecast.Text.Contains("Estimated work") &&
-                forecast.Text.Contains("Reserve") && forecast.Text.Contains("Delayed"), "No comparison"); }
+                forecast.Text.Contains("Reserve") && forecast.Text.Contains("Delayed") &&
+                forecast.Text.Contains("One group stalled") && forecast.ToolTip is string details &&
+                details.Contains("If group 1 stalls"), "No reserve comparison"); }
             catch (TimeoutException ex) { throw new Exception(forecast.Text + " " + Named<TextBlock>("OCR status").Text, ex); }
             Require(!small.IsEnabled && stop.IsEnabled, "Conflicting observation modes or Stop unavailable");
             Require(image.ActualWidth >= 90, $"Comparison displaced the preview ({image.ActualWidth} x {image.ActualHeight})");
             compare.IsChecked = false;
             Require(small.IsEnabled, "Could not return to counters");
-            Require(forecast.Text.Length == 0 && forecast.Visibility == Visibility.Collapsed, "Stale comparison");
+            Require(forecast.Text.Length == 0 && forecast.Visibility == Visibility.Collapsed &&
+                forecast.ToolTip == null, "Stale comparison");
             compared = true;
             child.StandardInput.WriteLine("next");
             await Until(() => Reading("PAUSED", "938", 98, 174) && !locations.Text.Contains("RECONNECT") &&

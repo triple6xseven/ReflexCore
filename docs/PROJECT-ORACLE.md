@@ -64,9 +64,13 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 **Compare routes** is available under **Project Oracle → Read text** for a selected 16:9 view. The optional ROW2 request reuses the same frame and worker. It compares a one-group baseline, beam search and a rechecked split under delayed movement. The result is relative work over visible features. Nothing here identifies units, predicts stars or issues input. ROW1 and FS01 keep their existing formats.
 
+**One group stalled** asks how much of the field the plan could still cover if one group made no progress. The deadline is the same one-group baseline for every proposal. Hover over the estimate to see the response for each group. A change must improve worst-case coverage and add at most 5% to both ordinary and delayed work. The observer never deploys the reserve.
+
 **Plan only** and **Scan & Battle** compare the current plan with up to 16 recent results per exercise. A median needs at least three matching final screens with linked requests, attempts and scores. The live pace estimate uses recent damage changes after confirmed deployments. It expires on interruptions, a new wave or 12 seconds without a new damage reading. It assumes the observed pace continues. A full-clear estimate has no authority to mark a battle complete.
 
 With **Rust only** off, Studio prefers the local model. It can select Rust before a run if the last three trials of each planner form three matched pairs for this profile and exercise. Rust must win every comparison on stars then damage, with at least one star advantage. Fallbacks and incomplete pairs cannot justify a switch. Auto requires support on both exercises. This selects a planner from past outcomes. The controller still scans the current field. No action sequence is replayed.
+
+**GX-94** means the worker stopped without a specific error code. If Studio says it stopped before capture, no field reached the planner. Check the private session and choose **Scan only**. Never repeat a deployment on the strength of a missing result.
 
 Only a PC with the enrolled Game X lab profile can run this experiment. Preview 6 and the public checkout do not include the adapter. The ordinary **Project Oracle** page remains read-only.
 
