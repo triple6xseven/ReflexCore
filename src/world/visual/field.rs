@@ -5,8 +5,10 @@ use super::{Delta, Label, Packet};
 mod field_context;
 #[path = "field_progress.rs"]
 mod field_progress;
-pub(super) use field_progress::read_missing_value;
+#[path = "field_slots.rs"]
+mod field_slots;
 use field_context::{Context, Scene};
+pub(super) use field_progress::read_missing_value;
 use serde::Serialize;
 
 #[path = "../../../games/strategy/lib.rs"]
@@ -19,6 +21,7 @@ pub(super) struct Study {
     observer: strategy::Observer,
     clock: strategy::timeline::Clock,
     progress: field_progress::Watch,
+    slots: field_slots::Watch,
     generation: u64,
 }
 
@@ -77,6 +80,7 @@ impl Study {
     pub(super) fn gap(&mut self) {
         self.observer = Default::default();
         self.progress = Default::default();
+        self.slots = Default::default();
         self.clock.lose_continuity();
     }
 
@@ -109,6 +113,7 @@ impl Study {
         if context.overlay() {
             self.observer = Default::default();
             self.progress = Default::default();
+            self.slots = Default::default();
             context.advance(&mut self.clock, packet, delta, false);
             return Field {
                 state: "no_boundary",
@@ -118,12 +123,43 @@ impl Study {
         }
         let closed =
             context.phase == Scene::Battle || self.clock.opening_closed(source.stamp / 10_000);
-        let observation = if closed {
-            self.observer.measure(source, pixels).map(|e| (e, None))
-        } else {
-            self.observer.forecast(source, pixels)
-        };
-        let Some((evidence, projection)) = observation else {
+        if closed {
+            // A running scene may have no perimeter. Never borrow the opening
+            // diagram, counts or deadlines to interpret a later frame.
+            let started = std::time::Instant::now();
+            self.observer = Default::default();
+            if source.len_bgra() != Some(pixels.len()) {
+                self.gap();
+                return Field::empty("size");
+            }
+            context.advance(&mut self.clock, packet, delta, false);
+            context.meter = self.progress.observe(
+                context.phase,
+                &context.words,
+                packet,
+                labels,
+                delta,
+                self.clock.state(),
+            );
+            self.slots
+                .observe(&mut context, source, pixels, packet, labels, delta);
+            if source
+                .age
+                .saturating_add(started.elapsed().as_micros() as u64)
+                > 500_000
+            {
+                self.gap();
+                return Field::empty("late");
+            }
+            return Field {
+                state: "partial",
+                context: Some(context),
+                estimates: None,
+            };
+        }
+        self.slots = Default::default();
+        self.progress = Default::default();
+        let Some((evidence, projection)) = self.observer.forecast(source, pixels) else {
             self.gap();
             return Field::empty("size");
         };
@@ -132,14 +168,6 @@ impl Study {
             return Field::empty("late");
         }
         context.advance(&mut self.clock, packet, delta, evidence.sample_rows > 0);
-        context.meter = self.progress.observe(
-            context.phase,
-            &context.words,
-            packet,
-            labels,
-            delta,
-            self.clock.state(),
-        );
         if let Some(bar) = evidence.bar.as_ref() {
             context.quantities(bar, labels, delta, packet);
         }

@@ -206,11 +206,29 @@ internal sealed class WindowTextReader : IDisposable
         }
     }
 
+    internal sealed class BarChange
+    {
+        public int label { get; set; }
+        public int anchor { get; set; }
+        public int before { get; set; }
+        public int span_ms { get; set; }
+        public int age_ms { get; set; } = -1;
+
+        internal bool ValidFor(Reading r, int[] quantities) =>
+            label != anchor && quantities.Contains(label) && quantities.Contains(anchor) &&
+            before is >= 2 and <= 999 && span_ms is >= 1 and <= 1300 && age_ms is >= 0 and < 5000 &&
+            r.spatial.anchors[anchor-1].seen >= 3 &&
+            int.TryParse(r.labels[label-1].text.Substring(1), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int current) && current < before;
+    }
+
     internal sealed class FieldContext
     {
         public string phase { get; set; }
         public int[] words { get; set; }
         public int? planning_ms { get; set; }
+        public int? battle_ms { get; set; }
+        public BarChange change { get; set; }
         public int pitch_tenths { get; set; }
         public int[] quantities { get; set; }
         public FieldMeter meter { get; set; }
@@ -238,7 +256,9 @@ internal sealed class WindowTextReader : IDisposable
                 meter != null && (phase != "battle" || !meter.Valid(r, width, height) ||
                     meter.labels.Any(i => !used.Add(i)) || words.Any(i => r.spatial.anchors[i-1].seen < 2)) ||
                 phase == "prompt" && words[0] != r.spatial.cue_word ||
-                planning_ms.HasValue && words.Any(i => r.spatial.anchors[i-1].seen < 2)) return false;
+                battle_ms.HasValue && phase != "battle" || change != null && !battle_ms.HasValue ||
+                battle_ms is < 1 or > 180000 || (planning_ms.HasValue || battle_ms.HasValue) &&
+                    words.Any(i => r.spatial.anchors[i-1].seen < 2)) return false;
             int edge = 0;
             foreach (int i in quantities)
             {
@@ -249,7 +269,7 @@ internal sealed class WindowTextReader : IDisposable
                     w.text[1] == '0') return false;
                 edge = w.right;
             }
-            return true;
+            return change == null || change.ValidFor(r, quantities);
         }
 
         internal bool Visible(Word[] labels, System.Collections.Generic.ICollection<Word> current) =>

@@ -372,7 +372,7 @@ impl Observer {
     // spent rechecking the shortlist.
     pub fn assess(&mut self, f: &Frame, budget: Duration) -> (Evidence, Option<outlook::Outlook>) {
         let start = Instant::now();
-        let evidence = self.observe(f, budget.min(Duration::from_millis(12)), true);
+        let evidence = self.observe(f, budget.min(Duration::from_millis(12)));
         if evidence.phase != Phase::Estimates {
             self.projected = None;
             return (evidence, None);
@@ -398,10 +398,10 @@ impl Observer {
 
     pub fn update(&mut self, f: &Frame, budget: Duration) -> Evidence {
         self.projected = None;
-        self.observe(f, budget, true)
+        self.observe(f, budget)
     }
 
-    fn observe(&mut self, f: &Frame, budget: Duration, compare: bool) -> Evidence {
+    fn observe(&mut self, f: &Frame, budget: Duration) -> Evidence {
         let start = Instant::now();
         if !valid(f) {
             return self.reset(Phase::Invalid);
@@ -514,11 +514,7 @@ impl Observer {
             {
                 return self.reset(Phase::Late);
             }
-            if compare
-                && out.points.len() >= 4
-                && !out.sites.is_empty()
-                && rails >= 4
-                && out.pitch_tenths > 0
+            if out.points.len() >= 4 && !out.sites.is_empty() && rails >= 4 && out.pitch_tenths > 0
             {
                 out.routes = rank(
                     &out.points,

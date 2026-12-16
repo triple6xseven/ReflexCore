@@ -30,6 +30,10 @@ pub(super) struct Context {
     // image. Neither raw strings nor a second copy of the count cross the pipe.
     pub(super) words: Vec<u8>,
     planning_ms: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) battle_ms: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) change: Option<super::field_slots::Change>,
     pitch_tenths: u16,
     quantities: Vec<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -136,6 +140,9 @@ impl Context {
         if self.phase == Preparation && stable && edge && clock.state() == Phase::Scouting {
             self.planning_ms = Some(clock.planning_ms(at) as u32);
         }
+        if self.phase == Battle && stable && clock.state() == Phase::Battle {
+            self.battle_ms = clock.remaining(at).filter(|&v| v > 0).map(|v| v as u32);
+        }
         // Once the opening has closed, a momentarily missing caption must not
         // bring it back. A late observation may still compare untimed geometry.
         if matches!(self.phase, Unknown | Preparation) && clock.opening_closed(at) {
@@ -144,13 +151,20 @@ impl Context {
         }
     }
 
-    pub fn quantities(&mut self, bar: &Ruler, labels: &[Label], delta: &Delta, packet: Packet) {
+    pub fn quantities(
+        &mut self,
+        bar: &Ruler,
+        labels: &[Label],
+        delta: &Delta,
+        packet: Packet,
+    ) -> Vec<(u8, usize)> {
+        let mut visible = Vec::new();
         self.pitch_tenths = bar.step_tenths;
         let width = packet.size.width;
         let height = packet.size.height;
         // A pitch is not a slot count. Require a complete measured interval,
         // a single explicit xN and the same box and spelling in a second frame.
-        for r in bar.rails.windows(2) {
+        for (index, r) in bar.rails.windows(2).enumerate() {
             if ((r[1] - r[0]) * 10).abs_diff(bar.step_tenths) > (bar.step_tenths / 10).clamp(35, 65)
             {
                 continue;
@@ -167,11 +181,15 @@ impl Context {
                     })
             });
             if let Some((i, _)) = candidates.next() {
-                if candidates.next().is_none() && delta.repeated(i) {
-                    self.quantities.push((i + 1) as u8);
+                if candidates.next().is_none() {
+                    visible.push(((index + 1) as u8, i));
+                    if delta.repeated(i) {
+                        self.quantities.push((i + 1) as u8);
+                    }
                 }
             }
         }
+        visible
     }
 }
 
@@ -351,6 +369,69 @@ mod tests {
             assert_eq!(found.phase, kind);
             assert!(found.overlay());
             assert_eq!(step(&mut c, 850, &[], true).phase, Scene::Closed);
+        }
+    }
+
+    #[test]
+    fn running_counts_need_repeated_strip_and_stable_anchor_even_without_an_outline() {
+        use super::super::{field_slots, strategy::sensor::Source};
+        let mut pixels = vec![0u8; 960 * 540 * 4];
+        for y in 468..528 {
+            for x in (100..580).step_by(60) {
+                let p = (y * 960 + x) * 4;
+                pixels[p..p + 8].fill(255);
+            }
+        }
+        let mut prior = None;
+        let mut ms = 900i64;
+        let mut tracker = field_slots::Watch::default();
+        let mut read = |first: &str, second: &str, extra_ms: i64, generation: u64| {
+            ms += 220 + extra_ms;
+            let mut f = frame(ms);
+            f.frame.generation = generation;
+            let p = f.frame;
+            let labels = vec![
+                word(380, 40, "Battle"),
+                word(410, 40, "ends"),
+                word(120, 480, first),
+                word(300, 480, second),
+            ];
+            let (delta, tiles) = Layout::compare(prior.as_ref(), f, &pixels, &labels, true, false);
+            let mut ctx = Context::classify(&labels, &delta, p);
+            ctx.battle_ms = Some(120_000);
+            let src = Source {
+                w: 960,
+                h: 540,
+                seq: p.sequence,
+                epoch: generation,
+                stamp: p.captured as u64,
+                age: 0,
+            };
+            tracker.observe(&mut ctx, src, &pixels, p, &labels, &delta);
+            prior = Some(Layout::retain(f, delta, labels, true, tiles));
+            serde_json::to_value(ctx).unwrap()
+        };
+        for _ in 0..3 {
+            assert_eq!(read("x27", "x9", 0, 1)["pitch_tenths"], 0);
+        }
+        let stable = read("x27", "x9", 0, 1);
+        assert_eq!(stable["quantities"], serde_json::json!([3, 4]));
+        assert!(read("x12", "x9", 0, 1)["change"].is_null());
+        let next = read("x12", "x9", 0, 1);
+        assert_eq!(next["change"]["before"], 27);
+        assert_eq!(next["change"]["label"], 3);
+        assert_eq!(next["change"]["anchor"], 4);
+        for words in [("x3", "x7"), ("x8", "x7"), ("x2", "?"), ("x2", "x7")] {
+            for _ in 0..2 {
+                assert!(read(words.0, words.1, 0, 1)["change"].is_null());
+            }
+        }
+        assert!(read("x1", "x7", 1400, 1)["change"].is_null());
+        for _ in 0..4 {
+            assert!(read("x1", "x7", 0, 1)["change"].is_null());
+        }
+        for _ in 0..5 {
+            assert!(read("x1", "x3", 0, 2)["change"].is_null());
         }
     }
 
