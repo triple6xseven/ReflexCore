@@ -785,6 +785,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             .collect::<Vec<_>>()
             .as_slice()
         {
+            ["study-routes"] => return route_study::run(),
             ["read-labels"] => return visual::labels::run(false),
             ["read-counters"] => return visual::labels::run(true),
             ["visual-fixture"] => return visual::run(false),
@@ -800,7 +801,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             ["observe", "matching"] => Setup::Matching,
             ["observe", "mismatching"] => Setup::Mismatching,
             _ => return Err(
-                "Usage: world read-labels | world read-counters | world visual-fixture [wpf|wpf-status|wpf-discrepancy CASE] | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
+                "Usage: world study-routes | world read-labels | world read-counters | world visual-fixture [wpf|wpf-status|wpf-discrepancy CASE] | world plan | world track | world reconcile | world observe [empty|matching|mismatching]"
                     .into(),
             ),
         };
@@ -832,6 +833,9 @@ mod tests;
 
 #[path = "world/visual.rs"]
 mod visual;
+
+#[path = "world/route_study.rs"]
+mod route_study;
 
 #[path = "world/tracking.rs"]
 mod tracking;

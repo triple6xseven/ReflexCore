@@ -11,7 +11,7 @@ namespace ReflexCore.Studio;
 // withdraw on EOF, but the child can still settle an already sent generation.
 internal static class NativeRequest
 {
-    internal enum Route { Checklist, InspectFolder, PreviewSelection, CheckFolder, ReviewedFields }
+    internal enum Route { Checklist, InspectFolder, PreviewSelection, CheckFolder, ReviewedFields, Study }
 
     // Drain both streams even on overflow so the child can report provider
     // completion and retire normally. Never accept a partially read reply.
@@ -50,6 +50,7 @@ internal static class NativeRequest
             Route.InspectFolder => ("handoff --inspect-folder", 65000, true),
             Route.PreviewSelection => ("handoff --preview-selection", 5000, false),
             Route.CheckFolder => ("handoff --check-folder", 15000, false),
+            Route.Study => ("world study-routes", 5000, false),
             Route.ReviewedFields => ("cognitive focused --reviewed-fields", 55000, true),
             _ => throw new ArgumentOutOfRangeException(nameof(route))
         };

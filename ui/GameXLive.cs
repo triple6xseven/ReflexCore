@@ -36,6 +36,7 @@ public sealed partial class StudioWindow
 
         internal void Leave()
         {
+            CloseStudy();
             Stop();
             display?.Close();
         }
