@@ -7,7 +7,7 @@
         {
           "slug": "Home",
           "title": "ReflexCore Wiki",
-          "summary": "**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe)** · [Add-ons](https://github.com/triple6xseven/ReflexCore/wiki/Downloads-and-Add-ons) · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/SHA256SUMS.txt)\n\nWindows 11 x64 · Preview 6 · Unsigned alpha. Verify the checksum before running Setup.\n\n- [Set up Media Hunter for Chrome](https://github.com/triple6xseven/ReflexCore/wiki/Chrome-and-Media-Hunter). Included with Studio.\n- [Add Intelligence Bridge to Codex](https://github.com/triple6xseven/ReflexCore/wiki/Intelligence-Bridge).\n- [Install the CS 1.6 practice add-on](https://github.com/triple6xseven/ReflexCore/wiki/Game-Intelligence).\n\nFor an offline first task, try **Agent → Try: Find largest files**.",
+          "summary": "**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe)** · [Add-ons](https://github.com/triple6xseven/ReflexCore/wiki/Downloads-and-Add-ons) · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/SHA256SUMS.txt)\n\nWindows 11 x64 · Preview 6 · Unsigned alpha. The source is now 0.7.1 Beta 1. No Beta installer has been published. Verify the checksum before running Setup.\n\n- [Set up Media Hunter for Chrome](https://github.com/triple6xseven/ReflexCore/wiki/Chrome-and-Media-Hunter). Included with Studio.\n- [Add Intelligence Bridge to Codex](https://github.com/triple6xseven/ReflexCore/wiki/Intelligence-Bridge).\n- [Install the CS 1.6 practice add-on](https://github.com/triple6xseven/ReflexCore/wiki/Game-Intelligence).\n\nFor an offline first task, try **Agent → Try: Find largest files**.",
           "sources": [
             "README.md",
             "docs/INTEGRATION.md"
@@ -292,7 +292,7 @@
         {
           "slug": "Project-Oracle",
           "title": "Project Oracle",
-          "summary": "Observe an authorized window in Studio. Choose Read text for words or Small counters for tentative bright quantities. Return to ordinary text for prompts. Open World State to compare readings. This experimental viewer is read-only and absent from Preview 6.",
+          "summary": "In one private run, Rust scored 981 candidate entry combinations in 16.724 ms. Studio observed 26 deployment changes and a three-star result. See the [complete case study](https://github.com/triple6xseven/ReflexCore/blob/main/docs/PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) for failed attempts and measurement limits. The Beta viewer is read-only. The private adapter and recordings are excluded from the public source and Windows Preview 6.",
           "sources": [
             "docs/PROJECT-ORACLE.md",
             "docs/PROJECT-ORACLE.md#observe-a-window",

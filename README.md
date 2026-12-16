@@ -2,9 +2,11 @@
 
 **[Download ReflexCore for Windows][setup]** · [Add-ons](#add-ons) · [Quick start](#your-first-task) · [Release notes][release] · [SHA-256][hashes]
 
-Windows 11 x64 · Preview 6 · Unsigned alpha. [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open) before running it.
+**Development · 0.7.1 Beta 1**  |  **Windows download · Preview 6** (unsigned alpha)  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
 
 Find files, save images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
+
+[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Beta](CHANGELOG.md#unreleased)
 
 ## Add-ons
 
@@ -63,7 +65,15 @@ See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, n
 
 Automated quality assurance is ReflexCore's first commercialization priority. The planned tool would exercise authorized game builds and Windows apps from the outside, check rendered UI and level progression, and collect reproducible evidence for suspected regressions or softlocks. Initial pilots will focus on a few repeatable smoke tests with explicit pass criteria and independent verification. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
 
-[Project Oracle](docs/PROJECT-ORACLE.md) studies how a local agent can observe an authorized window and reason about changes. Its experimental viewer outlines possible words, compares readings in **World State** and offers **Small counters** for bright quantities and percentages. [Accuracy varies by font](docs/BENCHMARKS.md#small-counters). With local Ollama, [review fields and ask which one matches a goal](docs/PROJECT-ORACLE.md#find-a-field). The preview sends no input.
+[Project Oracle](docs/PROJECT-ORACLE.md) observes one authorized window. It tracks changes in **World State**, reads [small counters](docs/BENCHMARKS.md#small-counters) and can ask a local model to [match a field to a goal](docs/PROJECT-ORACLE.md#find-a-field). The viewer is read-only.
+
+## Strategy research on a laptop
+
+In a private **Game X** practice study, ReflexCore compared **721 to 1,175 ways to group entry points in under 120 ms per scan** across three selected runs. In one installed Studio run, Rust chose a single group, observed all **26 deployment changes** and read a **100% three-star final**. The complete attempt took 207.594 seconds.
+
+[See the decision and the three measurements](docs/PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) · [Inspect failures and timing boundaries](docs/BENCHMARKS.md#private-solo-study)
+
+These are local geometry comparisons on two exercises. The lab adapter stays private. The public source includes the observer and measurement method. The Windows download excludes this experiment.
 
 ## Counter-Strike as an experimental environment
 
@@ -81,7 +91,7 @@ Project Genesis is the planned research and development program for ReflexCore a
 
 ## Project maturity and contribution
 
-The alpha is intended for supervised use with supported workflows. General unattended desktop operation, cross-game learned skill transfer, and production continual learning remain research goals. [Roadmap](docs/ROADMAP.md) · [Current engineering priorities](docs/audit/TECHNICAL-AUDIT.md#current-triage) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
+The Beta development line and the downloadable alpha are intended for supervised use with supported workflows. General unattended desktop operation, cross-game learned skill transfer, and production continual learning remain research goals. [Roadmap](docs/ROADMAP.md) · [Current engineering priorities](docs/audit/TECHNICAL-AUDIT.md#current-triage) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
 
 [Research and collaboration overview](docs/TECHNICAL-OVERVIEW.md) · [Contributing](AGENTS.md) · [Issues](https://github.com/triple6xseven/ReflexCore/issues) · [Security](SECURITY.md) · [Sponsor on GitHub][sponsor] · [Changelog](CHANGELOG.md)
 
