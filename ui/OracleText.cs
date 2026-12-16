@@ -181,7 +181,7 @@ public sealed partial class StudioWindow
 
         static string SceneLabel(WindowTextReader.FieldContext context, VisionFrameInfo frame) => context?.phase switch
         {
-            "army" => "Army screen · Waiting for a field. Scouting does not press Attack.",
+            "army" => "Army screen · Waiting for a field. Scout watches the next opening without pressing Attack.",
             "searching" => "Looking for a field · No plan yet.",
             "replay" => "Replay visible · Opening plan hidden.",
             "result" => "Result screen · Scout does not record scores.",
@@ -194,6 +194,27 @@ public sealed partial class StudioWindow
             "preparation" => "Preparing · Start time unknown",
             _ => ""
         };
+
+        void ShowMeter(WindowTextReader.FieldMeter meter, VisionFrameInfo frame)
+        {
+            forecast.Text = $"Battle in progress · Overall Damage {meter.Percent}% · On screen only";
+            forecast.ToolTip = "Repeated label and percentage on the same display. This is not a recorded result.";
+            if (meter.window is not { } w || w.ahead_ms <= frame.AgeMilliseconds) return;
+            int gain = w.@base - w.start;
+            double left = (w.ahead_ms - frame.AgeMilliseconds) / 1000.0;
+            string method = w.hold == true ? "No change" : "Recent pace";
+            forecast.Text += $"\n{method} · {w.Pick}% at the next check in {left:0.0}s · Last interval +{gain} pts";
+            if (meter.Percent > w.Pick) forecast.Text += " · Already exceeded";
+            forecast.ToolTip += $"\nAt {w.@base}%, Rust saved two 5s forecasts. No change {w.@base}%, recent pace {w.pace}%." +
+                "\nThe closer forecast guides the next choice. Ties keep the previous method. A gap clears both.";
+            if (w.prior is { } p)
+            {
+                forecast.Text += $"\nLast check · Expected {p.Pick}% · Read {p.observed}%" +
+                    (p.hold != w.hold ? " · Switched method" : " · Kept method");
+                forecast.ToolTip += $"\nChecked after {p.elapsed_ms/1000.0:0.0}s. No change {p.start}%, recent pace {p.pace}%, observed {p.observed}%." +
+                    (p.hold != w.hold ? " Method changed." : " Method retained.");
+            }
+        }
 
         void ShowForecast(VisionFrameInfo frame, WindowTextReader.Field field)
         {
@@ -253,6 +274,11 @@ public sealed partial class StudioWindow
                 forecast.Text = $"{pick}  {split}   ·   Reserve {reserve}   ·   {p.reviewed} plans{limit}\n" +
                     $"Estimated work vs one group · Typical {CompareTo(p.single[0], work[0])} · Delayed {CompareTo(p.single[1], work[1])}\n" +
                     summary;
+            }
+            else if (context?.meter != null)
+            {
+                ShowMeter(context.meter, frame);
+                phase = "";
             }
             else if (phase.Length != 0 && context.phase != "preparation")
             {

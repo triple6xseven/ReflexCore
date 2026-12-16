@@ -100,7 +100,7 @@ public sealed partial class StudioWindow
             startBar.Children.Add(stop);
             scout = studio.LivingButton("Scout new village", Scout);
             scout.Margin = new Thickness(0, 0, 8, 5);
-            scout.ToolTip = "Compare routes on the selected live window, including unfamiliar fields. Read-only. Does not start a match.";
+            scout.ToolTip = "Watch a new field, compare routes and follow the damage meter. Read-only. Does not start a match.";
             AutomationProperties.SetAutomationId(scout, "Scout new village");
             startBar.Children.Add(scout);
             Add(startBar, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
@@ -123,7 +123,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             top.Children.Add(state);
-            top.Children.Add(Detail("One solo attempt. May reload an idle session and fit the window. Move the mouse or press Esc to take over.", 12));
+            top.Children.Add(Detail("Scan & Battle controls one supported practice. Move the mouse or press Esc to stop. Scout new village only observes.", 12));
             var header = studio.LivingCard(top);
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
@@ -362,7 +362,8 @@ public sealed partial class StudioWindow
                 string origin = last.Source == "model" ? $"Local model {last.Plan[6] / 1000.0:0.0}s" : last.Source == "native" ? (last.NativeOnly ? "Rust only" : "Rust fallback") : "No strategy";
                 string plan = last.Plan[0] == 0 ? "" : $"   ·   {last.Plan[0]} {(last.Plan[0] == 1 ? "group" : "groups")}   ·   {last.Confirmed} changes seen";
                 string reason = last.Final ? $"   ·   {last.Stars}/3 stars · {last.Damage}%" :
-                    $"   ·   Last step {last.Last}   ·   GX-{last.Failure:00}";
+                    $"   ·   Last step {last.Last}   ·   " +
+                    (last.Failure == 0 ? "No error code supplied" : $"GX-{last.Failure:00}");
                 receipt.Text = $"Latest   {last.Result}   ·   {last.ElapsedMs / 1000.0:0.0}s   ·   {origin}{plan}{reason}";
                 if (index.TryGetValue(last.Run, out var provenance))
                 {
@@ -668,7 +669,7 @@ public sealed partial class StudioWindow
                 if (result.Kind == "blocked")
                 {
                     issue = result.Numbers[0];
-                    final = result.Text;
+                    final = action == GameXAction.Check ? $"GX-{issue:00} · {result.Text}" : result.Text;
                     recoverScan = result.ReaderUnavailable;
                 }
                 else

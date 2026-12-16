@@ -24,16 +24,16 @@ static partial class OracleObservationFixture
 {
     sealed class Surface : Forms.Form
     {
-        // A field sample paints six strings. A partially painted row is
-        // genuinely missing evidence and would invalidate a reviewed choice.
-        internal Surface() { DoubleBuffered = FieldTrial; }
+        // Publish each test frame atomically. Capturing a background erase
+        // between the caption and its number is a real observation gap.
+        internal Surface() { DoubleBuffered = true; }
         protected override bool ShowWithoutActivation => true;
         bool alternate;
         internal int Stage;
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (Stage is >= 10 and <= 13)
+            if (Stage is >= 10 and <= 15)
             {
                 // Independent anonymous geometry. No real window, game asset
                 // or imported observation is used to manufacture a proposal.
@@ -54,8 +54,8 @@ static partial class OracleObservationFixture
                     e.Graphics.FillRectangle(System.Drawing.Brushes.White,i,468,2,60);
                 if (Stage != 10)
                 {
-                    // Same spatial evidence in all four views. Only actual
-                    // screen captions and a small count can change the decision.
+                    // Same spatial evidence throughout. Only the captions
+                    // and HUD values change during the session.
                     using var title = new System.Drawing.Font("Segoe UI", 26, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
                     using var slot = new System.Drawing.Font("Segoe UI", 19, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
                     e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
@@ -64,6 +64,13 @@ static partial class OracleObservationFixture
                         title, System.Drawing.Brushes.White, 365, 18);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 102, 470, 58, 52);
                     e.Graphics.DrawString("x27", slot, System.Drawing.Brushes.White, 109, 480);
+                    if (Stage >= 13)
+                    {
+                        e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 712, 350, 248, 92);
+                        e.Graphics.DrawString("Overall Damage", title, System.Drawing.Brushes.White, 723, 352);
+                        e.Graphics.DrawString(Stage == 13 ? "20%" : Stage == 14 ? "30%" : "32%",
+                            Stage == 13 ? title : slot, System.Drawing.Brushes.White, 809, 395);
+                    }
                 }
             }
             e.Graphics.FillRectangle(alternate ? System.Drawing.Brushes.Coral : System.Drawing.Brushes.White, 4, 4, 24, 24);
@@ -106,6 +113,8 @@ static partial class OracleObservationFixture
                 case "army": field.Stage = 11; break;
                 case "preview": field.Stage = 12; break;
                 case "running": field.Stage = 13; break;
+                case "advance": field.Stage = 14; break;
+                case "slow": field.Stage = 15; break;
                 case "next": field.Stage = 2; field.ClientSize = new System.Drawing.Size(488, 268); break;
                 case "prompt": field.Stage = 3; break;
                 case "first-count": field.Stage = 4; break;
@@ -272,6 +281,8 @@ static partial class OracleObservationFixture
         long firstOcrMs = -1, trackedMs = -1;
         TextBlock locations = null;
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
+        bool forecastChecked = false;
+        int? frozenPercent = null;
         int coverage = 0;
         Canvas outlines = null;
         TextBlock words = null;
@@ -414,6 +425,17 @@ static partial class OracleObservationFixture
             catch (TimeoutException ex) { throw new Exception(forecast.Text + " " + Named<TextBlock>("OCR status").Text, ex); }
             Require(!small.IsEnabled && stop.IsEnabled, "Conflicting observation modes or Stop unavailable");
             Require(image.ActualWidth >= 90, $"Comparison displaced the preview ({image.ActualWidth} x {image.ActualHeight})");
+            var meterChanges = new List<string>();
+            string lastSample = "";
+            bool Reached(string part)
+            {
+                var sample = string.Join(",", words.Text.Split(' ').Where(s => s.Contains("%"))) +
+                    (forecast.Text.Contains("Overall Damage") ? " seen" : " waiting") +
+                    (forecast.Text.Contains("Last interval") ? " forecast" : "");
+                if (meterChanges.Count < 24 && sample != lastSample)
+                    meterChanges.Add($"{clock.ElapsedMilliseconds} {lastSample = sample}");
+                return forecast.Text.Contains(part);
+            }
             try
             {
                 child.StandardInput.WriteLine("army");
@@ -426,13 +448,29 @@ static partial class OracleObservationFixture
                 Require(stop.IsVisible && image.ActualWidth >= 90, "Phase label displaced Stop or the field");
                 child.StandardInput.WriteLine("running");
                 await Until(() => forecast.Text.Contains("Battle in progress") && !map.IsVisible &&
-                    !forecast.Text.Contains("Estimated work"), "Opening was still visible during play");
+                    forecast.Text.Contains("Overall Damage 20%") && !forecast.Text.Contains("Estimated work"),
+                    "Opening remained or the repeated HUD reading did not appear");
+                child.StandardInput.WriteLine("advance");
+                await Until(() => Reached("Overall Damage 30%") && forecast.Text.Contains("Recent pace") &&
+                    forecast.Text.Contains("Last interval +10 pts"), "No frozen forecast after the first complete window");
+                string pick = System.Text.RegularExpressions.Regex.Match(forecast.Text,
+                    @"Recent pace · (39|40)%").Groups[1].Value;
+                Require(pick.Length > 0, "Wrong estimate for a ten-point change in five seconds");
+                frozenPercent = int.Parse(pick, CultureInfo.InvariantCulture);
+                child.StandardInput.WriteLine("slow");
+                await Until(() => forecast.Text.Contains("Overall Damage 32%") &&
+                    forecast.Text.Contains("Recent pace · " + pick + "%"), "New input rewrote the frozen prediction");
+                await Until(() => Reached("No change · 32%") &&
+                    forecast.Text.Contains("Expected " + pick + "% · Read 32% · Switched method") && forecast.ToolTip is string explanation &&
+                    explanation.Contains("Method changed."), "Later reading did not change the next method");
                 child.StandardInput.WriteLine("routes");
-                await Until(() => forecast.Text.Contains("Opening closed") && !map.IsVisible,
+                await Until(() => forecast.Text.Contains("Opening closed") && !map.IsVisible &&
+                    !forecast.Text.Contains("Last check") && !forecast.Text.Contains("Overall Damage"),
                     "Removing the timer renewed the opening");
+                forecastChecked = true;
                 phaseAware = true;
             }
-            catch (TimeoutException ex) { throw new Exception(forecast.Text + " | " + words.Text + " | " + locations.Text, ex); }
+            catch (TimeoutException ex) { throw new Exception(string.Join(", ", meterChanges) + " | " + forecast.Text + " | " + words.Text + " | " + locations.Text, ex); }
             compare.IsChecked = false;
             Require(small.IsEnabled, "Could not return to counters");
             Require(forecast.Text.Length == 0 && forecast.Visibility == Visibility.Collapsed &&
@@ -469,7 +507,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

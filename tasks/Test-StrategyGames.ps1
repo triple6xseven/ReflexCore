@@ -83,6 +83,10 @@ foreach($mode in 'Check','Plan','Play','Again','Find','Open'){
         Send-Receipt $stage 'phase 1' | Out-Null
         Send-Receipt $stage 'phase 2' | Out-Null
         $blocked=Send-Receipt $stage "blocked $code"
+        if ($mode -eq 'Check' -and $code -eq 2 -and
+            $event.GetField('Text',$instance).GetValue($blocked) -notlike '*Private session not confirmed*Scout new village*'){
+            throw 'The scan must explain the stopped session and the separate read-only option.'
+        }
         if ($event.GetField('ReaderUnavailable',$instance).GetValue($blocked) -ne ($mode -eq 'Check' -and $code -eq 0)){
             throw 'Observation recovery was offered for the wrong mode or reason.'
         }
