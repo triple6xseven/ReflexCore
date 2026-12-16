@@ -46,11 +46,45 @@ function Read-Outline($Request){
     }
 }
 $hostPath=$env:PSModulePath
-$worker=$asm.GetType('ReflexCore.Studio.GameXProfile',$true).GetMethod('WorkerStart',$static).Invoke($null,@($root))
+$gameProfile=$asm.GetType('ReflexCore.Studio.GameXProfile',$true)
+$worker=$gameProfile.GetMethod('WorkerStart',$static).Invoke($null,@($root,$null))
 if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePath -cne $hostPath -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_ROOT'] -cne $root -or $worker.UseShellExecute -or
     $worker.FileName -ine (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe')){
     throw 'The worker inherited a conflicting shell configuration or changed its parent.'
+}
+# The signed digest below is of the ASCII string "ReflexCore signature fixture".
+# It can't authorize a runnable profile. Verify the protocol, number and hash.
+$proof='GX1 3 9999 009DE49BD40527B9BEA2904B87B76E9DEBCA55B4028707738F4BF06263BF50E0 QyGlv28WLqUNqO2Igi1c+JBQZXisImAyvqP7iXs7kuhn4CymmlA93gVhbpeJ6BB5aXVUKhRAGeC4YckFKPc8Zw=='
+$verify=$gameProfile.GetMethod('VerifyUpdate',$static)
+$choice=$verify.Invoke($null,@($proof))
+if([IO.Path]::GetFileName($choice.Item1) -cne 'Control-03-9999.ps1' -or
+    $choice.Item2 -cne $proof.Split(' ')[3]){throw 'Wrong profile identity.'}
+foreach($bad in @($proof.Replace('GX1','GX2'),$proof.Replace(' 3 ',' 4 '),$proof.Replace('9999','0001'),
+    $proof.Replace($choice.Item2,('0'*64)),($proof+' '),($proof.Substring(0,125)+'!'+$proof.Substring(126)))){
+    Assert-Rejection {$verify.Invoke($null,@($bad))}
+}
+foreach($mode in 'Check','Plan','Play','Again','Find','Open'){
+    $probe=New-Request $mode
+    Assert-Rejection { Send-Receipt $probe 'phase 2' }
+    foreach($part in 1..4){
+        Send-Receipt $probe "phase $part"|Out-Null
+        Assert-Rejection { Send-Receipt $probe "phase $part" }
+        if($part -lt 4){Assert-Rejection { Send-Receipt $probe 'village' }}
+    }
+    if($mode -in 'Play','Find','Open'){
+        Send-Receipt $probe 'reconnect'|Out-Null
+        foreach($late in 'reconnect','village','field 1','done'){
+            Assert-Rejection { Send-Receipt $probe $late }
+        }
+        Send-Receipt $probe 'resumed'|Out-Null
+        Assert-Rejection { Send-Receipt $probe 'reconnect' }
+        Send-Receipt $probe 'village'|Out-Null
+        Send-Receipt $probe 'blocked 3'|Out-Null
+    }else{
+        Assert-Rejection { Send-Receipt $probe 'reconnect' }
+        Send-Receipt $probe 'blocked 20'|Out-Null
+    }
 }
 $cut=New-Request Check
 Send-Receipt $cut 'field 1'|Out-Null

@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace ReflexCore.Studio;
 
@@ -17,10 +18,12 @@ namespace ReflexCore.Studio;
 // identity is part of this build. Never start a script named by a task or model.
 internal static class GameXProfile
 {
-    internal const string Digest = "ACA9996189D3740990ECEFF1D0502C4B1C35D39C377235FDCFE82E4ED136AB57";
+    internal const string Digest = "1353D8C706A9224AE4488E1484B8791F52118CCA03C99EEE7B6A83D1B5A131FA";
+    // P-256 public verifier for the v3 lab profile. Studio cannot sign updates.
+    const string Verifier = "RUNTMSAAAAC94w2P+1zrJ2v1v7CaGU7hPKSAemhbBTbiPdyG/JMv+fMv3or65FiokDuej/D4jC/bR39GLhNC+h+nuHtNUcfc";
     static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ReflexCore", "labs", "game-x");
-    static readonly string Program = Path.Combine(Folder, "Control-02.ps1");
+    static readonly string Program = Path.Combine(Folder, "Control-03.ps1");
     internal static bool Present => File.Exists(Program);
 
     static string Hash(Stream stream)
@@ -29,14 +32,50 @@ internal static class GameXProfile
         return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
     }
 
+    static (string Path, string Digest) VerifyUpdate(string manifest)
+    {
+        var m = Regex.Match(manifest, @"\AGX1 3 ([0-9]{4}) ([A-F0-9]{64}) ([A-Za-z0-9+/]{86}==)\z");
+        if (!m.Success || m.Groups[1].Value == "0000") throw new InvalidDataException();
+        string version = m.Groups[1].Value, digest = m.Groups[2].Value;
+        var data = Encoding.ASCII.GetBytes("ReflexCore Game X\nGX1 3 " + version + " " + digest);
+        try
+        {
+            using var pub = CngKey.Import(Convert.FromBase64String(Verifier), CngKeyBlobFormat.EccPublicBlob);
+            using var signer = new ECDsaCng(pub) { HashAlgorithm = CngAlgorithm.Sha256 };
+            byte[] signature = Convert.FromBase64String(m.Groups[3].Value);
+            if (Convert.ToBase64String(signature) != m.Groups[3].Value || !signer.VerifyData(data, signature))
+                throw new InvalidDataException();
+        }
+        catch (CryptographicException ex) { throw new InvalidDataException("Profile verification failed.", ex); }
+        return (Path.Combine(Folder, "Control-03-" + version + ".ps1"), digest);
+    }
+
+    static (string Path, string Digest) Resolve()
+    {
+        // The optional selector carries a revision and a signed digest, never
+        // a path. Missing is the base revision. Malformed stays unavailable.
+        string path = Path.Combine(Folder, "Update-03.gx");
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
+            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (input.Length != 164) throw new InvalidDataException();
+            using var reader = new StreamReader(input, Encoding.ASCII, false);
+            return VerifyUpdate(reader.ReadToEnd());
+        }
+        catch (FileNotFoundException) { return (Program, Digest); }
+    }
+
     static FileStream Open(out string process, out string binary, out string[] exercises)
     {
         foreach (var path in new[] { Folder, Program })
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
-        var file = new FileStream(Program, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var chosen = Resolve();
+        if ((File.GetAttributes(chosen.Path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
+        var file = new FileStream(chosen.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            if (file.Length is < 128 or > 262144 || Hash(file) != Digest) throw new InvalidDataException();
+            if (file.Length is < 128 or > 262144 || Hash(file) != chosen.Digest) throw new InvalidDataException();
             file.Position = 0;
             using var reader = new StreamReader(file, Encoding.ASCII, false, 128, true);
             var match = Regex.Match(reader.ReadLine() ?? "", @"\A# GX1 ([A-Za-z0-9._-]{1,48}) ([A-F0-9]{64}) ([A-Za-z0-9 -]{1,36})\|([A-Za-z0-9 -]{1,36})\z");
@@ -47,6 +86,19 @@ internal static class GameXProfile
             return file;
         }
         catch { file.Dispose(); throw; }
+    }
+
+    internal static bool Current(VisionWindowSource source)
+    {
+        if (source == null || !ObservationWindows.Measure(source.Window, source.Pid, out _)) return false;
+        try
+        {
+            using var process = Process.GetProcessById(source.Pid);
+            return process.StartTime.ToUniversalTime().ToFileTimeUtc() == source.CreationFileTime &&
+                process.MainWindowHandle == source.Window;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or
+                                       System.ComponentModel.Win32Exception) { return false; }
     }
 
     static bool Matches(VisionWindowSource source, string name, string digest)
@@ -81,17 +133,33 @@ internal static class GameXProfile
 
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref InputStamp stamp);
 
-    internal static bool Focus(VisionWindowSource source, out uint mark)
+    internal static uint InputMark()
     {
-        mark = 0;
         var stamp = new InputStamp { Size = (uint)Marshal.SizeOf<InputStamp>() };
-        if (!GetLastInputInfo(ref stamp)) return false;
-        mark = stamp.Last;
-        if (!ObservationWindows.Measure(source.Window, source.Pid, out _)) return false;
+        if (!GetLastInputInfo(ref stamp)) throw new InvalidOperationException();
+        return stamp.Last;
+    }
+
+    internal static async Task<bool> Focus(VisionWindowSource source, uint mark, CancellationToken cancel)
+    {
+        cancel.ThrowIfCancellationRequested();
+        if (InputMark() != mark || !ObservationWindows.Measure(source.Window, source.Pid, out _)) return false;
         using var process = Process.GetProcessById(source.Pid);
-        return process.StartTime.ToUniversalTime().ToFileTimeUtc() == source.CreationFileTime &&
-            process.MainWindowHandle == source.Window && SetForegroundWindow(source.Window) &&
-            GetForegroundWindow() == source.Window;
+        if (process.StartTime.ToUniversalTime().ToFileTimeUtc() != source.CreationFileTime ||
+            process.MainWindowHandle != source.Window || InputMark() != mark) return false;
+        // A foreground request can complete asynchronously. Request it once,
+        // then observe. Never steal the window back or reset the input mark.
+        if (GetForegroundWindow() != source.Window) SetForegroundWindow(source.Window);
+        var clock = Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < 480)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (InputMark() != mark || process.HasExited) return false;
+            if (GetForegroundWindow() == source.Window)
+                return ObservationWindows.Measure(source.Window, source.Pid, out _);
+            await Task.Delay(30, cancel);
+        }
+        return false;
     }
 
     internal static GameXUpdate Run(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
@@ -104,15 +172,15 @@ internal static class GameXProfile
         if (!owns) throw new InvalidOperationException();
         try
         {
-            return Request(root, source, action, exercise, nativeOnly, mark, id, cancel, report);
+            return Request(root, source, action, exercise, nativeOnly, mark, id, cancel, report, file);
         }
         finally { exclusive.ReleaseMutex(); }
     }
 
-    internal static ProcessStartInfo WorkerStart(string root)
+    internal static ProcessStartInfo WorkerStart(string root, FileStream verified)
     {
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-            "-NoLogo -NoProfile -NonInteractive -STA -File \"" + Program + "\"")
+            "-NoLogo -NoProfile -NonInteractive -STA -File \"" + (verified?.Name ?? Program) + "\"")
         {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
@@ -126,12 +194,12 @@ internal static class GameXProfile
     }
 
     static GameXUpdate Request(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
-        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report)
+        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report, FileStream verified)
     {
         var token = id.ToString("N");
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ReflexCore.GameX." + token, out var created);
         if (!created) throw new InvalidDataException();
-        var start = WorkerStart(root);
+        var start = WorkerStart(root, verified);
         cancel.ThrowIfCancellationRequested();
         var owner = new VisionWorker(start);
         using var child = owner.Child;
@@ -202,7 +270,8 @@ internal sealed class GameXContract
     bool thinking, planned, acting, watching, opening;
     int exercise, views, groups, applied, rows, chosen, widened;
     bool drawingOutline, hasOutline, routes;
-    int allocations;
+    int allocations, phase;
+    bool reconnecting;
     internal bool NativeOnly { get; set; }
     string screen;
     int[] board, progress, score;
@@ -226,13 +295,35 @@ internal sealed class GameXContract
             if (!int.TryParse(parts[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out v[i]))
                 throw new InvalidDataException();
         bool Args(params int[] max) => v.Length == max.Length && !v.Where((n, i) => n < 0 || n > max[i]).Any();
-        if (map != null && kind is not ("row" or "blocked") ||
+        if (reconnecting && kind is not ("resumed" or "blocked") ||
+            phase is > 0 and < 4 && kind is not ("phase" or "blocked") ||
+            map != null && kind is not ("row" or "blocked") ||
             score != null && kind is not ("done" or "blocked")) throw new InvalidDataException();
         bool mayPlan = action is GameXAction.Plan or GameXAction.Play;
         int total = exercise == 1 ? 59 : 26;
         string text;
         switch (kind)
         {
+            case "phase" when Args(4) && v[0] == phase + 1 && screen == null && !reconnecting:
+                phase = v[0];
+                text = phase switch
+                {
+                    1 => "Checking the private session…",
+                    2 => "Preparing vision and control…",
+                    3 => "Capturing the practice window…",
+                    _ => "Recognizing the current screen…"
+                };
+                break;
+            case "reconnect" when Args() && screen == null && !reconnecting && phase == 4 &&
+                    action is GameXAction.Find or GameXAction.Open or GameXAction.Play:
+                reconnecting = true;
+                text = "Session idle. Reconnecting once and checking the new screen…";
+                break;
+            case "resumed" when Args() && reconnecting && screen == null:
+                reconnecting = false;
+                phase++;
+                text = "Private connection restored. Scanning again…";
+                break;
             case "village": case "tabs": case "practice": case "target": case "field": case "result":
                 bool named = kind is "target" or "field" or "result";
                 if (named ? !Args(2) || v[0] == 0 : !Args()) throw new InvalidDataException();
@@ -357,20 +448,20 @@ internal sealed class GameXContract
                 v = score ?? Array.Empty<int>();
                 text = "Complete";
                 break;
-            case "blocked" when Args(19):
+            case "blocked" when Args(22) && (v[0] < 20 || screen == null && phase >= 4):
                 Complete = true;
                 text = v[0] switch
                 {
                     1 => "Select the authorized practice window again.",
                     2 => "Open the private practice session and check the emulator connection.",
                     3 => "Return to the home screen or Practice, then check the screen again.",
-                    4 => "Restore the practice window and leave the field at its initial zoom.",
+                    4 => "Cannot read the window. Restore a visible 16:9 view at least 960 pixels wide and retry.",
                     5 => "Control released after input or a window change.",
                     6 => "The model is busy or memory is low. No new plan was applied.",
                     7 => "Check the local model in Models. No compatible decision was returned.",
                     8 => "Field changed while reading it. Leave the camera still and check the screen.",
                     9 => "Effect unclear. Control stopped without repeating the action.",
-                    10 => "Final score unavailable. Check screen can read a visible result.",
+                    10 => "Final score unavailable. Use Scan only to read a visible result.",
                     11 => "Play again needs the result screen of this practice.",
                     12 => "Choose the current exercise or return to Practice to switch.",
                     13 => "The full starting lineup is missing. Open a fresh training field with all units available.",
@@ -379,7 +470,10 @@ internal sealed class GameXContract
                     16 => "The current screen does not match the selected exercise. Select Auto-detect or check the field.",
                     17 => "The private reader could not start. Check the installed profile and Windows PowerShell.",
                     18 => "No safe plan remained after the field changed. Check the field before trying again.",
-                    19 => "Could not read the battle controls and damage counter together. Keep the field visible, then use Check screen.",
+                    19 => "Could not read the battle controls and damage together. Keep the field visible, then use Scan only.",
+                    20 => "Session idle. Find practice or Scan & Battle can reconnect once. No input sent.",
+                    21 => "Could not confirm the reconnected session. Check the game before retrying.",
+                    22 => "Connection absent. Restore the private session, then scan again.",
                     _ => "Check the private profile and installed runtime."
                 };
                 break;

@@ -119,7 +119,7 @@ public sealed partial class StudioWindow
                 stop.SetBinding(IsEnabledProperty, new Binding("IsEnabled") { Source = view.stop });
                 DockPanel.SetDock(stop, Dock.Right);
                 footer.Children.Add(stop);
-                footer.Children.Add(Detail("Set filters before Battle. Mouse input releases control.", 12));
+                footer.Children.Add(Detail("Set filters before Scan & Battle. Move the mouse to take over.", 12));
                 frame.Children.Add(footer);
                 frame.Children.Add(scroll);
                 body.Children.Add(Mirror(view.screen, 16, "Accent2"));
