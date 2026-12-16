@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -123,6 +124,26 @@ public sealed partial class StudioWindow
             prompt.Text = windows.Items.Count == 0 ? "Restore a window and choose Refresh windows." : Select;
             state.Text = "Ready";
             UpdateButtons();
+        }
+
+        internal void Scout(VisionWindowSource expected)
+        {
+            if (studio.active != OraclePage || session != null || expected == null) return;
+            Refresh();
+            var matches = windows.Items.OfType<VisionWindowSource>().Where(w =>
+                w.Pid == expected.Pid && w.Window == expected.Window &&
+                w.CreationFileTime == expected.CreationFileTime).Take(2).ToArray();
+            if (matches.Length != 1 || !GameXProfile.Current(matches[0]))
+            {
+                prompt.Text = "The selected window changed. Return to Strategy Games and refresh windows.";
+                return;
+            }
+            windows.SelectedItem = matches[0];
+            inspect.IsChecked = counters.IsChecked = false;
+            read.IsChecked = true;
+            light.IsChecked = true;
+            compare.IsChecked = true;
+            Start();
         }
 
         void UpdateButtons()

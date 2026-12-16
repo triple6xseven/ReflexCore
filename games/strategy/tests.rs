@@ -196,6 +196,20 @@ fn forecast_rechecks_each_approach_and_does_not_spend_the_reserve() {
     assert_eq!(support.ordinary, [p.robust.nominal, p.robust.slow]);
     assert!(p.selected.shares[3] >= 10);
     assert_eq!(p.beam.shares, base.shares());
+    let diagram = base.diagram(&p.selected.sites);
+    let at = p.progress.unwrap();
+    assert_eq!(usize::from(at.features), base.estimates());
+    assert!(at.floor <= at.ordinary && at.ordinary <= at.features);
+    assert!(at.single <= at.features);
+    for (i, row) in diagram.iter().enumerate() {
+        assert_eq!(row[0], i as u32);
+        assert_eq!(row[4], p.selected.sites[i]);
+        assert_eq!(row[4] & !row[3], 0);
+    }
+    for (i, &sector) in p.bearings.iter().enumerate() {
+        assert_eq!(sector != 0, p.selected.shares[i] > 0);
+        assert!(sector <= 8);
+    }
     assert_eq!(p.selected, p.robust);
     let (_, next) = o.assess(&field(5), BUDGET);
     assert!(next.unwrap().retained);

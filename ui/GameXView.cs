@@ -39,7 +39,7 @@ public sealed partial class StudioWindow
         readonly StudioWindow studio;
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
-        readonly Button refresh, stop;
+        readonly Button refresh, stop, scout;
         readonly List<Button> actions = new();
         readonly TextBlock target = Heading("Looking for the practice window…", 19);
         readonly TextBlock state = Detail("", 14);
@@ -98,6 +98,11 @@ public sealed partial class StudioWindow
             stop.Margin = new Thickness(0, 0, 14, 5);
             stop.ToolTip = "Release control. The game stays open.";
             startBar.Children.Add(stop);
+            scout = studio.LivingButton("Scout new village", Scout);
+            scout.Margin = new Thickness(0, 0, 8, 5);
+            scout.ToolTip = "Compare routes on the selected live window, including unfamiliar fields. Read-only. Does not start a match.";
+            AutomationProperties.SetAutomationId(scout, "Scout new village");
+            startBar.Children.Add(scout);
             Add(startBar, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
             Add(startBar, "Scan only", GameXAction.Check, "Read this window without reconnecting, moving the mouse or calling a model.");
             Add(startBar, "Plan only", GameXAction.Plan, "Compare routes and preview the local decision without sending input. Zoom out first if needed.");
@@ -218,10 +223,26 @@ public sealed partial class StudioWindow
             bool free = !scanning && activeRun == null && !owner.Armed;
             UpdateGrant(free);
             review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
+            scout.IsEnabled = free && profile != null && windows.SelectedItem is VisionWindowSource;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
                 (windows.SelectedItem != null || windows.Items.Count == 0);
+        }
+
+        void Scout()
+        {
+            if (studio.active != GameXPage || activeRun != null || owner.Armed || scanning ||
+                windows.SelectedItem is not VisionWindowSource source) return;
+            if (!GameXProfile.Current(source))
+            {
+                state.Text = "The selected window changed. Refresh windows and select it again.";
+                return;
+            }
+            // Never translate this navigation into a practice grant. Project
+            // Oracle owns the existing read-only session, including Stop.
+            studio.SelectPage(OraclePage);
+            studio.oracle?.Scout(source);
         }
 
         void DrawField(int[][] rows = null, bool partial = false)

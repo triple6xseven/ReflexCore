@@ -1,15 +1,21 @@
 # Windows PowerShell 5.1. Uses only a generated visible surface on the interactive desktop.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$RuntimeRoot, [string]$Studio, [switch]$AllowVisibleFixture, [switch]$CheckLabels)
+param([Parameter(Mandatory)][string]$RuntimeRoot, [string]$Studio, [switch]$AllowVisibleFixture,
+      [switch]$CheckLabels, [switch]$CheckLocalModel, [switch]$MeasureFieldWindow)
 $ErrorActionPreference='Stop'
 if (!$AllowVisibleFixture) { throw 'Use -AllowVisibleFixture on an unlocked desktop.' }
+$fieldStudy = $CheckLocalModel -or $MeasureFieldWindow
+if (($fieldStudy -and $CheckLabels) -or ($CheckLocalModel -and $MeasureFieldWindow)) {
+    throw 'Choose one of the offline label, continuity or local model checks.'
+}
 $root = (Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
 if (!$Studio) { $Studio = Join-Path $root 'ui\bin\Release\net48\ReflexCore.Studio.dll' }
 $studio = (Resolve-Path -LiteralPath $studio).ProviderPath
 $helper = Join-Path $root 'target\release\reflex-vision-capture.exe'
 $source = Join-Path $PSScriptRoot 'OracleObservationFixture.cs'
-$artifacts = @($studio, $helper, $source)
-if ($CheckLabels) { $artifacts += Join-Path $root 'target\release\reflexcore.exe' }
+$fields = Join-Path $PSScriptRoot 'OracleFieldSample.cs'
+$artifacts = @($studio, $helper, $source, $fields)
+if ($CheckLabels -or $fieldStudy) { $artifacts += Join-Path $root 'target\release\reflexcore.exe' }
 $hashes = @(foreach ($path in $artifacts) { (Get-FileHash -LiteralPath $path).Hash })
 $compiler = (Get-ChildItem (Join-Path $env:ProgramFiles 'dotnet/sdk/*/Roslyn/bincore/csc.dll') |
     Sort-Object { [version]($_.Directory.Parent.Parent.Name -replace '-.*$') } -Descending |
@@ -31,6 +37,9 @@ function Assert-OrdinaryDirectory([string]$Path) {
 }
 
 $base = [Environment]::GetFolderPath('LocalApplicationData')
+if ($CheckLocalModel -and ($env:LOCALAPPDATA -cne $base -or $env:REFLEXCORE_QUEUE_MANIFEST)) {
+    throw 'The local study needs the interactive provider lease and campaign ledger.'
+}
 foreach ($segment in 'ReflexCore','testing') {
     Assert-OrdinaryDirectory $base
     $base = Join-Path $base $segment
@@ -55,7 +64,7 @@ try {
     # Keep Companion on the generated configuration, including its legacy fallback.
     [IO.File]::WriteAllText("$companion\settings.json", '{"classic_clickthrough":true}')
     $options = @('/nologo','/target:exe','/nostdlib','/utf8output',"/out:$exe") +
-        (@([object].Assembly.Location,$studio) + $references | ForEach-Object { "/reference:$_" }) + @($source)
+        (@([object].Assembly.Location,$studio) + $references | ForEach-Object { "/reference:$_" }) + @($source,$fields)
     & dotnet $compiler @options
     if ($LASTEXITCODE) { throw 'Could not compile the Oracle fixture.' }
     $start = [Diagnostics.ProcessStartInfo]::new($exe, ('"{0}" "{1}" "{2}"' -f $studio,$root,$token))
@@ -63,8 +72,13 @@ try {
     $start.CreateNoWindow = $true
     $start.WorkingDirectory = $scratch
     $start.RedirectStandardOutput = $true
+    $start.StandardOutputEncoding = [Text.Encoding]::UTF8
     $start.RedirectStandardError = $true
-    foreach ($key in 'LOCALAPPDATA','APPDATA','TEMP','TMP') { $start.EnvironmentVariables[$key] = $profile }
+    foreach ($key in 'APPDATA','TEMP','TMP') { $start.EnvironmentVariables[$key] = $profile }
+    # Real inference must contend for the same provider as the operator's other sessions.
+    if (!$CheckLocalModel) { $start.EnvironmentVariables['LOCALAPPDATA'] = $profile }
+    $start.EnvironmentVariables['RC_ORACLE_FIXTURE_MODEL'] = if ($CheckLocalModel) { '1' } else { '0' }
+    $start.EnvironmentVariables['RC_ORACLE_FIXTURE_HOLD'] = if ($MeasureFieldWindow) { '1' } else { '0' }
     $start.EnvironmentVariables['REFLEXCORE_COMPANION_DIRECTORY'] = $companion
     [void]$start.EnvironmentVariables.Remove('REFLEXCORE_QUEUE_MANIFEST')
     $start.EnvironmentVariables['REFLEXCORE_FILE_INTELLIGENCE_DISABLED'] = '1'
@@ -72,14 +86,26 @@ try {
     $child = [Diagnostics.Process]::Start($start)
     $response = $child.StandardOutput.ReadToEndAsync()
     $errors = $child.StandardError.ReadToEndAsync()
-    if (!$child.WaitForExit(90000)) { throw 'The Oracle fixture did not retire.' }
+    if (!$child.WaitForExit($(if ($CheckLocalModel) { 310000 } else { 90000 }))) { throw 'The Oracle fixture did not retire.' }
     if ($child.ExitCode -ne 0) { throw $errors.GetAwaiter().GetResult() }
     $witness = $response.GetAwaiter().GetResult() | ConvertFrom-Json
     if ($CheckLabels -and (!$witness.recognize -or $witness.firstOcrMs -lt 0 -or $witness.trackedMs -lt $witness.firstOcrMs -or
         $witness.coverage -lt 90 -or !$witness.heldPrompt -or !$witness.verifiedCounters -or !$witness.fieldReview -or !$witness.compared)) {
         throw 'Missing recognition, spatial readback, prompt recovery, counter readback or field review'
     }
-    if (!$witness.start -or !$witness.paint -or !$witness.resized -or !$witness.hidden -or
+    if ($fieldStudy) {
+        if ($witness.modelTrial -ne $CheckLocalModel.IsPresent -or !$witness.stopped -or !$witness.rows) {
+            throw 'Missing field study evidence.'
+        }
+        # A terminated request or an incorrect choice is still worth measuring.
+        # Record the full negative result before returning a failing exit status.
+        $passed = $witness.rows.Count -eq 1 -and $witness.rows[0].held -eq $true
+        if ($CheckLocalModel) {
+            $passed = ($witness.rows.key -join ',') -ceq 'A,B,C,F' -and
+                ($witness.rows.choice -join ',') -ceq '3,2,1,0' -and
+                @($witness.rows | Where-Object { !$_.display }).Count -eq 0
+        }
+    } elseif (!$witness.start -or !$witness.paint -or !$witness.resized -or !$witness.hidden -or
         !$witness.restored -or !$witness.sourceLost -or !$witness.navigation -or !$witness.headerStop) {
         throw 'Observation qualification is incomplete.'
     }
@@ -111,6 +137,9 @@ try {
     }
 }
 [ordered]@{
-    studio_sha256=$hashes[0]; helper_sha256=$hashes[1]; witness_sha256=$hashes[2]; native_sha256=if($CheckLabels){$hashes[3]}else{$null}; ui=$witness
+    studio_sha256=$hashes[0]; helper_sha256=$hashes[1]; witness_sha256=$hashes[2]; field_sample_sha256=$hashes[3]
+    native_sha256=if($CheckLabels -or $fieldStudy){$hashes[4]}else{$null}; ui=$witness
+    field_study_passed=if ($fieldStudy) { $passed } else { $null }
     scratch_removed=!(Test-Path -LiteralPath $scratch); free_before=$before; free_after=$free.AvailableFreeSpace
-} | ConvertTo-Json -Depth 4
+} | ConvertTo-Json -Depth 7
+if ($fieldStudy -and !$passed) { exit 2 }

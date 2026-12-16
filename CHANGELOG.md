@@ -2,6 +2,11 @@
 
 ### 0.7.1 Beta 1
 
+- **Scout new village** in Strategy Games opens a live, read-only route comparison for the selected window. Project Oracle marks proposed approaches and compares progress at the same work budget.
+
+- Oracle now presents completed text readings without waiting for another repaint. During a live field review it can refresh corroborating text sooner. The evidence still expires after 650 ms.
+- **Find a field** asks the local model for an exact reviewed label or an explicit refusal. Studio keeps the original screen order. See [field selection results](docs/BENCHMARKS.md#reviewed-field-study).
+
 - Project Oracle can compare holding a reserve with redirecting it after a missed first contact. The live view explains the expected coverage and the cost of changing the plan.
 
 - Added optional route comparisons to Project Oracle and local outcome estimates to Strategy Games. Studio can choose the Rust planner based on matched practice outcomes. The practice controller and its permissions are unchanged.

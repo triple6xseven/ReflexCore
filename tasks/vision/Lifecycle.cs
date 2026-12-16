@@ -122,6 +122,17 @@ public static class Lifecycle
                 }
                 ui.Invoke(DispatcherPriority.Background, new Action(() => {}));
                 Check(calls == 1 && seen == 4, "Expected one coalesced latest frame");
+                // Recognition may finish after the last repaint. It shares
+                // the capture wake-up and cannot invent another frame.
+                var producer = new Thread(() =>
+                {
+                    subscription.Schedule();
+                    subscription.Schedule();
+                });
+                producer.Start();
+                Check(producer.Join(2500), "Recognition waited for presentation");
+                ui.Invoke(DispatcherPriority.Background, new Action(() => {}));
+                Check(calls == 2 && seen == 4, "Recognition wake lost or duplicated");
                 step.Set();
                 Wait(() => Volatile.Read(ref published) == 5, "Post-drain notification");
                 var run = new DispatcherFrame();
@@ -130,6 +141,7 @@ public static class Lifecycle
                 Check(seen == 5, "Subsequent frame lost");
                 step.Set();
                 Wait(() => Volatile.Read(ref published) == 6, "Dispose with an update queued");
+                subscription.Schedule();
             }
             ui.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => {}));
             Check(seen == 5, "Callback ran after disposal");

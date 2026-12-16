@@ -49,7 +49,7 @@ Use the development build with an installed local Ollama model. Try a window tha
 
 1. Enable **Read text** and **World State**. Leave **Small counters** off.
 2. Expand **Find a field**, choose a goal such as **Time remaining**, then choose **Review fields**. Check the detected labels, units and model. This step runs locally without inference.
-3. Choose **Ask local model** for one suggestion. Only the goal, numbered labels and units go to local Ollama. The model can select a row or decline. Look for its choice, elapsed time and token counts. A thicker outline marks the corresponding number in the preview only after a newer matching observation.
+3. Choose **Ask local model** for one suggestion. Ollama sees the goal, labels and units. It can name a reviewed label or decline. The numbers and screen positions stay in Studio. Look for its choice, elapsed time and token counts. A thicker outline marks the corresponding number only after a newer matching observation.
 4. Choose **Cancel proposal** during a request or close the section to withdraw it. An already submitted generation may finish in the background. Changing the goal requires a new review.
 
 If no fields appear, bring the labels and values closer together on one line and wait for two consistent readings. If the scene changes, review the new reading. You can keep observing without a model. A suggestion cannot confirm the value, click the source or change the selected application.
@@ -61,6 +61,8 @@ This workspace is read-only. It uses [ReflexVision](REFLEXVISION.md#selected-win
 Oracle investigates automation in explicitly authorized environments. The separate private study below requires a verified session, fresh observations, scoped capabilities, physical override, Stop and independent effect readback. The research excludes public-game botting, farming, competitive advantage and unattended account progression. Private adapters, service details, proprietary assets, screenshots and raw evaluation data stay outside the public worktree and release packages.
 
 ## Strategy Games
+
+Select your private practice window and choose **Scout new village** to open Project Oracle on that window. Open the field in your simulator. Studio waits on the army screen. On a clear field the overlay marks the observed boundary with dashes, visible patches with dots and proposed approaches with rings. Hover over the estimate for the halfway comparison and the slowest case. Choose **Stop** to end observation. Scouting cannot start a match or deploy units.
 
 **Compare routes** is available under **Project Oracle → Read text** for a selected 16:9 view. The optional ROW2 request reuses the same frame and worker. It compares a one-group baseline, beam search and a rechecked split under delayed movement. The result is relative work over visible features. Nothing here identifies units, predicts stars or issues input. ROW1 and FS01 keep their existing formats.
 
@@ -85,7 +87,7 @@ Only a PC with the enrolled Game X lab profile can run this experiment. Preview 
 
 **Review without control.** If the lab has a local observation excerpt, select **Review scans** instead. Pick a scan and playback speed (0.5× to 4×), pause or restart it. Toggle the edge, coarse texture features and proposed approaches. The circles and reserve split describe one geometric proposal. Features have no confirmed building types. Scans are separate from practice history, carry no image or game result and cannot start a run. Opening Live view or starting a request closes the recording.
 
-The [field study](BENCHMARKS.md#field-observations-without-an-exercise-label) evaluates unfamiliar layouts offline. Only the two supported exercises can run under the existing private profile. An unknown screen can still stop a live request before a plan.
+The [field study](BENCHMARKS.md#field-observations-without-an-exercise-label) evaluates unfamiliar layouts offline. Live scouting also accepts layouts without an exercise label. Only two calibrated exercises support control under the existing private profile. An unknown screen can still stop a live request before a plan.
 
 **Find practice** stops at the exercise so you can open it yourself. **Open practice** and **Play again** can fit the camera but stop before deployment. Replay requires a matching result. Nothing schedules a rematch.
 

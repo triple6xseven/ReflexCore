@@ -71,6 +71,9 @@ internal sealed class WindowTextReader : IDisposable
         public int[] beam { get; set; }
         public int[] selected { get; set; }
         public Recovery recovery { get; set; }
+        public int[][] diagram { get; set; }
+        public int[] bearings { get; set; }
+        public int[] midpoint { get; set; }
 
         internal sealed class Recovery
         {
@@ -100,6 +103,35 @@ internal sealed class WindowTextReader : IDisposable
             }
         }
 
+        internal bool ValidDiagram()
+        {
+            // Previous ROW2 readers had no diagram. Do not mix parts of two
+            // messages or assign forecast shares to the original shortlist.
+            if (diagram == null && bearings == null && midpoint == null) return true;
+            if (diagram?.Length != 16 || bearings?.Length != 3) return false;
+            var split = recovery?.shares ?? shares;
+            if (!Split(split)) return false;
+            int groups = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                if (bearings[i] is < 0 or > 8 || (split[i] == 0) != (bearings[i] == 0)) return false;
+                if (split[i] > 0) groups++;
+            }
+            int selectedSites = 0;
+            for (int i = 0; i < 16; i++)
+            {
+                int[] row = diagram[i];
+                if (row?.Length != 5 || row[0] != i || row.Any(mask => mask < 0 || mask > 0x3fffffff) ||
+                    (row[4] & ~row[3]) != 0) return false;
+                for (int v = row[4]; v != 0; v &= v - 1) selectedSites++;
+            }
+            // Two close approaches can occupy the same coarse display cell.
+            if (selectedSites == 0 || selectedSites > groups) return false;
+            return midpoint == null || midpoint.Length == 4 && midpoint[0] is >= 4 and <= 80 &&
+                midpoint.All(n => n >= 0 && n <= midpoint[0]) && midpoint[3] <= midpoint[2] &&
+                (recovery == null || recovery.features == midpoint[0]);
+        }
+
         static bool Pair(int[] costs) => costs?.Length == 2 && costs[0] > 0 &&
             costs[1] >= costs[0] && costs[1] <= 1000000;
 
@@ -109,7 +141,7 @@ internal sealed class WindowTextReader : IDisposable
         internal bool Valid => reviewed is >= 1 and <= 128 && Split(shares) &&
             Pair(single) && Pair(beam) && Pair(selected) &&
             (long)selected[1] * (retained ? 95 : 100) <= 100L * Math.Min(single[1], beam[1]) &&
-            (recovery == null || recovery.ValidFor(this));
+            (recovery == null || recovery.ValidFor(this)) && ValidDiagram();
     }
 
     internal sealed class Field
@@ -161,12 +193,14 @@ internal sealed class WindowTextReader : IDisposable
     VisionFrameInfo prior;
     int priorCount;
     byte[] pixels, evidencePixels;
-    long next;
+    long lastStart;
     bool stopped;
     internal string Status { get; private set; } = "Waiting for a fresh frame";
     internal bool Failed { get; private set; }
     internal VisionFrameInfo Evidence { get; private set; }
     internal Reading Result { get; private set; }
+    internal Action ReadingReady { private get; set; }
+    internal bool HasCompletion => !stopped && pending?.IsCompleted == true;
 
     internal WindowTextReader(string root, Guid session, bool lightText)
         : this(root, session, lightText, false) { }
@@ -190,23 +224,32 @@ internal sealed class WindowTextReader : IDisposable
     }
 
     // One observer at a time. Never take action on text from a source window.
-    internal void Update(VisionFrameInfo current, byte[] bgra)
+    internal void Update(VisionFrameInfo current, byte[] bgra, bool confirming)
     {
         if (stopped) return;
         Finish();
-        if (stopped || pending != null || clock.ElapsedMilliseconds < next ||
+        if (stopped || pending != null ||
             current.Sequence <= (submitted?.Sequence ?? 0) || !current.IsFresh(650)) return;
+        // A live review must survive provider startup. Budget from capture,
+        // including the wait for the next frame and OCR, not from UI arrival.
+        // Keep the normal 2 Hz cap elsewhere and never queue a second read.
+        long elapsed = clock.ElapsedMilliseconds - lastStart;
+        // Route estimates expire after 500 ms, including OCR. Confirmation
+        // may accelerate a read but must never delay an ordinary route refresh.
+        if (submitted != null && elapsed < (compare ? 300 : 500) &&
+            (!confirming || elapsed < 250 || submitted.AgeMilliseconds < 350)) return;
         if (bgra.Length < checked(current.Stride * current.Height)) throw new InvalidDataException();
         int bytes = current.Stride * current.Height;
         if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];
         Buffer.BlockCopy(bgra, 0, pixels, 0, bytes);
         submitted = current;
-        // A route estimate expires at 500 ms, including processing time.
-        // Keep one in-flight frame and leave the ordinary reader unchanged.
-        next = clock.ElapsedMilliseconds + (compare ? 300 : 500);
+        lastStart = clock.ElapsedMilliseconds;
         if (Result == null) Status = "Reading visible text…";
         // An expired request closes only this observer's kill-on-close job.
         pending = Task.Run(() => Read(current, pixels));
+        if (ReadingReady is Action schedule)
+            pending.ContinueWith(_ => schedule(), CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     Message Read(VisionFrameInfo frame, byte[] copy)
@@ -337,7 +380,7 @@ internal sealed class WindowTextReader : IDisposable
     // A window can stop repainting before OCR finishes. Only expose the
     // submitted copy while that exact frame is still on the display.
     internal byte[] CompletedPixels(VisionFrameInfo current) =>
-        !stopped && pending?.IsCompleted == true && submitted == current ? pixels : null;
+        HasCompletion && submitted == current ? pixels : null;
 
     void Finish()
     {
@@ -369,6 +412,26 @@ internal sealed class WindowTextReader : IDisposable
         Status = $"Windows OCR · {Result.language} · Prep {Result.prepare_us / 1000d:0.#} ms · OCR {Result.recognize_us / 1000d:0.#} ms";
     }
 
+    // A scene change can leave text and window geometry unchanged. Compare
+    // distributed patches on the actual presented frame, without retaining it.
+    internal bool SameField(VisionFrameInfo live, byte[] bgra)
+    {
+        if (Result?.field?.estimates == null || Evidence == null || Evidence.Capture != live.Capture ||
+            Evidence.Generation != live.Generation || Evidence.Sequence > live.Sequence ||
+            !Evidence.IsFresh(500) || !live.IsFresh(500) || Evidence.Width != live.Width ||
+            Evidence.Height != live.Height || Evidence.Stride != live.Stride) return false;
+        if (Evidence.Sequence == live.Sequence) return true;
+        int changed = 0;
+        for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 30; x++)
+        {
+            int p = (52 + 25 * y) * live.Height / 540 * live.Stride + (112 + 25 * x) * live.Width / 960 * 4;
+            if (Math.Abs(bgra[p] - evidencePixels[p]) + Math.Abs(bgra[p+1] - evidencePixels[p+1]) +
+                Math.Abs(bgra[p+2] - evidencePixels[p+2]) > 75 && ++changed > 24) return false;
+        }
+        return true;
+    }
+
     // Never carry a box over changed pixels. A newer matching frame
     // corroborates the same region without extending the OCR deadline.
     internal bool Unchanged(Word w, VisionFrameInfo live, byte[] bgra)
@@ -394,6 +457,7 @@ internal sealed class WindowTextReader : IDisposable
     {
         if (stopped) return;
         stopped = true;
+        ReadingReady = null;
         Result = null;
         Evidence = null;
         evidencePixels = null;

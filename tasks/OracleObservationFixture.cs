@@ -20,17 +20,20 @@ using Forms = System.Windows.Forms;
 
 // The second process owns its own pixels. No keyboard, pointer or other windows
 // are used to stimulate the test. Its only control pipe is inherited stdin.
-static class OracleObservationFixture
+static partial class OracleObservationFixture
 {
     sealed class Surface : Forms.Form
     {
+        // A field sample paints six strings. A partially painted row is
+        // genuinely missing evidence and would invalidate a reviewed choice.
+        internal Surface() { DoubleBuffered = FieldTrial; }
         protected override bool ShowWithoutActivation => true;
         bool alternate;
         internal int Stage;
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (Stage == 7)
+            if (Stage == 10)
             {
                 // Independent anonymous geometry. No real window, game asset
                 // or imported observation is used to manufacture a proposal.
@@ -52,7 +55,8 @@ static class OracleObservationFixture
             }
             e.Graphics.FillRectangle(alternate ? System.Drawing.Brushes.Coral : System.Drawing.Brushes.White, 4, 4, 24, 24);
             alternate = !alternate;
-            if (Stage is 0 or 7) return;
+            if (Stage is 0 or 10) return;
+            if (Stage is >= 7 and <= 9) { PaintFields(e.Graphics, Stage); return; }
             if (Stage is 4 or 5 or 6)
             {
                 e.Graphics.FillRectangle(System.Drawing.Brushes.MidnightBlue, 24, 128, 386, 98);
@@ -85,12 +89,15 @@ static class OracleObservationFixture
             {
                 case "labels": field.Stage = 1; break;
                 case "blank": field.Stage = 0; break;
-                case "routes": field.Stage = 7; field.ClientSize = new System.Drawing.Size(960, 540); break;
+                case "routes": field.Stage = 10; field.ClientSize = new System.Drawing.Size(960, 540); break;
                 case "next": field.Stage = 2; field.ClientSize = new System.Drawing.Size(488, 268); break;
                 case "prompt": field.Stage = 3; break;
                 case "first-count": field.Stage = 4; break;
                 case "changed-count": field.Stage = 5; break;
                 case "bare": field.Stage = 6; break;
+                case "fields": field.Stage = 7; break;
+                case "permuted": field.Stage = 8; break;
+                case "absent": field.Stage = 9; break;
                 case "resize":
                     field.ClientSize = new System.Drawing.Size(488, 268);
                     field.BackColor = System.Drawing.Color.FromArgb(218, 91, 56);
@@ -115,10 +122,14 @@ static class OracleObservationFixture
             Require(args.Length >= 3 && Guid.TryParseExact(args[2], "N", out _) &&
                 Path.GetFileName(root) == "oracle-window-" + args[2] &&
                 File.ReadAllText(Path.Combine(root, ".owner")) == args[2] &&
-                new[] { "LOCALAPPDATA", "APPDATA", "TEMP", "TMP" }.All(k => Environment.GetEnvironmentVariable(k) == profile) &&
+                new[] { "APPDATA", "TEMP", "TMP" }.All(k => Environment.GetEnvironmentVariable(k) == profile) &&
+                Environment.GetEnvironmentVariable("LOCALAPPDATA") == (ModelTrial
+                    ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) : profile) &&
+                Environment.GetEnvironmentVariable("REFLEXCORE_FILE_INTELLIGENCE_DISABLED") == "1" &&
                 Environment.GetEnvironmentVariable("REFLEXCORE_COMPANION_DIRECTORY") == Path.Combine(profile, "companion"),
                 "Requires a fresh test profile.");
             if (args.Length == 4 && args[3] == "paint") { Paint(); return 0; }
+            Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             var assembly = Assembly.LoadFrom(args[0]);
             AppDomain.CurrentDomain.AssemblyResolve += (_, e) => e.Name == assembly.FullName ? assembly : null;
             Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
@@ -167,7 +178,7 @@ static class OracleObservationFixture
             field.StandardInput.AutoFlush = true;
             bool headerStop = false;
             var window = new StudioWindow(tabs, "", _ => { }, () => headerStop = true, () => "Idle", args[1])
-            { ShowActivated = false, ShowInTaskbar = false, Width = 830, Height = 605 };
+            { ShowActivated = false, ShowInTaskbar = false, Width = FieldTrial ? 1100 : 830, Height = FieldTrial ? 760 : 605 };
             window.ContentRendered += async (_, _) =>
             {
                 try { await Exercise(window, field, () => headerStop); }
@@ -228,6 +239,12 @@ static class OracleObservationFixture
         Click("Start observation");
         await Until(() => Match(33, 166, 119), "No initial WPF pixel");
         var firstMs = clock.ElapsedMilliseconds;
+        if (FieldTrial)
+        {
+            await CheckFields(window, child, read, Click, firstMs);
+            Stopped();
+            return;
+        }
         await Until(() => Named<TextBlock>("Observation resources").Text.Contains("MiB"), "Missing resource measurement");
         Require(Named<TextBlock>("Observation frame").Text.Contains("Age ") &&
             Named<TextBlock>("Observation geometry").Text.Contains(" DPI"), "Missing capture metadata");
@@ -368,18 +385,20 @@ static class OracleObservationFixture
             Require(compare.IsChecked != true && compare.IsEnabled, "Route estimates must be opt-in");
             var forecast = Tree(window).OfType<TextBlock>().Single(c => AutomationProperties.GetAutomationId(c) == "Field outlook");
             compare.IsChecked = true;
+            var map = Tree(window).OfType<FrameworkElement>().Single(c => AutomationProperties.GetAutomationId(c) == "Route map");
             child.StandardInput.WriteLine("routes");
             try { await Until(() => forecast.IsVisible && forecast.Text.Contains("Estimated work") &&
                 forecast.Text.Contains("Reserve") && forecast.Text.Contains("Delayed") &&
                 forecast.Text.Contains("One group stalled") && forecast.ToolTip is string details &&
-                details.Contains("If group 1 stalls"), "No reserve comparison"); }
+                details.Contains("If group 1 stalls") && details.Contains("Halfway") &&
+                map.IsVisible && map.ActualWidth >= 90, "No reserve comparison or field map"); }
             catch (TimeoutException ex) { throw new Exception(forecast.Text + " " + Named<TextBlock>("OCR status").Text, ex); }
             Require(!small.IsEnabled && stop.IsEnabled, "Conflicting observation modes or Stop unavailable");
             Require(image.ActualWidth >= 90, $"Comparison displaced the preview ({image.ActualWidth} x {image.ActualHeight})");
             compare.IsChecked = false;
             Require(small.IsEnabled, "Could not return to counters");
             Require(forecast.Text.Length == 0 && forecast.Visibility == Visibility.Collapsed &&
-                forecast.ToolTip == null, "Stale comparison");
+                forecast.ToolTip == null && !map.IsVisible, "Stale comparison");
             compared = true;
             child.StandardInput.WriteLine("next");
             await Until(() => Reading("PAUSED", "938", 98, 174) && !locations.Text.Contains("RECONNECT") &&

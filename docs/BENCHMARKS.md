@@ -109,6 +109,8 @@ The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status orderi
 
 #### Field observations without an exercise label
 
+The optional ROW2 diagram shows the final proposal on a 30 × 16 grid. The progress comparison counts visible patches reached halfway through the ordinary one-group work estimate. The same cutoff applies to the selected plan, slower movement and a delayed start for each group in turn. These are geometric projections. They do not measure elapsed battle time, actual damage or win probability. A missed probe deadline omits this comparison without changing the selected route.
+
 Game X, private Windows lab. The operator requested one assisted transition to a timed field. There was no deployment or verified result. An installed solo request separately stopped at screen recognition (GX-03, 9.367 s, sampled process working sets up to 288.1 MiB). A previous solo victory is separate evidence.
 
 The [Rust observer](../games/strategy/lib.rs) compared two sequences of local aggregates without input. The first excerpt omits ten preceding frames without a boundary. The second uses a different acquisition interval and a revised contrast detector. Neither establishes an independent layout family or a controlled before-and-after comparison.
