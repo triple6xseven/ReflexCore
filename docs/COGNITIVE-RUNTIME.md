@@ -1,5 +1,7 @@
 # Cognitive runtime
 
+The motion policy and the [isolated counter study](BENCHMARKS.md#can-an-isolated-reader-recover-missed-counters) share the fixed-size calculation in `src/neural_runtime/dense.rs`. Each caller owns its dimensions and parameters. The motion checkpoint layout is unchanged. The counter model runs only inside an explicitly selected test on generated glyphs. It cannot consume a live frame, publish weights or select a game action.
+
 ## Desktop agent qualification
 
 The delivered Studio Agent accepts natural-language text and previews supported

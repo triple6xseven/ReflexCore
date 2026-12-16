@@ -20,7 +20,6 @@ fn normal(p: &[u8], w: usize, h: usize) -> Vec<u8> {
 fn pack(img: &[u8]) -> (Vec<u32>, Vec<[u16; 3]>) {
     // 10x10 cells. Only support, edge energy, red line fragments and objectness.
     let mut cells = Vec::with_capacity(96 * 44);
-    let mut rails = Vec::new();
     for cy in 0..44 {
         for cx in 0..96 {
             let mut f = [0u32; 4];
@@ -57,35 +56,45 @@ fn pack(img: &[u8]) -> (Vec<u32>, Vec<[u16; 3]>) {
             cells.push(v);
         }
     }
+    (cells, rails(img, WIDTH, HEIGHT))
+}
+
+// Use the same nearest-neighbor centers as normal(). During a running field
+// there is no need to scale, copy or interpret the upper 87% of the scene.
+fn rails(img: &[u8], w: usize, h: usize) -> Vec<[u16; 3]> {
+    let offsets: [usize; WIDTH] = std::array::from_fn(|x| (2 * x + 1) * w / (WIDTH * 2) * 4);
+    let mut strengths = [0u16; WIDTH];
+    for y in HEIGHT - 72..HEIGHT - 7 {
+        let row = (2 * y + 1) * h / (2 * HEIGHT) * w * 4;
+        for x in 40..WIDTH - 25 {
+            let at = row + offsets[x];
+            let next = row + offsets[x + 1];
+            let strength = (0..3)
+                .map(|k| u16::from(img[at + k].abs_diff(img[next + k])))
+                .sum::<u16>();
+            strengths[x] += u16::from(strength > 100);
+        }
+    }
+    let mut rails = Vec::new();
     let mut col = 0;
     let mut last = 0;
     let mut peak = 0;
-    for x in 40..WIDTH - 25 {
-        let n = (HEIGHT - 72..HEIGHT - 7)
-            .filter(|y| {
-                let p = 4 * (y * WIDTH + x);
-                (0..3)
-                    .map(|k| img[p + k].abs_diff(img[p + k + 4]) as usize)
-                    .sum::<usize>()
-                    > 100
-            })
-            .count();
+    for (x, &n) in strengths.iter().enumerate() {
         if n > 28 {
             if x > last + 4 {
                 if peak != 0 {
-                    rails.push([col as u16, last as u16, peak as u16]);
+                    rails.push([col as u16, last as u16, peak]);
                 }
                 col = x;
-                peak = n;
             }
-            peak = peak.max(n);
+            peak = if x == col { n } else { peak.max(n) };
             last = x;
         }
     }
     if peak != 0 {
-        rails.push([col as u16, last as u16, peak as u16]);
+        rails.push([col as u16, last as u16, peak]);
     }
-    (cells, rails)
+    rails
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -98,6 +107,12 @@ pub struct Source {
     pub age: u64,
 }
 impl Source {
+    pub fn read_bar(&self, pixels: &[u8]) -> Option<super::ruler::Ruler> {
+        if self.len_bgra() != Some(pixels.len()) {
+            return None;
+        }
+        super::ruler::Ruler::from_rails(&rails(pixels, self.w, self.h))
+    }
     pub fn len_bgra(&self) -> Option<usize> {
         if !(480..=WIDTH).contains(&self.w)
             || !(240..=HEIGHT).contains(&self.h)
@@ -193,16 +208,6 @@ impl Observer {
         Some(self.assess(&frame, Duration::from_millis(12)))
     }
 
-    /// Follow the bar after the opening closes without scoring retired routes.
-    pub fn measure(&mut self, source: Source, pixels: &[u8]) -> Option<super::Evidence> {
-        let start = Instant::now();
-        let (frame, _) = self.extract(source, pixels, || {
-            start.elapsed().as_micros().min(u32::MAX as u128) as u32
-        })?;
-        self.projected = None;
-        Some(self.observe(&frame, Duration::ZERO, false))
-    }
-
     fn extract(
         &mut self,
         source: Source,
@@ -239,5 +244,24 @@ impl Observer {
             sites,
         };
         Some((frame, rim))
+    }
+}
+#[cfg(test)]
+mod strip_test {
+    use super::*;
+    #[test]
+    fn strip_matches_whole_frame_projection_at_three_sizes() {
+        for (w, h) in [(480, 270), (882, 496), (960, 540)] {
+            let mut p = vec![0u8; w * h * 4];
+            for x in (100..580).step_by(60) {
+                for y in 468 * h / HEIGHT..528 * h / HEIGHT {
+                    let i = 4 * (y * w + x * w / WIDTH);
+                    p[i..i + 8].fill(210);
+                }
+            }
+            let a = rails(&p, w, h);
+            assert!(a.len() >= 7);
+            assert_eq!(a, pack(&normal(&p, w, h)).1);
+        }
     }
 }

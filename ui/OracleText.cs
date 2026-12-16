@@ -237,6 +237,11 @@ public sealed partial class StudioWindow
                 counts += " · Partial";
             }
             else if (context?.pitch_tenths > 0) counts = "Bar visible · Counts uncertain";
+            if (context?.change is { } drop && drop.age_ms + frame.AgeMilliseconds < 5000)
+                counts = $"Bar change  x{drop.before} → {reader.Result.labels[drop.label-1].text}   ·   {counts}";
+            if (context?.battle_ms is int ms && ms > frame.AgeMilliseconds)
+                counts = $"{Math.Floor((ms - frame.AgeMilliseconds) / 1000.0):0}s local budget" +
+                    (counts.Length == 0 ? "" : "   ·   " + counts);
             routeMap.Show(p?.diagram);
             if (p == null) forecast.ToolTip = null;
             string CompareTo(int baseline, int estimate)
@@ -278,6 +283,14 @@ public sealed partial class StudioWindow
             else if (context?.meter != null)
             {
                 ShowMeter(context.meter, frame);
+                if (context.battle_ms is int remaining && context.meter.window is { } next &&
+                    next.ahead_ms > frame.AgeMilliseconds && next.ahead_ms <= remaining)
+                {
+                    int now = context.meter.Percent;
+                    int target = now + (int)Math.Ceiling((100 - now) * (next.ahead_ms / (double)remaining));
+                    forecast.Text += $" · Even pace {target}%";
+                    forecast.ToolTip += "\nEven pace is the reading needed at the next check to reach 100% at a steady rate before the local budget ends.";
+                }
                 phase = "";
             }
             else if (phase.Length != 0 && context.phase != "preparation")
@@ -301,7 +314,8 @@ public sealed partial class StudioWindow
             {
                 forecast.Text = status + "\n" + forecast.Text;
                 forecast.ToolTip = $"{forecast.ToolTip}\nRepeated counts are visible xN labels in measured slots. " +
-                    "They do not identify troop types or the full roster. Planning time is a local bound, not the game timer.";
+                    "They do not identify troop types or the full roster. Time is a local estimate. " +
+                    "A bar change needs another stable counter. It does not prove a deployment or explain damage.";
             }
             if (p != null)
                 forecast.ToolTip += "\nDecision source · Local Rust search. No prior result or learned policy applied.";

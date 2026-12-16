@@ -39,7 +39,7 @@ static partial class OracleObservationFixture
                 // or imported observation is used to manufacture a proposal.
                 e.Graphics.Clear(System.Drawing.Color.FromArgb(112,139,60));
                 using var rim = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(160,95,46));
-                for (int y = 68; y < 403; y++)
+                for (int y = 68; Stage < 13 && y < 403; y++)
                 {
                     int radius = 670 - Math.Abs(235-y)*4;
                     int left = Math.Max(0, (radius-4+2)/3), right = (radius+4)/3;
@@ -54,8 +54,8 @@ static partial class OracleObservationFixture
                     e.Graphics.FillRectangle(System.Drawing.Brushes.White,i,468,2,60);
                 if (Stage != 10)
                 {
-                    // Same spatial evidence throughout. Only the captions
-                    // and HUD values change during the session.
+                    // Remove the opening rim during play. The slot guide
+                    // and a second counter must still be visible.
                     using var title = new System.Drawing.Font("Segoe UI", 26, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
                     using var slot = new System.Drawing.Font("Segoe UI", 19, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
                     e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
@@ -63,7 +63,9 @@ static partial class OracleObservationFixture
                     e.Graphics.DrawString(Stage == 11 ? "My Army   Saved" : Stage == 12 ? "Battle starts in" : "Battle ends in",
                         title, System.Drawing.Brushes.White, 365, 18);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 102, 470, 58, 52);
-                    e.Graphics.DrawString("x27", slot, System.Drawing.Brushes.White, 109, 480);
+                    e.Graphics.DrawString(Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
+                    e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 282, 470, 58, 52);
+                    e.Graphics.DrawString("x27", slot, System.Drawing.Brushes.White, 289, 480);
                     if (Stage >= 13)
                     {
                         e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 712, 350, 248, 92);
@@ -281,7 +283,7 @@ static partial class OracleObservationFixture
         long firstOcrMs = -1, trackedMs = -1;
         TextBlock locations = null;
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
-        bool forecastChecked = false;
+        bool forecastChecked = false, changeChecked = false;
         int? frozenPercent = null;
         int coverage = 0;
         Canvas outlines = null;
@@ -448,11 +450,16 @@ static partial class OracleObservationFixture
                 Require(stop.IsVisible && image.ActualWidth >= 90, "Phase label displaced Stop or the field");
                 child.StandardInput.WriteLine("running");
                 await Until(() => forecast.Text.Contains("Battle in progress") && !map.IsVisible &&
-                    forecast.Text.Contains("Overall Damage 20%") && !forecast.Text.Contains("Estimated work"),
+                    forecast.Text.Contains("Overall Damage 20%") && !forecast.Text.Contains("Estimated work") &&
+                    forecast.Text.Contains("local budget") && forecast.Text.Contains("Repeated counts x27  x27"),
                     "Opening remained or the repeated HUD reading did not appear");
                 child.StandardInput.WriteLine("advance");
+                await Until(() => forecast.Text.Contains("Bar change  x27 → x12") &&
+                    forecast.Text.Contains("Repeated counts x12  x27") && !map.IsVisible,
+                    "No confirmed count change after the perimeter disappeared");
+                changeChecked = true;
                 await Until(() => Reached("Overall Damage 30%") && forecast.Text.Contains("Recent pace") &&
-                    forecast.Text.Contains("Last interval +10 pts"), "No frozen forecast after the first complete window");
+                    forecast.Text.Contains("Even pace") && forecast.Text.Contains("Last interval +10 pts"), "No frozen forecast after the first complete window");
                 string pick = System.Text.RegularExpressions.Regex.Match(forecast.Text,
                     @"Recent pace · (39|40)%").Groups[1].Value;
                 Require(pick.Length > 0, "Wrong estimate for a ten-point change in five seconds");
@@ -507,7 +514,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }
