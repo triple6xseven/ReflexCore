@@ -103,6 +103,11 @@ public sealed partial class StudioWindow
             live.Margin = new Thickness(0, 0, 8, 5);
             live.ToolTip = "Show the field, route scores and live actions in a separate window.";
             startBar.Children.Add(live);
+            review = studio.LivingButton("Review scans", OpenReview);
+            review.Margin = live.Margin;
+            review.ToolTip = "Replay recorded field observations. Never sends input or records a result.";
+            review.Visibility = File.Exists(PracticeReview.Location) ? Visibility.Visible : Visibility.Collapsed;
+            startBar.Children.Add(review);
             startBar.Children.Add(fast);
             AddBridge(startBar);
             top.Children.Add(startBar);
@@ -209,7 +214,7 @@ public sealed partial class StudioWindow
         {
             bool free = !scanning && activeRun == null && !owner.Armed;
             UpdateGrant(free);
-            live.IsEnabled = fast.IsEnabled = free;
+            review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
@@ -219,7 +224,7 @@ public sealed partial class StudioWindow
         void DrawField(int[][] rows = null, bool partial = false)
         {
             map.Show(rows);
-            display?.Map.Show(rows);
+            if (display?.Reviewing == false) display.Map.Show(rows);
             diagram.Visibility = legend.Visibility = rows == null ? Visibility.Collapsed : Visibility.Visible;
             legend.Text = partial ? "Partial view · Visible red boundary only" :
                 "Red line · boundary     + target     • entry     ◉ selected";
@@ -227,6 +232,8 @@ public sealed partial class StudioWindow
 
         void ResetWindow()
         {
+            presentation = new PracticePresentation();
+            display?.Present(presentation);
             messages.Clear();
             signal.Text = earlier.Text = "";
             history.Text = "No actions yet.";
@@ -380,6 +387,8 @@ public sealed partial class StudioWindow
 
         void ShowProgress(GameXUpdate update, Guid id, bool input)
         {
+            presentation.Observe(update);
+            display?.Present(presentation);
             int[] v = update.Numbers;
             if (update.Kind is not ("applied" or "progress" or "routes")) state.Text = update.Text;
             if (update.Kind is "phase" or "reconnect" or "resumed" or "scroll")
@@ -489,6 +498,7 @@ public sealed partial class StudioWindow
 
         async void Execute(PracticeRun operation)
         {
+            if (display?.Reviewing == true) display.Close();
             var run = operation.Stop;
             var id = operation.Id;
             var action = operation.Action;
@@ -523,6 +533,8 @@ public sealed partial class StudioWindow
             summary.Text = "";
             DrawField();
             ResetChoices();
+            presentation.Begin(operation.Intent?.Bridge == true, !input);
+            display?.Present(presentation);
             bool hasPlan = false, fullMap = false;
             lastScreen = null;
             plan.Text = action is GameXAction.Plan or GameXAction.Play ? "Waiting for a fresh field." : "This request uses no model.";
@@ -669,6 +681,9 @@ public sealed partial class StudioWindow
                     final += " Could not verify the local receipt. Do not retry until you check the result.";
                     ShowAttempts();
                 }
+                presentation.End(run.IsCancellationRequested, reading?.Kind == PracticeRecord.Evidence.Final,
+                    terminal == OperationalEvent.GameXFinished);
+                display?.Present(presentation);
                 state.Text = final;
                 Note(final);
                 studio.logs.Record(terminal, id, clock.ElapsedMilliseconds);
@@ -712,8 +727,8 @@ public sealed partial class StudioWindow
                     dc.DrawLine(mark, new Point(a - 3.5, b), new Point(a + 3.5, b));
                     dc.DrawLine(mark, new Point(a, b - 3.5), new Point(a, b + 3.5));
                 }
-                else if (Entries && Has(3)) dc.DrawEllipse(active, Has(4) ? mark : null, center, Has(4) ? 4.7 : 2.4, Has(4) ? 4.7 : 2.4);
-                else if (!Edge || !Has(1)) dc.DrawEllipse(faint, null, center, .45, .45);
+                if (Entries && Has(3)) dc.DrawEllipse(active, Has(4) ? mark : null, center, Has(4) ? 4.7 : 2.4, Has(4) ? 4.7 : 2.4);
+                else if ((!Edge || !Has(1)) && (!Targets || !Has(2))) dc.DrawEllipse(faint, null, center, .45, .45);
             }
         }
     }

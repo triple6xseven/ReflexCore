@@ -1,5 +1,7 @@
 ## Unreleased
 
+- [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) now shows decision source, relative route costs and observed deployment progress in Live view. Review scans replays local field estimates separately, when available. The read-only [Rust field study](docs/BENCHMARKS.md#field-observations-without-an-exercise-label) adds scenery controls and a bounded comparison on two private sequences. It grants no additional control.
+
 - Added one-shot [Bridge practice](docs/MCP.md#one-private-practice) for enrolled Strategy Games labs. Studio owns execution after acceptance, verifies receipts locally and marks interrupted requests unresolved. Existing manual checks and history stay separate.
 
 - Added local attempt history and per-strategy results to [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games). Incomplete attempts remain visible. Manual checks cannot increase the win count. Compatible private profiles can report an early end or a confirmed zero-star result.

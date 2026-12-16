@@ -259,6 +259,11 @@ try{
     $run=[Guid]::NewGuid()
     $trialType.GetField('Run',$instance).SetValue($newTrial,$run)
     $trialType.GetField('Utc',$instance).SetValue($newTrial,[DateTime]::UtcNow)
+    $visual=$asm.GetType('ReflexCore.Studio.PracticePresentation',$true)
+    $live=[Activator]::CreateInstance($visual,$true)
+    $begin=$visual.GetMethod('Begin',$instance)
+    $begin.Invoke($live,@($true,$false))
+    function Read-Step([string]$Name){$visual.GetProperty($Name,$instance).GetValue($live)}
     $flow=New-Request Play 2
     foreach($line in (@('field 2')+@(New-Board)+@('routes 75 54 100','thinking','ranked 2 0 0 1 1 1 0')+
         @(New-Board 3)+@('executing','wave 1 10','applied 5','ended 7'))){
@@ -266,8 +271,23 @@ try{
         if($null -ne $change){
             $event.GetField('Profile',$instance).SetValue($change,('A'*24))
             $observe.Invoke($newTrial,@($change))
+            $visual.GetMethod('Observe',$instance).Invoke($live,@($change))
+            if($line -like 'ranked *' -and ((Read-Step Stage) -ne 1 -or (Read-Step Comparison) -notlike 'Rust chose 2 groups*21 below*')){
+                throw 'Native comparison did not reflect the closest alternative.'
+            }
+            if($line -like 'wave *' -and ((Read-Step Stage) -ne 2 -or (Read-Step Observed) -ne 0)){
+                throw 'A planned wave became an observed effect.'
+            }
         }
     }
+    if((Read-Step Stage) -ne 3 -or (Read-Step Observed) -ne 7 -or (Read-Step Total) -ne 26){
+        throw 'Early stop changed the observed fraction.'
+    }
+    $visual.GetMethod('End',$instance).Invoke($live,@($false,$false,$false))
+    if((Read-Step Stage) -ne -1 -or (Read-Step Status) -ne 'No final confirmation'){throw 'Missing score became a result.'}
+    $begin.Invoke($live,@($false,$true))
+    if((Read-Step Observed) -ne 0 -or (Read-Step Total) -ne 0 -or (Read-Step Comparison) -ne '' -or
+        (Read-Step Status) -ne 'Read only'){throw 'Previous operation leaked into a read-only request.'}
     $zeroScore=[Activator]::CreateInstance($state,$true)
     $attrs=@{Utc=[DateTime]::UtcNow;Run=$run;Exercise=2;Damage=39;Stars=0;Kind=[Enum]::Parse($kind,'Final')}
     foreach($key in $attrs.Keys){$state.GetField($key,$instance).SetValue($zeroScore,$attrs[$key])}
@@ -294,6 +314,37 @@ try{
     [IO.File]::WriteAllText($attemptPath,$row.Replace(' native ',' corrupt '))
     Assert-Rejection {$store.Invoke($newTrial,@($attemptPath))}
     if(![IO.File]::ReadAllText($attemptPath).Contains(' corrupt ')){throw 'Invalid trace overwritten.'}
+    $reader=$asm.GetType('ReflexCore.Studio.PracticeReview',$true).GetMethod('Read',$static)
+    $clipPath=[IO.Path]::Combine($root,'field-review.v1')
+    try {
+        $frames=@(
+            'FS1 3'
+            ('0 0 75 0 0 0 0 0 0 0 330 1 0 0 0 0 0 0'+(' 7 0 0 0'*16))
+            ('240 0 75 0 0 0 0 0 0 0 330 2 0 0 0 0 0 0'+(' 7 0 0 0'*16))
+            ('500 440 75 4 2 4 90 0 0 10 339 3 0 4100 4100 4100 1 1 7 15 3 2'+(' 7 0 0 0'*15))
+        )
+        $clip=$frames -join [Environment]::NewLine
+        [IO.File]::WriteAllText($clipPath,($clip+[Environment]::NewLine+$clip))
+        $view=$reader.Invoke($null,@($clipPath))
+        if($view.Count -ne 2 -or $view[0].Count -ne 3 -or
+            $view[0][2].GetType().GetProperty('Distribution',$instance).GetValue($view[0][2]) -ne '90%'){
+            throw 'The second recording or proposed distribution did not survive.'
+        }
+        foreach($bad in @(
+            $clip.Replace('500 440','240 440')
+            $clip.Replace('7 15 3 2','7 15 3 4')
+            $clip.Replace(' 7 0 0 0',' 1073741824 0 0 0')
+            $clip.Replace('90 0 0','89 0 0')
+            $clip.Replace(' 2 4 90',' 2 4 0')
+            $clip.Replace('FS1 3','FS1 257')
+            $clip.Substring(0,$clip.Length-2)
+            ($clip+[Environment]::NewLine+'done')
+            $clip.Replace('FS1','GX1')
+        )){
+            [IO.File]::WriteAllText($clipPath,$bad)
+            Assert-Rejection {$reader.Invoke($null,@($clipPath))}
+        }
+    } finally { if([IO.File]::Exists($clipPath)){[IO.File]::Delete($clipPath)} }
     if([IO.File]::ReadAllText($path) -cne 'interrupted'){throw 'Attempt storage touched original scores.'}
 }finally{
     if([IO.File]::Exists($attemptPath)){[IO.File]::Delete($attemptPath)}

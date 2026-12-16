@@ -482,7 +482,7 @@ internal sealed class GameXContract
                 {
                     1 => "Select the authorized practice window again.",
                     2 => "Open the private practice session and check the emulator connection.",
-                    3 => "Return to the home screen or Practice, then check the screen again.",
+                    3 => "Screen not recognized. Close any open panels and use Scan only on the home screen or a supported practice field.",
                     4 => "Cannot read the window. Restore a visible 16:9 view at least 960 pixels wide and retry.",
                     5 => "Control released after input or a window change.",
                     6 => "The model is busy or memory is low. No new plan was applied.",
