@@ -36,6 +36,7 @@ try {
     if ($activity.Count -ne 1 -or !$activity[0].annotations.readOnlyHint -or $activity[0].inputSchema.additionalProperties) { throw 'Expected one bounded read-only Studio diagnostic' }
     $default = @(Calls)
     if ($default[1].result.tools.name -contains 'get_studio_activity') { throw 'Activity read leaked into standard tools' }
+    if ($default[1].result.tools.name -contains 'submit_practice') { throw 'Private practice leaked into standard tools' }
     if (!$default[0].result.serverInfo -or !$default[1].result.tools) { throw ('Handshake failed: ' + ($default[0] | ConvertTo-Json -Compress)) }
     if ($default[1].result.tools.name -contains 'get_validation_evidence') { throw 'Unexpected developer schema' }
     if (!$default[2].result.isError) { throw ('Unexpected disabled tool response: ' + ($default[2] | ConvertTo-Json -Depth 4 -Compress)) }

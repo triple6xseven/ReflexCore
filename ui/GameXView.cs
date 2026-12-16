@@ -30,6 +30,7 @@ public sealed partial class StudioWindow
         if (gameX == null) return;
         if (!show) gameX.Leave();
         gameX.Panel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        gameX.UpdateBridge();
     }
 
     sealed partial class GameXView
@@ -59,7 +60,9 @@ public sealed partial class StudioWindow
         readonly Viewbox diagram;
         readonly PracticeMap map = new() { Width = 330, Height = 176 };
         readonly Queue<string> messages = new();
-        CancellationTokenSource activeRun;
+        readonly PracticeOwner owner = new(Path.GetDirectoryName(PracticeRecord.Location));
+        CancellationTokenSource activeRun => owner.Active?.Stop;
+        string profile;
         bool scanning;
         string lastScreen;
         string[] names = Array.Empty<string>();
@@ -101,7 +104,9 @@ public sealed partial class StudioWindow
             live.ToolTip = "Show the field, route scores and live actions in a separate window.";
             startBar.Children.Add(live);
             startBar.Children.Add(fast);
+            AddBridge(startBar);
             top.Children.Add(startBar);
+            top.Children.Add(permission);
             AutomationProperties.SetName(state, "Practice status");
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
@@ -202,10 +207,11 @@ public sealed partial class StudioWindow
 
         void Buttons()
         {
-            bool free = !scanning && activeRun == null;
+            bool free = !scanning && activeRun == null && !owner.Armed;
+            UpdateGrant(free);
             live.IsEnabled = fast.IsEnabled = free;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
-            stop.IsEnabled = activeRun != null && !activeRun.IsCancellationRequested;
+            stop.IsEnabled = owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
                 (windows.SelectedItem != null || windows.Items.Count == 0);
         }
@@ -235,18 +241,17 @@ public sealed partial class StudioWindow
             state.Text = windows.SelectedItem == null ? "Choose a practice window." :
                 exercise.SelectedIndex > 0 ? $"Selected {NameOf(exercise.SelectedIndex)}. Choose Scan & Battle." :
                 "Auto-detect uses the open training field or finds a supported practice.";
-            Results(null);
-            ShowAttempts(null);
+            Results();
+            ShowAttempts();
         }
 
         string NameOf(int id) => id >= 1 && id <= names.Length ? names[id - 1] : "Practice";
 
-        void Results(PracticeRecord add)
+        void Results()
         {
             try
             {
                 string path = PracticeRecord.Location;
-                add?.Save(path);
                 var records = PracticeRecord.Load(path);
                 var lines = new List<string>();
                 for (int p = 1; p <= names.Length; p++)
@@ -268,17 +273,22 @@ public sealed partial class StudioWindow
             }
         }
 
-        void ShowAttempts(PracticeAttempt add)
+        void ShowAttempts()
         {
             try
             {
                 string path = PracticeAttempt.Location;
-                var rows = add == null ? PracticeAttempt.Load(path) : add.Save(path);
-                recent = rows.ToArray();
-                var group = rows.Where(r => exercise.SelectedIndex <= 0 || r.Exercise == exercise.SelectedIndex).ToArray();
+                var rows = PracticeAttempt.Load(path);
+                var intents = PracticeIntent.Load(PracticeIntent.Location);
+                var index = intents.ToDictionary(r => r.Run);
+                recent = rows.Where(r => !index.TryGetValue(r.Run, out var intent) || intent.Bound(r)).ToArray();
+                var unresolved = intents.Count(i => (exercise.SelectedIndex <= 0 || i.Choice == 0 || i.Choice == exercise.SelectedIndex)
+                    && !recent.Any(r => i.Run == r.Run));
+                string caution = unresolved == 0 ? "" : $"{unresolved} unresolved request(s). No automatic replay.\n";
+                var group = recent.Where(r => exercise.SelectedIndex <= 0 || r.Exercise == exercise.SelectedIndex).ToArray();
                 if (group.Length == 0)
                 {
-                    attempts.Text = "Scan & Battle saves up to 96 attempts. Manual scans are excluded.";
+                    attempts.Text = caution + "Scan & Battle saves up to 96 attempts. Manual scans are excluded.";
                     receipt.Text = "";
                     return;
                 }
@@ -286,14 +296,22 @@ public sealed partial class StudioWindow
                 int lost = finals.Count(r => r.Stars == 0);
                 string typical = finals.Length == 0 ? "No confirmed results" :
                     $"Final averages   {finals.Average(r => r.Stars):0.0} stars   ·   {finals.Average(r => r.Damage):0.0}%";
-                attempts.Text = $"{group.Length} attempts   ·   {finals.Length - lost} wins   ·   {lost} losses   ·   " +
-                    $"{group.Length - finals.Length} without a final\n{typical}";
+                attempts.Text = caution + $"Attempts {group.Length}   ·   Wins {finals.Length - lost}   ·   Losses {lost}   ·   " +
+                    $"No final {group.Length - finals.Length}\n{typical}";
                 var last = group[0];
                 string origin = last.Source == "model" ? $"Local model {last.Plan[6] / 1000.0:0.0}s" : last.Source == "native" ? (last.NativeOnly ? "Rust only" : "Rust fallback") : "No strategy";
                 string plan = last.Plan[0] == 0 ? "" : $"   ·   {last.Plan[0]} {(last.Plan[0] == 1 ? "group" : "groups")}   ·   {last.Confirmed} changes seen";
                 string reason = last.Final ? $"   ·   {last.Stars}/3 stars · {last.Damage}%" :
                     $"   ·   Last step {last.Last}   ·   GX-{last.Failure:00}";
                 receipt.Text = $"Latest   {last.Result}   ·   {last.ElapsedMs / 1000.0:0.0}s   ·   {origin}{plan}{reason}";
+                if (index.TryGetValue(last.Run, out var provenance))
+                {
+                    receipt.Text += $"\nStarted in {(provenance.Bridge ? "Bridge" : "Studio")}   ·   " +
+                        (last.NativeOnly ? "Rust only" : last.Source == "model" ? "Local model" : "Model use unconfirmed");
+                    if (provenance.Stop != "none") receipt.Text += "   ·   Stopped (" + provenance.Stop.Replace('_', ' ') + ")";
+                    if (provenance.FirstMs >= 0) receipt.Text += $"   ·   First screen {provenance.FirstMs / 1000.0:0.0}s";
+                    if (provenance.AppliedMs >= 0) receipt.Text += $"   ·   First change {provenance.AppliedMs / 1000.0:0.0}s";
+                }
                 if (last.Candidates > 0)
                     receipt.Text += $"\n{last.Candidates:N0} combinations   ·   {last.RankingUs / 1000.0:0.0} ms in Rust";
                 foreach (var by in group.Where(r => r.Source != "none").GroupBy(r => r.Source))
@@ -314,7 +332,8 @@ public sealed partial class StudioWindow
 
         async void Refresh()
         {
-            if (scanning || activeRun != null) return;
+            if (scanning || activeRun != null || owner.Armed) return;
+            profile = null;
             scanning = true;
             int choice = exercise.SelectedIndex;
             windows.ItemsSource = exercise.ItemsSource = null;
@@ -327,6 +346,7 @@ public sealed partial class StudioWindow
                 var found = await Task.Run(GameXProfile.Scan);
                 target.Text = "Solo training";
                 names = found.Exercises;
+                profile = found.Profile;
                 exercise.ItemsSource = new[] { "Auto-detect" }.Concat(names).ToArray();
                 exercise.SelectedIndex = choice > 0 && choice <= names.Length ? choice : 0;
                 windows.ItemsSource = found.Windows;
@@ -352,9 +372,9 @@ public sealed partial class StudioWindow
 
         internal void Stop()
         {
-            if (activeRun == null || activeRun.IsCancellationRequested) return;
-            activeRun.Cancel();
-            state.Text = "Releasing control…";
+            if (!owner.Armed && (activeRun == null || activeRun.IsCancellationRequested)) return;
+            owner.Cancel();
+            state.Text = activeRun != null ? "Releasing control…" : "Bridge permission cancelled. No attempt started.";
             Buttons();
         }
 
@@ -450,22 +470,35 @@ public sealed partial class StudioWindow
             Note(update.Text);
         }
 
-        async void Start(GameXAction action)
+        void Start(GameXAction action)
         {
             int choice = exercise.SelectedIndex;
-            if (activeRun != null || scanning || studio.active != GameXPage || choice < 0) return;
+            if (activeRun != null || scanning || owner.Armed || studio.active != GameXPage || choice < 0) return;
+            if (windows.SelectedItem == null && windows.Items.Count > 0) return;
+            try
+            {
+                var mark = action is GameXAction.Check or GameXAction.Plan ? 0 : GameXProfile.InputMark();
+                Execute(owner.Begin(action, choice, fast.On, profile, mark));
+            }
+            catch (Exception ex) when (BrowserCheckError(ex))
+            {
+                state.Text = "Cannot reserve this attempt. Check local history and the private profile. No input sent.";
+                Buttons();
+            }
+        }
+
+        async void Execute(PracticeRun operation)
+        {
+            var run = operation.Stop;
+            var id = operation.Id;
+            var action = operation.Action;
             var source = windows.SelectedItem as VisionWindowSource;
-            if (source == null && windows.Items.Count > 0) return;
             bool input = action is not (GameXAction.Check or GameXAction.Plan);
-            bool nativeOnly = fast.On;
-            using var run = activeRun = new CancellationTokenSource();
-            Buttons();
-            Guid id = Guid.NewGuid();
-            var attempt = action == GameXAction.Play ?
-                new PracticeAttempt { Run = id, Utc = DateTime.UtcNow, Exercise = choice, NativeOnly = nativeOnly } : null;
+            var attempt = operation.Attempt;
             int issue = 90;
-            var clock = Stopwatch.StartNew();
-            long lastEvent = -1;
+            var clock = operation.Clock;
+            Buttons();
+            long lastEvent = -1, lastScan = -1;
             earlier.Text = "";
             signal.Text = "Waiting for a session update";
             var elapsed = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -475,7 +508,8 @@ public sealed partial class StudioWindow
                 {
                     stop.Content = $"Stop  {clock.Elapsed.Minutes}:{clock.Elapsed.Seconds:00}";
                     if (lastEvent >= 0)
-                        signal.Text = $"Last event   {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago";
+                        signal.Text = $"Last event   {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago" +
+                            (lastScan < 0 ? "" : $"   ·   Field scan {(clock.ElapsedMilliseconds - lastScan) / 1000}s ago");
                 }
             };
             AutomationProperties.SetName(stop, "Stop");
@@ -494,30 +528,32 @@ public sealed partial class StudioWindow
             plan.Text = action is GameXAction.Plan or GameXAction.Play ? "Waiting for a fresh field." : "This request uses no model.";
             studio.logs.Record(OperationalEvent.GameXRequested, id);
             var terminal = OperationalEvent.GameXWithheld;
-            PracticeRecord reading = null;
+
             void Observe(GameXUpdate update)
             {
                 if (activeRun != run || run.IsCancellationRequested) return;
-                attempt?.Observe(update);
+                operation.Observe(update);
                 lastEvent = clock.ElapsedMilliseconds;
+                if (update.Kind is "board" or "outline") lastScan = lastEvent;
                 signal.Text = "Just updated";
                 hasPlan |= update.Kind is "plan" or "ranked";
                 fullMap |= update.Kind == "board";
                 ShowProgress(update, id, input);
-                if (update.Kind == "progress") reading = Observation(update, PracticeRecord.Evidence.Reading);
             }
-            PracticeRecord Observation(GameXUpdate result, PracticeRecord.Evidence kind) => new()
-            {
-                Run = id, Utc = DateTime.UtcNow, Exercise = result.Exercise, Kind = kind,
-                Stars = result.Numbers[0], Damage = result.Numbers[1]
-            };
             try
             {
-                uint mark = input ? GameXProfile.InputMark() : 0;
+                uint mark = operation.InputMark;
+                run.Token.ThrowIfCancellationRequested();
                 // A window can close and reopen while the page is already
                 // visible. Rebind only an unambiguous automatic selection.
                 if (!GameXProfile.Current(source))
                 {
+                    if (operation.Intent?.Bridge == true)
+                    {
+                        issue = 1;
+                        final = "Authorized window changed. Refresh windows and allow a new request.";
+                        return;
+                    }
                     var found = await Task.Run(GameXProfile.Scan, run.Token);
                     run.Token.ThrowIfCancellationRequested();
                     bool choose = windows.Items.Count <= 1 && found.Windows.Count == 1;
@@ -547,8 +583,8 @@ public sealed partial class StudioWindow
                         return;
                     }
                 }
-                var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, choice, nativeOnly, mark, id,
-                    run.Token, update => studio.Dispatcher.Invoke(() => Observe(update))));
+                var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, operation.Choice,
+                    operation.Native, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update))));
                 run.Token.ThrowIfCancellationRequested();
                 if (result.Kind == "blocked")
                 {
@@ -560,7 +596,8 @@ public sealed partial class StudioWindow
                     issue = 0;
                     if (result.Numbers.Length > 0)
                     {
-                        reading = Observation(result, PracticeRecord.Evidence.Final);
+                        operation.FinishReading(result);
+                        var reading = operation.Reading;
                         outcome.Text = $"{reading.Damage}%   ·   {reading.Stars} / 3 stars";
                         timing.Text = reading.Stars == 0 ? "Defeat confirmed on the final screen." : "Confirmed on the final screen.";
                     }
@@ -595,6 +632,7 @@ public sealed partial class StudioWindow
             finally
             {
                 elapsed.Stop();
+                var reading = operation.Reading;
                 signal.Text = $"Session ended   ·   {clock.Elapsed.TotalSeconds:0.0}s";
                 stop.Content = "Stop";
                 if (run.IsCancellationRequested)
@@ -616,14 +654,20 @@ public sealed partial class StudioWindow
                     if (fullMap || lastScreen != "field") summary.Text = string.IsNullOrEmpty(summary.Text) ? final :
                         summary.Text + Environment.NewLine + final;
                 }
-                activeRun = null;
-                if (reading != null) Results(reading);
-                if (attempt != null)
+                try
                 {
-                    if (run.IsCancellationRequested) issue = 5;
-                    attempt.End(reading, run.IsCancellationRequested, issue, clock.ElapsedMilliseconds);
-                    ShowAttempts(attempt);
-                    if (!attempt.Final) final += $"  ·  GX-{issue:00}  ·  {attempt.Last}";
+                    owner.Settle(operation, issue);
+                    if (reading != null) Results();
+                    if (attempt != null)
+                    {
+                        ShowAttempts();
+                        if (!attempt.Final) final += $"  ·  GX-{attempt.Failure:00}  ·  {attempt.Last}";
+                    }
+                }
+                catch (Exception ex) when (BrowserCheckError(ex))
+                {
+                    final += " Could not verify the local receipt. Do not retry until you check the result.";
+                    ShowAttempts();
                 }
                 state.Text = final;
                 Note(final);
