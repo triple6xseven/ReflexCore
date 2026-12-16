@@ -86,6 +86,17 @@ foreach($mode in 'Check','Plan','Play','Again','Find','Open'){
         Send-Receipt $probe 'blocked 20'|Out-Null
     }
 }
+$browse=New-Request Find 1
+Assert-Rejection { Send-Receipt $browse 'scroll 1 1' }
+Send-Receipt $browse 'practice'|Out-Null
+Assert-Rejection { Send-Receipt $browse 'scroll 2 0' }
+foreach($part in 1..12){Send-Receipt $browse "scroll $part 1"|Out-Null}
+Assert-Rejection { Send-Receipt $browse 'scroll 13 0' }
+Send-Receipt $browse 'blocked 24'|Out-Null
+$passive=New-Request Check
+Send-Receipt $passive 'practice'|Out-Null
+Assert-Rejection { Send-Receipt $passive 'scroll 1 0' }
+Assert-Rejection { Send-Receipt $passive 'blocked 25' }
 $cut=New-Request Check
 Send-Receipt $cut 'field 1'|Out-Null
 Read-Outline $cut
@@ -138,6 +149,35 @@ Assert-Rejection { Send-Receipt $b 'board 1 4 25 31 1' }
 Send-Receipt $b 'result 1'|Out-Null
 Assert-Rejection { Send-Receipt $b 'score 2 100' }
 Assert-Rejection { Send-Receipt $b done }
+$lost=New-Request Check
+Send-Receipt $lost 'result 2'|Out-Null
+foreach($bad in 'score 0 0','defeat 1 32','defeat 0 50','defeat 0 100','ended 3'){
+    Assert-Rejection { Send-Receipt $lost $bad }
+}
+if($null -ne (Send-Receipt $lost 'defeat 0 0')){throw 'Uncommitted defeat escaped.'}
+$zero=Send-Receipt $lost done
+if(($event.GetField('Numbers',$instance).GetValue($zero) -join ',') -cne '0,0'){throw 'Lost zero-star result.'}
+foreach($terminal in 'blocked 10','score 3 100','defeat 0 39'){
+    $early=New-Request Play 2
+    Send-Receipt $early 'field 2'|Out-Null
+    New-Board|ForEach-Object {Send-Receipt $early $_|Out-Null}
+    foreach($part in 'routes 357 256 289','thinking','ranked 2 0 0 0 0 1 0'){Send-Receipt $early $part|Out-Null}
+    New-Board 3|ForEach-Object {Send-Receipt $early $_|Out-Null}
+    Send-Receipt $early executing|Out-Null
+    Assert-Rejection { Send-Receipt $early 'ended 1' }
+    Send-Receipt $early 'wave 1 10'|Out-Null
+    Send-Receipt $early 'applied 5'|Out-Null
+    foreach($bad in 'ended 4','ended 10','ended 11','ended 26','score 3 100'){
+        Assert-Rejection { Send-Receipt $early $bad }
+    }
+    Send-Receipt $early 'ended 7'|Out-Null
+    foreach($bad in 'wave 2 1','applied 10','ended 8','progress 3 100','done'){
+        Assert-Rejection { Send-Receipt $early $bad }
+    }
+    $last=Send-Receipt $early $terminal
+    if($terminal -ne 'blocked 10'){$last=Send-Receipt $early done}
+    if(!$last){throw 'Missing terminal result.'}
+}
 $c=New-Request Play 1
 Assert-Rejection { Send-Receipt $c 'field 2' }
 $d=New-Request Plan
@@ -192,6 +232,7 @@ $kind=$state.GetField('Kind',$instance).FieldType
 $save=$state.GetMethod('Save',$instance)
 $load=$state.GetMethod('Load',$static)
 $path=[IO.Path]::Combine($root,'practice-results.v1')
+$attemptPath=[IO.Path]::Combine($root,'practice-attempts.v1')
 [void][IO.Directory]::CreateDirectory($root)
 try{
     for($i=0;$i -lt 21;$i++){
@@ -209,7 +250,53 @@ try{
     [IO.File]::WriteAllText($path,'interrupted')
     Assert-Rejection { $save.Invoke($item,@($path)) }
     if([IO.File]::ReadAllText($path) -cne 'interrupted'){throw 'Damaged history was overwritten.'}
+    $trialType=$asm.GetType('ReflexCore.Studio.PracticeAttempt',$true)
+    $newTrial=[Activator]::CreateInstance($trialType,$true)
+    $observe=$trialType.GetMethod('Observe',$instance)
+    $end=$trialType.GetMethod('End',$instance)
+    $store=$trialType.GetMethod('Save',$instance)
+    $restore=$trialType.GetMethod('Load',$static)
+    $run=[Guid]::NewGuid()
+    $trialType.GetField('Run',$instance).SetValue($newTrial,$run)
+    $trialType.GetField('Utc',$instance).SetValue($newTrial,[DateTime]::UtcNow)
+    $flow=New-Request Play 2
+    foreach($line in (@('field 2')+@(New-Board)+@('routes 75 54 100','thinking','ranked 2 0 0 1 1 1 0')+
+        @(New-Board 3)+@('executing','wave 1 10','applied 5','ended 7'))){
+        $change=Send-Receipt $flow $line
+        if($null -ne $change){
+            $event.GetField('Profile',$instance).SetValue($change,('A'*24))
+            $observe.Invoke($newTrial,@($change))
+        }
+    }
+    $zeroScore=[Activator]::CreateInstance($state,$true)
+    $attrs=@{Utc=[DateTime]::UtcNow;Run=$run;Exercise=2;Damage=39;Stars=0;Kind=[Enum]::Parse($kind,'Final')}
+    foreach($key in $attrs.Keys){$state.GetField($key,$instance).SetValue($zeroScore,$attrs[$key])}
+    Assert-Rejection {$end.Invoke($newTrial,@($item,$false,0,1802L))}
+    $end.Invoke($newTrial,@($zeroScore,$false,0,1802L))
+    $store.Invoke($newTrial,@($attemptPath))|Out-Null
+    $store.Invoke($newTrial,@($attemptPath))|Out-Null
+    $trials=$restore.Invoke($null,@($attemptPath))
+    if($trials.Count -ne 1 -or $trialType.GetField('Result',$instance).GetValue($trials[0]).ToString() -cne 'Defeat' -or
+        $trialType.GetField('Confirmed',$instance).GetValue($trials[0]) -ne 7 -or
+        $trialType.GetField('Layout',$instance).GetValue($trials[0]) -cnotmatch '^[A-F0-9]{24}$'){throw 'Defeat or partial deployment lost.'}
+    $end.Invoke($newTrial,@($null,$true,5,700L))
+    Assert-Rejection {$store.Invoke($newTrial,@($attemptPath))}
+    foreach($part in 1..96){
+        $lastId=[Guid]::NewGuid()
+        $trialType.GetField('Run',$instance).SetValue($newTrial,$lastId)
+        $store.Invoke($newTrial,@($attemptPath))|Out-Null
+    }
+    $trials=$restore.Invoke($null,@($attemptPath))
+    if($trials.Count -ne 96 -or $trialType.GetField('Run',$instance).GetValue($trials[0]) -ne $lastId -or
+        $trialType.GetField('Result',$instance).GetValue($trials[0]).ToString() -cne 'Interrupted' -or
+        [IO.File]::ReadAllText($attemptPath).Contains($run.ToString('N'))){throw 'Rolling retention or interrupted attempt lost.'}
+    $row=[IO.File]::ReadAllText($attemptPath)
+    [IO.File]::WriteAllText($attemptPath,$row.Replace(' native ',' corrupt '))
+    Assert-Rejection {$store.Invoke($newTrial,@($attemptPath))}
+    if(![IO.File]::ReadAllText($attemptPath).Contains(' corrupt ')){throw 'Invalid trace overwritten.'}
+    if([IO.File]::ReadAllText($path) -cne 'interrupted'){throw 'Attempt storage touched original scores.'}
 }finally{
+    if([IO.File]::Exists($attemptPath)){[IO.File]::Delete($attemptPath)}
     if([IO.File]::Exists($path)){[IO.File]::Delete($path)}
     [IO.Directory]::Delete($root,$false)
 }

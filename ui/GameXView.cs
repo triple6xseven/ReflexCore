@@ -49,7 +49,12 @@ public sealed partial class StudioWindow
         readonly TextBlock timing = Detail("");
         readonly TextBlock history = Detail("");
         readonly TextBlock summary = Detail("");
+        readonly TextBlock signal = Detail("", 12);
+        readonly TextBlock earlier = Detail("", 12);
         readonly TextBlock saved = Detail("");
+        readonly TextBlock attempts = Detail("");
+        readonly TextBlock receipt = Detail("", 12);
+        PracticeAttempt[] recent = Array.Empty<PracticeAttempt>();
         readonly TextBlock legend = Detail("", 12);
         readonly Viewbox diagram;
         readonly PracticeMap map = new() { Width = 330, Height = 176 };
@@ -119,12 +124,14 @@ public sealed partial class StudioWindow
             legend.Visibility = Visibility.Collapsed;
             observed.Children.Add(legend);
             Space(observed, steps, 5);
+            Space(observed, earlier, 3);
             var left = studio.LivingCard(observed);
             left.Margin = new Thickness(0, 0, 5, 0);
             cards.Children.Add(left);
             var result = Block("Current attempt");
             result.Children.Add(outcome);
             Space(result, timing, 4);
+            Space(result, signal, 3);
             Space(result, Label("Strategy", 13, "Accent2"), 14);
             Space(result, plan, 4);
             Space(result, summary, 5);
@@ -135,6 +142,11 @@ public sealed partial class StudioWindow
             content.Children.Add(cards);
 
             var records = Block("Practice history on this PC");
+            AutomationProperties.SetName(attempts, "Local solo attempt statistics");
+            attempts.SetBinding(AutomationProperties.HelpTextProperty, new System.Windows.Data.Binding("Text") { Source = attempts });
+            records.Children.Add(attempts);
+            Space(records, receipt, 5);
+            saved.Margin = new Thickness(0, 9, 0, 0);
             records.Children.Add(saved);
             Space(records, Detail("These readings stay in Studio. In-battle readings are separate from final scores and game progress.", 12), 5);
             Space(content, studio.LivingCard(records), 10);
@@ -210,6 +222,7 @@ public sealed partial class StudioWindow
         void ResetWindow()
         {
             messages.Clear();
+            signal.Text = earlier.Text = "";
             history.Text = "No actions yet.";
             screen.Text = "No reading";
             outcome.Text = "No score yet";
@@ -223,6 +236,7 @@ public sealed partial class StudioWindow
                 exercise.SelectedIndex > 0 ? $"Selected {NameOf(exercise.SelectedIndex)}. Choose Scan & Battle." :
                 "Auto-detect uses the open training field or finds a supported practice.";
             Results(null);
+            ShowAttempts(null);
         }
 
         string NameOf(int id) => id >= 1 && id <= names.Length ? names[id - 1] : "Practice";
@@ -251,6 +265,50 @@ public sealed partial class StudioWindow
                                        ArgumentException or System.Security.SecurityException)
             {
                 saved.Text = "Local history unavailable. Check the existing results file before saving more readings.";
+            }
+        }
+
+        void ShowAttempts(PracticeAttempt add)
+        {
+            try
+            {
+                string path = PracticeAttempt.Location;
+                var rows = add == null ? PracticeAttempt.Load(path) : add.Save(path);
+                recent = rows.ToArray();
+                var group = rows.Where(r => exercise.SelectedIndex <= 0 || r.Exercise == exercise.SelectedIndex).ToArray();
+                if (group.Length == 0)
+                {
+                    attempts.Text = "Scan & Battle saves up to 96 attempts. Manual scans are excluded.";
+                    receipt.Text = "";
+                    return;
+                }
+                var finals = group.Where(r => r.Final).ToArray();
+                int lost = finals.Count(r => r.Stars == 0);
+                string typical = finals.Length == 0 ? "No confirmed results" :
+                    $"Final averages   {finals.Average(r => r.Stars):0.0} stars   ·   {finals.Average(r => r.Damage):0.0}%";
+                attempts.Text = $"{group.Length} attempts   ·   {finals.Length - lost} wins   ·   {lost} losses   ·   " +
+                    $"{group.Length - finals.Length} without a final\n{typical}";
+                var last = group[0];
+                string origin = last.Source == "model" ? $"Local model {last.Plan[6] / 1000.0:0.0}s" : last.Source == "native" ? (last.NativeOnly ? "Rust only" : "Rust fallback") : "No strategy";
+                string plan = last.Plan[0] == 0 ? "" : $"   ·   {last.Plan[0]} {(last.Plan[0] == 1 ? "group" : "groups")}   ·   {last.Confirmed} changes seen";
+                string reason = last.Final ? $"   ·   {last.Stars}/3 stars · {last.Damage}%" :
+                    $"   ·   Last step {last.Last}   ·   GX-{last.Failure:00}";
+                receipt.Text = $"Latest   {last.Result}   ·   {last.ElapsedMs / 1000.0:0.0}s   ·   {origin}{plan}{reason}";
+                if (last.Candidates > 0)
+                    receipt.Text += $"\n{last.Candidates:N0} combinations   ·   {last.RankingUs / 1000.0:0.0} ms in Rust";
+                foreach (var by in group.Where(r => r.Source != "none").GroupBy(r => r.Source))
+                {
+                    var verified = by.Where(r => r.Final).ToArray();
+                    string average = verified.Length == 0 ? "" : $"   ·   {verified.Average(r => r.Damage):0.0}% average damage";
+                    receipt.Text += $"\n{(by.Key == "model" ? "Local model" : "Rust")}   {verified.Length}/{by.Count()} final screens{average}";
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+                                       ArgumentException or System.Security.SecurityException)
+            {
+                recent = Array.Empty<PracticeAttempt>();
+                attempts.Text = "Attempt history unavailable. Score history remains separate.";
+                receipt.Text = "";
             }
         }
 
@@ -304,13 +362,13 @@ public sealed partial class StudioWindow
         {
             int[] v = update.Numbers;
             if (update.Kind is not ("applied" or "progress" or "routes")) state.Text = update.Text;
-            if (update.Kind is "phase" or "reconnect" or "resumed")
+            if (update.Kind is "phase" or "reconnect" or "resumed" or "scroll")
             {
                 if (input && (update.Kind == "resumed" || update.Kind == "phase" && v[0] == 3) &&
                     windows.SelectedItem is VisionWindowSource window)
                     display?.CheckPosition(window.Window);
                 steps.Text = update.Text;
-                if (update.Kind != "phase") Note(update.Text);
+                if (update.Kind is not ("phase" or "scroll")) Note(update.Text);
                 return;
             }
             if (update.Kind == "routes")
@@ -325,7 +383,7 @@ public sealed partial class StudioWindow
                 Note(update.Text);
                 return;
             }
-            if (update.Kind is "thinking" or "executing" or "watching" or "widen")
+            if (update.Kind is "thinking" or "executing" or "watching" or "widen" or "ended")
                 timing.Text = update.Text;
             if (update.Kind is "field" or "village" or "result" or "target" or "practice" or "tabs")
             {
@@ -344,6 +402,17 @@ public sealed partial class StudioWindow
             if (update.Kind == "board")
             {
                 DrawField(update.Map);
+                if (!update.Map.Any(row => row[4] != 0))
+                {
+                    string key = PracticeAttempt.Fingerprint(update);
+                    var records = recent.Where(r => r.Final && r.Profile == update.Profile &&
+                        r.Exercise == update.Exercise && r.Layout == key).ToArray();
+                    if (records.Length > 0)
+                    {
+                        var best = records.OrderByDescending(r => r.Stars).ThenByDescending(r => r.Damage).First();
+                        earlier.Text = $"Similar view · {records.Length} final screens · Best {best.Stars}/3, {best.Damage}%";
+                    }
+                }
                 steps.Text = $"{v[1]} entry points  ·  {v[2]:N0} combinations  ·  {v[3] / 1000.0:0.0} ms in Rust\n" +
                     (!update.Map.Any(row => row[4] != 0) ? "3 route options, one per group count." : "Selected entries are circled.");
                 if (v[4] == 1) steps.Text += " Matched the earlier practice notes.";
@@ -360,14 +429,16 @@ public sealed partial class StudioWindow
                     $"Boost {(v[2] == 0 || v[0] == 1 ? "after each wave" : "after all waves")}. Reserve on the {flank}." :
                     $"Send {v[3] + 2} first. Breach {(v[2] == 0 || v[0] == 1 ? "together" : "on two fronts")}.";
                 plan.Text = (update.Kind == "plan" ? $"Qwen3-VL 2B   ·   Local   ·   {v[6] / 1000.0:0.0} s\n" :
-                    "Rust route ranking   ·   No model call\n") +
+                    "Rust route ranking   ·   Native choice\n") +
                     $"{v[0]} {(v[0] == 1 ? "group" : "groups")}" +
                     (v[0] > 1 ? $", {(v[1] == 0 ? "left" : "right")} first. " : ". ") +
                     $"{tactic} Cleanup units {finish} {(v[5] == 0 ? "early" : "after a short wait for damage")}.";
             }
-            if (update.Kind == "applied")
+            if (update.Kind is "applied" or "ended")
             {
-                summary.Text = $"{v[0]} / {(update.Exercise == 1 ? 59 : 26)} deployment changes observed";
+                int total = update.Exercise == 1 ? 59 : 26;
+                summary.Text = $"{v[0]} / {total} deployment changes observed" +
+                    (total > v[0] ? $"   ·   {total - v[0]} unconfirmed" : "");
                 return;
             }
             if (update.Kind == "progress")
@@ -390,12 +461,22 @@ public sealed partial class StudioWindow
             using var run = activeRun = new CancellationTokenSource();
             Buttons();
             Guid id = Guid.NewGuid();
+            var attempt = action == GameXAction.Play ?
+                new PracticeAttempt { Run = id, Utc = DateTime.UtcNow, Exercise = choice, NativeOnly = nativeOnly } : null;
+            int issue = 90;
             var clock = Stopwatch.StartNew();
+            long lastEvent = -1;
+            earlier.Text = "";
+            signal.Text = "Waiting for a session update";
             var elapsed = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             elapsed.Tick += (_, _) =>
             {
                 if (!run.IsCancellationRequested)
+                {
                     stop.Content = $"Stop  {clock.Elapsed.Minutes}:{clock.Elapsed.Seconds:00}";
+                    if (lastEvent >= 0)
+                        signal.Text = $"Last event   {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago";
+                }
             };
             AutomationProperties.SetName(stop, "Stop");
             elapsed.Start();
@@ -417,6 +498,9 @@ public sealed partial class StudioWindow
             void Observe(GameXUpdate update)
             {
                 if (activeRun != run || run.IsCancellationRequested) return;
+                attempt?.Observe(update);
+                lastEvent = clock.ElapsedMilliseconds;
+                signal.Text = "Just updated";
                 hasPlan |= update.Kind is "plan" or "ranked";
                 fullMap |= update.Kind == "board";
                 ShowProgress(update, id, input);
@@ -446,6 +530,7 @@ public sealed partial class StudioWindow
                     finally { scanning = false; }
                     if (!choose)
                     {
+                        issue = 1;
                         final = found.Windows.Count == 0 ? "Open or restore the practice window, then retry." :
                             "Select the intended practice window before continuing.";
                         return;
@@ -457,6 +542,7 @@ public sealed partial class StudioWindow
                     display?.CheckPosition(source.Window);
                     if (!await GameXProfile.Focus(source, mark, run.Token))
                     {
+                        issue = 5;
                         final = "Could not take control. Leave the window visible and release the mouse after pressing the button.";
                         return;
                     }
@@ -464,14 +550,19 @@ public sealed partial class StudioWindow
                 var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, choice, nativeOnly, mark, id,
                     run.Token, update => studio.Dispatcher.Invoke(() => Observe(update))));
                 run.Token.ThrowIfCancellationRequested();
-                if (result.Kind == "blocked") final = result.Text;
+                if (result.Kind == "blocked")
+                {
+                    issue = result.Numbers[0];
+                    final = result.Text;
+                }
                 else
                 {
+                    issue = 0;
                     if (result.Numbers.Length > 0)
                     {
                         reading = Observation(result, PracticeRecord.Evidence.Final);
                         outcome.Text = $"{reading.Damage}%   ·   {reading.Stars} / 3 stars";
-                        timing.Text = "Confirmed on the final screen.";
+                        timing.Text = reading.Stars == 0 ? "Defeat confirmed on the final screen." : "Confirmed on the final screen.";
                     }
                     terminal = OperationalEvent.GameXFinished;
                     final = action switch
@@ -488,6 +579,11 @@ public sealed partial class StudioWindow
                                         TimeoutException or System.ComponentModel.Win32Exception or ArgumentException or
                                         UnauthorizedAccessException or System.Security.SecurityException)
             {
+                issue = ex switch
+                {
+                    TimeoutException => 91, InvalidDataException => 92,
+                    IOException or UnauthorizedAccessException => 93, _ => 90
+                };
                 final = ex switch
                 {
                     TimeoutException => "Timed out. Check the visible result before retrying.",
@@ -499,6 +595,7 @@ public sealed partial class StudioWindow
             finally
             {
                 elapsed.Stop();
+                signal.Text = $"Session ended   ·   {clock.Elapsed.TotalSeconds:0.0}s";
                 stop.Content = "Stop";
                 if (run.IsCancellationRequested)
                 {
@@ -519,8 +616,15 @@ public sealed partial class StudioWindow
                     if (fullMap || lastScreen != "field") summary.Text = string.IsNullOrEmpty(summary.Text) ? final :
                         summary.Text + Environment.NewLine + final;
                 }
-                if (reading != null) Results(reading);
                 activeRun = null;
+                if (reading != null) Results(reading);
+                if (attempt != null)
+                {
+                    if (run.IsCancellationRequested) issue = 5;
+                    attempt.End(reading, run.IsCancellationRequested, issue, clock.ElapsedMilliseconds);
+                    ShowAttempts(attempt);
+                    if (!attempt.Final) final += $"  ·  GX-{issue:00}  ·  {attempt.Last}";
+                }
                 state.Text = final;
                 Note(final);
                 studio.logs.Record(terminal, id, clock.ElapsedMilliseconds);
