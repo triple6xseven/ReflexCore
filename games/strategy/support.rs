@@ -159,6 +159,111 @@ impl Model {
         (!expired()).then_some((winner, impact))
     }
 }
+/// What if only N interchangeable items were available? One measured
+/// count defines one scenario. Never infer a roster or add unlike stacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Capacity {
+    pub count: u16,
+    pub held: u16,
+    pub groups: [u16; 3],
+    pub bearings: [u8; 3],
+    pub sites: [u32; 16],
+    pub compared: u8,
+    pub single: [u32; 2],
+    pub selected: [u32; 2],
+    pub original: Option<[u32; 2]>,
+}
+
+// Protect the same reserve in every alternative. Distribute the remainder
+// by largest fractional remainder, with earlier fronts winning ties. A plan
+// that needs an empty front is infeasible, even if its continuous loss won.
+fn divide(plan: &Plan, available: u16) -> Option<[u16; 3]> {
+    if available < plan.count as u16 {
+        return None;
+    }
+    let sum = u32::from(100 - plan.reserve);
+    let scaled = plan.shares.map(|s| u32::from(s) * u32::from(available));
+    let mut groups = scaled.map(|x| (x / sum) as u16);
+    let left = available - groups.iter().sum::<u16>();
+    let mut order = [0usize, 1, 2];
+    order[..plan.count].sort_unstable_by_key(|&i| (std::cmp::Reverse(scaled[i] % sum), i));
+    for &i in &order[..usize::from(left)] {
+        groups[i] += 1;
+    }
+    (!groups[..plan.count].contains(&0)).then_some(groups)
+}
+
+impl Model {
+    pub(super) fn capacity(
+        &self,
+        count: u16,
+        start: Plan,
+        greedy: Plan,
+        evaluated: &[Candidate],
+        sites: &[super::Site],
+        sectors: &[u8],
+        expired: &impl Fn() -> bool,
+    ) -> Option<Capacity> {
+        if !(2..=999).contains(&count) || expired() {
+            return None;
+        }
+        let held = (u32::from(count) * u32::from(start.reserve)).div_ceil(100) as u16;
+        let available = count - held;
+        let costs = |loss: Loss| [loss.normal, loss.tail];
+        let single = [available, 0, 0];
+        let first = self.evaluate_with(&greedy, (count, single), expired)?;
+        let mut winner = (first, greedy, single);
+        let mut tried = vec![(greedy.at, single)];
+        let mut original = None;
+        // Score the continuous suggestion first, keeping it on exact ties.
+        // Test a second group count even when the static ranking chose many.
+        for plan in std::iter::once(&start).chain(evaluated.iter().map(|(_, p)| p)) {
+            if expired() {
+                return None;
+            }
+            let Some(split) = divide(plan, available) else {
+                continue;
+            };
+            let key = (plan.at, split);
+            let loss = if key == tried[0] {
+                first
+            } else {
+                if tried.contains(&key) {
+                    continue;
+                }
+                if tried.len() >= 12 {
+                    break;
+                }
+                let score = self.evaluate_with(plan, (count, split), expired)?;
+                tried.push(key);
+                score
+            };
+            let current = plan == &start;
+            if current {
+                original = Some(costs(loss));
+            }
+            if loss < winner.0 || (current && loss == winner.0) {
+                winner = (loss, *plan, split);
+            }
+        }
+        let mut bearings = [0; 3];
+        for (i, &site) in winner.1.at[..winner.1.count].iter().enumerate() {
+            bearings[i] = 1 + sectors[site];
+        }
+        (!expired()).then_some(Capacity {
+            count,
+            held,
+            groups: winner.2,
+            bearings,
+            sites: super::describe(winner.1, winner.0, sites).sites,
+            compared: tried.len() as u8,
+            single: costs(first),
+            selected: costs(winner.0),
+            original,
+        })
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn reserve_changes_the_choice_only_when_it_can_still_help() {

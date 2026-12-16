@@ -40,6 +40,39 @@ fn tracked() -> (Observer, Evidence) {
 }
 
 #[test]
+fn one_observed_stack_changes_the_feasible_routes_and_never_escapes_its_frame() {
+    fn solve(n: Option<u16>) -> outlook::Outlook {
+        let (mut controller, _) = tracked();
+        let (_, view) = controller.assess_with(&field(4), BUDGET, |_| n);
+        view.unwrap()
+    }
+    let frozen = solve(None);
+    assert!(frozen.capacity.is_none() && solve(Some(1)).capacity.is_none());
+    let small = solve(Some(2));
+    assert_eq!(frozen.selected, small.selected);
+    let a = small.capacity.unwrap();
+    // One affordable group can still choose between two approaches.
+    assert_eq!((a.held, a.groups, a.compared), (1, [1, 0, 0], 2));
+    assert_eq!(a.sites.iter().map(|m| m.count_ones()).sum::<u32>(), 1);
+    assert!(a.selected[1] <= a.single[1]);
+    assert!(a.original.is_none());
+    let large = solve(Some(27));
+    assert_eq!(frozen.selected, large.selected);
+    let b = large.capacity.unwrap();
+    assert_eq!(b.groups.iter().sum::<u16>() + b.held, 27);
+    assert!(b.compared > 1 && b.compared <= 12);
+    assert!(b.groups[1] > 0 && b.selected[1] < b.single[1]);
+    assert!(b.selected[1] <= b.original.unwrap()[1]);
+    let (mut controller, _) = tracked();
+    let (_, study) = controller.assess_with(&field(4), BUDGET, |_| Some(999));
+    assert_eq!(study.unwrap().capacity.unwrap().count, 999);
+    let (_, empty) = controller.assess(&field(5), BUDGET);
+    assert!(empty.unwrap().capacity.is_none());
+    let (_, late) = controller.assess_with(&field(6), Duration::ZERO, |_| Some(27));
+    assert!(late.is_none());
+}
+
+#[test]
 fn separate_features_and_recheck_the_current_sites() {
     let (mut o, r) = tracked();
     assert_eq!(r.estimates(), 8);

@@ -151,6 +151,27 @@ impl Context {
         }
     }
 
+    // Never add counters or infer their role. Test one visible stack under
+    // an explicit interchangeable-resource assumption. Equal counts use
+    // the leftmost interval. A missing transition cannot start the study.
+    pub(super) fn capacity(&self, labels: &[Label]) -> Option<(u8, u16)> {
+        if self.phase != Scene::Preparation || self.planning_ms? == 0 {
+            return None;
+        }
+        let mut largest = None;
+        for &id in &self.quantities {
+            let n = labels[usize::from(id - 1)]
+                .text
+                .strip_prefix(['x', 'X', '×'])?
+                .parse::<u16>()
+                .ok()?;
+            if (2..=999).contains(&n) && largest.is_none_or(|(_, old)| n > old) {
+                largest = Some((id, n));
+            }
+        }
+        largest
+    }
+
     pub fn quantities(
         &mut self,
         bar: &Ruler,
@@ -465,5 +486,17 @@ mod tests {
         c.quantities(&bar, &latest, &delta, frame(900).frame);
         assert_eq!(c.pitch_tenths, 600);
         assert_eq!(c.quantities, vec![1, 3]);
+        assert_eq!(c.capacity(&latest), None);
+        c.phase = Scene::Preparation;
+        assert_eq!(c.capacity(&latest), None);
+        c.planning_ms = Some(2500);
+        assert_eq!(c.capacity(&latest), Some((1, 27)));
+        let mut tied = latest;
+        tied[2].text = "×27".to_owned();
+        assert_eq!(c.capacity(&tied), Some((1, 27)));
+        tied[2].text = "×35".to_owned();
+        assert_eq!(c.capacity(&tied), Some((3, 35)));
+        c.planning_ms = Some(0);
+        assert_eq!(c.capacity(&tied), None);
     }
 }

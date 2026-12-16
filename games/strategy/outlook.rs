@@ -6,7 +6,7 @@ use super::{dist, site_xy, Blob, Evidence, Point, Site};
 use std::time::{Duration, Instant};
 #[path = "support.rs"]
 mod support;
-pub use support::Support;
+pub use support::{Capacity, Support};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Projection {
@@ -28,6 +28,8 @@ pub struct Outlook {
     /// Zero marks an unused group. These are unrelated to the exercise ID.
     pub bearings: [u8; 3],
     pub progress: Option<Progress>,
+    /// A separate single-stack comparison, never retained as a live route.
+    pub capacity: Option<Capacity>,
     pub base_retained: bool,
     pub retained: bool,
     pub reviewed: u16,
@@ -117,8 +119,27 @@ impl Model {
         fault: Option<support::Stall>,
         horizon: u32,
     ) -> Rollout {
+        self.roll(
+            plan,
+            rough,
+            late,
+            fault,
+            horizon,
+            (100, plan.shares.map(u16::from)),
+        )
+    }
+
+    fn roll(
+        &self,
+        plan: &Plan,
+        rough: bool,
+        late: Option<usize>,
+        fault: Option<support::Stall>,
+        horizon: u32,
+        allocation: (u16, [u16; 3]),
+    ) -> Rollout {
         let mut from = plan.at.map(|x| self.n.saturating_add(x));
-        let mut shares = plan.shares;
+        let (scale, mut shares) = allocation;
         let mut result = Rollout::default();
         let mut ready = [0u32, 12, 24];
         let mut remaining = (1u128 << self.n) - 1;
@@ -140,7 +161,7 @@ impl Model {
                 // only the held share, after the expected progress deadline.
                 ready[i] = s.release;
                 from[i] = from[front];
-                shares[i] = plan.reserve;
+                shares[i] = u16::from(plan.reserve);
             } else {
                 shares[i] = 0;
                 if plan.count == 1 {
@@ -181,7 +202,7 @@ impl Model {
             remaining &= !(1u128 << dst);
             from[g] = dst;
             // Relative service cost, not a prediction of game damage.
-            let load = u32::from(self.work[dst]) * 100;
+            let load = u32::from(self.work[dst]) * u32::from(scale);
             let available = u32::from(shares[g]);
             ready[g] = arrival + load.div_ceil(available);
             result.first[g].get_or_insert(ready[g]);
@@ -219,16 +240,25 @@ impl Model {
     }
 
     fn evaluate(&self, plan: &Plan, expired: &impl Fn() -> bool) -> Option<Loss> {
+        self.evaluate_with(plan, (100, plan.shares.map(u16::from)), expired)
+    }
+
+    fn evaluate_with(
+        &self,
+        plan: &Plan,
+        allocation: (u16, [u16; 3]),
+        expired: &impl Fn() -> bool,
+    ) -> Option<Loss> {
         if expired() {
             return None;
         }
-        let baseline = self.run(plan, false, None, None);
+        let baseline = self.roll(plan, false, None, None, 0, allocation);
         let mut tail = baseline.end;
         for late in std::iter::once(None).chain((0..plan.count).map(Some)) {
             if expired() {
                 return None;
             }
-            tail = tail.max(self.run(plan, true, late, None).end);
+            tail = tail.max(self.roll(plan, true, late, None, 0, allocation).end);
         }
         (!expired()).then_some(Loss {
             tail,
@@ -262,6 +292,7 @@ impl Evidence {
         start: Instant,
         budget: Duration,
         previous: Option<&Choice>,
+        stock: Option<u16>,
     ) -> Option<(Outlook, Plan)> {
         let greedy = self.routes.greedy?;
         let beam = self.routes.best?;
@@ -368,10 +399,24 @@ impl Evidence {
         }
         // A missed reporting deadline must not invalidate a finished plan.
         let progress = model.progress(&greedy, &choice.1, first.normal / 2, &expired);
+        // Keep the full geometric comparison unchanged. The optional finite
+        // comparison may only use time left in this same frame budget.
+        let capacity = stock.and_then(|n| {
+            model.capacity(
+                n,
+                choice.1,
+                greedy,
+                &evaluated,
+                &self.sites,
+                &sectors,
+                &expired,
+            )
+        });
         Some((
             Outlook {
                 bearings,
                 progress,
+                capacity,
                 greedy: describe(greedy, first, &self.sites),
                 beam: describe(beam, normal, &self.sites),
                 robust: describe(selected.1, selected.0, &self.sites),
