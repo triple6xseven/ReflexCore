@@ -119,8 +119,7 @@ public sealed partial class StudioWindow
         {
             if (session != null || studio.active != OraclePage ||
                 studio.WindowState == WindowState.Minimized || windows.SelectedItem is not VisionWindowSource) return;
-            inspect.IsChecked = counters.IsChecked = false;
-            read.IsChecked = light.IsChecked = compare.IsChecked = true;
+            EnableRouteReading();
             Start();
             if (session == null) return;
             trial = new Trial();

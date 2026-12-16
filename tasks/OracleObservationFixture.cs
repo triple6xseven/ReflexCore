@@ -510,8 +510,20 @@ static partial class OracleObservationFixture
         if (recognize)
         {
             child.StandardInput.WriteLine("routes");
+            Require(read.IsChecked != true, "Field test must also work from a closed reader");
             Click("Test this field");
-            await Until(() => !stop.IsEnabled, "Field test did not finish six views");
+            var routes = Named<CheckBox>("Compare routes");
+            Require(read.IsChecked == true && routes.IsChecked == true && !routes.IsEnabled &&
+                Named<CheckBox>("Light on dark").IsChecked == true, "Field test did not activate route comparison");
+            var status = Named<TextBlock>("Observation status");
+            try { await Until(() => !stop.IsEnabled, "Field test did not finish six views"); }
+            catch (TimeoutException ex)
+            {
+                string ReadLabel(string id) => Tree(window).OfType<TextBlock>()
+                    .FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == id)?.Text;
+                throw new Exception(string.Join(" | ", status.Text, ReadLabel("Observation geometry"),
+                    ReadLabel("OCR status"), ReadLabel("Field outlook"), ReadLabel("OCR text")), ex);
+            }
             Stopped();
             var totals = Named<TextBlock>("Next view comparison");
             var views = Named<ComboBox>("Test view");
@@ -521,7 +533,7 @@ static partial class OracleObservationFixture
             Require(Tree(window).OfType<TextBlock>().Any(x => x.Text.Contains("First view in this sample")),
                 "Could not inspect the initial proposal");
             Click("Test this field");
-            Require(stop.IsEnabled && !totals.IsVisible, "A new test retained the previous result");
+            Require(stop.IsEnabled && !totals.IsVisible && routes.IsChecked == true, "A new test retained the previous result or lost comparison");
             Click("Stop observation");
             Stopped();
             trialChecked = true;

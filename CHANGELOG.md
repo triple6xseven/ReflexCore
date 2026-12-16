@@ -4,6 +4,8 @@
 
 - **Review scans → Replan → Next change** pauses at a revised decision. Compare switching and keeping the previous route on the following view. Numbered buttons switch recordings directly.
 
+- **Test new village** now turns on text reading before route comparison. Starting from a stopped reader used to capture frames without producing a comparison.
+
 - **Test new village** compares six fresh views of an open field without sending input. Inspect the routes after capture stops. **Replan** also compares adaptive and fixed plans on later recorded views.
 
 - **Strategy Games → Review scans → Replan** runs the current Rust planner on the recorded diagrams with old choices withheld. Compare the previous and new split under the same conditions. Scout also shows when a proposal changes.
