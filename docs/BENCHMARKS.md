@@ -126,6 +126,8 @@ The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status orderi
 
 #### Field observations without an exercise label
 
+**Reserve check (Windows, December 17).** A generated WPF window showed a count falling from 27 to 12 with a second counter fixed. The HUD went from 20% to 30%, then held at 30% on the next confirmed observation. Studio waited, suggested up to six units after two flat seconds, and kept all 12 once the meter reached its 32% target. The same-frame flat-time limit was six. The compact view originally hid the timeline from the fixture. The corrected check verified the visible summary when comparison closed and its removal on the next observation. In a separate Rust check with a 33% goal, readings of 30–33% after the quiet interval gave limits of 6, 4, 2 and 0. No gameplay, action attribution or outcome score.
+
 **Auto-adjust on a later view (Windows, December 17).** Two previously used local recordings contain 40 and 19 diagrams. The bar is absent from both. With a hypothetical group of 27, Rust returned 55 proposals. The first two views of each recording had no proposal. Each plan and a single-site control used the same count and reserve. Neither could choose a replacement entry when scored on the next diagram.
 
 | Recording | Lower delayed work than single | Tied | Higher | Unavailable | Total early coverage difference on comparable pairs |

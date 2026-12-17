@@ -88,6 +88,7 @@ public sealed partial class StudioWindow
         readonly CheckBox counters = new() { Content = "Small counters", Visibility = Visibility.Collapsed };
         WindowTextReader reader;
         bool readerFailed;
+        long notedReserve;
         VisionFrameInfo drawn;
         readonly List<WindowTextReader.Word> shown = new();
 
@@ -238,7 +239,9 @@ public sealed partial class StudioWindow
                 counts += " · Partial";
             }
             else if (context?.pitch_tenths > 0) counts = "Bar visible · Counts uncertain";
-            if (context?.change is { } drop && drop.age_ms + frame.AgeMilliseconds < 5000)
+            var review = context?.reserve;
+            var recent = context?.change ?? review?.change;
+            if (recent is { } drop && drop.age_ms + frame.AgeMilliseconds < (review == null ? 5000 : 10000))
                 counts = $"Bar change  x{drop.before} → {reader.Result.labels[drop.label-1].text}   ·   {counts}";
             if (context?.battle_ms is int ms && ms > frame.AgeMilliseconds)
                 counts = $"{Math.Floor((ms - frame.AgeMilliseconds) / 1000.0):0}s local budget" +
@@ -307,20 +310,42 @@ public sealed partial class StudioWindow
             else if (context?.meter != null)
             {
                 ShowMeter(context.meter, frame);
-                if (context.change is { follow: { } check } note && note.age_ms + frame.AgeMilliseconds < 5000 &&
+                if (recent is { follow: { } check } note &&
+                    note.age_ms + frame.AgeMilliseconds < (review == null ? 5000 : 10000) &&
                     context.battle_ms > frame.AgeMilliseconds)
                 {
                     int left = int.Parse(reader.Result.labels[note.label-1].text.Substring(1), CultureInfo.InvariantCulture);
+                    int probe = review?.probe ?? check.probe;
                     string action = check.advice switch
                     {
                         "done" => "Stop planning · HUD at 100%",
-                        "review" => $"Reassess · Test up to {check.probe} · Keep {left - check.probe}",
-                        "hold" => $"Keep {left} in reserve",
-                        _ => $"Wait · Keep {left} available"
+                        "review" when probe > 0 => $"Test up to {probe} · Keep {left - probe}",
+                        "wait" when review == null => $"Wait · Keep {left} available",
+                        _ => $"Keep {left} in reserve"
                     };
-                    forecast.Text = $"Next view {check.at_change}% → {check.after}%   ·   {action} (estimate)\n" + forecast.Text;
+                    string headline = $"Next view {check.at_change}% → {check.after}%";
+                    if (review != null)
+                    {
+                        headline = $"5s goal {check.goal}% · Read {review.observed}%";
+                        if (probe != check.probe) action += $" · Flat limit {check.probe}";
+                        // Keep the first observed comparison in the local three-event
+                        // timeline. Later recommendations may still change.
+                        if (review.@checked != notedReserve)
+                        {
+                            notedReserve = review.@checked;
+                            Note($"5s check · Goal {check.goal}% · Read {review.observed}%");
+                        }
+                    }
+                    else if (check.goal.HasValue) headline += $" · 5s goal {check.goal}%";
+                    forecast.Text = $"{headline}   ·   {action} (estimate)\n" + forecast.Text;
                     forecast.ToolTip += $"\nHUD before change {check.before}%, at change {check.at_change}%, next confirmed view {check.after}% after {check.elapsed_ms} ms." +
-                        "\nThis is advice for one visible count. After two flat seconds, consider at most half the balance, capped at the last drop. A later gain keeps the reserve. No input sent.";
+                        "\nAfter two flat seconds, consider at most half the balance, capped at the last drop. A new gain keeps the reserve. No input sent.";
+                    if (check.goal.HasValue)
+                        forecast.ToolTip += $"\nPace needed for 100% in the local budget gives a five-second goal of {check.goal}%." +
+                            (check.expected is int expected ? $" The prior trend projected {expected}%." : " No completed prior trend.");
+                    if (review != null)
+                        forecast.ToolTip += $"\nChecked at {review.elapsed_ms} ms. At {context.meter.Percent}%, scale the flat-time limit ({check.probe}) by the share still missing." +
+                            "\nA change in the reading does not identify which group caused it.";
                 }
                 if (context.battle_ms is int remaining && context.meter.window is { } next &&
                     next.ahead_ms > frame.AgeMilliseconds && next.ahead_ms <= remaining)
@@ -366,6 +391,7 @@ public sealed partial class StudioWindow
         {
             reader?.Dispose();
             reader = null;
+            notedReserve = 0;
             ClearBoxes();
             if (reset)
             {
@@ -394,8 +420,12 @@ public sealed partial class StudioWindow
                     });
             }
             if (drawn == null) return;
-            if (!drawn.IsFresh(500) || reader?.Result?.field?.context?.planning_ms is int cutoff &&
-                drawn.AgeMilliseconds >= cutoff) ClearForecast();
+            var context = reader?.Result?.field?.context;
+            double age = drawn.AgeMilliseconds;
+            if (!drawn.IsFresh(500) || context?.planning_ms is int cutoff && age >= cutoff ||
+                context?.battle_ms is int remaining && age >= remaining ||
+                context?.change is { } drop && age + drop.age_ms >= 5000 ||
+                context?.reserve is { } check && age + check.change.age_ms >= 10000) ClearForecast();
             if (reader == null || displayed == null || !drawn.IsFresh(FreshMs) || !session.CanPresent(drawn) || displayed.Generation != drawn.Generation)
             {
                 ClearBoxes();

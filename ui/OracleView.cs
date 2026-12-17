@@ -76,7 +76,14 @@ public sealed partial class StudioWindow
             AutomationProperties.SetAutomationId(resources, "Observation resources");
             AutomationProperties.SetAutomationId(state, "Observation status");
             windows.ToolTip = "Application, client size, process ID and window handle";
-            windows.SelectionChanged += (_, _) => { CloseTrialReview(); UpdateButtons(); };
+            AutomationProperties.SetAutomationId(timeline, "Observation timeline");
+            windows.SelectionChanged += (_, _) =>
+            {
+                CloseTrialReview();
+                events.Clear();
+                timeline.Text = "";
+                UpdateButtons();
+            };
             pick.Children.Add(windows);
             Space(header, pick, 9);
             var controls = new WrapPanel();

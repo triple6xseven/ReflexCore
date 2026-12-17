@@ -78,6 +78,10 @@ After a witnessed opening and five seconds of reliable readings, Rust freezes tw
 
 **After a count drops**, Scout compares the HUD at the change with the next confirmed reading under the same caption and stable strip. It keeps that first check visible while revising the suggestion. A single flat reading calls for waiting. After two flat seconds, Scout suggests reassessing with at most half the remaining count, capped at the previous drop. A new gain keeps the reserve. At 100% planning stops. A missing caption, conflicting counts, a falling meter or a tracking gap invalidates the follow-up. The display shows a sequence of observations. It cannot attribute the change to a particular unit and never deploys the suggested group.
 
+**Watch the reserve.** At the drop, Rust fixes the five-second target needed to reach 100% at a steady pace within the remaining local budget. The tooltip separates that target from a forecast based on the previous interval, when available. The first reading 5.00–5.65 seconds later settles the check. A late or missing reading gives no verdict. The local timeline keeps the check while the live suggestion can still change. In short windows hover over the frame details. A new observation or window selection clears the timeline.
+
+For example, if the flat-time limit is six units and the meter gained two of the three points needed, the revised limit is two. On pace, Scout keeps the whole reserve. A fresh gain resets the two-second wait. The estimate expires ten seconds after the drop or sooner if the evidence breaks. No unit type or deployment is inferred.
+
 **Even pace** is the percentage needed at the next check to reach 100% at a steady rate within the local time estimate. Compare it with the forecast, then watch **Expected** and **Read**. The game clock and the final score still come from the game.
 
 **If a scan stops.** `GX-02` means Studio could not confirm the private session. Check the emulator connection. For a separate, read-only view choose **Scout new village**. After a successful session check, if the private reader fails to start, **Scan only** can use Scout on the same window for up to six seconds and return a scene summary to Strategy Games. Stop or leave the page to cancel. No game input, score or model call follows from the summary. Battle, Bridge and failed session checks never trigger this recovery.
@@ -119,9 +123,9 @@ The trial waits only when a competitive route still fits the field and the alter
 
 ### Auto-adjust
 
-**To try it without a game**, open **Strategy Games → Field scan → Try Auto-adjust**. Studio opens the first saved scan and pauses at a change if there is one. The numbers next to the rings are proposed group sizes. Drag **Recorded frame** or use the arrow keys to inspect the following view. **Next change** skips to a different decision. **Stored plan** returns to the saved observations.
+**To try it without a game**, open **Strategy Games → Field scan → Try Auto-adjust**. Studio pauses at the earliest switch with both plans available on the following view, regardless of which one scored better. If none qualifies, it can still show a change without a verdict. Read the group sizes on the rings. Drag **Recorded frame** to inspect nearby views. **Next change** skips to a different decision. **Stored plan** returns to the saved observations.
 
-The original recordings contain geometry only. **Try x27** supplies a hypothetical count. Choose 2, 12, 27 or 60 to see how the same field changes the split. **Review scans → Auto-adjust** opens the same experiment. Both entry points require a saved scan.
+The original recordings contain geometry only. **x27** supplies a hypothetical count. Press **x2**, **x12**, **x27** or **x60** to recalculate without leaving the selected frame. **Review scans → Auto-adjust** opens the same experiment. Both entry points require a saved scan. They cannot reconstruct a live progress check.
 
 **To use an unfamiliar field**, open it in your authorized simulator, choose **Test new village** and keep the edge and bar visible. When capture stops, click **Auto-adjust**. The largest repeated quantity is used unless you select **Only xN** first. Change the view to compare the proposal and its follow-up. Click **Auto-adjust** again for the independent per-view estimates. If no single counter keeps its identity and quantity across all six views, the button stays off. You can still compare percentage plans.
 

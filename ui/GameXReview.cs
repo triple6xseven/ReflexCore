@@ -106,7 +106,10 @@ public sealed partial class StudioWindow
                 long elapsed = 0;
                 CancellationTokenSource job = null;
                 Button play = null, replan = null, step = null, timing = null, adapt = null;
-                ComboBox amount = null;
+                int quantity = 27;
+                int onlyChange = -1;
+                var sizes = new StackPanel { Orientation = Orientation.Horizontal };
+                AutomationProperties.SetName(sizes, "Hypothetical group size");
                 play = view.studio.LivingButton("Pause", Toggle);
                 play.MinWidth = 78;
                 play.Margin = new Thickness(0, 0, 6, 4);
@@ -118,21 +121,36 @@ public sealed partial class StudioWindow
                 // The three labels must keep the same hit target while switching.
                 timing.MinWidth = 128;
                 timing.Margin = new Thickness(0, 0, 8, 2);
-                var amounts = new[] { 2, 12, 27, 60 };
-                amount = new ComboBox
+                foreach (int count in new[] { 2, 12, 27, 60 })
                 {
-                    Width = 108, Margin = new Thickness(0, 0, 8, 2),
-                    ItemsSource = amounts.Select(n => $"Try x{n}").ToArray()
-                };
-                amount.SelectedIndex = 2;
-                AutomationProperties.SetName(amount, "Hypothetical group size");
-                amount.ToolTip = "Saved scans contain no troop counts. Pick a quantity to simulate.";
+                    var option = view.studio.LivingButton($"x{count}", () =>
+                    {
+                        if (job != null || Adapting() && quantity == count) return;
+                        quantity = count;
+                        Adjust();
+                    });
+                    option.Width = 38;
+                    option.MinWidth = 0;
+                    option.Tag = count;
+                    option.Padding = new Thickness(1, 0, 1, 0);
+                    option.Margin = new Thickness(0, 0, 4, 2);
+                    option.ToolTip = $"Simulate {count} units on this scan. Saved fields contain no troop counts.";
+                    AutomationProperties.SetName(option, $"Try x{count}");
+                    sizes.Children.Add(option);
+                }
+                void ShowQuantity()
+                {
+                    foreach (Button item in sizes.Children)
+                    {
+                        bool selected = Adapting() && (int)item.Tag == quantity;
+                        item.SetResourceReference(StyleProperty, selected ? "LivingPrimary" : "LivingButton");
+                    }
+                }
                 adapt = view.studio.LivingButton("Auto-adjust", Adjust, true);
                 adapt.Margin = new Thickness(0, 0, 8, 2);
                 adapt.ToolTip = "Check each plan on the next recorded view. Changes are proposals only.";
-                amount.SelectionChanged += (_, _) => { if (Adapting()) Adjust(); };
                 policy.Children.Add(adapt);
-                policy.Children.Add(amount);
+                policy.Children.Add(sizes);
                 policy.Children.Add(timing);
                 timing.ToolTip = "Check whether waiting one view before switching to a slower plan helps when a group stalls.";
                 replan = view.studio.LivingButton("Replan", Replan);
@@ -162,7 +180,8 @@ public sealed partial class StudioWindow
                     job?.Cancel();
                     job = null;
                     fresh = immediate = waiting = adjusted = null;
-                    track.IsEnabled = adapt.IsEnabled = amount.IsEnabled = true;
+                    track.IsEnabled = adapt.IsEnabled = sizes.IsEnabled = true;
+                    ShowQuantity();
                     comparison = "";
                     timing.IsEnabled = true;
                     timing.Content = "Compare timing";
@@ -191,6 +210,7 @@ public sealed partial class StudioWindow
                 void ShowPolicy(bool delayed)
                 {
                     fresh = delayed ? waiting : immediate;
+                    ShowQuantity();
                     mode.Text = delayed ? "RECORDING    /    WAIT ONE VIEW" : "RECORDING    /    IMMEDIATE";
                     SetAction("Stored plan");
                     string label = delayed ? "Show immediate" : waiting == null ? "Compare timing" : "Show wait";
@@ -212,24 +232,33 @@ public sealed partial class StudioWindow
 
                 void Adjust()
                 {
-                    if (job != null || amount.SelectedIndex < 0) return;
-                    Calculate(false, amounts[amount.SelectedIndex]);
+                    if (job == null) Calculate(false, quantity);
                 }
 
                 void ShowAdjustment(WindowTextReader.Comparison[] plans, int count)
                 {
+                    bool sameView = Adapting();
                     fresh = adjusted = plans;
+                    ShowQuantity();
                     SetAction("Stored plan");
-                    mode.Text = $"WHAT IF  /  x{count}   ·   {plans.Count(p => p?.adjustment?.Changed == true)} adjustments   ·   {elapsed} ms";
+                    int changes = plans.Count(p => p?.adjustment?.Changed == true);
+                    string label = changes == 1 ? "1 adjustment" : $"{changes} adjustments";
+                    mode.Text = $"WHAT IF  /  x{count}   ·   {label}   ·   {elapsed} ms";
                     timing.Content = "Compare timing";
                     AutomationProperties.SetName(timing, "Compare timing");
                     timing.ToolTip = "Return to percentage plans and compare when to switch.";
                     step.Content = "Next change";
                     AutomationProperties.SetName(step, "Next change");
                     int first = Array.FindIndex(plans, p => p?.adjustment?.Changed == true);
+                    onlyChange = changes == 1 ? first : -1;
                     step.Visibility = first >= 0 ? Visibility.Visible : Visibility.Collapsed;
                     caption.Text = FieldStudy.Summary(plans) +
                         "\nLower work is better. Simulated quantity, estimated coverage. No input or score.";
+                    if (sameView) { StopAt(index); return; }
+                    // Start at the earliest switch that can be checked in both
+                    // directions. Never select by the result of that check.
+                    int paired = Array.FindIndex(plans, p => p?.adjustment is { incoming: not null, displaced: not null });
+                    if (paired > 0) first = paired - 1;
                     if (first < 0) first = Array.FindIndex(plans, p => p?.adjustment?.Lost == true);
                     if (first < 0) first = Array.FindIndex(plans, p => p?.adjustment != null);
                     StopAt(Math.Max(0, first));
@@ -243,7 +272,7 @@ public sealed partial class StudioWindow
                     timer.Stop();
                     clock.Reset();
                     play.IsEnabled = restart.IsEnabled = speed.IsEnabled = timing.IsEnabled = false;
-                    track.IsEnabled = adapt.IsEnabled = amount.IsEnabled = false;
+                    track.IsEnabled = adapt.IsEnabled = sizes.IsEnabled = false;
                     step.Visibility = Visibility.Collapsed;
                     SetAction("Cancel");
                     mode.Text = "RECORDING    /    COMPARING";
@@ -303,7 +332,7 @@ public sealed partial class StudioWindow
                         {
                             job = null;
                             play.IsEnabled = restart.IsEnabled = speed.IsEnabled = timing.IsEnabled = true;
-                            track.IsEnabled = amount.IsEnabled = true;
+                            track.IsEnabled = sizes.IsEnabled = true;
                             adapt.IsEnabled = !Adapting();
                         }
                     }
@@ -313,6 +342,7 @@ public sealed partial class StudioWindow
                 {
                     if (index == previous) return;
                     previous = index;
+                    step.IsEnabled = !Adapting() || index != onlyChange;
                     var f = clip[index];
                     var v = f.Values;
                     if (fresh != null)

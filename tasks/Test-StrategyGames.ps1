@@ -490,6 +490,31 @@ try{
         )) {Assert-Rejection {$parse.Invoke($null,@($targetClip,$forged,$false,2))}}
         # The base can survive the recheck but yield to a reserve revision.
         $serializer=New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        # Keep the first view distinct from the five-second observation.
+        # With three points needed and two gained, risk 2 of the original 6.
+        $readingType=$asm.GetType('ReflexCore.Studio.WindowTextReader+Reading',$true)
+        $reserveWire=@'
+{"labels":[{"text":"Battle"},{"text":"ends"},{"left":110,"right":147,"top":476,"bottom":505,"text":"x12"},{"left":290,"right":327,"top":476,"bottom":505,"text":"x27"},{"left":710,"right":780,"top":345,"bottom":370,"text":"Overall"},{"left":790,"right":890,"top":345,"bottom":370,"text":"Damage"},{"left":802,"right":840,"top":393,"bottom":419,"text":"32%"}],
+"spatial":{"anchors":[{"seen":6},{"seen":6},{"seen":6},{"seen":6},{"seen":6},{"seen":6,"right_of":5},{"seen":6}]},
+"field":{"state":"partial","context":{"words":[1,2],"phase":"battle","battle_ms":163000,"pitch_tenths":600,"quantities":[3,4],"meter":{"labels":[5,6,7]},
+"reserve":{"change":{"label":3,"anchor":4,"before":27,"span_ms":300,"age_ms":7000,
+"follow":{"seen":10,"next":11,"before":20,"at_change":30,"after":30,"elapsed_ms":400,"quiet_ms":2500,"advice":"review","probe":6,"goal":33,"expected":37}},"checked":21,"elapsed_ms":5150,"observed":32,"probe":2}}}}
+'@
+        $afterDrop=$serializer.Deserialize($reserveWire,$readingType)
+        $check=$afterDrop.field.context.GetType().GetMethod('ValidFor',$instance)
+        if(!$check.Invoke($afterDrop.field.context,@($afterDrop,960,540))){throw 'Missing pace check'}
+        foreach($unsafe in @(
+            $reserveWire.Replace('"goal":33','"goal":32')
+            $reserveWire.Replace('"probe":2','"probe":6')
+            $reserveWire.Replace('"observed":32','"observed":33')
+            $reserveWire.Replace('"checked":21','"checked":11')
+            $reserveWire.Replace('"elapsed_ms":5150','"elapsed_ms":5651')
+            $reserveWire.Replace('"quiet_ms":2500','"quiet_ms":1800')
+            $reserveWire.Replace('"before":27','"before":16')
+        )){
+            $sample=$serializer.Deserialize($unsafe,$readingType)
+            if($check.Invoke($sample.field.context,@($sample,960,540))){throw 'Invalid reserve assessment passed'}
+        }
         $compareType=$asm.GetType('ReflexCore.Studio.WindowTextReader+Comparison',$true)
         $reconsidered=$estimate.Replace('"reviewed":2','"reviewed":2,"retained":true,"recheck":[31,82],"recovery":{"features":4,"held":1,"initial":1,"covered":2,"compared":2,"fallback":[1,0,0],"shares":[80,0,0,20],"work":[32,84]}')
         $testSplit=$serializer.Deserialize($reconsidered,$compareType)
