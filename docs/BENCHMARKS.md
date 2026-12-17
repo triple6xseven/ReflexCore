@@ -126,6 +126,8 @@ The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status orderi
 
 #### Field observations without an exercise label
 
+**Opening scenarios on a fresh field.** In one Windows Studio fixture on 17 December 2026 a generated, static field took 2,984 ms to reach the six-view review. From menu selection to the observed text update, the two-unit case took 102 ms and the two timing policies together took 93 ms. The fixture used a Debug WPF assembly and release Rust executable. It checked one assigned and one held, a separate count of 27, four later ties on identical geometry and a superseded request. These are single UI observations, with no battle input or outcome.
+
 **Is delaying a switch worth it?** On 16 December 2026 the Windows candidate replayed two local Game X recordings without the stored choices. The ordinary pass reproduced all 55 proposals' costs and revision flags from `c0a153f`. The timing trial waits only for costlier changes to a competitive plan that would protect more patches during a stall. [Compare timing](PROJECT-ORACLE.md#strategy-games) scores incoming proposals on the following view, before the next selection. Both use the same one-group horizon on that view.
 
 | Frames | Revisions, immediate → wait | Later delayed work, summed | Wait lower / tied / higher | Stall coverage, immediate → wait |

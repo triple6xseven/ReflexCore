@@ -52,6 +52,17 @@ impl Replan {
         ordinal: u64,
         mask: &[[u32; 3]; 16],
     ) -> Option<(Evidence, super::outlook::Outlook)> {
+        self.forecast_stack(ordinal, mask, None)
+    }
+
+    /// Re-evaluate one repeated counter on the reduced map. The percentage
+    /// history is unchanged. No count is shared with another stack.
+    pub fn forecast_stack(
+        &mut self,
+        ordinal: u64,
+        mask: &[[u32; 3]; 16],
+        count: Option<u16>,
+    ) -> Option<(Evidence, super::outlook::Outlook)> {
         let old = std::mem::take(&mut self.history);
         if ordinal == 0 || !old.precedes(ordinal) {
             return None;
@@ -91,7 +102,7 @@ impl Replan {
         } else {
             super::outlook::Timing::Replay
         };
-        let (estimate, plan) = state.project(&unknown, started, budget, &old, None, timing)?;
+        let (estimate, plan) = state.project(&unknown, started, budget, &old, count, timing)?;
         if !estimate.capped {
             self.history = old;
             self.history.record(ordinal, &plan, &state.sites, &estimate);
