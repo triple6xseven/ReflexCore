@@ -33,7 +33,7 @@ static partial class OracleObservationFixture
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (Stage is >= 10 and <= 20)
+            if (Stage is >= 10 and <= 23)
             {
                 // Independent anonymous geometry. No real window, game asset
                 // or imported observation is used to manufacture a proposal.
@@ -64,14 +64,22 @@ static partial class OracleObservationFixture
                     e.Graphics.DrawString(Stage == 11 ? "My Army   Saved" : preview ? "Battle starts in" : "Battle ends in",
                         title, System.Drawing.Brushes.White, 365, 18);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 102, 470, 58, 52);
-                    e.Graphics.DrawString(Stage is 16 or 17 or 18 ? "x2" : Stage == 20 ? "x10" : Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
+                    string count = Stage switch {
+                        16 or 17 or 18 => "x2", 20 or 21 => "x10", 22 or 23 => "x8",
+                        >= 14 => "x12", _ => "x27"
+                    };
+                    e.Graphics.DrawString(count, slot, System.Drawing.Brushes.White, 109, 480);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 282, 470, 58, 52);
                     e.Graphics.DrawString(Stage == 16 ? "x2" : "x27", slot, System.Drawing.Brushes.White, 289, 480);
-                    if (Stage is >= 13 and <= 15 or 18 or 19 or 20)
+                    if (Stage is >= 13 and <= 15 or >= 18)
                     {
                         e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 712, 350, 248, 92);
                         e.Graphics.DrawString("Overall Damage", title, System.Drawing.Brushes.White, 723, 352);
-                        e.Graphics.DrawString(Stage == 13 ? "20%" : Stage == 14 ? "30%" : Stage == 15 ? "32%" : "34%",
+                        string percent = Stage switch {
+                            13 => "20%", 14 => "30%", 15 => "32%", 19 or 20 => "34%",
+                            21 or 22 => "36%", _ => "38%"
+                        };
+                        e.Graphics.DrawString(percent,
                             Stage == 13 ? title : slot, System.Drawing.Brushes.White, 809, 395);
                     }
                 }
@@ -123,6 +131,9 @@ static partial class OracleObservationFixture
                 case "remaining": field.Stage = 18; break;
                 case "gain": field.Stage = 19; break;
                 case "spend": field.Stage = 20; break;
+                case "late-rise": field.Stage = 21; break;
+                case "smaller": field.Stage = 22; break;
+                case "early-rise": field.Stage = 23; break;
                 case "next": field.Stage = 2; field.ClientSize = new System.Drawing.Size(488, 268); break;
                 case "prompt": field.Stage = 3; break;
                 case "first-count": field.Stage = 4; break;
@@ -296,6 +307,8 @@ static partial class OracleObservationFixture
         bool followChecked = false, adaptiveChecked = false, reserveChecked = false;
         bool automaticChecked = false, whatIfChecked = false, openingChecked = false, continuedChecked = false;
         bool responseChecked = false;
+        int priorWait = 0, laterWait = 0, earlyWait = 0;
+        bool timingChecked = false;
         int reopenedLimit = -1;
         long adaptiveMs = -1, automaticMs = -1;
         int? frozenPercent = null;
@@ -674,6 +687,23 @@ static partial class OracleObservationFixture
             Named<CheckBox>("World State").IsChecked = true;
             routes.IsChecked = true;
             var live = Tree(window).OfType<TextBlock>().Single(c => AutomationProperties.GetAutomationId(c) == "Field outlook");
+            var timing = Tree(window).OfType<TextBlock>().Single(c => AutomationProperties.GetAutomationId(c) == "Meter timing");
+            int WaitMs(string prefix)
+            {
+                var match = System.Text.RegularExpressions.Regex.Match(timing.Text, prefix + @" (\d+) ms");
+                Require(match.Success, "No measured wait in " + timing.Text);
+                return int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+            }
+            int CheckRise(int prior, int pairs)
+            {
+                int observed = WaitMs("Last rise");
+                int fixedError = Math.Abs(observed - 2000), priorError = Math.Abs(observed - prior);
+                string pick = fixedError == priorError ? "Tie" : fixedError < priorError ? "2s closer" : "Prior closer";
+                Require(timing.IsVisible && timing.Text.Contains($"{pairs} compared · 0 unavailable") &&
+                    timing.Text.Contains(pick) && WaitMs("2s error") == fixedError && WaitMs("Prior error") == priorError &&
+                    history.Text.Contains($"Rise after {observed} ms · {pick}"), "Incorrect timing comparison " + timing.Text);
+                return observed;
+            }
             try
             {
                 await Until(() => live.Text.Contains("Army screen") && locations.Text.Contains("My") &&
@@ -721,23 +751,42 @@ static partial class OracleObservationFixture
                     live.Text.Contains("Keep 10 · No allowance left") && !live.Text.Contains("Test up to") &&
                     live.ToolTip is string limit && limit.Contains("Last limit 0 · Count down 2"),
                     "A second drop silently renewed an already closed offer");
+                Require(timing.IsVisible && timing.Text.Contains("Fixed 2000 ms") &&
+                    timing.Text.Contains("0 compared · 0 unavailable"), "Missing frozen predictions " + timing.Text);
+                priorWait = WaitMs("prior");
+                child.StandardInput.WriteLine("late-rise");
+                await Until(() => timing.Text.Contains("1 compared") && live.Text.Contains("Overall Damage 36%"),
+                    "No confirmed late gain");
+                laterWait = CheckRise(priorWait, 1);
+                Require(laterWait > 2000, "The late check ran too early");
+                child.StandardInput.WriteLine("smaller");
+                await Until(() => live.Text.Contains("Same counter · Next view 36% → 36%") &&
+                    timing.Text.Contains($"prior {laterWait} ms"), "The last wait did not reach the next forecast");
+                child.StandardInput.WriteLine("early-rise");
+                await Until(() => timing.Text.Contains("2 compared") && live.Text.Contains("Overall Damage 38%"),
+                    "No confirmed early gain");
+                earlyWait = CheckRise(laterWait, 2);
+                Require(earlyWait < 2000, "The early reading exceeded two seconds");
                 child.StandardInput.WriteLine("remaining");
-                await Until(() => live.Text.Contains("Bar change  x10 → x2") &&
-                    live.Text.Contains("Same counter · Next view 34% → 34%") &&
+                await Until(() => live.Text.Contains("Bar change  x8 → x2") &&
+                    live.Text.Contains("Same counter · Next view 38% → 38%") &&
                     !live.Text.Contains("Progress resumed") && !live.Text.Contains("2s recheck") &&
                     live.ToolTip is string follow && follow.Contains("from the opening reserve") &&
-                    !follow.Contains("No earlier HUD value"),
-                    "A second drop lost the opening reserve or reused the first response");
-                Require(history.Text.Contains("Same counter 10 → 2"), "The next drop was missing from the timeline");
+                    !follow.Contains("No earlier HUD value") && timing.Text.Contains($"prior {earlyWait} ms"),
+                    "A later drop lost the opening reserve or reused an earlier response");
+                Require(history.Text.Contains("Same counter 8 → 2"), "The next drop was missing from the timeline");
                 continuedChecked = true;
             }
-            catch (TimeoutException ex) { throw new Exception(live.Text + " | " + live.ToolTip, ex); }
+            catch (TimeoutException ex) { throw new Exception(live.Text + " | " + live.ToolTip + " | " + timing.Text, ex); }
             string beforeStop = history.Text;
             Click("Stop observation");
             Stopped();
-            Require(history.IsVisible && history.Text == beforeStop && history.Text.Contains("Progress resumed") &&
-                history.Text.Contains("Same counter 12 → 10") && history.Text.Contains("Same counter 10 → 2") &&
+            Require(history.IsVisible && history.Text == beforeStop && history.Text.Contains("Rise after") &&
+                history.Text.Contains("Same counter 10 → 8") && history.Text.Contains("Same counter 8 → 2") &&
                 !live.IsVisible, "Stopping displaced a decision or left an active proposal");
+            Require(timing.IsVisible && timing.Text.Contains("2 compared · 1 unavailable") &&
+                !timing.Text.Contains("Next meter rise"), "Stop incorrectly settled an unfinished prediction");
+            timingChecked = true;
             // Return the generated surface to the small red client used by
             // the independent restart, navigation and global Stop checks.
             child.StandardInput.WriteLine("next");
@@ -747,7 +796,8 @@ static partial class OracleObservationFixture
         Click("Start observation");
         await Until(Red, "No restart");
         Require(!history.Text.Contains("2s recheck") && !history.Text.Contains("Same counter") &&
-            !history.Text.Contains("Progress resumed"), "A restarted session retained the previous decisions");
+            !history.Text.Contains("Progress resumed") && !Visible<TextBlock>("Meter timing").Any(),
+            "A restarted session retained the previous decisions");
         Click("Overview");
         Stopped();
         Click("Project Oracle");
@@ -764,6 +814,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
+            timingChecked, priorWait, laterWait, earlyWait,
             navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, continuedChecked, responseChecked, reopenedLimit, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }

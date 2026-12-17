@@ -82,6 +82,7 @@ public sealed partial class StudioWindow
                 CloseTrialReview();
                 events.Clear();
                 timeline.Text = "";
+                ShowTiming(null);
                 UpdateButtons();
             };
             pick.Children.Add(windows);
@@ -212,6 +213,7 @@ public sealed partial class StudioWindow
             lastCpu = 0;
             clock.Restart();
             events.Clear();
+            ShowTiming(null);
             Note("Start requested");
             state.Text = "Starting";
             Clear("Waiting for the first fresh frame.");

@@ -557,6 +557,77 @@ try{
             if(!$check.Invoke($ctx,@($r,960,540))){throw "Missing review at $Age"}
             return $r
         }
+        # A previous 800 ms wait needs no offer. A 1400 ms rise gives both
+        # forecasts a 600 ms error. Prove the reader checks the actual frames
+        # even if a later message is internally consistent on its own.
+        $gainType=$asm.GetType('ReflexCore.Studio.WindowTextReader+GainHistory',$true)
+        $timingType=$asm.GetType('ReflexCore.Studio.WindowTextReader+GainTiming',$true)
+        $gainRead=$gainType.GetMethod('Observe',$instance)
+        function Read-GainFrame([int]$Seq,[int]$Age,[int]$Meter) {
+            $r=Read-ReserveFrame 4300
+            $ctx=$r.field.context
+            $c=$ctx.change
+            $c.age_ms=$Age
+            $ctx.battle_ms=170000-$Age
+            $r.labels[6].text="$Meter%"
+            $base=30
+            if($Seq -ge 12){
+                $base=32
+                $r.labels[2].text='x8'
+                $r.spatial.anchors[2].first=12
+                $c.before=12
+                $c.timing=$serializer.Deserialize('{"seen":12,"previous":10,"fixed_ms":2000,"prior_ms":800}',$timingType)
+                if($Meter -gt 32){
+                    $c.timing.observed_ms=1400
+                    $c.timing.prior_error_ms=600
+                    $c.timing.fixed_error_ms=600
+                }
+            }
+            if(!$Age){$c.follow=$null}
+            else{
+                $f=$c.follow
+                $f.goal=$null;$f.expected=$null;$f.probe=0
+                $f.before=$base;$f.at_change=$base;$f.quiet_ms=$Age;$f.advice='wait'
+                if($Seq -eq 11){$f.after=32;$f.elapsed_ms=800}
+                else{$f.seen=12;$f.next=13;$f.after=32;$f.elapsed_ms=700}
+                if($Meter -gt $base){$f.advice='hold';$f.quiet_ms=0}
+            }
+            if(!$check.Invoke($ctx,@($r,960,540))){throw "Invalid timing control $Seq"}
+            return $r
+        }
+        foreach($variant in 'tie','rewritten','companion','early','gap','repeat','error','later'){
+            $series=[Activator]::CreateInstance($gainType,$true)
+            $gainRead.Invoke($series,@((Read-GainFrame 10 0 30),10L,1000L))
+            $gainRead.Invoke($series,@((Read-GainFrame 11 800 32),11L,1800L))
+            $gainRead.Invoke($series,@((Read-GainFrame 12 0 32),12L,2100L))
+            $gainRead.Invoke($series,@((Read-GainFrame 13 700 32),13L,2800L))
+            $entry=Read-GainFrame 14 1400 34
+            $pair=$entry.field.context.change.timing
+            $seq=14L;$now=3500L
+            switch($variant){
+                'tie' {
+                    $gainRead.Invoke($series,@($entry,$seq,$now))
+                    $totals=$gainType.GetProperty('Summary',$instance).GetValue($series)
+                    if($totals.Item1 -ne 1 -or $totals.Item2 -ne 0 -or $totals.Item3 -or $totals.Item4.observed_ms -ne 1400){
+                        throw 'Incorrect count for tied forecasts'
+                    }
+                }
+                'rewritten' {$pair.prior_ms=1400;$pair.prior_error_ms=0}
+                'companion' {$entry.spatial.anchors[3].first=4}
+                'early' {$pair.observed_ms=1200;$pair.prior_error_ms=400;$pair.fixed_error_ms=800}
+                'gap' {$now=4200L;$entry.field.context.change.age_ms=2100}
+                'repeat' {$seq=13L}
+                'error' {$pair.fixed_error_ms=0}
+                'later' {
+                    $gainRead.Invoke($series,@($entry,$seq,$now))
+                    $entry=Read-GainFrame 15 1800 36
+                    $seq=15L;$now=3900L
+                    $pair=$entry.field.context.change.timing
+                    $pair.observed_ms=1800;$pair.fixed_error_ms=200;$pair.prior_error_ms=1000
+                }
+            }
+            if($variant -ne 'tie'){Assert-Rejection {$gainRead.Invoke($series,@($entry,$seq,$now))}}
+        }
         $chain=[Activator]::CreateInstance($historyType,$true)
         foreach($sampleAt in @(@(20,4300),@(21,5150),@(22,5500),@(23,6000),@(24,6600))){
             $item=Read-ReserveFrame $sampleAt[1]

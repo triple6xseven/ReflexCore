@@ -92,6 +92,8 @@ try {
     if ($CheckLabels -and (!$witness.recognize -or $witness.firstOcrMs -lt 0 -or $witness.trackedMs -lt $witness.firstOcrMs -or
         $witness.coverage -lt 90 -or !$witness.heldPrompt -or !$witness.verifiedCounters -or !$witness.fieldReview -or !$witness.compared -or
         !$witness.phaseAware -or !$witness.trialChecked -or !$witness.capacityChecked -or !$witness.changeChecked -or !$witness.forecastChecked -or
+        !$witness.timingChecked -or $witness.priorWait -le 0 -or $witness.laterWait -le 2000 -or
+        $witness.earlyWait -le 0 -or $witness.earlyWait -ge 2000 -or
         !$witness.continuedChecked -or !$witness.responseChecked -or $witness.reopenedLimit -notin 1,2 -or $witness.frozenPercent -notin 39,40)) {
         throw 'Missing recognition, spatial readback, prompt recovery, counter readback, field review or forecast comparison'
     }

@@ -82,6 +82,8 @@ public sealed partial class StudioWindow
         readonly TextBlock labels = Detail("", 12);
         readonly TextBlock textStatus = Detail("", 12);
         readonly TextBlock forecast = Detail("", 13);
+        readonly TextBlock timing = Detail("", 12);
+        long notedTiming;
         readonly CheckBox compare = new() { Content = "Compare routes", Visibility = Visibility.Collapsed };
         readonly CheckBox read = new() { Content = "Read text" };
         readonly CheckBox light = new() { Content = "Light on dark", Visibility = Visibility.Collapsed };
@@ -147,6 +149,10 @@ public sealed partial class StudioWindow
             ToolTipService.SetInitialShowDelay(forecast, 180);
             forecast.Visibility = Visibility.Collapsed;
             Space(stats, forecast, 3);
+            AutomationProperties.SetAutomationId(timing, "Meter timing");
+            timing.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
+            timing.Visibility = Visibility.Collapsed;
+            Space(stats, timing, 3);
             studio.oracleHost.SizeChanged += (_, _) => FitForecast();
             frame.ToolTipOpening += (_, _) =>
                 frame.ToolTip = $"{geometry.Text}\n{resources.Text}\n{timeline.Text}";
@@ -176,6 +182,8 @@ public sealed partial class StudioWindow
         void ClearForecast()
         {
             routeMap.Show(null);
+            if (reader != null)
+                timing.Visibility = Visibility.Collapsed;
             forecast.ToolTip = null;
             forecast.Text = "";
             forecast.Visibility = Visibility.Collapsed;
@@ -276,6 +284,44 @@ public sealed partial class StudioWindow
             return detail;
         }
 
+        // Separate timing evidence from the reserve advice. A timeout or Stop
+        // cannot turn a still-flat meter into an observed wait.
+        void ShowTiming(WindowTextReader.Reading reading, bool stopped = false)
+        {
+            var (pairs, unavailable, pending, last) = reading?.Timings ?? default;
+            if (stopped && pending != null) { pending = null; unavailable++; }
+            if (pending == null && last == null && unavailable == 0)
+            {
+                timing.Visibility = Visibility.Collapsed;
+                timing.Text = "";
+                timing.ToolTip = null;
+                return;
+            }
+            string status = $"{pairs} compared · {unavailable} unavailable";
+            string detail = "Both waits start at the confirmed count drop. Only the first repeated increase counts. " +
+                "Interrupted comparisons are excluded. This does not identify a cause or change the reserve.";
+            if (last != null)
+            {
+                string pick = last.fixed_error_ms == last.prior_error_ms ? "Tie" :
+                    last.fixed_error_ms < last.prior_error_ms ? "2s closer" : "Prior closer";
+                if (!stopped && notedTiming != last.seen)
+                {
+                    notedTiming = last.seen;
+                    Note($"Rise after {last.observed_ms} ms · {pick}");
+                }
+                status = $"Last rise {last.observed_ms} ms · 2s error {last.fixed_error_ms} ms · Prior error {last.prior_error_ms} ms · {pick} · {status}";
+                detail += $"\nFixed wait {last.fixed_ms} ms. Previous wait {last.prior_ms} ms. Observed {last.observed_ms} ms.";
+            }
+            if (pending != null)
+            {
+                if (last != null) detail += "\n" + status;
+                status = $"Next meter rise · Fixed {pending.fixed_ms} ms / prior {pending.prior_ms} ms · {pairs} compared · {unavailable} unavailable";
+            }
+            timing.Text = status;
+            timing.ToolTip = detail;
+            timing.Visibility = Visibility.Visible;
+        }
+
         void ShowForecast(VisionFrameInfo frame, WindowTextReader.Field field)
         {
             if (field == null || !frame.IsFresh(500)) { ClearForecast(); return; }
@@ -287,6 +333,8 @@ public sealed partial class StudioWindow
                 return;
             }
             var p = field.estimates;
+            if (reader.Result.Timings.pending == null || (context?.change ?? context?.reserve?.change)?.timing != null)
+                ShowTiming(reader.Result);
             string phase = SceneLabel(context, frame);
             string counts = "";
             if (context?.quantities.Length > 0)
@@ -472,6 +520,8 @@ public sealed partial class StudioWindow
 
         void StopReading(bool reset)
         {
+            if (reader != null) ShowTiming(reset ? reader.Result : null, stopped: true);
+            notedTiming = 0;
             reader?.Dispose();
             reader = null;
             notedFollow = notedReserve = notedResponse = notedWithdrawal = 0;

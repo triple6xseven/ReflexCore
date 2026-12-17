@@ -558,6 +558,107 @@ mod tests {
     }
 
     #[test]
+    fn gain_timing_compares_the_frozen_pair_only_on_a_repeated_later_increase() {
+        use super::super::{field_progress, field_slots, strategy::sensor::Source};
+        let pixels = image_with_slots();
+        for case in [
+            "early", "tie", "late", "review", "anchor", "gap", "repeat", "another", "caption",
+            "timeout",
+        ] {
+            let mut last = None;
+            let mut watch = field_slots::Watch::default();
+            let mut meter = field_progress::Watch::default();
+            let mut read = |ms, count, anchor, percent| {
+                let f = frame(ms);
+                let p = f.frame;
+                let labels = vec![
+                    word(380, 40, "Battle"),
+                    word(410, 40, "ends"),
+                    word(120, 480, count),
+                    word(300, 480, anchor),
+                    word(820, 370, "Overall"),
+                    word(850, 370, "Damage"),
+                    word(838, 392, percent),
+                ];
+                let (d, tiles) = Layout::compare(last.as_ref(), f, &pixels, &labels, true, false);
+                let mut ctx = Context::classify(&labels, &d, p);
+                ctx.battle_ms = Some(180_000 - ms as u32);
+                ctx.meter = meter.observe(ctx.phase, &ctx.words, p, &labels, &d, Phase::Battle);
+                if !meter.tracking() {
+                    watch.clear_progress();
+                }
+                let source = Source {
+                    w: 960,
+                    h: 540,
+                    seq: p.sequence,
+                    epoch: p.generation,
+                    stamp: p.captured as u64,
+                    age: 0,
+                };
+                watch.observe(&mut ctx, source, &pixels, p, &labels, &d);
+                last = Some(Layout::retain(f, d, labels, true, tiles));
+                let json = serde_json::to_value(ctx).unwrap();
+                json["change"]
+                    .get("timing")
+                    .unwrap_or(&json["reserve"]["change"]["timing"])
+                    .clone()
+            };
+            for ms in (200..=800).step_by(200) {
+                read(ms, "x27", "x9", "30%");
+            }
+            for ms in (1000..=2000).step_by(200) {
+                assert!(read(ms, "x12", "x9", if ms < 1800 { "30%" } else { "32%" }).is_null());
+            }
+            // Confirmed at 1200, then 2000. No offer yet. A simultaneous HUD
+            // change at the second drop sets the baseline, not a zero wait.
+            read(2200, "x10", "x9", "34%");
+            let pair = read(2400, "x10", "x9", "34%");
+            assert_eq!(
+                pair,
+                serde_json::json!({"seen":2400, "previous":1200, "fixed_ms":2000, "prior_ms":800})
+            );
+            let delay = match case {
+                "early" => 800,
+                "tie" => 1400,
+                "late" => 2400,
+                "review" => 5400,
+                _ => {
+                    let ms = match case {
+                        "gap" => 3900,
+                        "repeat" => 2400,
+                        "timeout" => 12400,
+                        _ => 2600,
+                    };
+                    if case == "timeout" {
+                        for t in (2600..ms).step_by(400) {
+                            assert!(read(t, "x10", "x9", "34%")["observed_ms"].is_null());
+                        }
+                    }
+                    let count = if case == "another" { "x8" } else { "x10" };
+                    let anchor = if case == "anchor" { "?" } else { "x9" };
+                    let percent = if case == "caption" { "?" } else { "36%" };
+                    assert!(read(ms, count, anchor, percent).is_null(), "{case}");
+                    for t in [ms + 200, ms + 400] {
+                        assert!(read(t, count, "x9", "36%").is_null(), "{case}");
+                    }
+                    continue;
+                }
+            };
+            let at = 2400 + delay;
+            for t in (2600..at - 200).step_by(200) {
+                assert_eq!(read(t, "x10", "x9", "34%"), pair);
+            }
+            assert!(read(at - 200, "x10", "x9", "36%").is_null());
+            let score = read(at, "x10", "x9", "36%");
+            assert_eq!(score["observed_ms"], delay);
+            assert_eq!(score["prior_error_ms"], delay - 800);
+            assert_eq!(score["fixed_error_ms"], (delay - 2000).abs());
+            read(at + 200, "x10", "x9", "38%");
+            assert_eq!(read(at + 400, "x10", "x9", "38%"), score);
+        }
+    }
+
+    #[test]
     fn running_counts_need_repeated_strip_and_stable_anchor_even_without_an_outline() {
         use super::super::{field_slots, strategy::sensor::Source};
         let pixels = image_with_slots();

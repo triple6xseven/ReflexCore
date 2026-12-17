@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Scout new village** compares a two-second wait with the previous wait on the same counter. **Meter timing** shows the observed delay, both errors and how many comparisons were interrupted. Stop keeps the last result visible. The comparison never sends input or changes the reserve.
+
 - **Scout new village** can re-read a compact counter that Windows interpreted as letters. Scout checks the current digits in a previously tracked slot and waits for a second frame before reporting a drop.
 
 - **Scout new village** now deducts a repeated count drop from the previous limit and waits for the delay observed before the last meter rise. Hover over the estimate to see the drop, remaining limit and observed delay.

@@ -126,6 +126,17 @@ The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status orderi
 
 #### Field observations without an exercise label
 
+**Meter timing, controlled capture timestamps (December 17).** The [Rust fixture](../src/world/visual/field_context.rs) fixed both predictions at the second counter drop, before a later percentage was visible. With a previous wait of 800 ms and a fixed wait of 2,000 ms, the absolute errors were as follows.
+
+| First confirmed increase | Previous wait error | Fixed wait error |
+|---:|---:|---:|
+| 800 ms | 0 ms | 1,200 ms |
+| 1,400 ms | 600 ms | 600 ms |
+| 2,400 ms | 1,600 ms | 400 ms |
+| 5,400 ms | 4,600 ms | 3,400 ms |
+
+These are deliberately chosen timestamps. They test arithmetic and continuity, with no measured win rate or live timing advantage. The [Studio reader checks](../tasks/Test-StrategyGames.ps1) independently reject changed predictions, incorrect errors, missing continuity and attempts to replace the first rise with a later one. Both methods remain observational.
+
 **Reserve check (Windows, December 17).** A generated WPF window showed a count falling from 27 to 12 with a second counter fixed. The HUD went from 20% to 30%, then held at 30% on the next confirmed observation. Studio waited, suggested up to six units after two flat seconds, and kept all 12 once the meter reached its 32% target. The same-frame flat-time limit was six. The compact view originally hid the timeline from the fixture. The corrected check verified the visible summary when comparison closed and its removal on the next observation. In a separate Rust check with a 33% goal, readings of 30–33% after the quiet interval gave limits of 6, 4, 2 and 0. No gameplay, action attribution or outcome score.
 
 **After the reserve decision (Windows, December 17).** In one isolated [generated window](../tasks/OracleObservationFixture.cs) run, local capture, OCR and the Studio view followed two cases. At the five-second check the first meter read 30%. The next confirmed view still read 30%. At the two-second recheck, 32% was below the new target of 33% but rising, so the proposed limit fell from six to zero. In the second case the meter held at 32% from the check through the recheck. Studio raised the limit from zero to two and withdrew it at 34%. A new drop from 12 to 2 kept the opening reserve and cleared that comparison. The first OCR result took 608 ms. The full window exercise took 41.8 s, including deliberate waits. Neither duration measures combat performance. The previous producer and reader each failed the new follow-up contract before the change. These observations establish no causal effect, game outcome or weight update.
