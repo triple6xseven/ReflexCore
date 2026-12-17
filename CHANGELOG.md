@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Strategy Games → Try Auto-adjust** opens a saved field, marks the size of each group and pauses at a plan change. **Test new village → Auto-adjust** uses one repeated count from the captured field. **Scout new village** checks the next confirmed HUD reading after a visible count drops and revises a reserve suggestion. All three are read-only.
+
 - **Strategy Games → Test new village** lets you compare two opening decisions on the six views you just captured. Try a repeated counter as a whole group with a reserve. In **Review scans** the timing switch now stays in place.
 
 - **Strategy Games → Review scans → Compare timing** shows what happens if a slower route needs a second view to justify its extra coverage. Switch between both plans on the same recorded frame. Live control is unchanged.

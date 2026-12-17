@@ -210,17 +210,19 @@ impl Model {
     pub(super) fn capacity(
         &self,
         count: u16,
+        held: Option<u16>,
         start: Plan,
         greedy: Plan,
         evaluated: &[Candidate],
         sites: &[super::Site],
         sectors: &[u8],
         expired: &impl Fn() -> bool,
-    ) -> Option<Capacity> {
+    ) -> Option<(Capacity, Plan)> {
         if !(2..=999).contains(&count) || expired() {
             return None;
         }
-        let held = (u32::from(count) * u32::from(start.reserve)).div_ceil(100) as u16;
+        let held = held
+            .unwrap_or_else(|| (u32::from(count) * u32::from(start.reserve)).div_ceil(100) as u16);
         let available = count - held;
         let costs = |loss: Loss| [loss.normal, loss.tail];
         let single = [available, 0, 0];
@@ -263,16 +265,139 @@ impl Model {
         for (i, &site) in winner.1.at[..winner.1.count].iter().enumerate() {
             bearings[i] = 1 + sectors[site];
         }
-        (!expired()).then_some(Capacity {
+        (!expired()).then_some((
+            Capacity {
+                count,
+                held,
+                groups: winner.2,
+                bearings,
+                sites: super::describe(winner.1, winner.0, sites).sites,
+                compared: tried.len() as u8,
+                single: costs(first),
+                selected: costs(winner.0),
+                original,
+            },
+            winner.1,
+        ))
+    }
+}
+
+// Integer groups are kept in launch order. Bearings can change with the
+// feature centroid, and site indices can change when a new site appears.
+// Choice::rebind checks the actual entries, separation and distinct sectors.
+// On the 25-unit replay lattice its 8-unit tolerance admits only the same cell.
+#[derive(Clone, Debug)]
+pub(super) struct Carry {
+    pub count: u16,
+    pub held: u16,
+    groups: [u16; 3],
+    chosen: super::Choice,
+    single: super::Choice,
+    displaced: Option<(super::Choice, [u16; 3])>,
+}
+
+/// One step of an explicitly requested review. Scores are ordinary work,
+/// delayed work and the minimum number of patches reached by the midpoint.
+/// A missing route has no score, including when a replacement is available.
+#[derive(Debug)]
+pub struct Adjustment {
+    pub count: u16,
+    pub held: u16,
+    pub groups: [u16; 3],
+    pub cells: [u16; 3],
+    pub bearings: [u8; 3],
+    pub solo: u16,
+    pub compared: u8,
+    pub chosen: [u32; 3],
+    pub incoming: Option<[u32; 3]>,
+    pub single: Option<[u32; 3]>,
+    pub displaced: Option<[u32; 3]>,
+    pub(super) carry: Carry,
+}
+
+impl Model {
+    pub(super) fn adjust(
+        &self,
+        proposal: &Capacity,
+        candidate: Plan,
+        greedy: Plan,
+        last: Option<&Carry>,
+        points: &[super::Blob],
+        sites: &[super::Site],
+        sectors: &[u8],
+        expired: &impl Fn() -> bool,
+    ) -> Option<Adjustment> {
+        let count = proposal.count;
+        let held = proposal.held;
+        let horizon = proposal.single[0] / 2;
+        let score = |plan: &Plan, groups| {
+            let (loss, floor) = self.evaluate_until(plan, (count, groups), horizon, expired)?;
+            Some([loss.normal, loss.tail, u32::from(floor)])
+        };
+        // Re-evaluate the exact decisions made BEFORE this view. Neither
+        // the prior control nor a displaced split can seed today's search.
+        let bind = |choice: &super::Choice| choice.rebind(points, sites);
+        let prior = last.and_then(|c| Some((bind(&c.chosen)?, c.groups)));
+        let incoming = prior.and_then(|(p, groups)| score(&p, groups));
+        let single = last.and_then(|c| score(&bind(&c.single)?, [count - held, 0, 0]));
+        let displaced = last.and_then(|c| {
+            let (route, groups) = c.displaced.as_ref()?;
+            score(&bind(route)?, *groups)
+        });
+        // A timeout invalidates the entire step. It is not a lost site.
+        if expired() {
+            return None;
+        }
+        let proposed = score(&candidate, proposal.groups)?;
+        let mut pick = (candidate, proposal.groups, proposed);
+        let mut dropped = None;
+        if let (Some((plan, groups)), Some(old)) = (prior, incoming) {
+            // Avoid oscillation on noise. Keep at least as much early
+            // coverage and tolerate at most 5% extra ordinary work. A gain
+            // in coverage may break a tie, but cannot worsen delayed work.
+            let improve = proposed[0] * 100 <= old[0] * 105
+                && proposed[1] <= old[1]
+                && proposed[2] >= old[2]
+                && (proposed[1] * 100 <= old[1] * 95 || proposed[2] > old[2]);
+            if improve {
+                dropped = Some((super::Choice::new(plan, sites), groups));
+            } else {
+                pick = (plan, groups, old);
+            }
+        }
+        let (plan, groups, chosen) = pick;
+        // One-based diagram cells preserve the order of the groups without
+        // exposing any window, camera or input coordinates.
+        let cell = |slot: usize| {
+            let [x, y] = super::site_xy(&sites[slot]);
+            1 + (y - 40) / 25 * 30 + (x - 100) / 25
+        };
+        let mut cells = [0; 3];
+        let mut bearings = [0; 3];
+        for (i, &site) in plan.at[..plan.count].iter().enumerate() {
+            cells[i] = cell(site);
+            bearings[i] = sectors[site] + 1;
+        }
+        (!expired()).then(|| Adjustment {
             count,
             held,
-            groups: winner.2,
+            groups,
+            cells,
             bearings,
-            sites: super::describe(winner.1, winner.0, sites).sites,
-            compared: tried.len() as u8,
-            single: costs(first),
-            selected: costs(winner.0),
-            original,
+            solo: cell(greedy.at[0]),
+            compared: proposal.compared,
+            chosen,
+            incoming,
+            single,
+            displaced,
+            carry: Carry {
+                count,
+                held,
+                groups,
+                chosen: super::Choice::new(plan, sites),
+                single: super::Choice::new(greedy, sites),
+                displaced: dropped,
+            },
         })
     }
 }

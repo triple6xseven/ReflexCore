@@ -6,13 +6,14 @@ use super::{dist, site_xy, Blob, Evidence, Point, Site};
 use std::time::{Duration, Instant};
 #[path = "support.rs"]
 mod support;
-pub use support::{Capacity, Support};
+pub use support::{Adjustment, Capacity, Support};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Timing {
     Live,
     Replay,
     ReplayWithConfirmation,
+    ReplayWithGroups,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,6 +49,8 @@ pub struct Outlook {
     pub progress: Option<Progress>,
     /// A separate single-stack comparison, never retained as a live route.
     pub capacity: Option<Capacity>,
+    /// A stopped quantity study only. No live owner consumes it.
+    pub adjustment: Option<Box<Adjustment>>,
     /// Same-view estimate of the last proposal, before deciding whether to
     /// replace it. None means no previous plan. A zero pair means unscored.
     pub recheck: Option<[u32; 2]>,
@@ -79,6 +82,7 @@ pub(super) struct History {
     first: Option<(u64, Choice)>,
     displaced: Option<Choice>,
     pending: Option<Choice>,
+    groups: Option<Box<support::Carry>>,
     sequence: u64,
 }
 
@@ -89,6 +93,10 @@ impl History {
 
     pub(super) fn record(&mut self, sequence: u64, plan: &Plan, sites: &[Site], outlook: &Outlook) {
         let choice = Choice::new(*plan, sites);
+        self.groups = outlook
+            .adjustment
+            .as_ref()
+            .map(|a| Box::new(a.carry.clone()));
         self.displaced = outlook.displaced.map(|p| Choice::new(p, sites));
         self.pending = outlook
             .confirmation
@@ -318,22 +326,41 @@ impl Model {
         allocation: (u16, [u16; 3]),
         expired: &impl Fn() -> bool,
     ) -> Option<Loss> {
+        self.evaluate_until(plan, allocation, 0, expired)
+            .map(|p| p.0)
+    }
+
+    // Coverage is the minimum under the same scenarios used for delayed
+    // work. Every route on this observation has the same cutoff.
+    fn evaluate_until(
+        &self,
+        plan: &Plan,
+        allocation: (u16, [u16; 3]),
+        horizon: u32,
+        expired: &impl Fn() -> bool,
+    ) -> Option<(Loss, u8)> {
         if expired() {
             return None;
         }
-        let baseline = self.roll(plan, false, None, None, 0, allocation);
+        let baseline = self.roll(plan, false, None, None, horizon, allocation);
+        let mut floor = baseline.covered;
         let mut tail = baseline.end;
         for late in std::iter::once(None).chain((0..plan.count).map(Some)) {
             if expired() {
                 return None;
             }
-            tail = tail.max(self.roll(plan, true, late, None, 0, allocation).end);
+            let slow = self.roll(plan, true, late, None, horizon, allocation);
+            tail = tail.max(slow.end);
+            floor = floor.min(slow.covered);
         }
-        (!expired()).then_some(Loss {
-            tail,
-            normal: baseline.end,
-            area: baseline.area,
-        })
+        (!expired()).then_some((
+            Loss {
+                tail,
+                normal: baseline.end,
+                area: baseline.area,
+            },
+            floor,
+        ))
     }
 }
 
@@ -502,9 +529,15 @@ impl Evidence {
         let progress = model.progress(&greedy, &choice.1, first.normal / 2, &expired);
         // Keep the full geometric comparison unchanged. The optional finite
         // comparison may only use time left in this same frame budget.
-        let capacity = stock.and_then(|n| {
+        let adapting = timing == Timing::ReplayWithGroups;
+        let earlier = history.groups.as_deref();
+        if adapting && (capped || earlier.is_some_and(|c| Some(c.count) != stock)) {
+            return None;
+        }
+        let finite = stock.and_then(|n| {
             model.capacity(
                 n,
+                earlier.map(|c| c.held),
                 choice.1,
                 greedy,
                 &evaluated,
@@ -513,6 +546,22 @@ impl Evidence {
                 &expired,
             )
         });
+        let (capacity, adjustment) = if adapting {
+            let (proposed, plan) = finite?;
+            let result = model.adjust(
+                &proposed,
+                plan,
+                greedy,
+                earlier,
+                &self.points,
+                &self.sites,
+                &sectors,
+                &expired,
+            )?;
+            (None, Some(Box::new(result)))
+        } else {
+            (finite.map(|(capacity, _)| capacity), None)
+        };
         // Score the control last. It cannot seed the shortlist, alter the
         // winner or consume the time needed by the actual comparison.
         let revalue = |original: &Choice| {
@@ -571,6 +620,7 @@ impl Evidence {
                 bearings,
                 progress,
                 capacity,
+                adjustment,
                 greedy: describe(greedy, first, &self.sites),
                 beam: describe(beam, normal, &self.sites),
                 robust: describe(selected.1, selected.0, &self.sites),

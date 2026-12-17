@@ -126,6 +126,17 @@ The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status orderi
 
 #### Field observations without an exercise label
 
+**Auto-adjust on a later view (Windows, December 17).** Two previously used local recordings contain 40 and 19 diagrams. The bar is absent from both. With a hypothetical group of 27, Rust returned 55 proposals. The first two views of each recording had no proposal. Each plan and a single-site control used the same count and reserve. Neither could choose a replacement entry when scored on the next diagram.
+
+| Recording | Lower delayed work than single | Tied | Higher | Unavailable | Total early coverage difference on comparable pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 40 views | 32 | 0 | 0 | 5 | +236 patches |
+| 19 views | 5 | 4 | 7 | 0 | −2 patches |
+
+Ten decisions replaced a route. Five had a comparable next view and all five cost less projected work than keeping the displaced groups. Three lost an entry and two ended without a later view. The shorter recording had more losses than wins against a single site. Allowing repeated small improvements to trigger a switch increased losses on the longer recording with two units from one to seven. We dropped that variant. Truncating the input at the decision preserved its choice. The two existing recording modes matched the earlier runtime on all 118 outputs, including absences.
+
+In a single visible Windows fixture run the six-view sample took 3,028 ms and the stopped adjustment took 96 ms. With a simulated drop from 27 to 12 and a flat visible score, Studio first kept the reserve and then suggested 6 with 6 held. Adjacent views are correlated. This measures a geometric estimate and a display path. It supplies no deployment, damage attribution, win rate or training label.
+
 **Opening scenarios on a fresh field.** In one Windows Studio fixture on 17 December 2026 a generated, static field took 2,984 ms to reach the six-view review. From menu selection to the observed text update, the two-unit case took 102 ms and the two timing policies together took 93 ms. The fixture used a Debug WPF assembly and release Rust executable. It checked one assigned and one held, a separate count of 27, four later ties on identical geometry and a superseded request. These are single UI observations, with no battle input or outcome.
 
 **Is delaying a switch worth it?** On 16 December 2026 the Windows candidate replayed two local Game X recordings without the stored choices. The ordinary pass reproduced all 55 proposals' costs and revision flags from `c0a153f`. The timing trial waits only for costlier changes to a competitive plan that would protect more patches during a stall. [Compare timing](PROJECT-ORACLE.md#strategy-games) scores incoming proposals on the following view, before the next selection. Both use the same one-group horizon on that view.

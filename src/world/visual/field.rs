@@ -65,6 +65,8 @@ struct Comparison {
     midpoint: Option<[u8; 4]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     capacity: Option<Stock>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    adjustment: Option<field_review::Feedback>,
 }
 
 #[derive(Serialize)]
@@ -147,6 +149,9 @@ fn compare(
             work: c.work,
             covered: c.covered,
         }),
+        adjustment: p
+            .adjustment
+            .map(|a| field_review::Feedback::from_plan(&a, stack.map(|s| s.0))),
         capacity: stack.zip(p.capacity).and_then(|((label, count), a)| {
             (a.count == count).then_some(Stock {
                 label,
@@ -253,6 +258,9 @@ impl Study {
                 delta,
                 self.clock.state(),
             );
+            if !self.progress.tracking() {
+                self.slots.clear_progress();
+            }
             self.slots
                 .observe(&mut context, source, pixels, packet, labels, delta);
             if source

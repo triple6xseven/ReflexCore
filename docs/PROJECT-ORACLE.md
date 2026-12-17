@@ -76,6 +76,8 @@ After a witnessed opening and five seconds of reliable readings, Rust freezes tw
 
 **While the field is running**, the lower strip can remain visible after the boundary disappears. A message such as **Bar change  x27 → x12** means one repeated count fell while a second count stayed in place. It fades after five seconds. Missing slots, multiple changes, a new window or a gap cancel the comparison. The viewer cannot tell what caused the change.
 
+**After a count drops**, Scout compares the HUD at the change with the next confirmed reading under the same caption and stable strip. It keeps that first check visible while revising the suggestion. A single flat reading calls for waiting. After two flat seconds, Scout suggests reassessing with at most half the remaining count, capped at the previous drop. A new gain keeps the reserve. At 100% planning stops. A missing caption, conflicting counts, a falling meter or a tracking gap invalidates the follow-up. The display shows a sequence of observations. It cannot attribute the change to a particular unit and never deploys the suggested group.
+
 **Even pace** is the percentage needed at the next check to reach 100% at a steady rate within the local time estimate. Compare it with the forecast, then watch **Expected** and **Read**. The game clock and the final score still come from the game.
 
 **If a scan stops.** `GX-02` means Studio could not confirm the private session. Check the emulator connection. For a separate, read-only view choose **Scout new village**. After a successful session check, if the private reader fails to start, **Scan only** can use Scout on the same window for up to six seconds and return a scene summary to Strategy Games. Stop or leave the page to cancel. No game input, score or model call follows from the summary. Battle, Bridge and failed session checks never trigger this recovery.
@@ -114,6 +116,20 @@ Only a PC with the enrolled Game X lab profile can run this experiment. Preview 
 **Should Rust switch now or wait?** Choose **Compare timing** on a saved scan. Studio pauses at the first deferred switch, if any. **Show immediate** and **Show wait** keep the frame fixed. **Next decision** steps through switches and deferrals. **Stored plan** returns to the original recording.
 
 The trial waits only when a competitive route still fits the field and the alternative costs more delayed work but covers more patches if a group stalls. Rust must independently choose the same alternative again, including order, shares and reserve. A gap or a missing match clears the pending option. The comparison scores both incoming plans on later views. A lower work estimate and better stall coverage can favor different choices. This option stays in replay.
+
+### Auto-adjust
+
+**To try it without a game**, open **Strategy Games → Field scan → Try Auto-adjust**. Studio opens the first saved scan and pauses at a change if there is one. The numbers next to the rings are proposed group sizes. Drag **Recorded frame** or use the arrow keys to inspect the following view. **Next change** skips to a different decision. **Stored plan** returns to the saved observations.
+
+The original recordings contain geometry only. **Try x27** supplies a hypothetical count. Choose 2, 12, 27 or 60 to see how the same field changes the split. **Review scans → Auto-adjust** opens the same experiment. Both entry points require a saved scan.
+
+**To use an unfamiliar field**, open it in your authorized simulator, choose **Test new village** and keep the edge and bar visible. When capture stops, click **Auto-adjust**. The largest repeated quantity is used unless you select **Only xN** first. Change the view to compare the proposal and its follow-up. Click **Auto-adjust** again for the independent per-view estimates. If no single counter keeps its identity and quantity across all six views, the button stays off. You can still compare percentage plans.
+
+**Reading the result.** Rust keeps the initial reserve and tests up to 12 whole-group proposals per view. The previous groups and a one-entry alternative must match their own original positions on the new diagram. A bearing can change as the center shifts. Changing a displayed direction alone does not count as a new decision. An unavailable route contributes no win or loss.
+
+Lower delayed work is better. Early coverage counts patches reached by halfway through the ordinary one-group workload on this view, taking the least favorable movement and delayed-start cases. Rust switches only for at least 5% less delayed work or better coverage. Neither delayed work nor coverage may worsen, and ordinary work may rise by at most 5%. If an entry disappears, the planner proposes a fresh route and marks the gap. A broken observation sequence resets the comparison.
+
+The **Next view** line rechecks the proposal against the route it replaced, or against the earlier single group when it kept the plan. The summary always compares with the earlier single group. The last proposal has no follow-up. These estimates do not measure battle damage or train a policy. The existing Rust observer owns the calculation. The optional stopped-review messages omit stored proposals and never enter the practice input path.
 
 **Try a field you already opened.** Select the simulator window and choose **Strategy Games → Test new village**. For a different authorized window choose **Project Oracle → Test this field**. Keep the edge and bottom bar visible. The test stops after six consecutive proposals or 20 seconds. Pick a view to inspect its map, distribution and reserve. The first outline is partial. A missing edge is unknown space. Closing the review clears the sample. No inputs or pictures are saved.
 

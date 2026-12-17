@@ -28,7 +28,8 @@ internal static class FieldStudy
         rows = f.Map.Select(row => new[] { row[1], row[2], row[3] }).ToArray()
     }).ToArray());
 
-    static string Payload(PracticeReview[] clip, bool delayed) =>
+    static string Payload(PracticeReview[] clip, bool delayed, int? count = null) =>
+        count.HasValue ? "{\"hypothetical_count\":" + count.Value + ",\"recording\":" + Request(clip) + "}" :
         delayed ? "{\"two_view_reserve\":" + Request(clip) + "}" : Request(clip);
 
     internal static Comparison[] Read(PracticeReview[] clip, string reply) => Parse(clip, reply, false);
@@ -43,9 +44,9 @@ internal static class FieldStudy
         return r.estimates;
     }
 
-    static Comparison[] Parse(PracticeReview[] clip, string reply, bool delayed)
+    static Comparison[] Parse(PracticeReview[] clip, string reply, bool delayed, int? count = null)
     {
-        var estimates = Bound(Payload(clip, delayed), reply, clip.Length);
+        var estimates = Bound(Payload(clip, delayed, count), reply, clip.Length);
         int first = 0;
         for (int i = 0; i < clip.Length; i++)
         {
@@ -55,6 +56,8 @@ internal static class FieldStudy
             var scan = clip[i];
             var prior = i == 0 ? null : estimates[i - 1];
             if (p.capacity != null || p.diagram == null || !p.Valid || !p.BoundTo(i + 1) ||
+                (count.HasValue ? p.adjustment?.ValidFor(p, count.Value, null,
+                    p.recheck == null ? null : prior?.adjustment) != true : p.adjustment != null) ||
                 !delayed && p.TrialData || !p.Follows(prior?.Revised == true, prior?.confirmation) ||
                 p.frozen != null && (p.frozen.previous != i || p.frozen.anchor != first) ||
                 scan.Values[11] != 3 || scan.Values[1] == 0 ||
@@ -73,12 +76,15 @@ internal static class FieldStudy
     internal static Comparison[] WaitForCover(string root, PracticeReview[] clip, CancellationToken stop) =>
         Evaluate(root, clip, stop, true);
 
-    static Comparison[] Evaluate(string root, PracticeReview[] clip, CancellationToken stop, bool delayed)
+    internal static Comparison[] Adjust(string root, PracticeReview[] clip, int count, CancellationToken stop) =>
+        Evaluate(root, clip, stop, false, count);
+
+    static Comparison[] Evaluate(string root, PracticeReview[] clip, CancellationToken stop, bool delayed, int? count = null)
     {
         stop.ThrowIfCancellationRequested();
-        var reply = NativeRequest.Run(root, NativeRequest.Route.Replan, Payload(clip, delayed), stop, null, out _);
+        var reply = NativeRequest.Run(root, NativeRequest.Route.Replan, Payload(clip, delayed, count), stop, null, out _);
         stop.ThrowIfCancellationRequested();
-        return Parse(clip, reply, delayed);
+        return Parse(clip, reply, delayed, count);
     }
 
     // Store only projections and repeated numeric anchors. References to a
@@ -110,28 +116,40 @@ internal static class FieldStudy
 
     internal sealed class Quantity
     {
-        internal int Count;
+        internal long First;
+        internal int Ordinal, Count;
         internal int[] Labels;
     }
 
     // Equal amounts yield a single what-if scenario. Never add amounts or
     // join a counter to a different anchor that happens to read the same.
     internal static Quantity[] Repeated(Sample[] frames) =>
-        frames[0].Counters.Where(x => x.Count is >= 2 and <= 999)
+        frames[0].Counters.Where(x => x.Count is >= 2 and <= 999 && x.First > 0 && x.First < frames[0].Sequence)
             .Select(x => new Quantity
             {
-                Count = x.Count,
+                First = x.First, Ordinal = x.Ordinal, Count = x.Count,
                 Labels = frames.Select(f => f.Counters.FirstOrDefault(c =>
                     c.First == x.First && c.Ordinal == x.Ordinal && c.Count == x.Count).Label).ToArray()
             })
             .Where(s => s.Labels.All(i => i > 0))
             .GroupBy(s => s.Count).Select(g => g.First()).ToArray();
 
-    internal static Comparison[] Rehearse(string root, Sample[] frames, bool wait, Quantity stock, CancellationToken stop)
+    internal static Comparison[] Rehearse(string root, Sample[] frames, bool wait, Quantity stock,
+        CancellationToken stop, bool adjust = false)
     {
-        if (frames.Length != 6 || (wait && stock != null)) throw new InvalidDataException();
-        object policy = stock == null ? wait ? "wait" : "immediate" :
-            new { stack = new { count = stock.Count, labels = stock.Labels } };
+        if (frames.Length != 6 || wait && stock != null || adjust && stock == null) throw new InvalidDataException();
+        object policy = wait ? "wait" : "immediate";
+        if (stock != null)
+        {
+            if (!Repeated(frames).Any(q => q.First == stock.First && q.Ordinal == stock.Ordinal &&
+                q.Count == stock.Count && q.Labels.SequenceEqual(stock.Labels))) throw new InvalidDataException();
+            policy = adjust
+                ? new { adjust = new { observed = frames.Select((f, i) => {
+                    var q = f.Counters.Single(c => c.Label == stock.Labels[i]);
+                    return new { first = q.First, ordinal = q.Ordinal, count = q.Count, label = q.Label };
+                }).ToArray() } }
+                : new { stack = new { count = stock.Count, labels = stock.Labels } };
+        }
         string body = Wire().Serialize(new { field_test = new {
             policy,
             views = frames.Select(f => new {
@@ -152,8 +170,9 @@ internal static class FieldStudy
                 !wait && p.TrialData || !p.Follows(prior?.Revised == true, prior?.confirmation) ||
                 (p.recheck != null || p.frozen != null) &&
                     (prior == null || p.frozen?.previous != frames[i-1].Sequence || p.frozen.anchor != anchor) ||
-                (stock == null ? p.capacity != null :
-                    p.capacity?.ValidAgainst(p, stock.Count, stock.Labels[i]) != true))
+                (adjust ? p.adjustment?.ValidFor(p, stock.Count, stock.Labels[i], prior?.adjustment) != true :
+                    p.adjustment != null || (stock == null ? p.capacity != null :
+                    p.capacity?.ValidAgainst(p, stock.Count, stock.Labels[i]) != true)))
                 throw new InvalidDataException();
             if (p.recheck == null) anchor = frames[i].Sequence;
             for (int k = 0; k < 16; k++)
@@ -161,6 +180,121 @@ internal static class FieldStudy
                     throw new InvalidDataException();
         }
         return plans;
+    }
+
+    // Only the stopped review accepts this extension. All three scores
+    // use the current diagram and one cutoff. A null means unscored.
+    internal sealed class Adjustment
+    {
+        public int? label { get; set; }
+        public int count { get; set; }
+        public int held { get; set; }
+        public int[] groups { get; set; }
+        public int[] cells { get; set; }
+        public int[] bearings { get; set; }
+        public int solo { get; set; }
+        public int compared { get; set; }
+        public int[] chosen { get; set; }
+        public int[] incoming { get; set; }
+        public int[] single { get; set; }
+        public int[] displaced { get; set; }
+        internal int[][] Map { get; private set; }
+        internal bool Opening { get; private set; }
+        internal bool Changed { get; private set; }
+        internal bool Lost => !Opening && incoming == null;
+        internal int Features { get; private set; }
+
+        internal bool ValidFor(Comparison p, int amount, int? measuredLabel, Adjustment previous)
+        {
+            if (p.capacity != null || p.limited || p.TrialData || p.diagram == null || p.recovery == null ||
+                count != amount || count is < 2 or > 999 || label != measuredLabel || label is < 1 or > 48 ||
+                compared is < 1 or > 12 || cells?.Length != 3 || bearings?.Length != 3 ||
+                groups?.Length != 3 || groups[0] <= 0 || groups[1] == 0 && groups[2] != 0 ||
+                groups.Any(n => n < 0 || n >= count) || groups.Sum() != count - held ||
+                held != (previous?.held ?? (count * p.recovery.shares[3] + 99) / 100)) return false;
+            bool Present(int cell) => cell is >= 1 and <= 480 &&
+                (p.diagram[(cell - 1) / 30][3] & (1 << ((cell - 1) % 30))) != 0;
+            if (!Present(solo)) return false;
+            Map = p.diagram.Select(row => new[] { row[0], row[1], row[2], row[3], 0 }).ToArray();
+            int sectors = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                if (groups[i] == 0)
+                {
+                    if (cells[i] != 0 || bearings[i] != 0) return false;
+                    continue;
+                }
+                if (!Present(cells[i]) || bearings[i] is < 1 or > 8 || (sectors & 1 << bearings[i]) != 0)
+                    return false;
+                sectors |= 1 << bearings[i];
+                int bit = 1 << ((cells[i] - 1) % 30);
+                var row = Map[(cells[i] - 1) / 30];
+                if ((row[4] & bit) != 0) return false;
+                row[4] |= bit;
+            }
+            Features = p.recovery.features;
+            int patches = 0;
+            foreach (var row in Map)
+                for (int dots = row[2]; dots != 0; dots &= dots - 1) patches++;
+            bool Score(int[] s) => s?.Length == 3 && s[0] > 0 && s[1] >= s[0] && s[1] <= 3000000 &&
+                s[2] >= 0 && s[2] <= Features;
+            if (Features != patches || !Score(chosen) || incoming != null && !Score(incoming) ||
+                single != null && !Score(single) || displaced != null && !Score(displaced)) return false;
+            Opening = previous == null;
+            if (Opening) return p.recheck == null && p.frozen == null &&
+                incoming == null && single == null && displaced == null;
+            if (p.frozen == null || previous.count != count ||
+                Present(previous.solo) != (single != null) || displaced != null && !previous.Changed ||
+                incoming != null && previous.cells.Any(k => k != 0 && !Present(k))) return false;
+            if (previous.groups[1] == 0)
+            {
+                if (Present(previous.cells[0]) != (incoming != null)) return false;
+                if (previous.cells[0] == previous.solo && incoming != null &&
+                    !incoming.SequenceEqual(single)) return false;
+            }
+            if (incoming == null) return true;
+            Changed = !previous.groups.SequenceEqual(groups) || !previous.cells.SequenceEqual(cells);
+            return Changed
+                ? chosen[0] * 100L <= incoming[0] * 105L && chosen[1] <= incoming[1] && chosen[2] >= incoming[2] &&
+                    (chosen[1] * 100L <= incoming[1] * 95L || chosen[2] > incoming[2])
+                : chosen.SequenceEqual(incoming);
+        }
+
+        static readonly string[] Names = { "", "E", "SE", "S", "SW", "W", "NW", "N", "NE" };
+        internal string Split => string.Join("  /  ", groups.TakeWhile(n => n > 0)
+            .Select((n, k) => $"{Names[bearings[k]]} {n}")) + $"  ·  Reserve {held}";
+        internal string Decision => Opening ? "Opening plan" : Lost ? "New plan · Previous entry unavailable" :
+            Changed ? $"Adjusted · Work {incoming[1]} → {chosen[1]} · Coverage {incoming[2]} → {chosen[2]}" :
+            "Kept · No clear gain from switching";
+        internal string Estimate => $"Delayed work {chosen[1]}  ·  Early coverage {chosen[2]}/{Features} patches";
+    }
+
+    internal static string NextCheck(Comparison[] plans, int index)
+    {
+        if (index + 1 == plans.Length) return "Last view · No later observation";
+        var a = plans[index + 1]?.adjustment;
+        if (a?.incoming == null) return "Next view · Previous entry unavailable";
+        bool switched = plans[index].adjustment.Changed;
+        var control = switched ? a.displaced : a.single;
+        string label = switched ? "kept" : "single";
+        return control == null
+            ? $"Next view · Work {a.incoming[1]} · {label} route unavailable"
+            : $"Next view · Work {a.incoming[1]} vs {control[1]} ({label})\nEarly coverage {a.incoming[2]} vs {control[2]} of {a.Features} patches";
+    }
+
+    internal static string Summary(Comparison[] plans)
+    {
+        int lower = 0, same = 0, higher = 0, lost = 0;
+        for (int i = 1; i < plans.Length; i++)
+        {
+            if (plans[i - 1]?.adjustment == null) continue;
+            var a = plans[i]?.adjustment;
+            if (a?.incoming == null || a.single == null) lost++;
+            else if (a.incoming[1] < a.single[1]) lower++;
+            else if (a.incoming[1] == a.single[1]) same++;
+            else higher++;
+        }
+        return $"Next work vs single · {lower} lower · {same} tied · {higher} higher · {lost} unavailable";
     }
 
     // Both runs use the same clip. Score incoming routes against the new

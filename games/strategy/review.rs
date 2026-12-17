@@ -36,13 +36,22 @@ impl Evidence {
 #[derive(Default)]
 pub struct Replan {
     history: super::outlook::History,
-    confirm_reserve: bool,
+    comparison: Option<super::outlook::Timing>,
 }
 
 impl Replan {
     pub fn with_confirmation() -> Self {
         Self {
-            confirm_reserve: true,
+            comparison: Some(super::outlook::Timing::ReplayWithConfirmation),
+            ..Self::default()
+        }
+    }
+
+    /// One review owns one continuous quantity scenario. An interrupted or
+    /// incomplete frame drops both the proposal and its controls.
+    pub fn with_adjustment() -> Self {
+        Self {
+            comparison: Some(super::outlook::Timing::ReplayWithGroups),
             ..Self::default()
         }
     }
@@ -97,12 +106,14 @@ impl Replan {
         let budget = std::time::Duration::from_millis(12);
         let unknown = [0; super::GRID];
         state.routes = super::rank(&state.points, &state.sites, &unknown, started, budget, None);
-        let timing = if self.confirm_reserve {
-            super::outlook::Timing::ReplayWithConfirmation
-        } else {
-            super::outlook::Timing::Replay
-        };
+        let timing = self.comparison.unwrap_or(super::outlook::Timing::Replay);
         let (estimate, plan) = state.project(&unknown, started, budget, &old, count, timing)?;
+        if timing == super::outlook::Timing::ReplayWithGroups
+            && estimate.recheck.is_some()
+            && estimate.frozen.is_none()
+        {
+            return None;
+        }
         if !estimate.capped {
             self.history = old;
             self.history.record(ordinal, &plan, &state.sites, &estimate);

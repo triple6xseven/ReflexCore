@@ -2,6 +2,7 @@ using ReflexCore.Vision;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -39,7 +40,7 @@ public sealed partial class StudioWindow
         readonly StudioWindow studio;
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
-        readonly Button refresh, stop, scout, testVillage;
+        readonly Button refresh, stop, scout, testVillage, tryAdjustment;
         readonly List<Button> actions = new();
         readonly TextBlock target = Heading("Looking for the practice window…", 19);
         readonly TextBlock state = Detail("", 14);
@@ -100,12 +101,12 @@ public sealed partial class StudioWindow
             startBar.Children.Add(stop);
             scout = studio.LivingButton("Scout new village", Scout);
             scout.Margin = new Thickness(0, 0, 8, 5);
-            scout.ToolTip = "Watch a new field, compare routes and follow the damage meter. Read-only. Does not start a match.";
+            scout.ToolTip = "Watch a new field from the army menu. After a count drops, check the following view and revise the reserve estimate. No game input.";
             AutomationProperties.SetAutomationId(scout, "Scout new village");
             startBar.Children.Add(scout);
             testVillage = studio.LivingButton("Test new village", () => Scout(null, true));
             testVillage.Margin = scout.Margin;
-            testVillage.ToolTip = "Open a field in your simulator. Compare six fresh views with the opening plan, then stop automatically. No game input.";
+            testVillage.ToolTip = "Capture six fresh views, then choose Auto-adjust for a repeated count. No game input.";
             startBar.Children.Add(testVillage);
             Add(startBar, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
             Add(startBar, "Scan only", GameXAction.Check, "Read this window once. If the private reader cannot start after session verification, Scout checks the same window for up to six seconds. No game input or model.");
@@ -114,9 +115,9 @@ public sealed partial class StudioWindow
             live.Margin = new Thickness(0, 0, 8, 5);
             live.ToolTip = "Show the field, route scores and live actions in a separate window.";
             startBar.Children.Add(live);
-            review = studio.LivingButton("Review scans", OpenReview);
+            review = studio.LivingButton("Review scans", () => OpenReview(false));
             review.Margin = live.Margin;
-            review.ToolTip = "Play a recorded scan or choose Replan to let Rust work from the geometry alone. No game input.";
+            review.ToolTip = "Try Auto-adjust on a saved field. Rust checks each split on the next view without game input.";
             review.Visibility = File.Exists(PracticeReview.Location) ? Visibility.Visible : Visibility.Collapsed;
             startBar.Children.Add(review);
             study = studio.LivingButton("Study attacks", ToggleStudy);
@@ -149,6 +150,17 @@ public sealed partial class StudioWindow
             observed.Children.Add(legend);
             Space(observed, steps, 5);
             Space(observed, earlier, 3);
+            tryAdjustment = studio.LivingButton("Try Auto-adjust", () => OpenReview(true), true);
+            tryAdjustment.Visibility = review.Visibility;
+            tryAdjustment.HorizontalAlignment = HorizontalAlignment.Left;
+            tryAdjustment.ToolTip = "Open a saved field with 27 hypothetical units. No game window needed.";
+            var demo = new WrapPanel { Visibility = review.Visibility };
+            demo.Children.Add(tryAdjustment);
+            var note = Detail("Saved scan · No game input", 12);
+            note.Margin = new Thickness(10, 0, 0, 4);
+            note.VerticalAlignment = VerticalAlignment.Center;
+            demo.Children.Add(note);
+            Space(observed, demo, 10);
             var left = studio.LivingCard(observed);
             left.Margin = new Thickness(0, 0, 5, 0);
             cards.Children.Add(left);
@@ -231,7 +243,7 @@ public sealed partial class StudioWindow
             study.IsEnabled = free;
             free &= ReferenceEquals(scroll.Content, content);
             UpdateGrant(free);
-            review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
+            tryAdjustment.IsEnabled = review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
             testVillage.IsEnabled = scout.IsEnabled = free && profile != null && windows.SelectedItem is VisionWindowSource;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
@@ -787,10 +799,18 @@ public sealed partial class StudioWindow
     sealed class PracticeMap : FrameworkElement
     {
         int[][] rows;
+        FieldStudy.Adjustment split;
         internal int[][] Rows => rows;
         internal bool Edge = true, Targets = true, Entries = true;
+        internal void ShowPlan(FieldStudy.Adjustment value)
+        {
+            Show(value.Map);
+            split = value;
+        }
+
         internal void Show(int[][] value)
         {
+            split = null;
             rows = value;
             Visibility = rows == null ? Visibility.Collapsed : Visibility.Visible;
             InvalidateVisual();
@@ -819,6 +839,22 @@ public sealed partial class StudioWindow
                 }
                 if (Entries && Has(3)) dc.DrawEllipse(active, Has(4) ? mark : null, center, Has(4) ? 4.7 : 2.4, Has(4) ? 4.7 : 2.4);
                 else if ((!Edge || !Has(1)) && (!Targets || !Has(2))) dc.DrawEllipse(faint, null, center, .45, .45);
+            }
+            if (!Entries || split == null) return;
+            var font = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+            var border = new Pen(active, 1);
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            for (int i = 0; i < split.cells.Length && split.cells[i] != 0; i++)
+            {
+                int cell = split.cells[i] - 1;
+                double x = 5.5 + 11 * (cell % 30), y = 5.5 + 11 * (cell / 30);
+                var number = new FormattedText(split.groups[i].ToString(CultureInfo.InvariantCulture),
+                    CultureInfo.InvariantCulture, FlowDirection.LeftToRight, font, 11, point, dpi);
+                double w = Math.Max(18, number.Width + 8);
+                double left = Math.Max(1, Math.Min(Width - w - 1, x - w / 2));
+                double top = y > 25 ? y - 24 : y + 7;
+                dc.DrawRoundedRectangle(Get("SurfaceInset"), border, new Rect(left, top, w, 17), 5, 5);
+                dc.DrawText(number, new Point(left + (w - number.Width) / 2, top + (17 - number.Height) / 2));
             }
         }
     }

@@ -289,6 +289,8 @@ static partial class OracleObservationFixture
         TextBlock locations = null;
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
         bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false, trialLayoutPending = false;
+        bool followChecked = false, adaptiveChecked = false;
+        long adaptiveMs = -1;
         int? frozenPercent = null;
         int coverage = 0;
         Canvas outlines = null;
@@ -473,6 +475,12 @@ static partial class OracleObservationFixture
                     forecast.Text.Contains("Repeated counts x12  x27") && !map.IsVisible,
                     "No confirmed count change after the perimeter disappeared");
                 changeChecked = true;
+                await Until(() => forecast.Text.Contains("Next view 30% → 30%") && forecast.Text.Contains("Wait · Keep 12") &&
+                    forecast.ToolTip is string note && note.Contains("HUD before change 20%") && !map.IsVisible,
+                    "No independent view after the counter change");
+                await Until(() => forecast.Text.Contains("Next view 30% → 30%") &&
+                    forecast.Text.Contains("Test up to 6 · Keep 6") && !map.IsVisible, "A flat interval did not change the reserve proposal");
+                followChecked = true;
                 await Until(() => Reached("Overall Damage 30%") && forecast.Text.Contains("Recent pace") &&
                     forecast.Text.Contains("Even pace") && forecast.Text.Contains("Last interval +10 pts"), "No frozen forecast after the first complete window");
                 string pick = System.Text.RegularExpressions.Regex.Match(forecast.Text,
@@ -487,7 +495,8 @@ static partial class OracleObservationFixture
                     explanation.Contains("Method changed."), "Later reading did not change the next method");
                 child.StandardInput.WriteLine("routes");
                 await Until(() => forecast.Text.Contains("Opening closed") && !map.IsVisible &&
-                    !forecast.Text.Contains("Last check") && !forecast.Text.Contains("Overall Damage"),
+                    !forecast.Text.Contains("Last check") && !forecast.Text.Contains("Overall Damage") &&
+                    !forecast.Text.Contains("Next view") && !forecast.Text.Contains("Test up to"),
                     "Removing the timer renewed the opening");
                 forecastChecked = true;
                 phaseAware = true;
@@ -574,6 +583,28 @@ static partial class OracleObservationFixture
             mode.SelectedIndex = 4;
             await Until(() => totals.Text.StartsWith("x27 only") || mode.SelectedIndex == 0, "Second stack did not finish");
             Require(mode.SelectedIndex == 4 && evidence.Text.Contains("feasible plan"), "Second stack was not bound");
+            studyStart = clock.ElapsedMilliseconds;
+            Click("Auto-adjust");
+            await Until(() => totals.Text.Contains("Next work vs single") || mode.SelectedIndex == 0,
+                "No adaptive result");
+            Require(totals.Text.Contains("x27 · 0 adjustments") && evidence.Text.Contains("Kept") &&
+                evidence.Text.Contains("patches") && evidence.Text.Contains("Next view · Work") &&
+                views.SelectedIndex == 3, "Stable groups or their later score were lost: " + evidence.Text);
+            adaptiveMs = clock.ElapsedMilliseconds - studyStart;
+            views.SelectedIndex = 5;
+            Require(evidence.Text.Contains("No later observation"), "Last proposal was credited without a later view");
+            mode.SelectedIndex = 3;
+            await Until(() => totals.Text.StartsWith("x2 · 0 adjustments") || mode.SelectedIndex == 0, "Adaptive switch failed");
+            Require(totals.Text.Contains("5 tied") && totals.Text.Contains("0 unavailable"),
+                "Single available unit and solo route did not agree");
+            Click("Auto-adjust");
+            Require(TwoAccountedFor(), "Leaving adaptive mode lost the original comparison");
+            Click("Auto-adjust");
+            mode.SelectedIndex = 0;
+            Require(totals.Text.Contains("Next views vs fixed"), "Could not restore the original observations");
+            Click("Auto-adjust");
+            Require(mode.SelectedIndex == 4 && totals.Text.StartsWith("x27 ·"), "Default count was not the largest repeated one");
+            adaptiveChecked = true;
             Stopped();
             Click("Test this field");
             Require(stop.IsEnabled && !totals.IsVisible && routes.IsChecked == true, "A new test retained the previous result or lost comparison");
@@ -603,7 +634,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, capacityChecked, trialChecked, trialLayoutPending, trialMs, stackMs, timingMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, capacityChecked, trialChecked, adaptiveChecked, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

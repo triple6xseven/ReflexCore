@@ -85,7 +85,7 @@ public sealed partial class StudioWindow
                 return block;
             }
 
-            internal LiveWindow(GameXView view, PracticeReview[][] clips = null)
+            internal LiveWindow(GameXView view, PracticeReview[][] clips = null, bool adjust = false)
             {
                 Owner = view.studio;
                 Reviewing = clips != null;
@@ -133,7 +133,7 @@ public sealed partial class StudioWindow
                 if (Reviewing)
                 {
                     frame.Children.Add(scroll);
-                    ShowClips(view, clips, body);
+                    ShowClips(view, clips, body, adjust);
                     return;
                 }
                 var footer = new DockPanel { Margin = new Thickness(14, 5, 14, 10) };
