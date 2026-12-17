@@ -291,7 +291,7 @@ static partial class OracleObservationFixture
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
         bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false, trialLayoutPending = false;
         bool followChecked = false, adaptiveChecked = false, reserveChecked = false;
-        bool automaticChecked = false, whatIfChecked = false;
+        bool automaticChecked = false, whatIfChecked = false, openingChecked = false;
         long adaptiveMs = -1, automaticMs = -1;
         int? frozenPercent = null;
         int coverage = 0;
@@ -650,6 +650,34 @@ static partial class OracleObservationFixture
             Require(stop.IsEnabled && !totals.IsVisible && routes.IsChecked == true, "A new test retained the previous result or lost comparison");
             Click("Stop observation");
             Stopped();
+            // Switch directly from a preview to the lower counter. There was
+            // never a battle percentage on screen before the opening change.
+            child.StandardInput.WriteLine("army");
+            Click("Start observation");
+            read.IsChecked = true;
+            Named<CheckBox>("Light on dark").IsChecked = true;
+            Named<CheckBox>("World State").IsChecked = true;
+            routes.IsChecked = true;
+            var live = Tree(window).OfType<TextBlock>().Single(c => AutomationProperties.GetAutomationId(c) == "Field outlook");
+            try
+            {
+                await Until(() => live.Text.Contains("Army screen") && locations.Text.Contains("My") &&
+                    System.Text.RegularExpressions.Regex.IsMatch(locations.Text, @"· Saved\r?\n(?:[2-9]|[1-9][0-9]+) reads"),
+                    "No new departure observation");
+                child.StandardInput.WriteLine("preview");
+                await Until(() => live.Text.Contains("If x27 alone") && live.Text.Contains("Repeated counts x27  x27"),
+                    "No measured opening for the first change");
+                child.StandardInput.WriteLine("advance");
+                await Until(() => live.Text.Contains("Bar change  x27 → x12") &&
+                    live.Text.Contains("Opening · Next view 30% → 30%") && live.ToolTip is string summary &&
+                    summary.Contains("No earlier HUD value") && !summary.Contains("HUD before change"),
+                    "No follow-up for a count that fell during the opening");
+                Require(history.Text.Contains("Opening 27 → 12"), "Opening was missing from the timeline");
+                openingChecked = true;
+            }
+            catch (TimeoutException ex) { throw new Exception(live.Text + " | " + live.ToolTip, ex); }
+            Click("Stop observation");
+            Stopped();
             // Return the generated surface to the small red client used by
             // the independent restart, navigation and global Stop checks.
             child.StandardInput.WriteLine("next");
@@ -674,7 +702,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

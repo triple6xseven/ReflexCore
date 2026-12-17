@@ -354,12 +354,19 @@ internal sealed class WindowTextReader : IDisposable
         public int span_ms { get; set; }
         public int age_ms { get; set; } = -1;
         public Follow follow { get; set; }
+        public Origin opening { get; set; }
+
+        internal sealed class Origin
+        {
+            public long frame { get; set; }
+            public int held { get; set; } = -1;
+        }
 
         internal sealed class Follow
         {
             public long seen { get; set; }
             public long next { get; set; }
-            public int before { get; set; } = -1;
+            public int? before { get; set; }
             public int at_change { get; set; } = -1;
             public int after { get; set; } = -1;
             public int elapsed_ms { get; set; }
@@ -378,9 +385,12 @@ internal sealed class WindowTextReader : IDisposable
 
             internal bool ValidFor(FieldMeter meter, BarChange change, int left, int remaining)
             {
+                int available = left - (change.opening?.held ?? 0);
+                if (change.opening is { } plan ? before.HasValue || expected.HasValue || seen <= plan.frame :
+                    before == null || before is < 0 or >= 100 || before > at_change) return false;
                 if (meter == null || seen < 1 || next <= seen || elapsed_ms is < 1 or > 1300 ||
                     elapsed_ms > change.age_ms || quiet_ms < 0 || quiet_ms > change.age_ms ||
-                    before is < 0 or >= 100 || before > at_change || at_change > after || after > meter.Percent ||
+                    at_change < 0 || at_change > after || after > meter.Percent ||
                     meter.Percent == at_change && quiet_ms != change.age_ms ||
                     meter.Percent > at_change && quiet_ms >= change.age_ms ||
                     probe < 0 || probe > left / 2 || probe > change.before - left) return false;
@@ -397,9 +407,9 @@ internal sealed class WindowTextReader : IDisposable
                 return advice switch
                 {
                     "done" => meter.Percent == 100 && probe == 0,
-                    "hold" => meter.Percent < 100 && (left < 2 || meter.Percent > at_change && quiet_ms < 2000) && probe == 0,
-                    "wait" => meter.Percent < 100 && left > 1 && meter.Percent == at_change && quiet_ms < 2000 && probe == 0,
-                    "review" => meter.Percent < 100 && quiet_ms >= 2000 && probe > 0 && probe == Math.Min(left / 2, change.before - left),
+                    "hold" => meter.Percent < 100 && (left < 2 || available <= 0 || meter.Percent > at_change && quiet_ms < 2000) && probe == 0,
+                    "wait" => meter.Percent < 100 && left > 1 && available > 0 && meter.Percent == at_change && quiet_ms < 2000 && probe == 0,
+                    "review" => meter.Percent < 100 && quiet_ms >= 2000 && probe > 0 && probe == Math.Min(available, Math.Min(left / 2, change.before - left)),
                     _ => false
                 };
             }
@@ -409,6 +419,10 @@ internal sealed class WindowTextReader : IDisposable
             label != anchor && quantities.Contains(label) && quantities.Contains(anchor) &&
             before is >= 2 and <= 999 && span_ms is >= 1 and <= 1300 && (later ? age_ms is >= 5000 and < 10000 : age_ms is >= 0 and < 5000) &&
             r.spatial.anchors[anchor-1].seen >= 3 &&
+            (opening == null || opening.frame > 0 && opening.held >= 0 && opening.held < before &&
+                r.spatial.anchors[anchor-1].seen >= 4 &&
+                r.spatial.anchors[anchor-1].first > 0 && r.spatial.anchors[anchor-1].first <= opening.frame &&
+                r.spatial.anchors[label-1].first > opening.frame) &&
             int.TryParse(r.labels[label-1].text.Substring(1), System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out int current) && current < before &&
             (follow == null || follow.ValidFor(r.field.context.meter, this, current, r.field.context.battle_ms ?? 0));
@@ -670,6 +684,7 @@ internal sealed class WindowTextReader : IDisposable
                     r.field?.estimates?.capacity?.ValidFor(r) == false) throw new InvalidDataException();
             }
             else if (r.spatial != null) throw new InvalidDataException();
+            if (compare) CheckOpening(r, frame);
             prior = reply.status == "observed" ? frame : null;
             priorRevised = r.field?.estimates?.Revised == true;
             priorCount = r.labels.Length;
@@ -677,6 +692,35 @@ internal sealed class WindowTextReader : IDisposable
             return reply;
         }
         finally { Interlocked.Exchange(ref returned, 1); }
+    }
+
+    // A numeric receipt, scoped to this reader. The opening map and pixels
+    // are not retained. The next frame must preserve the companion identity.
+    (long frame, long stampMs, int count, int held, int slot, int slots, long first, int ordinal)? opening;
+
+    void CheckOpening(Reading reading, VisionFrameInfo frame)
+    {
+        var ctx = reading.field?.context;
+        if (ctx?.phase == "preparation" && reading.field.estimates is { limited: false, capacity: { } stock } &&
+            ctx.quantities.Length >= 2)
+        {
+            int at = Array.IndexOf(ctx.quantities, stock.label);
+            var fixedSlot = reading.spatial.anchors[ctx.quantities[at == 0 ? 1 : 0] - 1];
+            opening = (frame.Sequence, frame.Captured100ns / 10000, stock.count, stock.held, at,
+                ctx.quantities.Length, fixedSlot.first, fixedSlot.ordinal);
+            return;
+        }
+
+        if (ctx?.phase != "battle" || reading.spatial.boundary != "compared") opening = null;
+        var change = ctx?.change ?? ctx?.reserve?.change;
+        if (change?.opening == null) return;
+        var witness = reading.spatial.anchors[change.anchor - 1];
+        if (opening is not { } last || change.opening.frame != last.frame ||
+            change.opening.held != last.held || change.before != last.count ||
+            ctx.quantities.Length != last.slots || Array.IndexOf(ctx.quantities, change.label) != last.slot ||
+            witness.first != last.first || witness.ordinal != last.ordinal ||
+            frame.Captured100ns / 10000 - last.stampMs != change.span_ms + change.age_ms)
+            throw new InvalidDataException();
     }
 
     static bool IsCounter(string text)

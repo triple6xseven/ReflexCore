@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Strategy Games → Scout new village** can follow the planned counter through the first change into battle. An opening comparison shows the first two confirmed readings and keeps the preview reserve. No earlier score is assumed.
+
 - **Test new village** opens a checked plan automatically for a counter seen across all six views. **Next change** steps through revisions. Use **What if** to try a different count on the same field without sending input. **Scout** keeps the next confirmed reading beside its five-second check in the local timeline.
 
 - **Scout new village** now checks a five-second progress target after a count drops. It can reduce a proposed follow-up or keep the entire reserve. **Try Auto-adjust** lets you change group size in one click and compare plans at the same frame.

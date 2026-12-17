@@ -242,7 +242,8 @@ impl Study {
             context.phase == Scene::Battle || self.clock.opening_closed(source.stamp / 10_000);
         if closed {
             // A running scene may have no perimeter. Never borrow the opening
-            // diagram, counts or deadlines to interpret a later frame.
+            // diagram or deadlines. Only a continuous, remeasured strip can
+            // bridge a count drop at the opening boundary.
             let started = std::time::Instant::now();
             self.observer = Default::default();
             if source.len_bgra() != Some(pixels.len()) {
@@ -281,13 +282,14 @@ impl Study {
         self.slots = Default::default();
         self.progress = Default::default();
         let mut stack = None;
+        let mut slots = Vec::new();
         let Some((evidence, projection)) = self.observer.forecast(source, pixels, |evidence| {
             if evidence.phase == Phase::Late {
                 return None;
             }
             context.advance(&mut self.clock, packet, delta, evidence.sample_rows > 0);
             let bar = evidence.bar.as_ref()?;
-            context.quantities(bar, labels, delta, packet);
+            slots = context.quantities(bar, labels, delta, packet);
             stack = context.capacity(labels);
             stack.map(|(_, count)| count)
         }) else {
@@ -318,6 +320,18 @@ impl Study {
             Phase::Estimates => "compared",
         };
         let estimates = projection.map(|p| compare(&evidence, p, stack));
+        // Hand off only a measured HUD strip from the final timed preview.
+        // No route, coordinate, guessed role or assumed starting score crosses.
+        if let (Some(bar), Some(stock)) = (
+            evidence.bar.as_ref(),
+            estimates
+                .as_ref()
+                .filter(|p| !p.limited)
+                .and_then(|p| p.capacity.as_ref()),
+        ) {
+            self.slots
+                .preview(source, bar, stock, &slots, labels, delta);
+        }
         let outline = if estimates.is_none()
             && evidence.sample_rows >= 27
             && matches!(context.phase, Scene::Unknown | Scene::Preparation)
