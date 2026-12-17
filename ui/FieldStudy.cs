@@ -134,12 +134,18 @@ internal static class FieldStudy
             .Where(s => s.Labels.All(i => i > 0))
             .GroupBy(s => s.Count).Select(g => g.First()).ToArray();
 
+    internal static readonly int[] Simulations = { 2, 12, 27, 60 };
+
     internal static Comparison[] Rehearse(string root, Sample[] frames, bool wait, Quantity stock,
-        CancellationToken stop, bool adjust = false)
+        CancellationToken stop, bool adjust = false, int? simulated = null)
     {
-        if (frames.Length != 6 || wait && stock != null || adjust && stock == null) throw new InvalidDataException();
+        if (frames.Length != 6 || wait && (stock != null || adjust) ||
+            simulated.HasValue && (!adjust || stock != null || !Simulations.Contains(simulated.Value)) ||
+            adjust && stock == null && !simulated.HasValue) throw new InvalidDataException();
         object policy = wait ? "wait" : "immediate";
-        if (stock != null)
+        if (simulated.HasValue)
+            policy = new { what_if = new { count = simulated.Value } };
+        else if (stock != null)
         {
             if (!Repeated(frames).Any(q => q.First == stock.First && q.Ordinal == stock.Ordinal &&
                 q.Count == stock.Count && q.Labels.SequenceEqual(stock.Labels))) throw new InvalidDataException();
@@ -170,7 +176,7 @@ internal static class FieldStudy
                 !wait && p.TrialData || !p.Follows(prior?.Revised == true, prior?.confirmation) ||
                 (p.recheck != null || p.frozen != null) &&
                     (prior == null || p.frozen?.previous != frames[i-1].Sequence || p.frozen.anchor != anchor) ||
-                (adjust ? p.adjustment?.ValidFor(p, stock.Count, stock.Labels[i], prior?.adjustment) != true :
+                (adjust ? p.adjustment?.ValidFor(p, simulated ?? stock.Count, stock?.Labels[i], prior?.adjustment) != true :
                     p.adjustment != null || (stock == null ? p.capacity != null :
                     p.capacity?.ValidAgainst(p, stock.Count, stock.Labels[i]) != true)))
                 throw new InvalidDataException();
@@ -267,6 +273,21 @@ internal static class FieldStudy
             Changed ? $"Adjusted · Work {incoming[1]} → {chosen[1]} · Coverage {incoming[2]} → {chosen[2]}" :
             "Kept · No clear gain from switching";
         internal string Estimate => $"Delayed work {chosen[1]}  ·  Early coverage {chosen[2]}/{Features} patches";
+    }
+
+    // Pick a useful point in a finished study. Prefer the first change with
+    // both alternatives still visible, irrespective of which one did better.
+    internal static int FirstDecision(Comparison[] plans)
+    {
+        int paired = Array.FindIndex(plans, p => p?.adjustment is { incoming: not null, displaced: not null });
+        if (paired > 0) return paired - 1;
+        int first = Array.FindIndex(plans, p => p?.adjustment?.Changed == true);
+        if (first < 0) first = Array.FindIndex(plans, p => p?.adjustment?.Lost == true);
+        if (first >= 0) return first;
+        // On a steady field, include a real before and after the chosen view.
+        for (int i = plans.Length - 2; i > 0; i--)
+            if (plans[i]?.adjustment?.incoming != null && plans[i + 1]?.adjustment?.incoming != null) return i;
+        return Math.Max(0, Array.FindIndex(plans, p => p?.adjustment != null));
     }
 
     internal static string NextCheck(Comparison[] plans, int index)

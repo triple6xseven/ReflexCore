@@ -65,7 +65,8 @@ public sealed partial class StudioWindow
         sealed class Trial
         {
             internal readonly List<FieldStudy.Sample> Views = new(TrialLength);
-            internal string Hint = "Open a field with the edge and bottom bar visible.";
+            const string DefaultHint = "Keep the field and the bottom bar visible.";
+            internal string Hint = DefaultHint;
             long last, anchor, stamp;
             long generation;
             object capture;
@@ -75,6 +76,7 @@ public sealed partial class StudioWindow
                 Views.Clear();
                 last = anchor = stamp = 0;
                 capture = null;
+                Hint = DefaultHint;
             }
 
             internal void Observe(VisionFrameInfo frame, WindowTextReader.Reading reading)
@@ -88,7 +90,8 @@ public sealed partial class StudioWindow
                     Hint = field.context?.phase switch
                     {
                         "prompt" => "Close the prompt and reopen the field.",
-                        "army" or "searching" => "Open the field first.",
+                        "army" => "Army screen · Open a field in the simulator.",
+                        "searching" => "Searching · Waiting for the field.",
                         "replay" or "result" or "battle" or "closed" => "Use a fresh field before play begins.",
                         _ when p?.limited == true => "The full comparison did not finish in time.",
                         _ => "Keep the edge and bottom bar visible without moving the camera."
@@ -143,7 +146,8 @@ public sealed partial class StudioWindow
                 drawn.IsFresh(500) && forecast.Visibility == Visibility.Visible &&
                 session.IsCurrentFrame(displayed, FreshMs) && field.context?.Visible(reading.labels, shown) == true)
                 trial.Observe(drawn, reading);
-            state.Text = $"Field test   ·   {trial.Views.Count}/{TrialLength}   ·   {Math.Max(0, 20 - clock.ElapsedMilliseconds / 1000)}s left";
+            string hint = trial.Views.Count == 0 ? trial.Hint : "Keep the camera still.";
+            state.Text = $"Field test   ·   {trial.Views.Count}/{TrialLength}   ·   {Math.Max(0, 20 - clock.ElapsedMilliseconds / 1000)}s left   ·   {hint}";
             if (trial.Views.Count < TrialLength) return;
             if (GlobalStop(started))
             {
@@ -163,6 +167,9 @@ public sealed partial class StudioWindow
             var counts = FieldStudy.Repeated(frames);
             var choices = new List<string> { "As observed", "Replan now", "Wait one view" };
             choices.AddRange(counts.Select(c => $"Only x{c.Count}"));
+            int firstWhatIf = choices.Count;
+            choices.AddRange(FieldStudy.Simulations.Select(n => $"What if x{n}"));
+            int largest = counts.Length == 0 ? 0 : 3 + Array.FindIndex(counts, c => c.Count == counts.Max(v => v.Count));
             var cache = new Dictionary<int, Comparison[]> { [0] = live };
             var body = new StackPanel { Margin = new Thickness(14) };
             var bar = new WrapPanel();
@@ -179,9 +186,11 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(mode, "Opening scenario");
             bar.Children.Add(choose);
             bar.Children.Add(mode);
-            bool adjusting = false;
-            int Scenario() => mode.SelectedIndex >= 3 && adjusting
-                ? mode.SelectedIndex + counts.Length : mode.SelectedIndex;
+            bool adjusting = false, focusDecision = false;
+            // Keep the measured, fixed and simulated replies in disjoint slots.
+            bool Simulating() => mode.SelectedIndex >= firstWhatIf;
+            int Scenario() => mode.SelectedIndex >= 3 && !Simulating() && adjusting
+                ? mode.SelectedIndex + choices.Count : mode.SelectedIndex;
             body.Children.Add(bar);
             var totals = Detail("", 14);
             totals.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
@@ -198,39 +207,62 @@ public sealed partial class StudioWindow
             Space(body, info, 4);
             var help = Detail("", 12);
             Space(body, help, 10);
+            var next = studio.LivingButton("Next change", NextChange);
             Button adapt = null;
             adapt = studio.LivingButton("Auto-adjust", ToggleAdjustment, true);
             AutomationProperties.SetName(adapt, "Auto-adjust");
-            adapt.IsEnabled = counts.Length != 0;
-            adapt.ToolTip = adapt.IsEnabled
-                ? "Check the selected count on each later view. Defaults to the largest repeated count. Click again to turn off."
-                : "Keep the same count of two or more visible in all six views.";
+            adapt.Visibility = counts.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            adapt.ToolTip = "Check your selected counter on each later view. Click again to see the fixed split.";
             adapt.Margin = new Thickness(0, 0, 8, 4);
             bar.Children.Add(adapt);
+            next.Visibility = Visibility.Collapsed;
+            next.Margin = new Thickness(0, 0, 8, 4);
+            bar.Children.Add(next);
             bar.Children.Add(studio.LivingButton("Dismiss", CloseTrialReview));
 
             void ToggleAdjustment()
             {
                 if (counts.Length == 0) return;
+                if (mode.SelectedIndex < 3 || Simulating())
+                {
+                    adjusting = true;
+                    mode.SelectedIndex = largest;
+                    return;
+                }
                 adjusting = !adjusting;
-                if (mode.SelectedIndex < 3)
-                    mode.SelectedIndex = 3 + Array.FindIndex(counts, c => c.Count == counts.Max(v => v.Count));
-                else SelectScenario();
+                SelectScenario();
+            }
+
+            void NextChange()
+            {
+                if (!cache.TryGetValue(Scenario(), out var plans)) return;
+                for (int step = 1; step < plans.Length; step++)
+                {
+                    int i = (choose.SelectedIndex + step) % plans.Length;
+                    if (plans[i]?.adjustment?.Changed != true) continue;
+                    choose.SelectedIndex = i;
+                    return;
+                }
             }
 
             void Show()
             {
                 int i = choose.SelectedIndex, option = Scenario();
                 if (i < 0 || !cache.TryGetValue(option, out var views)) return;
+                next.Visibility = Visibility.Collapsed;
                 var p = views[i];
                 if (p.adjustment is { } a)
                 {
                     map.ShowPlan(a);
                     split.Text = a.Split;
-                    totals.Text = $"x{a.count} · {views.Count(v => v.adjustment.Changed)} adjustments\n" + FieldStudy.Summary(views);
+                    int changes = views.Count(v => v.adjustment.Changed);
+                    if (changes > 0) next.Visibility = Visibility.Visible;
+                    next.IsEnabled = changes > 1 || !a.Changed;
+                    string kind = a.label.HasValue ? "" : "What if · ";
+                    totals.Text = $"{kind}x{a.count} · {changes} adjustment{(changes == 1 ? "" : "s")}\n" + FieldStudy.Summary(views);
                     info.Text = $"{a.Decision}\n{a.Estimate}\n{FieldStudy.NextCheck(views, i)}";
-                    help.Text = "Numbers mark the proposed groups. Each later view checks the previous formation before changing it. " +
-                        "Lower work is better. One observed count, no units used or damage predicted.";
+                    help.Text = (a.label.HasValue ? "One count seen in all six views. " : "Simulated quantity. No counter used. ") +
+                        "Numbers mark proposed groups. Lower work is better. No units used or damage predicted.";
                     return;
                 }
                 if (option >= 3)
@@ -257,25 +289,36 @@ public sealed partial class StudioWindow
                 split.Text = string.Join("   /   ", shares.Take(3).TakeWhile(n => n > 0)
                     .Select((n, k) => $"{Bearings[p.bearings[k]]} {n}%")) + $"   ·   Reserve {shares[3]}%";
                 totals.Text = option == 0 ? LaterSummary(views.Skip(1)) : FieldStudy.Compare(cache[1], cache[2]);
+                if (counts.Length == 0 && option == 0)
+                    totals.Text = "No stable count · Showing percentages. Choose What if to try a number.\n" + totals.Text;
                 info.Text = $"{p.RevisionLabel}   ·   {p.reviewed} routes   ·   Delayed work {(p.recovery?.work ?? p.selected)[1]} vs {p.single[1]} alone\n" +
                     (i == 0 ? "First view in this sample" : LaterWork(p)) +
                     (p.Waited ? "\n" + p.CoverTrade : "") +
                     (p.Revised || p.Waited ? "\n" + CheckChange(views, i) : "");
                 help.Text = (option == 0 ? "Lower work is better. Choose a scenario to replan these six views. " :
                     "Replanned from reduced geometry. Waiting requires repeated evidence for a costlier reserve. ") +
-                    (counts.Length == 0 ? "No repeated stack of two or more." :
-                    "Try a visible count to see whole groups.") + " No input or score prediction.";
+                    (counts.Length == 0 ? "A measured split needs one counter present in all six views." :
+                    "Choose a count or What if to test whole groups.") + " No input or score prediction.";
             }
 
             async void SelectScenario()
             {
-                if (mode.SelectedIndex < 3) adjusting = false;
-                adapt.Content = adjusting ? "Auto-adjust ✓" : "Auto-adjust";
+                int selection = mode.SelectedIndex;
+                if (selection < 3 || Simulating()) adjusting = false;
+                adapt.Content = Simulating() && largest > 0 ? $"Use observed x{counts[largest - 3].Count}" :
+                    adjusting ? "Auto-adjust ✓" : "Auto-adjust";
                 int option = Scenario();
+                bool initial = focusDecision;
+                focusDecision = false;
+                bool auto = adjusting || Simulating();
+                int? simulated = Simulating() ? FieldStudy.Simulations[selection - firstWhatIf] : null;
+                var stock = selection < 3 || simulated.HasValue ? null : counts[selection - 3];
                 trialJob?.Cancel();
                 trialJob = null;
                 if (option < 0) return;
                 if (cache.ContainsKey(option)) { Show(); return; }
+                next.Visibility = Visibility.Collapsed;
+                int requestedView = choose.SelectedIndex;
                 map.Show(null);
                 totals.Text = "Comparing these six views…";
                 split.Text = info.Text = help.Text = "";
@@ -288,20 +331,16 @@ public sealed partial class StudioWindow
                     var result = await Task.Run(() =>
                     {
                         var token = owner.Token;
-                        var stock = option < 3 ? null : counts[(option - 3) % counts.Length];
-                        var first = FieldStudy.Rehearse(root, frames, false, stock, token, option >= choices.Count);
-                        var second = stock == null ? FieldStudy.Rehearse(root, frames, true, null, token) : null;
+                        var first = FieldStudy.Rehearse(root, frames, false, stock, token, auto, simulated);
+                        var second = option < 3 ? FieldStudy.Rehearse(root, frames, true, null, token) : null;
                         return (first, second);
                     }, owner.Token);
                     if (trialJob != owner || trialReview.Content != body || Scenario() != option) return;
                     if (GlobalStop(at)) { CloseTrialReview(); return; }
                     if (option < 3) { cache[1] = result.first; cache[2] = result.second; }
                     else cache[option] = result.first;
-                    if (option >= choices.Count)
-                    {
-                        int changed = Array.FindIndex(result.first, v => v.adjustment.Changed);
-                        if (changed >= 0) choose.SelectedIndex = changed;
-                    }
+                    if (initial && choose.SelectedIndex == requestedView)
+                        choose.SelectedIndex = FieldStudy.FirstDecision(result.first);
                     Show();
                     studio.logs.Record(OperationalEvent.GameXStudied);
                 }
@@ -321,10 +360,19 @@ public sealed partial class StudioWindow
 
             choose.SelectionChanged += (_, _) => Show();
             mode.SelectionChanged += (_, _) => SelectScenario();
-            choose.SelectedIndex = frames.Length - 1;
+            // If count tracking is unavailable, the percentage plan still
+            // has a later check on the penultimate view.
+            choose.SelectedIndex = frames.Length - 2;
             trialReview.Content = body;
             trialReview.Visibility = Visibility.Visible;
             trialReview.ScrollToTop();
+            // The camera is already off. Only a six-view identity can trigger
+            // this first calculation. What-if values always require a user choice.
+            if (largest > 0)
+            {
+                adjusting = focusDecision = true;
+                mode.SelectedIndex = largest;
+            }
         }
     }
 }

@@ -120,6 +120,9 @@ enum Policy {
     Wait,
     Stack { count: u16, labels: [u8; 6] },
     Adjust { observed: [Counter; 6] },
+    // An operator-supplied quantity has no label. It cannot authorize
+    // using a mismatched or unavailable observed stack.
+    WhatIf { count: u16 },
 }
 
 #[derive(Deserialize)]
@@ -132,11 +135,17 @@ struct FieldTest {
 impl FieldTest {
     fn evaluate(&self) -> Result<Vec<Option<Comparison>>> {
         let stack = match &self.policy {
+            Policy::WhatIf { count } => {
+                if !(2..=999).contains(count) {
+                    return Err("Invalid hypothetical count".into());
+                }
+                Some((*count, None))
+            }
             Policy::Stack { count, labels } => {
                 if !(2..=999).contains(count) || labels.iter().any(|n| !(1..=48).contains(n)) {
                     return Err("Invalid observed quantity".into());
                 }
-                Some((*count, *labels))
+                Some((*count, Some(*labels)))
             }
             Policy::Adjust { observed } => {
                 let first = &observed[0];
@@ -152,7 +161,10 @@ impl FieldTest {
                 {
                     return Err("Inconsistent counter identity".into());
                 }
-                Some((first.count, std::array::from_fn(|i| observed[i].label)))
+                Some((
+                    first.count,
+                    Some(std::array::from_fn(|i| observed[i].label)),
+                ))
             }
             _ => None,
         };
@@ -176,7 +188,7 @@ impl FieldTest {
         }
         let mut planner = match self.policy {
             Policy::Wait => Replan::with_confirmation(),
-            Policy::Adjust { .. } => Replan::with_adjustment(),
+            Policy::Adjust { .. } | Policy::WhatIf { .. } => Replan::with_adjustment(),
             _ => Replan::default(),
         };
         Ok(self
@@ -184,9 +196,9 @@ impl FieldTest {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let item = stack.map(|(count, labels)| (labels[i], count));
+                let item = stack.and_then(|(count, labels)| labels.map(|ids| (ids[i], count)));
                 planner
-                    .forecast_stack(s.seq, &s.rows, item.map(|(_, n)| n))
+                    .forecast_stack(s.seq, &s.rows, stack.map(|(n, _)| n))
                     .map(|(e, p)| compare(&e, p, item))
             })
             .collect())
@@ -483,6 +495,31 @@ mod tests {
             let mut bad = request.clone();
             bad["field_test"]["policy"]["adjust"]["observed"][5][key] = json!(value);
             assert!(send(&bad).is_err());
+        }
+
+        let mut simulated = request.clone();
+        let data = &mut simulated["field_test"];
+        data["policy"] = json!({"what_if":{"count":27}});
+        let alternative = send(&simulated).unwrap();
+        assert_ne!(reply.digest, alternative.digest);
+        for (observed, trial) in reply.estimates.iter().zip(alternative.estimates.iter()) {
+            let prediction = trial.as_ref().unwrap();
+            let a = prediction.adjustment.as_ref().unwrap();
+            let b = observed.as_ref().unwrap().adjustment.as_ref().unwrap();
+            assert!(a.label.is_none() && prediction.capacity.is_none());
+            assert_eq!(
+                (a.groups, a.cells, a.incoming),
+                (b.groups, b.cells, b.incoming)
+            );
+        }
+        for policy in [
+            json!({"what_if":{"count":1}}),
+            json!({"what_if":{"count":1000}}),
+            json!({"what_if":{"count":2,"observed":counters}}),
+            json!({"what_if":{"count":2},"adjust":{"observed":counters}}),
+        ] {
+            simulated["field_test"]["policy"] = policy;
+            assert!(send(&simulated).is_err());
         }
     }
 

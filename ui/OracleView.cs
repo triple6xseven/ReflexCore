@@ -91,10 +91,11 @@ public sealed partial class StudioWindow
             stop = studio.LivingButton("Stop observation", Stop);
             stop.Margin = new Thickness(8, 0, 12, 0);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
+            state.TextWrapping = TextWrapping.Wrap;
             controls.Children.Add(start);
             controls.Children.Add(stop);
             trialButton = studio.LivingButton("Test this field", StartTrial);
-            trialButton.ToolTip = "Observe six estimates, compare earlier decisions on later views and stop. No input or saved recording.";
+            trialButton.ToolTip = "Check six views and stop. Auto-adjust uses one repeated count. What if uses your chosen number. No input or saved recording.";
             trialButton.Margin = new Thickness(0, 0, 10, 0);
             controls.Children.Add(trialButton);
             AddTextControls(controls);
