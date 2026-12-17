@@ -553,6 +553,63 @@ try{
             if($check.Invoke($sample.field.context,@($sample,960,540))){throw 'Invalid reserve assessment passed'}
         }
         $compareType=$asm.GetType('ReflexCore.Studio.WindowTextReader+Comparison',$true)
+        # On the next view a changed route may no longer fit while the split
+        # it replaced still does. Never substitute the newly chosen estimate.
+        $one=$serializer.Deserialize($adjusted,$compareType)
+        $checkSplit=$one.adjustment.GetType().GetMethod('ValidFor',$instance)
+        $nextCheck=$replan.GetMethod('NextCheck',$static)
+        $link='"recheck":[31,82],"frozen":{"anchor":3,"previous":3,"work":[31,82]},'
+        $linked=$adjusted.Replace('"reviewed":2',$link+'"reviewed":2')
+        $swap=$linked.Replace('"cells":[1','"cells":[2').Replace('"solo":1','"solo":2')
+        $swap=$swap.Replace('"chosen":[44,95,2]','"chosen":[43,80,2],"incoming":[44,95,2],"single":[44,95,2]')
+        $two=$serializer.Deserialize($swap,$compareType)
+        $remaining=$linked.Replace('"previous":3','"previous":4').Replace('7,15,3,1','7,15,5,4')
+        $remaining=$remaining.Replace('"cells":[1','"cells":[3').Replace('"solo":1','"solo":3')
+        $keptOnly=$remaining.Replace('"chosen":[44,95,2]','"chosen":[44,95,2],"displaced":[41,88,3]')
+        $three=$serializer.Deserialize($keptOnly,$compareType)
+        if(!$checkSplit.Invoke($one.adjustment,@($one,2,$null,$null)) -or
+           !$checkSplit.Invoke($two.adjustment,@($two,2,$null,$one.adjustment)) -or
+           !$checkSplit.Invoke($three.adjustment,@($three,2,$null,$two.adjustment))){
+            throw 'Lost a valid one-sided follow-up.'
+        }
+        $samples=[Array]::CreateInstance($compareType,3)
+        $samples[0]=$one;$samples[1]=$two;$samples[2]=$three
+        $text=$nextCheck.Invoke($null,@($samples,1))
+        if($text -notlike '*Adjusted route unavailable*Kept*Work 88*3/4*' -or $text.Contains('95') -or
+            $nextCheck.Invoke($null,@($samples,2)) -notlike '*No later observation*'){
+            throw 'Missing or misleading score for a displaced route.'
+        }
+        $samples[2]=$one
+        if($nextCheck.Invoke($null,@($samples,1)) -notlike '*New sequence*'){throw 'Cross-sequence comparison.'}
+        $samples[2]=$null
+        if($nextCheck.Invoke($null,@($samples,1)) -notlike '*No usable observation*'){throw 'A gap was treated as a lost route.'}
+        foreach($badSplit in $remaining,$keptOnly.Replace('7,15,5,4','7,15,4,4')){
+            $invalid=$serializer.Deserialize($badSplit,$compareType)
+            if($checkSplit.Invoke($invalid.adjustment,@($invalid,2,$null,$two.adjustment))){
+                throw 'Accepted a missing score or an estimate for an absent entry.'
+            }
+        }
+        # A switch counts only against its own displaced split. A missing
+        # comparison or a final change must never count as a loss or a tie.
+        $workSummary=$replan.GetMethod('Summary',$static)
+        foreach($lastView in $three,$one,$null){
+            $samples[2]=$lastView
+            if($workSummary.Invoke($null,(,$samples)) -notlike '*Switch vs keep*0 lower*0 tied*0 higher*1 unrated*'){
+                throw 'An unpaired switch contributed to a result.'
+            }
+        }
+        $samples[2]=$two
+        $samples[1]=$one
+        if($workSummary.Invoke($null,(,$samples)) -notlike '*Switch vs keep*1 unrated*'){
+            throw 'Lost the final switch from the denominator.'
+        }
+        $samples[1]=$two
+        $compared=$swap.Replace('"chosen":[43,80,2]','"displaced":[40,92,3],"chosen":[44,95,2]')
+        $samples[2]=$serializer.Deserialize($compared,$compareType)
+        if(!$checkSplit.Invoke($samples[2].adjustment,@($samples[2],2,$null,$two.adjustment)) -or
+           $workSummary.Invoke($null,(,$samples)) -notlike '*Switch vs keep*0 lower*0 tied*1 higher*0 unrated*'){
+            throw 'A tie with the single site concealed a worse result against the kept route.'
+        }
         $reconsidered=$estimate.Replace('"reviewed":2','"reviewed":2,"retained":true,"recheck":[31,82],"recovery":{"features":4,"held":1,"initial":1,"covered":2,"compared":2,"fallback":[1,0,0],"shares":[80,0,0,20],"work":[32,84]}')
         $testSplit=$serializer.Deserialize($reconsidered,$compareType)
         if(!$compareType.GetProperty('Valid',$instance).GetValue($testSplit) -or

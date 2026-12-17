@@ -207,6 +207,9 @@ internal static class FieldStudy
         internal int[][] Map { get; private set; }
         internal bool Opening { get; private set; }
         internal bool Changed { get; private set; }
+        // Only a switch has a displaced alternative. Keep its three original
+        // cell references for the following view, without chaining plans.
+        int[] keptCells;
         internal bool Lost => !Opening && incoming == null;
         internal int Features { get; private set; }
 
@@ -246,20 +249,25 @@ internal static class FieldStudy
                 s[2] >= 0 && s[2] <= Features;
             if (Features != patches || !Score(chosen) || incoming != null && !Score(incoming) ||
                 single != null && !Score(single) || displaced != null && !Score(displaced)) return false;
+            keptCells = null;
+            Changed = false;
             Opening = previous == null;
             if (Opening) return p.recheck == null && p.frozen == null &&
                 incoming == null && single == null && displaced == null;
-            if (p.frozen == null || previous.count != count ||
-                Present(previous.solo) != (single != null) || displaced != null && !previous.Changed ||
-                incoming != null && previous.cells.Any(k => k != 0 && !Present(k))) return false;
-            if (previous.groups[1] == 0)
+            // Even when every cell is still present a multi-entry route may
+            // have lost separation or sector diversity. A single site cannot.
+            bool Matches(int[] sites, int[] result)
             {
-                if (Present(previous.cells[0]) != (incoming != null)) return false;
-                if (previous.cells[0] == previous.solo && incoming != null &&
-                    !incoming.SequenceEqual(single)) return false;
+                if (sites == null || sites.Any(k => k != 0 && !Present(k))) return result == null;
+                if (sites[1] != 0) return true;
+                return result != null && (sites[0] != previous.solo || result.SequenceEqual(single));
             }
+            if (p.frozen == null || previous.count != count ||
+                Present(previous.solo) != (single != null) ||
+                !Matches(previous.cells, incoming) || !Matches(previous.keptCells, displaced)) return false;
             if (incoming == null) return true;
             Changed = !previous.groups.SequenceEqual(groups) || !previous.cells.SequenceEqual(cells);
+            if (Changed) keptCells = previous.cells;
             return Changed
                 ? chosen[0] * 100L <= incoming[0] * 105L && chosen[1] <= incoming[1] && chosen[2] >= incoming[2] &&
                     (chosen[1] * 100L <= incoming[1] * 95L || chosen[2] > incoming[2])
@@ -294,28 +302,49 @@ internal static class FieldStudy
     {
         if (index + 1 == plans.Length) return "Last view · No later observation";
         var a = plans[index + 1]?.adjustment;
-        if (a?.incoming == null) return "Next view · Previous entry unavailable";
+        if (a == null) return "Next view · No usable observation";
+        if (a.Opening) return "Next view · New sequence, no comparison";
         bool switched = plans[index].adjustment.Changed;
         var control = switched ? a.displaced : a.single;
-        string label = switched ? "kept" : "single";
-        return control == null
-            ? $"Next view · Work {a.incoming[1]} · {label} route unavailable"
-            : $"Next view · Work {a.incoming[1]} vs {control[1]} ({label})\nEarly coverage {a.incoming[2]} vs {control[2]} of {a.Features} patches";
+        string basis = switched ? "Kept" : "Single";
+        // Only the two frozen routes are eligible, never the new proposal.
+        if (a.incoming == null && control == null) return "Next view · Both routes unavailable";
+        if (a.incoming == null || control == null)
+        {
+            string pick = switched ? "Adjusted" : "Selected";
+            var score = a.incoming ?? control;
+            string missing = a.incoming == null ? pick : basis;
+            string available = a.incoming == null ? basis : pick;
+            return $"Next view · {missing} route unavailable\n{available} · Work {score[1]} · Early coverage {score[2]}/{a.Features} patches";
+        }
+        return $"Next view · Work {a.incoming[1]} vs {control[1]} ({basis.ToLowerInvariant()})\nEarly coverage {a.incoming[2]} vs {control[2]} of {a.Features} patches";
     }
 
     internal static string Summary(Comparison[] plans)
     {
-        int lower = 0, same = 0, higher = 0, lost = 0;
-        for (int i = 1; i < plans.Length; i++)
+        // Only a switch has a "keep" alternative. Include the last switch
+        // in that denominator even when no later view exists.
+        string Compared(bool switches)
         {
-            if (plans[i - 1]?.adjustment == null) continue;
-            var a = plans[i]?.adjustment;
-            if (a?.incoming == null || a.single == null) lost++;
-            else if (a.incoming[1] < a.single[1]) lower++;
-            else if (a.incoming[1] == a.single[1]) same++;
-            else higher++;
+            int lower = 0, same = 0, higher = 0, lost = 0;
+            for (int i = 0; i < plans.Length; i++)
+            {
+                var current = plans[i]?.adjustment;
+                bool last = i + 1 == plans.Length;
+                if (current == null || (switches ? !current.Changed : last)) continue;
+                var next = last ? null : plans[i + 1]?.adjustment;
+                var control = switches ? next?.displaced : next?.single;
+                if (next?.incoming == null || control == null) lost++;
+                else if (next.incoming[1] < control[1]) lower++;
+                else if (next.incoming[1] == control[1]) same++;
+                else higher++;
+            }
+            if (switches && lower + same + higher + lost == 0) return "";
+            string work = $"{lower} lower · {same} tied · {higher} higher";
+            return switches ? $"\nSwitch vs keep · {work} · {lost} unrated"
+                : $"Next work vs single · {work} · {lost} unavailable";
         }
-        return $"Next work vs single · {lower} lower · {same} tied · {higher} higher · {lost} unavailable";
+        return Compared(false) + Compared(true);
     }
 
     // Both runs use the same clip. Score incoming routes against the new

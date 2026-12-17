@@ -453,6 +453,26 @@ mod tests {
             .unwrap();
         assert!(lost.incoming.is_none() && lost.single.is_none());
         assert_eq!(lost.displaced, change.incoming);
+
+        // Independently remove the alternative, then both frozen entries.
+        // Neither the new route nor the follow-up can rewrite the earlier pick.
+        for east_survives in [true, false] {
+            frames[5]["rows"][7][2] = json!(if east_survives { 1 << 23 } else { 1 << 12 });
+            let partial = run(&frames, 2).unwrap();
+            assert_eq!(
+                serde_json::to_string(&partial.estimates[4]).unwrap(),
+                decision
+            );
+            let next = partial.estimates[5]
+                .as_ref()
+                .unwrap()
+                .adjustment
+                .as_ref()
+                .unwrap();
+            assert_eq!(next.incoming, east_survives.then_some(change.chosen));
+            assert_eq!(next.single, next.incoming);
+            assert!(next.displaced.is_none());
+        }
         frames[5]["ms"] = json!(4000);
         let gap = run(&frames, 2).unwrap();
         let new = gap.estimates[5].as_ref().unwrap();

@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Strategy Games → Try Auto-adjust** and **Test new village** show the estimate for a route that can still be checked when its alternative becomes unavailable. A missing view or a new sequence no longer looks like a lost route. **Switch vs keep** compares the cost of each revision with keeping the old route and lists unrated changes separately.
+
 - Scout keeps the opening reserve across repeated changes in the same counter. **Same counter** starts a fresh comparison for the new amount.
 
 - **Strategy Games → Scout new village** can follow the planned counter through the first change into battle. An opening comparison shows the first two confirmed readings and keeps the preview reserve. No earlier score is assumed.
