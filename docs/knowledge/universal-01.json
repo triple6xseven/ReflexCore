@@ -2,9 +2,29 @@
   "schema": 1,
   "records": [
     {
+      "id": "scout-meter-timing-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "contract",
+      "statement": "Freeze both waits when the same slot falls again. Score the first later repeated meter increase against two seconds and the last observed wait. Keep incomplete intervals out of the comparison.",
+      "rationale": "A fast rise may precede any reserve suggestion. The first rise is timing evidence only. Preserve the existing reserve rule until a separate evaluation justifies a change.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "06a6516c5af5162c397f44ed6947b368813e8e92",
+      "dependencies": [
+        "src/world/visual/field_slots.rs",
+        "src/world/visual/field_context.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleText.cs",
+        "tasks/Test-StrategyGames.ps1",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-17",
+      "validated": "2026-12-17"
+    },
+    {
       "id": "strategy-games-results-01",
       "component": "universal",
-      "topic": "vision-frame-lifecycle",
+      "topic": "strategy-observation",
       "kind": "contract",
       "statement": "Keep the Strategy Games private profile separate from Oracle observation. Render the complete coarse field map for one request and preserve a live reading separately from an independently observed final result.",
       "rationale": "A result panel can be missed after a takeover. The last visible score can understate progress, and a practice list can disagree with the final panel. Only a complete, matching terminal receipt and clean exit can publish a final. Never infer server-side unlocks or restart a stopped attempt.",

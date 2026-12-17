@@ -1,6 +1,12 @@
 #Requires -Version 5.1
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
+# One oversized route rejects the whole catalogue. The small generated
+# directory below cannot catch a broken key list in the shipping source.
+$catalogue=Get-Content -LiteralPath (Join-Path $repo 'docs/engineering-knowledge.json') -Raw -Encoding UTF8|ConvertFrom-Json
+foreach($route in $catalogue.routes){
+    if(@($route.keys).Count -gt 24){throw "Too many lookup keys for $($route.topic)"}
+}
 $exe=(Resolve-Path (Join-Path $repo 'target/release/reflex-observer.exe')).Path
 . (Join-Path $repo 'tools/ReflexCore-DevGuard.ps1')
 $fixture=Join-Path ([IO.Path]::GetTempPath()) ('reflex-durable-'+[guid]::NewGuid().ToString('N'))

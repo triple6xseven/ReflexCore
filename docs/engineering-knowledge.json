@@ -52,12 +52,7 @@
         "oracle-counters",
         "reviewed fields",
         "field-review",
-        "oracle-focus",
-        "strategy games",
-        "ui/GameXView.cs",
-        "ui/GameXProfile.cs",
-        "ui/PracticeRecord.cs",
-        "tasks/Test-StrategyGames.ps1"
+        "oracle-focus"
       ],
       "record_ids": [
         "vision-frame-lifecycle-01",
@@ -66,7 +61,27 @@
         "oracle-local-ocr-01",
         "oracle-layout-01",
         "oracle-counters-01",
-        "oracle-focus-01",
+        "oracle-focus-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "strategy-observation",
+      "shard": "universal-01",
+      "keys": [
+        "strategy games",
+        "scout",
+        "meter timing",
+        "src/world/visual/field_slots.rs",
+        "src/world/visual/field_progress.rs",
+        "src/world/visual/field_context.rs",
+        "ui/GameXView.cs",
+        "ui/GameXProfile.cs",
+        "ui/PracticeRecord.cs",
+        "tasks/Test-StrategyGames.ps1"
+      ],
+      "record_ids": [
+        "scout-meter-timing-01",
         "strategy-games-results-01"
       ]
     },
