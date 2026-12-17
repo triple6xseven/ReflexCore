@@ -141,6 +141,7 @@ internal sealed class WindowTextReader : IDisposable
         public int[] midpoint { get; set; }
 
         public Stock capacity { get; set; }
+        public FieldStudy.Adjustment adjustment { get; set; }
         // A hypothetical split for just one measured stack. The percentage
         // comparison above is kept intact for readers without this extension.
         internal sealed class Stock
@@ -352,13 +353,46 @@ internal sealed class WindowTextReader : IDisposable
         public int before { get; set; }
         public int span_ms { get; set; }
         public int age_ms { get; set; } = -1;
+        public Follow follow { get; set; }
+
+        internal sealed class Follow
+        {
+            public long seen { get; set; }
+            public long next { get; set; }
+            public int before { get; set; } = -1;
+            public int at_change { get; set; } = -1;
+            public int after { get; set; } = -1;
+            public int elapsed_ms { get; set; }
+            public int quiet_ms { get; set; } = -1;
+            public string advice { get; set; }
+            public int probe { get; set; } = -1;
+
+            internal bool ValidFor(FieldMeter meter, BarChange change, int left)
+            {
+                if (meter == null || seen < 1 || next <= seen || elapsed_ms is < 1 or > 1300 ||
+                    elapsed_ms > change.age_ms || quiet_ms < 0 || quiet_ms > change.age_ms ||
+                    before is < 0 or >= 100 || before > at_change || at_change > after || after > meter.Percent ||
+                    meter.Percent == at_change && quiet_ms != change.age_ms ||
+                    meter.Percent > at_change && quiet_ms >= change.age_ms ||
+                    probe < 0 || probe > left / 2 || probe > change.before - left) return false;
+                return advice switch
+                {
+                    "done" => meter.Percent == 100 && probe == 0,
+                    "hold" => meter.Percent < 100 && (left < 2 || meter.Percent > at_change && quiet_ms < 2000) && probe == 0,
+                    "wait" => meter.Percent < 100 && left > 1 && meter.Percent == at_change && quiet_ms < 2000 && probe == 0,
+                    "review" => meter.Percent < 100 && quiet_ms >= 2000 && probe > 0,
+                    _ => false
+                };
+            }
+        }
 
         internal bool ValidFor(Reading r, int[] quantities) =>
             label != anchor && quantities.Contains(label) && quantities.Contains(anchor) &&
             before is >= 2 and <= 999 && span_ms is >= 1 and <= 1300 && age_ms is >= 0 and < 5000 &&
             r.spatial.anchors[anchor-1].seen >= 3 &&
             int.TryParse(r.labels[label-1].text.Substring(1), System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture, out int current) && current < before;
+                System.Globalization.CultureInfo.InvariantCulture, out int current) && current < before &&
+            (follow == null || follow.ValidFor(r.field.context.meter, this, current));
     }
 
     internal sealed class FieldContext
@@ -583,7 +617,8 @@ internal sealed class WindowTextReader : IDisposable
                 ValidateLayout(r, frame);
                 if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false ||
                     r.field?.estimates?.BoundTo(frame.Sequence) == false ||
-                    r.field?.estimates?.TrialData == true ||
+                    r.field?.estimates?.TrialData == true || r.field?.estimates?.adjustment != null ||
+                    r.field?.context?.change?.follow?.next > frame.Sequence ||
                     r.field?.estimates?.frozen is { } pair && (pair.previous != prior?.Sequence ||
                         pair.prior_coverage != null ||
                         pair.hold != null && (!priorRevised || frame.Capture != prior.Capture ||

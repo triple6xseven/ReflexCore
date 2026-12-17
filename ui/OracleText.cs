@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -306,6 +307,21 @@ public sealed partial class StudioWindow
             else if (context?.meter != null)
             {
                 ShowMeter(context.meter, frame);
+                if (context.change is { follow: { } check } note && note.age_ms + frame.AgeMilliseconds < 5000 &&
+                    context.battle_ms > frame.AgeMilliseconds)
+                {
+                    int left = int.Parse(reader.Result.labels[note.label-1].text.Substring(1), CultureInfo.InvariantCulture);
+                    string action = check.advice switch
+                    {
+                        "done" => "Stop planning · HUD at 100%",
+                        "review" => $"Reassess · Test up to {check.probe} · Keep {left - check.probe}",
+                        "hold" => $"Keep {left} in reserve",
+                        _ => $"Wait · Keep {left} available"
+                    };
+                    forecast.Text = $"Next view {check.at_change}% → {check.after}%   ·   {action} (estimate)\n" + forecast.Text;
+                    forecast.ToolTip += $"\nHUD before change {check.before}%, at change {check.at_change}%, next confirmed view {check.after}% after {check.elapsed_ms} ms." +
+                        "\nThis is advice for one visible count. After two flat seconds, consider at most half the balance, capped at the last drop. A later gain keeps the reserve. No input sent.";
+                }
                 if (context.battle_ms is int remaining && context.meter.window is { } next &&
                     next.ahead_ms > frame.AgeMilliseconds && next.ahead_ms <= remaining)
                 {

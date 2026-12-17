@@ -13,6 +13,8 @@ const MAX_PAIR_GAP: u64 = 1_300;
 pub(super) struct Meter {
     // One-based caption and value references into the same validated frame.
     labels: [u8; 3],
+    #[serde(skip)]
+    pub(super) sample: ([Track; 2], u8),
     #[serde(skip_serializing_if = "Option::is_none")]
     window: Option<Window>,
 }
@@ -244,6 +246,12 @@ fn locate(packet: Packet, labels: &[Label], delta: &Delta) -> Option<([usize; 3]
 }
 
 impl Watch {
+    // A changed digit needs another frame. Only retain a pending comparison
+    // while the same caption is still present in the running observation.
+    pub(super) fn tracking(&self) -> bool {
+        self.0.is_some()
+    }
+
     pub(super) fn observe(
         &mut self,
         scene: Scene,
@@ -287,6 +295,7 @@ impl Watch {
         };
         Some(Meter {
             labels: ids.map(|i| (i + 1) as u8),
+            sample: (caption, value),
             window,
         })
     }

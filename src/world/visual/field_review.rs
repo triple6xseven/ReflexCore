@@ -1,7 +1,11 @@
 //! Run the current observer's what-if comparison on a reduced recording.
 //! The caller deliberately omits old routes, clocks of actual play, outcomes,
 //! window identity and source pixels. The output cannot enter the live owner.
-use super::{compare, strategy::Replan, Comparison};
+use super::{
+    compare,
+    strategy::{outlook::Adjustment, Replan},
+    Comparison,
+};
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -50,6 +54,53 @@ impl Scan {
     }
 }
 
+// The diagram is deliberately coarse. Cell numbers are one-based in
+// row order, preserving which group went with each entry. A recording
+// has no observed label. Its quantity is always a counterfactual.
+#[derive(Serialize)]
+pub(super) struct Feedback {
+    label: Option<u8>,
+    count: u16,
+    held: u16,
+    groups: [u16; 3],
+    cells: [u16; 3],
+    bearings: [u8; 3],
+    solo: u16,
+    compared: u8,
+    chosen: [u32; 3],
+    incoming: Option<[u32; 3]>,
+    single: Option<[u32; 3]>,
+    displaced: Option<[u32; 3]>,
+}
+
+impl Feedback {
+    pub(super) fn from_plan(p: &Adjustment, label: Option<u8>) -> Self {
+        Self {
+            label,
+            count: p.count,
+            held: p.held,
+            groups: p.groups,
+            cells: p.cells,
+            bearings: p.bearings,
+            solo: p.solo,
+            compared: p.compared,
+            chosen: p.chosen,
+            incoming: p.incoming,
+            single: p.single,
+            displaced: p.displaced,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Counter {
+    first: u64,
+    ordinal: u8,
+    count: u16,
+    label: u8,
+}
+
 // A stopped field test begins with an already confirmed observation.
 // Preserve the captured intervals and sequence numbers. No invented FS1
 // warm-up frames, action coordinates or previous choices enter this path.
@@ -68,6 +119,7 @@ enum Policy {
     Immediate,
     Wait,
     Stack { count: u16, labels: [u8; 6] },
+    Adjust { observed: [Counter; 6] },
 }
 
 #[derive(Deserialize)]
@@ -84,7 +136,23 @@ impl FieldTest {
                 if !(2..=999).contains(count) || labels.iter().any(|n| !(1..=48).contains(n)) {
                     return Err("Invalid observed quantity".into());
                 }
-                Some((*count, labels))
+                Some((*count, *labels))
+            }
+            Policy::Adjust { observed } => {
+                let first = &observed[0];
+                if first.first == 0
+                    || first.first >= self.views[0].seq
+                    || !(1..=48).contains(&first.ordinal)
+                    || !(2..=999).contains(&first.count)
+                    || observed.iter().any(|q| {
+                        !(1..=48).contains(&q.label)
+                            || (q.first, q.ordinal, q.count)
+                                != (first.first, first.ordinal, first.count)
+                    })
+                {
+                    return Err("Inconsistent counter identity".into());
+                }
+                Some((first.count, std::array::from_fn(|i| observed[i].label)))
             }
             _ => None,
         };
@@ -106,10 +174,10 @@ impl FieldTest {
         {
             return Err("Inconsistent field test".into());
         }
-        let mut planner = if matches!(self.policy, Policy::Wait) {
-            Replan::with_confirmation()
-        } else {
-            Replan::default()
+        let mut planner = match self.policy {
+            Policy::Wait => Replan::with_confirmation(),
+            Policy::Adjust { .. } => Replan::with_adjustment(),
+            _ => Replan::default(),
         };
         Ok(self
             .views
@@ -131,8 +199,16 @@ impl FieldTest {
 #[serde(untagged, deny_unknown_fields)]
 enum Request {
     Immediate(Vec<Scan>),
-    Confirm { two_view_reserve: Vec<Scan> },
-    Stopped { field_test: Box<FieldTest> },
+    Confirm {
+        two_view_reserve: Vec<Scan>,
+    },
+    Stopped {
+        field_test: Box<FieldTest>,
+    },
+    Scenario {
+        hypothetical_count: u16,
+        recording: Vec<Scan>,
+    },
 }
 
 #[derive(Serialize)]
@@ -149,15 +225,26 @@ fn review(input: impl Read) -> Result<Reply> {
         return Err("Expected one bounded recording".into());
     }
     let digest = format!("{:X}", Sha256::digest(&line));
-    let (clip, new_plan): (_, fn() -> Replan) = match serde_json::from_slice(&line)? {
+    let (clip, new_plan, count): (_, fn() -> Replan, _) = match serde_json::from_slice(&line)? {
         Request::Stopped { field_test } => {
             return Ok(Reply {
                 digest,
                 estimates: field_test.evaluate()?,
             });
         }
-        Request::Immediate(rows) => (rows, Replan::default),
-        Request::Confirm { two_view_reserve } => (two_view_reserve, Replan::with_confirmation),
+        Request::Immediate(rows) => (rows, Replan::default, None),
+        Request::Confirm { two_view_reserve } => {
+            (two_view_reserve, Replan::with_confirmation, None)
+        }
+        Request::Scenario {
+            hypothetical_count,
+            recording,
+        } => {
+            if !(2..=999).contains(&hypothetical_count) {
+                return Err("Invalid hypothetical count".into());
+            }
+            (recording, Replan::with_adjustment, Some(hypothetical_count))
+        }
     };
     if !(3..=256).contains(&clip.len()) {
         return Err("Invalid recording length".into());
@@ -174,9 +261,12 @@ fn review(input: impl Read) -> Result<Reply> {
             planner = new_plan()
         }
         let result = if ready {
-            planner
-                .forecast((i + 1) as u64, &s.rows)
-                .map(|(e, p)| compare(&e, p, None))
+            let seq = (i + 1) as u64;
+            match count {
+                Some(_) => planner.forecast_stack(seq, &s.rows, count),
+                None => planner.forecast(seq, &s.rows),
+            }
+            .map(|(e, p)| compare(&e, p, None))
         } else {
             None
         };
@@ -284,6 +374,116 @@ mod tests {
         assert!(send(&bad).is_err());
         req["field_test"]["views"].as_array_mut().unwrap().pop();
         assert!(send(&req).is_err());
+    }
+
+    #[test]
+    fn adjust_scores_previous_whole_groups_before_selecting_another_route() {
+        let run = |clip: &[serde_json::Value], count| {
+            let input = json!({"hypothetical_count":count,"recording":clip});
+            review((input.to_string() + "\n").as_bytes())
+        };
+        let mut frames = observations();
+        frames.truncate(4);
+        let mut east = frames[3].clone();
+        east["ms"] = json!(1000);
+        east["rows"][7][2] = json!((1 << 4) | (1 << 23));
+        for y in 6..10 {
+            east["rows"][y][1] = json!(1 << 21);
+        }
+        frames.push(east.clone());
+        let forecast = run(&frames, 2).unwrap();
+        let change = forecast.estimates[4]
+            .as_ref()
+            .unwrap()
+            .adjustment
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            (change.groups, change.held, change.cells),
+            ([1, 0, 0], 1, [234, 0, 0])
+        );
+        assert_eq!(change.incoming, change.single);
+        assert!(change.chosen[1] < change.incoming.unwrap()[1]);
+        assert!(change.displaced.is_none() && change.label.is_none());
+
+        // The shifted site index cannot change the identity of the east
+        // entry. The west group we could have kept must still be scored.
+        east["ms"] = json!(1250);
+        east["rows"][0][2] = json!(1);
+        frames.push(east);
+        let pair = run(&frames, 2).unwrap();
+        let arrival = pair.estimates[5]
+            .as_ref()
+            .unwrap()
+            .adjustment
+            .as_ref()
+            .unwrap();
+        assert_eq!(arrival.incoming, Some(change.chosen));
+        assert_eq!(arrival.single, arrival.incoming);
+        assert_eq!(arrival.displaced, change.incoming);
+        assert!(pair.estimates[5].as_ref().unwrap().capacity.is_none());
+        let decision = serde_json::to_string(&forecast.estimates[4]).unwrap();
+
+        // Remove the previous target but keep the displaced alternative.
+        // This is a new proposal after an unavailable approach, not a win.
+        frames[5]["rows"][7][2] = json!(1 << 4);
+        frames[5]["rows"][0][2] = json!(0);
+        let missing = run(&frames, 2).unwrap();
+        assert_eq!(
+            serde_json::to_string(&missing.estimates[4]).unwrap(),
+            decision
+        );
+        let lost = missing.estimates[5]
+            .as_ref()
+            .unwrap()
+            .adjustment
+            .as_ref()
+            .unwrap();
+        assert!(lost.incoming.is_none() && lost.single.is_none());
+        assert_eq!(lost.displaced, change.incoming);
+        frames[5]["ms"] = json!(4000);
+        let gap = run(&frames, 2).unwrap();
+        let new = gap.estimates[5].as_ref().unwrap();
+        assert!(new.recheck.is_none() && new.adjustment.as_ref().unwrap().displaced.is_none());
+        assert!(run(&frames, 1).is_err() && run(&frames, 1000).is_err());
+    }
+
+    #[test]
+    fn quantity_study_rejects_an_alias_or_changed_count_and_retains_reserve() {
+        let send = |v: &serde_json::Value| review((v.to_string() + "\n").as_bytes());
+        let mut masks = observations()[2]["rows"].clone();
+        masks[7][2] = json!((1 << 4) | (1 << 23));
+        let frames: Vec<_> = (0..6)
+            .map(|i| json!({"seq":31+i, "elapsed_100ns":i*2_500_000,"pitch":445,"rows":masks}))
+            .collect();
+        let counters: Vec<_> = (0..6)
+            .map(|i| json!({"first":17,"ordinal":4,"label":2+i,"count":27}))
+            .collect();
+        let request =
+            json!({"field_test":{"views":frames,"policy":{"adjust":{"observed":counters}}}});
+        let reply = send(&request).unwrap();
+        let first = reply.estimates[0]
+            .as_ref()
+            .unwrap()
+            .adjustment
+            .as_ref()
+            .unwrap();
+        for (i, p) in reply.estimates.iter().enumerate() {
+            let a = p.as_ref().unwrap().adjustment.as_ref().unwrap();
+            assert_eq!(a.label, Some(i as u8 + 2));
+            assert_eq!(a.groups.iter().sum::<u16>() + a.held, 27);
+            assert_eq!(
+                (a.held, a.groups, a.cells),
+                (first.held, first.groups, first.cells)
+            );
+            assert_eq!(a.incoming, (i > 0).then_some(first.chosen));
+            assert!(a.displaced.is_none() && a.chosen[2] <= 4);
+        }
+        for (key, value) in [("count", 26), ("ordinal", 3), ("first", 18), ("label", 49)] {
+            let mut bad = request.clone();
+            bad["field_test"]["policy"]["adjust"]["observed"][5][key] = json!(value);
+            assert!(send(&bad).is_err());
+        }
     }
 
     #[test]

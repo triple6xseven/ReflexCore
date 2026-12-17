@@ -179,7 +179,9 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(mode, "Opening scenario");
             bar.Children.Add(choose);
             bar.Children.Add(mode);
-            bar.Children.Add(studio.LivingButton("Dismiss", CloseTrialReview));
+            bool adjusting = false;
+            int Scenario() => mode.SelectedIndex >= 3 && adjusting
+                ? mode.SelectedIndex + counts.Length : mode.SelectedIndex;
             body.Children.Add(bar);
             var totals = Detail("", 14);
             totals.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
@@ -196,12 +198,41 @@ public sealed partial class StudioWindow
             Space(body, info, 4);
             var help = Detail("", 12);
             Space(body, help, 10);
+            Button adapt = null;
+            adapt = studio.LivingButton("Auto-adjust", ToggleAdjustment, true);
+            AutomationProperties.SetName(adapt, "Auto-adjust");
+            adapt.IsEnabled = counts.Length != 0;
+            adapt.ToolTip = adapt.IsEnabled
+                ? "Check the selected count on each later view. Defaults to the largest repeated count. Click again to turn off."
+                : "Keep the same count of two or more visible in all six views.";
+            adapt.Margin = new Thickness(0, 0, 8, 4);
+            bar.Children.Add(adapt);
+            bar.Children.Add(studio.LivingButton("Dismiss", CloseTrialReview));
+
+            void ToggleAdjustment()
+            {
+                if (counts.Length == 0) return;
+                adjusting = !adjusting;
+                if (mode.SelectedIndex < 3)
+                    mode.SelectedIndex = 3 + Array.FindIndex(counts, c => c.Count == counts.Max(v => v.Count));
+                else SelectScenario();
+            }
 
             void Show()
             {
-                int i = choose.SelectedIndex, option = mode.SelectedIndex;
+                int i = choose.SelectedIndex, option = Scenario();
                 if (i < 0 || !cache.TryGetValue(option, out var views)) return;
                 var p = views[i];
+                if (p.adjustment is { } a)
+                {
+                    map.ShowPlan(a);
+                    split.Text = a.Split;
+                    totals.Text = $"x{a.count} · {views.Count(v => v.adjustment.Changed)} adjustments\n" + FieldStudy.Summary(views);
+                    info.Text = $"{a.Decision}\n{a.Estimate}\n{FieldStudy.NextCheck(views, i)}";
+                    help.Text = "Numbers mark the proposed groups. Each later view checks the previous formation before changing it. " +
+                        "Lower work is better. One observed count, no units used or damage predicted.";
+                    return;
+                }
                 if (option >= 3)
                 {
                     var q = p.capacity;
@@ -238,7 +269,9 @@ public sealed partial class StudioWindow
 
             async void SelectScenario()
             {
-                int option = mode.SelectedIndex;
+                if (mode.SelectedIndex < 3) adjusting = false;
+                adapt.Content = adjusting ? "Auto-adjust ✓" : "Auto-adjust";
+                int option = Scenario();
                 trialJob?.Cancel();
                 trialJob = null;
                 if (option < 0) return;
@@ -255,15 +288,20 @@ public sealed partial class StudioWindow
                     var result = await Task.Run(() =>
                     {
                         var token = owner.Token;
-                        var stock = option < 3 ? null : counts[option - 3];
-                        var first = FieldStudy.Rehearse(root, frames, false, stock, token);
+                        var stock = option < 3 ? null : counts[(option - 3) % counts.Length];
+                        var first = FieldStudy.Rehearse(root, frames, false, stock, token, option >= choices.Count);
                         var second = stock == null ? FieldStudy.Rehearse(root, frames, true, null, token) : null;
                         return (first, second);
                     }, owner.Token);
-                    if (trialJob != owner || trialReview.Content != body || mode.SelectedIndex != option) return;
+                    if (trialJob != owner || trialReview.Content != body || Scenario() != option) return;
                     if (GlobalStop(at)) { CloseTrialReview(); return; }
                     if (option < 3) { cache[1] = result.first; cache[2] = result.second; }
                     else cache[option] = result.first;
+                    if (option >= choices.Count)
+                    {
+                        int changed = Array.FindIndex(result.first, v => v.adjustment.Changed);
+                        if (changed >= 0) choose.SelectedIndex = changed;
+                    }
                     Show();
                     studio.logs.Record(OperationalEvent.GameXStudied);
                 }

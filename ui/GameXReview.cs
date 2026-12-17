@@ -18,14 +18,14 @@ public sealed partial class StudioWindow
 {
     sealed partial class GameXView
     {
-        void OpenReview()
+        void OpenReview(bool adjust)
         {
             if (owner.Armed || activeRun != null || scanning || studio.active != GameXPage) return;
             try
             {
                 var clips = PracticeReview.Read(PracticeReview.Location);
                 display?.Close();
-                var recorded = new LiveWindow(this, clips);
+                var recorded = new LiveWindow(this, clips, adjust);
                 display = recorded;
                 recorded.Closed += (_, _) => { if (display == recorded) display = null; };
                 recorded.Show();
@@ -41,13 +41,13 @@ public sealed partial class StudioWindow
         {
             // Playback has its own clock and drawing. It never dispatches a
             // GameXUpdate or writes to the live owner, practice ledger or queue.
-            void ShowClips(GameXView view, PracticeReview[][] clips, StackPanel body)
+            void ShowClips(GameXView view, PracticeReview[][] clips, StackPanel body, bool adjust)
             {
                 var mode = Label("RECORDING    /    STORED PLAN", 12, "Accent2");
                 var policy = new WrapPanel();
                 mode.VerticalAlignment = VerticalAlignment.Center;
-                policy.Children.Add(mode);
                 Space(body, policy, 0);
+                Space(body, mode, 0);
                 var sources = new WrapPanel();
                 AutomationProperties.SetName(sources, "Recorded scans");
                 Space(body, sources, 2);
@@ -65,11 +65,15 @@ public sealed partial class StudioWindow
                 Space(body, bar, 1);
                 var progress = Label("", 12, "Sub");
                 Space(body, progress, 3);
-                var fill = new Border { CornerRadius = new CornerRadius(2) };
-                fill.SetResourceReference(Border.BackgroundProperty, "Accent2");
-                var track = new Border { Height = 4, Child = fill, CornerRadius = new CornerRadius(2) };
-                track.SetResourceReference(Border.BackgroundProperty, "LivingLine");
-                Space(body, track, 6);
+                var track = new Slider
+                {
+                    Minimum = 1, Maximum = clip.Length, Value = 1,
+                    IsMoveToPointEnabled = true, IsSnapToTickEnabled = true,
+                    TickFrequency = 1, SmallChange = 1, LargeChange = 5,
+                    ToolTip = "Pick a frame to pause. Use the arrow keys to step through the plan."
+                };
+                AutomationProperties.SetName(track, "Recorded frame");
+                Space(body, track, 2);
 
                 var headline = Heading("", 19);
                 headline.TextWrapping = TextWrapping.Wrap;
@@ -96,11 +100,13 @@ public sealed partial class StudioWindow
                 var caption = Detail("Recorded geometry only. Circles mark proposals. No game input, verified lineup or battle result.", 12);
                 Space(body, caption, 6);
 
-                WindowTextReader.Comparison[] fresh = null, immediate = null, waiting = null;
+                WindowTextReader.Comparison[] fresh = null, immediate = null, waiting = null, adjusted = null;
+                bool Adapting() => adjusted != null && fresh == adjusted;
                 string comparison = "";
                 long elapsed = 0;
                 CancellationTokenSource job = null;
-                Button play = null, replan = null, step = null, timing = null;
+                Button play = null, replan = null, step = null, timing = null, adapt = null;
+                ComboBox amount = null;
                 play = view.studio.LivingButton("Pause", Toggle);
                 play.MinWidth = 78;
                 play.Margin = new Thickness(0, 0, 6, 4);
@@ -112,9 +118,24 @@ public sealed partial class StudioWindow
                 // The three labels must keep the same hit target while switching.
                 timing.MinWidth = 128;
                 timing.Margin = new Thickness(0, 0, 8, 2);
-                policy.Children.Insert(0, timing);
+                var amounts = new[] { 2, 12, 27, 60 };
+                amount = new ComboBox
+                {
+                    Width = 108, Margin = new Thickness(0, 0, 8, 2),
+                    ItemsSource = amounts.Select(n => $"Try x{n}").ToArray()
+                };
+                amount.SelectedIndex = 2;
+                AutomationProperties.SetName(amount, "Hypothetical group size");
+                amount.ToolTip = "Saved scans contain no troop counts. Pick a quantity to simulate.";
+                adapt = view.studio.LivingButton("Auto-adjust", Adjust, true);
+                adapt.Margin = new Thickness(0, 0, 8, 2);
+                adapt.ToolTip = "Check each plan on the next recorded view. Changes are proposals only.";
+                amount.SelectionChanged += (_, _) => { if (Adapting()) Adjust(); };
+                policy.Children.Add(adapt);
+                policy.Children.Add(amount);
+                policy.Children.Add(timing);
                 timing.ToolTip = "Check whether waiting one view before switching to a slower plan helps when a group stalls.";
-                replan = view.studio.LivingButton("Replan", Replan, true);
+                replan = view.studio.LivingButton("Replan", Replan);
                 replan.Margin = new Thickness(6, 0, 0, 4);
                 SetAction("Replan");
                 bar.Children.Add(replan);
@@ -140,7 +161,8 @@ public sealed partial class StudioWindow
                 {
                     job?.Cancel();
                     job = null;
-                    fresh = immediate = waiting = null;
+                    fresh = immediate = waiting = adjusted = null;
+                    track.IsEnabled = adapt.IsEnabled = amount.IsEnabled = true;
                     comparison = "";
                     timing.IsEnabled = true;
                     timing.Content = "Compare timing";
@@ -161,7 +183,7 @@ public sealed partial class StudioWindow
                 void CompareTiming()
                 {
                     if (job != null) return;
-                    if (waiting == null) { Calculate(true); return; }
+                    if (waiting == null || Adapting()) { Calculate(true); return; }
                     ShowPolicy(fresh != waiting);
                     StopAt(index);
                 }
@@ -188,7 +210,32 @@ public sealed partial class StudioWindow
                         "\nLower work is better. No game input or outcome.";
                 }
 
-                async void Calculate(bool compare)
+                void Adjust()
+                {
+                    if (job != null || amount.SelectedIndex < 0) return;
+                    Calculate(false, amounts[amount.SelectedIndex]);
+                }
+
+                void ShowAdjustment(WindowTextReader.Comparison[] plans, int count)
+                {
+                    fresh = adjusted = plans;
+                    SetAction("Stored plan");
+                    mode.Text = $"WHAT IF  /  x{count}   ·   {plans.Count(p => p?.adjustment?.Changed == true)} adjustments   ·   {elapsed} ms";
+                    timing.Content = "Compare timing";
+                    AutomationProperties.SetName(timing, "Compare timing");
+                    timing.ToolTip = "Return to percentage plans and compare when to switch.";
+                    step.Content = "Next change";
+                    AutomationProperties.SetName(step, "Next change");
+                    int first = Array.FindIndex(plans, p => p?.adjustment?.Changed == true);
+                    step.Visibility = first >= 0 ? Visibility.Visible : Visibility.Collapsed;
+                    caption.Text = FieldStudy.Summary(plans) +
+                        "\nLower work is better. Simulated quantity, estimated coverage. No input or score.";
+                    if (first < 0) first = Array.FindIndex(plans, p => p?.adjustment?.Lost == true);
+                    if (first < 0) first = Array.FindIndex(plans, p => p?.adjustment != null);
+                    StopAt(Math.Max(0, first));
+                }
+
+                async void Calculate(bool compare, int? count = null)
                 {
                     var selected = clip;
                     var root = view.studio.projectRoot;
@@ -196,10 +243,12 @@ public sealed partial class StudioWindow
                     timer.Stop();
                     clock.Reset();
                     play.IsEnabled = restart.IsEnabled = speed.IsEnabled = timing.IsEnabled = false;
+                    track.IsEnabled = adapt.IsEnabled = amount.IsEnabled = false;
                     step.Visibility = Visibility.Collapsed;
                     SetAction("Cancel");
                     mode.Text = "RECORDING    /    COMPARING";
                     headline.Text = "Calculating new routes…";
+                    caption.Text = "";
                     detail.Text = decision.Text = alternatives.Text = "";
                     Map.Show(null);
                     using var pending = new CancellationTokenSource();
@@ -209,15 +258,23 @@ public sealed partial class StudioWindow
                     {
                         var rows = await Task.Run(() =>
                         {
-                            var regular = baseline ?? FieldStudy.Run(root, selected, pending.Token);
+                            var regular = count.HasValue ? FieldStudy.Adjust(root, selected, count.Value, pending.Token)
+                                : baseline ?? FieldStudy.Run(root, selected, pending.Token);
                             var trial = compare ? FieldStudy.WaitForCover(root, selected, pending.Token) : null;
                             return (regular, trial);
                         }, pending.Token);
                         if (job != pending || pending.IsCancellationRequested || !IsVisible || clip != selected) return;
+                        elapsed = duration.ElapsedMilliseconds;
+                        if (count.HasValue)
+                        {
+                            if (!rows.regular.Any(p => p?.adjustment != null)) throw new InvalidDataException();
+                            ShowAdjustment(rows.regular, count.Value);
+                            view.studio.logs.Record(OperationalEvent.GameXStudied, durationMs: elapsed);
+                            return;
+                        }
                         immediate = rows.regular;
                         waiting = rows.trial;
                         if (compare) comparison = FieldStudy.Compare(immediate, waiting);
-                        elapsed = duration.ElapsedMilliseconds;
                         ShowPolicy(compare);
                         view.studio.logs.Record(OperationalEvent.GameXStudied, durationMs: elapsed);
                         int firstWait = compare ? Array.FindIndex(waiting, p => p?.Waited == true) : -1;
@@ -233,7 +290,7 @@ public sealed partial class StudioWindow
                         {
                             ShowPolicy(false);
                             StopAt(index);
-                            caption.Text = "Timing comparison unavailable. Showing the immediate plan.\n" + caption.Text;
+                            caption.Text = "Comparison unavailable. Showing the immediate plan.\n" + caption.Text;
                             return;
                         }
                         Reset();
@@ -246,6 +303,8 @@ public sealed partial class StudioWindow
                         {
                             job = null;
                             play.IsEnabled = restart.IsEnabled = speed.IsEnabled = timing.IsEnabled = true;
+                            track.IsEnabled = amount.IsEnabled = true;
+                            adapt.IsEnabled = !Adapting();
                         }
                     }
                 }
@@ -259,6 +318,15 @@ public sealed partial class StudioWindow
                     if (fresh != null)
                     {
                         var p = fresh[index];
+                        if (p?.adjustment is { } a)
+                        {
+                            Map.ShowPlan(a);
+                            headline.Text = a.Split;
+                            detail.Text = a.Estimate;
+                            decision.Text = a.Decision;
+                            alternatives.Text = FieldStudy.NextCheck(fresh, index);
+                            return;
+                        }
                         Map.Show(p?.diagram ?? f.Map.Select(row => new[] { row[0], row[1], row[2], row[3], 0 }).ToArray());
                         headline.Text = "Waiting for a stable view";
                         detail.Text = "Saved decisions withheld";
@@ -303,7 +371,7 @@ public sealed partial class StudioWindow
                     if (clock.IsRunning) clock.Restart();
                     while (index < clip.Length - 1 && clip[index + 1].Time <= position) index++;
                     Render();
-                    fill.RenderTransform = new ScaleTransform(position / clip.Last().Time, 1);
+                    track.Value = index + 1;
                     progress.Text = $"Frame {index + 1} / {clip.Length}     ·     {position / 1000:0.0} / {clip.Last().Time / 1000.0:0.0} s";
                     if (index == clip.Length - 1)
                     {
@@ -360,22 +428,35 @@ public sealed partial class StudioWindow
                     for (int offset = 1; offset <= fresh.Length; offset++)
                     {
                         int target = (index + offset) % fresh.Length;
-                        if (fresh[target]?.Revised != true && fresh[target]?.Waited != true) continue;
+                        if (Adapting() ? fresh[target]?.adjustment?.Changed != true :
+                            fresh[target]?.Revised != true && fresh[target]?.Waited != true) continue;
                         StopAt(target);
                         return;
                     }
                 }
 
+                track.ValueChanged += (_, e) =>
+                {
+                    int selected = (int)Math.Round(e.NewValue) - 1;
+                    if (job == null && selected != index && selected >= 0 && selected < clip.Length)
+                        StopAt(selected);
+                };
                 for (int i = 0; i < clips.Length; i++)
                 {
                     int slot = i;
                     var button = view.studio.LivingButton($"Scan {i + 1}  ·  {clips[i].Length} frames", () =>
                     {
                         if (clip == clips[slot]) return;
+                        bool useQuantity = Adapting();
                         Reset();
                         clip = clips[slot];
+                        index = 0;
+                        previous = -1;
+                        track.Value = 1;
+                        track.Maximum = clip.Length;
                         for (int j = 0; j < choices.Length; j++) choices[j].IsEnabled = j != slot;
-                        Start();
+                        if (useQuantity) Adjust();
+                        else Start();
                     });
                     choices[i] = button;
                     button.IsEnabled = i != 0;
@@ -386,7 +467,11 @@ public sealed partial class StudioWindow
                 speed.SelectionChanged += (_, _) => { if (speed.SelectedIndex >= 0) { Update(); rate = rates[speed.SelectedIndex]; } };
                 timer.Tick += (_, _) => Update();
                 Closed += (_, _) => { job?.Cancel(); job = null; timer.Stop(); clock.Reset(); };
-                Loaded += (_, _) => Start();
+                Loaded += (_, _) =>
+                {
+                    if (adjust) Adjust();
+                    else Start();
+                };
             }
         }
     }

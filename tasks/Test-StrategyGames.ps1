@@ -470,6 +470,24 @@ try{
         $estimate='{"reviewed":2,"shares":[90,0,0,10],"bearings":[5,0,0],"selected":[31,82],"single":[31,82],"beam":[31,82],"diagram":['+($drawing -join ',')+']}'
         $wire='{"digest":"'+$hash+'","estimates":[null,null,'+$estimate+']}'
         if($verify.Invoke($null,@($targetClip,$wire)).Count -ne 3){throw 'Missing offline comparison'}
+        # A hypothetical quantity must never masquerade as an observed stack.
+        # This response uses just one of the two legal cells and one held unit.
+        $adjusted=$estimate.Replace('"reviewed":2','"reviewed":2,"recovery":{"features":4,"held":0,"initial":0,"covered":0,"compared":1,"fallback":[0,0,0],"shares":[90,0,0,10],"work":[31,82]},"adjustment":{"count":2,"held":1,"groups":[1,0,0],"cells":[1,0,0],"bearings":[5,0,0],"solo":1,"compared":1,"chosen":[44,95,2]}')
+        $parse=$replan.GetMethod('Parse',$static)
+        $case='{"hypothetical_count":2,"recording":'+$payload+'}'
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{$key=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($case))).Replace('-','')}
+        finally{$sha.Dispose()}
+        $simulated=$wire.Replace($hash,$key).Replace($estimate,$adjusted)
+        if($parse.Invoke($null,@($targetClip,$simulated,$false,2)).Count -ne 3){throw 'Missing count rehearsal'}
+        Assert-Rejection {$verify.Invoke($null,@($targetClip,$wire.Replace($estimate,$adjusted)))}
+        foreach($forged in @(
+            $simulated.Replace('"count":2','"label":3,"count":2')
+            $simulated.Replace('"cells":[1','"cells":[3')
+            $simulated.Replace('"groups":[1','"groups":[2')
+            $simulated.Replace('"chosen":[44,95,2]','"chosen":[44,95,5]')
+            $simulated.Replace('"solo":1','"solo":1,"incoming":[44,95,2]')
+        )) {Assert-Rejection {$parse.Invoke($null,@($targetClip,$forged,$false,2))}}
         # The base can survive the recheck but yield to a reserve revision.
         $serializer=New-Object System.Web.Script.Serialization.JavaScriptSerializer
         $compareType=$asm.GetType('ReflexCore.Studio.WindowTextReader+Comparison',$true)
