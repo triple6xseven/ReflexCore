@@ -505,6 +505,42 @@ impl Watch {
         self.samples.push_back((source, bar.clone()));
     }
 
+    // Only the position comes from the previous observation. A prior
+    // quantity must never supply digits for a new frame.
+    pub(super) fn recent_slot(
+        &self,
+        packet: Packet,
+        pixels: &[u8],
+        word: &Label,
+        padding: u32,
+    ) -> Option<(u32, u32)> {
+        let (source, previous) = self.samples.back()?;
+        let row = self.row.as_ref()?;
+        let at = u64::try_from(packet.captured).ok()?;
+        if source.epoch != packet.generation
+            || source.seq >= packet.sequence
+            || source.stamp >= at
+            || source.w != packet.size.width as usize
+            || source.h != packet.size.height as usize
+            || at / 10_000 <= row.when
+            || at / 10_000 - row.when > GAP
+            || !(2..=32).contains(&row.items.len())
+        {
+            return None;
+        }
+        let bar = source.read_bar(pixels)?;
+        if !bar.compatible(previous) {
+            return None;
+        }
+        let w = packet.size.width;
+        row.items.iter().find_map(|&(slot, _, _)| {
+            let i = usize::from(slot);
+            let left = u32::from(*bar.rails.get(i.checked_sub(1)?)?) * w / 960;
+            let right = u32::from(*bar.rails.get(i)?) * w / 960;
+            (word.left >= left + padding && word.right + padding <= right).then_some((left, right))
+        })
+    }
+
     pub(super) fn clear_progress(&mut self) {
         self.turn = None;
         if let Some(row) = &mut self.row {

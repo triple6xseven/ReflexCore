@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Scout new village** can re-read a compact counter that Windows interpreted as letters. Scout checks the current digits in a previously tracked slot and waits for a second frame before reporting a drop.
+
 - **Scout new village** now deducts a repeated count drop from the previous limit and waits for the delay observed before the last meter rise. Hover over the estimate to see the drop, remaining limit and observed delay.
 
 - **Strategy Games → Scout new village** checks once for a newly opened window when the list is empty. Scout checks a revised reserve against two later readings of the same field. A stall can reopen a limited proposal. New progress withdraws it. **Stop observation** keeps the last three events for review. Unfamiliar fields remain read-only.
