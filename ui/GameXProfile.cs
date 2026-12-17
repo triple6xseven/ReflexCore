@@ -66,7 +66,7 @@ internal static class GameXProfile
         catch (FileNotFoundException) { return (Program, Digest); }
     }
 
-    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile)
+    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile, out bool villages)
     {
         foreach (var path in new[] { Folder, Program })
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
@@ -84,6 +84,8 @@ internal static class GameXProfile
             process = match.Groups[1].Value;
             binary = match.Groups[2].Value;
             exercises = new[] { match.Groups[3].Value, match.Groups[4].Value };
+            // This line is covered by the same signature and open handle as the worker.
+            villages = reader.ReadLine() == "# GX1 PrivateVillage/1";
             return file;
         }
         catch { file.Dispose(); throw; }
@@ -112,9 +114,9 @@ internal static class GameXProfile
         return binary.Length < 256L * 1024 * 1024 && Hash(binary) == digest;
     }
 
-    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile) Scan()
+    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages) Scan()
     {
-        using var file = Open(out var name, out var digest, out var exercises, out var profile);
+        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages);
         var choices = new List<VisionWindowSource>();
         foreach (var source in ObservationWindows.Choices())
             try
@@ -123,7 +125,7 @@ internal static class GameXProfile
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
                                        ArgumentException or IOException or UnauthorizedAccessException) { }
-        return (exercises, choices, profile);
+        return (exercises, choices, profile, villages);
     }
 
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
@@ -167,7 +169,9 @@ internal static class GameXProfile
         uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report)
     {
         cancel.ThrowIfCancellationRequested();
-        using var file = Open(out var name, out var digest, out var exercises, out var profile);
+        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages);
+        if (action == GameXAction.Random && (!villages || !nativeOnly || exercise != 0))
+            throw new InvalidDataException();
         if (expectedProfile != profile || !Matches(source, name, digest) || exercise < 0 || exercise > exercises.Length)
             throw new InvalidDataException();
         using var exclusive = new Mutex(true, @"Local\ReflexCore.SupervisedPractice", out var owns);
@@ -262,7 +266,7 @@ internal static class GameXProfile
     }
 }
 
-internal enum GameXAction { Check, Find, Open, Again, Plan, Play }
+internal enum GameXAction { Check, Find, Open, Again, Plan, Play, Random }
 
 internal sealed class GameXUpdate
 {
@@ -281,6 +285,7 @@ internal sealed class GameXContract
     readonly GameXAction action;
     readonly string prefix;
     readonly int selected;
+    readonly VillageContract village;
     bool thinking, planned, acting, watching, opening, early;
     int exercise, views, groups, applied, rows, chosen, widened;
     bool drawingOutline, hasOutline, routes;
@@ -296,6 +301,7 @@ internal sealed class GameXContract
     {
         this.action = action;
         this.selected = selected;
+        if (action == GameXAction.Random) village = new VillageContract();
         prefix = "GX1 " + token + " ";
     }
 
@@ -309,6 +315,17 @@ internal sealed class GameXContract
             if (!int.TryParse(parts[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out v[i]))
                 throw new InvalidDataException();
         bool Args(params int[] max) => v.Length == max.Length && !v.Where((n, i) => n < 0 || n > max[i]).Any();
+        if (village != null)
+        {
+            if (!NativeOnly || selected != 0) throw new InvalidDataException();
+            if (kind == "blocked" || phase == 4)
+            {
+                var status = village.Read(kind, v);
+                Complete = kind is "blocked" or "done";
+                return status;
+            }
+            if (kind != "phase") throw new InvalidDataException();
+        }
         if (reconnecting && kind is not ("resumed" or "blocked") ||
             phase is > 0 and < 4 && kind is not ("phase" or "blocked") ||
             map != null && kind is not ("row" or "blocked") ||
@@ -325,7 +342,7 @@ internal sealed class GameXContract
                 {
                     1 => "Checking the private session…",
                     2 => "Preparing vision and control…",
-                    3 => "Capturing the practice window…",
+                    3 => "Capturing the selected window…",
                     _ => "Recognizing the current screen…"
                 };
                 break;
@@ -343,6 +360,10 @@ internal sealed class GameXContract
                     action is GameXAction.Find or GameXAction.Open or GameXAction.Play:
                 scrolls = v[0];
                 text = $"Looking for {(v[1] == 1 ? "earlier" : "later")} entries   ·   Scroll {scrolls}/12   ·   Checking the list";
+                break;
+            case "armyReady" when phase == 4 && screen == null && action == GameXAction.Check && Args(60) && v[0] >= 2:
+                screen = "armyReady";
+                text = $"My Army  ·  {v[0]} units in the leading stack. Choose Random village for one private match.";
                 break;
             case "village": case "tabs": case "practice": case "target": case "field": case "result":
                 bool named = kind is "target" or "field" or "result";

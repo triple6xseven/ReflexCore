@@ -40,7 +40,7 @@ public sealed partial class StudioWindow
         readonly StudioWindow studio;
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
-        readonly Button refresh, stop, scout, testVillage, tryAdjustment;
+        readonly Button refresh, stop, scout, testVillage, tryAdjustment, random;
         readonly List<Button> actions = new();
         readonly TextBlock target = Heading("Looking for the practice window…", 19);
         readonly TextBlock state = Detail("", 14);
@@ -54,6 +54,7 @@ public sealed partial class StudioWindow
         readonly TextBlock signal = Detail("", 12);
         readonly TextBlock earlier = Detail("", 12);
         readonly TextBlock saved = Detail("");
+        readonly TextBlock villageLog = Detail("");
         readonly TextBlock attempts = Detail("");
         readonly TextBlock receipt = Detail("", 12);
         PracticeAttempt[] recent = Array.Empty<PracticeAttempt>();
@@ -76,7 +77,7 @@ public sealed partial class StudioWindow
             this.studio = studio;
             var top = new StackPanel { Margin = new Thickness(16, 12, 16, 12) };
             var title = new DockPanel();
-            var badge = Label("PRIVATE PRACTICE", 11, "Accent2");
+            var badge = Label("PRIVATE SIMULATION", 11, "Accent2");
             DockPanel.SetDock(badge, Dock.Right);
             title.Children.Add(badge);
             title.Children.Add(target);
@@ -95,6 +96,13 @@ public sealed partial class StudioWindow
             top.Children.Add(row);
 
             var startBar = new WrapPanel();
+            random = studio.LivingButton("Random village", () => Start(GameXAction.Random), true);
+            random.Margin = new Thickness(0, 0, 8, 5);
+            random.Visibility = Visibility.Collapsed;
+            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and the displayed in-game gold. Rust selects entries and checks the remaining units.";
+            AutomationProperties.SetAutomationId(random, "Random village");
+            AutomationProperties.SetHelpText(random, (string)random.ToolTip);
+            startBar.Children.Add(random);
             Add(startBar, "Scan & Battle", GameXAction.Play, "Discover the window, resume an idle session if needed, scan and play one practice.", true);
             stop = studio.LivingButton("Stop", Stop);
             stop.Margin = new Thickness(0, 0, 14, 5);
@@ -133,7 +141,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             top.Children.Add(state);
-            top.Children.Add(Detail("Scan & Battle controls supported practice. Move the mouse or press Esc to stop. Scout and Test only observe.", 12));
+            top.Children.Add(Detail("Move the mouse or press Esc to stop. Scan & Battle is for practice. Scout and Test only observe.", 12));
             var header = studio.LivingCard(top);
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
@@ -178,6 +186,9 @@ public sealed partial class StudioWindow
             cards.Children.Add(right);
             content.Children.Add(cards);
 
+            villageLog.Margin = new Thickness(12, 9, 12, 0);
+            villageLog.Visibility = Visibility.Collapsed;
+            content.Children.Add(villageLog);
             var records = Block("Practice history on this PC");
             AutomationProperties.SetName(attempts, "Local solo attempt statistics");
             attempts.SetBinding(AutomationProperties.HelpTextProperty, new System.Windows.Data.Binding("Text") { Source = attempts });
@@ -247,6 +258,7 @@ public sealed partial class StudioWindow
             tryAdjustment.IsEnabled = review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
             scout.IsEnabled = testVillage.IsEnabled = free && profile != null &&
                 (windows.SelectedItem is VisionWindowSource || windows.Items.Count == 0);
+            random.IsEnabled = scout.IsEnabled && random.Visibility == Visibility.Visible;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
@@ -354,6 +366,7 @@ public sealed partial class StudioWindow
 
         void Results()
         {
+            RefreshVillageLog();
             try
             {
                 string path = PracticeRecord.Location;
@@ -377,6 +390,21 @@ public sealed partial class StudioWindow
             {
                 readings = Array.Empty<PracticeRecord>();
                 saved.Text = "Local history unavailable. Check the existing results file before saving more readings.";
+            }
+        }
+
+        void RefreshVillageLog()
+        {
+            try
+            {
+                string recentVillages = VillageRecord.Summary(VillageRecord.Location);
+                villageLog.Text = "Recent private villages on this PC\n" + recentVillages;
+                villageLog.Visibility = recentVillages.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+            catch (Exception ex) when (BrowserCheckError(ex))
+            {
+                villageLog.Text = "Private village history is unavailable. Existing records were kept.";
+                villageLog.Visibility = Visibility.Visible;
             }
         }
 
@@ -451,6 +479,7 @@ public sealed partial class StudioWindow
         {
             if (scanning || activeRun != null || owner.Armed) return;
             profile = null;
+            random.Visibility = Visibility.Collapsed;
             scanning = true;
             int choice = exercise.SelectedIndex;
             windows.ItemsSource = exercise.ItemsSource = null;
@@ -461,7 +490,8 @@ public sealed partial class StudioWindow
             try
             {
                 var found = await Task.Run(GameXProfile.Scan);
-                target.Text = "Solo training";
+                target.Text = found.Villages ? "Random village & practice" : "Solo training";
+                random.Visibility = found.Villages ? Visibility.Visible : Visibility.Collapsed;
                 names = found.Exercises;
                 profile = found.Profile;
                 exercise.ItemsSource = new[] { "Auto-detect" }.Concat(names).ToArray();
@@ -469,6 +499,7 @@ public sealed partial class StudioWindow
                 windows.ItemsSource = found.Windows;
                 windows.SelectedIndex = found.Windows.Count == 1 ? 0 : -1;
                 ResetWindow();
+                if (found.Villages) state.Text = "Random village starts one ordinary private battle from home or My Army. Uses the current army and in-game gold.";
                 if (found.Windows.Count == 0) state.Text = "Open the practice window, then choose Scout new village to follow it live.";
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or
@@ -525,7 +556,7 @@ public sealed partial class StudioWindow
             }
             if (update.Kind is "thinking" or "executing" or "watching" or "widen" or "ended")
                 timing.Text = update.Text;
-            if (update.Kind is "field" or "village" or "result" or "target" or "practice" or "tabs")
+            if (update.Kind is "field" or "village" or "result" or "target" or "practice" or "tabs" or "armyReady")
             {
                 lastScreen = update.Kind;
                 screen.Text = update.Exercise == 0 ? update.Text : $"{NameOf(update.Exercise)} · {update.Text}";
@@ -587,7 +618,9 @@ public sealed partial class StudioWindow
 
         void Start(GameXAction action)
         {
-            int choice = exercise.SelectedIndex;
+            bool village = action == GameXAction.Random;
+            if (village && !random.IsEnabled) return;
+            int choice = village ? 0 : exercise.SelectedIndex;
             if (activeRun != null || scanning || owner.Armed || studio.active != GameXPage || choice < 0) return;
             if (windows.SelectedItem == null && windows.Items.Count > 0) return;
             try
@@ -595,7 +628,7 @@ public sealed partial class StudioWindow
                 var mark = action is GameXAction.Check or GameXAction.Plan ? 0 : GameXProfile.InputMark();
                 bool adapt = !fast.On && action is (GameXAction.Plan or GameXAction.Play) &&
                     new PracticeForecast(null, false, recent, readings, requests).PreferRust(profile, choice);
-                Execute(owner.Begin(action, choice, fast.On || adapt, profile, mark));
+                Execute(owner.Begin(action, choice, village || fast.On || adapt, profile, mark));
             }
             catch (Exception ex) when (BrowserCheckError(ex))
             {
@@ -610,6 +643,9 @@ public sealed partial class StudioWindow
             var run = operation.Stop;
             var id = operation.Id;
             var action = operation.Action;
+            bool village = action == GameXAction.Random;
+            string villageScore = null;
+            bool settledScore = false;
             var source = windows.SelectedItem as VisionWindowSource;
             bool input = action is not (GameXAction.Check or GameXAction.Plan);
             var attempt = operation.Attempt;
@@ -620,6 +656,7 @@ public sealed partial class StudioWindow
             int issue = 90;
             bool recoverScan = false;
             var requested = DateTime.UtcNow;
+            var record = village ? new VillageRecord(id, requested, operation.Profile) : null;
             var clock = operation.Clock;
             Buttons();
             long lastEvent = -1, lastScan = -1;
@@ -648,7 +685,7 @@ public sealed partial class StudioWindow
             screen.Text = "Checking…";
             outcome.Text = "No new result";
             timing.Text = action == GameXAction.Play ? "Waiting for a reading." : "Local history is shown below.";
-            steps.Text = "Checking the practice session.";
+            steps.Text = village ? "Checking the private simulator and army." : "Checking the practice session.";
             summary.Text = "";
             DrawField();
             ResetChoices();
@@ -657,6 +694,7 @@ public sealed partial class StudioWindow
             bool hasPlan = false, fullMap = false;
             lastScreen = null;
             plan.Text = action is GameXAction.Plan or GameXAction.Play ? "Waiting for a fresh field." : "This request uses no model.";
+            if (village) plan.Text = "Rust  ·  Waiting for a new field";
             studio.logs.Record(OperationalEvent.GameXRequested, id);
             var terminal = OperationalEvent.GameXWithheld;
 
@@ -665,13 +703,45 @@ public sealed partial class StudioWindow
                 if (activeRun != run || run.IsCancellationRequested) return;
                 operation.Observe(update);
                 lastEvent = clock.ElapsedMilliseconds;
-                if (update.Kind is "board" or "outline") lastScan = lastEvent;
+                record?.Observe(update, lastEvent);
+                if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;
                 if (update.Kind == "widen") lastScan = -1;
                 signal.Text = "Just updated";
-                hasPlan |= update.Kind is "plan" or "ranked";
-                fullMap |= update.Kind == "board";
+                hasPlan |= update.Kind is "plan" or "ranked" or "approach";
+                fullMap |= update.Kind is "board" or "approach";
                 forecast?.Observe(update, lastEvent);
                 if (forecast != null) earlier.Text = forecast.Text;
+                if (village && update.Kind != "phase")
+                {
+                    if (update.Kind == "villageScore") { villageScore = update.Text; return; }
+                    var v = update.Numbers;
+                    presentation.Observe(update);
+                    display?.Present(presentation);
+                    state.Text = update.Text;
+                    lastScreen = "private";
+                    screen.Text = "Random village";
+                    switch (update.Kind)
+                    {
+                        case "navigation": case "army": case "search": case "survey": case "reconnect": case "resumed":
+                            steps.Text = update.Text;
+                            break;
+                        case "scanInfo":
+                            timing.Text = update.Text;
+                            break;
+                        case "approach":
+                            DrawField(update.Map);
+                            steps.Text = $"{v[1]} entry points  ·  {v[2]:N0} candidates  ·  {v[3] / 1000.0:0.0} ms in Rust";
+                            plan.Text = update.Text;
+                            studio.logs.Record(OperationalEvent.GameXRanked, id);
+                            break;
+                        case "deployed": summary.Text = update.Text; break;
+                        case "response": earlier.Text = update.Text; break;
+                        case "reinforced": case "monitor": timing.Text = update.Text; break;
+                        case "meter": outcome.Text = update.Text; break;
+                    }
+                    if (update.Kind is not ("meter" or "survey" or "scanInfo")) Note(update.Text);
+                    return;
+                }
                 ShowProgress(update, id, input);
                 if (adapted && update.Kind == "ranked")
                     plan.Text += "\nRust selected from history · Better results in three matched pairs for this exercise.";
@@ -725,12 +795,17 @@ public sealed partial class StudioWindow
                 if (result.Kind == "blocked")
                 {
                     issue = result.Numbers[0];
-                    final = action == GameXAction.Check ? $"GX-{issue:00} · {result.Text}" : result.Text;
+                    final = action == GameXAction.Check || village ? $"GX-{issue:00} · {result.Text}" : result.Text;
                     recoverScan = result.ReaderUnavailable;
                 }
                 else
                 {
                     issue = 0;
+                    if (village && villageScore != null)
+                    {
+                        outcome.Text = villageScore;
+                        settledScore = true;
+                    }
                     if (result.Numbers.Length > 0)
                     {
                         operation.FinishReading(result);
@@ -745,6 +820,7 @@ public sealed partial class StudioWindow
                         GameXAction.Open or GameXAction.Again => "Field ready. Choose Plan only or Scan & Battle.",
                         GameXAction.Check => "Screen checked. No input sent.",
                         GameXAction.Plan => "Plan ready. Nothing deployed.",
+                        GameXAction.Random => result.Text,
                         _ => "Attempt complete. Control released."
                     };
                 }
@@ -787,13 +863,18 @@ public sealed partial class StudioWindow
                     if (lastScreen == "field" && !fullMap) steps.Text = final;
                     else if (lastScreen == null) steps.Text = "No field reading.";
                     if (!hasPlan && action is (GameXAction.Plan or GameXAction.Play)) plan.Text = "No strategy selected.";
-                    if (reading == null) outcome.Text = run.IsCancellationRequested ? "Stopped" : "Could not continue";
+                    if (reading == null && !village) outcome.Text = run.IsCancellationRequested ? "Stopped" : "Could not continue";
                     if (fullMap || lastScreen != "field") summary.Text = string.IsNullOrEmpty(summary.Text) ? final :
                         summary.Text + Environment.NewLine + final;
                 }
                 try
                 {
                     owner.Settle(operation, issue);
+                    if (record != null)
+                    {
+                        record.Save(VillageRecord.Location, run.IsCancellationRequested ? 5 : issue);
+                        RefreshVillageLog();
+                    }
                     if (reading != null) Results();
                     if (attempt != null)
                     {
@@ -812,7 +893,7 @@ public sealed partial class StudioWindow
                     forecast.Finish(reading, run.IsCancellationRequested || issue != 0);
                     earlier.Text = forecast.Text;
                 }
-                presentation.End(run.IsCancellationRequested, reading?.Kind == PracticeRecord.Evidence.Final,
+                presentation.End(run.IsCancellationRequested, settledScore || reading?.Kind == PracticeRecord.Evidence.Final,
                     terminal == OperationalEvent.GameXFinished);
                 display?.Present(presentation);
                 state.Text = final;
