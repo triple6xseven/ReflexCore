@@ -126,6 +126,32 @@ struct Follow {
     expected: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     interim_probe: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous_offer: Option<LastOffer>,
+}
+
+// One measured counter, one outstanding limit. A count change can consume
+// headroom without establishing who acted or what caused a meter change.
+#[derive(Clone, Copy, Debug, Serialize)]
+struct LastOffer {
+    frame: u64,
+    limit: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    first_gain_ms: Option<u16>,
+}
+
+impl LastOffer {
+    fn available(self, spent: u16, age: u64) -> u16 {
+        // Use the last observed settling time for this counter. The new
+        // five-second assessment always supersedes the earlier envelope.
+        if self
+            .first_gain_ms
+            .is_some_and(|delay| age < u64::from(delay))
+        {
+            return 0;
+        }
+        self.limit.saturating_sub(spent)
+    }
 }
 
 // A checkpoint belongs to a single unchanged remainder. Freeze it at the
@@ -142,6 +168,20 @@ pub(super) struct Reserve {
     probe: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
     response: Option<Response>,
+}
+
+impl Reserve {
+    // Match the amount visible in Scout, including the wait between checks.
+    // An expired assessment is unknown, not an observed zero.
+    fn current_limit(self) -> Option<u16> {
+        let response = self.response?;
+        if response.later.is_none()
+            && u64::from(self.change.age_ms - self.elapsed_ms) > REASSESS + (LATEST - HORIZON)
+        {
+            return None;
+        }
+        Some(response.active.unwrap_or(self.probe.min(response.revised)))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -297,9 +337,24 @@ struct Turn {
     last: Reading,
     improved_at: u64,
     checked_at: u64,
+    first_gain_ms: Option<u16>,
+    previous_offer: Option<LastOffer>,
+    issued: Option<LastOffer>,
 }
 
 impl Turn {
+    fn offer_at(&self, age: u64) -> Option<LastOffer> {
+        let issued = self.issued?;
+        if self.checked_at < HORIZON {
+            return (age < HORIZON).then_some(issued);
+        }
+        let checkpoint = self.checkpoint.as_ref()?;
+        let (_, checked, _) = checkpoint.check?;
+        let settled = checkpoint.response?.later.is_some();
+        (age < HORIZON + DISPLAY && (settled || age <= checked + REASSESS + (LATEST - HORIZON)))
+            .then_some(issued)
+    }
+
     fn start(
         seq: u64,
         (caption, before): Reading,
@@ -329,6 +384,9 @@ impl Turn {
             last: sample,
             improved_at: 0,
             checked_at: 0,
+            first_gain_ms: None,
+            previous_offer: None,
+            issued: None,
         }
     }
 
@@ -337,6 +395,7 @@ impl Turn {
         let (next, elapsed_ms, after) = *self.first.get_or_insert((seq, at, value));
         if value > self.last.1 {
             self.improved_at = at;
+            self.first_gain_ms.get_or_insert(at as u16);
         }
         self.last = sample;
         self.checked_at = at;
@@ -355,16 +414,33 @@ impl Turn {
         } else {
             ("wait", 0)
         };
-        let interim_probe = self
+        let previous_offer = self.previous_offer.filter(|_| at < HORIZON);
+        let mut interim_probe = self
             .checkpoint
             .as_ref()
             .filter(|_| at < HORIZON && probe > 0 && value > self.at_change)
             .map(|plan| limit(plan.goal, self.at_change, value, probe));
+        if let Some(prior) = previous_offer.filter(|_| probe > 0) {
+            interim_probe = Some(
+                interim_probe
+                    .unwrap_or(probe)
+                    .min(prior.available(spent, at)),
+            );
+        }
+        let offered = interim_probe.unwrap_or(probe);
+        // A wait following an earlier limit is a hold, not permission to
+        // forget the cap if the count drops again before the review.
+        let limited = probe > 0 || previous_offer.is_some() || self.issued.is_some();
+        self.issued = (at < HORIZON && limited).then_some(LastOffer {
+            frame: seq,
+            limit: offered,
+            first_gain_ms: self.first_gain_ms,
+        });
         if let Some(plan) = self.checkpoint.as_mut().filter(|_| at < HORIZON) {
             plan.previous = Some(Offer {
                 frame: seq,
                 age_ms: at as u16,
-                probe: interim_probe.unwrap_or(probe),
+                probe: offered,
             });
         }
         Follow {
@@ -380,6 +456,7 @@ impl Turn {
             goal: self.checkpoint.as_ref().map(|plan| plan.goal),
             expected: self.checkpoint.as_ref().and_then(|plan| plan.expected),
             interim_probe,
+            previous_offer,
         }
     }
 }
@@ -571,14 +648,13 @@ impl Watch {
             .enumerate()
             .filter(|(_, (a, b))| a != b);
         if let Some((i, (a, b))) = changes.next() {
-            self.notice = None;
-            self.turn = None;
+            let previous = self.notice.take().zip(self.turn.take());
             if a.1 <= b.1 || changes.next().is_some() {
                 return None;
             }
             let support = if i == 0 { 1 } else { 0 };
-            // A new drop gets a new observation window. Carry only the
-            // original protection, never the prior gain or recommendation.
+            // A new drop gets a new observation window. Keep the opening
+            // floor independently of any short-lived limit below.
             if let Some((slot, plan)) = old.carry {
                 if slot == i {
                     origin = Some(plan);
@@ -595,6 +671,18 @@ impl Watch {
                 _ => old.reading.zip(reading).and_then(|(prior, value)| {
                     let mut turn = Turn::start(seq, prior, value, remaining, old.prior_gain)?;
                     turn.held = origin.map_or(0, |plan| plan.held);
+                    // The preceding measured row must itself have supplied
+                    // the offer. Never reach across a missing or stale read.
+                    turn.previous_offer = previous.and_then(|((start, note), last)| {
+                        let age = now.checked_sub(start)?;
+                        let issued = last.offer_at(age)?;
+                        (usize::from(note.label) == i
+                            && last.last == prior
+                            && last.held == turn.held
+                            && start + last.checked_at == old.when
+                            && issued.frame < seq)
+                            .then_some(issued)
+                    });
                     Some(turn)
                 }),
             };
@@ -639,6 +727,13 @@ impl Watch {
         }
         if let (Some(turn), Some((_, value))) = (&mut self.turn, reading) {
             context.reserve = turn.checkpoint.as_mut()?.observe(seq, value, note);
+            if let Some(last) = context.reserve.and_then(Reserve::current_limit) {
+                turn.issued = Some(LastOffer {
+                    frame: seq,
+                    limit: last,
+                    first_gain_ms: turn.first_gain_ms,
+                });
+            }
         }
         None
     }
@@ -773,6 +868,54 @@ fn reserve_decision_uses_only_a_later_observation_of_the_same_remainder() {
 }
 
 #[test]
+fn a_new_drop_uses_only_unspent_headroom_and_waits_for_observed_lag() {
+    let caption = [(3, 5), (3, 6)];
+    for (spent, lag, early, settled) in [
+        (4, Some(3250), 0, 2),
+        (4, Some(1250), 2, 2),
+        (4, None, 2, 2),
+        (6, None, 0, 0),
+        (7, None, 0, 0),
+    ] {
+        let mut turn = Turn::start(40, (caption, 32), (caption, 32), 160_000, None).unwrap();
+        turn.previous_offer = Some(LastOffer {
+            frame: 38,
+            limit: 6,
+            first_gain_ms: lag,
+        });
+        let mut read = |seq, age| turn.observe(seq, age, (caption, 32), spent, 12 - spent);
+        assert!(read(41, 500).interim_probe.is_none());
+        read(42, 1400);
+        assert_eq!(read(43, 2100).interim_probe, Some(early));
+        assert_eq!(read(44, 3250).interim_probe, Some(settled));
+        read(45, 4300);
+        let next = read(46, 5000);
+        assert!(next.previous_offer.is_none() && next.interim_probe.is_none());
+        assert_eq!(next.probe, (12 - spent) / 2);
+    }
+}
+
+#[test]
+fn a_burst_during_a_hold_cannot_renew_the_previous_limit() {
+    let hud = ([(3, 5), (3, 6)], 34);
+    let mut second = Turn::start(30, hud, hud, 140_000, None).unwrap();
+    second.previous_offer = Some(LastOffer {
+        frame: 29,
+        limit: 0,
+        first_gain_ms: Some(3500),
+    });
+    second.observe(31, 400, hud, 4, 8);
+    let mut third = Turn::start(32, hud, hud, 139_000, None).unwrap();
+    assert!(second.offer_at(HORIZON).is_none());
+    third.previous_offer = second.offer_at(800);
+    third.observe(33, 1000, hud, 2, 6);
+    let flat = third.observe(34, 2100, hud, 2, 6);
+    assert_eq!(flat.probe, 2);
+    assert_eq!(flat.interim_probe, Some(0));
+    assert_eq!(flat.previous_offer.unwrap().frame, 31);
+}
+
+#[test]
 fn reserve_review_never_backfills_a_gap_or_releases_the_opening_floor() {
     let caption = [(4, 1), (4, 2)];
     for (budget, held, delay, issued) in [
@@ -807,11 +950,13 @@ fn reserve_review_never_backfills_a_gap_or_releases_the_opening_floor() {
         }
         let start = tick(18, 5100, 32).unwrap();
         assert_eq!(start.response.is_some(), budget > 7750);
+        assert_eq!(start.current_limit(), (budget > 7750).then_some(0));
         tick(19, 5600, 32);
         tick(20, 6300, 32);
         tick(21, 7000, 32);
         let at = tick(22, 5100 + delay, 32).unwrap();
         assert_eq!(at.response.and_then(|r| r.active), issued);
+        assert_eq!(at.current_limit(), issued);
         let last = tick(23, 8250, 32).unwrap();
         assert_eq!(last.response.and_then(|r| r.active), issued);
     }

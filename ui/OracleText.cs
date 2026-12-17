@@ -379,13 +379,19 @@ public sealed partial class StudioWindow
                     {
                         notedFollow = check.next;
                         string source = note.opening == null ? "Count" : note.opening.prior.HasValue ? "Same counter" : "Opening";
-                        Note($"{source} {note.before} → {left} · Next {check.at_change}% → {check.after}%");
+                        string budget = check.previous_offer is { } priorOffer ? $" · Prior limit {priorOffer.limit}" : "";
+                        Note($"{source} {note.before} → {left} · Next {check.at_change}% → {check.after}%{budget}");
                     }
                     int probe = review?.CurrentLimit ?? check.interim_probe ?? check.probe;
+                    int spent = note.before - left;
                     string action = check.advice switch
                     {
                         "done" => "Stop planning · HUD at 100%",
                         "review" when probe > 0 => $"Test up to {probe} · Keep {left - probe}",
+                        "review" when check.previous_offer is { } past && spent >= past.limit =>
+                            $"Keep {left} · No allowance left",
+                        "review" when check.previous_offer?.first_gain_ms > note.age_ms =>
+                            $"Wait · Prior gain at {check.previous_offer.first_gain_ms / 1000.0:0.0}s",
                         "wait" when review == null => $"Wait · Keep {left} available",
                         _ => $"Keep {left} in reserve"
                     };
@@ -394,7 +400,8 @@ public sealed partial class StudioWindow
                         headline = CheckReserve(review, ref action);
                     else if (check.goal.HasValue)
                     {
-                        if (check.interim_probe.HasValue) headline += $" · Now {context.meter.Percent}%";
+                        if (check.interim_probe.HasValue && check.previous_offer == null)
+                            headline += $" · Now {context.meter.Percent}%";
                         headline += $" · 5s goal {check.goal}%";
                     }
                     if (note.opening != null)
@@ -410,7 +417,14 @@ public sealed partial class StudioWindow
                     if (check.goal.HasValue)
                         forecast.ToolTip += $"\nPace needed for 100% in the local budget gives a five-second goal of {check.goal}%." +
                             (check.expected is int expected ? $" The prior trend projected {expected}%." : " No completed prior trend.");
-                    if (check.interim_probe.HasValue)
+                    if (check.previous_offer is { } offer)
+                    {
+                        forecast.ToolTip += $"\nLast limit {offer.limit} · Count down {spent} · At most {Math.Max(0, offer.limit - spent)} left from that proposal.";
+                        if (offer.first_gain_ms is int delay)
+                            forecast.ToolTip += $" The last meter rose after {delay} ms.";
+                        forecast.ToolTip += "\nWait for the later of two seconds or that first rise time, up to the new five-second check. The count alone does not confirm an action.";
+                    }
+                    else if (check.interim_probe.HasValue)
                         forecast.ToolTip += $"\nEarly limit {probe} of {check.probe} after progress. Waiting for the five-second reading.";
                     if (review != null)
                         forecast.ToolTip += $"\nChecked at {review.elapsed_ms} ms. Only a shortfall can justify another proposal." + ReserveDetail(review) +

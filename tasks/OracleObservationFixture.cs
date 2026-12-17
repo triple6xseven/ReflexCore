@@ -33,7 +33,7 @@ static partial class OracleObservationFixture
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (Stage is >= 10 and <= 19)
+            if (Stage is >= 10 and <= 20)
             {
                 // Independent anonymous geometry. No real window, game asset
                 // or imported observation is used to manufacture a proposal.
@@ -64,10 +64,10 @@ static partial class OracleObservationFixture
                     e.Graphics.DrawString(Stage == 11 ? "My Army   Saved" : preview ? "Battle starts in" : "Battle ends in",
                         title, System.Drawing.Brushes.White, 365, 18);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 102, 470, 58, 52);
-                    e.Graphics.DrawString(Stage is 16 or 17 or 18 ? "x2" : Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
+                    e.Graphics.DrawString(Stage is 16 or 17 or 18 ? "x2" : Stage == 20 ? "x10" : Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 282, 470, 58, 52);
                     e.Graphics.DrawString(Stage == 16 ? "x2" : "x27", slot, System.Drawing.Brushes.White, 289, 480);
-                    if (Stage is >= 13 and <= 15 or 18 or 19)
+                    if (Stage is >= 13 and <= 15 or 18 or 19 or 20)
                     {
                         e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 712, 350, 248, 92);
                         e.Graphics.DrawString("Overall Damage", title, System.Drawing.Brushes.White, 723, 352);
@@ -122,6 +122,7 @@ static partial class OracleObservationFixture
                 case "slow": field.Stage = 15; break;
                 case "remaining": field.Stage = 18; break;
                 case "gain": field.Stage = 19; break;
+                case "spend": field.Stage = 20; break;
                 case "next": field.Stage = 2; field.ClientSize = new System.Drawing.Size(488, 268); break;
                 case "prompt": field.Stage = 3; break;
                 case "first-count": field.Stage = 4; break;
@@ -711,22 +712,31 @@ static partial class OracleObservationFixture
                     history.Text.IndexOf("2s recheck", StringComparison.Ordinal) == history.Text.LastIndexOf("2s recheck", StringComparison.Ordinal),
                     "Missing withdrawal or repeated decision");
                 responseChecked = true;
+                // A new drop after a withdrawal must not immediately open
+                // another two units when the meter pauses at the same value.
+                Require(held < 10, "The opening floor would mask the prior limit");
+                child.StandardInput.WriteLine("spend");
+                await Until(() => live.Text.Contains("Bar change  x12 → x10") &&
+                    live.Text.Contains("Same counter · Next view 34% → 34%") &&
+                    live.Text.Contains("Keep 10 · No allowance left") && !live.Text.Contains("Test up to") &&
+                    live.ToolTip is string limit && limit.Contains("Last limit 0 · Count down 2"),
+                    "A second drop silently renewed an already closed offer");
                 child.StandardInput.WriteLine("remaining");
-                await Until(() => live.Text.Contains("Bar change  x12 → x2") &&
+                await Until(() => live.Text.Contains("Bar change  x10 → x2") &&
                     live.Text.Contains("Same counter · Next view 34% → 34%") &&
                     !live.Text.Contains("Progress resumed") && !live.Text.Contains("2s recheck") &&
                     live.ToolTip is string follow && follow.Contains("from the opening reserve") &&
                     !follow.Contains("No earlier HUD value"),
                     "A second drop lost the opening reserve or reused the first response");
-                Require(history.Text.Contains("Same counter 12 → 2"), "The next drop was missing from the timeline");
+                Require(history.Text.Contains("Same counter 10 → 2"), "The next drop was missing from the timeline");
                 continuedChecked = true;
             }
             catch (TimeoutException ex) { throw new Exception(live.Text + " | " + live.ToolTip, ex); }
             string beforeStop = history.Text;
             Click("Stop observation");
             Stopped();
-            Require(history.IsVisible && history.Text == beforeStop && history.Text.Contains("2s recheck") &&
-                history.Text.Contains("Progress resumed") && history.Text.Contains("Same counter 12 → 2") &&
+            Require(history.IsVisible && history.Text == beforeStop && history.Text.Contains("Progress resumed") &&
+                history.Text.Contains("Same counter 12 → 10") && history.Text.Contains("Same counter 10 → 2") &&
                 !live.IsVisible, "Stopping displaced a decision or left an active proposal");
             // Return the generated surface to the small red client used by
             // the independent restart, navigation and global Stop checks.

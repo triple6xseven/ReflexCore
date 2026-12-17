@@ -593,6 +593,27 @@ try{
             Replace('"expected":37','"expected":37,"interim_probe":2')
         $early=$serializer.Deserialize($earlyWire,$readingType)
         if(!$check.Invoke($early.field.context,@($early,960,540))){throw 'Missing early limit'}
+        # A visible six-unit limit followed by a drop of four can leave two.
+        # Bind it to the last observed frame even when a different limit
+        # would be internally consistent in the new message alone.
+        $carryWire=$earlyWire.Replace('"x12"','"x8"').Replace('"before":27','"before":12').
+            Replace('"seen":10,"next":11,"before":20','"seen":21,"next":22,"before":30').
+            Replace('"32%"','"30%"').Replace('"age_ms":4000','"age_ms":2400').
+            Replace('"quiet_ms":2500','"quiet_ms":2400').Replace('"battle_ms":166000','"battle_ms":163000').
+            Replace('"probe":6','"probe":4').Replace('"expected":37','"previous_offer":{"frame":20,"limit":6}')
+        $carry=$envelope.Deserialize(('{"reading":'+$carryWire+'}'),$messageType).reading
+        $carry.spatial.boundary='compared'
+        $id=0
+        foreach($a in $carry.spatial.anchors){$a.first=5;$a.ordinal=++$id}
+        $carry.spatial.anchors[2].first=21
+        if(!$check.Invoke($carry.field.context,@($carry,960,540))){throw 'Missing unspent limit'}
+        $history=[Activator]::CreateInstance($historyType,$true)
+        $bind.Invoke($history,@((Read-ReserveFrame 4300),20L,4300L))
+        Assert-Rejection {$bind.Invoke($history,@($carry,26L,7001L))}
+        $carry.field.context.change.follow.previous_offer.frame=19
+        Assert-Rejection {$bind.Invoke($history,@($carry,26L,7000L))}
+        $carry.field.context.change.follow.previous_offer.frame=20
+        $bind.Invoke($history,@($carry,26L,7000L))
         # No progress value was visible before the opening. The changed count is new,
         # its companion predates the preview, and the saved reserve limits use.
         $openingWire=$earlyWire.Replace('{"seen":6},{"seen":6},{"seen":6},{"seen":6},',
@@ -610,6 +631,9 @@ try{
         $linked=$serializer.Deserialize($linkedWire,$readingType)
         if(!$check.Invoke($linked.field.context,@($linked,960,540))){throw 'Missing later reserve check'}
         foreach($unsafe in @(
+            $carryWire.Replace('"interim_probe":2','"interim_probe":4')
+            $carryWire.Replace('"limit":6','"limit":6,"first_gain_ms":3100')
+            $carryWire.Replace('"limit":6','"limit":7')
             $linkedWire.Replace('"prior":10','"prior":8')
             $linkedWire.Replace('"prior":10','"prior":16')
             $linkedWire.Replace('"before":29,','')
