@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Test new village** opens a checked plan automatically for a counter seen across all six views. **Next change** steps through revisions. Use **What if** to try a different count on the same field without sending input. **Scout** keeps the next confirmed reading beside its five-second check in the local timeline.
+
 - **Scout new village** now checks a five-second progress target after a count drops. It can reduce a proposed follow-up or keep the entire reserve. **Try Auto-adjust** lets you change group size in one click and compare plans at the same frame.
 
 - **Strategy Games → Try Auto-adjust** opens a saved field, marks the size of each group and pauses at a plan change. **Test new village → Auto-adjust** uses one repeated count from the captured field. **Scout new village** checks the next confirmed HUD reading after a visible count drops and revises a reserve suggestion. All three are read-only.

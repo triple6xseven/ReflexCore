@@ -121,7 +121,7 @@ public sealed partial class StudioWindow
                 // The three labels must keep the same hit target while switching.
                 timing.MinWidth = 128;
                 timing.Margin = new Thickness(0, 0, 8, 2);
-                foreach (int count in new[] { 2, 12, 27, 60 })
+                foreach (int count in FieldStudy.Simulations)
                 {
                     var option = view.studio.LivingButton($"x{count}", () =>
                     {
@@ -255,13 +255,7 @@ public sealed partial class StudioWindow
                     caption.Text = FieldStudy.Summary(plans) +
                         "\nLower work is better. Simulated quantity, estimated coverage. No input or score.";
                     if (sameView) { StopAt(index); return; }
-                    // Start at the earliest switch that can be checked in both
-                    // directions. Never select by the result of that check.
-                    int paired = Array.FindIndex(plans, p => p?.adjustment is { incoming: not null, displaced: not null });
-                    if (paired > 0) first = paired - 1;
-                    if (first < 0) first = Array.FindIndex(plans, p => p?.adjustment?.Lost == true);
-                    if (first < 0) first = Array.FindIndex(plans, p => p?.adjustment != null);
-                    StopAt(Math.Max(0, first));
+                    StopAt(FieldStudy.FirstDecision(plans));
                 }
 
                 async void Calculate(bool compare, int? count = null)

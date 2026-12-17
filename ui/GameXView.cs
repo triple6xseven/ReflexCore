@@ -67,6 +67,7 @@ public sealed partial class StudioWindow
         CancellationTokenSource activeRun => owner.Active?.Stop;
         string profile;
         bool scanning;
+        bool pendingTrial;
         string lastScreen;
         string[] names = Array.Empty<string>();
 
@@ -104,9 +105,9 @@ public sealed partial class StudioWindow
             scout.ToolTip = "Start on the army screen. Watch the opening, the next reading after a count drops and a five-second reserve check. No game input.";
             AutomationProperties.SetAutomationId(scout, "Scout new village");
             startBar.Children.Add(scout);
-            testVillage = studio.LivingButton("Test new village", () => Scout(null, true));
+            testVillage = studio.LivingButton("Test new village", TestVillage);
             testVillage.Margin = scout.Margin;
-            testVillage.ToolTip = "Capture six fresh views, then choose Auto-adjust for a repeated count. No game input.";
+            testVillage.ToolTip = "Test six views. Automatically adjust the largest stable count and check it on the next view. No game input.";
             startBar.Children.Add(testVillage);
             Add(startBar, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
             Add(startBar, "Scan only", GameXAction.Check, "Read this window once. If the private reader cannot start after session verification, Scout checks the same window for up to six seconds. No game input or model.");
@@ -244,11 +245,42 @@ public sealed partial class StudioWindow
             free &= ReferenceEquals(scroll.Content, content);
             UpdateGrant(free);
             tryAdjustment.IsEnabled = review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
-            testVillage.IsEnabled = scout.IsEnabled = free && profile != null && windows.SelectedItem is VisionWindowSource;
+            scout.IsEnabled = free && profile != null && windows.SelectedItem is VisionWindowSource;
+            testVillage.IsEnabled = scout.IsEnabled || free && profile != null && windows.Items.Count == 0;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
-            stop.IsEnabled = owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
+            stop.IsEnabled = pendingTrial || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
                 (windows.SelectedItem != null || windows.Items.Count == 0);
+        }
+
+        // The simulator may have opened after the page. Only discover a
+        // missing source on demand. Never substitute for a stale selection.
+        async void TestVillage()
+        {
+            if (studio.active != GameXPage || activeRun != null || owner.Armed || scanning || profile == null) return;
+            if (windows.Items.Count == 0)
+            {
+                var since = DateTime.UtcNow;
+                pendingTrial = true;
+                await RefreshProfile();
+                if (!pendingTrial) return;
+                pendingTrial = false;
+                Buttons();
+                if (studio.active != GameXPage || studio.WindowState == WindowState.Minimized ||
+                    !studio.IsVisible || profile == null) return;
+                if (File.GetLastWriteTimeUtc(Path.Combine(studio.projectRoot, "data", "bridge", "global-stop.signal")) >= since)
+                {
+                    state.Text = "Test cancelled by global stop.";
+                    return;
+                }
+                if (windows.SelectedItem == null)
+                {
+                    state.Text = windows.Items.Count == 0 ? "Open the practice window, then choose Test new village." :
+                        "Choose one practice window to test.";
+                    return;
+                }
+            }
+            Scout(null, true);
         }
 
         void Scout() => Scout(null);
@@ -414,7 +446,9 @@ public sealed partial class StudioWindow
             }
         }
 
-        async void Refresh()
+        async void Refresh() => await RefreshProfile();
+
+        async Task RefreshProfile()
         {
             if (scanning || activeRun != null || owner.Armed) return;
             profile = null;
@@ -456,6 +490,7 @@ public sealed partial class StudioWindow
 
         internal void Stop()
         {
+            pendingTrial = false;
             if (!owner.Armed && (activeRun == null || activeRun.IsCancellationRequested)) return;
             owner.Cancel();
             state.Text = activeRun != null ? "Releasing control…" : "Bridge permission cancelled. No attempt started.";

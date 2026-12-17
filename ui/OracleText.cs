@@ -88,7 +88,7 @@ public sealed partial class StudioWindow
         readonly CheckBox counters = new() { Content = "Small counters", Visibility = Visibility.Collapsed };
         WindowTextReader reader;
         bool readerFailed;
-        long notedReserve;
+        long notedFollow, notedReserve;
         VisionFrameInfo drawn;
         readonly List<WindowTextReader.Word> shown = new();
 
@@ -315,7 +315,14 @@ public sealed partial class StudioWindow
                     context.battle_ms > frame.AgeMilliseconds)
                 {
                     int left = int.Parse(reader.Result.labels[note.label-1].text.Substring(1), CultureInfo.InvariantCulture);
-                    int probe = review?.probe ?? check.probe;
+                    // A revised plan must not erase the first independent read.
+                    // Keep the numeric observation only in this window's timeline.
+                    if (notedFollow != check.next)
+                    {
+                        notedFollow = check.next;
+                        Note($"Count {note.before} → {left} · Next {check.at_change}% → {check.after}%");
+                    }
+                    int probe = review?.probe ?? check.interim_probe ?? check.probe;
                     string action = check.advice switch
                     {
                         "done" => "Stop planning · HUD at 100%",
@@ -336,13 +343,19 @@ public sealed partial class StudioWindow
                             Note($"5s check · Goal {check.goal}% · Read {review.observed}%");
                         }
                     }
-                    else if (check.goal.HasValue) headline += $" · 5s goal {check.goal}%";
+                    else if (check.goal.HasValue)
+                    {
+                        if (check.interim_probe.HasValue) headline += $" · Now {context.meter.Percent}%";
+                        headline += $" · 5s goal {check.goal}%";
+                    }
                     forecast.Text = $"{headline}   ·   {action} (estimate)\n" + forecast.Text;
                     forecast.ToolTip += $"\nHUD before change {check.before}%, at change {check.at_change}%, next confirmed view {check.after}% after {check.elapsed_ms} ms." +
                         "\nAfter two flat seconds, consider at most half the balance, capped at the last drop. A new gain keeps the reserve. No input sent.";
                     if (check.goal.HasValue)
                         forecast.ToolTip += $"\nPace needed for 100% in the local budget gives a five-second goal of {check.goal}%." +
                             (check.expected is int expected ? $" The prior trend projected {expected}%." : " No completed prior trend.");
+                    if (check.interim_probe.HasValue)
+                        forecast.ToolTip += $"\nEarly limit {probe} of {check.probe} after progress. Waiting for the five-second reading.";
                     if (review != null)
                         forecast.ToolTip += $"\nChecked at {review.elapsed_ms} ms. At {context.meter.Percent}%, scale the flat-time limit ({check.probe}) by the share still missing." +
                             "\nA change in the reading does not identify which group caused it.";
@@ -391,7 +404,7 @@ public sealed partial class StudioWindow
         {
             reader?.Dispose();
             reader = null;
-            notedReserve = 0;
+            notedFollow = notedReserve = 0;
             ClearBoxes();
             if (reset)
             {

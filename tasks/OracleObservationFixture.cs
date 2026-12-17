@@ -291,7 +291,8 @@ static partial class OracleObservationFixture
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
         bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false, trialLayoutPending = false;
         bool followChecked = false, adaptiveChecked = false, reserveChecked = false;
-        long adaptiveMs = -1;
+        bool automaticChecked = false, whatIfChecked = false;
+        long adaptiveMs = -1, automaticMs = -1;
         int? frozenPercent = null;
         int coverage = 0;
         Canvas outlines = null;
@@ -500,7 +501,9 @@ static partial class OracleObservationFixture
                     "No change to the reserve after real progress caught the goal");
                 // Compact mode exposes this through Frame details until comparison stops.
                 string timeline = history.Text;
-                Require(timeline.Contains("5s check · Goal 32% · Read ") &&
+                Require(timeline.Contains("Count 27 → 12 · Next 30% → 30%") &&
+                    timeline.IndexOf("Count 27", StringComparison.Ordinal) == timeline.LastIndexOf("Count 27", StringComparison.Ordinal) &&
+                    timeline.Contains("5s check · Goal 32% · Read ") &&
                     timeline.IndexOf("5s check", StringComparison.Ordinal) == timeline.LastIndexOf("5s check", StringComparison.Ordinal),
                     "Expected one five-second receipt on this source");
                 reserveChecked = true;
@@ -544,7 +547,7 @@ static partial class OracleObservationFixture
             Require(read.IsChecked == true && routes.IsChecked == true && !routes.IsEnabled &&
                 Named<CheckBox>("Light on dark").IsChecked == true, "Field test did not activate route comparison");
             var status = Named<TextBlock>("Observation status");
-            Require(!history.Text.Contains("5s check"), "New test reused an earlier assessment");
+            Require(!history.Text.Contains("5s check") && !history.Text.Contains("Count 27"), "New test reused an earlier assessment");
             try { await Until(() => !stop.IsEnabled, "Field test did not finish six views"); }
             catch (TimeoutException ex)
             {
@@ -564,16 +567,26 @@ static partial class OracleObservationFixture
             trialMs = clock.ElapsedMilliseconds - trialStart;
             var totals = Named<TextBlock>("Next view comparison");
             var views = Named<ComboBox>("Test view");
+            var mode = Named<ComboBox>("Opening scenario");
+            var evidence = Named<TextBlock>("Opening evidence");
+            await Until(() => totals.Text.StartsWith("x27 · 0 adjustments") || mode.SelectedIndex == 0,
+                "The stable field did not open a decision");
+            automaticMs = clock.ElapsedMilliseconds - trialStart;
+            Require(mode.SelectedIndex == 4 && views.SelectedIndex == 4 && evidence.Text.Contains("Kept") &&
+                evidence.Text.Contains("Next view · Work") && !stop.IsEnabled,
+                "No automatic later check on the largest stable count: " + evidence.Text);
+            automaticChecked = true;
+            mode.SelectedIndex = 0;
+            views.SelectedIndex = 5;
             Require(views.Items.Count == 6 && views.SelectedIndex == 5 && totals.Text.Contains("Next views vs fixed") &&
                 totals.Text.Contains("4 tied") && totals.Text.Contains("0 unavailable"), "Static field was not an equal comparison: " + totals.Text);
             views.SelectedIndex = 0;
             Require(Tree(window).OfType<TextBlock>().Any(x => x.Text.Contains("First view in this sample")),
                 "Could not inspect the initial proposal");
 
-            var mode = Named<ComboBox>("Opening scenario");
-            var evidence = Named<TextBlock>("Opening evidence");
             string[] choices = mode.Items.Cast<string>().ToArray();
-            Require(choices.SequenceEqual(new[]{"As observed","Replan now","Wait one view","Only x2","Only x27"}),
+            Require(choices.SequenceEqual(new[]{"As observed","Replan now","Wait one view","Only x2","Only x27",
+                "What if x2","What if x12","What if x27","What if x60"}),
                 "Check repeated quantities and their order: " + string.Join(", ", choices));
             long studyStart = clock.ElapsedMilliseconds;
             mode.SelectedIndex = 3;
@@ -599,18 +612,29 @@ static partial class OracleObservationFixture
             mode.SelectedIndex = 4;
             await Until(() => totals.Text.StartsWith("x27 only") || mode.SelectedIndex == 0, "Second stack did not finish");
             Require(mode.SelectedIndex == 4 && evidence.Text.Contains("feasible plan"), "Second stack was not bound");
-            studyStart = clock.ElapsedMilliseconds;
             Click("Auto-adjust");
-            await Until(() => totals.Text.Contains("Next work vs single") || mode.SelectedIndex == 0,
-                "No adaptive result");
             Require(totals.Text.Contains("x27 · 0 adjustments") && evidence.Text.Contains("Kept") &&
                 evidence.Text.Contains("patches") && evidence.Text.Contains("Next view · Work") &&
                 views.SelectedIndex == 3, "Stable groups or their later score were lost: " + evidence.Text);
-            adaptiveMs = clock.ElapsedMilliseconds - studyStart;
+            string observed = evidence.Text;
+            mode.SelectedIndex = 7;
+            await Until(() => totals.Text.StartsWith("What if · x27") || mode.SelectedIndex == 0,
+                "Simulated study unavailable");
+            Require(mode.SelectedIndex == 7 && views.SelectedIndex == 3 && observed == evidence.Text &&
+                Tree(window).OfType<TextBlock>().Any(x => x.Text.Contains("Simulated quantity. No counter used.")),
+                "Measured and simulated quantities were conflated or changed plans");
+            mode.SelectedIndex = 8;
+            Click("Auto-adjust");
+            await Task.Delay(150);
+            Require(mode.SelectedIndex == 4 && totals.Text.StartsWith("x27 ·") && evidence.Text == observed &&
+                !stop.IsEnabled, "An old simulation replaced the observed counter");
+            whatIfChecked = true;
             views.SelectedIndex = 5;
             Require(evidence.Text.Contains("No later observation"), "Last proposal was credited without a later view");
+            studyStart = clock.ElapsedMilliseconds;
             mode.SelectedIndex = 3;
             await Until(() => totals.Text.StartsWith("x2 · 0 adjustments") || mode.SelectedIndex == 0, "Adaptive switch failed");
+            adaptiveMs = clock.ElapsedMilliseconds - studyStart;
             Require(totals.Text.Contains("5 tied") && totals.Text.Contains("0 unavailable"),
                 "Single available unit and solo route did not agree");
             Click("Auto-adjust");
@@ -650,7 +674,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

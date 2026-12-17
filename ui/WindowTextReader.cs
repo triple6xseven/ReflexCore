@@ -368,6 +368,13 @@ internal sealed class WindowTextReader : IDisposable
             public int probe { get; set; } = -1;
             public int? goal { get; set; }
             public int? expected { get; set; }
+            public int? interim_probe { get; set; }
+
+            internal int PaceLimit(int target, int value)
+            {
+                int required = target - at_change;
+                return required <= 0 ? -1 : (probe * Math.Max(0, target - value) + required - 1) / required;
+            }
 
             internal bool ValidFor(FieldMeter meter, BarChange change, int left, int remaining)
             {
@@ -383,8 +390,10 @@ internal sealed class WindowTextReader : IDisposable
                     if (at_change >= 100 || budget is <= 5650 or > 180000 ||
                         needed != at_change + ((100 - at_change) * 5000 + budget - 1) / budget ||
                         expected is int forecast && (forecast < at_change || forecast > 100)) return false;
+                    if (interim_probe is int interim && (change.age_ms >= 5000 || probe <= 0 ||
+                        meter.Percent <= at_change || interim != PaceLimit(needed, meter.Percent))) return false;
                 }
-                else if (expected.HasValue) return false;
+                else if (expected.HasValue || interim_probe.HasValue) return false;
                 return advice switch
                 {
                     "done" => meter.Percent == 100 && probe == 0,
@@ -423,8 +432,7 @@ internal sealed class WindowTextReader : IDisposable
             int value = r.field.context.meter.Percent;
             if (value > observed && f.quiet_ms >= change.age_ms - elapsed_ms ||
                 value == observed && f.quiet_ms < change.age_ms - elapsed_ms) return false;
-            int required = target - f.at_change;
-            return required > 0 && probe == (f.probe * Math.Max(0, target - value) + required - 1) / required;
+            return probe >= 0 && probe == f.PaceLimit(target, value);
         }
     }
 

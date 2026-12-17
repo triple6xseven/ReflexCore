@@ -58,6 +58,8 @@ struct Follow {
     goal: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     expected: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    interim_probe: Option<u16>,
 }
 
 // A checkpoint belongs to a single unchanged remainder. Freeze it at the
@@ -92,6 +94,14 @@ impl Checkpoint {
         })
     }
 
+    // Never suggest spending against progress that has already arrived.
+    // Using this bound early does not settle the five-second observation.
+    fn limit(&self, base: u8, value: u8, probe: u16) -> u16 {
+        let needed = u32::from(self.goal - base);
+        let deficit = u32::from(self.goal.saturating_sub(value));
+        (u32::from(probe) * deficit).div_ceil(needed) as u16
+    }
+
     fn observe(&mut self, seq: u64, value: u8, change: Change) -> Option<Reserve> {
         let age = u64::from(change.age_ms);
         let follow = change.follow?;
@@ -102,15 +112,13 @@ impl Checkpoint {
         // Compare with the flat-time policy on this SAME observation. Keep
         // every unit on pace, otherwise risk at most the still-missing share.
         // A later gain can cancel or shrink the suggestion, never a new debit.
-        let needed = u32::from(self.goal - follow.at_change);
-        let deficit = u32::from(self.goal.saturating_sub(value));
-        let probe = (u32::from(follow.probe) * deficit).div_ceil(needed);
+        let probe = self.limit(follow.at_change, value, follow.probe);
         Some(Reserve {
             change,
             checked,
             elapsed_ms: elapsed as u16,
             observed,
-            probe: probe as u16,
+            probe,
         })
     }
 }
@@ -181,6 +189,11 @@ impl Turn {
             probe,
             goal: self.checkpoint.as_ref().map(|plan| plan.goal),
             expected: self.checkpoint.as_ref().and_then(|plan| plan.expected),
+            interim_probe: self
+                .checkpoint
+                .as_ref()
+                .filter(|_| at < HORIZON && probe > 0 && value > self.at_change)
+                .map(|plan| plan.limit(self.at_change, value, probe)),
         }
     }
 }
@@ -388,14 +401,19 @@ fn the_same_drop_changes_the_unspent_amount_only_after_a_fresh_check() {
     for (outcome, probe) in [(30, 6), (31, 4), (32, 2), (33, 0), (35, 0)] {
         let mut t = turn(Some(7));
         assert!(evaluate(&mut t, 9, 400, 30).is_none());
-        for seq in 10..=13 {
+        for seq in 10..=12 {
             assert!(evaluate(&mut t, seq, (seq - 9) * 1000, outcome).is_none());
         }
+        let early = t.observe(13, 4000, (caption, outcome), 15, 12);
+        assert_eq!(early.interim_probe, (outcome > 30).then_some(probe));
+        assert_eq!(early.probe, 6);
+        assert!(t.checkpoint.as_ref().unwrap().check.is_none());
         let verdict = evaluate(&mut t, 14, 5100, outcome).unwrap();
         let initial = verdict.change.follow.unwrap();
         assert_eq!((initial.next, initial.after), (9, 30));
         assert_eq!((initial.goal, initial.expected), (Some(33), Some(37)));
         assert_eq!(initial.probe, 6);
+        assert!(initial.interim_probe.is_none());
         assert_eq!(verdict.probe, probe);
         let again = evaluate(&mut t, 15, 6050, 40).unwrap();
         assert_eq!(
