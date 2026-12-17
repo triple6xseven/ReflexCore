@@ -722,8 +722,12 @@ static partial class OracleObservationFixture
                 continuedChecked = true;
             }
             catch (TimeoutException ex) { throw new Exception(live.Text + " | " + live.ToolTip, ex); }
+            string beforeStop = history.Text;
             Click("Stop observation");
             Stopped();
+            Require(history.IsVisible && history.Text == beforeStop && history.Text.Contains("2s recheck") &&
+                history.Text.Contains("Progress resumed") && history.Text.Contains("Same counter 12 → 2") &&
+                !live.IsVisible, "Stopping displaced a decision or left an active proposal");
             // Return the generated surface to the small red client used by
             // the independent restart, navigation and global Stop checks.
             child.StandardInput.WriteLine("next");
@@ -732,6 +736,8 @@ static partial class OracleObservationFixture
         if (recognize) Require(read.IsChecked != true && outlines.Children.Count == 0 && words.Text.Length == 0 && locations.Text.Length == 0 && !locations.IsVisible, "Text reader remained active");
         Click("Start observation");
         await Until(Red, "No restart");
+        Require(!history.Text.Contains("2s recheck") && !history.Text.Contains("Same counter") &&
+            !history.Text.Contains("Progress resumed"), "A restarted session retained the previous decisions");
         Click("Overview");
         Stopped();
         Click("Project Oracle");

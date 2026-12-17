@@ -62,7 +62,9 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
-Select your private practice window and choose **Scout new village** to open Project Oracle on that window. Open the field in your simulator. Studio waits on the army screen. On a clear field the overlay marks the observed boundary with dashes, visible patches with dots and proposed approaches with rings. Hover over the estimate for the halfway comparison and the slowest case. Choose **Stop** to end observation. Scouting cannot start a match or deploy units.
+Open the private practice window on the army screen. In **Strategy Games**, choose **Scout new village**. If the window list is empty, the button checks once for a newly opened window. If several are available, select one yourself. Studio checks the selected window again before starting. An outdated selection requires **Refresh windows**.
+
+Open the field in your simulator. In **Project Oracle**, the overlay marks an observed boundary with dashes, visible patches with dots and proposed approaches with rings. Hover over the estimate for the halfway comparison and the slowest case. Choose **Stop observation** to review the last three events after a reserve decision, including in compact windows. The image and current proposal clear immediately. Selecting another source or starting again clears the timeline. Scouting cannot start a match or deploy units.
 
 **What to watch.** On English screens, Scout can pick up an army menu or search, then a preparation caption. It shows a local time estimate only after observing that transition and a field edge. It counts from the previous observation and leaves a 1.5-second margin. Attaching late supplies no new timer. A running caption, replay, result or interruption retires the opening. Start a new observation for a new session.
 

@@ -156,7 +156,7 @@ public sealed partial class StudioWindow
         {
             // In a short window give the projection the three diagnostic
             // lines. The current frame still exposes them on hover.
-            bool compact = compare.IsChecked == true && studio.oracleHost.ActualHeight < 680;
+            bool compact = session != null && compare.IsChecked == true && studio.oracleHost.ActualHeight < 680;
             geometry.Visibility = resources.Visibility = timeline.Visibility =
                 compact ? Visibility.Collapsed : Visibility.Visible;
             frame.ToolTip = compact ? "Frame details" : null;
