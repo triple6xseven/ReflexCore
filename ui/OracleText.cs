@@ -320,7 +320,7 @@ public sealed partial class StudioWindow
                     if (notedFollow != check.next)
                     {
                         notedFollow = check.next;
-                        string source = note.opening == null ? "Count" : "Opening";
+                        string source = note.opening == null ? "Count" : note.opening.prior.HasValue ? "Same counter" : "Opening";
                         Note($"{source} {note.before} → {left} · Next {check.at_change}% → {check.after}%");
                     }
                     int probe = review?.probe ?? check.interim_probe ?? check.probe;
@@ -349,11 +349,14 @@ public sealed partial class StudioWindow
                         if (check.interim_probe.HasValue) headline += $" · Now {context.meter.Percent}%";
                         headline += $" · 5s goal {check.goal}%";
                     }
-                    if (note.opening != null) headline = "Opening · " + headline;
+                    if (note.opening != null)
+                        headline = (note.opening.prior.HasValue ? "Same counter · " : "Opening · ") + headline;
                     forecast.Text = $"{headline}   ·   {action} (estimate)\n" + forecast.Text;
-                    string basis = note.opening is { } start
+                    string basis = note.opening is { prior: null } start
                         ? $"Opening read · No earlier HUD value. Keep up to {start.held} from the preview reserve. First battle reading {check.at_change}%"
                         : $"HUD before change {check.before}%, at change {check.at_change}%";
+                    if (note.opening is { prior: not null } origin)
+                        basis = $"Same counter · Keep {Math.Min(left, origin.held)} from the opening reserve. " + basis;
                     forecast.ToolTip += $"\n{basis}, next confirmed view {check.after}% after {check.elapsed_ms} ms." +
                         "\nAfter two flat seconds, consider at most half the balance, capped at the last drop. A new gain keeps the reserve. No input sent.";
                     if (check.goal.HasValue)

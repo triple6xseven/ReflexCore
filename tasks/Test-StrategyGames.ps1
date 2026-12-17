@@ -518,7 +518,19 @@ try{
             Replace('"probe":6','"probe":3').Replace('"expected":37,','').Replace('"interim_probe":2','"interim_probe":1')
         $opening=$serializer.Deserialize($openingWire,$readingType)
         if(!$check.Invoke($opening.field.context,@($opening,960,540))){throw 'Missing opening assessment'}
+        # A later drop needs the original slot, a distinct change and a
+        # measured prior percentage. At the reserve there is no spare count.
+        $linkedWire=$openingWire.Replace('"x12"','"x9"').Replace('"before":27','"before":12').
+            Replace('"first":9','"first":16').Replace('"held":9','"held":9,"prior":10').
+            Replace('"seen":10,"next":11','"seen":17,"next":18,"before":29').
+            Replace('"advice":"review","probe":3','"advice":"hold","probe":0').Replace(',"interim_probe":1','')
+        $linked=$serializer.Deserialize($linkedWire,$readingType)
+        if(!$check.Invoke($linked.field.context,@($linked,960,540))){throw 'Missing later reserve check'}
         foreach($unsafe in @(
+            $linkedWire.Replace('"prior":10','"prior":8')
+            $linkedWire.Replace('"prior":10','"prior":16')
+            $linkedWire.Replace('"before":29,','')
+            $linkedWire.Replace('"advice":"hold","probe":0','"advice":"review","probe":3')
             $openingWire.Replace('"frame":8','"frame":9')
             $openingWire.Replace('"first":3','"first":9')
             $openingWire.Replace('"held":9','"held":10')

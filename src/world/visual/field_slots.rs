@@ -55,6 +55,8 @@ struct Opening {
 struct Origin {
     frame: u64,
     held: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prior: Option<u64>,
 }
 
 impl Opening {
@@ -82,6 +84,9 @@ impl Opening {
 
 struct Row {
     when: u64,
+    // Preserve the floor only for the same measured interval. The row
+    // outlives the displayed advice, never a broken strip or new source.
+    carry: Option<(usize, Origin)>,
     reading: Option<Reading>,
     prior_gain: Option<u8>,
     // Interval number, quantity, word identity. Intervals are internal to this strip.
@@ -302,10 +307,12 @@ impl Watch {
             plan: Origin {
                 frame: source.seq,
                 held: stock.held,
+                prior: None,
             },
             selected,
             row: Row {
                 when: source.stamp / 10_000,
+                carry: None,
                 reading: None,
                 prior_gain: None,
                 items,
@@ -432,6 +439,7 @@ impl Watch {
             .row
             .replace(Row {
                 when: now,
+                carry: None,
                 prior_gain: context.meter.as_ref().and_then(|m| m.previous_gain()),
                 items,
                 reading,
@@ -449,7 +457,7 @@ impl Watch {
                 origin = Some(open.plan);
                 Some(open.row)
             })?;
-        let row = self.row.as_ref()?;
+        let row = self.row.as_mut()?;
         let mut changes = old
             .items
             .iter()
@@ -463,12 +471,25 @@ impl Watch {
                 return None;
             }
             let support = if i == 0 { 1 } else { 0 };
+            // A new drop gets a new observation window. Carry only the
+            // original protection, never the prior gain or recommendation.
+            if let Some((slot, plan)) = old.carry {
+                if slot == i {
+                    origin = Some(plan);
+                }
+            }
+            row.carry = origin.map(|mut plan| {
+                plan.prior = Some(seq);
+                (i, plan)
+            });
             self.turn = match (origin, reading) {
-                (Some(plan), Some(value)) => {
+                (Some(plan), Some(value)) if plan.prior.is_none() => {
                     Some(Turn::begin(seq, None, value, remaining, None, plan.held))
                 }
                 _ => old.reading.zip(reading).and_then(|(prior, value)| {
-                    Turn::start(seq, prior, value, remaining, old.prior_gain)
+                    let mut turn = Turn::start(seq, prior, value, remaining, old.prior_gain)?;
+                    turn.held = origin.map_or(0, |plan| plan.held);
+                    Some(turn)
                 }),
             };
             self.notice = Some((
@@ -483,6 +504,8 @@ impl Watch {
                     follow: None,
                 },
             ));
+        } else {
+            row.carry = old.carry;
         }
         let (at, mut note) = self.notice?;
         if now - at >= HORIZON + DISPLAY {

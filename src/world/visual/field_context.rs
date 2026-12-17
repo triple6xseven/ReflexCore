@@ -502,10 +502,43 @@ mod tests {
             let later = read(3700, false, next, two);
             assert_eq!(later["follow"]["probe"], 3);
             assert_eq!(later["follow"]["next"], 1900);
-            // Losing the anchor cancels the comparison even inside the
-            // longer count window. No substitution on the next stable read.
-            assert!(read(4600, false, next, two).is_null());
-            assert!(read(4900, false, next, two).is_null());
+            // The first decision must expire without freeing the protected
+            // units while the same counter and independent anchor stay visible.
+            for ms in (4100..=12100).step_by(400) {
+                read(ms, false, next, two);
+            }
+            assert!(read(12300, false, "x9", two).is_null());
+            let second_drop = read(12500, false, "x9", two);
+            assert_eq!(second_drop["before"], 12);
+            assert!(second_drop["follow"].is_null());
+            read(12700, false, "x9", two);
+            for ms in (13100..=14300).step_by(400) {
+                read(ms, false, "x9", two);
+            }
+            let protected = read(14500, false, "x9", two);
+            assert_eq!(protected["follow"]["probe"], 0);
+            assert_eq!(protected["follow"]["advice"], "hold");
+            assert_eq!(protected["follow"]["next"], 12700);
+            assert_eq!(protected["follow"]["before"], 23);
+            assert_eq!(protected["opening"]["prior"], 1650);
+            assert_eq!(protected["opening"]["held"], 9);
+
+            // Reaching the reserve is not a reason to forget its original
+            // size. A later lower count still cannot authorize more spending.
+            read(14700, false, "x8", two);
+            read(14900, false, "x8", two);
+            let third = read(15100, false, "x8", two);
+            assert_eq!(third["opening"]["prior"], 12500);
+            assert_eq!(third["follow"]["advice"], "hold");
+
+            // A different slot must not inherit the floor, even if it once
+            // had the same count. Losing the companion also ends the chain.
+            read(15300, false, "x8", "x19");
+            let other = read(15500, false, "x8", "x19");
+            assert_eq!(other["before"], 27);
+            assert!(other["opening"].is_null());
+            assert!(read(16400, false, "x8", "x19").is_null());
+            assert!(read(16700, false, "x8", "x19").is_null());
         }
     }
 
