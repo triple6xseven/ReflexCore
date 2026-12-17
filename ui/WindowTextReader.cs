@@ -365,6 +365,14 @@ internal sealed class WindowTextReader : IDisposable
 
         internal sealed class Follow
         {
+            public sealed class LastOffer
+            {
+                public long frame { get; set; }
+                public int limit { get; set; } = -1;
+                public int? first_gain_ms { get; set; }
+            }
+
+            public LastOffer previous_offer { get; set; }
             public long seen { get; set; }
             public long next { get; set; }
             public int? before { get; set; }
@@ -402,10 +410,20 @@ internal sealed class WindowTextReader : IDisposable
                     if (at_change >= 100 || budget is <= 5650 or > 180000 ||
                         needed != at_change + ((100 - at_change) * 5000 + budget - 1) / budget ||
                         expected is int forecast && (forecast < at_change || forecast > 100)) return false;
-                    if (interim_probe is int interim && (change.age_ms >= 5000 || probe <= 0 ||
-                        meter.Percent <= at_change || interim != PaceLimit(needed, meter.Percent))) return false;
                 }
-                else if (expected.HasValue || interim_probe.HasValue) return false;
+                else if (expected.HasValue) return false;
+                int? adjusted = goal.HasValue && change.age_ms < 5000 && probe > 0 && meter.Percent > at_change
+                    ? PaceLimit(goal.Value, meter.Percent) : null;
+                if (previous_offer is { } past)
+                {
+                    if (before == null || change.age_ms >= 5000 || past.frame <= 0 || past.frame >= seen ||
+                        past.limit < 0 || past.limit > change.before / 2 || past.first_gain_ms is <= 0 or >= 10000)
+                        return false;
+                    int remainingOffer = past.first_gain_ms > change.age_ms ? 0 :
+                        Math.Max(0, past.limit - (change.before - left));
+                    if (probe > 0) adjusted = Math.Min(remainingOffer, adjusted ?? probe);
+                }
+                if (adjusted != interim_probe) return false;
                 return advice switch
                 {
                     "done" => meter.Percent == 100 && probe == 0,
@@ -815,6 +833,9 @@ internal sealed class WindowTextReader : IDisposable
         (long seq, int age, int value, int revised, int target)? decision;
         (long seq, int age, int value)? first;
         (long seq, int age, int value, int limit)? later;
+        (long frame, int limit, int? delay)? carried;
+        int? firstGain, liveLimit;
+        int validThrough;
 
         internal void Observe(Reading r, long seq, long now)
         {
@@ -836,6 +857,33 @@ internal sealed class WindowTextReader : IDisposable
             int age = change.age_ms, value = ctx.meter.Percent;
             if (check == null)
             {
+                var previous = f.previous_offer;
+                if (seen != f.seen)
+                {
+                    carried = null;
+                    if (previous != null)
+                    {
+                        long dropAt = now - age;
+                        if (seen == 0 || last.seq != previous.frame || liveLimit != previous.limit ||
+                            previous.first_gain_ms != firstGain || row.left != change.before ||
+                            row.held != counts.Item2 || row.opening != counts.Item4 ||
+                            row.slot != counts.Item5 || row.slots != counts.Item6 ||
+                            tracks.anchor != ids.Item2 || tracks.a != ids.Item3 || tracks.b != ids.Item4 ||
+                            last.value != f.before || dropAt - change.span_ms != start + last.age ||
+                            dropAt - start > validThrough)
+                            throw new InvalidDataException();
+                        carried = (previous.frame, previous.limit, previous.first_gain_ms);
+                    }
+                    firstGain = null;
+                    liveLimit = null;
+                }
+                if (carried.HasValue != (previous != null) || previous != null &&
+                    carried.Value != (previous.frame, previous.limit, previous.first_gain_ms))
+                    throw new InvalidDataException();
+                if (value > f.at_change) firstGain ??= age - f.quiet_ms;
+                liveLimit = f.probe > 0 || previous != null || liveLimit.HasValue
+                    ? f.interim_probe ?? f.probe : null;
+                validThrough = 4999;
                 start = now - age;
                 seen = f.seen;
                 tracks = ids;
@@ -865,6 +913,9 @@ internal sealed class WindowTextReader : IDisposable
             if (later.HasValue != (s.later != null) ||
                 s.later != null && later.Value != (s.later.frame, s.later.age_ms, s.later.value.Value, s.later.probe.Value))
                 throw new InvalidDataException();
+            if (value > f.at_change) firstGain ??= age - f.quiet_ms;
+            liveLimit = check.Expired ? null : check.CurrentLimit;
+            validThrough = s.later == null ? check.elapsed_ms + 2650 : 9999;
             last = (seq, age, value, f.quiet_ms);
         }
     }

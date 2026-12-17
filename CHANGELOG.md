@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Scout new village** now deducts a repeated count drop from the previous limit and waits for the delay observed before the last meter rise. Hover over the estimate to see the drop, remaining limit and observed delay.
+
 - **Strategy Games → Scout new village** checks once for a newly opened window when the list is empty. Scout checks a revised reserve against two later readings of the same field. A stall can reopen a limited proposal. New progress withdraws it. **Stop observation** keeps the last three events for review. Unfamiliar fields remain read-only.
 
 - **Strategy Games → Try Auto-adjust** and **Test new village** show the estimate for a route that can still be checked when its alternative becomes unavailable. A missing view or a new sequence no longer looks like a lost route. **Switch vs keep** compares the cost of each revision with keeping the old route and lists unrated changes separately.
