@@ -103,7 +103,46 @@ pub(super) struct Change {
     span_ms: u16,
     age_ms: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
+    timing: Option<GainTiming>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     follow: Option<Follow>,
+}
+
+// Both predictions start at the confirmed drop, even if the earlier
+// counter recovered too quickly to have produced a reserve offer.
+#[derive(Clone, Copy, Debug, Serialize)]
+struct GainTiming {
+    seen: u64,
+    previous: u64,
+    fixed_ms: u16,
+    prior_ms: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observed_ms: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fixed_error_ms: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prior_error_ms: Option<u16>,
+}
+
+impl GainTiming {
+    fn new(seen: u64, previous: u64, prior_ms: u16) -> Self {
+        Self {
+            seen,
+            previous,
+            fixed_ms: REASSESS as u16,
+            prior_ms,
+            observed_ms: None,
+            fixed_error_ms: None,
+            prior_error_ms: None,
+        }
+    }
+
+    fn score(mut self, observed: Option<u16>) -> Self {
+        self.observed_ms = observed;
+        self.fixed_error_ms = observed.map(|ms| ms.abs_diff(self.fixed_ms));
+        self.prior_error_ms = observed.map(|ms| ms.abs_diff(self.prior_ms));
+        self
+    }
 }
 
 // The first confirmed later reading is immutable. A subsequent change of
@@ -700,6 +739,7 @@ impl Watch {
                 plan.prior = Some(seq);
                 (i, plan)
             });
+            let mut timing = None;
             self.turn = match (origin, reading) {
                 (Some(plan), Some(value)) if plan.prior.is_none() => {
                     Some(Turn::begin(seq, None, value, remaining, None, plan.held))
@@ -707,18 +747,25 @@ impl Watch {
                 _ => old.reading.zip(reading).and_then(|(prior, value)| {
                     let mut turn = Turn::start(seq, prior, value, remaining, old.prior_gain)?;
                     turn.held = origin.map_or(0, |plan| plan.held);
-                    // The preceding measured row must itself have supplied
-                    // the offer. Never reach across a missing or stale read.
-                    turn.previous_offer = previous.and_then(|((start, note), last)| {
-                        let age = now.checked_sub(start)?;
-                        let issued = last.offer_at(age)?;
-                        (usize::from(note.label) == i
+                    if let Some(((start, _), last)) = previous.filter(|((start, note), last)| {
+                        usize::from(note.label) == i
                             && last.last == prior
                             && last.held == turn.held
                             && start + last.checked_at == old.when
-                            && issued.frame < seq)
-                            .then_some(issued)
-                    });
+                    }) {
+                        let age = now - start;
+                        turn.previous_offer = last.offer_at(age).filter(|p| p.frame < seq);
+                        // Keep the comparison separate from any suggested limit.
+                        // A missing five-second review cannot supply a late prior.
+                        if value.1 < 100
+                            && age < HORIZON + DISPLAY
+                            && (last.checked_at < HORIZON || turn.previous_offer.is_some())
+                        {
+                            timing = last
+                                .first_gain_ms
+                                .map(|ms| GainTiming::new(seq, last.seen, ms));
+                        }
+                    }
                     Some(turn)
                 }),
             };
@@ -731,6 +778,7 @@ impl Watch {
                     opening: origin,
                     span_ms: (now - old.when) as u16,
                     age_ms: 0,
+                    timing,
                     follow: None,
                 },
             ));
@@ -750,7 +798,13 @@ impl Watch {
             } else if seq > turn.seen && age > 0 {
                 let left = row.items[usize::from(note.label)].1;
                 note.follow = Some(turn.observe(seq, age, sample, note.before - left, left));
+                note.timing = note.timing.map(|t| t.score(turn.first_gain_ms));
             }
+        }
+        // A changing digit is not yet a measurement. The frozen pair lives
+        // in self.notice until confirmation or invalidation, never in the UI.
+        if age > 0 && note.follow.is_none() {
+            note.timing = None;
         }
         // OCR can reorder words. Only resolve offsets against the new frame.
         note.label = (current[usize::from(note.label)].1 + 1) as u8;
@@ -763,6 +817,11 @@ impl Watch {
         }
         if let (Some(turn), Some((_, value))) = (&mut self.turn, reading) {
             context.reserve = turn.checkpoint.as_mut()?.observe(seq, value, note);
+            if let Some(review) = context.reserve.as_mut() {
+                if review.current_limit().is_none() {
+                    review.change.timing = None;
+                }
+            }
             if let Some(last) = context.reserve.and_then(Reserve::current_limit) {
                 turn.issued = Some(LastOffer {
                     frame: seq,
@@ -811,6 +870,7 @@ fn the_same_drop_changes_the_unspent_amount_only_after_a_fresh_check() {
             opening: None,
             span_ms: 300,
             age_ms: ms as u16,
+            timing: None,
             follow: Some(follow),
         };
         t.checkpoint.as_mut().unwrap().observe(seq, value, note)
@@ -861,6 +921,7 @@ fn reserve_decision_uses_only_a_later_observation_of_the_same_remainder() {
             opening: None,
             span_ms: 300,
             age_ms: ms as u16,
+            timing: None,
             follow: Some(follow),
         };
         let report = turn
@@ -977,6 +1038,7 @@ fn reserve_review_never_backfills_a_gap_or_releases_the_opening_floor() {
                     }),
                     span_ms: 300,
                     age_ms: ms as u16,
+                    timing: None,
                     follow: Some(f),
                 },
             )

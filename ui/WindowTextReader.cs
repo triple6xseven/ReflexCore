@@ -355,6 +355,7 @@ internal sealed class WindowTextReader : IDisposable
         public int age_ms { get; set; } = -1;
         public Follow follow { get; set; }
         public Origin opening { get; set; }
+        public GainTiming timing { get; set; }
 
         internal sealed class Origin
         {
@@ -447,6 +448,17 @@ internal sealed class WindowTextReader : IDisposable
             int.TryParse(r.labels[label-1].text.Substring(1), System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out int current) && current < before &&
             (follow == null || follow.ValidFor(r.field.context.meter, this, current, r.field.context.battle_ms ?? 0));
+    }
+
+    internal sealed class GainTiming
+    {
+        public long seen { get; set; }
+        public long previous { get; set; }
+        public int fixed_ms { get; set; }
+        public int prior_ms { get; set; }
+        public int? observed_ms { get; set; }
+        public int? fixed_error_ms { get; set; }
+        public int? prior_error_ms { get; set; }
     }
 
     // A follow-up never counts as another spend. The raw comparison uses
@@ -604,6 +616,7 @@ internal sealed class WindowTextReader : IDisposable
         public Field field { get; set; }
         public long reconcile_us { get; set; }
         public bool clipped { get; set; }
+        internal (int pairs, int unavailable, GainTiming pending, GainTiming recent) Timings;
     }
 
     sealed class Message
@@ -756,6 +769,8 @@ internal sealed class WindowTextReader : IDisposable
             if (compare)
             {
                 CheckOpening(r, frame);
+                gains.Observe(r, frame.Sequence, frame.Captured100ns / 10000);
+                r.Timings = gains.Summary;
                 reserveHistory.Observe(r, frame.Sequence, frame.Captured100ns / 10000);
             }
             prior = reply.status == "observed" ? frame : null;
@@ -817,6 +832,99 @@ internal sealed class WindowTextReader : IDisposable
         if (drop is not { } current || current.prior != change.opening.prior || current.left != left ||
             current.before != change.before || current.span != change.span_ms || now - current.when != change.age_ms ||
             change.follow is { } follow && follow.seen != current.seen) throw new InvalidDataException();
+    }
+
+    // Check both forecasts against the actual drop and first confirmed rise,
+    // including samples with no reserve offer. Only numeric receipts survive.
+    readonly GainHistory gains = new();
+    internal sealed class GainHistory
+    {
+        long start, seen, last, lastFrame;
+        int left, baseline, value, pairs, unavailable;
+        int? first;
+        ((long, int) anchor, (long, int) a, (long, int) b, int slot, int slots) strip;
+        (long, int) counter;
+        GainTiming frozen, recent;
+        internal (int, int, GainTiming, GainTiming) Summary =>
+            (pairs, unavailable, first.HasValue ? null : frozen, recent);
+
+        void End()
+        {
+            if (frozen != null && !first.HasValue) unavailable++;
+            frozen = null;
+            seen = 0;
+        }
+
+        internal void Observe(Reading r, long seq, long now)
+        {
+            var ctx = r.field?.context;
+            var change = ctx?.change ?? ctx?.reserve?.change;
+            var t = change?.timing;
+            if (seen != 0 && (seq <= lastFrame || now <= last || now - last > 1300 || now - start >= 10000))
+                End();
+            if (ctx?.phase != "battle" || r.spatial.boundary != "compared" || ctx.battle_ms == null ||
+                ctx.reserve is { } review && (review.Expired || review.response == null))
+            {
+                End();
+                if (t != null) throw new InvalidDataException();
+                return;
+            }
+            // A new digit takes two frames to confirm. Never time the first one.
+            if (ctx.meter == null || change == null || change.age_ms != 0 && change.follow == null)
+            {
+                if (t != null) throw new InvalidDataException();
+                return;
+            }
+            (long, int) Key(int word)
+            {
+                var a = r.spatial.anchors[word - 1];
+                return (a.first, a.ordinal);
+            }
+            var ids = (Key(change.anchor), Key(ctx.meter.labels[0]), Key(ctx.meter.labels[1]),
+                Array.IndexOf(ctx.quantities, change.label), ctx.quantities.Length);
+            int amount = int.Parse(r.labels[change.label - 1].text.Substring(1), System.Globalization.CultureInfo.InvariantCulture);
+            int current = ctx.meter.Percent;
+            if (change.age_ms == 0)
+            {
+                if (t != null && (seen == 0 || t.previous != seen || t.seen != seq || t.fixed_ms != 2000 ||
+                    t.prior_ms != first || t.prior_ms is <= 0 or >= 10000 || change.follow != null ||
+                    last != now - change.span_ms || strip != ids || counter == Key(change.label) ||
+                    left != change.before || current < value || current == 100))
+                    throw new InvalidDataException();
+                End();
+                frozen = t;
+                first = null;
+                start = now;
+                seen = seq;
+                strip = ids;
+                counter = Key(change.label);
+                left = amount;
+                baseline = current;
+            }
+            else if (seen == 0 || change.follow.seen != seen || change.follow.at_change != baseline ||
+                now - start != change.age_ms || strip != ids || counter != Key(change.label) ||
+                amount != left || current < value)
+            {
+                End();
+                if (t != null) throw new InvalidDataException();
+                return;
+            }
+            last = now;
+            lastFrame = seq;
+            value = current;
+            if (current > baseline) first ??= change.age_ms;
+            if (t?.seen != frozen?.seen || t != null && (t.previous != frozen.previous ||
+                t.prior_ms != frozen.prior_ms || t.fixed_ms != frozen.fixed_ms || t.observed_ms != first ||
+                (first is int ms ? t.fixed_error_ms != Math.Abs(ms - t.fixed_ms) ||
+                    t.prior_error_ms != Math.Abs(ms - t.prior_ms) :
+                    t.fixed_error_ms.HasValue || t.prior_error_ms.HasValue)))
+                throw new InvalidDataException();
+            if (t?.observed_ms != null && t.seen != recent?.seen)
+            {
+                pairs++;
+                recent = t;
+            }
+        }
     }
 
     // Validate the actual frames on the reader thread, including replies
