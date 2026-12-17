@@ -6,6 +6,8 @@ mod field_review;
 pub(crate) use field_review::review_scan;
 #[path = "field_context.rs"]
 mod field_context;
+#[path = "field_counter.rs"]
+mod field_counter;
 #[path = "field_progress.rs"]
 mod field_progress;
 #[path = "field_slots.rs"]

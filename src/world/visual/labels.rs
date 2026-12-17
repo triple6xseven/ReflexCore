@@ -286,6 +286,27 @@ fn recognize(
     Ok(reading)
 }
 
+impl Reading {
+    // Account for small same-frame reads in the worker's existing totals.
+    // Do not carry clipped words or any crop into the next observation.
+    fn focused(
+        &mut self,
+        engine: &OcrEngine,
+        size: Geometry,
+        mut crop: Vec<u8>,
+        started: Instant,
+    ) -> Option<Vec<Label>> {
+        let result = recognize(engine, size, &crop, true, false);
+        crop.fill(0);
+        let elapsed = elapsed_us(started.elapsed());
+        let ocr = result.as_ref().map_or(elapsed, |r| r.recognize_us);
+        self.prepare_us += elapsed.saturating_sub(ocr);
+        self.recognize_us += ocr;
+        let focused = result.ok()?;
+        (!focused.clipped && focused.rejected == 0).then_some(focused.labels)
+    }
+}
+
 struct Runtime;
 impl Drop for Runtime {
     fn drop(&mut self) {
@@ -338,7 +359,7 @@ pub(in super::super) fn run(counters_only: bool) -> Result<()> {
     unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
     let _runtime = Runtime;
     let mut engine = None;
-    let mut study = None;
+    let mut study: Option<field::Study> = None;
     while let Some((source, light, compare)) = read_binding(&mut input)? {
         if counters_only && compare {
             return Err("Field estimates require the label stream".into());
@@ -379,6 +400,11 @@ pub(in super::super) fn run(counters_only: bool) -> Result<()> {
                     {
                         if let Some(engine) = engine.as_ref() {
                             field::read_missing_value(engine, packet.size, &pixels, &mut value);
+                            if let Some(active) = study.as_ref() {
+                                if clock.now()?.saturating_sub(packet.captured) < 3_500_000 {
+                                    active.read_counter(engine, packet, &pixels, &mut value);
+                                }
+                            }
                         }
                     }
                     if let Some(frame) = current.current_at_readback(&source, packet, clock.now()?)

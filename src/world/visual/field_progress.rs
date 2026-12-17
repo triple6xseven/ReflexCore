@@ -1,6 +1,6 @@
 //! Local, precommitted five-second forecasts of one visible HUD percentage.
 //! Nothing here identifies an actor, attributes an effect or settles a result.
-use super::super::{elapsed_us, recognize, Geometry, OcrEngine, Reading};
+use super::super::{Geometry, OcrEngine, Reading};
 use super::{field_context::Scene, strategy::timeline::Phase, Delta, Label, Packet};
 use serde::Serialize;
 use std::time::Instant;
@@ -111,17 +111,13 @@ pub(in super::super) fn read_missing_value(
     {
         crop.extend_from_slice(&row[left as usize * 4..]);
     }
-    let focused = recognize(engine, strip, &crop, true, false);
-    crop.fill(0);
-    let elapsed = elapsed_us(before.elapsed());
-    let ocr = focused.as_ref().map_or(elapsed, |r| r.recognize_us);
-    reading.prepare_us += elapsed.saturating_sub(ocr);
-    reading.recognize_us += ocr;
-    let Ok(mut focused) = focused else { return };
-    if focused.clipped || focused.rejected != 0 || focused.labels.len() != 1 {
+    let Some(mut labels) = reading.focused(engine, strip, crop, before) else {
+        return;
+    };
+    if labels.len() != 1 {
         return;
     }
-    let mut value = focused.labels.pop().unwrap();
+    let mut value = labels.pop().unwrap();
     if !value.text.ends_with('%')
         || !super::super::counters::eligible(&value.text)
         || value.left <= 1
