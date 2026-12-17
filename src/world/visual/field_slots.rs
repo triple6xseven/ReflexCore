@@ -17,17 +17,80 @@ const DISPLAY: u64 = 5_000;
 #[derive(Default)]
 pub(super) struct Watch {
     samples: VecDeque<(Source, Ruler)>,
+    opening: Option<Opening>,
     row: Option<Row>,
     notice: Option<(u64, Change)>,
     turn: Option<Turn>,
 }
 
+type Item = (u8, u16, Track);
+
+fn amount(value: &Label) -> Option<u16> {
+    let n = value
+        .text
+        .strip_prefix(['x', 'X', '×'])?
+        .parse::<u16>()
+        .ok()?;
+    (1..=999).contains(&n).then_some(n)
+}
+
+fn tracked(current: &[(u8, usize)], labels: &[Label], delta: &Delta) -> Option<Vec<Item>> {
+    current
+        .iter()
+        .map(|&(slot, i)| Some((slot, amount(labels.get(i)?)?, delta.track(i)?)))
+        .collect()
+}
+
+// The opening is valid for exactly one transition, never a later attachment.
+// Only the counter used by the last displayed plan can decrease. All other
+// visible counters have to retain their positions, values and word identities.
+struct Opening {
+    plan: Origin,
+    selected: usize,
+    row: Row,
+    first: Option<u16>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Origin {
+    frame: u64,
+    held: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prior: Option<u64>,
+}
+
+impl Opening {
+    fn decrease(&self, current: &[(u8, usize)], labels: &[Label], delta: &Delta) -> Option<u16> {
+        if current.len() != self.row.items.len() {
+            return None;
+        }
+        let mut left = None;
+        for (i, (&(slot, word), &(old_slot, count, key))) in
+            current.iter().zip(&self.row.items).enumerate()
+        {
+            let value = amount(labels.get(word)?)?;
+            if old_slot != slot {
+                return None;
+            }
+            if i == self.selected && value < count {
+                left = Some(value);
+            } else if count != value || delta.track(word) != Some(key) {
+                return None;
+            }
+        }
+        left
+    }
+}
+
 struct Row {
     when: u64,
+    // Preserve the floor only for the same measured interval. The row
+    // outlives the displayed advice, never a broken strip or new source.
+    carry: Option<(usize, Origin)>,
     reading: Option<Reading>,
     prior_gain: Option<u8>,
     // Interval number, quantity, word identity. Intervals are internal to this strip.
-    items: Vec<(u8, u16, Track)>,
+    items: Vec<Item>,
 }
 #[derive(Clone, Copy, Debug, Serialize)]
 pub(super) struct Change {
@@ -35,6 +98,8 @@ pub(super) struct Change {
     label: u8,
     anchor: u8,
     before: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opening: Option<Origin>,
     span_ms: u16,
     age_ms: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,7 +112,8 @@ pub(super) struct Change {
 struct Follow {
     seen: u64,
     next: u64,
-    before: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    before: Option<u8>,
     at_change: u8,
     after: u8,
     elapsed_ms: u16,
@@ -126,7 +192,8 @@ impl Checkpoint {
 struct Turn {
     seen: u64,
     checkpoint: Option<Checkpoint>,
-    before: u8,
+    before: Option<u8>,
+    held: u16,
     at_change: u8,
     first: Option<(u64, u64, u8)>,
     last: Reading,
@@ -142,16 +209,29 @@ impl Turn {
         remaining: u32,
         gain: Option<u8>,
     ) -> Option<Self> {
-        (caption == sample.0 && before <= sample.1 && before < 100).then_some(Self {
+        (caption == sample.0 && before <= sample.1 && before < 100)
+            .then(|| Self::begin(seq, Some(before), sample, remaining, gain, 0))
+    }
+
+    fn begin(
+        seq: u64,
+        before: Option<u8>,
+        sample: Reading,
+        remaining: u32,
+        gain: Option<u8>,
+        held: u16,
+    ) -> Self {
+        Self {
             seen: seq,
             before,
+            held,
             at_change: sample.1,
             checkpoint: Checkpoint::new(sample.1, remaining, gain),
             first: None,
             last: sample,
             improved_at: 0,
             checked_at: 0,
-        })
+        }
     }
 
     fn observe(&mut self, seq: u64, at: u64, sample: Reading, spent: u16, left: u16) -> Follow {
@@ -168,10 +248,10 @@ impl Turn {
         // and no more than the last change. Never offer the final unit.
         let (advice, probe) = if value == 100 {
             ("done", 0)
-        } else if left < 2 {
+        } else if left < 2 || left <= self.held {
             ("hold", 0)
         } else if quiet_ms >= 2_000 {
-            ("review", (left / 2).min(spent))
+            ("review", (left / 2).min(spent).min(left - self.held))
         } else if value > self.at_change {
             ("hold", 0)
         } else {
@@ -199,6 +279,49 @@ impl Turn {
 }
 
 impl Watch {
+    pub(super) fn preview(
+        &mut self,
+        source: Source,
+        bar: &Ruler,
+        stock: &super::Stock,
+        current: &[(u8, usize)],
+        labels: &[Label],
+        delta: &Delta,
+    ) {
+        if !(2..=32).contains(&current.len()) || stock.held >= stock.count {
+            return;
+        }
+        let Some(items) = tracked(current, labels, delta) else {
+            return;
+        };
+        let Some(selected) = current
+            .iter()
+            .position(|&(_, i)| i + 1 == usize::from(stock.label))
+        else {
+            return;
+        };
+        if items[selected].1 != stock.count {
+            return;
+        }
+        self.opening = Some(Opening {
+            plan: Origin {
+                frame: source.seq,
+                held: stock.held,
+                prior: None,
+            },
+            selected,
+            row: Row {
+                when: source.stamp / 10_000,
+                carry: None,
+                reading: None,
+                prior_gain: None,
+                items,
+            },
+            first: None,
+        });
+        self.samples.push_back((source, bar.clone()));
+    }
+
     pub(super) fn clear_progress(&mut self) {
         self.turn = None;
         if let Some(row) = &mut self.row {
@@ -215,12 +338,13 @@ impl Watch {
         labels: &[Label],
         delta: &Delta,
     ) {
+        let stable = context
+            .words
+            .iter()
+            .all(|i| delta.repeated(usize::from(*i - 1)));
         if context.phase != Scene::Battle
             || context.words.len() != 2
-            || !context
-                .words
-                .iter()
-                .all(|i| delta.repeated(usize::from(*i - 1)))
+            || !stable && self.opening.is_none()
         {
             *self = Self::default();
             return;
@@ -238,11 +362,35 @@ impl Watch {
         }) {
             *self = Self::default();
         }
+        // The first battle caption is not repeated yet. Read the strip into
+        // a temporary context only. Publish nothing from a single frame.
+        let mut opening = self.opening.take();
+        if !stable {
+            if let Some(mut pending) = opening.take().filter(|o| o.first.is_none()) {
+                let current = Context::default().quantities(&bar, labels, delta, packet);
+                if let Some(left) = pending.decrease(&current, labels, delta) {
+                    pending.first = Some(left);
+                    self.opening = Some(pending);
+                    self.samples.push_back((source, bar));
+                    return;
+                }
+            }
+            *self = Self::default();
+            return;
+        }
         if self.samples.len() == 2 && source.stamp - self.samples[0].0.stamp >= 1_250_000 {
             let slot_words = context.quantities(&bar, labels, delta, packet);
             let now = source.stamp / 10_000;
             if context.battle_ms.is_some() {
-                context.change = self.change(source.seq, now, &slot_words, labels, delta, context);
+                context.change = self.change(
+                    source.seq,
+                    now,
+                    &slot_words,
+                    labels,
+                    delta,
+                    context,
+                    opening,
+                );
             } else {
                 // A late attachment may show a count, never an inferred transition.
                 self.row = None;
@@ -264,6 +412,7 @@ impl Watch {
         labels: &[Label],
         delta: &Delta,
         context: &mut Context,
+        opening: Option<Opening>,
     ) -> Option<Change> {
         let remaining = context.battle_ms?;
         let reading = context.meter.as_ref().map(|m| m.sample);
@@ -284,22 +433,31 @@ impl Watch {
         }
         // Permit the first, unconfirmed frame of a changed quantity. There
         // must still be a visible candidate and a continuous second anchor.
-        let mut items = Vec::with_capacity(current.len());
-        for &(slot, index) in current {
-            let count = labels[index]
-                .text
-                .strip_prefix(['x', 'X', '×'])?
-                .parse::<u16>()
-                .ok()?;
-            items.push((slot, count, delta.track(index)?));
-        }
-        let old = self.row.replace(Row {
-            when: now,
-            prior_gain: context.meter.as_ref().and_then(|m| m.previous_gain()),
-            items,
-            reading,
-        })?;
-        let row = self.row.as_ref()?;
+        let items = tracked(current, labels, delta)?;
+        let mut origin = None;
+        let old = self
+            .row
+            .replace(Row {
+                when: now,
+                carry: None,
+                prior_gain: context.meter.as_ref().and_then(|m| m.previous_gain()),
+                items,
+                reading,
+            })
+            .or_else(|| {
+                let open = opening?;
+                let first = open.first?;
+                if reading.is_none()
+                    || now <= open.row.when
+                    || now - open.row.when > GAP
+                    || open.decrease(current, labels, delta) != Some(first)
+                {
+                    return None;
+                }
+                origin = Some(open.plan);
+                Some(open.row)
+            })?;
+        let row = self.row.as_mut()?;
         let mut changes = old
             .items
             .iter()
@@ -313,20 +471,41 @@ impl Watch {
                 return None;
             }
             let support = if i == 0 { 1 } else { 0 };
-            self.turn = old.reading.zip(reading).and_then(|(prior, value)| {
-                Turn::start(seq, prior, value, remaining, old.prior_gain)
+            // A new drop gets a new observation window. Carry only the
+            // original protection, never the prior gain or recommendation.
+            if let Some((slot, plan)) = old.carry {
+                if slot == i {
+                    origin = Some(plan);
+                }
+            }
+            row.carry = origin.map(|mut plan| {
+                plan.prior = Some(seq);
+                (i, plan)
             });
+            self.turn = match (origin, reading) {
+                (Some(plan), Some(value)) if plan.prior.is_none() => {
+                    Some(Turn::begin(seq, None, value, remaining, None, plan.held))
+                }
+                _ => old.reading.zip(reading).and_then(|(prior, value)| {
+                    let mut turn = Turn::start(seq, prior, value, remaining, old.prior_gain)?;
+                    turn.held = origin.map_or(0, |plan| plan.held);
+                    Some(turn)
+                }),
+            };
             self.notice = Some((
                 now,
                 Change {
                     label: i as u8,
                     anchor: support,
                     before: a.1,
+                    opening: origin,
                     span_ms: (now - old.when) as u16,
                     age_ms: 0,
                     follow: None,
                 },
             ));
+        } else {
+            row.carry = old.carry;
         }
         let (at, mut note) = self.notice?;
         if now - at >= HORIZON + DISPLAY {
@@ -392,6 +571,7 @@ fn the_same_drop_changes_the_unspent_amount_only_after_a_fresh_check() {
             label: 3,
             anchor: 4,
             before: 27,
+            opening: None,
             span_ms: 300,
             age_ms: ms as u16,
             follow: Some(follow),

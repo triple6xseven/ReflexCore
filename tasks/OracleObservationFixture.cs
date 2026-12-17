@@ -33,7 +33,7 @@ static partial class OracleObservationFixture
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (Stage is >= 10 and <= 17)
+            if (Stage is >= 10 and <= 18)
             {
                 // Independent anonymous geometry. No real window, game asset
                 // or imported observation is used to manufacture a proposal.
@@ -64,10 +64,10 @@ static partial class OracleObservationFixture
                     e.Graphics.DrawString(Stage == 11 ? "My Army   Saved" : preview ? "Battle starts in" : "Battle ends in",
                         title, System.Drawing.Brushes.White, 365, 18);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 102, 470, 58, 52);
-                    e.Graphics.DrawString(Stage is 16 or 17 ? "x2" : Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
+                    e.Graphics.DrawString(Stage is 16 or 17 or 18 ? "x2" : Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 282, 470, 58, 52);
                     e.Graphics.DrawString(Stage == 16 ? "x2" : "x27", slot, System.Drawing.Brushes.White, 289, 480);
-                    if (Stage is >= 13 and <= 15)
+                    if (Stage is >= 13 and <= 15 or 18)
                     {
                         e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 712, 350, 248, 92);
                         e.Graphics.DrawString("Overall Damage", title, System.Drawing.Brushes.White, 723, 352);
@@ -120,6 +120,7 @@ static partial class OracleObservationFixture
                 case "running": field.Stage = 13; break;
                 case "advance": field.Stage = 14; break;
                 case "slow": field.Stage = 15; break;
+                case "remaining": field.Stage = 18; break;
                 case "next": field.Stage = 2; field.ClientSize = new System.Drawing.Size(488, 268); break;
                 case "prompt": field.Stage = 3; break;
                 case "first-count": field.Stage = 4; break;
@@ -291,7 +292,7 @@ static partial class OracleObservationFixture
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
         bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false, trialLayoutPending = false;
         bool followChecked = false, adaptiveChecked = false, reserveChecked = false;
-        bool automaticChecked = false, whatIfChecked = false;
+        bool automaticChecked = false, whatIfChecked = false, openingChecked = false, continuedChecked = false;
         long adaptiveMs = -1, automaticMs = -1;
         int? frozenPercent = null;
         int coverage = 0;
@@ -650,6 +651,42 @@ static partial class OracleObservationFixture
             Require(stop.IsEnabled && !totals.IsVisible && routes.IsChecked == true, "A new test retained the previous result or lost comparison");
             Click("Stop observation");
             Stopped();
+            // Switch directly from a preview to the lower counter. There was
+            // never a battle percentage on screen before the opening change.
+            child.StandardInput.WriteLine("army");
+            Click("Start observation");
+            read.IsChecked = true;
+            Named<CheckBox>("Light on dark").IsChecked = true;
+            Named<CheckBox>("World State").IsChecked = true;
+            routes.IsChecked = true;
+            var live = Tree(window).OfType<TextBlock>().Single(c => AutomationProperties.GetAutomationId(c) == "Field outlook");
+            try
+            {
+                await Until(() => live.Text.Contains("Army screen") && locations.Text.Contains("My") &&
+                    System.Text.RegularExpressions.Regex.IsMatch(locations.Text, @"· Saved\r?\n(?:[2-9]|[1-9][0-9]+) reads"),
+                    "No new departure observation");
+                child.StandardInput.WriteLine("preview");
+                await Until(() => live.Text.Contains("If x27 alone") && live.Text.Contains("Repeated counts x27  x27"),
+                    "No measured opening for the first change");
+                child.StandardInput.WriteLine("advance");
+                await Until(() => live.Text.Contains("Bar change  x27 → x12") &&
+                    live.Text.Contains("Opening · Next view 30% → 30%") && live.ToolTip is string summary &&
+                    summary.Contains("No earlier HUD value") && !summary.Contains("HUD before change"),
+                    "No follow-up for a count that fell during the opening");
+                Require(history.Text.Contains("Opening 27 → 12"), "Opening was missing from the timeline");
+                openingChecked = true;
+                child.StandardInput.WriteLine("remaining");
+                await Until(() => live.Text.Contains("Bar change  x12 → x2") &&
+                    live.Text.Contains("Same counter · Next view 32% → 32%") &&
+                    live.ToolTip is string follow && follow.Contains("from the opening reserve") &&
+                    !follow.Contains("No earlier HUD value"),
+                    "A second drop lost the opening reserve or reused the first response");
+                Require(history.Text.Contains("Same counter 12 → 2"), "The next drop was missing from the timeline");
+                continuedChecked = true;
+            }
+            catch (TimeoutException ex) { throw new Exception(live.Text + " | " + live.ToolTip, ex); }
+            Click("Stop observation");
+            Stopped();
             // Return the generated surface to the small red client used by
             // the independent restart, navigation and global Stop checks.
             child.StandardInput.WriteLine("next");
@@ -674,7 +711,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, continuedChecked, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

@@ -510,7 +510,33 @@ try{
             Replace('"expected":37','"expected":37,"interim_probe":2')
         $early=$serializer.Deserialize($earlyWire,$readingType)
         if(!$check.Invoke($early.field.context,@($early,960,540))){throw 'Missing early limit'}
+        # No progress value was visible before the opening. The changed count is new,
+        # its companion predates the preview, and the saved reserve limits use.
+        $openingWire=$earlyWire.Replace('{"seen":6},{"seen":6},{"seen":6},{"seen":6},',
+            '{"seen":6},{"seen":6},{"seen":6,"first":9},{"seen":8,"first":3},').
+            Replace('"before":20,','').Replace('"before":27,','"before":27,"opening":{"frame":8,"held":9},').
+            Replace('"probe":6','"probe":3').Replace('"expected":37,','').Replace('"interim_probe":2','"interim_probe":1')
+        $opening=$serializer.Deserialize($openingWire,$readingType)
+        if(!$check.Invoke($opening.field.context,@($opening,960,540))){throw 'Missing opening assessment'}
+        # A later drop needs the original slot, a distinct change and a
+        # measured prior percentage. At the reserve there is no spare count.
+        $linkedWire=$openingWire.Replace('"x12"','"x9"').Replace('"before":27','"before":12').
+            Replace('"first":9','"first":16').Replace('"held":9','"held":9,"prior":10').
+            Replace('"seen":10,"next":11','"seen":17,"next":18,"before":29').
+            Replace('"advice":"review","probe":3','"advice":"hold","probe":0').Replace(',"interim_probe":1','')
+        $linked=$serializer.Deserialize($linkedWire,$readingType)
+        if(!$check.Invoke($linked.field.context,@($linked,960,540))){throw 'Missing later reserve check'}
         foreach($unsafe in @(
+            $linkedWire.Replace('"prior":10','"prior":8')
+            $linkedWire.Replace('"prior":10','"prior":16')
+            $linkedWire.Replace('"before":29,','')
+            $linkedWire.Replace('"advice":"hold","probe":0','"advice":"review","probe":3')
+            $openingWire.Replace('"frame":8','"frame":9')
+            $openingWire.Replace('"first":3','"first":9')
+            $openingWire.Replace('"held":9','"held":10')
+            $openingWire.Replace('"probe":3','"probe":6')
+            $openingWire.Replace('"at_change":30','"before":0,"at_change":30')
+            $openingWire.Replace('"at_change":30','"expected":30,"at_change":30')
             $earlyWire.Replace('"interim_probe":2','"interim_probe":6')
             $earlyWire.Replace('"interim_probe":2','"interim_probe":0')
             $earlyWire.Replace('"goal":33,"expected":37,','')

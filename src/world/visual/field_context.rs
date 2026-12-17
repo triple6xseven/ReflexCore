@@ -395,9 +395,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn running_counts_need_repeated_strip_and_stable_anchor_even_without_an_outline() {
-        use super::super::{field_slots, strategy::sensor::Source};
+    fn image_with_slots() -> Vec<u8> {
         let mut pixels = vec![0u8; 960 * 540 * 4];
         for y in 468..528 {
             for x in (100..580).step_by(60) {
@@ -405,6 +403,149 @@ mod tests {
                 pixels[p..p + 8].fill(255);
             }
         }
+        pixels
+    }
+
+    #[test]
+    fn first_counter_needs_the_planned_slot_and_a_continuous_witness() {
+        use super::super::{field_progress, field_slots, strategy::sensor::Source, Stock};
+        let pixels = image_with_slots();
+        for (one, two, next, gap, epoch, valid) in [
+            ("x12", "x27", "x12", 0, 1, true),
+            ("x12", "x27", "x14", 0, 1, false),
+            ("x27", "x12", "x27", 0, 1, false),
+            ("x12", "x9", "x12", 0, 1, false),
+            ("x12", "?", "x12", 0, 1, false),
+            ("x12", "x27", "x12", 1000, 1, false),
+            ("x12", "x27", "x12", 0, 2, false),
+        ] {
+            let mut last = None;
+            let mut watch = field_slots::Watch::default();
+            let mut progress = field_progress::Watch::default();
+            let mut read = |ms: i64, prep: bool, a: &str, b: &str| {
+                let mut f = frame(ms);
+                if !prep {
+                    f.frame.generation = epoch;
+                }
+                let p = f.frame;
+                let source = Source {
+                    w: 960,
+                    h: 540,
+                    seq: p.sequence,
+                    epoch: p.generation,
+                    stamp: p.captured as u64,
+                    age: 0,
+                };
+                let mut labels = vec![
+                    word(380, 40, "Battle"),
+                    word(410, 40, if prep { "starts" } else { "ends" }),
+                    word(120, 480, a),
+                    word(300, 480, b),
+                ];
+                if !prep {
+                    labels.extend([
+                        word(820, 370, "Overall"),
+                        word(850, 370, "Damage"),
+                        word(838, 392, "23%"),
+                    ]);
+                }
+                let (d, tiles) = Layout::compare(last.as_ref(), f, &pixels, &labels, true, false);
+                let mut ctx = Context::classify(&labels, &d, p);
+                if prep {
+                    let ruler = source.read_bar(&pixels).unwrap();
+                    let slots = ctx.quantities(&ruler, &labels, &d, p);
+                    watch = field_slots::Watch::default();
+                    let stock = Stock {
+                        label: 3,
+                        count: 27,
+                        held: 9,
+                        groups: [18, 0, 0],
+                        bearings: [0; 3],
+                        sites: [0; 16],
+                        compared: 1,
+                        selected: [1, 1],
+                        single: [1, 1],
+                        original: None,
+                    };
+                    watch.preview(source, &ruler, &stock, &slots, &labels, &d);
+                } else {
+                    if d.repeated(1) {
+                        ctx.battle_ms = Some(180_000 - (ms - 1400) as u32);
+                    }
+                    ctx.meter =
+                        progress.observe(ctx.phase, &ctx.words, p, &labels, &d, Phase::Battle);
+                    if !progress.tracking() {
+                        watch.clear_progress();
+                    }
+                    watch.observe(&mut ctx, source, &pixels, p, &labels, &d);
+                }
+                last = Some(Layout::retain(f, d, labels, true, tiles));
+                serde_json::to_value(ctx).unwrap()["change"].clone()
+            };
+            read(900, true, "x27", "x27");
+            read(1150, true, "x27", "x27");
+            assert!(read(1400 + gap, false, one, two).is_null());
+            let first = read(1650 + gap, false, next, two);
+            let second = read(1900 + gap, false, next, two);
+            if !valid {
+                assert!(first.is_null() && second.is_null(), "{first} {second}");
+                continue;
+            }
+            assert_eq!(first["opening"]["frame"], 1150);
+            assert!(first["follow"].is_null());
+            assert!(second["follow"]["before"].is_null());
+            assert_eq!(second["follow"]["after"], 23);
+            assert_eq!(second["follow"]["next"], 1900);
+            read(2350, false, next, two);
+            read(2800, false, next, two);
+            read(3250, false, next, two);
+            let later = read(3700, false, next, two);
+            assert_eq!(later["follow"]["probe"], 3);
+            assert_eq!(later["follow"]["next"], 1900);
+            // The first decision must expire without freeing the protected
+            // units while the same counter and independent anchor stay visible.
+            for ms in (4100..=12100).step_by(400) {
+                read(ms, false, next, two);
+            }
+            assert!(read(12300, false, "x9", two).is_null());
+            let second_drop = read(12500, false, "x9", two);
+            assert_eq!(second_drop["before"], 12);
+            assert!(second_drop["follow"].is_null());
+            read(12700, false, "x9", two);
+            for ms in (13100..=14300).step_by(400) {
+                read(ms, false, "x9", two);
+            }
+            let protected = read(14500, false, "x9", two);
+            assert_eq!(protected["follow"]["probe"], 0);
+            assert_eq!(protected["follow"]["advice"], "hold");
+            assert_eq!(protected["follow"]["next"], 12700);
+            assert_eq!(protected["follow"]["before"], 23);
+            assert_eq!(protected["opening"]["prior"], 1650);
+            assert_eq!(protected["opening"]["held"], 9);
+
+            // Reaching the reserve is not a reason to forget its original
+            // size. A later lower count still cannot authorize more spending.
+            read(14700, false, "x8", two);
+            read(14900, false, "x8", two);
+            let third = read(15100, false, "x8", two);
+            assert_eq!(third["opening"]["prior"], 12500);
+            assert_eq!(third["follow"]["advice"], "hold");
+
+            // A different slot must not inherit the floor, even if it once
+            // had the same count. Losing the companion also ends the chain.
+            read(15300, false, "x8", "x19");
+            let other = read(15500, false, "x8", "x19");
+            assert_eq!(other["before"], 27);
+            assert!(other["opening"].is_null());
+            assert!(read(16400, false, "x8", "x19").is_null());
+            assert!(read(16700, false, "x8", "x19").is_null());
+        }
+    }
+
+    #[test]
+    fn running_counts_need_repeated_strip_and_stable_anchor_even_without_an_outline() {
+        use super::super::{field_slots, strategy::sensor::Source};
+        let pixels = image_with_slots();
         let mut prior = None;
         let mut ms = 900i64;
         let mut tracker = field_slots::Watch::default();
