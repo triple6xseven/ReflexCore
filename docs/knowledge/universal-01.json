@@ -4,7 +4,7 @@
     {
       "id": "scout-meter-timing-01",
       "component": "universal",
-      "topic": "strategy-observation",
+      "topic": "scout-meter-timing",
       "kind": "contract",
       "statement": "Freeze both waits when the same slot falls again. Score the first later repeated meter increase against two seconds and the last observed wait. Keep incomplete intervals out of the comparison.",
       "rationale": "A fast rise may precede any reserve suggestion. The first rise is timing evidence only. Preserve the existing reserve rule until a separate evaluation justifies a change.",
@@ -392,7 +392,7 @@
       "topic": "phase-c-queue",
       "kind": "contract",
       "statement": "For an interrupted approved text composition, preserve the worker result separately. Check each prepared output against its exact request, attempt, ordinal, Windows identity and bytes. Never replay a write based on an observation.",
-      "rationale": "A worker can stop between publication and its completion receipt. Flush an identity record before publication and check the destination on restart. A prepared copy may never have reached that name. A same-byte replacement is a different object. Preserve the first observation if the tray stops during recovery.",
+      "rationale": "A worker can stop before its completion receipt. Flush the identity before publication and check the destination on restart. A prepared copy may never have reached that name. A same-byte replacement is a different object. Preserve the first observation if the tray stops during recovery.",
       "reference": "docs/QUEUE.md",
       "commit": "1db7c3679163f442255e922b709f39896f0380eb",
       "dependencies": [

@@ -713,7 +713,7 @@
       "topic": "task-recovery",
       "kind": "contract",
       "statement": "Bind the task summary, evidence pages and verified continuation to one checkout and snapshot. Save can retain drafts. Only verified discovery returns a resumable prompt.",
-      "rationale": "Check must match the caller arguments. Discover restores them from the validated manifest. Missing evidence, unresolved operations, completed tasks and stale fingerprints prevent resume. Only an explicit task update can reconcile a pending effect. The launcher owns the wrapper and the approved checkout owns the observer pin.",
+      "rationale": "Check binds caller arguments. Discover restores them from the validated manifest. Missing evidence, open operations, completed tasks and stale fingerprints block resume. Only a task update reconciles a pending effect. The launcher owns the wrapper. The approved checkout pins the observer.",
       "reference": "docs/TIP-TOP.md",
       "commit": "7b77719dbd7b44288a9a72883d4502cbfafd7f71",
       "dependencies": [
