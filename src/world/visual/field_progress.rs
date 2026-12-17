@@ -7,7 +7,14 @@ use std::time::Instant;
 
 pub(super) const HORIZON: u64 = 5_000;
 pub(super) const LATEST: u64 = HORIZON + 650;
-const MAX_PAIR_GAP: u64 = 1_300;
+pub(super) const MAX_PAIR_GAP: u64 = 1_300;
+
+// Keep both pace targets on the same clock. Rounding each interval
+// separately would fabricate a deficit for a slow but steady meter.
+pub(super) fn pace_target(base: u8, budget: u32, at: u64) -> u8 {
+    let needed = (u64::from(100 - base) * at).div_ceil(u64::from(budget));
+    base + needed as u8
+}
 
 #[derive(Debug, Serialize)]
 pub(super) struct Meter {

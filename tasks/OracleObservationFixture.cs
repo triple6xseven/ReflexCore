@@ -33,7 +33,7 @@ static partial class OracleObservationFixture
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (Stage is >= 10 and <= 18)
+            if (Stage is >= 10 and <= 19)
             {
                 // Independent anonymous geometry. No real window, game asset
                 // or imported observation is used to manufacture a proposal.
@@ -67,11 +67,11 @@ static partial class OracleObservationFixture
                     e.Graphics.DrawString(Stage is 16 or 17 or 18 ? "x2" : Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 282, 470, 58, 52);
                     e.Graphics.DrawString(Stage == 16 ? "x2" : "x27", slot, System.Drawing.Brushes.White, 289, 480);
-                    if (Stage is >= 13 and <= 15 or 18)
+                    if (Stage is >= 13 and <= 15 or 18 or 19)
                     {
                         e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 712, 350, 248, 92);
                         e.Graphics.DrawString("Overall Damage", title, System.Drawing.Brushes.White, 723, 352);
-                        e.Graphics.DrawString(Stage == 13 ? "20%" : Stage == 14 ? "30%" : "32%",
+                        e.Graphics.DrawString(Stage == 13 ? "20%" : Stage == 14 ? "30%" : Stage == 15 ? "32%" : "34%",
                             Stage == 13 ? title : slot, System.Drawing.Brushes.White, 809, 395);
                     }
                 }
@@ -121,6 +121,7 @@ static partial class OracleObservationFixture
                 case "advance": field.Stage = 14; break;
                 case "slow": field.Stage = 15; break;
                 case "remaining": field.Stage = 18; break;
+                case "gain": field.Stage = 19; break;
                 case "next": field.Stage = 2; field.ClientSize = new System.Drawing.Size(488, 268); break;
                 case "prompt": field.Stage = 3; break;
                 case "first-count": field.Stage = 4; break;
@@ -293,6 +294,8 @@ static partial class OracleObservationFixture
         bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false, trialLayoutPending = false;
         bool followChecked = false, adaptiveChecked = false, reserveChecked = false;
         bool automaticChecked = false, whatIfChecked = false, openingChecked = false, continuedChecked = false;
+        bool responseChecked = false;
+        int reopenedLimit = -1;
         long adaptiveMs = -1, automaticMs = -1;
         int? frozenPercent = null;
         int coverage = 0;
@@ -492,12 +495,18 @@ static partial class OracleObservationFixture
                     @"Recent pace · (39|40)%").Groups[1].Value;
                 Require(pick.Length > 0, "Wrong estimate for a ten-point change in five seconds");
                 frozenPercent = int.Parse(pick, CultureInfo.InvariantCulture);
+                // Change the meter only after the independent post-decision
+                // reading. The frozen goal and offer must survive that change.
+                await Until(() => forecast.Text.Contains("5s goal 32% · Read 30%") &&
+                    forecast.Text.Contains("Test up to 6 · Keep 6") && forecast.ToolTip is string first &&
+                    first.Contains("Next confirmed HUD 30%"), "No initial offer before the rising reading");
                 child.StandardInput.WriteLine("slow");
                 await Until(() => forecast.Text.Contains("Overall Damage 32%") &&
                     forecast.Text.Contains("Recent pace · " + pick + "%"), "New input rewrote the frozen prediction");
-                await Until(() => forecast.Text.Contains("5s goal 32%") && forecast.Text.Contains(" · Read ") &&
-                    forecast.Text.Contains("Keep 12 in reserve") && forecast.Text.Contains("Flat limit 6") &&
+                await Until(() => forecast.Text.Contains("2s recheck · Rising 30% → 32% · Goal 33%") &&
+                    forecast.Text.Contains("Keep 12 in reserve") &&
                     forecast.ToolTip is string evidence && evidence.Contains("next confirmed view 30%") &&
+                    evidence.Contains("Limit 6 → 0") && evidence.Contains("Next confirmed HUD 30%") &&
                     evidence.Contains("Checked at") && !map.IsVisible && stop.IsVisible && image.ActualWidth >= 90,
                     "No change to the reserve after real progress caught the goal");
                 // Compact mode exposes this through Frame details until comparison stops.
@@ -672,6 +681,8 @@ static partial class OracleObservationFixture
                 child.StandardInput.WriteLine("preview");
                 await Until(() => live.Text.Contains("If x27 alone") && live.Text.Contains("Repeated counts x27  x27"),
                     "No measured opening for the first change");
+                int held = int.Parse(System.Text.RegularExpressions.Regex.Match(live.Text,
+                    @"Reserve (\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
                 child.StandardInput.WriteLine("advance");
                 await Until(() => live.Text.Contains("Bar change  x27 → x12") &&
                     live.Text.Contains("Opening · Next view 30% → 30%") && live.ToolTip is string summary &&
@@ -679,9 +690,31 @@ static partial class OracleObservationFixture
                     "No follow-up for a count that fell during the opening");
                 Require(history.Text.Contains("Opening 27 → 12"), "Opening was missing from the timeline");
                 openingChecked = true;
+                // The generated HUD reaches its first goal early. Holding
+                // 32% into the next window leaves one of three points missing.
+                child.StandardInput.WriteLine("slow");
+                await Until(() => live.Text.Contains("5s goal 32% · Read 32%") &&
+                    live.Text.Contains("Keep 12 in reserve") && live.ToolTip is string first &&
+                    first.Contains("Next confirmed HUD 32%"), "No independent reading of the held reserve");
+                reopenedLimit = (Math.Min(6, 12 - held) + 2) / 3;
+                Require(reopenedLimit > 0, "Opening left no testable remainder");
+                await Until(() => live.Text.Contains("2s recheck · Flat 32% → 32% · Goal 33%") &&
+                    live.Text.Contains($"Test up to {reopenedLimit} · Keep {12 - reopenedLimit}") &&
+                    history.Text.Contains($"2s recheck · 32% → 32% · Limit 0 → {reopenedLimit}") &&
+                    stop.IsVisible && image.ActualWidth >= 90, "A new deficit did not revise the proposal");
+                child.StandardInput.WriteLine("gain");
+                await Until(() => live.Text.Contains("Progress resumed") && live.Text.Contains("Keep 12 in reserve") &&
+                    live.Text.Contains("Overall Damage 34%") && live.ToolTip is string updated &&
+                    updated.Contains($"Limit 0 → {reopenedLimit}") && updated.Contains("cancelled that suggestion"),
+                    "A later gain left an outdated limit active");
+                Require(history.Text.Contains($"Progress resumed · Limit {reopenedLimit} → 0") &&
+                    history.Text.IndexOf("2s recheck", StringComparison.Ordinal) == history.Text.LastIndexOf("2s recheck", StringComparison.Ordinal),
+                    "Missing withdrawal or repeated decision");
+                responseChecked = true;
                 child.StandardInput.WriteLine("remaining");
                 await Until(() => live.Text.Contains("Bar change  x12 → x2") &&
-                    live.Text.Contains("Same counter · Next view 32% → 32%") &&
+                    live.Text.Contains("Same counter · Next view 34% → 34%") &&
+                    !live.Text.Contains("Progress resumed") && !live.Text.Contains("2s recheck") &&
                     live.ToolTip is string follow && follow.Contains("from the opening reserve") &&
                     !follow.Contains("No earlier HUD value"),
                     "A second drop lost the opening reserve or reused the first response");
@@ -715,7 +748,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, continuedChecked, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, continuedChecked, responseChecked, reopenedLimit, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

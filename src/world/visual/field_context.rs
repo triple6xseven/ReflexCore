@@ -422,6 +422,7 @@ mod tests {
             let mut last = None;
             let mut watch = field_slots::Watch::default();
             let mut progress = field_progress::Watch::default();
+            let mut checked = false;
             let mut read = |ms: i64, prep: bool, a: &str, b: &str| {
                 let mut f = frame(ms);
                 if !prep {
@@ -480,7 +481,20 @@ mod tests {
                     watch.observe(&mut ctx, source, &pixels, p, &labels, &d);
                 }
                 last = Some(Layout::retain(f, d, labels, true, tiles));
-                serde_json::to_value(ctx).unwrap()["change"].clone()
+                let context = serde_json::to_value(ctx).unwrap();
+                if ms == 8900 {
+                    let r = &context["reserve"]["response"];
+                    assert_eq!(r["previous"]["probe"], 3);
+                    assert_eq!(r["revised"], 3);
+                    assert_eq!(r["first"]["value"], 23);
+                    assert_eq!(r["later"]["value"], 23);
+                    assert_eq!(r["active"], 3);
+                    checked = true;
+                }
+                if ms >= 12100 {
+                    assert!(context["reserve"].is_null());
+                }
+                context["change"].clone()
             };
             read(900, true, "x27", "x27");
             read(1150, true, "x27", "x27");
@@ -539,6 +553,7 @@ mod tests {
             assert!(other["opening"].is_null());
             assert!(read(16400, false, "x8", "x19").is_null());
             assert!(read(16700, false, "x8", "x19").is_null());
+            assert!(checked);
         }
     }
 

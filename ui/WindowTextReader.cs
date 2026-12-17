@@ -378,10 +378,10 @@ internal sealed class WindowTextReader : IDisposable
             public int? expected { get; set; }
             public int? interim_probe { get; set; }
 
-            internal int PaceLimit(int target, int value)
+            internal int PaceLimit(int target, int value, int? cap = null)
             {
                 int required = target - at_change;
-                return required <= 0 ? -1 : (probe * Math.Max(0, target - value) + required - 1) / required;
+                return required <= 0 ? -1 : ((cap ?? probe) * Math.Max(0, target - value) + required - 1) / required;
             }
 
             internal bool ValidFor(FieldMeter meter, BarChange change, int left, int remaining)
@@ -440,6 +440,32 @@ internal sealed class WindowTextReader : IDisposable
         public int elapsed_ms { get; set; }
         public int observed { get; set; } = -1;
         public int probe { get; set; } = -1;
+        public Response response { get; set; }
+
+        internal sealed class Point
+        {
+            public long frame { get; set; }
+            public int age_ms { get; set; }
+            public int? value { get; set; }
+            public int? probe { get; set; }
+        }
+
+        internal sealed class Response
+        {
+            public Point previous { get; set; }
+            public int revised { get; set; } = -1;
+            public int target { get; set; } = -1;
+            public Point first { get; set; }
+            public Point later { get; set; }
+            public int? active { get; set; }
+        }
+
+        internal bool Expired => response is { later: null } && change.age_ms - elapsed_ms > 2650;
+
+        // The legacy limit can rise as soon as the quiet interval elapses.
+        // Until the next comparison, allow a smaller offer only.
+        internal int CurrentLimit => Expired ? 0 :
+            response?.active ?? Math.Min(probe, response?.revised ?? probe);
 
         internal bool ValidFor(Reading r, int[] quantities)
         {
@@ -449,7 +475,29 @@ internal sealed class WindowTextReader : IDisposable
             int value = r.field.context.meter.Percent;
             if (value > observed && f.quiet_ms >= change.age_ms - elapsed_ms ||
                 value == observed && f.quiet_ms < change.age_ms - elapsed_ms) return false;
-            return probe >= 0 && probe == f.PaceLimit(target, value);
+            if (probe < 0 || probe != f.PaceLimit(target, value)) return false;
+            if (response is not { } s) return true;
+            int budget = r.field.context.battle_ms.Value + change.age_ms;
+            int left = int.Parse(r.labels[change.label - 1].text.Substring(1), System.Globalization.CultureInfo.InvariantCulture);
+            int cap = Math.Max(0, Math.Min(left - (change.opening?.held ?? 0), Math.Min(left / 2, change.before - left)));
+            int since = change.age_ms - elapsed_ms;
+            if (observed >= 100 || budget <= elapsed_ms + 2650 ||
+                s.target != f.at_change + ((100 - f.at_change) * (elapsed_ms + 2000) + budget - 1) / budget ||
+                s.previous is not { probe: int prior, value: null } p || prior < 0 || prior > cap ||
+                p.frame <= f.next || p.frame >= @checked || p.age_ms >= 5000 || p.age_ms < elapsed_ms - 1300 ||
+                s.revised < 0 || s.revised > f.PaceLimit(target, observed, cap) ||
+                value == observed && s.revised != f.PaceLimit(target, observed, f.quiet_ms - since >= 2000 ? cap : 0))
+                return false;
+            if (s.first == null) return since == 0 && s.later == null && s.active == null;
+            if (s.first is not { value: int first, probe: null } a || a.frame <= @checked ||
+                a.age_ms - elapsed_ms is < 1 or > 1300 || a.age_ms > change.age_ms ||
+                first < observed || first > value) return false;
+            if (s.later == null) return s.active == null && (since < 2000 || Expired);
+            return s.later is { value: int later, probe: int offered } b && b.frame > a.frame &&
+                b.age_ms - elapsed_ms is >= 2000 and <= 2650 && b.age_ms <= change.age_ms &&
+                later >= first && later <= value &&
+                offered == (later > observed ? 0 : f.PaceLimit(s.target, later, cap)) &&
+                s.active == (value > later ? 0 : offered);
         }
     }
 
@@ -687,7 +735,11 @@ internal sealed class WindowTextReader : IDisposable
                     r.field?.estimates?.capacity?.ValidFor(r) == false) throw new InvalidDataException();
             }
             else if (r.spatial != null) throw new InvalidDataException();
-            if (compare) CheckOpening(r, frame);
+            if (compare)
+            {
+                CheckOpening(r, frame);
+                reserveHistory.Observe(r, frame.Sequence, frame.Captured100ns / 10000);
+            }
             prior = reply.status == "observed" ? frame : null;
             priorRevised = r.field?.estimates?.Revised == true;
             priorCount = r.labels.Length;
@@ -747,6 +799,74 @@ internal sealed class WindowTextReader : IDisposable
         if (drop is not { } current || current.prior != change.opening.prior || current.left != left ||
             current.before != change.before || current.span != change.span_ms || now - current.when != change.age_ms ||
             change.follow is { } follow && follow.seen != current.seen) throw new InvalidDataException();
+    }
+
+    // Validate the actual frames on the reader thread, including replies
+    // superseded before presentation. Keep only the four numeric witnesses.
+    readonly ReserveHistory reserveHistory = new();
+
+    internal sealed class ReserveHistory
+    {
+        long start, seen;
+        (int left, int held, int before, long opening, int slot, int slots) row;
+        ((long, int) count, (long, int) anchor, (long, int) a, (long, int) b) tracks;
+        (long seq, int age, int amount) offer;
+        (long seq, int age, int value, int quiet) last;
+        (long seq, int age, int value, int revised, int target)? decision;
+        (long seq, int age, int value)? first;
+        (long seq, int age, int value, int limit)? later;
+
+        internal void Observe(Reading r, long seq, long now)
+        {
+            var ctx = r.field?.context;
+            if (ctx?.phase != "battle" || r.spatial.boundary != "compared") { seen = 0; return; }
+            var check = ctx.reserve;
+            var change = ctx.change ?? check?.change;
+            if (change?.follow is not { } f) return; // A changing digit can need a second reading.
+            if (check != null && check.response == null) return; // Existing five-second reader.
+            (long, int) Key(int word)
+            {
+                var a = r.spatial.anchors[word - 1];
+                return (a.first, a.ordinal);
+            }
+            int left = int.Parse(r.labels[change.label - 1].text.Substring(1), System.Globalization.CultureInfo.InvariantCulture);
+            var ids = (Key(change.label), Key(change.anchor), Key(ctx.meter.labels[0]), Key(ctx.meter.labels[1]));
+            var counts = (left, change.opening?.held ?? 0, change.before, change.opening?.frame ?? 0,
+                Array.IndexOf(ctx.quantities, change.label), ctx.quantities.Length);
+            int age = change.age_ms, value = ctx.meter.Percent;
+            if (check == null)
+            {
+                start = now - age;
+                seen = f.seen;
+                tracks = ids;
+                row = counts;
+                offer = (seq, age, f.interim_probe ?? f.probe);
+                last = (seq, age, value, f.quiet_ms);
+                decision = null;
+                first = null;
+                later = null;
+                return;
+            }
+            var s = check.response;
+            if (seen != f.seen || tracks != ids || row != counts || now - start != age ||
+                seq <= last.seq || age - last.age is < 1 or > 1300 || value < last.value ||
+                f.quiet_ms != (value == last.value ? last.quiet + age - last.age : 0) ||
+                offer != (s.previous.frame, s.previous.age_ms, s.previous.probe.Value))
+                throw new InvalidDataException();
+            decision ??= (seq, age, value, check.probe, s.target);
+            if (decision.Value != (check.@checked, check.elapsed_ms, check.observed, s.revised, s.target))
+                throw new InvalidDataException();
+            if (seq > check.@checked) first ??= (seq, age, value);
+            if (first.HasValue != (s.first != null) ||
+                s.first != null && first.Value != (s.first.frame, s.first.age_ms, s.first.value.Value))
+                throw new InvalidDataException();
+            if (age - check.elapsed_ms is >= 2000 and <= 2650)
+                later ??= (seq, age, value, s.active.Value);
+            if (later.HasValue != (s.later != null) ||
+                s.later != null && later.Value != (s.later.frame, s.later.age_ms, s.later.value.Value, s.later.probe.Value))
+                throw new InvalidDataException();
+            last = (seq, age, value, f.quiet_ms);
+        }
     }
 
     static bool IsCounter(string text)
