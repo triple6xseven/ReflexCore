@@ -631,7 +631,11 @@ static partial class OracleObservationFixture
                 !stop.IsEnabled, "An old simulation replaced the observed counter");
             whatIfChecked = true;
             views.SelectedIndex = 5;
-            Require(evidence.Text.Contains("No later observation"), "Last proposal was credited without a later view");
+            Require(evidence.Text.Contains("No later observation") && !evidence.Text.Contains("Next view · Work"),
+                "Last proposal was credited without a later view");
+            views.SelectedIndex = 3;
+            Require(evidence.Text == observed, "Returning to the earlier view did not restore its own comparison");
+            views.SelectedIndex = 5;
             studyStart = clock.ElapsedMilliseconds;
             mode.SelectedIndex = 3;
             await Until(() => totals.Text.StartsWith("x2 · 0 adjustments") || mode.SelectedIndex == 0, "Adaptive switch failed");

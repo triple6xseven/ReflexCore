@@ -141,7 +141,11 @@ Without a stable count, Studio keeps the percentage plans. The **Opening scenari
 
 Lower delayed work is better. Early coverage counts patches reached by halfway through the ordinary one-group workload on this view, taking the least favorable movement and delayed-start cases. Rust switches only for at least 5% less delayed work or better coverage. Neither delayed work nor coverage may worsen, and ordinary work may rise by at most 5%. If an entry disappears, the planner proposes a fresh route and marks the gap. A broken observation sequence resets the comparison.
 
-The **Next view** line rechecks the proposal against the route it replaced, or against the earlier single group when it kept the plan. The summary always compares with the earlier single group. The last proposal has no follow-up. These estimates do not measure battle damage or train a policy. The existing Rust observer owns the calculation. The optional stopped-review messages omit stored proposals and never enter the practice input path.
+**Next view** compares the adjusted split with the split Rust could have kept. When Rust kept its plan, the comparison uses a single group. Lower work and higher early coverage are better.
+
+**Next work vs single** covers proposals that have a following view. **Switch vs keep** appears when the plan changed. It counts only those changes, including the final one. Each change needs both original routes on the next view to count as lower, tied or higher work. Missing pairs and changes on the last view are **unrated**.
+
+If only one route can still be checked, Studio names it and shows its work and coverage. For example, **Adjusted route unavailable** followed by **Kept** means the estimate belongs to the old split. The new view may suggest a different plan, but that plan cannot replace either side of the check. A missing observation, a new sequence and a final view have separate messages. None of these estimates establishes battle damage or trains a policy. The existing Rust observer owns the calculation. Stopped reviews omit stored proposals and never enter the practice input path.
 
 The test stops after six consecutive proposals or 20 seconds. Pick a view to inspect its map, distribution and reserve. The first outline is partial. A missing edge is unknown space. Closing the review clears the sample. No inputs or pictures are saved.
 
