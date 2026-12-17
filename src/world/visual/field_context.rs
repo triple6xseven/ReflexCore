@@ -34,6 +34,8 @@ pub(super) struct Context {
     pub(super) battle_ms: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) change: Option<super::field_slots::Change>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) reserve: Option<super::field_slots::Reserve>,
     pitch_tenths: u16,
     quantities: Vec<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]

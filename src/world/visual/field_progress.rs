@@ -5,8 +5,8 @@ use super::{field_context::Scene, strategy::timeline::Phase, Delta, Label, Packe
 use serde::Serialize;
 use std::time::Instant;
 
-const HORIZON: u64 = 5_000;
-const LATEST: u64 = HORIZON + 650;
+pub(super) const HORIZON: u64 = 5_000;
+pub(super) const LATEST: u64 = HORIZON + 650;
 const MAX_PAIR_GAP: u64 = 1_300;
 
 #[derive(Debug, Serialize)]
@@ -129,6 +129,15 @@ pub(in super::super) fn read_missing_value(
     value.top += top;
     value.bottom += top;
     reading.labels.push(value);
+}
+
+impl Meter {
+    // Freeze the selected rate from an already completed interval. A missing
+    // window is different from a genuine zero-growth forecast.
+    pub(super) fn previous_gain(&self) -> Option<u8> {
+        self.window
+            .map(|w| if w.hold { 0 } else { w.pace - w.base })
+    }
 }
 
 struct Series {

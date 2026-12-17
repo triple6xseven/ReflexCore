@@ -366,8 +366,10 @@ internal sealed class WindowTextReader : IDisposable
             public int quiet_ms { get; set; } = -1;
             public string advice { get; set; }
             public int probe { get; set; } = -1;
+            public int? goal { get; set; }
+            public int? expected { get; set; }
 
-            internal bool ValidFor(FieldMeter meter, BarChange change, int left)
+            internal bool ValidFor(FieldMeter meter, BarChange change, int left, int remaining)
             {
                 if (meter == null || seen < 1 || next <= seen || elapsed_ms is < 1 or > 1300 ||
                     elapsed_ms > change.age_ms || quiet_ms < 0 || quiet_ms > change.age_ms ||
@@ -375,24 +377,55 @@ internal sealed class WindowTextReader : IDisposable
                     meter.Percent == at_change && quiet_ms != change.age_ms ||
                     meter.Percent > at_change && quiet_ms >= change.age_ms ||
                     probe < 0 || probe > left / 2 || probe > change.before - left) return false;
+                if (goal is int needed)
+                {
+                    int budget = remaining + change.age_ms;
+                    if (at_change >= 100 || budget is <= 5650 or > 180000 ||
+                        needed != at_change + ((100 - at_change) * 5000 + budget - 1) / budget ||
+                        expected is int forecast && (forecast < at_change || forecast > 100)) return false;
+                }
+                else if (expected.HasValue) return false;
                 return advice switch
                 {
                     "done" => meter.Percent == 100 && probe == 0,
                     "hold" => meter.Percent < 100 && (left < 2 || meter.Percent > at_change && quiet_ms < 2000) && probe == 0,
                     "wait" => meter.Percent < 100 && left > 1 && meter.Percent == at_change && quiet_ms < 2000 && probe == 0,
-                    "review" => meter.Percent < 100 && quiet_ms >= 2000 && probe > 0,
+                    "review" => meter.Percent < 100 && quiet_ms >= 2000 && probe > 0 && probe == Math.Min(left / 2, change.before - left),
                     _ => false
                 };
             }
         }
 
-        internal bool ValidFor(Reading r, int[] quantities) =>
+        internal bool ValidFor(Reading r, int[] quantities, bool later = false) =>
             label != anchor && quantities.Contains(label) && quantities.Contains(anchor) &&
-            before is >= 2 and <= 999 && span_ms is >= 1 and <= 1300 && age_ms is >= 0 and < 5000 &&
+            before is >= 2 and <= 999 && span_ms is >= 1 and <= 1300 && (later ? age_ms is >= 5000 and < 10000 : age_ms is >= 0 and < 5000) &&
             r.spatial.anchors[anchor-1].seen >= 3 &&
             int.TryParse(r.labels[label-1].text.Substring(1), System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out int current) && current < before &&
-            (follow == null || follow.ValidFor(r.field.context.meter, this, current));
+            (follow == null || follow.ValidFor(r.field.context.meter, this, current, r.field.context.battle_ms ?? 0));
+    }
+
+    // A follow-up never counts as another spend. The raw comparison uses
+    // the same labels, same moment and same remaining amount as the revision.
+    internal sealed class ReserveCheck
+    {
+        public BarChange change { get; set; }
+        public long @checked { get; set; }
+        public int elapsed_ms { get; set; }
+        public int observed { get; set; } = -1;
+        public int probe { get; set; } = -1;
+
+        internal bool ValidFor(Reading r, int[] quantities)
+        {
+            if (change?.follow is not { goal: int target } f || !change.ValidFor(r, quantities, true) ||
+                @checked <= f.next || elapsed_ms is < 5000 or > 5650 || elapsed_ms > change.age_ms ||
+                observed < f.after || observed > r.field.context.meter.Percent) return false;
+            int value = r.field.context.meter.Percent;
+            if (value > observed && f.quiet_ms >= change.age_ms - elapsed_ms ||
+                value == observed && f.quiet_ms < change.age_ms - elapsed_ms) return false;
+            int required = target - f.at_change;
+            return required > 0 && probe == (f.probe * Math.Max(0, target - value) + required - 1) / required;
+        }
     }
 
     internal sealed class FieldContext
@@ -401,6 +434,7 @@ internal sealed class WindowTextReader : IDisposable
         public int[] words { get; set; }
         public int? planning_ms { get; set; }
         public int? battle_ms { get; set; }
+        public ReserveCheck reserve { get; set; }
         public BarChange change { get; set; }
         public int pitch_tenths { get; set; }
         public int[] quantities { get; set; }
@@ -442,6 +476,7 @@ internal sealed class WindowTextReader : IDisposable
                     w.text[1] == '0') return false;
                 edge = w.right;
             }
+            if (reserve != null) return change == null && battle_ms.HasValue && reserve.ValidFor(r, quantities);
             return change == null || change.ValidFor(r, quantities);
         }
 
@@ -619,6 +654,7 @@ internal sealed class WindowTextReader : IDisposable
                     r.field?.estimates?.BoundTo(frame.Sequence) == false ||
                     r.field?.estimates?.TrialData == true || r.field?.estimates?.adjustment != null ||
                     r.field?.context?.change?.follow?.next > frame.Sequence ||
+                    r.field?.context?.reserve?.@checked > frame.Sequence ||
                     r.field?.estimates?.frozen is { } pair && (pair.previous != prior?.Sequence ||
                         pair.prior_coverage != null ||
                         pair.hold != null && (!priorRevised || frame.Capture != prior.Capture ||

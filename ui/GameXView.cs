@@ -101,7 +101,7 @@ public sealed partial class StudioWindow
             startBar.Children.Add(stop);
             scout = studio.LivingButton("Scout new village", Scout);
             scout.Margin = new Thickness(0, 0, 8, 5);
-            scout.ToolTip = "Watch a new field from the army menu. After a count drops, check the following view and revise the reserve estimate. No game input.";
+            scout.ToolTip = "Start on the army screen. Watch the opening, the next reading after a count drops and a five-second reserve check. No game input.";
             AutomationProperties.SetAutomationId(scout, "Scout new village");
             startBar.Children.Add(scout);
             testVillage = studio.LivingButton("Test new village", () => Scout(null, true));

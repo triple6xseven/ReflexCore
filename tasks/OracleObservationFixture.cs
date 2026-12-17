@@ -278,6 +278,7 @@ static partial class OracleObservationFixture
             return;
         }
         await Until(() => Named<TextBlock>("Observation resources").Text.Contains("MiB"), "Missing resource measurement");
+        var history = Named<TextBlock>("Observation timeline");
         Require(Named<TextBlock>("Observation frame").Text.Contains("Age ") &&
             Named<TextBlock>("Observation geometry").Text.Contains(" DPI"), "Missing capture metadata");
         // The first WGC bitmap may arrive before the first arranged layout.
@@ -289,7 +290,7 @@ static partial class OracleObservationFixture
         TextBlock locations = null;
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
         bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false, trialLayoutPending = false;
-        bool followChecked = false, adaptiveChecked = false;
+        bool followChecked = false, adaptiveChecked = false, reserveChecked = false;
         long adaptiveMs = -1;
         int? frozenPercent = null;
         int coverage = 0;
@@ -480,6 +481,8 @@ static partial class OracleObservationFixture
                     "No independent view after the counter change");
                 await Until(() => forecast.Text.Contains("Next view 30% → 30%") &&
                     forecast.Text.Contains("Test up to 6 · Keep 6") && !map.IsVisible, "A flat interval did not change the reserve proposal");
+                Require(forecast.Text.Contains("5s goal") && forecast.ToolTip is string timing &&
+                    timing.Contains("five-second goal"), "Missing target before the follow-up");
                 followChecked = true;
                 await Until(() => Reached("Overall Damage 30%") && forecast.Text.Contains("Recent pace") &&
                     forecast.Text.Contains("Even pace") && forecast.Text.Contains("Last interval +10 pts"), "No frozen forecast after the first complete window");
@@ -490,13 +493,24 @@ static partial class OracleObservationFixture
                 child.StandardInput.WriteLine("slow");
                 await Until(() => forecast.Text.Contains("Overall Damage 32%") &&
                     forecast.Text.Contains("Recent pace · " + pick + "%"), "New input rewrote the frozen prediction");
+                await Until(() => forecast.Text.Contains("5s goal 32%") && forecast.Text.Contains(" · Read ") &&
+                    forecast.Text.Contains("Keep 12 in reserve") && forecast.Text.Contains("Flat limit 6") &&
+                    forecast.ToolTip is string evidence && evidence.Contains("next confirmed view 30%") &&
+                    evidence.Contains("Checked at") && !map.IsVisible && stop.IsVisible && image.ActualWidth >= 90,
+                    "No change to the reserve after real progress caught the goal");
+                // Compact mode exposes this through Frame details until comparison stops.
+                string timeline = history.Text;
+                Require(timeline.Contains("5s check · Goal 32% · Read ") &&
+                    timeline.IndexOf("5s check", StringComparison.Ordinal) == timeline.LastIndexOf("5s check", StringComparison.Ordinal),
+                    "Expected one five-second receipt on this source");
+                reserveChecked = true;
                 await Until(() => Reached("No change · 32%") &&
                     forecast.Text.Contains("Expected " + pick + "% · Read 32% · Switched method") && forecast.ToolTip is string explanation &&
                     explanation.Contains("Method changed."), "Later reading did not change the next method");
                 child.StandardInput.WriteLine("routes");
                 await Until(() => forecast.Text.Contains("Opening closed") && !map.IsVisible &&
                     !forecast.Text.Contains("Last check") && !forecast.Text.Contains("Overall Damage") &&
-                    !forecast.Text.Contains("Next view") && !forecast.Text.Contains("Test up to"),
+                    !forecast.Text.Contains("Next view") && !forecast.Text.Contains("5s goal") && !forecast.Text.Contains("Test up to"),
                     "Removing the timer renewed the opening");
                 forecastChecked = true;
                 phaseAware = true;
@@ -504,6 +518,7 @@ static partial class OracleObservationFixture
             catch (TimeoutException ex) { throw new Exception(string.Join(", ", meterChanges) + " | " + forecast.Text + " | " + words.Text + " | " + locations.Text, ex); }
             compare.IsChecked = false;
             Require(small.IsEnabled, "Could not return to counters");
+            Require(history.IsVisible && history.Text.Contains("5s check · Goal 32%"), "No visible check after comparison");
             Require(forecast.Text.Length == 0 && forecast.Visibility == Visibility.Collapsed &&
                 forecast.ToolTip == null && !map.IsVisible, "Stale comparison");
             compared = true;
@@ -529,6 +544,7 @@ static partial class OracleObservationFixture
             Require(read.IsChecked == true && routes.IsChecked == true && !routes.IsEnabled &&
                 Named<CheckBox>("Light on dark").IsChecked == true, "Field test did not activate route comparison");
             var status = Named<TextBlock>("Observation status");
+            Require(!history.Text.Contains("5s check"), "New test reused an earlier assessment");
             try { await Until(() => !stop.IsEnabled, "Field test did not finish six views"); }
             catch (TimeoutException ex)
             {
@@ -634,7 +650,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, capacityChecked, trialChecked, adaptiveChecked, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }
