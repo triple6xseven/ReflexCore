@@ -54,6 +54,7 @@ public sealed partial class StudioWindow
         readonly TextBlock signal = Detail("", 12);
         readonly TextBlock earlier = Detail("", 12);
         readonly TextBlock saved = Detail("");
+        readonly TextBlock villageLog = Detail("");
         readonly TextBlock attempts = Detail("");
         readonly TextBlock receipt = Detail("", 12);
         PracticeAttempt[] recent = Array.Empty<PracticeAttempt>();
@@ -98,7 +99,7 @@ public sealed partial class StudioWindow
             random = studio.LivingButton("Random village", () => Start(GameXAction.Random), true);
             random.Margin = new Thickness(0, 0, 8, 5);
             random.Visibility = Visibility.Collapsed;
-            random.ToolTip = "One private match from My Army. Rust reads the current field, selects entries and checks the remaining units. Independent of the exercise selector.";
+            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and the displayed in-game gold. Rust selects entries and checks the remaining units.";
             AutomationProperties.SetAutomationId(random, "Random village");
             AutomationProperties.SetHelpText(random, (string)random.ToolTip);
             startBar.Children.Add(random);
@@ -185,6 +186,9 @@ public sealed partial class StudioWindow
             cards.Children.Add(right);
             content.Children.Add(cards);
 
+            villageLog.Margin = new Thickness(12, 9, 12, 0);
+            villageLog.Visibility = Visibility.Collapsed;
+            content.Children.Add(villageLog);
             var records = Block("Practice history on this PC");
             AutomationProperties.SetName(attempts, "Local solo attempt statistics");
             attempts.SetBinding(AutomationProperties.HelpTextProperty, new System.Windows.Data.Binding("Text") { Source = attempts });
@@ -362,6 +366,7 @@ public sealed partial class StudioWindow
 
         void Results()
         {
+            RefreshVillageLog();
             try
             {
                 string path = PracticeRecord.Location;
@@ -385,6 +390,21 @@ public sealed partial class StudioWindow
             {
                 readings = Array.Empty<PracticeRecord>();
                 saved.Text = "Local history unavailable. Check the existing results file before saving more readings.";
+            }
+        }
+
+        void RefreshVillageLog()
+        {
+            try
+            {
+                string recentVillages = VillageRecord.Summary(VillageRecord.Location);
+                villageLog.Text = "Recent private villages on this PC\n" + recentVillages;
+                villageLog.Visibility = recentVillages.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+            catch (Exception ex) when (BrowserCheckError(ex))
+            {
+                villageLog.Text = "Private village history is unavailable. Existing records were kept.";
+                villageLog.Visibility = Visibility.Visible;
             }
         }
 
@@ -479,7 +499,7 @@ public sealed partial class StudioWindow
                 windows.ItemsSource = found.Windows;
                 windows.SelectedIndex = found.Windows.Count == 1 ? 0 : -1;
                 ResetWindow();
-                if (found.Villages) state.Text = "Private match  ·  Open Battle → Find a Match → My Army. Leave Attack for Random village.";
+                if (found.Villages) state.Text = "Random village starts one ordinary private battle from home or My Army. Uses the current army and in-game gold.";
                 if (found.Windows.Count == 0) state.Text = "Open the practice window, then choose Scout new village to follow it live.";
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or
@@ -536,7 +556,7 @@ public sealed partial class StudioWindow
             }
             if (update.Kind is "thinking" or "executing" or "watching" or "widen" or "ended")
                 timing.Text = update.Text;
-            if (update.Kind is "field" or "village" or "result" or "target" or "practice" or "tabs")
+            if (update.Kind is "field" or "village" or "result" or "target" or "practice" or "tabs" or "armyReady")
             {
                 lastScreen = update.Kind;
                 screen.Text = update.Exercise == 0 ? update.Text : $"{NameOf(update.Exercise)} · {update.Text}";
@@ -636,6 +656,7 @@ public sealed partial class StudioWindow
             int issue = 90;
             bool recoverScan = false;
             var requested = DateTime.UtcNow;
+            var record = village ? new VillageRecord(id, requested, operation.Profile) : null;
             var clock = operation.Clock;
             Buttons();
             long lastEvent = -1, lastScan = -1;
@@ -682,6 +703,7 @@ public sealed partial class StudioWindow
                 if (activeRun != run || run.IsCancellationRequested) return;
                 operation.Observe(update);
                 lastEvent = clock.ElapsedMilliseconds;
+                record?.Observe(update, lastEvent);
                 if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;
                 if (update.Kind == "widen") lastScan = -1;
                 signal.Text = "Just updated";
@@ -700,8 +722,11 @@ public sealed partial class StudioWindow
                     screen.Text = "Random village";
                     switch (update.Kind)
                     {
-                        case "army": case "search": case "survey":
+                        case "navigation": case "army": case "search": case "survey": case "reconnect": case "resumed":
                             steps.Text = update.Text;
+                            break;
+                        case "scanInfo":
+                            timing.Text = update.Text;
                             break;
                         case "approach":
                             DrawField(update.Map);
@@ -714,7 +739,7 @@ public sealed partial class StudioWindow
                         case "reinforced": case "monitor": timing.Text = update.Text; break;
                         case "meter": outcome.Text = update.Text; break;
                     }
-                    if (update.Kind is not ("meter" or "survey")) Note(update.Text);
+                    if (update.Kind is not ("meter" or "survey" or "scanInfo")) Note(update.Text);
                     return;
                 }
                 ShowProgress(update, id, input);
@@ -845,6 +870,11 @@ public sealed partial class StudioWindow
                 try
                 {
                     owner.Settle(operation, issue);
+                    if (record != null)
+                    {
+                        record.Save(VillageRecord.Location, run.IsCancellationRequested ? 5 : issue);
+                        RefreshVillageLog();
+                    }
                     if (reading != null) Results();
                     if (attempt != null)
                     {

@@ -1,15 +1,20 @@
 # GX1 crosvm @@emulator@@ Air Raid|Giant Smash
+# GX1 PrivateVillage/1
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
 $baseline=[DateTime]::UtcNow
 $first=[Console]::ReadLine()
-if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])$'){exit 2}
+if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])$'){exit 2}
 $token=$Matches[1];$action=$Matches[2]
 $identity=[pscustomobject]@{pid=[int]$Matches[3];window=[long]$Matches[4];birth=[long]$Matches[5]}
 $requestedMark=[uint32]$Matches[6];$requestedStage=[int]$Matches[7];$nativeOnly=$Matches[8] -ceq '1'
 $cancel=[Threading.EventWaitHandle]::OpenExisting('Local\ReflexCore.GameX.'+$token)
 $inputGranted=$action -cin @('Find','Open','Again','Play')
+if($action -ceq 'Random'){
+ if(!$nativeOnly -or $requestedStage){exit 2}
+ $inputGranted=$true
+}
 $phase=@{state=0;last='';guest=0;sibling=0;peer='';owner=0;used=0}
 $wanted=@(1,2)
 if($requestedStage){$wanted=@($requestedStage)}
@@ -149,6 +154,144 @@ public sealed class PracticeHud {
    new int[]{1,24,2044,32764,32764,16380},
    new int[]{0,16368,32760,32760,32764,28732,24636,28700,28732,32764,32764,16376,8160}
  };
+ // Read a compact stock label. Compare both width and shape after projecting
+ // the existing digit library to the actual small glyph height. Unknown and
+ // ambiguous ink stays unknown. No previous amount supplies a missing digit.
+ static bool On(byte[] image,int x,int y,int cut){
+    int i=(y*960+x)*4;
+    return image[i]>=cut && image[i+1]>=cut && image[i+2]>=cut;
+ }
+ static int Glyph(byte[] image,int x,int y,int w,int h,int cut,int digit){
+    int bestCost=1000;
+    foreach(var key in digits){
+       if(key[0]!=digit)continue;
+       int z=key.Length-1;
+       if(w*13<z*h-21 || w*13>z*h+22)continue;
+       int cost=0;
+       for(int i=0;i<w;i++){
+          int refX=(2*i+1)*z/(2*w);
+          for(int j=0;j<h;j++){
+             int refY=2+(2*j+1)*13/(2*h);
+             if(On(image,x+i,y+j,cut)!=((key[1+refX]&(1<<refY))!=0))cost++;
+          }
+       }
+       bestCost=Math.Min(bestCost,100*cost/(w*h)+Math.Abs(w*13-z*h)/3);
+    }
+    return bestCost;
+ }
+ public static int[] Digits(byte[] image,int left,int top,int width,int h,int cut){
+    if(image.Length!=960*540*4 || left<0 || left+width>960 || top<0 || top+h>540 ||
+       width<3 || width>45 || h<6 || h>18)return new int[]{-1,1000,0};
+    int[] costs=new int[100];for(int i=0;i<costs.Length;i++)costs[i]=1000;
+    // Search all complete, plausible runs. A separated pair of strokes can
+    // be a single glyph. Two touching glyphs can also share an edge.
+    int first=width,last=-1,ink=0;
+    for(int i=0;i<width;i++)for(int j=0;j<h;j++)if(On(image,left+i,top+j,cut)){
+       first=Math.Min(first,i);last=i;ink++;
+    }
+    int length=last-first+1;
+    if(length<2||length>h*2+2||ink<2*h)return new int[]{-1,1000,0};
+    left+=first;
+    for(int d=0;d<10;d++)costs[d]=Glyph(image,left,top,length,h,cut,d);
+    for(int cutAt=Math.Max(2,h/4);cutAt<=Math.Min(length-2,h+1);cutAt++){
+       for(int gap=0;gap<=3;gap++){
+          int second=cutAt+gap;
+          if(second>length-2)continue;
+          int crossing=0;
+          for(int i=cutAt;i<second;i++)for(int j=0;j<h;j++)if(On(image,left+i,top+j,cut))crossing++;
+          if(crossing>1)continue;
+          int[] tail=new int[10];
+          for(int d=0;d<10;d++)tail[d]=Glyph(image,left+second,top,length-second,h,cut,d);
+          for(int a=1;a<=6;a++){
+             int ca=Glyph(image,left,top,cutAt,h,cut,a);
+             if(ca>=44)continue;
+             for(int b=0;b<10;b++){
+                int k=10*a+b;
+                costs[k]=Math.Min(costs[k],(ca+tail[b])/2+crossing*4+(gap==0?2:0));
+             }
+          }
+       }
+    }
+    int best=0,runner=1000;
+    for(int i=1;i<costs.Length;i++)if(costs[i]<costs[best])best=i;
+    for(int i=0;i<costs.Length;i++)if(i!=best)runner=Math.Min(runner,costs[i]);
+    return new int[]{best,costs[best],runner-costs[best]};
+ }
+ public static int ArmyStock(byte[] px) {
+    // Relative to the independently recognized My Army panel. Refuse a
+    // moved card or an absent multiplier even if a number is visible.
+    int votes=0,value=-1;
+    foreach(int cut in new[]{178,187,198,212}){
+       int cross=0;
+       for(int j=0;j<7;j++)for(int i=0;i<7;i++){
+          if(Math.Min(Math.Abs(i-j),Math.Abs(i+j-6))<=1 && On(px,429+i,165+j,cut))cross++;
+       }
+       if(cross<14)continue;
+       int right=436;
+       for(int x=436;x<456;x++){
+          int hit=0;for(int y=164;y<172;y++)if(On(px,x,y,cut))hit++;
+          if(hit>0)right=x;
+          if(x-right>=2 && x>=445)break;
+       }
+       int[] f=Digits(px,436,164,right-435,8,cut);
+       if(f[0]<2||f[0]>60||f[1]>24||f[2]<2)continue;
+       if(value!=-1&&value!=f[0])return -1;
+       value=f[0];votes++;
+    }
+    return votes>=3?value:-1;
+ }
+ // A separated multiplier sits immediately to the left of the amount.
+ // Infer its box from the white-ink runs above the matched portrait.
+ public static int CardStock(byte[] px,int cx,int bottom,int width) {
+    if(cx<20||cx>940||width<24||width>90||bottom<510||bottom>=540)return -1;
+    int a=Math.Max(1,cx-width/2-3),b=Math.Min(958,cx+width/2+3);
+    int top=Math.Max(424,bottom-width*16/10-6),low=Math.Min(514,bottom-width*68/100);
+    int[] votes=new int[61];int[] scores=new int[61];int[] columns=new int[960];
+    foreach(int cut in new[]{183,205,225}){
+       int best=34,value=-1;
+       for(int y=top;y<low-5;y++){
+          // A label has a dark outline on both sides. A full white line
+          // is selection chrome, not part of the digits.
+          for(int x=a;x<=b;x++)columns[x]=0;
+          for(int z=y;z<low&&z<y+16;z++){
+             int n=0;
+             for(int x=a;x<=b;x++)if(On(px,x,z,cut)){columns[x]++;n++;}
+             int h=z+1-y;
+             if(n>width*3/4)break;
+             if(h<6 || n<2 || h*6<width-4)continue;
+             int right=b;
+             while(right>a&&columns[right]==0)right--;
+             if(right<a+7||right<cx-width/5)continue;
+             int ink=0;
+             for(int x=right;x>=Math.Max(a,right-h*2);x--){
+                ink+=columns[x];
+                if(ink<h*2 || columns[x]==0 || x<a+h/2 || columns[x-1]>1)continue;
+                int edge=x-1;
+                while(edge>=a&&edge>=x-5&&columns[edge]==0)edge--;
+                if(edge<=a+2||columns[edge]==0)continue;
+                int cross=0;
+                for(int j=0;j<h;j++)for(int i=0;i<h&&edge-i>=a;i++)
+                   if(Math.Min(Math.Abs(i-j),Math.Abs(i+j-h+1))<=2 && On(px,edge-i,y+j,cut))cross++;
+                if(cross<h)continue;
+                int above=0,below=0;
+                for(int k=x;k<=right;k++){
+                   if(On(px,k,y-1,cut))above++;
+                   if(On(px,k,z+1,cut))below++;
+                }
+                if(above>1||below>1)continue;
+                int[] d=Digits(px,x,y,right-x+1,h,cut);
+                if(d[0]<1||d[0]>60||d[1]>26||d[2]<2)continue;
+                int cost=d[1]+above*3+below*3+Math.Max(0,4-d[2]);
+                if(cost<best){best=cost;value=d[0];}
+             }
+          }
+       }
+       if(value>0){votes[value]++;scores[value]+=best;}
+    }
+    int outCount=-1;
+    for(int i=1;i<=60;i++)if(votes[i]>=2 && scores[i]<=votes[i]*27)outCount=i;
+    return outCount;
+ }
  static int Difference(int n){
     int bits = 0;
     while(n!=0){bits++;n&=n-1;}
@@ -726,6 +869,14 @@ namespace ReflexCore.SharedControl {
 
 namespace ReflexCore.SharedControl {
  public static class Solo {
+  // Left ordinary Battle card and the confirmed Army panel only.
+  public static string Ordinary(string geometry,uint mark,double age,bool army) {
+    return OraclePointer.Tap(geometry,mark,age,960,540,army?824:120,army?457:366,false);
+  }
+  public static string VillageCard(string geometry,uint mark,double age,int x,int y) {
+    if(x<20||x>940||y<464||y>=528)return "outside-row";
+    return OraclePointer.Tap(geometry,mark,age,960,540,x,y,false);
+  }
   public static string Menu(string geometry,uint mark,double age,int action,int x,int y) {
     bool bounds= action==1? x>=444&&x<526&&y>=368&&y<490 :
       action==2? x>=22&&x<84&&y>=473&&y<529 :
@@ -880,6 +1031,7 @@ function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$
    foreach($line in $reading.Lines){foreach($word in $line.Words){
     $label=$word.Text.ToLowerInvariant().Trim('.',',','!',':','?')
     $hint=$x -eq 0 -and $y -eq 76 -and $w -eq 490 -and $label -cmatch '^((?:[1-9][0-9]{2})(?:000)?|angry|babies|witch|slap|electro|surgery|dragons|miners)$'
+    if($action -ceq 'Random' -and (($y -eq 302 -and $label -cmatch '^(find|ranked|match)$') -or ($y -ge 424 -and $label -cmatch '^x[1-9][0-9]?$'))){$hint=$true}
     if(!$hint -and $label -cnotmatch '^(my|army|saved|recipes|build|anyone|there|disconnected|due|inactivity|reload|game|attack|shop|multiplayer|single|player|practice|giant|smash|air|raid|balloon|parade|heavy|hitters|townhall|return|home|train|troops|end|battle|damage|total|tutorial|victory|defeat|again|play|brute|force|(?:[0-9]{1,2}|100)%)$'){continue}
     $r=$word.BoundingRect
     [pscustomobject]@{label=$label;x=$x+[int]($r.X/$scale);y=$y+[int]($r.Y/$scale);width=[int]($r.Width/$scale);height=[int]($r.Height/$scale)}
@@ -2108,7 +2260,7 @@ function Resume-Idle {
  if($phase.peer -or !$phase.guest -or !$phase.idleParent -or $out.input -or $out.steps.Count){throw 'Cannot resume previous actions'}
  $a=Read-IdleDialog
  if(!$a){throw 'Unrecognized offline screen'}
- if(!$inputGranted -or $action -cnotin @('Find','Open','Play')){$phase.state=20;throw 'Inactive session'}
+ if(!$inputGranted -or $action -cnotin @('Find','Open','Play','Random')){$phase.state=20;throw 'Inactive session'}
  Confirm-Private
  Check-Peer -DetectIdle
  if($phase.peer){throw 'Connection appeared during idle check'}
@@ -2145,8 +2297,380 @@ function Resume-Idle {
  $phase.settling=$true
  $phase.resumed=$true
 }
+# Private simulator only. One fresh army, one search, no skip or automatic retry.
+# Every coordinate source is revalidated by the same foreground pointer owner.
+function Confirm-VillageInput([string]$status) {
+ if($status -cne 'dispatched'){$phase.state=5;throw 'Control released'}
+ $script:mark=[ReflexCore.SharedControl.Solo]::After()
+ $out.input=$true
+ Check-Stop
+}
+function Read-OrdinaryBattle {
+ $px=$report.snapshot
+ $button=[RegionReader]::Colors($px,35,351,170,54)
+ if($button[0] -lt 4200 -or $button[2] -lt 300){return $false}
+ $labels=@(Read-LocalRegion $px 20 302 430 87 3 202)
+ # Two identically named buttons. The ranked caption must be on the
+ # opposite card. Never use a generic text match or a coordinate fallback.
+ return [bool]((Match-Anchor $labels 'find' @(86,366) 8) -and
+   (Match-Anchor $labels 'ranked' @(307,332) 8) -and
+   (Match-Anchor $labels 'battle' @(392,332) 8) -and
+   (Match-Anchor $labels 'find' @(312,370) 8) -and
+   !@($labels|Where-Object {$_.label -ceq 'ranked' -and $_.x -lt 236}).Count)
+}
+function Enter-PrivateArmy {
+ $phase.state=26
+ $wait=[Diagnostics.Stopwatch]::StartNew()
+ $homeSent=$false;$matchSent=$false
+ while($wait.ElapsedMilliseconds -lt 16000) {
+   New-Observation
+   if(Read-ArmyPanel $report.snapshot){return}
+   if(!$matchSent){
+    if(!$homeSent -and (Resolve-HomeBar $report.snapshot)){
+     Check-Peer
+     Confirm-Private
+     New-Observation
+     $selected=Resolve-HomeBar $report.snapshot
+     if(!$selected){throw 'Home changed'}
+     $point=Label-Center $selected
+     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),2,$point[0],$point[1]))
+     $homeSent=$true
+     Emit 'navigation 1'
+     if($cancel.WaitOne(480)){Check-Stop}
+     continue
+    }
+    if(Read-OrdinaryBattle){
+     Check-Peer
+     Confirm-Private
+     New-Observation
+     if(!(Read-OrdinaryBattle)){throw 'Menu changed'}
+     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$false))
+     $matchSent=$true
+     Emit 'navigation 2'
+     if($cancel.WaitOne(500)){Check-Stop}
+     continue
+    }
+   }
+   if($cancel.WaitOne(280)){Check-Stop}
+ }
+ throw 'Open a private match'
+}
+function Open-Survey {
+ $phase.state=28
+ $hash='@@survey@@'
+ $bin=Join-Path $profileAssets ('Survey-'+$hash.Substring(0,16)+'.exe')
+ Pin $bin $hash
+ $info=[Diagnostics.ProcessStartInfo]::new()
+ $info.FileName=$bin
+ $info.UseShellExecute=$false
+ $info.CreateNoWindow=$true
+ $info.RedirectStandardInput=$true
+ $info.RedirectStandardOutput=$true
+ $info.RedirectStandardError=$true
+ $battle.worker=[Diagnostics.Process]::Start($info)
+ $battle.pipe=[IO.BinaryWriter]::new($battle.worker.StandardInput.BaseStream)
+}
+function Read-Survey([int]$step) {
+ Check-Stop
+ $priorState=$phase.state;$phase.state=37
+ $proc=$battle.worker
+ if($proc.HasExited -or $report.Age() -gt 495 -or $report.seq -le $battle.lastFrame){throw 'Stale or repeated input'}
+ $battle.lastFrame=$report.seq
+ $pipe=$battle.pipe
+ $pipe.Write([int]$step);$pipe.Write([long]$report.seq)
+ $pipe.Write([long](10000000.0*$report.captureTick/[Diagnostics.Stopwatch]::Frequency))
+ $pipe.Write([int](1000.0*$report.Age()));$pipe.Write([int]$battle.stock)
+ $pipe.Write([byte[]]$report.snapshot);$pipe.Flush()
+ $pending=$proc.StandardOutput.ReadLineAsync()
+ if(!$pending.Wait(1700) -or !$pending.Result -or $pending.Result.Length -gt 3200){throw 'Survey stopped'}
+ $item=$pending.Result|ConvertFrom-Json
+ if($item.seq -ne $report.seq){throw 'Unbound observation'}
+ Check-Stop
+ $phase.state=$priorState
+ return $item
+}
+function Confirm-FieldHud {
+ return $report.Red(7,362,113,92) -ge 370 -and $report.Bright(352,3,259,92,181) -ge 95
+}
+function Read-Stack($item) {
+ if(!$item.card -or $item.x -lt 20 -or $item.x -gt 940 -or $item.width -lt 25 -or $item.width -gt 86){return -1}
+ $bottom=[int]($item.y+[math]::Floor($item.width/2))
+ $stock=[PracticeHud]::CardStock($report.snapshot,$item.x,$bottom,$item.width)
+ if($stock -ge 1){return $stock}
+ $left=[int][Math]::Max(0,$item.header[0]-4)
+ $width=[int][math]::Min(960-$left,$item.header[2]+8)
+ $top=[int]$item.header[1]
+ $height=[int][math]::Max(10,$item.header[3])
+ $reads=@(Read-LocalRegion $report.snapshot $left $top $width $height 4 175|Where-Object {$_.label -cmatch '^x[1-9][0-9]?$'})
+ if($reads.Count -eq 1){return [int]($reads[0].label.Substring(1))}
+ return -1
+}
+function Check-PrivateField {
+ Check-Stop
+ if(!$battle.sealed -or $report.generation -ne $battle.generation -or
+    !(Confirm-FieldHud) -or ![ReadOnlyCapture]::SameField([ReadOnlyCapture]::Stationary($battle.anchor,$report.snapshot))){
+    $phase.state=34;throw 'View changed'
+ }
+}
+function Send-PrivateChoice([int]$x,[int]$y,[bool]$card) {
+ Check-PrivateField
+ if($battle.clock.ElapsedMilliseconds -gt 110000){$phase.state=35;throw 'Control deadline'}
+ if($card){
+    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::VillageCard($geometry,$script:mark,$report.Age(),$x,$y))
+ }else{
+    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Land($geometry,$script:mark,$report.Age(),960,540,$x,$y))
+ }
+}
+function Read-NewVillage {
+ $clock=$battle.clock
+ $phase.state=29
+ $first=-1;$stable=0;$candidate=0;$lastCard=0;$zoom=0;$canWiden=$true
+ $note=-1;$signal=-1;$hits=0
+ while($clock.ElapsedMilliseconds -lt 50000){
+   if($cancel.WaitOne(92)){Check-Stop}
+   New-Observation
+   if($first -ge 0 -and $clock.ElapsedMilliseconds-$first -gt 24000){break}
+   if(!(Confirm-FieldHud)){$stable=0;continue}
+   if($first -lt 0){$first=$clock.ElapsedMilliseconds}
+   $phase.state=30
+   $reading=Read-Survey 1
+   $stable++
+   if($stable -lt 2){continue}
+   if($clock.ElapsedMilliseconds-$note -gt 1000 -or $note -lt 0){
+      Emit ('survey '+$zoom+' '+$reading.points+' '+[math]::Max(0,$candidate))
+      Emit ('scanInfo '+$reading.pitch+' '+$reading.edge+' '+$reading.fit+' '+$reading.gap+' '+$reading.stroke+' '+[int]$reading.compared)
+      $note=$clock.ElapsedMilliseconds
+   }
+   # The first zoom is conditional. Only use the wheel on a recognised
+   # battle HUD and intact row. Never widen after selecting a unit.
+   if($canWiden -and $zoom -lt 4 -and $reading.pitch -ge 29 -and
+      $clock.ElapsedMilliseconds-$first -gt 850 -and ($reading.points -lt 3 -or $reading.edge -lt 125)){
+       $anchor=$report.snapshot.Clone()
+       Confirm-Private
+       Check-Peer
+       New-Observation
+       if(!(Confirm-FieldHud) -or $report.Difference($anchor,130,460,680,68,4,125) -gt 130){continue}
+       Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::Wider($geometry,$script:mark,$report.Age()))
+       $zoom++
+       if($cancel.WaitOne(700)){Check-Stop}
+       New-Observation
+       $canWiden=$report.Difference($anchor,160,79,640,304,5,111) -gt 110
+       $hits=0;$stable=0
+       continue
+   }
+   if($reading.points -lt 1 -or $reading.edge -lt 116){continue}
+   $phase.state=31
+   if(!$reading.card -or !$reading.pitch){$hits=0;continue}
+   $candidate=Read-Stack $reading
+   if($candidate -ne $battle.stock -or [math]::Abs($lastCard-$reading.x) -gt 5){$hits=0}
+   $lastCard=$reading.x
+   if($candidate -eq $battle.stock){$hits++}
+   if($hits -lt 2 -or !$reading.plan){continue}
+   $phase.state=30
+   Confirm-Private
+   Check-Peer
+   New-Observation
+   if(!(Confirm-FieldHud)){continue}
+   $view=Read-Survey 2
+   if(!$view.plan){continue}
+   if([math]::Abs($lastCard-$view.x) -gt 5 -or !$view.card -or (Read-Stack $view) -ne $battle.stock){$phase.state=31;throw 'New inventory'}
+   $routes=@($view.plan)
+   if($routes.Count -lt 1 -or $routes.Count -gt 3 -or $view.map.Count -ne 16 -or $view.compared -lt 1){throw 'No complete plan'}
+   $units=0
+   foreach($entry in $routes){
+     if($entry.Count -ne 3 -or $entry[0] -lt 195 -or $entry[0] -gt 765 -or $entry[1] -lt 58 -or $entry[1] -gt 422 -or $entry[2] -lt 1){throw 'Invalid entry'}
+     $units+=$entry[2]
+   }
+   if($units+$view.reserve -ne $battle.stock){throw 'Unbalanced split'}
+   $battle.plan=$view
+   $battle.left=$battle.stock
+   $battle.generation=$report.generation
+   $battle.anchor=$report.snapshot.Clone()
+   $battle.sealed=$true
+   Emit ('approach '+$routes.Count+' '+$view.points+' '+$view.compared+' '+$view.us+' '+$view.reserve+' '+$battle.stock)
+   foreach($line in $view.map){Emit ('line '+($line -join ' '))}
+   return
+ }
+ throw 'No stable field before the deadline'
+}
+function Get-CurrentStack {
+ New-Observation
+ Check-PrivateField
+ $check=Read-Survey 3
+ if([math]::Abs($check.x-$battle.plan.x) -gt 8){$phase.state=31;throw 'Inventory shifted'}
+ return $check
+}
+function Select-LeadCard {
+ $phase.state=32
+ $prior=Get-CurrentStack
+ if(!$prior.card -or (Read-Stack $prior) -ne $battle.stock){$phase.state=31;throw 'Changed inventory'}
+ if($prior.stroke -lt 74){Send-PrivateChoice $prior.x $prior.y $true}
+ $seen=0
+ for($i=0;$i -lt 12;$i++){
+   if($cancel.WaitOne(78)){Check-Stop}
+   $candidate=Get-CurrentStack
+   if($candidate.card -and $candidate.stroke -ge 74){$seen++}else{$seen=0}
+   if($seen -ge 2){$battle.selected=$candidate;return}
+ }
+ throw 'No active card'
+}
+function Observe-VillageDamage {
+ $observed=$battle.meter.Stable($report.snapshot,$report.seq,$battle.clock.ElapsedMilliseconds)
+ if($observed -ge 0){
+    $pct=$observed%101
+    if($pct -gt $battle.damage){$battle.damage=$pct;Emit ("meter "+$pct)}
+ }
+}
+function Send-Formation($entry,[int]$count) {
+ if($count -lt 1 -or $count -gt $battle.left){throw 'Invalid wave'}
+ Confirm-Private
+ Check-Peer
+ for($n=0;$n -lt $count;$n++){
+   $phase.state=32
+   $live=Get-CurrentStack
+   if(!$live.card -or $live.stroke -lt 74){throw 'Selection changed'}
+   if($battle.clock.ElapsedMilliseconds-$battle.checked -ge 2200){
+      Confirm-Private
+      Check-Peer
+      $battle.checked=$battle.clock.ElapsedMilliseconds
+      $live=Get-CurrentStack
+      if(!$live.card -or $live.stroke -lt 74){throw 'Selection changed'}
+   }
+   Observe-VillageDamage
+   $phase.state=33
+   $previous=$report.snapshot.Clone()
+   $sent=$report.seq
+   Send-PrivateChoice $entry[0] $entry[1] $false
+   $hits=0
+   $verify=[Diagnostics.Stopwatch]::StartNew()
+   while($verify.ElapsedMilliseconds -lt 2400){
+     if($cancel.WaitOne(42)){Check-Stop}
+     $after=Get-CurrentStack
+     if($report.seq -le $sent){throw 'Stale readback'}
+     Observe-VillageDamage
+     $observed=-1
+     if($after.card -and $after.stroke -ge 74){$observed=Read-Stack $after}
+     if($battle.left -eq 1 -and !$after.card -and $after.stroke -lt 55){
+        $x=[int]$battle.plan.x
+        if($report.Difference($previous,($x-16),478,32,40,1,86) -gt 420){$observed=0}
+     }
+     if($observed -eq $battle.left-1){$hits++}else{$hits=0}
+     if($hits -ge 2){
+       $battle.left=$observed
+       Emit ('deployed '+($battle.stock-$observed)+' '+$observed)
+       break
+     }
+   }
+   if($hits -lt 2){throw 'No matching stock drop'}
+ }
+}
+function Follow-Reserve {
+ # Revisit the lanes on later frames. Motion is a local response, not a
+ # score. Support an active entry while damage rises. When it stalls,
+ # prefer a less saturated approach and keep its location on known ground.
+ $delay=[Diagnostics.Stopwatch]::StartNew()
+ $start=$battle.damage
+ $movement=@(0,0,0)
+ $seen=0
+ while($delay.ElapsedMilliseconds -lt 2150){
+   if($cancel.WaitOne(175)){Check-Stop}
+   $sample=Get-CurrentStack
+   Observe-VillageDamage
+   if($sample.change.Count -ne $battle.plan.plan.Count){throw 'Incomplete lane comparison'}
+   for($k=0;$k -lt $sample.change.Count;$k++){$movement[$k]+=[int]$sample.change[$k]}
+   $seen++
+ }
+ if($seen -lt 2){throw 'No later observation'}
+ $lead=0
+ $growing=$battle.damage -gt [math]::Max(0,$start)
+ for($k=1;$k -lt $battle.plan.plan.Count;$k++){
+   if(($growing -and $movement[$k] -gt $movement[$lead]) -or
+      (!$growing -and $movement[$k] -lt $movement[$lead])){$lead=$k}
+ }
+ $progress=if($battle.damage -lt 0){101}else{$battle.damage}
+ Emit ('response '+($lead+1)+' '+$battle.left+' '+$progress)
+ Send-Formation $battle.plan.plan[$lead] $battle.left
+}
+function Wait-PrivateOutcome {
+ [ReflexCore.SharedControl.OraclePointer]::DisarmPointer()
+ Emit 'monitor'
+ $miss=0;$confirmed=0;$last=-1
+ while($battle.clock.ElapsedMilliseconds -lt 227000){
+   if($cancel.WaitOne(370)){Check-Stop}
+   New-Observation
+   if(Confirm-FieldHud){
+     Observe-VillageDamage
+     $miss=0
+     continue
+   }
+   if(++$miss -gt 32){break}
+   $panel=$report.Outcome()
+   if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){continue}
+   $labels=@(
+    Read-LocalRegion $report.snapshot 350 334 260 155 3 200
+    Read-LocalRegion $report.snapshot 409 72 153 52 4 0
+   )
+   $pct=@($labels|Where-Object {$_.label -cmatch '^([0-9]{1,2}|100)%$'})
+   if($pct.Count -ne 1 -or $labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){continue}
+   $value=[int]($pct[0].label.TrimEnd('%'))
+   $stars=0;$gap=$false
+   foreach($v in $panel[5..7]){
+    if($v -ge 60 -and $stars -ge 0 -and !$gap){$stars++}elseif($v -le 24){$gap=$true}else{$stars=-1;break}
+   }
+   if($stars -lt 0 -or ($stars -eq 3) -ne ($value -eq 100) -or $value -lt $battle.damage -or ($stars -eq 0 -and $value -ge 50)){continue}
+   $key=101*$stars+$value
+   if($key -eq $last){$confirmed++}else{$confirmed=1}
+   $last=$key
+   if($confirmed -ge 3){
+     Confirm-Private
+     Check-Peer
+     Emit ('villageScore '+$stars+' '+$value)
+     return
+   }
+ }
+}
+function Start-PrivateVillage {
+ $battle=@{lastFrame=0;stock=0;checked=0;damage=-1;meter=(New-Object PracticeHud)}
+ try {
+   Open-Survey
+   Enter-PrivateArmy
+   $phase.state=27
+   $stock=[PracticeHud]::ArmyStock($report.snapshot)
+   if($stock -lt 2 -or $stock -gt 60){throw 'No stock'}
+   Confirm-Private
+   Check-Peer
+   New-Observation
+   if(!(Read-ArmyPanel $report.snapshot) -or [PracticeHud]::ArmyStock($report.snapshot) -ne $stock){throw 'Army changed'}
+   $battle.stock=$stock
+   $seed=Read-Survey 0
+   if($seed.stock -ne $stock){throw 'Stack mismatch'}
+   Emit ('army '+$stock)
+   $snapshot=$report.snapshot.Clone()
+   New-Observation
+   if($report.Difference($snapshot,426,160,63,64,1,55) -gt 25 -or
+      $report.Difference($snapshot,724,428,174,55,1,65) -gt 42){throw 'Review changed'}
+   $battle.clock=[Diagnostics.Stopwatch]::StartNew()
+   Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
+   Emit 'search'
+   Read-NewVillage
+   Select-LeadCard
+   foreach($entry in $battle.plan.plan){Send-Formation $entry $entry[2]}
+   if($battle.left -gt 0){Follow-Reserve}
+   Wait-PrivateOutcome
+ }finally{Close-Survey}
+}
+function Close-Survey {
+   if($battle.worker){
+     try{$battle.worker.StandardInput.Close()}catch{}
+     if(!$battle.worker.HasExited -and !$battle.worker.WaitForExit(500)){
+        $battle.worker.Kill()
+        [void]$battle.worker.WaitForExit(1200)
+     }
+     $battle.worker.Dispose()
+   }
+}
 function Fit-Training {
- if($inputGranted -and $phase.peer){
+ if($action -cne 'Random' -and $inputGranted -and $phase.peer){
    $phase.state=5
    Check-Stop
    $phase.original=$script:geometry
@@ -2181,6 +2705,26 @@ if($report.probes.Count -ne 2 -or $report.probes[-1].cue){
  $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,2,$false)
  if($report.probes.Count -ne 2 -or $report.probes[-1].cue){throw 'Unrecognized scene'}
 }
+if($action -ceq 'Check' -and !$inputGranted -and (Read-ArmyPanel $report.snapshot)){
+ $battle=@{lastFrame=0;stock=[PracticeHud]::ArmyStock($report.snapshot)}
+ if($battle.stock -lt 2){$phase.state=12;throw 'Unknown army'}
+ try{
+   Open-Survey
+   New-Observation
+   if(!(Read-ArmyPanel $report.snapshot) -or [PracticeHud]::ArmyStock($report.snapshot) -ne $battle.stock){throw 'Army changed'}
+   $seed=Read-Survey 0
+   if($seed.stock -ne $battle.stock){throw 'Stack mismatch'}
+   Emit ('armyReady '+$battle.stock)
+ }finally{Close-Survey}
+ Emit 'done'
+ return
+}
+if($action -ceq 'Random'){
+ Start-PrivateVillage
+ Check-Stop
+ Emit 'done'
+ return
+}
 $mode=@{Check='inspect';Find='find';Open='open';Again='again';Plan='inspect';Play='run'}[$action]
 $view=Find-Practice $mode
 if($view.kind -ceq 'unknown'){throw 'Unknown screen'}
@@ -2205,6 +2749,7 @@ Emit 'done'
 }catch{
 
  $reason=$phase.state
+ if($action -ceq 'Check' -and $reason -ge 26){$reason=0}
  if($cancel.WaitOne(0)){$reason=5}
  Emit ("blocked "+$reason)
 }finally{

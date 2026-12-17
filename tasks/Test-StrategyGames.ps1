@@ -32,7 +32,8 @@ function Assert-Rejection([scriptblock]$Operation) {
 function New-VillageRequest {
     $req=New-Request Random
     $contract.GetProperty('NativeOnly',$instance).SetValue($req,$true)
-    foreach($part in @('phase 1','phase 2','phase 3','phase 4','army 17','search','approach 2 7 28 800 4 17')){
+    foreach($part in @('phase 1','phase 2','phase 3','phase 4','reconnect','resumed','navigation 1','navigation 2',
+            'army 17','search','survey 1 7 17','scanInfo 61 235 31 76 0 28','approach 2 7 28 800 4 17')){
         Send-Receipt $req $part | Out-Null
     }
     return $req
@@ -58,6 +59,11 @@ $closed=Send-Receipt $privateRequest 'done'
 if ($event.GetField('Numbers',$instance).GetValue($closed).Length) {throw 'Private result leaked into practice scoring.'}
 Assert-Rejection { Send-Receipt $privateRequest 'search' }
 Assert-Rejection { Send-Receipt (New-Request Play) 'army 17' }
+$armyCheck=New-Request Check
+foreach($part in @('phase 1','phase 2','phase 3','phase 4','armyReady 17','done')){
+    Send-Receipt $armyCheck $part|Out-Null
+}
+Assert-Rejection { Send-Receipt (New-Request Play) 'armyReady 17' }
 function New-Board([int]$Selected=0,[int]$Stage=2) {
     "board $Stage 9 23 146000 0"
     foreach($row in 0..15){
@@ -291,6 +297,21 @@ $attemptPath=[IO.Path]::Combine($root,'practice-attempts.v1')
 $policyPath=[IO.Path]::Combine($root,'policy.v1')
 [void][IO.Directory]::CreateDirectory($root)
 try{
+    $vm=$asm.GetType('ReflexCore.Studio.VillageRecord',$true)
+    $vp=[IO.Path]::Combine($root,'private-villages.v1')
+    $vr=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
+    $vc=New-Request Random
+    $contract.GetProperty('NativeOnly',$instance).SetValue($vc,$true)
+    $dialog=@('phase 1','phase 2','phase 3','phase 4','army 17','search','approach 2 7 28 800 4 17')
+    $dialog+=@(0..15 |ForEach-Object {"line $_ 4 8 3 $(if($_ -eq 1){3}else{0})"})
+    $dialog+=@('deployed 5 12','monitor','meter 62','villageScore 2 71')
+    foreach($part in $dialog) {
+        $change=Send-Receipt $vc $part
+        if($change){$vm.GetMethod('Observe',$instance).Invoke($vr,@($change,[long]45))}
+    }
+    $vm.GetMethod('Save',$instance).Invoke($vr,@($vp,0))
+    if ($vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notmatch '2/3 stars.*71%'){throw 'Private result did not round trip.'}
+    [IO.File]::Delete($vp)
     for($i=0;$i -lt 21;$i++){
         $item=[Activator]::CreateInstance($state,$true)
         $attrs=@{Utc=[DateTime]::UtcNow.AddMinutes($i);Run=[Guid]::NewGuid();Exercise=1;Damage=100;Stars=3;Kind=[Enum]::Parse($kind,'Reading')}

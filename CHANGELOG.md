@@ -2,6 +2,8 @@
 
 ### 0.7.1 Beta 1
 
+- **Strategy Games → Random village** adds a single private simulation request for a signed lab profile. The field diagram, selected entry groups, remaining units and any observed result are separate from practice scores. The public installer contains no private enrollment.
+
 - Fixed an oversized engineering memory entry that prevented Bridge from looking up even unrelated topics. Strategy Games now has its own group within the existing catalogue.
 
 - **Scout new village** compares a two-second wait with the previous wait on the same counter. **Meter timing** shows the observed delay, both errors and how many comparisons were interrupted. Stop keeps the last result visible. The comparison never sends input or changes the reserve.

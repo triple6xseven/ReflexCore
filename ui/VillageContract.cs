@@ -9,10 +9,11 @@ namespace ReflexCore.Studio;
 // from this channel. A sent command does not advance the observed count.
 internal sealed class VillageContract
 {
-    int stock, spent, reserve, groups, rows, selected, damage = -1, support;
+    int navigation, stock, spent, reserve, groups, rows, selected, damage = -1, support;
     int[][] diagram;
     int[] header;
     bool searching, ready, revised, watching, final;
+    bool reconnecting, resumed;
 
     internal GameXUpdate Read(string kind, int[] v)
     {
@@ -28,6 +29,7 @@ internal sealed class VillageContract
                 4 => "Restore the simulator window and keep the field visible.",
                 5 => "Control released after a stop or window change.",
                 17 => "The enrolled emulator changed. Check the private profile.",
+                20 or 21 => "The private session is idle. Reconnect and verify the home screen.",
                 26 => "Open Battle → Find a Match → My Army in the private simulation. Leave Attack for Studio.",
                 27 => "Could not verify the current army and its leading stack.",
                 28 => "The private village reader is missing or changed.",
@@ -46,8 +48,19 @@ internal sealed class VillageContract
             });
         }
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
+        if (reconnecting && kind != "resumed") throw new InvalidDataException();
         switch (kind)
         {
+            case "reconnect" when !resumed && stock == 0 && navigation == 0 && Args():
+                reconnecting = true;
+                return Event("Reconnecting to the private simulator…");
+            case "resumed" when reconnecting && Args():
+                reconnecting = false;
+                resumed = true;
+                return Event("Connection restored. Checking the current screen…");
+            case "navigation" when stock == 0 && Args(2) && v[0] > navigation:
+                navigation = v[0];
+                return Event(navigation == 1 ? "Checking the ordinary Battle card…" : "Looking for My Army…");
             case "army" when stock == 0 && Args(60) && v[0] >= 2:
                 stock = v[0];
                 return Event($"Army checked  ·  {stock} units in the leading stack");
@@ -56,6 +69,8 @@ internal sealed class VillageContract
                 return Event("Looking for a new village in the private simulation…");
             case "survey" when searching && !ready && Args(4, 64, 60):
                 return Event($"Reading the field  ·  Zoom steps {v[0]}  ·  {v[1]} entries  ·  Stack {(v[2] == 0 ? "—" : v[2].ToString())}");
+            case "scanInfo" when searching && !ready && Args(90, 440, 260, 255, 100, 1000000):
+                return Event($"Field  ·  {v[1]} boundary rows  ·  {v[0]} px card spacing  ·  {v[5]:N0} candidates");
             case "approach" when searching && !ready && Args(3, 64, 1000000, 500000, 59, 60) &&
                 v[0] > 0 && v[1] >= v[0] && v[2] > 0 && v[3] > 0 && v[4] + v[0] <= stock && v[5] == stock:
                 header = v;
@@ -93,7 +108,8 @@ internal sealed class VillageContract
                 damage = v[0];
                 return Event($"Observed in battle  ·  {damage}% damage");
             case "villageScore" when watching && Args(3, 100) && v[1] >= damage &&
-                (v[0] == 3) == (v[1] == 100) && (v[1] < 50 || v[0] > 0):
+                (v[0] == 3) == (v[1] == 100) && (v[1] < 50 || v[0] > 0) &&
+                (v[0] < 2 || v[1] >= 50) && (v[0] == 0 || v[1] > 0):
                 final = true;
                 return Event($"Final screen  ·  {v[1]}%  ·  {v[0]}/3 stars");
             case "done" when watching && Args():

@@ -361,6 +361,10 @@ internal sealed class GameXContract
                 scrolls = v[0];
                 text = $"Looking for {(v[1] == 1 ? "earlier" : "later")} entries   ·   Scroll {scrolls}/12   ·   Checking the list";
                 break;
+            case "armyReady" when phase == 4 && screen == null && action == GameXAction.Check && Args(60) && v[0] >= 2:
+                screen = "armyReady";
+                text = $"My Army  ·  {v[0]} units in the leading stack. Choose Random village for one private match.";
+                break;
             case "village": case "tabs": case "practice": case "target": case "field": case "result":
                 bool named = kind is "target" or "field" or "result";
                 if (named ? !Args(2) || v[0] == 0 : !Args()) throw new InvalidDataException();

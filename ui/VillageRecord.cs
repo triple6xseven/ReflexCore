@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace ReflexCore.Studio;
+
+// Private numeric replay of the selected plan only. No screenshots, player
+// names, coordinates, prompts or inferred outcomes for unplayed alternatives.
+internal sealed class VillageRecord
+{
+    const int Limit = 96;
+    readonly Guid run;
+    readonly DateTime began;
+    readonly string profile;
+    readonly List<string> frames = new();
+    int exit, stock, deployed, observed = -1, stars = -1, final = -1, combinations;
+
+    internal VillageRecord(Guid run, DateTime began, string profile)
+    {
+        this.run = run;
+        this.began = began;
+        this.profile = profile;
+    }
+
+    internal static string Location => Path.Combine(Path.GetDirectoryName(PracticeRecord.Location), "private-villages.v1");
+
+    internal void Observe(GameXUpdate update, long ms)
+    {
+        if (update.Kind == "phase") return;
+        void Add(string kind, int[] values) => frames.Add(ms.ToString(CultureInfo.InvariantCulture) + ":" + kind +
+            (values.Length > 0 ? "," + string.Join(",", values.Select(n => n.ToString(CultureInfo.InvariantCulture))) : ""));
+        Add(update.Kind, update.Numbers);
+        if (update.Kind == "approach") foreach (var row in update.Map) Add("line", row);
+        switch (update.Kind)
+        {
+            case "army": stock = update.Numbers[0]; break;
+            case "approach": combinations = update.Numbers[2]; break;
+            case "deployed": deployed = update.Numbers[0]; break;
+            case "meter": observed = update.Numbers[0]; break;
+            case "villageScore": stars = update.Numbers[0]; final = update.Numbers[1]; break;
+        }
+    }
+
+    static string Encode(VillageRecord r) =>
+        FormattableString.Invariant($"RV1 {r.run:N} {r.began.Ticks} {r.profile} {r.exit} ") + string.Join(";", r.frames);
+
+    static int Number(string s)
+    {
+        if (!int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) throw new InvalidDataException();
+        return n;
+    }
+
+    static VillageRecord Decode(string line)
+    {
+        var p = line.Split(' ');
+        if (p.Length != 6 || p[0] != "RV1" || !Guid.TryParseExact(p[1], "N", out var id) || id == Guid.Empty ||
+            !long.TryParse(p[2], NumberStyles.None, CultureInfo.InvariantCulture, out long ticks) || ticks <= 0 ||
+            ticks > DateTime.MaxValue.Ticks || !Regex.IsMatch(p[3], "^[A-F0-9]{24}$")) throw new InvalidDataException();
+        var record = new VillageRecord(id, new DateTime(ticks, DateTimeKind.Utc), p[3]) { exit = Number(p[4]) };
+        if (record.exit > 99 || p[5].Length > 55000) throw new InvalidDataException();
+        var check = new VillageContract();
+        int last = 0;
+        var events = p[5].Split(';');
+        if (events.Length > 320) throw new InvalidDataException();
+        foreach (var packet in events)
+        {
+            var fields = packet.Split(':');
+            if (fields.Length != 2 || packet.Length > 170) throw new InvalidDataException();
+            int ms = Number(fields[0]);
+            var v = fields[1].Split(',');
+            if (ms < last || ms > 430000 || v[0] is "done" or "blocked" ||
+                record.exit != 0 && v[0] == "villageScore") throw new InvalidDataException();
+            var update = check.Read(v[0], v.Skip(1).Select(Number).ToArray());
+            if (update != null) record.Observe(update, ms);
+            last = ms;
+        }
+        if (record.exit == 0) check.Read("done", Array.Empty<int>());
+        if (Encode(record) != line) throw new InvalidDataException();
+        return record;
+    }
+
+    static List<VillageRecord> Read(string path) => PracticeHistory.Read(path, Limit * 56000, Limit, Decode, r => r.run);
+
+    internal void Save(string path, int issue)
+    {
+        exit = issue;
+        if (issue != 0) frames.RemoveAll(s => s.Contains(":villageScore,"));
+        if (frames.Count == 0) return;
+        var recent = Read(path);
+        if (recent.Any(e => e.run == run)) throw new InvalidDataException();
+        recent.Insert(0, this);
+        PracticeHistory.Publish(path, recent.Take(Limit).ToList(), Read, Encode);
+    }
+
+    internal static string Summary(string path)
+    {
+        var recent = Read(path);
+        if (recent.Count == 0) return "";
+        return string.Join(Environment.NewLine, recent.Take(3).Select(r =>
+        {
+            string result = r.exit != 0 ? $"GX-{r.exit:00}" : r.final >= 0 ? $"{r.stars}/3 stars · {r.final}%" : "No final score";
+            string hud = r.observed < 0 || r.final >= 0 ? "" : $" · Last seen {r.observed}%";
+            string plan = r.combinations == 0 ? "No plan" : $"{r.combinations:N0} candidates · Stack drop {r.deployed}/{r.stock}";
+            return $"{r.began.ToLocalTime():dd MMM, HH:mm}   {plan} · {result}{hud}";
+        }));
+    }
+}
