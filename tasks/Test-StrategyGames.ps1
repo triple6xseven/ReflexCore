@@ -29,6 +29,35 @@ function Assert-Rejection([scriptblock]$Operation) {
     }
     throw 'Unexpected status accepted.'
 }
+function New-VillageRequest {
+    $req=New-Request Random
+    $contract.GetProperty('NativeOnly',$instance).SetValue($req,$true)
+    foreach($part in @('phase 1','phase 2','phase 3','phase 4','army 17','search','approach 2 7 28 800 4 17')){
+        Send-Receipt $req $part | Out-Null
+    }
+    return $req
+}
+$privateRequest=New-VillageRequest
+Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 16' }
+foreach($y in 0..15){
+    $rowEvent=Send-Receipt $privateRequest "line $y 4 8 3 $(if($y -eq 1){3}else{0})"
+    if(($null -eq $rowEvent) -ne ($y -ne 15)){throw 'Incomplete private field display.'}
+}
+Assert-Rejection { Send-Receipt $privateRequest 'field 1' }
+Assert-Rejection { Send-Receipt $privateRequest 'done' }
+Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 15' }
+Send-Receipt $privateRequest 'deployed 1 16' | Out-Null
+Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 16' }
+foreach($part in @('deployed 13 4','meter 22','response 1 4 22','deployed 17 0','monitor','meter 71')){
+    Send-Receipt $privateRequest $part | Out-Null
+}
+Assert-Rejection { Send-Receipt $privateRequest 'score 1 71' }
+Assert-Rejection { Send-Receipt $privateRequest 'villageScore 3 71' }
+Send-Receipt $privateRequest 'villageScore 2 71'|Out-Null
+$closed=Send-Receipt $privateRequest 'done'
+if ($event.GetField('Numbers',$instance).GetValue($closed).Length) {throw 'Private result leaked into practice scoring.'}
+Assert-Rejection { Send-Receipt $privateRequest 'search' }
+Assert-Rejection { Send-Receipt (New-Request Play) 'army 17' }
 function New-Board([int]$Selected=0,[int]$Stage=2) {
     "board $Stage 9 23 146000 0"
     foreach($row in 0..15){

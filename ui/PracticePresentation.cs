@@ -28,6 +28,27 @@ internal sealed class PracticePresentation
         var v = update.Numbers;
         switch (update.Kind)
         {
+            case "army": case "search": case "survey":
+                Status = update.Text;
+                break;
+            case "approach":
+                Stage = 1;
+                Total = v[5];
+                Status = $"Private village  ·  {v[2]:N0} candidates";
+                Comparison = update.Text;
+                break;
+            case "deployed":
+                Stage = 2;
+                Observed = v[0];
+                Status = update.Text;
+                break;
+            case "response":
+                Comparison = update.Text;
+                break;
+            case "monitor": case "meter": case "reinforced":
+                if (update.Kind == "monitor") Stage = 3;
+                Status = update.Text;
+                break;
             case "routes":
                 Stage = 1;
                 costs = v;

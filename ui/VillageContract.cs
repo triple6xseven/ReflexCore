@@ -1,0 +1,105 @@
+using System;
+using System.IO;
+using System.Linq;
+
+namespace ReflexCore.Studio;
+
+// A single private simulation, never an exercise or a Bridge replay.
+// The UI receives only the diagram and measurements. It cannot issue an input
+// from this channel. A sent command does not advance the observed count.
+internal sealed class VillageContract
+{
+    int stock, spent, reserve, groups, rows, selected, damage = -1, support;
+    int[][] diagram;
+    int[] header;
+    bool searching, ready, revised, watching, final;
+
+    internal GameXUpdate Read(string kind, int[] v)
+    {
+        bool Args(params int[] max) => v.Length == max.Length && !v.Where((n, i) => n < 0 || n > max[i]).Any();
+        GameXUpdate Event(string text) => new() { Kind = kind, Text = text, Numbers = v };
+        if (kind == "blocked" && Args(39))
+        {
+            if (v[0] == 0) v[0] = 94;
+            return Event(v[0] switch
+            {
+                1 => "Select the private simulator window again.",
+                2 or 22 => "Reconnect to the enrolled private simulation first.",
+                4 => "Restore the simulator window and keep the field visible.",
+                5 => "Control released after a stop or window change.",
+                17 => "The enrolled emulator changed. Check the private profile.",
+                26 => "Open Battle → Find a Match → My Army in the private simulation. Leave Attack for Studio.",
+                27 => "Could not verify the current army and its leading stack.",
+                28 => "The private village reader is missing or changed.",
+                29 => "The field did not appear before the search deadline.",
+                30 => "Could not confirm a stable boundary and safe entry.",
+                31 => "Could not match the leading stack to the deployment bar.",
+                32 => "The stack selection was not visible. No further input sent.",
+                33 => "No confirmed decrease in the stack. Stopped to avoid duplicate orders.",
+                34 => "The camera, battlefield or unit bar changed.",
+                35 => "Control window expired. Check the battle in the simulator.",
+                36 => "The simulator did not confirm the requested menu.",
+                37 => "The private field reader stopped before the next observation.",
+                38 => "The current village is no longer visible.",
+                39 => "Control ended before a final reading.",
+                _ => "Private village check stopped. Check the window and profile."
+            });
+        }
+        if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
+        switch (kind)
+        {
+            case "army" when stock == 0 && Args(60) && v[0] >= 2:
+                stock = v[0];
+                return Event($"Army checked  ·  {stock} units in the leading stack");
+            case "search" when stock > 0 && !searching && Args():
+                searching = true;
+                return Event("Looking for a new village in the private simulation…");
+            case "survey" when searching && !ready && Args(4, 64, 60):
+                return Event($"Reading the field  ·  Zoom steps {v[0]}  ·  {v[1]} entries  ·  Stack {(v[2] == 0 ? "—" : v[2].ToString())}");
+            case "approach" when searching && !ready && Args(3, 64, 1000000, 500000, 59, 60) &&
+                v[0] > 0 && v[1] >= v[0] && v[2] > 0 && v[3] > 0 && v[4] + v[0] <= stock && v[5] == stock:
+                header = v;
+                groups = v[0];
+                reserve = v[4];
+                diagram = new int[16][];
+                return null;
+            case "line" when diagram != null && Args(15, 0x3fffffff, 0x3fffffff, 0x3fffffff, 0x3fffffff)
+                && v[0] == rows && (v[4] & ~v[3]) == 0:
+                for (int mask = v[4]; mask != 0; mask &= mask - 1) selected++;
+                diagram[rows++] = v;
+                if (rows < diagram.Length) return null;
+                if (selected != groups || !diagram.Any(r => r[1] != 0) || !diagram.Any(r => r[2] != 0))
+                    throw new InvalidDataException();
+                ready = true;
+                var board = new GameXUpdate { Kind = "approach", Numbers = header, Map = diagram,
+                    Text = $"Rust  ·  Entry groups {groups}  ·  {stock - reserve} opening units  ·  {reserve} in reserve" };
+                diagram = null;
+                return board;
+            case "deployed" when ready && !watching && Args(stock, stock) && v[0] > spent && v[0] + v[1] == stock:
+                spent = v[0];
+                return Event($"Stack decreased by {spent} of {stock}  ·  {v[1]} remaining");
+            case "response" when spent > 0 && !watching && !revised && Args(3, stock, 101) &&
+                v[0] > 0 && v[0] <= groups && v[1] == stock - spent && v[1] > 0:
+                revised = true;
+                return Event($"Reserve  ·  {v[1]} toward entry {v[0]}  ·  " +
+                    (v[2] == 101 ? "No damage reading" : $"Observed damage {v[2]}%"));
+            case "reinforced" when spent > 0 && !watching && Args(24) && v[0] > support:
+                support = v[0];
+                return Event($"Support cards changed  ·  {support}");
+            case "monitor" when spent > 0 && !watching && Args():
+                watching = true;
+                return Event("Control released  ·  Watching for the result");
+            case "meter" when ready && Args(100) && v[0] > damage:
+                damage = v[0];
+                return Event($"Observed in battle  ·  {damage}% damage");
+            case "villageScore" when watching && Args(3, 100) && v[1] >= damage &&
+                (v[0] == 3) == (v[1] == 100) && (v[1] < 50 || v[0] > 0):
+                final = true;
+                return Event($"Final screen  ·  {v[1]}%  ·  {v[0]}/3 stars");
+            case "done" when watching && Args():
+                return Event(final ? "Private battle ended. Final screen confirmed." :
+                    "Private deployment observed. No final score confirmed.");
+            default: throw new InvalidDataException();
+        }
+    }
+}
