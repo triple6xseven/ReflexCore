@@ -88,7 +88,7 @@ public sealed partial class StudioWindow
         readonly CheckBox counters = new() { Content = "Small counters", Visibility = Visibility.Collapsed };
         WindowTextReader reader;
         bool readerFailed;
-        long notedFollow, notedReserve;
+        long notedFollow, notedReserve, notedResponse, notedWithdrawal;
         VisionFrameInfo drawn;
         readonly List<WindowTextReader.Word> shown = new();
 
@@ -156,7 +156,7 @@ public sealed partial class StudioWindow
         {
             // In a short window give the projection the three diagnostic
             // lines. The current frame still exposes them on hover.
-            bool compact = compare.IsChecked == true && studio.oracleHost.ActualHeight < 680;
+            bool compact = session != null && compare.IsChecked == true && studio.oracleHost.ActualHeight < 680;
             geometry.Visibility = resources.Visibility = timeline.Visibility =
                 compact ? Visibility.Collapsed : Visibility.Visible;
             frame.ToolTip = compact ? "Frame details" : null;
@@ -216,6 +216,64 @@ public sealed partial class StudioWindow
                 forecast.ToolTip += $"\nChecked after {p.elapsed_ms/1000.0:0.0}s. No change {p.start}%, recent pace {p.pace}%, observed {p.observed}%." +
                     (p.hold != w.hold ? " Method changed." : " Method retained.");
             }
+        }
+
+        // Keep the 5s decision and its first independent observation fixed
+        // even when a newer reading changes what is safe to propose now.
+        string CheckReserve(WindowTextReader.ReserveCheck review, ref string action)
+        {
+            var f = review.change.follow;
+            var response = review.response;
+            string headline = $"5s goal {f.goal}% · Read {review.observed}%";
+            if (review.@checked != notedReserve)
+            {
+                notedReserve = review.@checked;
+                string limits = response == null ? "" : $" · Limit {response.previous.probe} → {response.revised}";
+                Note($"5s check · Goal {f.goal}% · Read {review.observed}%{limits}");
+            }
+            if (review.Expired)
+            {
+                if (f.advice != "done") action = "No fresh estimate";
+                return "Reserve check expired";
+            }
+            if (response?.later is not { } later)
+            {
+                if (review.CurrentLimit != f.probe) action += $" · Flat limit {f.probe}";
+                return headline;
+            }
+            string trend = later.value == review.observed ? "Flat" : "Rising";
+            if (notedResponse != later.frame)
+            {
+                notedResponse = later.frame;
+                Note($"2s recheck · {review.observed}% → {later.value}% · Limit {response.revised} → {later.probe}");
+            }
+            if (response.active != later.probe)
+            {
+                if (notedWithdrawal != later.frame)
+                {
+                    notedWithdrawal = later.frame;
+                    Note($"Progress resumed · Limit {later.probe} → 0");
+                }
+                return "Progress resumed · Limit withdrawn";
+            }
+            return $"2s recheck · {trend} {review.observed}% → {later.value}% · Goal {response.target}%";
+        }
+
+        static string ReserveDetail(WindowTextReader.ReserveCheck review)
+        {
+            if (review.response is not { } s) return "";
+            string detail = $"\nLimit before the check {s.previous.probe}, at the check {s.revised}. " +
+                $"After another 2s, compare with {s.target}% on the original clock.";
+            if (s.first is { } first)
+                detail += $"\nNext confirmed HUD {first.value}% after {first.age_ms - review.elapsed_ms} ms.";
+            if (review.Expired) return detail + " The later reading missed its window.";
+            if (s.later is { } later)
+                detail += $"\nAfter {later.age_ms - review.elapsed_ms} ms the HUD read {later.value}%. " +
+                    $"Limit {s.revised} → {later.probe}. " +
+                    (s.active != later.probe ? "A newer gain cancelled that suggestion." :
+                        later.value > review.observed ? "Progress continued. Keep the reserve." :
+                        "A flat reading uses the share still needed and protects any opening reserve.");
+            return detail;
         }
 
         void ShowForecast(VisionFrameInfo frame, WindowTextReader.Field field)
@@ -323,7 +381,7 @@ public sealed partial class StudioWindow
                         string source = note.opening == null ? "Count" : note.opening.prior.HasValue ? "Same counter" : "Opening";
                         Note($"{source} {note.before} → {left} · Next {check.at_change}% → {check.after}%");
                     }
-                    int probe = review?.probe ?? check.interim_probe ?? check.probe;
+                    int probe = review?.CurrentLimit ?? check.interim_probe ?? check.probe;
                     string action = check.advice switch
                     {
                         "done" => "Stop planning · HUD at 100%",
@@ -333,17 +391,7 @@ public sealed partial class StudioWindow
                     };
                     string headline = $"Next view {check.at_change}% → {check.after}%";
                     if (review != null)
-                    {
-                        headline = $"5s goal {check.goal}% · Read {review.observed}%";
-                        if (probe != check.probe) action += $" · Flat limit {check.probe}";
-                        // Keep the first observed comparison in the local three-event
-                        // timeline. Later recommendations may still change.
-                        if (review.@checked != notedReserve)
-                        {
-                            notedReserve = review.@checked;
-                            Note($"5s check · Goal {check.goal}% · Read {review.observed}%");
-                        }
-                    }
+                        headline = CheckReserve(review, ref action);
                     else if (check.goal.HasValue)
                     {
                         if (check.interim_probe.HasValue) headline += $" · Now {context.meter.Percent}%";
@@ -365,7 +413,7 @@ public sealed partial class StudioWindow
                     if (check.interim_probe.HasValue)
                         forecast.ToolTip += $"\nEarly limit {probe} of {check.probe} after progress. Waiting for the five-second reading.";
                     if (review != null)
-                        forecast.ToolTip += $"\nChecked at {review.elapsed_ms} ms. At {context.meter.Percent}%, scale the flat-time limit ({check.probe}) by the share still missing." +
+                        forecast.ToolTip += $"\nChecked at {review.elapsed_ms} ms. Only a shortfall can justify another proposal." + ReserveDetail(review) +
                             "\nA change in the reading does not identify which group caused it.";
                 }
                 if (context.battle_ms is int remaining && context.meter.window is { } next &&
@@ -412,7 +460,7 @@ public sealed partial class StudioWindow
         {
             reader?.Dispose();
             reader = null;
-            notedFollow = notedReserve = 0;
+            notedFollow = notedReserve = notedResponse = notedWithdrawal = 0;
             ClearBoxes();
             if (reset)
             {

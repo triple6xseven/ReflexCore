@@ -220,6 +220,7 @@ public sealed partial class StudioWindow
             {
                 session = new VisionFrameSession(studio.projectRoot, source, Fps, WidthLimit);
                 delivery = new VisionFrameDispatch(session, studio.Dispatcher, Present);
+                FitForecast();
                 UpdateButtons();
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
@@ -238,6 +239,9 @@ public sealed partial class StudioWindow
 
         void Finish(string reason, OperationalEvent result)
         {
+            // Stopped already appears in the status. Keep all three readings
+            // available for review without holding an image or a live offer.
+            bool keepDecisions = result == OperationalEvent.VisionStopped && notedResponse != 0;
             if (scanSource != null || trial != null)
             {
                 trial = null;
@@ -254,7 +258,8 @@ public sealed partial class StudioWindow
             Clear(reason);
             resources.Text = "Capture off";
             state.Text = result is OperationalEvent.VisionStopped or OperationalEvent.VisionGlobalStop ? "Stopped" : "Unavailable";
-            Note(state.Text);
+            if (!keepDecisions) Note(state.Text);
+            FitForecast();
             studio.logs.Record(result, id, clock.ElapsedMilliseconds);
             UpdateButtons();
         }

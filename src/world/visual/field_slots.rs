@@ -2,7 +2,7 @@
 //! A smaller number describes an observation, never a deployment or its cause.
 use super::{
     field_context::{Context, Scene},
-    field_progress::{HORIZON, LATEST},
+    field_progress::{pace_target, HORIZON, LATEST, MAX_PAIR_GAP as GAP},
     strategy::{ruler::Ruler, sensor::Source},
     Delta, Label, Packet,
 };
@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 
 type Track = (u64, u8);
 type Reading = ([Track; 2], u8);
-const GAP: u64 = 1_300;
+const REASSESS: u64 = 2_000;
 const DISPLAY: u64 = 5_000;
 
 #[derive(Default)]
@@ -138,13 +138,94 @@ pub(super) struct Reserve {
     checked: u64,
     elapsed_ms: u16,
     observed: u8,
+    // Keep the original five-second calculation for older readers.
+    probe: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response: Option<Response>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Offer {
+    frame: u64,
+    age_ms: u16,
     probe: u16,
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+struct ReadingPoint {
+    frame: u64,
+    age_ms: u16,
+    value: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    probe: Option<u16>,
+}
+
+// One bounded comparison, scoped to this drop. The previous offer is
+// the last actual recommendation, not a reconstruction from a later HUD.
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Response {
+    previous: Offer,
+    revised: u16,
+    target: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    first: Option<ReadingPoint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    later: Option<ReadingPoint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active: Option<u16>,
+}
+
+impl Response {
+    fn observe(&mut self, seq: u64, age: u64, since: u64, value: u8, observed: u8, f: Follow) {
+        let point = ReadingPoint {
+            frame: seq,
+            age_ms: age as u16,
+            value,
+            probe: None,
+        };
+        if self.first.is_none() && (1..=GAP).contains(&since) {
+            self.first = Some(point);
+        }
+        let Some(first) = self.first else { return };
+        if self.later.is_none()
+            && seq > first.frame
+            && (REASSESS..=REASSESS + (LATEST - HORIZON)).contains(&since)
+        {
+            // A gain keeps the reserve. Only a still-flat meter can reopen
+            // a limited proposal, against the precommitted cumulative target.
+            let probe = if value > observed {
+                0
+            } else {
+                limit(self.target, f.at_change, value, f.probe)
+            };
+            self.later = Some(ReadingPoint {
+                probe: Some(probe),
+                ..point
+            });
+        }
+        if let Some(later) = self.later {
+            // A later gain retires the suggestion without rewriting the check.
+            self.active = if value > later.value {
+                Some(0)
+            } else {
+                later.probe
+            };
+        }
+    }
+}
+
 struct Checkpoint {
+    budget: u32,
     goal: u8,
     expected: Option<u8>,
     check: Option<(u64, u64, u8)>,
+    previous: Option<Offer>,
+    response: Option<Response>,
+}
+
+fn limit(target: u8, base: u8, value: u8, probe: u16) -> u16 {
+    let deficit = u32::from(target.saturating_sub(value));
+    (u32::from(probe) * deficit).div_ceil(u32::from(target - base)) as u16
 }
 
 impl Checkpoint {
@@ -152,20 +233,14 @@ impl Checkpoint {
         if base >= 100 || u64::from(remaining) <= LATEST {
             return None;
         }
-        let required = (u64::from(100 - base) * HORIZON).div_ceil(u64::from(remaining));
         Some(Self {
-            goal: base + required as u8,
+            budget: remaining,
+            goal: pace_target(base, remaining, HORIZON),
             expected: previous_gain.map(|n| base.saturating_add(n).min(100)),
             check: None,
+            previous: None,
+            response: None,
         })
-    }
-
-    // Never suggest spending against progress that has already arrived.
-    // Using this bound early does not settle the five-second observation.
-    fn limit(&self, base: u8, value: u8, probe: u16) -> u16 {
-        let needed = u32::from(self.goal - base);
-        let deficit = u32::from(self.goal.saturating_sub(value));
-        (u32::from(probe) * deficit).div_ceil(needed) as u16
     }
 
     fn observe(&mut self, seq: u64, value: u8, change: Change) -> Option<Reserve> {
@@ -174,17 +249,40 @@ impl Checkpoint {
         if age < HORIZON || age >= HORIZON + DISPLAY || self.check.is_none() && age > LATEST {
             return None;
         }
-        let (checked, elapsed, observed) = *self.check.get_or_insert((seq, age, value));
-        // Compare with the flat-time policy on this SAME observation. Keep
-        // every unit on pace, otherwise risk at most the still-missing share.
-        // A later gain can cancel or shrink the suggestion, never a new debit.
-        let probe = self.limit(follow.at_change, value, follow.probe);
+        let probe = limit(self.goal, follow.at_change, value, follow.probe);
+        if self.check.is_none() {
+            self.check = Some((seq, age, value));
+            if let Some(previous) = self.previous.filter(|p| {
+                p.frame < seq
+                    && age - u64::from(p.age_ms) <= GAP
+                    && value < 100
+                    && u64::from(self.budget) > age + REASSESS + (LATEST - HORIZON)
+            }) {
+                self.response = Some(Response {
+                    previous,
+                    revised: probe,
+                    target: pace_target(follow.at_change, self.budget, age + REASSESS),
+                    first: None,
+                    later: None,
+                    active: None,
+                });
+            }
+        } else if let Some((checked, elapsed, observed)) = self.check {
+            if seq <= checked || age <= elapsed || value < observed {
+                return None;
+            }
+            if let Some(response) = self.response.as_mut() {
+                response.observe(seq, age, age - elapsed, value, observed, follow);
+            }
+        }
+        let (checked, elapsed, observed) = self.check?;
         Some(Reserve {
             change,
             checked,
             elapsed_ms: elapsed as u16,
             observed,
             probe,
+            response: self.response,
         })
     }
 }
@@ -250,13 +348,25 @@ impl Turn {
             ("done", 0)
         } else if left < 2 || left <= self.held {
             ("hold", 0)
-        } else if quiet_ms >= 2_000 {
+        } else if quiet_ms >= REASSESS {
             ("review", (left / 2).min(spent).min(left - self.held))
         } else if value > self.at_change {
             ("hold", 0)
         } else {
             ("wait", 0)
         };
+        let interim_probe = self
+            .checkpoint
+            .as_ref()
+            .filter(|_| at < HORIZON && probe > 0 && value > self.at_change)
+            .map(|plan| limit(plan.goal, self.at_change, value, probe));
+        if let Some(plan) = self.checkpoint.as_mut().filter(|_| at < HORIZON) {
+            plan.previous = Some(Offer {
+                frame: seq,
+                age_ms: at as u16,
+                probe: interim_probe.unwrap_or(probe),
+            });
+        }
         Follow {
             seen: self.seen,
             next,
@@ -269,11 +379,7 @@ impl Turn {
             probe,
             goal: self.checkpoint.as_ref().map(|plan| plan.goal),
             expected: self.checkpoint.as_ref().and_then(|plan| plan.expected),
-            interim_probe: self
-                .checkpoint
-                .as_ref()
-                .filter(|_| at < HORIZON && probe > 0 && value > self.at_change)
-                .map(|plan| plan.limit(self.at_change, value, probe)),
+            interim_probe,
         }
     }
 }
@@ -608,4 +714,105 @@ fn the_same_drop_changes_the_unspent_amount_only_after_a_fresh_check() {
     assert!(evaluate(&mut late, 15, 6100, 30).is_none());
     assert!(Checkpoint::new(100, 175_000, None).is_none());
     assert!(Checkpoint::new(95, 5650, None).is_none());
+}
+
+// The five-second pace target is 32. Reaching it does not mean that
+// the same 32 is enough two seconds later, even with no new count change.
+#[test]
+fn reserve_decision_uses_only_a_later_observation_of_the_same_remainder() {
+    let caption = [(4, 1), (4, 2)];
+    let sample = |turn: &mut Turn, seq, ms, value| {
+        let follow = turn.observe(seq, ms, (caption, value), 15, 12);
+        let change = Change {
+            label: 3,
+            anchor: 4,
+            before: 27,
+            opening: None,
+            span_ms: 300,
+            age_ms: ms as u16,
+            follow: Some(follow),
+        };
+        let report = turn
+            .checkpoint
+            .as_mut()
+            .unwrap()
+            .observe(seq, value, change);
+        serde_json::to_value(report).unwrap()["response"].clone()
+    };
+    for (reading, offered) in [(32, 2), (33, 0), (100, 0)] {
+        let mut turn = Turn::start(8, (caption, 20), (caption, 30), 179_000, None).unwrap();
+        for seq in 9..=17 {
+            assert!(sample(&mut turn, seq, (seq - 8) * 500, 30).is_null());
+        }
+        let start = sample(&mut turn, 18, 5100, 32);
+        assert_eq!(start["previous"]["frame"], 17);
+        assert_eq!(start["previous"]["probe"], 6);
+        assert_eq!(start["revised"], 0);
+        assert_eq!(start["target"], 33);
+        assert!(start["first"].is_null() && start["later"].is_null());
+        let next = sample(&mut turn, 19, 5600, 32);
+        assert_eq!(next["first"]["frame"], 19);
+        assert_eq!(next["first"]["value"], 32);
+        for (seq, ms) in [(20, 6300), (21, 7099)] {
+            let waiting = sample(&mut turn, seq, ms, 32);
+            assert_eq!(waiting["first"], next["first"]);
+            assert!(waiting["later"].is_null());
+        }
+        let check = sample(&mut turn, 22, 7100, reading);
+        assert_eq!(check["previous"], start["previous"]);
+        assert_eq!(check["first"], next["first"]);
+        assert_eq!(check["later"]["frame"], 22);
+        assert_eq!(check["later"]["value"], reading);
+        assert_eq!(check["later"]["probe"], offered);
+        assert_eq!(check["active"], offered);
+        let higher = sample(&mut turn, 23, 7400, reading.saturating_add(1).min(100));
+        assert_eq!(higher["later"], check["later"]);
+        assert_eq!(higher["active"], 0);
+        assert!(sample(&mut turn, 24, 10_000, 100).is_null());
+    }
+}
+
+#[test]
+fn reserve_review_never_backfills_a_gap_or_releases_the_opening_floor() {
+    let caption = [(4, 1), (4, 2)];
+    for (budget, held, delay, issued) in [
+        (179_000, 11, 2_650, Some(1)),
+        (179_000, 12, 2_000, Some(0)),
+        (179_000, 0, 2_651, None),
+        (7_750, 0, 2_000, None),
+    ] {
+        let mut turn = Turn::begin(8, None, (caption, 30), budget, None, held);
+        let mut tick = |seq, ms, value| {
+            let f = turn.observe(seq, ms, (caption, value), 15, 12);
+            turn.checkpoint.as_mut().unwrap().observe(
+                seq,
+                value,
+                Change {
+                    label: 3,
+                    anchor: 4,
+                    before: 27,
+                    opening: Some(Origin {
+                        frame: 5,
+                        held,
+                        prior: None,
+                    }),
+                    span_ms: 300,
+                    age_ms: ms as u16,
+                    follow: Some(f),
+                },
+            )
+        };
+        for s in 1..=9 {
+            tick(8 + s, s * 500, 30);
+        }
+        let start = tick(18, 5100, 32).unwrap();
+        assert_eq!(start.response.is_some(), budget > 7750);
+        tick(19, 5600, 32);
+        tick(20, 6300, 32);
+        tick(21, 7000, 32);
+        let at = tick(22, 5100 + delay, 32).unwrap();
+        assert_eq!(at.response.and_then(|r| r.active), issued);
+        let last = tick(23, 8250, 32).unwrap();
+        assert_eq!(last.response.and_then(|r| r.active), issued);
+    }
 }

@@ -62,7 +62,9 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
-Select your private practice window and choose **Scout new village** to open Project Oracle on that window. Open the field in your simulator. Studio waits on the army screen. On a clear field the overlay marks the observed boundary with dashes, visible patches with dots and proposed approaches with rings. Hover over the estimate for the halfway comparison and the slowest case. Choose **Stop** to end observation. Scouting cannot start a match or deploy units.
+Open the private practice window on the army screen. In **Strategy Games**, choose **Scout new village**. If the window list is empty, the button checks once for a newly opened window. If several are available, select one yourself. Studio checks the selected window again before starting. An outdated selection requires **Refresh windows**.
+
+Open the field in your simulator. In **Project Oracle**, the overlay marks an observed boundary with dashes, visible patches with dots and proposed approaches with rings. Hover over the estimate for the halfway comparison and the slowest case. Choose **Stop observation** to review the last three events after a reserve decision, including in compact windows. The image and current proposal clear immediately. Selecting another source or starting again clears the timeline. Scouting cannot start a match or deploy units.
 
 **What to watch.** On English screens, Scout can pick up an army menu or search, then a preparation caption. It shows a local time estimate only after observing that transition and a field edge. It counts from the previous observation and leaves a 1.5-second margin. Attaching late supplies no new timer. A running caption, replay, result or interruption retires the opening. Start a new observation for a new session.
 
@@ -85,6 +87,10 @@ After a witnessed opening and five seconds of reliable readings, Rust freezes tw
 **Watch the reserve.** After a visible gain, the early estimate can shrink or fall to zero without declaring the five-second check complete. At the drop, Rust fixes the five-second target needed to reach 100% at a steady pace within the remaining local budget. The tooltip separates that target from a forecast based on the previous interval, when available. The first reading 5.00–5.65 seconds later settles the check. A late or missing reading gives no verdict. The local three-event timeline keeps the count change and first confirmed reading alongside that check, even when the live suggestion changes. In short windows hover over the frame details. A new observation or window selection clears the timeline.
 
 For example, if the flat-time limit is six units and the meter gained two of the three points needed, the revised limit is two. On pace, Scout keeps the whole reserve. A fresh gain resets the two-second wait. The estimate expires ten seconds after the drop or sooner if the evidence breaks. No unit type or deployment is inferred.
+
+**Watch the next two readings.** Keep **Scout new village** running on the same field. At the five-second check Scout saves both the previous limit and the new limit. Hover over the estimate for the first confirmed reading after the decision. **2s recheck** uses another reading 2.00–2.65 seconds after the decision. The target uses the original clock and rounds once. A rising meter keeps the reserve. A flat meter below target can reopen a smaller proposal. If the meter rises again, **Progress resumed** withdraws that proposal. The timeline keeps the original comparison.
+
+For example, after a drop from 27 to 12, the meter starts at 30% with 179 seconds left. At 5.1 seconds the meter reaches 32%, so Scout keeps all 12. At 7.1 seconds it still reads 32% against a 33% target. With a limit of six and one point of three still needed, Scout suggests at most two and keeps ten. The opening reserve remains protected. With a missed window, a new counter or a broken track there is no follow-up verdict. These readings cannot tell which group caused a gain.
 
 **Even pace** is the percentage needed at the next check to reach 100% at a steady rate within the local time estimate. Compare it with the forecast, then watch **Expected** and **Read**. The game clock and the final score still come from the game.
 

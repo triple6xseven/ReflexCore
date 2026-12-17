@@ -503,6 +503,89 @@ try{
         $afterDrop=$serializer.Deserialize($reserveWire,$readingType)
         $check=$afterDrop.field.context.GetType().GetMethod('ValidFor',$instance)
         if(!$check.Invoke($afterDrop.field.context,@($afterDrop,960,540))){throw 'Missing pace check'}
+        # A previous offer, a five-second decision and two later observations
+        # describe one remaining count. Missing future data carries no zero.
+        $response='"response":{"previous":{"frame":20,"age_ms":4300,"probe":6},"revised":0,"target":33,"first":{"frame":22,"age_ms":5500,"value":32},"later":{"frame":25,"age_ms":7150,"value":32,"probe":2},"active":2}'
+        $reviewWire=$reserveWire.Replace('"checked":21',($response+',"checked":21')).Replace('"age_ms":7000','"age_ms":7150').
+            Replace('"battle_ms":163000','"battle_ms":162850').Replace('"quiet_ms":2500','"quiet_ms":2000')
+        $envelope=New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $envelope.RecursionLimit=8
+        $messageType=$asm.GetType('ReflexCore.Studio.WindowTextReader+Message',$true)
+        $accepted=$envelope.Deserialize(('{"reading":'+$reviewWire+'}'),$messageType).reading
+        if(!$check.Invoke($accepted.field.context,@($accepted,960,540)) -or $accepted.field.context.reserve.response.active -ne 2){
+            throw 'No follow-up on an independently measured reserve.'
+        }
+        foreach($bad in @(
+            $reviewWire.Replace('"frame":22','"frame":21')
+            $reviewWire.Replace('"frame":20','"frame":21')
+            $reviewWire.Replace('"age_ms":4300','"age_ms":3600')
+            $reviewWire.Replace('"target":33','"target":35')
+            $reviewWire.Replace('"age_ms":5500','"age_ms":5150')
+            $reviewWire.Replace('"age_ms":5500','"age_ms":6451')
+            $reviewWire.Replace('"frame":25,"age_ms":7150','"frame":25,"age_ms":7149')
+            $reviewWire.Replace('"value":32,"probe":2','"value":31,"probe":2')
+            $reviewWire.Replace('"probe":6},"revised"','"probe":7},"revised"')
+            $reviewWire.Replace('"active":2','"active":6')
+            $reviewWire.Replace(',"active":2','')
+            $reviewWire.Replace('"revised":0','"revised":6')
+        )){
+            $invalid=$serializer.Deserialize($bad,$readingType)
+            if($check.Invoke($invalid.field.context,@($invalid,960,540))){throw 'Invalid reserve follow-up accepted.'}
+        }
+        # Reconstruct the reading sequence independently. Every reply below
+        # can pass a static check, including a different but valid companion.
+        $historyType=$asm.GetType('ReflexCore.Studio.WindowTextReader+ReserveHistory',$true)
+        $bind=$historyType.GetMethod('Observe',$instance)
+        function Read-ReserveFrame([int]$Age){
+            $r=$serializer.Deserialize($reviewWire,$readingType)
+            $ctx=$r.field.context
+            $r.spatial.boundary='compared'
+            $id=0
+            foreach($a in $r.spatial.anchors){$a.first=5;$a.ordinal=++$id}
+            $ctx.battle_ms=170000-$Age
+            $change=$ctx.reserve.change
+            $change.age_ms=$Age
+            $change.follow.quiet_ms=$Age-5150
+            if($Age -lt 7150){$ctx.reserve.response.later=$null;$ctx.reserve.response.active=$null}
+            if($Age -lt 5500){$ctx.reserve.response.first=$null}
+            if($Age -lt 5150){
+                $ctx.reserve=$null;$ctx.change=$change;$r.labels[6].text='30%'
+                $change.follow.quiet_ms=$Age
+            }elseif($Age -lt 7150){
+                $change.follow.advice='hold';$change.follow.probe=0;$ctx.reserve.probe=0
+            }
+            if(!$check.Invoke($ctx,@($r,960,540))){throw "Missing review at $Age"}
+            return $r
+        }
+        $chain=[Activator]::CreateInstance($historyType,$true)
+        foreach($sampleAt in @(@(20,4300),@(21,5150),@(22,5500),@(23,6000),@(24,6600))){
+            $item=Read-ReserveFrame $sampleAt[1]
+            $bind.Invoke($chain,@($item,[long]$sampleAt[0],[long]$sampleAt[1]))
+        }
+        $changed=Read-ReserveFrame 7150
+        $changed.spatial.anchors[3].first=4
+        Assert-Rejection {$bind.Invoke($chain,@($changed,25L,7150L))}
+        $updated=Read-ReserveFrame 7150
+        $updated.field.context.reserve.response.first.frame=23
+        Assert-Rejection {$bind.Invoke($chain,@($updated,25L,7150L))}
+        $last=Read-ReserveFrame 7150
+        $current=$last.field.context.reserve.GetType().GetProperty('CurrentLimit',$instance)
+        if($current.GetValue($last.field.context.reserve) -ne 2){throw 'Fresh comparison did not replace the five-second offer.'}
+        Assert-Rejection {$bind.Invoke($chain,@($last,24L,7150L))}
+        Assert-Rejection {$bind.Invoke([Activator]::CreateInstance($historyType,$true),@($last,25L,7150L))}
+        $bind.Invoke($chain,@($last,25L,7150L))
+        Assert-Rejection {$bind.Invoke($chain,@($last,25L,7150L))}
+        $stale=Read-ReserveFrame 8600
+        Assert-Rejection {$bind.Invoke($chain,@($stale,26L,8600L))}
+        # A gain at 4000 ms reached a quiet interval by 6000 ms. The raw
+        # five-second formula would now allow two, before the next check.
+        $pending=Read-ReserveFrame 6000
+        $waiting=$pending.field.context.reserve
+        $waiting.change.follow.advice='review';$waiting.change.follow.quiet_ms=2000
+        $waiting.change.follow.probe=6;$waiting.probe=2;$waiting.response.previous.probe=0
+        if(!$check.Invoke($pending.field.context,@($pending,960,540)) -or $current.GetValue($waiting) -ne 0){
+            throw 'An interim offer increased before its independent comparison.'
+        }
         $earlyWire=$reserveWire.Replace('"reserve":{"change":','"change":').
             Replace(',"checked":21,"elapsed_ms":5150,"observed":32,"probe":2}','').
             Replace('"age_ms":7000','"age_ms":4000').
