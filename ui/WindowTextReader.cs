@@ -161,18 +161,26 @@ internal sealed class WindowTextReader : IDisposable
             {
                 var ctx = r.field.context;
                 var basis = r.field.estimates;
-                if (ctx?.phase != "preparation" || !(ctx.planning_ms > 0) || basis.diagram == null ||
-                    count is < 2 or > 999 || groups?.Length != 3 || bearings?.Length != 3 || sites?.Length != 16 ||
-                    compared is < 1 or > 12 || !Pair(single) || !Pair(selected) ||
-                    original != null && !Pair(original)) return false;
+                if (ctx?.phase != "preparation" || !(ctx.planning_ms > 0)) return false;
                 int largest = 0, at = 0;
                 foreach (int i in ctx.quantities)
                 {
                     if (!int.TryParse(r.labels[i-1].text.Substring(1), out var value)) return false;
                     if (value > largest) { at = i; largest = value; }
                 }
+                return ValidAgainst(basis, largest, at);
+            }
+
+            // The live path still requires a corroborated, timed preparation.
+            // A stopped review binds the chosen quantity to each sample instead.
+            internal bool ValidAgainst(Comparison basis, int amount, int expectedLabel)
+            {
+                if (basis.diagram == null || amount is < 2 or > 999 || expectedLabel is < 1 or > 48 ||
+                    groups?.Length != 3 || bearings?.Length != 3 || sites?.Length != 16 ||
+                    compared is < 1 or > 12 || !Pair(single) || !Pair(selected) ||
+                    original != null && !Pair(original)) return false;
                 var split = basis.recovery?.shares ?? basis.shares;
-                if (largest != count || at != label || held != (count * split[3] + 99) / 100 ||
+                if (amount != count || expectedLabel != label || held != (count * split[3] + 99) / 100 ||
                     groups.Any(n => n < 0 || n >= count) || groups.Sum() != count - held ||
                     groups[0] == 0 || groups[1] == 0 && groups[2] > 0 ||
                     original != null && split.Take(3).Count(x => x > 0) > count - held) return false;

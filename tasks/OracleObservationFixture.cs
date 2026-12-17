@@ -33,13 +33,13 @@ static partial class OracleObservationFixture
         protected override void OnPaint(Forms.PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (Stage is >= 10 and <= 16)
+            if (Stage is >= 10 and <= 17)
             {
                 // Independent anonymous geometry. No real window, game asset
                 // or imported observation is used to manufacture a proposal.
                 e.Graphics.Clear(System.Drawing.Color.FromArgb(112,139,60));
                 using var rim = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(160,95,46));
-                bool preview = Stage is 12 or 16;
+                bool preview = Stage is 12 or 16 or 17;
                 for (int y = 68; (Stage < 13 || preview) && y < 403; y++)
                 {
                     int radius = 670 - Math.Abs(235-y)*4;
@@ -64,7 +64,7 @@ static partial class OracleObservationFixture
                     e.Graphics.DrawString(Stage == 11 ? "My Army   Saved" : preview ? "Battle starts in" : "Battle ends in",
                         title, System.Drawing.Brushes.White, 365, 18);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 102, 470, 58, 52);
-                    e.Graphics.DrawString(Stage == 16 ? "x2" : Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
+                    e.Graphics.DrawString(Stage is 16 or 17 ? "x2" : Stage >= 14 ? "x12" : "x27", slot, System.Drawing.Brushes.White, 109, 480);
                     e.Graphics.FillRectangle(System.Drawing.Brushes.Black, 282, 470, 58, 52);
                     e.Graphics.DrawString(Stage == 16 ? "x2" : "x27", slot, System.Drawing.Brushes.White, 289, 480);
                     if (Stage is >= 13 and <= 15)
@@ -114,6 +114,7 @@ static partial class OracleObservationFixture
                 case "blank": field.Stage = 0; break;
                 case "routes": field.Stage = 10; field.ClientSize = new System.Drawing.Size(960, 540); break;
                 case "army": field.Stage = 11; break;
+                case "quantities": field.Stage = 17; field.ClientSize = new System.Drawing.Size(960, 540); break;
                 case "preview": field.Stage = 12; break;
                 case "small": field.Stage = 16; break;
                 case "running": field.Stage = 13; break;
@@ -284,7 +285,7 @@ static partial class OracleObservationFixture
             image.ActualWidth > 100 && image.ActualHeight > 70, "Small preview never settled");
         Require(!list.IsEnabled && !start.IsEnabled && stop.IsEnabled,
             "Small window could not present the observation");
-        long firstOcrMs = -1, trackedMs = -1, trialMs = -1;
+        long firstOcrMs = -1, trackedMs = -1, trialMs = -1, stackMs = -1, timingMs = -1;
         TextBlock locations = null;
         bool heldPrompt = false, verifiedCounters = false, fieldReview = false, compared = false, phaseAware = false;
         bool forecastChecked = false, changeChecked = false, capacityChecked = false, trialChecked = false, trialLayoutPending = false;
@@ -511,7 +512,7 @@ static partial class OracleObservationFixture
         Stopped();
         if (recognize)
         {
-            child.StandardInput.WriteLine("routes");
+            child.StandardInput.WriteLine("quantities");
             Require(read.IsChecked != true, "Field test must also work from a closed reader");
             long trialStart = clock.ElapsedMilliseconds;
             Click("Test this field");
@@ -543,6 +544,37 @@ static partial class OracleObservationFixture
             views.SelectedIndex = 0;
             Require(Tree(window).OfType<TextBlock>().Any(x => x.Text.Contains("First view in this sample")),
                 "Could not inspect the initial proposal");
+
+            var mode = Named<ComboBox>("Opening scenario");
+            var evidence = Named<TextBlock>("Opening evidence");
+            string[] choices = mode.Items.Cast<string>().ToArray();
+            Require(choices.SequenceEqual(new[]{"As observed","Replan now","Wait one view","Only x2","Only x27"}),
+                "Check repeated quantities and their order: " + string.Join(", ", choices));
+            long studyStart = clock.ElapsedMilliseconds;
+            mode.SelectedIndex = 3;
+            await Until(() => totals.Text.StartsWith("x2 only") || mode.SelectedIndex == 0, "Whole groups did not finish");
+            bool TwoAccountedFor() => evidence.Text.Contains("feasible plan") && Tree(window).OfType<TextBlock>()
+                .Any(x => System.Text.RegularExpressions.Regex.IsMatch(x.Text, @"^[NESW]{1,2} 1   ·   Reserve 1$"));
+            Require(mode.SelectedIndex == 3 && TwoAccountedFor(), "Two units require one held and one assigned: " + totals.Text);
+            stackMs = clock.ElapsedMilliseconds - studyStart;
+            views.SelectedIndex = 3;
+            Require(TwoAccountedFor() && totals.Text.StartsWith("x2 only"), "Changed quantity across test views");
+            studyStart = clock.ElapsedMilliseconds;
+            mode.SelectedIndex = 2;
+            await Until(() => totals.Text.Contains("Next work if waiting") || mode.SelectedIndex == 0, "Timing study did not finish");
+            Require(mode.SelectedIndex == 2 && totals.Text.Contains("4 tied") && totals.Text.Contains("0 unavailable"),
+                "Static geometry changed between policies: " + totals.Text);
+            timingMs = clock.ElapsedMilliseconds - studyStart;
+            mode.SelectedIndex = 1;
+            Require(views.SelectedIndex == 3 && totals.Text.Contains("4 tied"), "Switching policies changed the view");
+            mode.SelectedIndex = 4;
+            mode.SelectedIndex = 0;
+            await Task.Delay(150);
+            Require(mode.SelectedIndex == 0 && totals.Text.Contains("Next views vs fixed"), "A superseded comparison replaced the original");
+            mode.SelectedIndex = 4;
+            await Until(() => totals.Text.StartsWith("x27 only") || mode.SelectedIndex == 0, "Second stack did not finish");
+            Require(mode.SelectedIndex == 4 && evidence.Text.Contains("feasible plan"), "Second stack was not bound");
+            Stopped();
             Click("Test this field");
             Require(stop.IsEnabled && !totals.IsVisible && routes.IsChecked == true, "A new test retained the previous result or lost comparison");
             Click("Stop observation");
@@ -571,7 +603,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, capacityChecked, trialChecked, trialLayoutPending, trialMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
+            navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, capacityChecked, trialChecked, trialLayoutPending, trialMs, stackMs, timingMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
     }
 }

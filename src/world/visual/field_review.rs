@@ -16,23 +16,28 @@ struct Scan {
     rows: [[u32; 3]; 16],
 }
 
+fn valid_masks(rows: &[[u32; 3]; 16]) -> bool {
+    let count = |slot: usize| rows.iter().map(|r| r[slot].count_ones()).sum::<u32>();
+    rows.iter().flatten().all(|n| *n < 1 << 30) && count(0) > 0 && count(1) <= 80 && count(2) <= 64
+}
+
+fn same_perimeter(now: &[[u32; 3]; 16], old: &[[u32; 3]; 16]) -> bool {
+    let (mut both, mut any) = (0, 0);
+    for (a, b) in now.iter().zip(old) {
+        both += (a[0] & b[0]).count_ones();
+        any += (a[0] | b[0]).count_ones();
+    }
+    2 * both >= any
+}
+
 impl Scan {
     fn valid(&self, index: usize, prev: Option<&Self>) -> bool {
-        let count = |slot: usize| {
-            self.rows
-                .iter()
-                .map(|r: &[u32; 3]| r[slot].count_ones())
-                .sum::<u32>()
-        };
         self.ms <= 220_000
             && (1..=3).contains(&self.tracked)
             && (self.pitch == 0 || (295..=870).contains(&self.pitch))
             && (index > 0 || self.ms == 0 && self.tracked == 1)
             && prev.is_none_or(|p| self.ms > p.ms && self.tracked <= p.tracked + 1)
-            && self.rows.iter().flatten().all(|n| *n < 1 << 30)
-            && count(0) > 0
-            && count(1) <= 80
-            && count(2) <= 64
+            && valid_masks(&self.rows)
     }
 
     fn follows(&self, prev: &Self) -> bool {
@@ -41,12 +46,82 @@ impl Scan {
         if self.ms - prev.ms > 1_800 || self.pitch.abs_diff(prev.pitch) > 10 {
             return false;
         }
-        let (mut both, mut any) = (0, 0);
-        for (now, old) in self.rows.iter().zip(&prev.rows) {
-            both += (now[0] & old[0]).count_ones();
-            any += (now[0] | old[0]).count_ones();
+        same_perimeter(&self.rows, &prev.rows)
+    }
+}
+
+// A stopped field test begins with an already confirmed observation.
+// Preserve the captured intervals and sequence numbers. No invented FS1
+// warm-up frames, action coordinates or previous choices enter this path.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct View {
+    seq: u64,
+    elapsed_100ns: u64,
+    pitch: u16,
+    rows: [[u32; 3]; 16],
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Policy {
+    Immediate,
+    Wait,
+    Stack { count: u16, labels: [u8; 6] },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FieldTest {
+    views: [View; 6],
+    policy: Policy,
+}
+
+impl FieldTest {
+    fn evaluate(&self) -> Result<Vec<Option<Comparison>>> {
+        let stack = match &self.policy {
+            Policy::Stack { count, labels } => {
+                if !(2..=999).contains(count) || labels.iter().any(|n| !(1..=48).contains(n)) {
+                    return Err("Invalid observed quantity".into());
+                }
+                Some((*count, labels))
+            }
+            _ => None,
+        };
+        if self.views[0].elapsed_100ns != 0
+            || self
+                .views
+                .iter()
+                .any(|s| s.seq == 0 || !(295..=870).contains(&s.pitch) || !valid_masks(&s.rows))
+            || self.views.windows(2).any(|p| {
+                let (a, b) = (&p[0], &p[1]);
+                b.seq <= a.seq
+                    || !matches!(
+                        b.elapsed_100ns.checked_sub(a.elapsed_100ns),
+                        Some(1..=18_000_000)
+                    )
+                    || a.pitch.abs_diff(b.pitch) > 10
+                    || !same_perimeter(&a.rows, &b.rows)
+            })
+        {
+            return Err("Inconsistent field test".into());
         }
-        2 * both >= any
+        let mut planner = if matches!(self.policy, Policy::Wait) {
+            Replan::with_confirmation()
+        } else {
+            Replan::default()
+        };
+        Ok(self
+            .views
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let item = stack.map(|(count, labels)| (labels[i], count));
+                planner
+                    .forecast_stack(s.seq, &s.rows, item.map(|(_, n)| n))
+                    .map(|(e, p)| compare(&e, p, item))
+            })
+            .collect())
     }
 }
 
@@ -57,6 +132,7 @@ impl Scan {
 enum Request {
     Immediate(Vec<Scan>),
     Confirm { two_view_reserve: Vec<Scan> },
+    Stopped { field_test: Box<FieldTest> },
 }
 
 #[derive(Serialize)]
@@ -72,7 +148,14 @@ fn review(input: impl Read) -> Result<Reply> {
     if line.len() as u64 > LIMIT || line.pop() != Some(b'\n') {
         return Err("Expected one bounded recording".into());
     }
+    let digest = format!("{:X}", Sha256::digest(&line));
     let (clip, new_plan): (_, fn() -> Replan) = match serde_json::from_slice(&line)? {
+        Request::Stopped { field_test } => {
+            return Ok(Reply {
+                digest,
+                estimates: field_test.evaluate()?,
+            });
+        }
         Request::Immediate(rows) => (rows, Replan::default),
         Request::Confirm { two_view_reserve } => (two_view_reserve, Replan::with_confirmation),
     };
@@ -100,10 +183,7 @@ fn review(input: impl Read) -> Result<Reply> {
         estimates.push(result);
         previous = Some(s);
     }
-    Ok(Reply {
-        digest: format!("{:X}", Sha256::digest(&line)),
-        estimates,
-    })
+    Ok(Reply { digest, estimates })
 }
 
 pub(crate) fn review_scan() -> Result<()> {
@@ -138,6 +218,72 @@ mod tests {
     fn run(steps: &[serde_json::Value]) -> Result<Reply> {
         let line = serde_json::to_string(steps)? + "\n";
         review(line.as_bytes())
+    }
+
+    #[test]
+    fn stopped_field_binds_the_quantity_to_each_observed_view() {
+        let send = |v: &serde_json::Value| review((v.to_string() + "\n").as_bytes());
+        let masks = observations()[2]["rows"].clone();
+        let frames: Vec<_> = (0..6)
+            .map(|i| {
+                json!({
+                    "seq": 51 + i * 4, "elapsed_100ns": i * 4_000_000, "pitch": 445, "rows": masks
+                })
+            })
+            .collect();
+        let mut req = json!({"field_test":{"views":frames,"policy":"immediate"}});
+        let normal = send(&req).unwrap();
+        req["field_test"]["policy"] = json!("wait");
+        let later = send(&req).unwrap();
+        assert_ne!(normal.digest, later.digest);
+        req["field_test"]["policy"] = json!({"stack":{"count":2,"labels":[3,4,3,2,1,1]}});
+        let actual = send(&req).unwrap();
+        assert_ne!(normal.digest, actual.digest);
+        for (i, p) in actual.estimates.iter().enumerate() {
+            let p = p.as_ref().unwrap();
+            let stock = p.capacity.as_ref().unwrap();
+            assert_eq!(stock.label, [3, 4, 3, 2, 1, 1][i]);
+            assert_eq!((stock.count, stock.held, stock.groups), (2, 1, [1, 0, 0]));
+            assert_eq!(p.selected, normal.estimates[i].as_ref().unwrap().selected);
+            assert!(normal.estimates[i].as_ref().unwrap().capacity.is_none());
+            if i > 0 {
+                let arrival = p.frozen.as_ref().unwrap();
+                assert_eq!(
+                    (arrival.anchor, arrival.previous),
+                    (51, 51 + 4 * (i as u64 - 1))
+                );
+            }
+        }
+        for (key, value) in [
+            ("count", json!(1)),
+            ("count", json!(1000)),
+            ("labels", json!([1, 1, 1, 0, 1, 1])),
+            ("labels", json!([2, 1, 2, 1, 3, 49])),
+        ] {
+            let mut bad = req.clone();
+            bad["field_test"]["policy"]["stack"][key] = value;
+            assert!(send(&bad).is_err());
+        }
+        for (key, value) in [
+            ("seq", json!(51)),
+            ("elapsed_100ns", json!(18_000_001)),
+            ("pitch", json!(456)),
+            ("tracked", json!(3)),
+            ("outcome", json!(1)),
+        ] {
+            let mut bad = req.clone();
+            bad["field_test"]["views"][1][key] = value;
+            assert!(send(&bad).is_err());
+        }
+        let mut bad = req.clone();
+        bad["field_test"]["views"][2]["rows"][1][0] = json!(1 << 30);
+        assert!(send(&bad).is_err());
+        for i in 0..16 {
+            bad["field_test"]["views"][2]["rows"][i][0] = json!(1);
+        }
+        assert!(send(&bad).is_err());
+        req["field_test"]["views"].as_array_mut().unwrap().pop();
+        assert!(send(&req).is_err());
     }
 
     #[test]

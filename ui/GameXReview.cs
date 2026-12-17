@@ -44,10 +44,13 @@ public sealed partial class StudioWindow
             void ShowClips(GameXView view, PracticeReview[][] clips, StackPanel body)
             {
                 var mode = Label("RECORDING    /    STORED PLAN", 12, "Accent2");
-                body.Children.Add(mode);
+                var policy = new WrapPanel();
+                mode.VerticalAlignment = VerticalAlignment.Center;
+                policy.Children.Add(mode);
+                Space(body, policy, 0);
                 var sources = new WrapPanel();
                 AutomationProperties.SetName(sources, "Recorded scans");
-                Space(body, sources, 7);
+                Space(body, sources, 2);
                 var choices = new Button[clips.Length];
                 var bar = new WrapPanel();
                 var rates = new[] { 0.5, 1, 2, 4 };
@@ -71,9 +74,13 @@ public sealed partial class StudioWindow
                 var headline = Heading("", 19);
                 headline.TextWrapping = TextWrapping.Wrap;
                 AutomationProperties.SetAutomationId(headline, "Recorded proposal");
-                Space(body, headline, 12);
-                var drawing = new Viewbox { Child = Map, MaxHeight = 228, Stretch = Stretch.Uniform };
-                Space(body, drawing, 8);
+                Space(body, headline, 6);
+                var drawing = new Viewbox { Child = Map, MaxHeight = 180, Stretch = Stretch.Uniform };
+                SizeChanged += (_, e) =>
+                {
+                    if (e.HeightChanged) drawing.MaxHeight = Math.Max(135, Math.Min(228, e.NewSize.Height - 503));
+                };
+                Space(body, drawing, 4);
                 var controls = new WrapPanel();
                 controls.Children.Add(Switch("Edge", true, on => { Map.Edge = on; Map.InvalidateVisual(); }));
                 controls.Children.Add(Switch("Features", true, on => { Map.Targets = on; Map.InvalidateVisual(); }));
@@ -84,10 +91,10 @@ public sealed partial class StudioWindow
                 decision.TextWrapping = TextWrapping.Wrap;
                 var alternatives = Detail("", 13);
                 Space(body, detail, 7);
-                Space(body, decision, 12);
+                Space(body, decision, 6);
                 Space(body, alternatives, 4);
                 var caption = Detail("Recorded geometry only. Circles mark proposals. No game input, verified lineup or battle result.", 12);
-                Space(body, caption, 10);
+                Space(body, caption, 6);
 
                 WindowTextReader.Comparison[] fresh = null, immediate = null, waiting = null;
                 string comparison = "";
@@ -102,7 +109,10 @@ public sealed partial class StudioWindow
                 restart.Margin = new Thickness(0, 0, 0, 4);
                 bar.Children.Add(restart);
                 timing = view.studio.LivingButton("Compare timing", CompareTiming);
-                timing.Margin = new Thickness(0, 0, 6, 4);
+                // The three labels must keep the same hit target while switching.
+                timing.MinWidth = 128;
+                timing.Margin = new Thickness(0, 0, 8, 2);
+                policy.Children.Insert(0, timing);
                 timing.ToolTip = "Check whether waiting one view before switching to a slower plan helps when a group stalls.";
                 replan = view.studio.LivingButton("Replan", Replan, true);
                 replan.Margin = new Thickness(6, 0, 0, 4);
@@ -372,7 +382,6 @@ public sealed partial class StudioWindow
                     button.Margin = new Thickness(0, 0, 6, 4);
                     sources.Children.Add(button);
                 }
-                sources.Children.Add(timing);
                 sources.Children.Add(speed);
                 speed.SelectionChanged += (_, _) => { if (speed.SelectedIndex >= 0) { Update(); rate = rates[speed.SelectedIndex]; } };
                 timer.Tick += (_, _) => Update();

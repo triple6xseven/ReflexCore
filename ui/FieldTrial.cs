@@ -1,7 +1,11 @@
 using ReflexCore.Vision;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -60,7 +64,7 @@ public sealed partial class StudioWindow
         // A new camera or a missed decision cannot silently extend the series.
         sealed class Trial
         {
-            internal readonly List<Comparison> Views = new(TrialLength);
+            internal readonly List<FieldStudy.Sample> Views = new(TrialLength);
             internal string Hint = "Open a field with the edge and bottom bar visible.";
             long last, anchor, stamp;
             long generation;
@@ -73,9 +77,10 @@ public sealed partial class StudioWindow
                 capture = null;
             }
 
-            internal void Observe(VisionFrameInfo frame, WindowTextReader.Field field)
+            internal void Observe(VisionFrameInfo frame, WindowTextReader.Reading reading)
             {
                 if (frame.Sequence == last && generation == frame.Generation && capture == frame.Capture) return;
+                var field = reading.field;
                 var p = field.estimates;
                 if (p?.diagram == null || p.limited || !p.BoundTo(frame.Sequence))
                 {
@@ -99,15 +104,18 @@ public sealed partial class StudioWindow
                 stamp = frame.Captured100ns;
                 generation = frame.Generation;
                 capture = frame.Capture;
-                Views.Add(p);
+                Views.Add(new FieldStudy.Sample(frame.Sequence, stamp, reading));
                 Hint = "Keep the same field in view until the comparison finishes.";
             }
         }
 
         Trial trial;
+        CancellationTokenSource trialJob;
 
         void CloseTrialReview()
         {
+            trialJob?.Cancel();
+            trialJob = null;
             if (trialReview.Content == null) return;
             trialReview.Content = null;
             trialReview.Visibility = Visibility.Collapsed;
@@ -134,7 +142,7 @@ public sealed partial class StudioWindow
             if (field != null && drawn != null && drawn == reader.Evidence &&
                 drawn.IsFresh(500) && forecast.Visibility == Visibility.Visible &&
                 session.IsCurrentFrame(displayed, FreshMs) && field.context?.Visible(reading.labels, shown) == true)
-                trial.Observe(drawn, field);
+                trial.Observe(drawn, reading);
             state.Text = $"Field test   ·   {trial.Views.Count}/{TrialLength}   ·   {Math.Max(0, 20 - clock.ElapsedMilliseconds / 1000)}s left";
             if (trial.Views.Count < TrialLength) return;
             if (GlobalStop(started))
@@ -147,22 +155,33 @@ public sealed partial class StudioWindow
             ShowTrial(views);
         }
 
-        void ShowTrial(Comparison[] views)
+        void ShowTrial(FieldStudy.Sample[] frames)
         {
             state.Text = "Field test complete · Capture off";
             prompt.Visibility = Visibility.Collapsed;
+            var live = frames.Select(f => f.View).ToArray();
+            var counts = FieldStudy.Repeated(frames);
+            var choices = new List<string> { "As observed", "Replan now", "Wait one view" };
+            choices.AddRange(counts.Select(c => $"Only x{c.Count}"));
+            var cache = new Dictionary<int, Comparison[]> { [0] = live };
             var body = new StackPanel { Margin = new Thickness(14) };
             var bar = new WrapPanel();
             var choose = new ComboBox
             {
-                MinWidth = 156, Margin = new Thickness(0, 0, 8, 4),
-                ItemsSource = views.Select((_, i) => $"View {i + 1} of {views.Length}").ToArray()
+                MinWidth = 144, Margin = new Thickness(0, 0, 8, 4),
+                ItemsSource = frames.Select((_, i) => $"View {i + 1} of {frames.Length}").ToArray()
+            };
+            var mode = new ComboBox
+            {
+                MinWidth = 158, Margin = new Thickness(0, 0, 8, 4), ItemsSource = choices, SelectedIndex = 0
             };
             AutomationProperties.SetName(choose, "Test view");
+            AutomationProperties.SetName(mode, "Opening scenario");
             bar.Children.Add(choose);
+            bar.Children.Add(mode);
             bar.Children.Add(studio.LivingButton("Dismiss", CloseTrialReview));
             body.Children.Add(bar);
-            var totals = Detail(LaterSummary(views.Skip(1)), 14);
+            var totals = Detail("", 14);
             totals.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             AutomationProperties.SetAutomationId(totals, "Next view comparison");
             Space(body, totals, 8);
@@ -173,23 +192,98 @@ public sealed partial class StudioWindow
             split.TextWrapping = TextWrapping.Wrap;
             Space(body, split, 8);
             var info = Detail("");
+            AutomationProperties.SetAutomationId(info, "Opening evidence");
             Space(body, info, 4);
-            Space(body, Detail("Rust compares the previous proposal with the first one on a later view. Lower estimated work is better. " +
-                "This checks geometry only. No game input, damage prediction or training. Closing clears the views.", 12), 10);
-            choose.SelectionChanged += (_, _) =>
+            var help = Detail("", 12);
+            Space(body, help, 10);
+
+            void Show()
             {
-                int i = choose.SelectedIndex;
-                if (i < 0) return;
+                int i = choose.SelectedIndex, option = mode.SelectedIndex;
+                if (i < 0 || !cache.TryGetValue(option, out var views)) return;
                 var p = views[i];
+                if (option >= 3)
+                {
+                    var q = p.capacity;
+                    map.Show(q.Map);
+                    split.Text = string.Join("   /   ", q.groups.TakeWhile(n => n > 0)
+                        .Select((n, k) => $"{Bearings[q.bearings[k]]} {n}")) + $"   ·   Reserve {q.held}";
+                    int changed = views.Count(v => v.capacity.original != null &&
+                        v.capacity.selected[1] < v.capacity.original[1]);
+                    int infeasible = views.Count(v => v.capacity.original == null);
+                    totals.Text = infeasible == views.Length ? $"x{q.count} only   ·   Rounding cannot fill all groups on any view" :
+                        $"x{q.count} only   ·   Lower delayed work than rounding on {changed}/{views.Length - infeasible} comparable views" +
+                        $"   ·   Rounding infeasible on {infeasible}";
+                    info.Text = $"{q.compared} feasible plan{(q.compared == 1 ? "" : "s")}   ·   Delayed work {q.selected[1]} vs {q.single[1]} alone\n" +
+                        (q.original == null ? "Rounding cannot fill all groups." :
+                         $"Rounded percentage plan · {q.original[1]} delayed work");
+                    help.Text = "The same counter showed this quantity across all six views. Unit roles are unknown. " +
+                        "No stacks combined, no units used.";
+                    return;
+                }
                 var shares = p.recovery?.shares ?? p.shares;
                 map.Show(p.diagram);
                 split.Text = string.Join("   /   ", shares.Take(3).TakeWhile(n => n > 0)
                     .Select((n, k) => $"{Bearings[p.bearings[k]]} {n}%")) + $"   ·   Reserve {shares[3]}%";
+                totals.Text = option == 0 ? LaterSummary(views.Skip(1)) : FieldStudy.Compare(cache[1], cache[2]);
                 info.Text = $"{p.RevisionLabel}   ·   {p.reviewed} routes   ·   Delayed work {(p.recovery?.work ?? p.selected)[1]} vs {p.single[1]} alone\n" +
                     (i == 0 ? "First view in this sample" : LaterWork(p)) +
-                    (p.Revised ? "\n" + CheckChange(views, i) : "");
-            };
-            choose.SelectedIndex = views.Length - 1;
+                    (p.Waited ? "\n" + p.CoverTrade : "") +
+                    (p.Revised || p.Waited ? "\n" + CheckChange(views, i) : "");
+                help.Text = (option == 0 ? "Lower work is better. Choose a scenario to replan these six views. " :
+                    "Replanned from reduced geometry. Waiting requires repeated evidence for a costlier reserve. ") +
+                    (counts.Length == 0 ? "No repeated stack of two or more." :
+                    "Try a visible count to see whole groups.") + " No input or score prediction.";
+            }
+
+            async void SelectScenario()
+            {
+                int option = mode.SelectedIndex;
+                trialJob?.Cancel();
+                trialJob = null;
+                if (option < 0) return;
+                if (cache.ContainsKey(option)) { Show(); return; }
+                map.Show(null);
+                totals.Text = "Comparing these six views…";
+                split.Text = info.Text = help.Text = "";
+                string root = studio.projectRoot;
+                var at = DateTime.UtcNow;
+                using var owner = new CancellationTokenSource();
+                trialJob = owner;
+                try
+                {
+                    var result = await Task.Run(() =>
+                    {
+                        var token = owner.Token;
+                        var stock = option < 3 ? null : counts[option - 3];
+                        var first = FieldStudy.Rehearse(root, frames, false, stock, token);
+                        var second = stock == null ? FieldStudy.Rehearse(root, frames, true, null, token) : null;
+                        return (first, second);
+                    }, owner.Token);
+                    if (trialJob != owner || trialReview.Content != body || mode.SelectedIndex != option) return;
+                    if (GlobalStop(at)) { CloseTrialReview(); return; }
+                    if (option < 3) { cache[1] = result.first; cache[2] = result.second; }
+                    else cache[option] = result.first;
+                    Show();
+                    studio.logs.Record(OperationalEvent.GameXStudied);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or
+                    UnauthorizedAccessException or InvalidDataException or Win32Exception or OperationCanceledException)
+                {
+                    if (trialJob != owner) return;
+                    studio.logs.Record(OperationalEvent.GameXStudyUnavailable);
+                    mode.SelectedIndex = 0;
+                    help.Text = "The scenario did not finish on all six views. Showing the original estimates.";
+                }
+                finally
+                {
+                    if (trialJob == owner) trialJob = null;
+                }
+            }
+
+            choose.SelectionChanged += (_, _) => Show();
+            mode.SelectionChanged += (_, _) => SelectScenario();
+            choose.SelectedIndex = frames.Length - 1;
             trialReview.Content = body;
             trialReview.Visibility = Visibility.Visible;
             trialReview.ScrollToTop();
