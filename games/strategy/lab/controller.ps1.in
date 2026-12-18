@@ -1,17 +1,18 @@
 # GX1 crosvm @@emulator@@ Air Raid|Giant Smash
 # GX1 PrivateVillage/1
+# GX1 OpenField/1
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
 $baseline=[DateTime]::UtcNow
 $first=[Console]::ReadLine()
-if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])$'){exit 2}
+if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random|Here) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])$'){exit 2}
 $token=$Matches[1];$action=$Matches[2]
 $identity=[pscustomobject]@{pid=[int]$Matches[3];window=[long]$Matches[4];birth=[long]$Matches[5]}
 $requestedMark=[uint32]$Matches[6];$requestedStage=[int]$Matches[7];$nativeOnly=$Matches[8] -ceq '1'
 $cancel=[Threading.EventWaitHandle]::OpenExisting('Local\ReflexCore.GameX.'+$token)
 $inputGranted=$action -cin @('Find','Open','Again','Play')
-if($action -ceq 'Random'){
+if($action -cin @('Random','Here')){
  if(!$nativeOnly -or $requestedStage){exit 2}
  $inputGranted=$true
 }
@@ -176,6 +177,15 @@ public sealed class PracticeHud {
           }
        }
        bestCost=Math.Min(bestCost,100*cost/(w*h)+Math.Abs(w*13-z*h)/3);
+    }
+    // At low resolution 2 and 7 share a descending diagonal. The baseline
+    // of a 2 extends to the right, whereas the stem of a 7 ends on the left.
+    if(h<=11 && w>=4 && (digit==7||digit==2)){
+       int baseline=0;
+       for(int i=0;i<w;i++)if(On(image,x+i,y+h-1,cut))baseline++;
+       bool foot=baseline*4>=w*3 && On(image,x+w-2,y+h-1,cut);
+       if(foot && digit==7)bestCost+=24;
+       if(!foot && digit==2)bestCost+=8;
     }
     return bestCost;
  }
@@ -1078,8 +1088,8 @@ function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$
    foreach($line in $reading.Lines){foreach($word in $line.Words){
     $label=$word.Text.ToLowerInvariant().Trim('.',',','!',':','?')
     $hint=$x -eq 0 -and $y -eq 76 -and $w -eq 490 -and $label -cmatch '^((?:[1-9][0-9]{2})(?:000)?|angry|babies|witch|slap|electro|surgery|dragons|miners)$'
-    if($action -ceq 'Random' -and (($y -eq 302 -and $label -cmatch '^(find|ranked|match)$') -or ($y -ge 424 -and $label -cmatch '^x[1-9][0-9]?$'))){$hint=$true}
-    if(!$hint -and $label -cnotmatch '^(my|army|saved|recipes|build|anyone|there|disconnected|due|inactivity|reload|game|attack|shop|multiplayer|single|player|practice|giant|smash|air|raid|balloon|parade|heavy|hitters|townhall|return|home|train|troops|end|battle|damage|total|tutorial|victory|defeat|again|play|brute|force|(?:[0-9]{1,2}|100)%)$'){continue}
+    if($action -cin @('Random','Here') -and (($y -eq 302 -and $label -cmatch '^(find|ranked|match)$') -or ($y -ge 424 -and $label -cmatch '^x[1-9][0-9]?$'))){$hint=$true}
+    if(!$hint -and $label -cnotmatch '^(my|army|saved|recipes|build|anyone|there|disconnected|due|inactivity|reload|game|attack|shop|multiplayer|single|player|practice|giant|smash|air|raid|balloon|parade|heavy|hitters|townhall|return|home|train|troops|end|battle|damage|overall|next|total|tutorial|victory|defeat|again|play|brute|force|(?:[0-9]{1,2}|100)%)$'){continue}
     $r=$word.BoundingRect
     [pscustomobject]@{label=$label;x=$x+[int]($r.X/$scale);y=$y+[int]($r.Y/$scale);width=[int]($r.Width/$scale);height=[int]($r.Height/$scale)}
    }}
@@ -2581,11 +2591,16 @@ function Select-LeadCard {
  throw 'No active card'
 }
 function Observe-VillageDamage {
- $observed=$battle.meter.Stable($report.snapshot,$report.seq,$battle.clock.ElapsedMilliseconds)
- if($observed -ge 0){
-    $pct=$observed%101
-    if($pct -gt $battle.damage){$battle.damage=$pct;Emit ("meter "+$pct)}
+ $time=$battle.clock.ElapsedMilliseconds
+ if($report.seq -le $battle.meterFrame -or $time -lt $battle.nextMeter){return}
+ $battle.meterFrame=$report.seq
+ $battle.nextMeter=$time+360
+ $pct=Read-PrivateDamage
+ if($pct -lt 0 -or $pct -ne $battle.lastPct){
+   $battle.lastPct=$pct
+   return
  }
+ if($pct -gt $battle.damage){$battle.damage=$pct;Emit ("meter "+$pct)}
 }
 function Send-Formation($entry,[int]$count) {
  if($count -lt 1 -or $count -gt $battle.left){throw 'Invalid wave'}
@@ -2602,7 +2617,6 @@ function Send-Formation($entry,[int]$count) {
       $live=Get-CurrentStack 4
       if(!$live.card -or $live.stroke -lt 74){throw 'Selection changed'}
    }
-   Observe-VillageDamage
    $phase.state=33
    $previous=$report.snapshot.Clone()
    $sent=$report.seq
@@ -2630,7 +2644,9 @@ function Send-Formation($entry,[int]$count) {
         if($report.Difference($previous,($x-16),478,32,40,1,86) -gt 420){$observed=0}
      }
      if($observed -eq $battle.left-1){$hits++}else{$hits=0}
-     if($observed -lt 0 -and $after.effect -ge 1){$unread++}else{$unread=0}
+     # A larger value cannot be a spend. Treat that OCR reading as
+     # unknown. Only a separate, stable glyph change may advance the plan.
+     if(($observed -lt 0 -or $observed -gt $battle.left) -and $after.effect -ge 1){$unread++}else{$unread=0}
      if($hits -ge 2){
        $battle.left=$observed
        $battle.confirmed=$observed
@@ -2642,6 +2658,7 @@ function Send-Formation($entry,[int]$count) {
      if($battle.left -gt 1 -and $unread -ge 3 -and $after.effect -ge 3 -and
         $verify.ElapsedMilliseconds -ge 210 -and $battle.confirmed-$battle.left -lt 3){
         $battle.left--
+        if($env:REFLEX_GAME_X_FIELD -ceq '1'){Emit 'label'}
         break
      }
    }
@@ -2703,7 +2720,8 @@ function Wait-PrivateOutcome {
    if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){continue}
    $labels=@(
     Read-LocalRegion $report.snapshot 350 334 260 155 4 230
-    Read-LocalRegion $report.snapshot 409 72 153 52 4 0
+    $score=@(Read-LocalRegion $report.snapshot 425 74 105 27 4 0)
+    if(@($score|Where-Object {$_.label -cmatch '^[0-9]+%$'}).Count){$score}else{Read-LocalRegion $report.snapshot 409 72 153 52 4 0}
    )
    $pct=@($labels|Where-Object {$_.label -cmatch '^([0-9]{1,2}|100)%$'})
    if($pct.Count -ne 1 -or $labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){continue}
@@ -2724,10 +2742,58 @@ function Wait-PrivateOutcome {
    }
  }
 }
-function Start-PrivateVillage {
- $battle=@{lastFrame=0;stock=0;checked=0;damage=-1;meter=(New-Object PracticeHud)}
- try {
-   Open-Survey
+function Read-PrivateDamage {
+ # The ordinary battle HUD places the percentage below the label.
+ # Do not combine a training star count with this reading.
+ $pct=@(Read-LocalRegion $report.snapshot 888 435 71 29 4 165|Where-Object {
+   $_.label -cmatch '^([0-9]|[1-9][0-9]|100)%$' -and $_.y -ge 439 -and
+   $_.y -le 447 -and $_.x+$_.width -ge 941
+ })
+ if($pct.Count -ne 1){return -1}
+ return [int]($pct[0].label.TrimEnd('%'))
+}
+function Confirm-OpenField {
+ if(!(Confirm-FieldHud)){return $false}
+ # During preparation, use the regular search button only as a visual
+ # landmark. After the timer expires, require the unstarted damage HUD.
+ $left=@(Read-LocalRegion $report.snapshot 8 432 101 29 4 175)
+ if($left.label -notcontains 'battle'){return $false}
+ $right=@(Read-LocalRegion $report.snapshot 814 385 146 84 4 205)
+ if($right.label -contains 'next'){return $true}
+ # End and Battle may separate at the lower contrast used for this viewport.
+ # Require both words and the zero percentage at the ordinary HUD position.
+ $end=@(Read-LocalRegion $report.snapshot 8 432 101 29 4 150)
+ if($left.label -notcontains 'end' -and $end.label -notcontains 'end'){return $false}
+ return (Read-PrivateDamage) -eq 0
+}
+function Read-OpenField {
+ # Never click through menus, reconnect or enter another search here.
+ # Both reads must be from the requested window on the current peer.
+ $phase.state=38
+ Confirm-Private
+ Check-Peer
+ New-Observation
+ if(!(Confirm-OpenField)){throw 'Open the ordinary field'}
+ $generation=$report.generation
+ New-Observation
+ if(!(Confirm-FieldHud)){throw 'Field changed'}
+ $phase.state=31
+ $first=Read-Survey 5
+ $stock=Read-Stack $first
+ if($stock -lt 2 -or $stock -gt 60){throw 'First troop count unreadable'}
+ $phase.state=38
+ New-Observation
+ if($generation -ne $report.generation -or !(Confirm-OpenField)){throw 'Unstable field'}
+ New-Observation
+ if($generation -ne $report.generation -or !(Confirm-FieldHud)){throw 'Field lost'}
+ $phase.state=31
+ $battle.stock=$stock
+ $next=Read-Survey 6
+ if(!$next.card -or (Read-Stack $next) -ne $stock){throw 'Inventory changed'}
+ $battle.clock=[Diagnostics.Stopwatch]::StartNew()
+ Emit ('onField '+$stock)
+}
+function Open-NewField {
    Enter-PrivateArmy
    $phase.state=27
    $stock=[PracticeHud]::ArmyStock($report.snapshot)
@@ -2747,6 +2813,12 @@ function Start-PrivateVillage {
    $battle.clock=[Diagnostics.Stopwatch]::StartNew()
    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
    Emit 'search'
+}
+function Start-PrivateVillage {
+ $battle=@{lastFrame=0;stock=0;checked=0;damage=-1;meterFrame=0;lastPct=-1;nextMeter=0}
+ try {
+   Open-Survey
+   if($action -ceq 'Here'){Read-OpenField}else{Open-NewField}
    Read-NewVillage
    Select-LeadCard
    foreach($entry in $battle.plan.plan){Send-Formation $entry $entry[2]}
@@ -2765,7 +2837,7 @@ function Close-Survey {
    }
 }
 function Fit-Training {
- if($action -cne 'Random' -and $inputGranted -and $phase.peer){
+ if($action -cnotin @('Random','Here') -and $inputGranted -and $phase.peer){
    $phase.state=5
    Check-Stop
    $phase.original=$script:geometry
@@ -2785,6 +2857,7 @@ Check-Stop
 if($report.width -ne 960 -or $report.height -ne 540){throw 'Restore original geometry'}
 Emit 'phase 4'
 if(!$phase.peer){
+ if($action -ceq 'Here'){$phase.state=38;throw 'No connected field'}
  Resume-Idle
  Fit-Training
  Emit 'resumed'
@@ -2814,7 +2887,7 @@ if($action -ceq 'Check' -and !$inputGranted -and (Read-ArmyPanel $report.snapsho
  Emit 'done'
  return
 }
-if($action -ceq 'Random'){
+if($action -cin @('Random','Here')){
  Start-PrivateVillage
  Check-Stop
  Emit 'done'
