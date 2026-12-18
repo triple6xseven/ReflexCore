@@ -14,6 +14,11 @@ internal sealed class VillageContract
     int[] header;
     bool searching, ready, revised, watching, final;
     bool reconnecting, resumed;
+    int changes;
+    readonly GameXAction? request;
+
+    // History replays both routes. A live owner accepts only its requested route.
+    internal VillageContract(GameXAction? request = null) => this.request = request;
 
     internal GameXUpdate Read(string kind, int[] v)
     {
@@ -30,19 +35,20 @@ internal sealed class VillageContract
                 5 => "Control released after a stop or window change.",
                 17 => "The enrolled emulator changed. Check the private profile.",
                 20 or 21 => "The private session is idle. Reconnect and verify the home screen.",
-                26 => "Open Battle → Find a Match → My Army in the private simulation. Leave Attack for Studio.",
+                26 => "For a new match, start at home or My Army. If the battlefield is open, use Fight here.",
                 27 => "Could not verify the current army and its leading stack.",
                 28 => "The private village reader is missing or changed.",
                 29 => "The field did not appear before the search deadline.",
-                30 => "Could not confirm a stable boundary and safe entry.",
-                31 => "Could not match the leading stack to the deployment bar.",
+                30 => "No clear entry outside the red boundary. Zoom out to show the edges, then use Fight here.",
+                31 => "Cannot read the first troop count. Keep the full troop bar in view and retry Fight here.",
                 32 => "The stack selection was not visible. No further input sent.",
-                33 => "No confirmed decrease in the stack. Stopped to avoid duplicate orders.",
+                33 => spent > 0 ? $"Last confirmed count {stock - spent} of {stock}. The next drop was unclear. Control released." :
+                    "Could not confirm a drop after deployment. Control released without repeating the order.",
                 34 => "The camera, battlefield or unit bar changed.",
                 35 => "Control window expired. Check the battle in the simulator.",
                 36 => "The simulator did not confirm the requested menu.",
                 37 => "The private field reader stopped before the next observation.",
-                38 => "The current village is no longer visible.",
+                38 => "Fight here needs a visible private battlefield with a timer and troop bar. No match requested.",
                 39 => "Control ended before a final reading.",
                 _ => "Private village check stopped. Check the window and profile."
             });
@@ -51,17 +57,22 @@ internal sealed class VillageContract
         if (reconnecting && kind != "resumed") throw new InvalidDataException();
         switch (kind)
         {
-            case "reconnect" when !resumed && stock == 0 && navigation == 0 && Args():
+            case "reconnect" when request != GameXAction.Here && !resumed && stock == 0 && navigation == 0 && Args():
                 reconnecting = true;
                 return Event("Reconnecting to the private simulator…");
             case "resumed" when reconnecting && Args():
                 reconnecting = false;
                 resumed = true;
                 return Event("Connection restored. Checking the current screen…");
-            case "navigation" when stock == 0 && Args(2) && v[0] > navigation:
+            case "navigation" when request != GameXAction.Here && stock == 0 && Args(2) && v[0] > navigation:
                 navigation = v[0];
                 return Event(navigation == 1 ? "Checking the ordinary Battle card…" : "Looking for My Army…");
-            case "army" when stock == 0 && Args(60) && v[0] >= 2:
+            case "onField" when request != GameXAction.Random && stock == 0 && !resumed && navigation == 0 &&
+                Args(60) && v[0] >= 2:
+                stock = v[0];
+                searching = true;
+                return Event($"Current field  ·  {stock} units in the leading stack");
+            case "army" when request != GameXAction.Here && stock == 0 && Args(60) && v[0] >= 2:
                 stock = v[0];
                 return Event($"Army checked  ·  {stock} units in the leading stack");
             case "search" when stock > 0 && !searching && Args():
@@ -90,10 +101,14 @@ internal sealed class VillageContract
                     Text = $"Rust  ·  Entry groups {groups}  ·  {stock - reserve} opening units  ·  {reserve} in reserve" };
                 diagram = null;
                 return board;
-            case "deployed" when ready && !watching && Args(stock, stock) && v[0] > spent && v[0] + v[1] == stock:
+            case "label" when ready && !watching && Args() && changes < 3 && spent + changes + 1 < stock:
+                changes++;
+                return Event($"Counter changed  ·  Rechecking digits  ·  Last confirmed {stock - spent} of {stock}");
+            case "deployed" when ready && !watching && Args(stock, stock) && v[0] > spent + changes && v[0] + v[1] == stock:
+                changes = 0;
                 spent = v[0];
                 return Event($"Stack decreased by {spent} of {stock}  ·  {v[1]} remaining");
-            case "response" when spent > 0 && !watching && !revised && Args(3, stock, 101) &&
+            case "response" when spent > 0 && changes == 0 && !watching && !revised && Args(3, stock, 101) &&
                 v[0] > 0 && v[0] <= groups && v[1] == stock - spent && v[1] > 0:
                 revised = true;
                 return Event($"Reserve  ·  {v[1]} toward entry {v[0]}  ·  " +

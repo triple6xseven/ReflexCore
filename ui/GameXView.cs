@@ -40,7 +40,9 @@ public sealed partial class StudioWindow
         readonly StudioWindow studio;
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
-        readonly Button refresh, stop, scout, testVillage, tryAdjustment, random;
+        readonly Button refresh, stop, scout, testVillage, tryAdjustment, random, here;
+        readonly Expander training = new() { Header = "Practice" };
+        readonly Expander analysis = new() { Header = "Watch & review" };
         readonly List<Button> actions = new();
         readonly TextBlock target = Heading("Looking for the practice window…", 19);
         readonly TextBlock state = Detail("", 14);
@@ -87,15 +89,18 @@ public sealed partial class StudioWindow
             refresh.Margin = new Thickness(8, 0, 0, 0);
             DockPanel.SetDock(refresh, Dock.Right);
             row.Children.Add(refresh);
-            AutomationProperties.SetName(windows, "Practice window");
+            AutomationProperties.SetName(windows, "Game window");
             AutomationProperties.SetName(exercise, "Exercise");
             exercise.Margin = new Thickness(0, 0, 8, 0);
             exercise.ToolTip = "Auto uses the current supported field or the first matching practice row.";
-            row.Children.Add(exercise);
             row.Children.Add(windows);
             top.Children.Add(row);
 
             var startBar = new WrapPanel();
+            var practice = new WrapPanel();
+            var tools = new WrapPanel();
+            exercise.Margin = new Thickness(0, 0, 8, 5);
+            practice.Children.Add(exercise);
             random = studio.LivingButton("Random village", () => Start(GameXAction.Random), true);
             random.Margin = new Thickness(0, 0, 8, 5);
             random.Visibility = Visibility.Collapsed;
@@ -103,23 +108,30 @@ public sealed partial class StudioWindow
             AutomationProperties.SetAutomationId(random, "Random village");
             AutomationProperties.SetHelpText(random, (string)random.ToolTip);
             startBar.Children.Add(random);
-            Add(startBar, "Scan & Battle", GameXAction.Play, "Discover the window, resume an idle session if needed, scan and play one practice.", true);
+            here = studio.LivingButton("Fight here", () => Start(GameXAction.Here));
+            here.Margin = random.Margin;
+            here.Visibility = Visibility.Collapsed;
+            here.ToolTip = "Scan the battlefield already open in the private simulator and deploy the first troop stack. Never searches for another village.";
+            AutomationProperties.SetAutomationId(here, "Fight here");
+            AutomationProperties.SetHelpText(here, (string)here.ToolTip);
+            startBar.Children.Add(here);
+            Add(practice, "Scan & Battle", GameXAction.Play, "Discover the window, resume an idle session if needed, scan and play one practice.", true);
             stop = studio.LivingButton("Stop", Stop);
             stop.Margin = new Thickness(0, 0, 14, 5);
             stop.ToolTip = "Release control. The game stays open.";
             startBar.Children.Add(stop);
-            scout = studio.LivingButton("Scout new village", () => ObserveVillage(false));
+            scout = studio.LivingButton("Watch in Oracle", () => ObserveVillage(false));
             scout.Margin = new Thickness(0, 0, 8, 5);
             scout.ToolTip = "Start on the army screen. After a count drops, Scout checks the reserve at 5s and adjusts it 2s later if needed. No game input.";
             AutomationProperties.SetAutomationId(scout, "Scout new village");
-            startBar.Children.Add(scout);
-            testVillage = studio.LivingButton("Test new village", () => ObserveVillage(true));
+            tools.Children.Add(scout);
+            testVillage = studio.LivingButton("Check six frames", () => ObserveVillage(true));
             testVillage.Margin = scout.Margin;
             testVillage.ToolTip = "Test six views. Automatically adjust the largest stable count and check it on the next view. No game input.";
-            startBar.Children.Add(testVillage);
-            Add(startBar, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
-            Add(startBar, "Scan only", GameXAction.Check, "Read this window once. If the private reader cannot start after session verification, Scout checks the same window for up to six seconds. No game input or model.");
-            Add(startBar, "Plan only", GameXAction.Plan, "Compare routes and preview the local decision without sending input. Zoom out first if needed.");
+            tools.Children.Add(testVillage);
+            Add(practice, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
+            Add(practice, "Scan only", GameXAction.Check, "Read this window once. If the private reader cannot start after session verification, Scout checks the same window for up to six seconds. No game input or model.");
+            Add(practice, "Plan only", GameXAction.Plan, "Compare routes and preview the local decision without sending input. Zoom out first if needed.");
             live = studio.LivingButton("Live view", ShowLive);
             live.Margin = new Thickness(0, 0, 8, 5);
             live.ToolTip = "Show the field, route scores and live actions in a separate window.";
@@ -128,20 +140,36 @@ public sealed partial class StudioWindow
             review.Margin = live.Margin;
             review.ToolTip = "Try Auto-adjust on a saved field. Rust checks each split on the next view without game input.";
             review.Visibility = File.Exists(PracticeReview.Location) ? Visibility.Visible : Visibility.Collapsed;
-            startBar.Children.Add(review);
+            tools.Children.Add(review);
             study = studio.LivingButton("Study attacks", ToggleStudy);
             study.Margin = live.Margin;
             study.ToolTip = "Let Rust choose from an earlier scan, then reveal the recorded outcome. No game window needed.";
-            startBar.Children.Add(study);
-            startBar.Children.Add(fast);
-            AddBridge(startBar);
+            tools.Children.Add(study);
+            Add(practice, "Open practice", GameXAction.Open, "Open the exercise and fit the camera without deploying.");
+            Add(practice, "Play again", GameXAction.Again, "Return from this result and fit the camera without deploying.");
+            var settings = new WrapPanel();
+            settings.Children.Add(fast);
+            AddBridge(settings);
+            var practicePanel = new StackPanel();
+            practicePanel.Children.Add(practice);
+            practicePanel.Children.Add(settings);
+            practicePanel.Children.Add(Detail("Rust only and Bridge apply to practice. Private villages always use the local Rust planner.", 12));
+            training.Content = practicePanel;
+            content.Children.Add(training);
+            var reviewPanel = new StackPanel();
+            reviewPanel.Children.Add(Detail("Watch in Oracle opens a live analysis of your own play. Check six frames ends after one sample. Neither sends game input.", 12));
+            Space(reviewPanel, tools, 6);
+            analysis.Content = reviewPanel;
+            Space(content, analysis, 5);
+            training.Expanded += (_, _) => analysis.IsExpanded = false;
+            analysis.Expanded += (_, _) => training.IsExpanded = false;
             top.Children.Add(startBar);
             top.Children.Add(permission);
             AutomationProperties.SetName(state, "Practice status");
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             top.Children.Add(state);
-            top.Children.Add(Detail("Move the mouse or press Esc to stop. Scan & Battle is for practice. Scout and Test only observe.", 12));
+            top.Children.Add(Detail("Move the mouse or press Esc to take over. Switching pages or minimizing Studio stops control.", 12));
             var header = studio.LivingCard(top);
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
@@ -159,17 +187,13 @@ public sealed partial class StudioWindow
             observed.Children.Add(legend);
             Space(observed, steps, 5);
             Space(observed, earlier, 3);
-            tryAdjustment = studio.LivingButton("Try Auto-adjust", () => OpenReview(true), true);
+            tryAdjustment = studio.LivingButton("Try Auto-adjust", () => OpenReview(true));
             tryAdjustment.Visibility = review.Visibility;
             tryAdjustment.HorizontalAlignment = HorizontalAlignment.Left;
             tryAdjustment.ToolTip = "Open a saved field with 27 hypothetical units. No game window needed.";
-            var demo = new WrapPanel { Visibility = review.Visibility };
-            demo.Children.Add(tryAdjustment);
-            var note = Detail("Saved scan · No game input", 12);
-            note.Margin = new Thickness(10, 0, 0, 4);
-            note.VerticalAlignment = VerticalAlignment.Center;
-            demo.Children.Add(note);
-            Space(observed, demo, 10);
+            tryAdjustment.Margin = live.Margin;
+            tools.Children.Add(tryAdjustment);
+            reviewPanel.Children.Add(Detail("Review scans and Try Auto-adjust use saved fields. Study attacks compares past practice decisions with their results.", 12));
             var left = studio.LivingCard(observed);
             left.Margin = new Thickness(0, 0, 5, 0);
             cards.Children.Add(left);
@@ -184,7 +208,7 @@ public sealed partial class StudioWindow
             right.Margin = new Thickness(5, 0, 0, 0);
             Grid.SetColumn(right, 1);
             cards.Children.Add(right);
-            content.Children.Add(cards);
+            Space(content, cards, 10);
 
             villageLog.Margin = new Thickness(12, 9, 12, 0);
             villageLog.Visibility = Visibility.Collapsed;
@@ -197,15 +221,8 @@ public sealed partial class StudioWindow
             saved.Margin = new Thickness(0, 9, 0, 0);
             records.Children.Add(saved);
             Space(records, Detail("These readings stay in Studio. In-battle readings are separate from final scores and game progress.", 12), 5);
-            Space(content, studio.LivingCard(records), 10);
+            Space(content, new Expander { Header = "Practice history", Content = studio.LivingCard(records) }, 10);
 
-            var navigation = Block("Advanced");
-            var buttons = new WrapPanel();
-            Add(buttons, "Open practice", GameXAction.Open, "Open the exercise and fit the camera without deploying.");
-            Add(buttons, "Play again", GameXAction.Again, "Return from this result and fit the camera without deploying.");
-            navigation.Children.Add(buttons);
-            navigation.Children.Add(Detail("These controls use the mouse. Switching pages or minimizing Studio stops control."));
-            Space(content, studio.LivingCard(navigation), 10);
             var events = Block("This session");
             events.Children.Add(history);
             Space(content, studio.LivingCard(events), 10);
@@ -259,6 +276,7 @@ public sealed partial class StudioWindow
             scout.IsEnabled = testVillage.IsEnabled = free && profile != null &&
                 (windows.SelectedItem is VisionWindowSource || windows.Items.Count == 0);
             random.IsEnabled = scout.IsEnabled && random.Visibility == Visibility.Visible;
+            here.IsEnabled = scout.IsEnabled && here.Visibility == Visibility.Visible;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
@@ -287,7 +305,7 @@ public sealed partial class StudioWindow
                 }
                 if (windows.SelectedItem == null)
                 {
-                    string action = trial ? "Test new village" : "Scout new village";
+                    string action = trial ? "Check six frames" : "Watch in Oracle";
                     state.Text = windows.Items.Count == 0 ? $"Open or restore the practice window, then choose {action}." :
                         "Select one practice window to observe.";
                     return;
@@ -324,8 +342,8 @@ public sealed partial class StudioWindow
             if (quantities > 0) steps.Text += $" Repeated counts in {quantities} slots. Partial inventory.";
             outcome.Text = "Read only";
             signal.Text = "No game input or score saved.";
-            plan.Text = plans > 0 ? $"Rust compared {plans} plans. Open Scout new village for a live comparison." :
-                "Choose Scout new village to watch for the next field.";
+            plan.Text = plans > 0 ? $"Rust compared {plans} plans. Use Watch in Oracle for a live comparison." :
+                "Choose Watch in Oracle to follow the next field.";
             summary.Text = "This snapshot does not authorize an attack.";
             Note(state.Text);
         }
@@ -355,7 +373,17 @@ public sealed partial class StudioWindow
             summary.Text = "";
             DrawField();
             ResetChoices();
-            state.Text = windows.SelectedItem == null ? "Choose a practice window." :
+            bool privateMode = random.Visibility == Visibility.Visible;
+            if (privateMode)
+            {
+                screen.Text = "Waiting for a field";
+                steps.Text = "The map shows the red boundary, targets and selected entries once a plan is ready.";
+                plan.Text = "Rust reads the first troop stack and checks its count after each order.";
+            }
+            state.Text = windows.SelectedItem == null ? "Choose a game window." :
+                privateMode && here.Visibility == Visibility.Visible ?
+                    "Random village starts a match using in-game gold. Fight here uses the open field." :
+                privateMode ? "Random village starts one match from home or My Army using in-game gold." :
                 exercise.SelectedIndex > 0 ? $"Selected {NameOf(exercise.SelectedIndex)}. Choose Scan & Battle." :
                 "Auto-detect uses the open training field or finds a supported practice.";
             Results();
@@ -479,7 +507,7 @@ public sealed partial class StudioWindow
         {
             if (scanning || activeRun != null || owner.Armed) return;
             profile = null;
-            random.Visibility = Visibility.Collapsed;
+            random.Visibility = here.Visibility = Visibility.Collapsed;
             scanning = true;
             int choice = exercise.SelectedIndex;
             windows.ItemsSource = exercise.ItemsSource = null;
@@ -490,7 +518,9 @@ public sealed partial class StudioWindow
             try
             {
                 var found = await Task.Run(GameXProfile.Scan);
-                target.Text = found.Villages ? "Random village & practice" : "Solo training";
+                target.Text = found.Villages ? "Village battle" : "Solo training";
+                here.Visibility = found.OpenField ? Visibility.Visible : Visibility.Collapsed;
+                if (!found.Villages) training.IsExpanded = true;
                 random.Visibility = found.Villages ? Visibility.Visible : Visibility.Collapsed;
                 names = found.Exercises;
                 profile = found.Profile;
@@ -499,8 +529,7 @@ public sealed partial class StudioWindow
                 windows.ItemsSource = found.Windows;
                 windows.SelectedIndex = found.Windows.Count == 1 ? 0 : -1;
                 ResetWindow();
-                if (found.Villages) state.Text = "Random village starts one ordinary private battle from home or My Army. Uses the current army and in-game gold.";
-                if (found.Windows.Count == 0) state.Text = "Open the practice window, then choose Scout new village to follow it live.";
+                if (found.Windows.Count == 0) state.Text = "Open the simulator window, then refresh or start a request.";
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or
                                        System.ComponentModel.Win32Exception or ArgumentException or System.Security.SecurityException)
@@ -618,8 +647,8 @@ public sealed partial class StudioWindow
 
         void Start(GameXAction action)
         {
-            bool village = action == GameXAction.Random;
-            if (village && !random.IsEnabled) return;
+            bool village = action is GameXAction.Random or GameXAction.Here;
+            if (village && !(action == GameXAction.Here ? here : random).IsEnabled) return;
             int choice = village ? 0 : exercise.SelectedIndex;
             if (activeRun != null || scanning || owner.Armed || studio.active != GameXPage || choice < 0) return;
             if (windows.SelectedItem == null && windows.Items.Count > 0) return;
@@ -643,7 +672,9 @@ public sealed partial class StudioWindow
             var run = operation.Stop;
             var id = operation.Id;
             var action = operation.Action;
-            bool village = action == GameXAction.Random;
+            bool village = action is GameXAction.Random or GameXAction.Here;
+            bool current = action == GameXAction.Here;
+            if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
             string villageScore = null;
             bool settledScore = false;
             var source = windows.SelectedItem as VisionWindowSource;
@@ -683,7 +714,7 @@ public sealed partial class StudioWindow
             string final = null;
             state.Text = input ? "Checking the window. Release the controls." : "Reading the selected window…";
             screen.Text = "Checking…";
-            outcome.Text = "No new result";
+            outcome.Text = village ? "Reading the field" : "No new result";
             timing.Text = action == GameXAction.Play ? "Waiting for a reading." : "Local history is shown below.";
             steps.Text = village ? "Checking the private simulator and army." : "Checking the practice session.";
             summary.Text = "";
@@ -694,7 +725,7 @@ public sealed partial class StudioWindow
             bool hasPlan = false, fullMap = false;
             lastScreen = null;
             plan.Text = action is GameXAction.Plan or GameXAction.Play ? "Waiting for a fresh field." : "This request uses no model.";
-            if (village) plan.Text = "Rust  ·  Waiting for a new field";
+            if (village) plan.Text = current ? "Rust  ·  Checking the open battlefield" : "Rust  ·  Waiting for a new field";
             studio.logs.Record(OperationalEvent.GameXRequested, id);
             var terminal = OperationalEvent.GameXWithheld;
 
@@ -719,10 +750,10 @@ public sealed partial class StudioWindow
                     display?.Present(presentation);
                     state.Text = update.Text;
                     lastScreen = "private";
-                    screen.Text = "Random village";
+                    screen.Text = current ? "Current battlefield" : "Random village";
                     switch (update.Kind)
                     {
-                        case "navigation": case "army": case "search": case "survey": case "reconnect": case "resumed":
+                        case "navigation": case "army": case "onField": case "search": case "survey": case "reconnect": case "resumed":
                             steps.Text = update.Text;
                             break;
                         case "scanInfo":
@@ -730,15 +761,21 @@ public sealed partial class StudioWindow
                             break;
                         case "approach":
                             DrawField(update.Map);
+                            outcome.Text = "Plan ready";
                             steps.Text = $"{v[1]} entry points  ·  {v[2]:N0} candidates  ·  {v[3] / 1000.0:0.0} ms in Rust";
                             plan.Text = update.Text;
                             studio.logs.Record(OperationalEvent.GameXRanked, id);
                             break;
-                        case "deployed": summary.Text = update.Text; break;
-                        case "response": earlier.Text = update.Text; break;
+                        case "label": summary.Text = update.Text; break;
+                        case "deployed":
+                            summary.Text = update.Text;
+                            if (!outcome.Text.Contains("%")) outcome.Text = v[1] == 0 ? "First stack deployed" : "Deploying";
+                            break;
                         case "reinforced": case "monitor": timing.Text = update.Text; break;
                         case "meter": outcome.Text = update.Text; break;
                     }
+                    if (update.Kind is "response" or "deployed" or "meter")
+                        earlier.Text = record.ReserveStatus;
                     if (update.Kind is not ("meter" or "survey" or "scanInfo")) Note(update.Text);
                     return;
                 }
@@ -773,8 +810,8 @@ public sealed partial class StudioWindow
                     if (!choose)
                     {
                         issue = 1;
-                        final = found.Windows.Count == 0 ? "Open or restore the practice window, then retry." :
-                            "Select the intended practice window before continuing.";
+                        final = found.Windows.Count == 0 ? "Open or restore the game window, then retry." :
+                            "Select the intended game window before continuing.";
                         return;
                     }
                     source = found.Windows[0];
@@ -820,7 +857,7 @@ public sealed partial class StudioWindow
                         GameXAction.Open or GameXAction.Again => "Field ready. Choose Plan only or Scan & Battle.",
                         GameXAction.Check => "Screen checked. No input sent.",
                         GameXAction.Plan => "Plan ready. Nothing deployed.",
-                        GameXAction.Random => result.Text,
+                        GameXAction.Random or GameXAction.Here => result.Text,
                         _ => "Attempt complete. Control released."
                     };
                 }
@@ -863,7 +900,8 @@ public sealed partial class StudioWindow
                     if (lastScreen == "field" && !fullMap) steps.Text = final;
                     else if (lastScreen == null) steps.Text = "No field reading.";
                     if (!hasPlan && action is (GameXAction.Plan or GameXAction.Play)) plan.Text = "No strategy selected.";
-                    if (reading == null && !village) outcome.Text = run.IsCancellationRequested ? "Stopped" : "Could not continue";
+                    if (reading == null && (!village || !outcome.Text.Contains("%")))
+                        outcome.Text = run.IsCancellationRequested ? "Stopped" : village ? "Control released" : "Could not continue";
                     if (fullMap || lastScreen != "field") summary.Text = string.IsNullOrEmpty(summary.Text) ? final :
                         summary.Text + Environment.NewLine + final;
                 }

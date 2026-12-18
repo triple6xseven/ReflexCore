@@ -7,12 +7,14 @@ Studio owns the selected window, cancellation, one-attempt permission and bounde
 ## What runs
 
 - **Random village** is available only with a signed `PrivateVillage/1` profile. From the home village, ordinary Battle menu or My Army it requests one match, which uses the current army and simulated gold. The selector for practice exercises is ignored. Move the mouse, press Esc or choose Stop to release control. No automatic rematch, opponent skipping or ranked selection is implemented.
+- **Fight here** requires the additional signed `OpenField/1` marker. It sends a separate `Here` request. The worker checks the ordinary HUD, first troop header, portrait and quantity on fresh frames before reporting `onField`. The two start paths share planning, execution and score reading. A current-field request cannot open a search or reconnect. If the field cannot be confirmed, Studio shows `GX-38`.
+- **Live view** distinguishes a stable label change from an exact counter. A compatible reader can accept at most three consecutive nonnumeric changes. Another numeric decrease must cover those changes. An uncertain effect never triggers a repeat of the same order.
 - [The private field sensor](field.rs) reuses the Rust observer and its integer split. It compares the live leading portrait with the card strip and measures clear ground beyond the current outline independently. The controller checks later frames for a change in the leading stack. Local motion and observed damage can change which entry gets the reserve. These signals do not establish which unit caused damage. Support for arbitrary lineups, all scenery and complete armies is unverified.
 - Local village history retains up to 96 numeric records including interrupted attempts. It excludes names, raw frames and pointer positions. The final screen must agree across observations. Neither a count change nor a live meter is a final score. This path does not train a model.
 
 - **Scan & Battle** uses an enrolled controller. It rechecks the emulator, application version, foreground activity, private peer, window, controls and observed field. A changed target, stale frame, manual input, Escape or Stop interrupts control. Only supported solo exercises are accepted.
 - The Rust reader estimates the perimeter and inventory and compares one-, two- and three-group routes. Cost is a geometric heuristic. A combination is a candidate placement. A local planner can choose among bounded options. Rust-only mode skips inference.
-- **Scout new village** uses the observation path. A plausible route does not establish a unit's identity, a legal move, a hit or a win. **Study attacks** compares earlier, matched attempts without assigning the actual score to alternatives.
+- **Watch & review → Watch in Oracle** uses the observation path. A plausible route does not establish a unit's identity, a legal move, a hit or a win. **Study attacks** compares earlier, matched attempts without assigning the actual score to alternatives.
 
 ## Recover a reviewed revision
 

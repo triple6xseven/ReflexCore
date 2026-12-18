@@ -145,6 +145,18 @@ pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3
         let a = (x + y * DIM) * 4;
         [px[a], px[a + 1], px[a + 2]]
     };
+    // Reject structure at the scale of a deployment patch, not isolated
+    // high-frequency flecks in the grass. Keep the red mask at full resolution.
+    let smooth = |x: usize, y: usize| {
+        let mut sum = [0u16; 3];
+        for (u, v) in [(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+            let p = color(u, v);
+            for k in 0..3 {
+                sum[k] += u16::from(p[k]);
+            }
+        }
+        sum.map(|v| ((v + 2) / 5) as u8)
+    };
     let variation = |a: [u8; 3], b: [u8; 3]| {
         a.into_iter()
             .zip(b)
@@ -195,10 +207,10 @@ pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3
                         }
                     }
                     if d2 <= 12 * 12 {
-                        let c = color(i, j);
-                        good += (variation(c, color(i + 1, j)) < 55
-                            && variation(c, color(i, j + 1)) < 55
-                            && variation(c, color(u, v)) < 108)
+                        let c = smooth(i, j);
+                        good += (variation(c, smooth(i + 1, j)) < 55
+                            && variation(c, smooth(i, j + 1)) < 55
+                            && variation(c, smooth(u, v)) < 108)
                             as usize;
                         total += 1;
                     }

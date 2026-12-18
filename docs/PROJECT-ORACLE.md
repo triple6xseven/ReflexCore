@@ -62,7 +62,19 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
-Open the private practice window on the army screen. In **Strategy Games**, choose **Scout new village**. If the window list is empty, the button checks once for a newly opened window. If several are available, select one yourself. Studio checks the selected window again before starting. An outdated selection requires **Refresh windows**.
+### Start one private attempt
+
+Select the enrolled window in **Studio → Strategy Games**. Open **Live view** before starting to see entry groups, the field boundary and the latest counter.
+
+- **Random village** starts one ordinary search from home, the Battle menu or My Army. This uses simulated gold. The controller does not choose ranked play or skip opponents.
+- **Fight here** uses the ordinary field already on screen. Choose it during preparation or while the untouched field still shows zero damage. Leave the first troop card fully visible. This requires the signed `OpenField/1` profile. A missing field stops the request without starting a search.
+- **Stop**, Esc or moving the pointer takes control back. Neither action starts another match.
+
+Both actions use the local Rust planner. The **Rust only** switch belongs to **Practice**. The first stack is read again before orders are sent. A changed label can advance a bounded wave, but only a numeric observation updates the confirmed total. A missing confirmation can stop the attempt with `GX-33`. A final score requires a separate result screen. See the [private adapter](../games/strategy/lab/README.md) for limits.
+
+### Observe without playing
+
+Open the private practice window on the army screen. In **Strategy Games → Watch & review**, choose **Watch in Oracle**. If the window list is empty, the button checks once for a newly opened window. If several are available, select one yourself. Studio checks the selected window again before starting. An outdated selection requires **Refresh windows**.
 
 Open the field in your simulator. In **Project Oracle**, the overlay marks an observed boundary with dashes, visible patches with dots and proposed approaches with rings. Hover over the estimate for the halfway comparison and the slowest case. Choose **Stop observation** to review the last three events after a reserve decision, including in compact windows. The image and current proposal clear immediately. Selecting another source or starting again clears the timeline. Scouting cannot start a match or deploy units.
 
@@ -72,7 +84,7 @@ Open the field in your simulator. In **Project Oracle**, the overlay marks an ob
 
 An `xN` must repeat inside one measured slot. The bar alone cannot tell Scout the army size. These partial counts do not identify troop types. The tooltip describes the Rust comparison and whether a previous plan was used. Practice history distinguishes a final score with a matching request, action and recheck from an older result. That distinction does not imply a model update.
 
-**Follow a running field.** Start **Scout new village** on the army screen and keep it open through preparation. During play the route map disappears. When Scout can read the same English **Overall Damage** caption and a single percentage beneath it twice, it shows the HUD value. With **Light on dark** enabled, an empty area below the caption can get one closer read from the same frame. A fragment or conflicting reading prevents that retry. A late start can show a current reading without a time estimate.
+**Follow a running field.** Start **Watch in Oracle** on the army screen and keep it open through preparation. During play the route map disappears. When Scout can read the same English **Overall Damage** caption and a single percentage beneath it twice, it shows the HUD value. With **Light on dark** enabled, an empty area below the caption can get one closer read from the same frame. A fragment or conflicting reading prevents that retry. A late start can show a current reading without a time estimate.
 
 After a witnessed opening and five seconds of reliable readings, Rust freezes two forecasts for the next five seconds. One holds the last value. The other extends the recent rate. The next check displays the selected prediction alongside the new reading. The closer method guides the following interval. Ties keep the previous choice. Hover over the comparison to see both estimates. A lost caption, interrupted tracking, a falling percentage or a missed check discards the comparison. The viewer keeps only the current interval and last comparison in memory. An on-screen 100% cannot settle a score or train a policy.
 
@@ -80,7 +92,7 @@ After a witnessed opening and five seconds of reliable readings, Rust freezes tw
 
 **After a count drops**, Scout compares the HUD at the change with the next confirmed reading under the same caption and stable strip. It keeps that first check visible while revising the suggestion. A single flat reading calls for waiting. After two flat seconds, Scout suggests reassessing with at most half the remaining count, capped at the previous drop. A new gain keeps the reserve. At 100% planning stops. A missing caption, conflicting counts, a falling meter or a tracking gap invalidates the follow-up. The display shows a sequence of observations. It cannot attribute the change to a particular unit and never deploys the suggested group.
 
-**Follow the first change.** Start **Scout new village** before opening a field. If the planned counter first drops as the preview closes, Scout checks the new amount twice against the same slots. It needs a second counter that stayed in place and an uninterrupted window at the same size. The label **Opening** means the first confirmed battle reading is the starting point. The earlier percentage is unknown. A later reading can change the suggested amount while protecting the planned reserve. The preview map is retired when play starts. Missing counters, a changed source or an ambiguous transition cancel this comparison.
+**Follow the first change.** Start **Watch in Oracle** before opening a field. If the planned counter first drops as the preview closes, Scout checks the new amount twice against the same slots. It needs a second counter that stayed in place and an uninterrupted window at the same size. The label **Opening** means the first confirmed battle reading is the starting point. The earlier percentage is unknown. A later reading can change the suggested amount while protecting the planned reserve. The preview map is retired when play starts. Missing counters, a changed source or an ambiguous transition cancel this comparison.
 
 **Same counter** marks a later drop in that slot. Scout starts a new check and keeps the original reserve even after the first suggestion leaves the screen. For example, with 9 protected and a drop from 12 to 9, the remaining suggestion is zero. Another slot cannot inherit this protection. The number alone cannot identify a unit or explain a change in damage.
 
@@ -88,7 +100,7 @@ After a witnessed opening and five seconds of reliable readings, Rust freezes tw
 
 **Prior limit** shows what was still available immediately before the count fell. If Scout suggested up to six and the same count fell by four, at most two remain until the new five-second check. If the previous meter first rose after 3.25 seconds, Scout waits at least that long before reconsidering those two. A further drop during a hold cannot renew the limit. Hover over the estimate for the figures. A gap, changed companion counter or expired reading breaks the comparison.
 
-**Compare waits.** In **Strategy Games → Scout new village**, follow two successive drops in the same slot. Once the first drop has a confirmed later meter rise, **Meter timing** shows two predictions at the second drop. One uses 2,000 ms. The other repeats the previous wait. The first repeated increase above the new baseline settles both. Lower absolute error wins. A rise on the drop frame belongs to the baseline.
+**Compare waits.** In **Strategy Games → Watch & review → Watch in Oracle**, follow two successive drops in the same slot. Once the first drop has a confirmed later meter rise, **Meter timing** shows two predictions at the second drop. One uses 2,000 ms. The other repeats the previous wait. The first repeated increase above the new baseline settles both. Lower absolute error wins. A rise on the drop frame belongs to the baseline.
 
 For example, if the previous wait was 800 ms and this rise took 1,400 ms, both errors are 600 ms. **Stop observation** keeps the last comparison and counts unfinished predictions as unavailable. A missing companion, scene change or gap over 1,300 ms can interrupt a pair. A flat meter without a later confirmed rise has no measured delay. A new observation clears the totals. Scout keeps these numbers in memory. The comparison does not change the reserve, identify the cause of progress or train a policy.
 
@@ -96,13 +108,13 @@ For example, if the previous wait was 800 ms and this rise took 1,400 ms, both e
 
 For example, if the flat-time limit is six units and the meter gained two of the three points needed, the revised limit is two. On pace, Scout keeps the whole reserve. A fresh gain resets the two-second wait. The estimate expires ten seconds after the drop or sooner if the evidence breaks. No unit type or deployment is inferred.
 
-**Watch the next two readings.** Keep **Scout new village** running on the same field. At the five-second check Scout saves both the previous limit and the new limit. Hover over the estimate for the first confirmed reading after the decision. **2s recheck** uses another reading 2.00–2.65 seconds after the decision. The target uses the original clock and rounds once. A rising meter keeps the reserve. A flat meter below target can reopen a smaller proposal. If the meter rises again, **Progress resumed** withdraws that proposal. The timeline keeps the original comparison.
+**Watch the next two readings.** Keep **Watch in Oracle** running on the same field. At the five-second check Scout saves both the previous limit and the new limit. Hover over the estimate for the first confirmed reading after the decision. **2s recheck** uses another reading 2.00–2.65 seconds after the decision. The target uses the original clock and rounds once. A rising meter keeps the reserve. A flat meter below target can reopen a smaller proposal. If the meter rises again, **Progress resumed** withdraws that proposal. The timeline keeps the original comparison.
 
 For example, after a drop from 27 to 12, the meter starts at 30% with 179 seconds left. At 5.1 seconds the meter reaches 32%, so Scout keeps all 12. At 7.1 seconds it still reads 32% against a 33% target. With a limit of six and one point of three still needed, Scout suggests at most two and keeps ten. The opening reserve remains protected. With a missed window, a new counter or a broken track there is no follow-up verdict. These readings cannot tell which group caused a gain.
 
 **Even pace** is the percentage needed at the next check to reach 100% at a steady rate within the local time estimate. Compare it with the forecast, then watch **Expected** and **Read**. The game clock and the final score still come from the game.
 
-**If a scan stops.** `GX-02` means Studio could not confirm the private session. Check the emulator connection. For a separate, read-only view choose **Scout new village**. After a successful session check, if the private reader fails to start, **Scan only** can use Scout on the same window for up to six seconds and return a scene summary to Strategy Games. Stop or leave the page to cancel. No game input, score or model call follows from the summary. Battle, Bridge and failed session checks never trigger this recovery.
+**If a scan stops.** `GX-02` means Studio could not confirm the private session. Check the emulator connection. For a separate, read-only view choose **Watch in Oracle**. After a successful session check, if the private reader fails to start, **Scan only** can use Scout on the same window for up to six seconds and return a scene summary to Strategy Games. Stop or leave the page to cancel. No game input, score or model call follows from the summary. Battle, Bridge and failed session checks never trigger this recovery.
 
 **Compare routes** is available under **Project Oracle → Read text** for a selected 16:9 view. The optional ROW2 request reuses the same frame and worker. It compares a one-group baseline, beam search and a rechecked split under delayed movement. The result is relative work over visible features. Nothing here identifies units, predicts stars or issues input. ROW1 and FS01 keep their existing formats.
 
@@ -117,7 +129,7 @@ With **Rust only** off, Studio prefers the local model. It can select Rust befor
 Only a PC with the enrolled Game X lab profile can run this experiment. Preview 6 and the public checkout do not include the adapter. The ordinary **Project Oracle** page remains read-only.
 
 1. Restore the authorized solo window. Open **Studio → Runtime → Strategy Games**. You can also enter `strategy games` or `game x` in Overview or Agent. Opening the page sends no input.
-2. Leave **Auto-detect** selected to use an open field or the first supported practice. To choose a specific exercise, select it before starting.
+2. Expand **Practice**. Leave **Auto-detect** selected to use an open practice field or the first supported practice. To choose a specific exercise, select it before starting.
 3. Open **Live view** before starting. Adjust **Edge**, **Targets**, **Entries**, **Logic** and **Pin**. The panel follows the same request as Studio. The diagram shows the last scan. It cannot track individual moving units.
 4. Choose **Scan & Battle** and release the mouse. Studio checks the private session and the visible screen. It can find an exercise, open it and play one attempt. A small window may temporarily expand to read the lineup. The controller checks a fresh field before deployment. **Stop**, mouse movement, Esc, minimizing Studio or leaving the page interrupts control.
 
@@ -145,7 +157,7 @@ The trial waits only when a competitive route still fits the field and the alter
 
 The original recordings contain geometry only. **x27** supplies a hypothetical count. Press **x2**, **x12**, **x27** or **x60** to recalculate without leaving the selected frame. **Review scans → Auto-adjust** opens the same experiment. Both entry points require a saved scan. They cannot reconstruct a live progress check.
 
-**To test an unfamiliar field**, open the field in your authorized simulator. Choose **Strategy Games → Test new village**. Keep the edge and bottom bar visible until capture stops. If the window list is empty, the button checks once for a single matching window. The same test is available for a selected source under **Project Oracle → Test this field**.
+**To test an unfamiliar field**, open the field in your authorized simulator. Choose **Strategy Games → Watch & review → Check six frames**. Keep the edge and bottom bar visible until capture stops. If the window list is empty, the button checks once for a single matching window. The same test is available for a selected source under **Project Oracle → Test this field**.
 
 If a counter keeps its identity and quantity across all six views, Studio automatically checks the largest such stack. It opens the earliest switch with both options still observable one view later. If the proposal stays the same, look for **Kept** and a later check on view five. Choose **Next change** to step through switches. **Auto-adjust** toggles the independent per-view estimates. **As observed** restores the original proposals.
 

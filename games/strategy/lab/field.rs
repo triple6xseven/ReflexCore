@@ -129,35 +129,6 @@ fn locate(px: &[u8], template: &Thumb, pitch: usize, locked: Option<Card>) -> Ca
     card
 }
 
-fn zone(x: u16, y: u16) -> usize {
-    let dx = i32::from(x) - 480;
-    let dy = (i32::from(y) - 252) * 4 / 3;
-    if dx.abs() > dy.abs() * 2 {
-        if dx > 0 {
-            1
-        } else {
-            5
-        }
-    } else if dy.abs() > dx.abs() * 2 {
-        if dy > 0 {
-            3
-        } else {
-            7
-        }
-    } else {
-        match (dx > 0, dy > 0) {
-            (true, true) => 2,
-            (false, true) => 4,
-            (false, false) => 6,
-            _ => 8,
-        }
-    }
-}
-
-fn sector_gap(a: usize, b: usize) -> usize {
-    a.abs_diff(b).min(8 - a.abs_diff(b))
-}
-
 fn adjacent(a: &strategy::Site, b: &strategy::Site) -> bool {
     a[0].abs_diff(b[0]) <= 9
         && a[1].abs_diff(b[1]) <= 9
@@ -174,48 +145,38 @@ fn put(row: &mut [u32; 16], x: u16, y: u16) {
 #[derive(Clone, Debug)]
 struct Entry {
     point: strategy::Site,
-    sector: usize,
     units: u16,
 }
 
-// The observer chooses a split and relative bearings. For each bearing,
-// independently require a stable outer support, a clear landing patch and
-// separation from the other fronts. No hardcoded village coordinates.
+// Both the plan and the current frame must independently contain the
+// same measured approach. Never substitute a neighbor based on bearing.
 fn assign(
     sites: &[strategy::Site],
     prior: &[strategy::Site],
+    evidence: &strategy::Evidence,
     cap: &strategy::outlook::Capacity,
 ) -> Option<Vec<Entry>> {
     let mut result: Vec<Entry> = Vec::new();
-    for (&bearing, &units) in cap.bearings.iter().zip(&cap.groups) {
+    for (group, &units) in cap.groups.iter().enumerate() {
         if units == 0 {
             continue;
         }
-        if !(1..=8).contains(&bearing) {
-            return None;
-        }
-        let sector = usize::from(bearing);
         let point = sites
             .iter()
-            .filter(|p| {
-                (195..=765).contains(&p[0])
-                    && (58..=422).contains(&p[1])
-                    && p[4] >= 95
-                    && p[5] >= 15
-                    && prior.iter().any(|q| adjacent(q, p))
-                    && sector_gap(zone(p[0], p[1]), sector) <= 1
-                    && result
-                        .iter()
-                        .all(|e| e.point[0].abs_diff(p[0]) + e.point[1].abs_diff(p[1]) >= 60)
-            })
-            .min_by_key(|p| {
-                let mismatch = sector_gap(zone(p[0], p[1]), sector);
-                let range = p[0].abs_diff(480) + p[1].abs_diff(252) * 4 / 3;
-                (mismatch, range.saturating_sub(2 * p[5] + p[4]))
-            })?;
+            .find(|p| cap.matches_site(evidence, group, p))?;
+        if !(195..=765).contains(&point[0])
+            || !(58..=422).contains(&point[1])
+            || point[4] < 95
+            || point[5] < 15
+            || !prior.iter().any(|q| adjacent(q, point))
+            || result
+                .iter()
+                .any(|e| e.point[0].abs_diff(point[0]) + e.point[1].abs_diff(point[1]) < 60)
+        {
+            return None;
+        }
         result.push(Entry {
             point: *point,
-            sector,
             units,
         });
     }
@@ -265,23 +226,214 @@ fn selection(px: &[u8], c: Card) -> usize {
         .unwrap_or(0)
 }
 
-// Compare registration and movement in a wedge just inside each confirmed
-// approach. Large changes can include troops, effects or lost structures.
-// These measurements never assert damage or identify an individual target.
-fn pressure(reference: &[u8], px: &[u8], s: &strategy::Site) -> u32 {
-    let cx = (usize::from(s[2]) * 3 + 480) / 4;
-    let cy = (usize::from(s[3]) * 3 + 252) / 4;
-    let mut n = 0;
-    for y in (cy - 38..=cy + 38).step_by(3) {
-        for x in (cx - 46..=cx + 46).step_by(3) {
-            let a = pixel(reference, x, y);
-            let d = difference(a, pixel(px, x, y));
-            if d > 135 {
-                n += 1;
+// A small selected card can have a legible multiplier but an ambiguous
+// last digit. Register its white top and side rails before comparing ink.
+// The badge stays in the worker. A transition is not a numeric reading.
+#[derive(Clone, Copy)]
+struct Badge {
+    left: usize,
+    top: usize,
+    right: usize,
+    rows: [u64; 22],
+}
+impl Badge {
+    fn read(px: &[u8], c: Card) -> Option<Self> {
+        if px.len() != BYTES || c.width < 25 || c.width > 86 || c.x < c.width || c.x >= W - c.width
+        {
+            return None;
+        }
+        let white = |x, y, cut| pixel(px, x, y).into_iter().all(|v| v >= cut);
+        let half = c.width / 3;
+        let y0 = c.bottom.saturating_sub(c.width * 16 / 10 + 6).max(423);
+        let y1 = c.bottom.saturating_sub(c.width * 8 / 10).min(507);
+        let top = (y0..y1).rev().find(|&y| {
+            (c.x - half..c.x + half)
+                .filter(|&x| white(x, y, 195))
+                .count()
+                * 5
+                >= half * 9
+        })?;
+        // The left rail may end at the portrait. Sample just the label band
+        // and look from outside in so the stem of a 1 cannot become a rail.
+        let rail = |x| (3..11).filter(|dy| white(x, top + dy, 190)).count() >= 7;
+        let left = (c.x - c.width * 3 / 4..c.x - c.width / 4).find(|&x| rail(x))?;
+        let mut right = (c.x + c.width / 4..=c.x + c.width * 3 / 4)
+            .rev()
+            .find(|&x| rail(x))?;
+        while right > c.x + c.width / 4 && rail(right - 1) {
+            right -= 1;
+        }
+        let width = right - left;
+        if width.abs_diff(c.width) > c.width / 4 || !(25..=92).contains(&width) {
+            return None;
+        }
+        // Exclude the portrait, rails and the antialiased edge by the corner.
+        let mut rows = [0u64; 22];
+        let h = (width / 5 + 2).min(rows.len());
+        let w = (width * 3 / 5).min(63);
+        for (dy, row) in rows.iter_mut().take(h).enumerate() {
+            for dx in 0..w {
+                if white(right - 3 - dx, top + 1 + dy, 166) {
+                    *row |= 1 << dx;
+                }
             }
         }
+        let bits: usize = rows.iter().map(|v| v.count_ones() as usize).sum();
+        let occupied = rows.iter().fold(0, |v, row| v | row);
+        if bits < h * 2
+            || bits > h * w * 3 / 4
+            || occupied.count_ones() < (h * 2 / 3) as u32
+            || occupied.trailing_zeros() > (w / 4) as u32
+        {
+            return None;
+        }
+        Some(Self {
+            left,
+            right,
+            top,
+            rows,
+        })
     }
-    n
+
+    fn difference(&self, other: &Self) -> Option<u32> {
+        if (self.left, self.right, self.top) != (other.left, other.right, other.top) {
+            return None;
+        }
+        let mut changed = 0;
+        let mut affected_rows = 0;
+        // Only the rightmost digit region counts as evidence of spending.
+        let mask = (1u64 << ((self.right - self.left) / 4)) - 1;
+        for (a, b) in self.rows.iter().zip(other.rows) {
+            let flip = (a ^ b) & mask;
+            changed += flip.count_ones();
+            affected_rows += u32::from(flip > 0);
+        }
+        Some(if changed > 1 && affected_rows < 2 {
+            2
+        } else {
+            changed
+        })
+    }
+}
+
+#[derive(Default)]
+struct StockEffect {
+    before: Option<Badge>,
+    candidate: Option<Badge>,
+    repeats: u8,
+}
+
+impl StockEffect {
+    fn observe(&mut self, mark: Option<Badge>, arm: bool) -> i32 {
+        if arm {
+            self.before = mark;
+            self.candidate = None;
+            self.repeats = 0;
+        }
+        let Some(delta) = self.before.zip(mark).and_then(|(a, b)| a.difference(&b)) else {
+            self.candidate = None;
+            self.repeats = 0;
+            return -1;
+        };
+        if delta < 5 {
+            self.candidate = None;
+            self.repeats = 0;
+            return 0;
+        }
+        let same = self
+            .candidate
+            .zip(mark)
+            .and_then(|(a, b)| a.difference(&b))
+            .is_some_and(|n| n <= 1);
+        self.repeats = if same {
+            self.repeats.saturating_add(1)
+        } else {
+            1
+        };
+        self.candidate = mark;
+        i32::from(self.repeats)
+    }
+}
+
+#[test]
+fn label_changes_require_fresh_stable_ink_in_the_same_frame_of_the_card() {
+    let a = Badge {
+        left: 10,
+        right: 50,
+        top: 460,
+        rows: [0b1111000; 22],
+    };
+    let mut b = a;
+    b.rows[3] = 0b110001;
+    b.rows[4] = 0b101;
+    let mut watch = StockEffect::default();
+    assert_eq!(watch.observe(Some(a), true), 0);
+    assert_eq!(watch.observe(Some(a), false), 0);
+    assert_eq!(watch.observe(Some(b), false), 1);
+    assert_eq!(watch.observe(Some(Badge { top: 461, ..b }), false), -1);
+    assert_eq!(watch.observe(Some(b), false), 1);
+    assert_eq!(watch.observe(None, false), -1);
+    for i in 1..=3 {
+        assert_eq!(watch.observe(Some(b), false), i);
+    }
+    assert_eq!(watch.observe(Some(b), true), 0);
+    assert_eq!(watch.observe(Some(b), false), 0);
+}
+
+// Count changes between consecutive observations near the inside of a
+// measured approach. An animation, a moving unit or a building disappearing
+// may all contribute. A static difference must not look like lasting motion.
+const PATCH_WIDTH: usize = 31;
+const PATCH_HEIGHT: usize = 26;
+type Patch = [Pixel; PATCH_WIDTH * PATCH_HEIGHT];
+
+struct Motion {
+    x: usize,
+    y: usize,
+    previous: Patch,
+}
+
+impl Motion {
+    fn new(frame: &[u8], s: &strategy::Site) -> Self {
+        let x = (usize::from(s[2]) * 3 + 480) / 4 - 46;
+        let y = (usize::from(s[3]) * 3 + 252) / 4 - 38;
+        let previous = std::array::from_fn(|i| {
+            pixel(frame, x + (i % PATCH_WIDTH) * 3, y + (i / PATCH_WIDTH) * 3)
+        });
+        Self { x, y, previous }
+    }
+
+    fn observe(&mut self, frame: &[u8]) -> u32 {
+        let mut changes = 0;
+        for (i, p) in self.previous.iter_mut().enumerate() {
+            let at = pixel(
+                frame,
+                self.x + (i % PATCH_WIDTH) * 3,
+                self.y + (i / PATCH_WIDTH) * 3,
+            );
+            changes += u32::from(difference(*p, at) > 135);
+            *p = at;
+        }
+        changes
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_stopped_change_does_not_keep_attracting_the_reserve() {
+    let mut px = vec![0; BYTES];
+    let mut west = Motion::new(&px, &[199, 200, 235, 200, 97, 19]);
+    let mut east = Motion::new(&px, &[761, 200, 725, 200, 98, 19]);
+    let i = 4 * (west.y * W + west.x);
+    px[i..i + 3].fill(200);
+    assert_eq!(west.observe(&px), 1);
+    assert_eq!(east.observe(&px), 0);
+    assert_eq!(west.observe(&px), 0);
+    px[i..i + 3].fill(190);
+    assert_eq!(west.observe(&px), 0);
+    px[i..i + 3].fill(0);
+    assert_eq!(west.observe(&px), 1);
+    assert!(std::mem::size_of::<Motion>() * 3 < 8192);
 }
 
 fn json_frame(seq: u64, c: Card, pitch: usize, edge: usize, n: usize, stroke: usize) -> String {
@@ -297,12 +449,92 @@ fn json_frame(seq: u64, c: Card, pitch: usize, edge: usize, n: usize, stroke: us
     )
 }
 
+// A field opened by the operator has no army-panel portrait. Derive a
+// reference from the first complete, blue troop cell. Do not select a
+// later card when the left edge, card spacing or header is ambiguous.
+fn first_troop(px: &[u8], ruler: &strategy::ruler::Ruler) -> Option<Card> {
+    let rails = &ruler.rails;
+    let pitch = (usize::from(ruler.step_tenths) + 5) / 10;
+    if px.len() != BYTES || rails.len() < 5 || !(30..=87).contains(&pitch) {
+        return None;
+    }
+    let left = usize::from(rails[0]);
+    let right = usize::from(rails[1]);
+    let width = right.checked_sub(left)?;
+    if !(29..=86).contains(&width)
+        || left < 40
+        || right > 440
+        || width.abs_diff(pitch) > pitch / 6 + 1
+        || usize::from(rails[2]).abs_diff(right).abs_diff(pitch) > pitch / 5 + 2
+    {
+        return None;
+    }
+    // Use the unlettered side of the header, never the action key below it.
+    let bottom = 534;
+    let top = bottom - width * 5 / 4;
+    let blue = (top.saturating_sub(6)..=top + 8)
+        .filter(|&y| {
+            let span = width / 3;
+            let n = (left + 4..left + 4 + span)
+                .filter(|&x| {
+                    let [b, g, r] = pixel(px, x, y);
+                    b > 110 && b.saturating_sub(r) >= 38 && g.saturating_sub(r) >= 18
+                })
+                .count();
+            n * 4 >= span * 3
+        })
+        .count();
+    if blue < 3 {
+        return None;
+    }
+    Some(Card {
+        x: (left + right) / 2,
+        bottom,
+        width,
+        error: 0,
+        gap: 255,
+    })
+}
+
+// Bind both the identity and the inventory read to two independent frames,
+// before any selection. Sample the interior so a selection frame is ignored.
+fn field_portrait(px: &[u8], c: Card) -> Thumb {
+    let size = c.width - 2;
+    thumb(px, c.x - size / 2, c.bottom - size, size, size)
+}
+
+#[test]
+fn open_field_requires_the_first_complete_troop_cell() {
+    let mut px = vec![0; BYTES];
+    let mut r = strategy::ruler::Ruler {
+        step_tenths: 445,
+        intervals: 5,
+        matched: 5,
+        height: 52,
+        rails: vec![160, 202, 246, 290, 334, 378],
+    };
+    assert!(first_troop(&px, &r).is_none());
+    for x in 164..180 {
+        for y in 483..492 {
+            let offset = 4 * (y * W + x);
+            px[offset..offset + 3].copy_from_slice(&[200, 145, 71]);
+        }
+    }
+    assert_eq!(first_troop(&px, &r).unwrap().x, 181);
+    r.rails[0] += 18;
+    assert!(first_troop(&px, &r).is_none());
+    r.rails.remove(0);
+    assert!(first_troop(&px, &r).is_none());
+}
+
 #[derive(Default)]
 struct Survey {
+    pending: Option<(Card, Thumb)>,
     model: Observer,
     last_sites: Vec<strategy::Site>,
     original: Option<Thumb>,
-    sealed: Option<(Card, Vec<Entry>, Vec<u8>)>,
+    sealed: Option<(Card, Vec<Motion>)>,
+    effect: StockEffect,
     last_seq: u64,
     tick: u64,
     stock: u16,
@@ -313,15 +545,45 @@ impl Survey {
             || source.seq <= self.last_seq
             || source.stamp <= self.tick
             || source.age > 500_000
-            || !(2..=60).contains(&stock)
+            || (if step == 5 {
+                stock != 0
+            } else {
+                !(2..=60).contains(&stock)
+            })
         {
             return None;
         }
         self.last_seq = source.seq;
         self.tick = source.stamp;
         let seq = source.seq;
-        if step == 0 {
+        if matches!(step, 5 | 6) {
             if self.original.is_some() {
+                return None;
+            }
+            let cell = source.read_bar(px).and_then(|r| first_troop(px, &r));
+            let Some(card) = cell else {
+                self.pending = None;
+                return Some(format!(r#"{{"seq":{seq},"card":false}}"#));
+            };
+            let portrait = field_portrait(px, card);
+            if step == 5 {
+                self.pending = Some((card, portrait));
+            } else {
+                let (previous, reference) = self.pending.take()?;
+                if previous.x.abs_diff(card.x) > 2
+                    || previous.width.abs_diff(card.width) > 3
+                    || distance(&reference, &portrait) > 25
+                {
+                    return Some(format!(r#"{{"seq":{seq},"card":false}}"#));
+                }
+                self.original = Some(portrait);
+                self.stock = stock;
+            }
+            let base = json_frame(seq, card, card.width, 0, 0, selection(px, card));
+            return Some(format!(r#"{{{base}}}"#));
+        }
+        if step == 0 {
+            if self.original.is_some() || self.pending.is_some() {
                 return None;
             }
             self.original = Some(thumb(px, 426, 160, 63, 64));
@@ -332,18 +594,23 @@ impl Survey {
         if stock != self.stock {
             return None;
         }
-        if let Some((c, entries, anchor)) = &self.sealed {
-            if step != 3 {
+        if let Some((c, windows)) = &mut self.sealed {
+            if !matches!(step, 3 | 4) {
                 return None;
             }
             let live = locate(px, t, c.width, Some(*c));
             let stroke = selection(px, *c).max(selection(px, live));
-            let shifts: Vec<_> = entries
-                .iter()
-                .map(|e| pressure(anchor, px, &e.point))
-                .collect();
+            let shifts: Vec<_> = windows.iter_mut().map(|w| w.observe(px)).collect();
             let base = json_frame(seq, live, c.width, 0, 0, stroke);
-            return Some(format!(r#"{{{base},"change":{shifts:?}}}"#));
+            let badge = if live.valid() && stroke >= 74 {
+                Badge::read(px, *c)
+            } else {
+                None
+            };
+            let effect = self.effect.observe(badge, step == 4);
+            return Some(format!(
+                r#"{{{base},"change":{shifts:?},"effect":{effect}}}"#
+            ));
         }
         if !matches!(step, 1 | 2) {
             return None;
@@ -369,7 +636,7 @@ impl Survey {
         let prior = std::mem::replace(&mut self.last_sites, sites);
         let options = forecast.as_ref().and_then(|f| f.capacity.as_ref());
         let Some((cap, entries)) =
-            options.and_then(|cap| assign(&self.last_sites, &prior, cap).map(|e| (cap, e)))
+            options.and_then(|cap| assign(&self.last_sites, &prior, &e, cap).map(|e| (cap, e)))
         else {
             return Some(format!(
                 r#"{{{base},"tracked":{},"estimates":{},"compared":{},"capacity":{}}}"#,
@@ -389,7 +656,8 @@ impl Survey {
             return None;
         }
         if step == 2 {
-            self.sealed = Some((card, entries, px.to_vec()));
+            let windows = entries.iter().map(|e| Motion::new(px, &e.point)).collect();
+            self.sealed = Some((card, windows));
         }
         Some(format!(
             r#"{{{base},"plan":{routes:?},"reserve":{},"compared":{},"us":{us},"map":{map:?}}}"#,

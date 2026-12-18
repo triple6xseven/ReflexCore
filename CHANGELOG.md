@@ -2,6 +2,9 @@
 
 ### 0.7.1 Beta 1
 
+- **Fight here** starts from a visible, untouched private field. **Random village** still starts a new match. **Practice** and **Watch & review** group the secondary tools. **Watch in Oracle** is the former read-only Scout action.
+- Strategy Games now tracks changes to the first troop counter across frames, checks the reserve against observed entries and reads the private result separately from the live meter.
+
 - **Strategy Games → Random village** adds a single private simulation request for a signed lab profile. The field diagram, selected entry groups, remaining units and any observed result are separate from practice scores. The public installer contains no private enrollment.
 
 - Fixed an oversized engineering memory entry that prevented Bridge from looking up even unrelated topics. Strategy Games now has its own group within the existing catalogue.

@@ -176,6 +176,9 @@ impl Model {
 /// count defines one scenario. Never infer a roster or add unlike stacks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capacity {
+    // One-based indices into this observation's confirmed sites. Private,
+    // positional and never serialized. A zero is an unused group.
+    slots: [u8; 3],
     pub count: u16,
     pub held: u16,
     pub groups: [u16; 3],
@@ -185,6 +188,23 @@ pub struct Capacity {
     pub single: [u32; 2],
     pub selected: [u32; 2],
     pub original: Option<[u32; 2]>,
+}
+
+impl Capacity {
+    /// Check a measured proposal against the finite winner from the same
+    /// forecast. A matching bearing or display cell alone cannot authorize it.
+    pub(crate) fn matches_site(
+        &self,
+        evidence: &super::Evidence,
+        group: usize,
+        measured: &super::Site,
+    ) -> bool {
+        self.slots
+            .get(group)
+            .and_then(|i| i.checked_sub(1))
+            .and_then(|i| evidence.sites.get(usize::from(i)))
+            == Some(measured)
+    }
 }
 
 // Protect the same reserve in every alternative. Distribute the remainder
@@ -262,11 +282,14 @@ impl Model {
             }
         }
         let mut bearings = [0; 3];
+        let mut slots = [0; 3];
         for (i, &site) in winner.1.at[..winner.1.count].iter().enumerate() {
+            slots[i] = u8::try_from(site + 1).ok()?;
             bearings[i] = 1 + sectors[site];
         }
         (!expired()).then_some((
             Capacity {
+                slots,
                 count,
                 held,
                 groups: winner.2,

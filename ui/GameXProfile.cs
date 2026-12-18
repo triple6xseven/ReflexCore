@@ -66,7 +66,7 @@ internal static class GameXProfile
         catch (FileNotFoundException) { return (Program, Digest); }
     }
 
-    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile, out bool villages)
+    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile, out bool villages, out bool openField)
     {
         foreach (var path in new[] { Folder, Program })
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
@@ -86,6 +86,7 @@ internal static class GameXProfile
             exercises = new[] { match.Groups[3].Value, match.Groups[4].Value };
             // This line is covered by the same signature and open handle as the worker.
             villages = reader.ReadLine() == "# GX1 PrivateVillage/1";
+            openField = villages && reader.ReadLine() == "# GX1 OpenField/1";
             return file;
         }
         catch { file.Dispose(); throw; }
@@ -114,9 +115,9 @@ internal static class GameXProfile
         return binary.Length < 256L * 1024 * 1024 && Hash(binary) == digest;
     }
 
-    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages) Scan()
+    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField) Scan()
     {
-        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages);
+        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField);
         var choices = new List<VisionWindowSource>();
         foreach (var source in ObservationWindows.Choices())
             try
@@ -125,7 +126,7 @@ internal static class GameXProfile
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
                                        ArgumentException or IOException or UnauthorizedAccessException) { }
-        return (exercises, choices, profile, villages);
+        return (exercises, choices, profile, villages, openField);
     }
 
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
@@ -169,8 +170,9 @@ internal static class GameXProfile
         uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report)
     {
         cancel.ThrowIfCancellationRequested();
-        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages);
-        if (action == GameXAction.Random && (!villages || !nativeOnly || exercise != 0))
+        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField);
+        if (action is GameXAction.Random or GameXAction.Here &&
+            (!villages || !nativeOnly || exercise != 0 || action == GameXAction.Here && !openField))
             throw new InvalidDataException();
         if (expectedProfile != profile || !Matches(source, name, digest) || exercise < 0 || exercise > exercises.Length)
             throw new InvalidDataException();
@@ -199,6 +201,7 @@ internal static class GameXProfile
         // Optional terminal vocabulary for compatible private profiles.
         // Older profiles retain the original one-way GX1 contract.
         start.EnvironmentVariables["REFLEX_GAME_X_RESULTS"] = "2";
+        start.EnvironmentVariables["REFLEX_GAME_X_FIELD"] = "1";
         // A Studio launched from pwsh can otherwise pass PowerShell Core
         // module paths to Windows PowerShell, breaking its built-in cmdlets.
         // Let this child rebuild its defaults. Leave the host untouched.
@@ -266,7 +269,7 @@ internal static class GameXProfile
     }
 }
 
-internal enum GameXAction { Check, Find, Open, Again, Plan, Play, Random }
+internal enum GameXAction { Check, Find, Open, Again, Plan, Play, Random, Here }
 
 internal sealed class GameXUpdate
 {
@@ -301,7 +304,7 @@ internal sealed class GameXContract
     {
         this.action = action;
         this.selected = selected;
-        if (action == GameXAction.Random) village = new VillageContract();
+        if (action is GameXAction.Random or GameXAction.Here) village = new VillageContract(action);
         prefix = "GX1 " + token + " ";
     }
 
@@ -509,7 +512,7 @@ internal sealed class GameXContract
                     0 when planned || acting => "Control stopped after planning. Check the field and the last confirmed change before retrying.",
                     0 when phase >= 4 => "The reader stopped during screen recognition. Check the current view with Scan only.",
                     1 => "Select the authorized practice window again.",
-                    2 when action == GameXAction.Check => "Private session not confirmed. Check the emulator connection. For read-only analysis, choose Scout new village.",
+                    2 when action == GameXAction.Check => "Private session not confirmed. Check the emulator connection. For read-only analysis, choose Watch in Oracle.",
                     2 => "Open the private practice session and check the emulator connection.",
                     3 => "Screen not recognized. Close any open panels and use Scan only on the home screen or a supported practice field.",
                     4 => "Cannot read the window. Restore a visible 16:9 view at least 960 pixels wide and retry.",

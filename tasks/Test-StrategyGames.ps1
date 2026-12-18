@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$Assembly,
       [Parameter(Mandatory)][string]$Scratch)
 # Typed receipts and local history only. No private profile, input, model or game.
@@ -38,6 +38,33 @@ function New-VillageRequest {
     }
     return $req
 }
+# A request for an open field must never be treated as permission to
+# navigate home, reconnect, or buy a new match.
+$here=New-Request Here
+Assert-Rejection { Send-Receipt $here 'phase 1' }
+$contract.GetProperty('NativeOnly',$instance).SetValue($here,$true)
+$random=New-Request Random
+$contract.GetProperty('NativeOnly',$instance).SetValue($random,$true)
+foreach($p in 1..4){
+    Send-Receipt $here "phase $p"|Out-Null
+    Send-Receipt $random "phase $p"|Out-Null
+}
+foreach($bad in 'navigation 1','army 17','search','reconnect','onField 1','onField 61'){
+    Assert-Rejection { Send-Receipt $here $bad }
+}
+Assert-Rejection { Send-Receipt $random 'onField 17' }
+Send-Receipt $here 'onField 17'|Out-Null
+Assert-Rejection { Send-Receipt $here 'onField 17' }
+Assert-Rejection { Send-Receipt $here 'search' }
+Assert-Rejection { Send-Receipt $here 'label' }
+Send-Receipt $here 'approach 2 7 28 800 4 17'|Out-Null
+foreach($y in 0..15){Send-Receipt $here "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+Send-Receipt $here 'deployed 1 16'|Out-Null
+foreach($n in 1..3){ Send-Receipt $here 'label'|Out-Null }
+Assert-Rejection { Send-Receipt $here 'label' }
+Assert-Rejection { Send-Receipt $here 'response 1 16 101' }
+Assert-Rejection { Send-Receipt $here 'deployed 4 13' }
+Send-Receipt $here 'deployed 5 12'|Out-Null
 $privateRequest=New-VillageRequest
 Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 16' }
 foreach($y in 0..15){
@@ -119,7 +146,7 @@ foreach($mode in 'Check','Plan','Play','Again','Find','Open'){
         Send-Receipt $stage 'phase 2' | Out-Null
         $blocked=Send-Receipt $stage "blocked $code"
         if ($mode -eq 'Check' -and $code -eq 2 -and
-            $event.GetField('Text',$instance).GetValue($blocked) -notlike '*Private session not confirmed*Scout new village*'){
+            $event.GetField('Text',$instance).GetValue($blocked) -notlike '*Private session not confirmed*Watch in Oracle*'){
             throw 'The scan must explain the stopped session and the separate read-only option.'
         }
         if ($event.GetField('ReaderUnavailable',$instance).GetValue($blocked) -ne ($mode -eq 'Check' -and $code -eq 0)){
@@ -304,13 +331,30 @@ try{
     $contract.GetProperty('NativeOnly',$instance).SetValue($vc,$true)
     $dialog=@('phase 1','phase 2','phase 3','phase 4','army 17','search','approach 2 7 28 800 4 17')
     $dialog+=@(0..15 |ForEach-Object {"line $_ 4 8 3 $(if($_ -eq 1){3}else{0})"})
-    $dialog+=@('deployed 5 12','monitor','meter 62','villageScore 2 71')
+    $dialog+=@('deployed 13 4','meter 22','response 1 4 22','deployed 14 3','meter 24','deployed 17 0',
+        'monitor','meter 27','meter 62','villageScore 2 71')
+    $clock=[long]45
     foreach($part in $dialog) {
         $change=Send-Receipt $vc $part
-        if($change){$vm.GetMethod('Observe',$instance).Invoke($vr,@($change,[long]45))}
+        if($part -ceq 'meter 27'){$clock+=1200}
+        if($change){$vm.GetMethod('Observe',$instance).Invoke($vr,@($change,$clock))}
+        if($part -ceq 'deployed 14 3' -and $vm.GetProperty('ReserveStatus',$instance).GetValue($vr) -notmatch '1/4 observed\z'){throw 'Unconfirmed reserve reported'}
     }
     $vm.GetMethod('Save',$instance).Invoke($vr,@($vp,0))
-    if ($vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notmatch '2/3 stars.*71%'){throw 'Private result did not round trip.'}
+    $restored=$vm.GetMethod('Summary',$static).Invoke($null,@($vp))
+    if($restored -notmatch '2/3 stars.*71%' -or $restored -notmatch '4/4 observed.+24%.+27%.+1[.]2s after release'){
+        throw 'Final result and first rise after the confirmed reserve must remain separate.'
+    }
+    $attached=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
+    $cur=New-Request Here
+    $contract.GetProperty('NativeOnly',$instance).SetValue($cur,$true)
+    foreach($part in 'phase 1','phase 2','phase 3','phase 4','onField 11'){
+        $change=Send-Receipt $cur $part
+        $vm.GetMethod('Observe',$instance).Invoke($attached,@($change,$clock))
+    }
+    $vm.GetMethod('Save',$instance).Invoke($attached,@($vp,30))
+    $restored=$vm.GetMethod('Summary',$static).Invoke($null,@($vp))
+    if($restored -notlike '*Current field*' -or $restored -notlike '*71%*'){throw 'Mixed village history failed to replay.'}
     [IO.File]::Delete($vp)
     for($i=0;$i -lt 21;$i++){
         $item=[Activator]::CreateInstance($state,$true)
