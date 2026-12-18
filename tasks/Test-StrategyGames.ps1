@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$Assembly,
       [Parameter(Mandatory)][string]$Scratch)
 # Typed receipts and local history only. No private profile, input, model or game.
@@ -304,13 +304,20 @@ try{
     $contract.GetProperty('NativeOnly',$instance).SetValue($vc,$true)
     $dialog=@('phase 1','phase 2','phase 3','phase 4','army 17','search','approach 2 7 28 800 4 17')
     $dialog+=@(0..15 |ForEach-Object {"line $_ 4 8 3 $(if($_ -eq 1){3}else{0})"})
-    $dialog+=@('deployed 5 12','monitor','meter 62','villageScore 2 71')
+    $dialog+=@('deployed 13 4','meter 22','response 1 4 22','deployed 14 3','meter 24','deployed 17 0',
+        'monitor','meter 27','meter 62','villageScore 2 71')
+    $clock=[long]45
     foreach($part in $dialog) {
         $change=Send-Receipt $vc $part
-        if($change){$vm.GetMethod('Observe',$instance).Invoke($vr,@($change,[long]45))}
+        if($part -ceq 'meter 27'){$clock+=1200}
+        if($change){$vm.GetMethod('Observe',$instance).Invoke($vr,@($change,$clock))}
+        if($part -ceq 'deployed 14 3' -and $vm.GetProperty('ReserveStatus',$instance).GetValue($vr) -notmatch '1/4 observed\z'){throw 'Unconfirmed reserve reported'}
     }
     $vm.GetMethod('Save',$instance).Invoke($vr,@($vp,0))
-    if ($vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notmatch '2/3 stars.*71%'){throw 'Private result did not round trip.'}
+    $restored=$vm.GetMethod('Summary',$static).Invoke($null,@($vp))
+    if($restored -notmatch '2/3 stars.*71%' -or $restored -notmatch '4/4 observed.+24%.+27%.+1[.]2s after release'){
+        throw 'Final result and first rise after the confirmed reserve must remain separate.'
+    }
     [IO.File]::Delete($vp)
     for($i=0;$i -lt 21;$i++){
         $item=[Activator]::CreateInstance($state,$true)

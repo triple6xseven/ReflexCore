@@ -735,10 +735,11 @@ public sealed partial class StudioWindow
                             studio.logs.Record(OperationalEvent.GameXRanked, id);
                             break;
                         case "deployed": summary.Text = update.Text; break;
-                        case "response": earlier.Text = update.Text; break;
                         case "reinforced": case "monitor": timing.Text = update.Text; break;
                         case "meter": outcome.Text = update.Text; break;
                     }
+                    if (update.Kind is "response" or "deployed" or "meter")
+                        earlier.Text = record.ReserveStatus;
                     if (update.Kind is not ("meter" or "survey" or "scanInfo")) Note(update.Text);
                     return;
                 }

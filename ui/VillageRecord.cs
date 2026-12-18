@@ -25,6 +25,26 @@ internal sealed class VillageRecord
         this.profile = profile;
     }
 
+    int lane, reserve, beforeRelease = -1, later = -1;
+    long released = -1, elapsed;
+
+    // Derived only from the selected run. The HUD emits increases, not a
+    // heartbeat. Silence cannot establish a stall or credit a particular unit.
+    internal string ReserveStatus
+    {
+        get
+        {
+            if (reserve == 0) return "";
+            int changed = deployed - (stock - reserve);
+            string label = $"Reserve · Entry {lane} · {changed}/{reserve} observed";
+            if (released < 0) return label;
+            if (beforeRelease < 0) return label + " · No prior meter reading";
+            if (later < 0) return label + $" · Last meter at release {beforeRelease}%";
+            return label + FormattableString.Invariant(
+                $" · Meter {beforeRelease}% → {later}% · First rise seen {elapsed / 1000.0:0.0}s after release");
+        }
+    }
+
     internal static string Location => Path.Combine(Path.GetDirectoryName(PracticeRecord.Location), "private-villages.v1");
 
     internal void Observe(GameXUpdate update, long ms)
@@ -38,8 +58,26 @@ internal sealed class VillageRecord
         {
             case "army": stock = update.Numbers[0]; break;
             case "approach": combinations = update.Numbers[2]; break;
-            case "deployed": deployed = update.Numbers[0]; break;
-            case "meter": observed = update.Numbers[0]; break;
+            case "response":
+                lane = update.Numbers[0];
+                reserve = update.Numbers[1];
+                break;
+            case "deployed":
+                deployed = update.Numbers[0];
+                if (reserve > 0 && deployed == stock)
+                {
+                    beforeRelease = observed;
+                    released = ms;
+                }
+                break;
+            case "meter":
+                observed = update.Numbers[0];
+                if (released >= 0 && ms > released && beforeRelease >= 0 && later < 0 && observed > beforeRelease)
+                {
+                    later = observed;
+                    elapsed = ms - released;
+                }
+                break;
             case "villageScore": stars = update.Numbers[0]; final = update.Numbers[1]; break;
         }
     }
@@ -104,7 +142,8 @@ internal sealed class VillageRecord
             string result = r.exit != 0 ? $"GX-{r.exit:00}" : r.final >= 0 ? $"{r.stars}/3 stars · {r.final}%" : "No final score";
             string hud = r.observed < 0 || r.final >= 0 ? "" : $" · Last seen {r.observed}%";
             string plan = r.combinations == 0 ? "No plan" : $"{r.combinations:N0} candidates · Stack drop {r.deployed}/{r.stock}";
-            return $"{r.began.ToLocalTime():dd MMM, HH:mm}   {plan} · {result}{hud}";
+            string response = r.reserve == 0 ? "" : Environment.NewLine + r.ReserveStatus;
+            return $"{r.began.ToLocalTime():dd MMM, HH:mm}   {plan} · {result}{hud}{response}";
         }));
     }
 }

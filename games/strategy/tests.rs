@@ -299,3 +299,30 @@ fn a_second_approach_in_the_same_sector_gets_a_forward_comparison() {
         }
     }
 }
+
+#[test]
+fn the_counted_split_matches_the_measured_site_not_a_nearby_patch() {
+    let (mut observer, _) = tracked();
+    let (e, view) = observer.assess_with(&field(4), BUDGET, |_| Some(27));
+    let split = view.unwrap().capacity.unwrap();
+    let at = &e.sites;
+    assert_eq!(at.len(), 2);
+    for group in 0..2 {
+        let side = match split.bearings[group] {
+            1 => 1,
+            5 => 0,
+            _ => panic!("expected east and west"),
+        };
+        let mut neighbor = at[side];
+        neighbor[0] += 1;
+        neighbor[2] += 1;
+        assert!(split.matches_site(&e, group, &at[side]));
+        assert!(!split.matches_site(&e, group, &neighbor));
+        assert!(!split.matches_site(&e, group, &at[1 - side]));
+        let mut changed = at[side];
+        changed[4] -= 1;
+        assert!(!split.matches_site(&e, group, &changed));
+    }
+    assert!(!split.matches_site(&e, 2, &at[0]));
+    assert!(!split.matches_site(&e, 3, &at[0]));
+}
