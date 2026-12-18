@@ -9,6 +9,7 @@ mod strategy;
 // the public observer's deliberately lossy diagram to mouse coordinates.
 #[path = "../silhouette.rs"]
 mod boundary;
+mod wing;
 use std::io::{self, Read, Write};
 use std::time::Instant;
 use strategy::{sensor::Source, Observer};
@@ -530,6 +531,12 @@ fn open_field_requires_the_first_complete_troop_cell() {
 #[derive(Default)]
 struct Survey {
     pending: Option<(Card, Thumb)>,
+    roster: Option<u8>,
+    history: String,
+    last_deck: wing::Deck,
+    last_radius: Option<u16>,
+    deck: wing::Deck,
+    advance: Option<wing::Advance>,
     model: Observer,
     last_sites: Vec<strategy::Site>,
     original: Option<Thumb>,
@@ -586,6 +593,7 @@ impl Survey {
             if self.original.is_some() || self.pending.is_some() {
                 return None;
             }
+            self.roster = Some(wing::roster(px));
             self.original = Some(thumb(px, 426, 160, 63, 64));
             self.stock = stock;
             return Some(format!(r#"{{"seq":{seq},"stock":{stock}}}"#));
@@ -595,12 +603,23 @@ impl Survey {
             return None;
         }
         if let Some((c, windows)) = &mut self.sealed {
+            if (wing::FIRST..=wing::LAST).contains(&step) {
+                if let Some(advance) = self.advance.as_mut() {
+                    // A long wait for selection must not freeze the activity map.
+                    advance.observe(px, source.stamp);
+                }
+                return self.deck.measure(seq, step, px);
+            }
             if !matches!(step, 3 | 4) {
                 return None;
             }
             let live = locate(px, t, c.width, Some(*c));
             let stroke = selection(px, *c).max(selection(px, live));
             let shifts: Vec<_> = windows.iter_mut().map(|w| w.observe(px)).collect();
+            let front = self
+                .advance
+                .as_mut()
+                .map_or([0; 6], |a| a.observe(px, source.stamp));
             let base = json_frame(seq, live, c.width, 0, 0, stroke);
             let badge = if live.valid() && stroke >= 74 {
                 Badge::read(px, *c)
@@ -609,7 +628,7 @@ impl Survey {
             };
             let effect = self.effect.observe(badge, step == 4);
             return Some(format!(
-                r#"{{{base},"change":{shifts:?},"effect":{effect}}}"#
+                r#"{{{base},"change":{shifts:?},"effect":{effect},"front":{front:?}}}"#
             ));
         }
         if !matches!(step, 1 | 2) {
@@ -622,7 +641,7 @@ impl Survey {
             .map_or(0, |r| (usize::from(r.step_tenths) + 5) / 10);
         let card = locate(px, t, pitch, None);
         let mut rim = [0; 16];
-        let (sites, _, edge, _) = boundary::entries(px, &mut rim);
+        let (sites, perimeter, edge, _) = boundary::entries(px, &mut rim);
         let base = json_frame(seq, card, pitch, edge, sites.len(), selection(px, card));
         let near_rail = |r: &strategy::ruler::Ruler| {
             r.rails.iter().any(|&x| {
@@ -633,9 +652,20 @@ impl Survey {
         let (e, forecast) = self.model.forecast(source, px, |e| {
             (card.valid() && e.bar.as_ref().is_some_and(near_rail)).then_some(stock)
         })?;
+        let deck = ruler
+            .as_ref()
+            .map(|r| wing::Deck::read(px, r, card, self.roster.unwrap_or(31)))
+            .unwrap_or_default();
+        let radius = if deck.flags() & 24 != 0 {
+            wing::reach(&perimeter, &mut self.last_radius)
+        } else {
+            self.last_radius = None;
+            0
+        };
+        let previous = std::mem::replace(&mut self.last_deck, deck);
         let prior = std::mem::replace(&mut self.last_sites, sites);
         let options = forecast.as_ref().and_then(|f| f.capacity.as_ref());
-        let Some((cap, entries)) =
+        let Some((cap, mut entries)) =
             options.and_then(|cap| assign(&self.last_sites, &prior, &e, cap).map(|e| (cap, e)))
         else {
             return Some(format!(
@@ -646,10 +676,22 @@ impl Survey {
                 options.is_some()
             ));
         };
+        let deck = deck.confirm(&previous);
+        let flags = deck.flags();
+        if flags & 7 == 7 && stock >= 8 {
+            wing::funnel(&mut entries, &self.last_sites, &prior);
+        }
+        if step == 2 {
+            if flags & 7 == 7 {
+                self.advance = Some(wing::Advance::new(px, &entries, radius));
+            }
+            self.deck = deck;
+        }
         let routes: Vec<_> = entries
             .iter()
             .map(|p| [p.point[0], p.point[1], p.units])
             .collect();
+        let choice = wing::timing(&self.history, flags, stock, entries.len());
         let map = diagram(&e, rim, &self.last_sites, &entries);
         let us = start.elapsed().as_micros().max(1);
         if us + u128::from(source.age) > 500_000 || e.compared() == 0 {
@@ -660,7 +702,7 @@ impl Survey {
             self.sealed = Some((card, windows));
         }
         Some(format!(
-            r#"{{{base},"plan":{routes:?},"reserve":{},"compared":{},"us":{us},"map":{map:?}}}"#,
+            r#"{{{base},"plan":{routes:?},"deck":{flags},"radius":{radius},"choice":{choice:?},"reserve":{},"compared":{},"us":{us},"map":{map:?}}}"#,
             cap.held,
             e.compared()
         ))
@@ -670,7 +712,10 @@ impl Survey {
 fn main() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut out = io::stdout().lock();
-    let mut survey = Survey::default();
+    let mut survey = Survey {
+        history: std::env::var("REFLEX_GAME_X_AIR").unwrap_or_default(),
+        ..Survey::default()
+    };
     let mut frame = vec![0u8; BYTES];
     for _ in 0..1800 {
         let mut h = [0; 28];
