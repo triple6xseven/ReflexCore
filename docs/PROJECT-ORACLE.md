@@ -29,7 +29,7 @@ The QA use case is visible in the failures. One earlier attempt showed a winning
 
 ## Observe a window
 
-Use the development build of **Studio → Project Oracle** on a Windows desktop with Windows Graphics Capture and Direct3D. The page is separate from the optional game add-on. Preview 6 predates it.
+Open **Studio → Project Oracle** in Beta 1 on a Windows desktop with Windows Graphics Capture and Direct3D. The page is separate from the optional game add-on. Preview 6 predates it.
 
 1. Restore the application you are authorized to observe. Choose **Refresh windows** if it opened after Oracle.
 2. Select its process, window handle and client size. Different windows can belong to the same process. Leave observation off if the source is ambiguous.
@@ -45,7 +45,7 @@ A hidden or minimized source can pause observation. A frame older than 650 ms cl
 
 ## Find a field
 
-Use the development build with an installed local Ollama model. Try a window that repaints regularly and shows English labels next to numbers, such as **Countdown 19** and **Complete 64%**.
+Use Beta 1 with an installed local Ollama model. Try a window that repaints regularly and shows English labels next to numbers, such as **Countdown 19** and **Complete 64%**.
 
 1. Enable **Read text** and **World State**. Leave **Small counters** off.
 2. Expand **Find a field**, choose a goal such as **Time remaining**, then choose **Review fields**. Check the detected labels, units and model. This step runs locally without inference.
@@ -61,6 +61,12 @@ This workspace is read-only. It uses [ReflexVision](REFLEXVISION.md#selected-win
 Oracle investigates automation in explicitly authorized environments. The separate private study below requires a verified session, fresh observations, scoped capabilities, physical override, Stop and independent effect readback. The research excludes public-game botting, farming, competitive advantage and unattended account progression. Private adapters, service details, proprietary assets, screenshots and raw evaluation data stay outside the public worktree and release packages.
 
 ## Strategy Games
+
+### Reading Live view
+
+In the private air formation experiment, Rust checks the available cards and compares activity along the selected approach. It can suggest support where nearby groups would share one area. When two measurements agree on the field scale, the diagram projects a five-tile radius. The boost lasts an estimated 18 seconds and healing 12 seconds, timed from the order. The display waits for inventory feedback before showing an estimate. Without a reliable scale it omits the outline.
+
+A counter decrease indicates spent inventory. The estimate cannot establish which units benefited. Only a separate stable result panel can supply a final score. The timing comparison uses completed attempts with compatible rosters and approach counts. This experiment does not update model weights.
 
 ### Start one private attempt
 
@@ -126,7 +132,7 @@ With **Rust only** off, Studio prefers the local model. It can select Rust befor
 
 **GX-94** means the worker stopped without a specific error code. If Studio says it stopped before capture, no field reached the planner. Check the private session and choose **Scan only**. Never repeat a deployment on the strength of a missing result.
 
-Only a PC with the enrolled Game X lab profile can run this experiment. Preview 6 and the public checkout do not include the adapter. The ordinary **Project Oracle** page remains read-only.
+Only a PC with the enrolled Game X lab profile can run this experiment. The public installer and source checkout exclude private bindings and enrollment. The ordinary **Project Oracle** page remains read-only.
 
 1. Restore the authorized solo window. Open **Studio → Runtime → Strategy Games**. You can also enter `strategy games` or `game x` in Overview or Agent. Opening the page sends no input.
 2. Expand **Practice**. Leave **Auto-detect** selected to use an open practice field or the first supported practice. To choose a specific exercise, select it before starting.

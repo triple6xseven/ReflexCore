@@ -2,11 +2,11 @@
 
 **[Download ReflexCore for Windows][setup]** · [Add-ons](#add-ons) · [Quick start](#your-first-task) · [Release notes][release] · [SHA-256][hashes]
 
-**Development · 0.7.1 Beta 1**  |  **Windows download · Preview 6** (unsigned alpha)  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
+**Windows 11 x64 · 0.7.1 Beta 1**  |  Unsigned prerelease  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
 
 Find files, save images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
 
-[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Beta](CHANGELOG.md#unreleased)
+[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Beta](CHANGELOG.md#071-beta-1)
 
 ## Add-ons
 
@@ -16,11 +16,11 @@ Find files, save images from Chrome and run supervised desktop tasks on your PC.
 | Resume work in **Codex** | [Intelligence Bridge 0.4.2 ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
 | Try the **CS 1.6** sandbox | [Practice add-on EXE][addon] | [Use the matching Preview 4 build][cs16] |
 
-**Already on Preview 6?** For Media Hunter, open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**. Chrome calls the extension **ReflexCore Local Page**. [Finish connecting](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
+**Setting up Media Hunter?** Choose **Agent → Set up extension… → Copy extension path**. Load that folder in Chrome as **ReflexCore Local Page**. Then choose **Connect Chrome** on Overview. [Three steps with pairing instructions](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
 
 ## Your first task
 
-1. Run **ReflexCore-Setup-win-x64.exe** and open **ReflexCore Studio**. To update a managed Preview 5 installation, close Studio, the tray, widgets and running jobs first. Choose the same installation folder.
+1. Run **ReflexCore-Setup-win-x64.exe** and open **ReflexCore Studio**. To update a managed Preview 6 installation, close Studio, the tray, widgets and running jobs first. Choose the same installation folder.
 2. Go to **Agent → Try: Find largest files**. Choose **Browse…** and select a local folder with 1–16 files directly inside it.
 3. Choose **Check folder**. Studio lists every file tied for largest, with its size. This read-only check runs without an index, a model or Chrome. [See the supported requests and limits](docs/HANDOFF-FOLDER.md#check-one-folder-without-a-model).
 
@@ -38,7 +38,13 @@ Find files, save images from Chrome and run supervised desktop tasks on your PC.
 - **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
 - **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
-[Preview 6][release] packages [`8af05c8`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
+[Beta 1][release] packages [`c58e56b`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
+
+### New in Beta 1
+
+- **[Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window)** watches a window you select. Follow changing numbers with **Small counters** and inspect repeated readings in **World State**. Basic observation works without a model.
+- **[Shelf and Batch](docs/STUDIO.md#convert-webp-images)** let you preview a WebP conversion in Agent before saving a PNG. **Connect Chrome** is now on Overview.
+- **[Strategy Games](docs/PROJECT-ORACLE.md#strategy-games)** shows the field, plan and observed changes separately. Setup includes the interface. Game X input requires separate private lab enrollment.
 
 ## File Intelligence
 
@@ -73,7 +79,7 @@ In a private **Game X** practice study, ReflexCore compared **721 to 1,175 ways 
 
 [See the decision and the three measurements](docs/PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) · [Inspect failures and timing boundaries](docs/BENCHMARKS.md#private-solo-study)
 
-These are local geometry comparisons on two exercises. The lab adapter stays private. The public source includes the observer and measurement method. The Windows download excludes this experiment.
+These measurements compare local geometry on two exercises. The Windows package includes the observer. Repeating the private exercises requires separate lab enrollment.
 
 ## Counter-Strike as an experimental environment
 
@@ -83,7 +89,7 @@ The CS 1.6 sandbox lets us test observation, decisions and verification in a pri
 
 ## Developer integration
 
-The [MCP guide](docs/MCP.md) documents scoped requests and receipt lookup. Preview 6 includes the Codex plugin files. Setup leaves enrollment to the developer. [Intelligence Bridge 0.4.2][developer] remains a [separate developer download][developer-zip]. Its [Tip-Top workflow](docs/TIP-TOP.md) recovers an enrolled development task, evidence and a verified next prompt.
+The [MCP guide](docs/MCP.md) documents scoped requests and receipt lookup. Beta 1 includes the Codex plugin files. Setup leaves enrollment to the developer. [Intelligence Bridge 0.4.2][developer] remains a [separate developer download][developer-zip]. Its [Tip-Top workflow](docs/TIP-TOP.md) recovers an enrolled development task, evidence and a verified next prompt.
 
 ## Project Genesis
 
@@ -91,19 +97,19 @@ Project Genesis is the planned research and development program for ReflexCore a
 
 ## Project maturity and contribution
 
-The Beta development line and the downloadable alpha are intended for supervised use with supported workflows. General unattended desktop operation, cross-game learned skill transfer, and production continual learning remain research goals. [Roadmap](docs/ROADMAP.md) · [Current engineering priorities](docs/audit/TECHNICAL-AUDIT.md#current-triage) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
+Beta 1 is intended for supervised use with supported workflows. General unattended desktop operation, cross-game learned skill transfer, and production continual learning remain research goals. [Roadmap](docs/ROADMAP.md) · [Current engineering priorities](docs/audit/TECHNICAL-AUDIT.md#current-triage) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
 
 [Research and collaboration overview](docs/TECHNICAL-OVERVIEW.md) · [Contributing](AGENTS.md) · [Issues](https://github.com/triple6xseven/ReflexCore/issues) · [Security](SECURITY.md) · [Sponsor on GitHub][sponsor] · [Changelog](CHANGELOG.md)
 
 ReflexCore source is [MIT-licensed](LICENSE). See separate [asset attribution](docs/COMPANION-ASSET-LICENSE.md) and [game dependency notices](docs/CS16-INTEGRATION-DEPENDENCIES.md) for third-party components.
 
-[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe
 [addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe
 [cs16]: docs/CS16-QUICK-START.md
 [portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip
-[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6
-[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/SHA256SUMS.txt
-[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt
+[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a
 [developer]: https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2
 [developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip
 [wiki]: https://github.com/triple6xseven/ReflexCore/wiki

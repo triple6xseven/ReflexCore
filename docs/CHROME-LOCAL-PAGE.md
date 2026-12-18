@@ -1,12 +1,12 @@
 # Media Hunter for Chrome
 
-**[Download Windows Setup with Media Hunter](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe)** · [Check SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+**[Download Windows Setup with Media Hunter](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [Check SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
-**Already have Preview 6?** Skip the download. Media Hunter is inside **ReflexCore Local Page 0.7.1**, the Chrome extension included with Studio. No separate ZIP, PowerShell or model is required to save images.
+**Already have Beta 1 or Preview 6?** Skip the download. Media Hunter is inside **ReflexCore Local Page 0.7.1**, the Chrome extension included with Studio. No separate ZIP, PowerShell or model is required to save images.
 
 ## Check a Chrome window from Studio
 
-**Have the extension already?** Skip to step 3. On the development build, **Connect Chrome** is on **Overview** and at the top of **Agent**. On Preview 6, open **Agent → Chrome window summary**.
+**Have the extension already?** Skip to step 3. In Beta 1, **Connect Chrome** is on **Overview** and at the top of **Agent**. On Preview 6, open **Agent → Chrome window summary**.
 
 1. **Copy the folder path.** Choose **Agent → Set up extension… → Copy extension path**. In Preview 6 choose **Extension setup and repair → Copy extension path** inside **Chrome window summary**.
 2. **Load the extension.** In your chosen Chrome profile, enter `chrome://extensions` in the address bar. Turn on **Developer mode**, click **Load unpacked**, paste the path and select the folder. Pin **ReflexCore Local Page**.
@@ -14,7 +14,7 @@
 
 **Connected?** Studio shows the tab count and observation time. For your first save, choose **Review Chrome image** in Studio. In Chrome, open **Media Hunter → Scan page**, select an image and click **Send selection to Studio**. Review the address and choose **Save image…** in Studio.
 
-On the development build, **Show pairing code** returns you to an active request. Switching Studio pages keeps the original timer running. **Cancel check**, **Stop task**, closing Studio or collapsing the check cancels it. Studio clears only its own temporary copy when the request ends. A saved pairing changes the shortcut to **Media Hunter**. A new review still requires your permission in Chrome.
+In Beta 1, **Show pairing code** returns you to an active request. Switching Studio pages keeps the original timer running. **Cancel check**, **Stop task**, closing Studio or collapsing the check cancels it. Studio clears only its own temporary copy when the request ends. A saved pairing changes the shortcut to **Media Hunter**. A new review still requires your permission in Chrome.
 
 [Save an image](#save-one-image-from-chrome) · [Queue and recovery](#media-hunter-queue-and-recovery) · [Match by subject](#find-saved-images-by-subject) · [Watch a page](#automatically-collect-images-from-one-page) · [Repair](#repair-or-remove-the-link)
 
@@ -115,7 +115,7 @@ Use **View** to show the approved format, aspect ratio or **Added by**. Pixels s
 
 The local `shelf inventory` command accepts a `media` request with the existing owner capability, revision and collection ID. Its `job` field contains the exact job ID, name, byte count, width and height displayed by the queue. The [native reader](../src/browser_media/queue.rs) resolves a single verified entry in the protected history. [Shelf](../src/batch/shelf/inventory.rs) checks the original directory and file identities, size and digest. An expired history row, a new copy under the same name or an edited file requires a new review. This operation never contacts the website, resumes the queue or indexes the file.
 
-This experimental Windows workflow ships in Preview 6. Keep Studio and the matching native runtime together when upgrading.
+This experimental Windows workflow ships in Beta 1. Keep Studio and the matching native runtime together when upgrading.
 
 1. Review an image as above. **Save image…** still saves immediately. **Queue image…** approves one background transfer to the name you choose. It can finish after Studio closes. The queue checks the original directory identity again before fetching.
 2. Open **Agent → Media Hunter queue**. **Refresh queue** shows up to 50 recent requests. **Pause** lets the current file finish and holds pending jobs across restarts. **Resume** starts approved pending work. **Stop queue** cancels pending jobs and asks the current background save to stop before publication. A completed publication still gets checked. The manual save has its own cancellation control.
@@ -136,7 +136,7 @@ The command names retain their original `-png` suffix for compatibility across a
 
 Open **Agent → Media Hunter queue → Match by subject**. Type a short description such as *a sailboat*. Try **Exclude (optional)** for a competing subject such as *a car*. Press Enter or **Match images**. No live tab or site access is needed. The selection covers the newest 16 verified saves visible through the filename and status filters. Narrow the queue to choose an older image.
 
-Use **Cancel matching** to stop only this comparison. In development builds after Preview 6, the header **Stop task** also stops matching along with its other tasks. Wait for **Matching cancelled** before retrying. If Studio cannot confirm that the worker exited, check **Logs**. Studio discards late results. Vectors saved before cancellation stay in the local cache.
+Use **Cancel matching** to stop only this comparison. In Beta 1, the header **Stop task** also stops matching along with its other tasks. Wait for **Matching cancelled** before retrying. If Studio cannot confirm that the worker exited, check **Logs**. Studio discards late results. Vectors saved before cancellation stay in the local cache.
 
 The local model compares the center of each image with your text. **Broad**, **Balanced** and **Strict** require cosine similarity of at least 0.24, 0.27 and 0.30 respectively. With an exclusion, the positive score must also beat its competitor. The scores express similarity. An illustration can outrank a photo and something near the edge can be missed. Review the previews. **Add to Shelf** offers the verified download to an existing collection and still requires confirmation. No score changes watch rules, deletes images or starts a download.
 
@@ -144,7 +144,7 @@ If you see **0 matches**, choose **Show closest** to inspect up to three suggest
 
 Editing a query or changing the selected downloads invalidates old results. Missing, changed or replaced files are unavailable even when a cached vector exists. **Remember image vectors on this PC** is off by default. When checked, Windows protects up to 50 content digests and vectors for this user with DPAPI. The cache contains no query text, paths or source pixels. Unchecking the box skips future cache access. **Clear saved vectors** resets a recognized cache and leaves the queue and images alone.
 
-This experimental workflow requires Windows ML on CPU and four exact assets in `%LOCALAPPDATA%\ReflexCore\Models\media-clip-multi-v1`. Preview 6 ships the matching controls without model weights. The app never fetches weights as a side effect of searching. To provision a compatible model, place these files directly in that folder, preserving their leaf names. The [native reader](../src/browser_media/queue/subjects/model.rs) checks every size and SHA-256 before inference. If Windows ML or the package is unavailable, the filename filter and queue still work.
+This experimental workflow requires Windows ML on CPU and four exact assets in `%LOCALAPPDATA%\ReflexCore\Models\media-clip-multi-v1`. Beta 1 ships the matching controls without model weights. The app never fetches weights as a side effect of searching. To provision a compatible model, place these files directly in that folder, preserving their leaf names. The [native reader](../src/browser_media/queue/subjects/model.rs) checks every size and SHA-256 before inference. If Windows ML or the package is unavailable, the filename filter and queue still work.
 
 | Source revision | Files |
 |---|---|
@@ -153,7 +153,7 @@ This experimental workflow requires Windows ML on CPU and four exact assets in `
 
 The `browser media-rank` request accepts only queue IDs, a required description, an optional exclusion, a threshold in thousandths and an explicit cache choice. Keep stdin open until the reply. The worker verifies every file by parent, identity and digest, rechecks retained receipts and ranks ties in request order. The response carries scores in millionths, unavailable IDs, encoding and reuse counts and elapsed wall time. It grants no file authority. Each request releases its CPU sessions on exit. The tokenizer supports short cased WordPiece descriptions up to 48 pieces and declines unknown tokens. `browser media-forget-vectors` verifies an empty recognized cache without loading either encoder.
 
-After Preview 6 the one-shot worker checks cancellation while hashing the model package and approved inputs, around decoding and between evaluations. A synchronous Windows ML call may finish before the worker can acknowledge a stop. Studio closes its input, allows 2.5 seconds for exit, then targets only that process and waits up to 2 more seconds for confirmation. After owner loss a dedicated rank worker also exits with code 124 if the request has not returned within five seconds of the cancellation signal. No other command or model session shares this deadline.
+In Beta 1 the one-shot worker checks cancellation while hashing the model package and approved inputs, around decoding and between evaluations. A synchronous Windows ML call may finish before the worker can acknowledge a stop. Studio closes its input, allows 2.5 seconds for exit, then targets only that process and waits up to 2 more seconds for confirmation. After owner loss a dedicated rank worker also exits with code 124 if the request has not returned within five seconds of the cancellation signal. No other command or model session shares this deadline.
 
 The last check and the atomic vector rename share a short read lock on the request signal. A stop recorded before the lock prevents publication. A save that wins this ordering can finish even if the UI has already requested cancellation. Encryption and sync happen outside the lock. The optional cache never contains query text. There is no World State publication from this route.
 
