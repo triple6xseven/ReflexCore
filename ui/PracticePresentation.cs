@@ -28,7 +28,7 @@ internal sealed class PracticePresentation
         var v = update.Numbers;
         switch (update.Kind)
         {
-            case "army": case "search": case "survey":
+            case "onField": case "army": case "search": case "survey":
                 Status = update.Text;
                 break;
             case "approach":
@@ -36,6 +36,10 @@ internal sealed class PracticePresentation
                 Total = v[5];
                 Status = $"Private village  ·  {v[2]:N0} candidates";
                 Comparison = update.Text;
+                break;
+            case "label":
+                Stage = 2;
+                Status = update.Text;
                 break;
             case "deployed":
                 Stage = 2;

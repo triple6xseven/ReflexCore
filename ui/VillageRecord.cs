@@ -17,6 +17,7 @@ internal sealed class VillageRecord
     readonly string profile;
     readonly List<string> frames = new();
     int exit, stock, deployed, observed = -1, stars = -1, final = -1, combinations;
+    bool opened, unclear;
 
     internal VillageRecord(Guid run, DateTime began, string profile)
     {
@@ -56,13 +57,18 @@ internal sealed class VillageRecord
         if (update.Kind == "approach") foreach (var row in update.Map) Add("line", row);
         switch (update.Kind)
         {
-            case "army": stock = update.Numbers[0]; break;
+            case "army": case "onField":
+                opened = update.Kind == "onField";
+                stock = update.Numbers[0];
+                break;
+            case "label": unclear = true; break;
             case "approach": combinations = update.Numbers[2]; break;
             case "response":
                 lane = update.Numbers[0];
                 reserve = update.Numbers[1];
                 break;
             case "deployed":
+                unclear = false;
                 deployed = update.Numbers[0];
                 if (reserve > 0 && deployed == stock)
                 {
@@ -141,7 +147,9 @@ internal sealed class VillageRecord
         {
             string result = r.exit != 0 ? $"GX-{r.exit:00}" : r.final >= 0 ? $"{r.stars}/3 stars · {r.final}%" : "No final score";
             string hud = r.observed < 0 || r.final >= 0 ? "" : $" · Last seen {r.observed}%";
-            string plan = r.combinations == 0 ? "No plan" : $"{r.combinations:N0} candidates · Stack drop {r.deployed}/{r.stock}";
+            string plan = r.combinations == 0 ? "No plan" : $"{r.combinations:N0} candidates · Confirmed drop {r.deployed}/{r.stock}";
+            if (r.opened) plan = "Current field · " + plan;
+            if (r.unclear) plan += " · Count uncertain";
             string response = r.reserve == 0 ? "" : Environment.NewLine + r.ReserveStatus;
             return $"{r.began.ToLocalTime():dd MMM, HH:mm}   {plan} · {result}{hud}{response}";
         }));

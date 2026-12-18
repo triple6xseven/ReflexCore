@@ -42,6 +42,10 @@ public sealed partial class StudioWindow
             var held = forecast.StudyCases(Math.Max(0, exercise.SelectedIndex));
             display?.Close();
             var card = Block("Offline study   /   No game input");
+            var back = studio.LivingButton("Close study", () => CloseStudy());
+            back.HorizontalAlignment = HorizontalAlignment.Left;
+            back.Margin = new Thickness(0, 0, 0, 8);
+            card.Children.Add(back);
             var container = studio.LivingCard(card);
             scroll.Content = container;
             scroll.ScrollToTop();
