@@ -1,0 +1,785 @@
+//! Small, optional mixed air formation. A role is usable only on a compatible
+//! deck. Keep the visual references inside this attempt. Pixels, addresses
+//! and role estimates never grant the sensor access to the pointer.
+use super::{
+    distance, field_portrait, json_frame, locate, pixel, selection, strategy, Card, Entry, Thumb, W,
+};
+
+pub(super) const FIRST: u32 = 8;
+pub(super) const LAST: u32 = 11;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Role {
+    Lead,
+    Escort,
+    Cleanup,
+    Boost,
+    Heal,
+}
+use Role::*;
+
+// Work in proportions, so icon scale and the card's position are independent.
+// This is a gate on known visual roles, not a classifier for arbitrary decks.
+
+// Percentages on the icon only. Exclude the multiplier and the level badge.
+fn palette(px: &[u8], x: usize, y: usize, w: usize) -> [u32; 9] {
+    let mut bins = [0u32; 9];
+    let mut n = 0;
+    for row in 0..24 {
+        for col in 0..24 {
+            let u = x + (col + 4) * w / 32;
+            let v = y + (row + 4) * w / 32;
+            let [b, g, r] = pixel(px, u, v).map(i32::from);
+            let bright = r.max(g).max(b);
+            let dark = r.min(g).min(b);
+            let cat = if bright - dark < 35 {
+                if dark > 160 {
+                    7
+                } else {
+                    8
+                }
+            } else if r > b + 40 && r > g + 43 {
+                0
+            } else if r > b + 55 && g > b + 46 && r >= g - 15 {
+                1
+            } else if g > r + 22 && g > b + 9 {
+                2
+            } else if b > r + 42 && g > r + 25 && g + 65 > b {
+                3
+            } else if b > r + 45 && b > g + 28 {
+                4
+            } else if b > g + 42 && r > g + 21 && r <= b + 15 {
+                5
+            } else if r > g + 61 && b > g + 22 {
+                6
+            } else {
+                8
+            };
+            bins[cat] += 1;
+            n += 1;
+        }
+    }
+    bins.map(|b| (b * 100 + n / 2) / n)
+}
+
+fn resembles(role: Role, parts: [u32; 9]) -> bool {
+    let [warm, gold, _green, cyan, blue, violet, pink, pale, shade] = parts;
+    match role {
+        Lead => blue >= 27 && gold < 14 && warm < 28 && violet < 24 && pale < 23,
+        Escort => {
+            (12..=43).contains(&warm) && blue + violet < 13 && shade >= 29 && cyan >= 3 && gold < 13
+        }
+        Cleanup => warm >= 41 && pink + violet >= 2 && gold < 18 && blue < 15 && shade < 34,
+        Boost => {
+            blue >= 16 && violet >= 12 && blue + violet >= 44 && warm < 13 && gold < 6 && pale >= 6
+        }
+        Heal => gold >= 25 && warm >= 7 && warm + gold >= 43 && blue + violet < 14 && pale >= 3,
+    }
+}
+
+// Use the independent army review when one exists. A mismatched review
+// can only remove an option, never identify a card in a new field.
+pub(super) fn roster(px: &[u8]) -> u8 {
+    let mut flags = 0;
+    for (i, (x, y, w, role)) in [
+        (426, 160, 63, Lead),
+        (495, 160, 63, Escort),
+        (564, 160, 63, Cleanup),
+        (426, 282, 54, Boost),
+        (482, 282, 54, Heal),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if resembles(role, palette(px, x, y, w)) {
+            flags |= 1 << i
+        }
+    }
+    flags
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    origin: Card,
+    face: Thumb,
+}
+
+fn cell(sx: usize, pitch: usize) -> Card {
+    Card {
+        x: sx,
+        bottom: 534,
+        width: pitch.saturating_sub(4),
+        error: 0,
+        gap: 255,
+    }
+}
+
+fn kind(px: &[u8], c: Card, role: Role) -> bool {
+    if !(27..=82).contains(&c.width) || c.x < c.width || c.x + c.width >= W {
+        return false;
+    }
+    let parts = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
+    if !resembles(role, parts) {
+        return false;
+    }
+    // Check an unlettered corner of the header. Troops and spells are
+    // different rows in the army review but share one strip during a fight.
+    let top = c.bottom - c.width * 5 / 4;
+    let start = c.x - c.width / 2 + 4;
+    let span = c.width / 3;
+    (top.saturating_sub(5)..=top + 7)
+        .filter(|&y| {
+            let n = (start..start + span)
+                .filter(|&x| {
+                    let [b, g, r] = pixel(px, x, y).map(i32::from);
+                    if matches!(role, Boost | Heal) {
+                        b > 115 && b - g > 36 && b - r > 24 && r + 20 >= g
+                    } else {
+                        b > 110 && b - r >= 38 && g - r >= 18
+                    }
+                })
+                .count();
+            n * 5 >= span * 3
+        })
+        .count()
+        >= 3
+}
+
+impl Slot {
+    fn bind(px: &[u8], origin: Card) -> Self {
+        Self {
+            origin,
+            face: field_portrait(px, origin),
+        }
+    }
+    fn agrees(&self, other: &Self) -> bool {
+        self.origin.x.abs_diff(other.origin.x) <= 4
+            && self.origin.width.abs_diff(other.origin.width) <= 3
+            && distance(&self.face, &other.face) < 59
+    }
+    fn describe(&self, seq: u64, px: &[u8]) -> String {
+        let c = self.origin;
+        let live = locate(px, &self.face, c.width, Some(c));
+        let selected = selection(px, c).max(selection(px, live));
+        // Spending a last charge dims the card. A selection change or an
+        // unrelated bright portrait cannot stand in for that transition.
+        let now = field_portrait(px, c);
+        let mut faded = 0;
+        for (a, b) in self.face.iter().zip(now.iter()) {
+            let span = |v: &[u8; 3]| v.iter().max().unwrap() - v.iter().min().unwrap();
+            if span(a) > 44 && span(b) < 26 {
+                faded += 1
+            }
+        }
+        let dim = faded >= 22 && selected < 65 && distance(&self.face, &now) > 70;
+        let base = json_frame(seq, live, c.width, 0, 0, selected);
+        format!(
+            r#"{{{base},"aligned":{},"dim":{dim}}}"#,
+            live.x.abs_diff(c.x) <= 6 && live.error < 104
+        )
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Deck {
+    air: Option<Slot>,
+    extra: [Option<Slot>; 4],
+}
+impl Deck {
+    pub(super) fn read(px: &[u8], r: &strategy::ruler::Ruler, lead: Card, allow: u8) -> Self {
+        let pitch = (usize::from(r.step_tenths) + 5) / 10;
+        if !(31..=85).contains(&pitch) || !lead.valid() || r.rails.len() < 7 || allow & 1 == 0 {
+            return Self::default();
+        }
+        let mut slots = vec![];
+        for pair in r.rails.windows(2) {
+            let (l, h) = (usize::from(pair[0]), usize::from(pair[1]));
+            if (h - l).abs_diff(pitch) > pitch / 4 {
+                continue;
+            }
+            let center = (l + h) / 2;
+            if center > pitch && center + pitch < W {
+                slots.push(cell(center, pitch))
+            }
+        }
+        let Some(c) = slots
+            .iter()
+            .find(|c| c.x.abs_diff(lead.x) <= 5 && kind(px, **c, Lead))
+        else {
+            return Self::default();
+        };
+        let mut deck = Self {
+            air: Some(Slot::bind(px, *c)),
+            ..Self::default()
+        };
+        for (index, role) in [Escort, Cleanup, Boost, Heal].into_iter().enumerate() {
+            if allow & (2 << index) == 0 {
+                continue;
+            }
+            let mut candidates = slots.iter().filter(|s| {
+                let expected = c.x + (index + 1) * pitch;
+                let position = if index <= 1 {
+                    s.x.abs_diff(expected) <= pitch / 5 + 2
+                } else {
+                    s.x > c.x + 4 * pitch
+                };
+                position && kind(px, **s, role)
+            });
+            if let Some(slot) = candidates.next() {
+                if candidates.next().is_none() {
+                    deck.extra[index] = Some(Slot::bind(px, *slot));
+                }
+            }
+        }
+        if let (Some(b), Some(h)) = (deck.extra[2], deck.extra[3]) {
+            if h.origin.x <= b.origin.x
+                || h.origin.x.abs_diff(b.origin.x).abs_diff(pitch) > pitch / 5 + 1
+            {
+                deck.extra[2] = None;
+                deck.extra[3] = None;
+            }
+        }
+        deck
+    }
+    pub(super) fn confirm(mut self, previous: &Self) -> Self {
+        if !self
+            .air
+            .zip(previous.air)
+            .is_some_and(|(a, b)| a.agrees(&b))
+        {
+            return Self::default();
+        }
+        for (slot, old) in self.extra.iter_mut().zip(previous.extra) {
+            if !slot.zip(old).is_some_and(|(a, b)| a.agrees(&b)) {
+                *slot = None
+            }
+        }
+        self
+    }
+    pub(super) fn flags(&self) -> u8 {
+        if self.air.is_none() {
+            return 0;
+        }
+        self.extra
+            .iter()
+            .enumerate()
+            .fold(1, |v, (i, s)| v | if s.is_some() { 2 << i } else { 0 })
+    }
+    pub(super) fn measure(&self, seq: u64, step: u32, px: &[u8]) -> Option<String> {
+        Some(
+            self.extra
+                .get((step - FIRST) as usize)?
+                .as_ref()?
+                .describe(seq, px),
+        )
+    }
+}
+
+// Preserve the strongest bound entry. For an air column, take only shoulders
+// on that same approach. Every candidate must be present in both scans.
+pub(super) fn funnel(route: &mut Vec<Entry>, sites: &[strategy::Site], prior: &[strategy::Site]) {
+    let count = route.iter().map(|e| e.units).sum::<u16>();
+    if count < 6 {
+        return;
+    }
+    let Some(lead) = route.first().map(|e| e.point) else {
+        return;
+    };
+    let vector = |s: strategy::Site| (i64::from(s[2]) - 480, i64::from(s[3]) - 252);
+    let (a, b) = vector(lead);
+    let mut arms = [None; 2];
+    let mut score = [i64::MIN; 2];
+    for &s in sites {
+        if !(195..=765).contains(&s[0])
+            || !(58..=422).contains(&s[1])
+            || s[4] < 95
+            || s[5] < 15
+            || !prior.iter().any(|q| super::adjacent(q, &s))
+        {
+            continue;
+        }
+        let (u, v) = vector(s);
+        let side = a * v - b * u;
+        let dot = a * u + b * v;
+        let d = s[0].abs_diff(lead[0]) + s[1].abs_diff(lead[1]);
+        if !(65..=197).contains(&d) || dot <= 0 || side.abs() * 2 > dot * 3 || side.abs() < 3500 {
+            continue;
+        }
+        let slot = usize::from(side > 0);
+        let value = i64::from(s[4] + s[5]) * 2 - i64::from(d.abs_diff(122));
+        if value > score[slot] {
+            score[slot] = value;
+            arms[slot] = Some(s);
+        }
+    }
+    let take = (count / 5).clamp(1, 3);
+    let mut main = count;
+    let mut next = vec![Entry {
+        point: lead,
+        units: count,
+    }];
+    for s in arms.into_iter().flatten() {
+        if next
+            .iter()
+            .any(|e| e.point[0].abs_diff(s[0]) + e.point[1].abs_diff(s[1]) < 60)
+        {
+            continue;
+        }
+        main -= take;
+        next.push(Entry {
+            point: s,
+            units: take,
+        });
+    }
+    if next.len() > 1 {
+        next[0].units = main;
+        *route = next;
+    }
+}
+
+// The boundary already samples the outside left/right ends every four
+// rows. In this normalized isometric view, neighbours one tile apart
+// change either 3*x+4*y or 3*x-4*y by the same pitch. Fit those two
+// families separately. An isolated long wall cannot tell us the zoom.
+fn lattice(rim: &[[u16; 3]]) -> Option<u16> {
+    let mut families = [Vec::<i32>::new(), Vec::new()];
+    for side in [1, 2] {
+        let mut last = None;
+        for pair in rim.windows(2) {
+            let [[y0, ..], [y1, ..]] = [pair[0], pair[1]];
+            let a = i32::from(pair[0][side]);
+            let b = i32::from(pair[1][side]);
+            if y1.checked_sub(y0) != Some(4) || !(4..=7).contains(&a.abs_diff(b)) {
+                last = None;
+                continue;
+            }
+            let axis = usize::from(a < b);
+            let d = if axis == 0 { 4 } else { -4 };
+            let line = (3 * (a + b) + d * i32::from(y0 + y1)) / 2;
+            if last == Some(axis) {
+                families[axis].push(line);
+            }
+            last = Some(axis);
+        }
+    }
+    // Merge contiguous samples before voting so one long side cannot
+    // outvote a set of shorter parallel segments. Require adjacent grid
+    // intervals to disambiguate a half-pitch harmonic.
+    let mut pairs = Vec::new();
+    for family in &mut families {
+        family.sort_unstable();
+        let mut lines = Vec::new();
+        let mut rest = &family[..];
+        while let Some(&v) = rest.first() {
+            let n = rest.partition_point(|&z| z - v <= 12);
+            lines.push(rest[n / 2]);
+            rest = &rest[n..];
+        }
+        if lines.len() < 4 {
+            return None;
+        }
+        pairs.push(lines);
+    }
+    let score = |pitch: i32| {
+        let mut value = 0;
+        let mut neighbours = 0;
+        for lines in &pairs {
+            let mut hits = 0;
+            let mut total = 0;
+            for (i, a) in lines.iter().enumerate() {
+                for b in &lines[..i] {
+                    let distance = 4 * (a - b);
+                    let count = (distance + pitch / 2) / pitch;
+                    if !(1..=34).contains(&count) {
+                        continue;
+                    }
+                    total += 1;
+                    let miss = (count * pitch - distance).abs();
+                    if miss <= 30 {
+                        hits += 1;
+                        value += 60 - miss;
+                        neighbours += i32::from(count == 1);
+                    }
+                }
+            }
+            if hits < 4 || hits * 2 < total {
+                return 0;
+            }
+        }
+        if neighbours >= 2 {
+            value
+        } else {
+            0
+        }
+    };
+    let scores: Vec<_> = (120..=440).map(|p| (p, score(p))).collect();
+    let &(p, best) = scores.iter().max_by_key(|e| e.1)?;
+    if best == 0
+        || scores
+            .iter()
+            .any(|&(v, s)| (v - p).abs() > 8 && s * 10 >= best * 9)
+    {
+        return None;
+    }
+    // Quarter-pixel projected pitch = 4 * 6 * horizontal tile step.
+    // The projected disk has semi-axes 5*sqrt(2)*step and 3/4 of that.
+    Some((f64::from(p) * 5.0 * std::f64::consts::SQRT_2 / 24.0).round() as u16)
+}
+
+pub(super) fn reach(rim: &[[u16; 3]], previous: &mut Option<u16>) -> u16 {
+    let latest = lattice(rim);
+    let known = previous.zip(latest);
+    *previous = latest;
+    match known {
+        Some((a, b)) if a.abs_diff(b) <= 2 => (a + b) / 2,
+        _ => 0,
+    }
+}
+
+// Offset a cast in the direction of travel by a fraction of its projected
+// radius. At uncertain zoom stay on the observed group. Unproject the
+// vertical axis before normalizing the distance.
+fn point(center: [u16; 2], radius: u16, forward: f32) -> [u16; 2] {
+    let [x, y] = center.map(f32::from);
+    let (dx, dy) = (480.0 - x, 252.0 - y);
+    let distance = dx.hypot(dy / 0.75).max(1.0);
+    let t = (forward * f32::from(radius) / distance).min(1.0);
+    [(x + dx * t).round() as u16, (y + dy * t).round() as u16]
+}
+
+#[test]
+fn two_orientations_and_surveys_must_agree_on_range() {
+    // At this zoom one tile adds (8,6) pixels. Each pair of 12-row
+    // sloping edges contributes one line to each orientation.
+    let fixture = |pitch: i32| {
+        let mut rows = Vec::new();
+        for n in 0..6 {
+            for y in (0..=12).step_by(4) {
+                let r = 80 + 20 * n + y;
+                let x = (n * pitch + 4 * r + 1) / 3;
+                rows.push([r as u16, (120 + x) as u16, (840 - x) as u16]);
+            }
+        }
+        rows
+    };
+    let mut last = None;
+    let a = fixture(48);
+    assert_eq!(reach(&a, &mut last), 0);
+    assert_eq!(reach(&a, &mut last), 57);
+    assert_eq!(reach(&fixture(72), &mut last), 0);
+    assert_eq!(reach(&[], &mut last), 0);
+    assert_eq!(reach(&a[..8], &mut last), 0);
+    assert_eq!(point([212, 128], 0, 0.45), [212, 128]);
+    assert_eq!(point([480, 152], 80, 0.5), [480, 182]);
+    assert_eq!(point([475, 252], 80, 0.5), [480, 252]);
+}
+
+// Read activity in three bands from the outside wall toward the core. A
+// flash must survive more than one pair of frames. Movement is not an
+// identity, a damage attribution or a prediction of the final score.
+const K: usize = 17 * 15;
+struct Band {
+    center: [u16; 2],
+    last: [super::Pixel; K],
+    baseline: [super::Pixel; K],
+    signal: [u16; 4],
+}
+impl Band {
+    fn patch(px: &[u8], center: [u16; 2]) -> [super::Pixel; K] {
+        std::array::from_fn(|i| {
+            pixel(
+                px,
+                usize::from(center[0]) + 4 * (i % 17) - 32,
+                usize::from(center[1]) + 4 * (i / 17) - 28,
+            )
+        })
+    }
+    fn new(px: &[u8], p: &strategy::Site, t: u16) -> Self {
+        let at = |x: u16, to: u16| {
+            ((u32::from(x) * (100 - u32::from(t)) + u32::from(to) * u32::from(t)) / 100) as u16
+        };
+        let center = [at(p[2], 480).clamp(212, 748), at(p[3], 252).clamp(78, 400)];
+        let last = Self::patch(px, center);
+        Self {
+            center,
+            last,
+            baseline: last,
+            signal: [0; 4],
+        }
+    }
+    fn update(&mut self, px: &[u8]) -> u16 {
+        let cur = Self::patch(px, self.center);
+        let mut energy = 0;
+        for (i, p) in cur.iter().enumerate() {
+            if super::difference(self.last[i], *p) > 104
+                && super::difference(self.baseline[i], *p) > 116
+            {
+                energy += 1;
+            }
+        }
+        self.last = cur;
+        self.signal.rotate_left(1);
+        self.signal[3] = energy;
+        let mut levels = self.signal;
+        levels.sort_unstable();
+        if energy < 8 {
+            0
+        } else {
+            levels[1]
+        }
+    }
+}
+// Score the current fronts in tile space, so two nearby groups under the
+// same footprint can outweigh one isolated flash. This is measured motion,
+// not a count of the units inside the spell or an observation of healing.
+#[derive(Clone, Copy, Default)]
+struct Front {
+    lane: u16,
+    level: u16,
+    center: [u16; 2],
+}
+
+fn support_point(fronts: &[Front], radius: u16, forward: f32) -> Option<(Front, [u16; 2])> {
+    let rr = u32::from(radius).pow(2) * 9;
+    fronts
+        .iter()
+        .copied()
+        .map(|front| {
+            let target = point(front.center, radius, forward);
+            let mut benefit = u32::from(front.level) * 32;
+            if radius > 0 {
+                for other in fronts {
+                    let xx = u32::from(target[0].abs_diff(other.center[0]));
+                    let yy = u32::from(target[1].abs_diff(other.center[1]));
+                    let d = 9 * xx * xx + 16 * yy * yy;
+                    if d < rr {
+                        benefit += u32::from(other.level) * (96 - 48 * d / rr);
+                    }
+                }
+            }
+            (benefit, front, target)
+        })
+        .max_by_key(|x| x.0)
+        .map(|(_, f, t)| (f, t))
+}
+
+#[test]
+fn shared_coverage_can_outweigh_a_single_peak_only_with_measured_zoom() {
+    let groups = [
+        Front {
+            lane: 1,
+            level: 50,
+            center: [240, 260],
+        },
+        Front {
+            lane: 2,
+            level: 41,
+            center: [575, 240],
+        },
+        Front {
+            lane: 3,
+            level: 39,
+            center: [590, 234],
+        },
+    ];
+    assert_eq!(support_point(&groups, 0, 0.30).unwrap().0.lane, 1);
+    let (a, t) = support_point(&groups, 60, 0.30).unwrap();
+    assert!(a.lane >= 2 && t[0] < a.center[0]);
+    assert!(support_point(&[], 55, 0.30).is_none());
+}
+
+pub(super) struct Advance {
+    bands: Vec<[Band; 3]>,
+    radius: u16,
+    last: u64,
+}
+impl Advance {
+    pub(super) fn new(px: &[u8], entries: &[Entry], radius: u16) -> Self {
+        Self {
+            radius,
+            bands: entries
+                .iter()
+                .map(|e| [12, 34, 56].map(|t| Band::new(px, &e.point, t)))
+                .collect(),
+            last: 0,
+        }
+    }
+    // Return the observed lane, activity and two bounded support points.
+    // Stationary or stale evidence cannot generate a target.
+    pub(super) fn observe(&mut self, px: &[u8], stamp: u64) -> [u16; 6] {
+        let reset = stamp.saturating_sub(self.last) > 16_000_000;
+        self.last = stamp;
+        let mut fronts = [Front::default(); 9];
+        let mut count = 0;
+        for (lane, bands) in self.bands.iter_mut().take(3).enumerate() {
+            for band in bands {
+                if reset {
+                    band.signal.fill(0)
+                }
+                let level = band.update(px);
+                if level >= 12 {
+                    fronts[count] = Front {
+                        lane: lane as u16 + 1,
+                        level,
+                        center: band.center,
+                    };
+                    count += 1;
+                }
+            }
+        }
+        let Some((front, [a, b])) = support_point(&fronts[..count], self.radius, 0.30) else {
+            return [0; 6];
+        };
+        let [c, d] = point(front.center, self.radius, 0.56);
+        [front.lane, front.level, a, b, c, d]
+    }
+}
+
+// A small two-choice comparison for the same lead inventory and observed
+// formation. The owner sends only completed numeric observations from this
+// exact controller. No field coordinates or outcomes for unplayed choices.
+pub(super) fn timing(rows: &str, deck: u8, stock: u16, groups: usize) -> [u32; 3] {
+    if deck & 15 != 15 || rows.is_empty() || rows.len() > 2048 || !rows.is_ascii() {
+        return [0; 3];
+    }
+    let mut count = [0u32; 2];
+    let mut sum = [0u32; 2];
+    for (n, item) in rows.split(';').enumerate() {
+        if n >= 96 {
+            return [0; 3];
+        }
+        let mut values = item.split(',');
+        let mut read = || {
+            values.next().and_then(|v| {
+                if v.is_empty() || v.len() > 3 || !v.bytes().all(|i| i.is_ascii_digit()) {
+                    None
+                } else {
+                    v.parse::<u32>().ok()
+                }
+            })
+        };
+        let (Some(mask), Some(lead), Some(lanes), Some(variant), Some(score)) =
+            (read(), read(), read(), read(), read())
+        else {
+            return [0; 3];
+        };
+        if values.next().is_some()
+            || !matches!(mask, 15 | 31)
+            || !(8..=60).contains(&lead)
+            || !(1..=3).contains(&lanes)
+            || variant > 1
+            || score > 100
+        {
+            return [0; 3];
+        }
+        if mask != u32::from(deck) || lead != u32::from(stock) || lanes as usize != groups {
+            continue;
+        }
+        count[variant as usize] += 1;
+        sum[variant as usize] += score;
+    }
+    // Balance early observations. A modest difference on unrelated maps
+    // should not lock in a single timing after one high score.
+    let [a, b] = count;
+    let fallback = u32::from(a > b);
+    let pick = if a.min(b) < 3 {
+        fallback
+    } else {
+        let gap = i64::from(sum[1] * a) - i64::from(sum[0] * b);
+        if gap.abs() < i64::from(6 * a * b) {
+            fallback
+        } else {
+            u32::from(gap > 0)
+        }
+    };
+    [pick, a, b]
+}
+
+#[test]
+fn compare_only_completed_matching_timings() {
+    let choose = |s: &str| timing(s, 31, 17, 2);
+    assert_eq!(choose(""), [0, 0, 0]);
+    assert_eq!(choose("31,17,1,0,90;15,17,2,0,70;31,16,2,0,70"), [0, 0, 0]);
+    assert_eq!(choose("31,17,2,0,37"), [1, 1, 0]);
+    assert_eq!(choose("31,17,2,0,37;31,17,2,1,102"), [0, 0, 0]);
+    let right = "31,17,2,0,10;31,17,2,1,45;31,17,2,0,40;31,17,2,1,60;31,17,2,0,25;31,17,2,1,79";
+    assert_eq!(choose(right), [1, 3, 3]);
+    assert_eq!(
+        choose(
+            &right
+                .replace(",1,", ",0,")
+                .replace(",0,10", ",1,10")
+                .replace(",0,40", ",1,40")
+                .replace(",0,25", ",1,25")
+        ),
+        [0, 3, 3]
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn concentrate_only_on_bound_shoulders() {
+        let a = [480, 80, 480, 120, 99, 19];
+        let l = [377, 81, 377, 122, 98, 19];
+        let r = [577, 76, 577, 117, 99, 19];
+        let far = [490, 400, 490, 360, 98, 19];
+        let mut route = vec![
+            Entry { point: a, units: 9 },
+            Entry {
+                point: far,
+                units: 4,
+            },
+        ];
+        funnel(&mut route, &[a, l, r, far], &[a, l, far]);
+        assert_eq!(route.len(), 2);
+        assert_eq!(route[0].units, 11);
+        assert_eq!(route[1].point, l);
+        assert_eq!(route[1].units, 2);
+        funnel(&mut route, &[a, l, r, far], &[a, l, r, far]);
+        assert_eq!(route.len(), 3);
+        assert_eq!(route.iter().map(|e| e.units).sum::<u16>(), 13);
+        assert_eq!(route[0].point, a);
+    }
+    #[test]
+    fn support_requires_sustained_local_changes() {
+        let mut px = vec![0; super::super::BYTES];
+        let mut a = Advance::new(
+            &px,
+            &[Entry {
+                point: [530, 91, 530, 134, 96, 17],
+                units: 9,
+            }],
+            64,
+        );
+        let [cx, cy] = a.bands[0][1].center.map(usize::from);
+        let paint = |px: &mut [u8], v: u8| {
+            for y in cy - 14..=cy + 14 {
+                for x in cx - 16..cx + 16 {
+                    px[4 * (y * W + x)..4 * (y * W + x) + 3].fill(v);
+                }
+            }
+        };
+        paint(&mut px, 245);
+        assert_eq!(a.observe(&px, 200_000), [0; 6]);
+        for i in 2..6 {
+            assert_eq!(a.observe(&px, i * 200_000), [0; 6]);
+        }
+        for (i, v) in [95, 235, 88, 213].into_iter().enumerate() {
+            paint(&mut px, v);
+            let out = a.observe(&px, 2_000_000 + i as u64 * 200_000);
+            if i >= 2 {
+                assert_eq!(out[0], 1);
+                assert!(out[1] > 15 && out[4] < out[2] && out[5] > out[3]);
+            }
+        }
+        assert_eq!(a.observe(&px, 20_000_000), [0; 6]);
+    }
+    #[test]
+    fn unrelated_cards_do_not_form_a_deck() {
+        let px = vec![80; super::super::BYTES];
+        assert_eq!(roster(&px), 0);
+        assert_eq!(Deck::default().flags(), 0);
+    }
+}

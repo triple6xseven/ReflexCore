@@ -184,7 +184,7 @@ internal static class GameXProfile
             {
                 update.Profile = profile;
                 report(update);
-            }, file);
+            }, file, profile);
         }
         finally { exclusive.ReleaseMutex(); }
     }
@@ -210,12 +210,20 @@ internal static class GameXProfile
     }
 
     static GameXUpdate Request(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
-        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report, FileStream verified)
+        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report, FileStream verified, string profile)
     {
         var token = id.ToString("N");
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ReflexCore.GameX." + token, out var created);
         if (!created) throw new InvalidDataException();
         var start = WorkerStart(root, verified);
+        start.EnvironmentVariables.Remove("REFLEX_GAME_X_AIR");
+        start.EnvironmentVariables.Remove("REFLEX_GAME_X_FLIGHT");
+        if (action is GameXAction.Random or GameXAction.Here)
+        {
+            start.EnvironmentVariables["REFLEX_GAME_X_FLIGHT"] = "1";
+            string examples = VillageRecord.CompletedAirRuns(VillageRecord.Location, profile);
+            if (examples.Length > 0) start.EnvironmentVariables["REFLEX_GAME_X_AIR"] = examples;
+        }
         cancel.ThrowIfCancellationRequested();
         var owner = new VisionWorker(start);
         using var child = owner.Child;
@@ -275,6 +283,7 @@ internal sealed class GameXUpdate
 {
     internal string Kind, Text, Profile;
     internal int[] Numbers;
+    internal VillageContract.Area Zone;
     internal int[][] Map;
     internal int Exercise;
     // Local to the strict decoder. A worker cannot request that Studio open Scout.

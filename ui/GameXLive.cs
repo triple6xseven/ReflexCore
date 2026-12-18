@@ -53,6 +53,7 @@ public sealed partial class StudioWindow
             display = new LiveWindow(this);
             display.Closed += (_, _) => display = null;
             display.Map.Show(map.Rows);
+            display.Map.Zones = map.Zones;
             display.ShowCosts(costs, selected);
             display.Present(presentation);
             display.Show();
@@ -170,6 +171,9 @@ public sealed partial class StudioWindow
                 var diagram = new Viewbox { Child = Map, MaxHeight = 244, Stretch = Stretch.Uniform };
                 diagram.SetBinding(VisibilityProperty, new Binding("Visibility") { Source = view.diagram });
                 Space(body, diagram, 8);
+                var effects = Mirror(view.effects, 13, "Accent2");
+                effects.SetBinding(VisibilityProperty, new Binding("Visibility") { Source = view.effects });
+                Space(body, effects, 3);
                 var filters = new WrapPanel();
                 filters.Children.Add(Switch("Edge", true, on => { Map.Edge = on; Map.InvalidateVisual(); }));
                 filters.Children.Add(Switch("Targets", true, on => { Map.Targets = on; Map.InvalidateVisual(); }));

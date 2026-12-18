@@ -51,6 +51,26 @@ public sealed partial class StudioWindow
         readonly TextBlock plan = Detail("", 14);
         readonly TextBlock outcome = Heading("No score yet", 18);
         readonly TextBlock timing = Detail("");
+        readonly TextBlock effects = Detail("");
+        readonly List<VillageContract.Area> casts = new(2);
+
+        void RefreshZones(bool clear = false)
+        {
+            if (casts.Count == 0) return;
+            long now = Stopwatch.GetTimestamp();
+            if (clear) casts.Clear();
+            else casts.RemoveAll(z => z.Seconds(now) == 0);
+            effects.Visibility = casts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            effects.Text = casts.Count == 0 ? "" : "Estimated · 5 tiles · " +
+                string.Join(" · ", casts.Select(z => z.Label(now)));
+            map.Zones = casts;
+            map.InvalidateVisual();
+            if (display?.Reviewing == false)
+            {
+                display.Map.Zones = casts;
+                display.Map.InvalidateVisual();
+            }
+        }
         readonly TextBlock history = Detail("");
         readonly TextBlock summary = Detail("");
         readonly TextBlock signal = Detail("", 12);
@@ -104,14 +124,14 @@ public sealed partial class StudioWindow
             random = studio.LivingButton("Random village", () => Start(GameXAction.Random), true);
             random.Margin = new Thickness(0, 0, 8, 5);
             random.Visibility = Visibility.Collapsed;
-            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and the displayed in-game gold. Rust selects entries and checks the remaining units.";
+            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Rust plans the entry and checks available support.";
             AutomationProperties.SetAutomationId(random, "Random village");
             AutomationProperties.SetHelpText(random, (string)random.ToolTip);
             startBar.Children.Add(random);
             here = studio.LivingButton("Fight here", () => Start(GameXAction.Here));
             here.Margin = random.Margin;
             here.Visibility = Visibility.Collapsed;
-            here.ToolTip = "Scan the battlefield already open in the private simulator and deploy the first troop stack. Never searches for another village.";
+            here.ToolTip = "Use the field already open in the private simulator. Add support only for a recognized army. No new search.";
             AutomationProperties.SetAutomationId(here, "Fight here");
             AutomationProperties.SetHelpText(here, (string)here.ToolTip);
             startBar.Children.Add(here);
@@ -157,7 +177,7 @@ public sealed partial class StudioWindow
             training.Content = practicePanel;
             content.Children.Add(training);
             var reviewPanel = new StackPanel();
-            reviewPanel.Children.Add(Detail("Watch in Oracle opens a live analysis of your own play. Check six frames ends after one sample. Neither sends game input.", 12));
+            reviewPanel.Children.Add(Detail("Watch in Oracle follows your play. Check six frames takes a short sample. Both are read-only.", 12));
             Space(reviewPanel, tools, 6);
             analysis.Content = reviewPanel;
             Space(content, analysis, 5);
@@ -185,6 +205,9 @@ public sealed partial class StudioWindow
             observed.Children.Add(diagram);
             legend.Visibility = Visibility.Collapsed;
             observed.Children.Add(legend);
+            effects.Visibility = Visibility.Collapsed;
+            effects.ToolTip = "Estimated from confirmed inventory use and reference durations. A dashed ring requires a stable map scale.";
+            Space(observed, effects, 3);
             Space(observed, steps, 5);
             Space(observed, earlier, 3);
             tryAdjustment = studio.LivingButton("Try Auto-adjust", () => OpenReview(true));
@@ -378,7 +401,7 @@ public sealed partial class StudioWindow
             {
                 screen.Text = "Waiting for a field";
                 steps.Text = "The map shows the red boundary, targets and selected entries once a plan is ready.";
-                plan.Text = "Rust reads the first troop stack and checks its count after each order.";
+                plan.Text = "Rust checks the leading stack. A matched air army can add balloons, archers and spells.";
             }
             state.Text = windows.SelectedItem == null ? "Choose a game window." :
                 privateMode && here.Visibility == Visibility.Visible ?
@@ -703,6 +726,7 @@ public sealed partial class StudioWindow
                         forecast.Expire(clock.ElapsedMilliseconds);
                         earlier.Text = forecast.Text;
                     }
+                    RefreshZones();
                     stop.Content = $"Stop  {clock.Elapsed.Minutes}:{clock.Elapsed.Seconds:00}";
                     if (lastEvent >= 0)
                         signal.Text = $"Last event   {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago" +
@@ -766,12 +790,23 @@ public sealed partial class StudioWindow
                             plan.Text = update.Text;
                             studio.logs.Record(OperationalEvent.GameXRanked, id);
                             break;
+                        case "flight": plan.Text += "\n" + update.Text; break;
+                        case "aid":
+                            timing.Text = record.SupportStatus;
+                            if (update.Zone != null)
+                            {
+                                casts.Add(update.Zone);
+                                RefreshZones();
+                            }
+                            break;
                         case "label": summary.Text = update.Text; break;
                         case "deployed":
                             summary.Text = update.Text;
                             if (!outcome.Text.Contains("%")) outcome.Text = v[1] == 0 ? "First stack deployed" : "Deploying";
                             break;
-                        case "reinforced": case "monitor": timing.Text = update.Text; break;
+                        case "reinforced": case "monitor":
+                            timing.Text = record.SupportStatus.Length == 0 ? update.Text : record.SupportStatus;
+                            break;
                         case "meter": outcome.Text = update.Text; break;
                     }
                     if (update.Kind is "response" or "deployed" or "meter")
@@ -882,6 +917,7 @@ public sealed partial class StudioWindow
             finally
             {
                 elapsed.Stop();
+                RefreshZones(true);
                 var reading = operation.Reading;
                 signal.Text = $"Session ended   ·   {clock.Elapsed.TotalSeconds:0.0}s";
                 stop.Content = "Stop";
@@ -955,6 +991,7 @@ public sealed partial class StudioWindow
         FieldStudy.Adjustment split;
         internal int[][] Rows => rows;
         internal bool Edge = true, Targets = true, Entries = true;
+        internal IReadOnlyList<VillageContract.Area> Zones = Array.Empty<VillageContract.Area>();
         internal void ShowPlan(FieldStudy.Adjustment value)
         {
             Show(value.Map);
@@ -992,6 +1029,25 @@ public sealed partial class StudioWindow
                 }
                 if (Entries && Has(3)) dc.DrawEllipse(active, Has(4) ? mark : null, center, Has(4) ? 4.7 : 2.4, Has(4) ? 4.7 : 2.4);
                 else if ((!Edge || !Has(1)) && (!Targets || !Has(2))) dc.DrawEllipse(faint, null, center, .45, .45);
+            }
+            // Use the same normalized origin and scale as the map bins.
+            // At unknown zoom leave the ring off and keep the timer visible.
+            if (rows != null && Zones.Count != 0 && split == null)
+            {
+                dc.PushClip(new RectangleGeometry(new Rect(0, 0, Width, Height)));
+                foreach (var zone in Zones)
+                {
+                    if (zone.Radius == 0 || zone.Seconds(Stopwatch.GetTimestamp()) <= 0) continue;
+                    const double scale = 11.0 / 25;
+                    double radius = scale * zone.Radius;
+                    var center = new Point((zone.X - 100) * scale, (zone.Y - 40) * scale);
+                    var color = zone.Role == 3 ? Color.FromRgb(215, 128, 255) : Color.FromRgb(255, 202, 71);
+                    var ring = new SolidColorBrush(color);
+                    var line = new Pen(ring, 1.8) { DashStyle = DashStyles.Dash };
+                    dc.DrawEllipse(new SolidColorBrush(color) { Opacity = 0.18 }, line, center, radius, 0.75 * radius);
+                    dc.DrawEllipse(ring, null, center, 2.4, 2.4);
+                }
+                dc.Pop();
             }
             if (!Entries || split == null) return;
             var font = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);

@@ -37,6 +37,13 @@ internal sealed class PracticePresentation
                 Status = $"Private village  ·  {v[2]:N0} candidates";
                 Comparison = update.Text;
                 break;
+            case "flight":
+                Comparison = update.Text;
+                break;
+            case "aid":
+                Stage = 2;
+                Status = update.Text;
+                break;
             case "label":
                 Stage = 2;
                 Status = update.Text;

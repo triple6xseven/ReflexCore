@@ -14,6 +14,28 @@ internal sealed class VillageContract
     int[] header;
     bool searching, ready, revised, watching, final;
     bool reconnecting, resumed;
+    int air, reported;
+
+    // Live overlay only. A reduced card count proves consumption. It
+    // cannot establish pixel coverage, buffs, healing or damage credit.
+    internal sealed class Area
+    {
+        internal readonly int Role, X, Y, Radius;
+        readonly long received = System.Diagnostics.Stopwatch.GetTimestamp();
+        readonly int remaining;
+        internal Area(int[] v)
+        {
+            Role = v[0];
+            X = v[2];
+            Y = v[3];
+            Radius = v[4];
+            remaining = 1000 * v[6] - v[5];
+        }
+        internal int Seconds(long now) => (int)Math.Max(0, Math.Ceiling(remaining / 1000.0 -
+            Math.Max(0, now - received) / (double)System.Diagnostics.Stopwatch.Frequency));
+        internal string Label(long now) => (Role == 3 ? "Rage" : "Heal") + $" {Seconds(now)}s" +
+            (Radius == 0 ? " (zoom unknown)" : "");
+    }
     int changes;
     readonly GameXAction? request;
 
@@ -101,6 +123,28 @@ internal sealed class VillageContract
                     Text = $"Rust  ·  Entry groups {groups}  ·  {stock - reserve} opening units  ·  {reserve} in reserve" };
                 diagram = null;
                 return board;
+            case "flight" when ready && !watching && spent == 0 && changes == 0 && air == 0 &&
+                stock >= 8 && Args(31, 1, 96, 96) && (v[0] & 7) == 7 && v[2] + v[3] <= 96 &&
+                ((v[0] & 8) != 0 || v[1] + v[2] + v[3] == 0):
+                air = v[0];
+                var timing = (air & 8) == 0 ? "No boost identified" :
+                    (v[1] == 0 ? "Early boost" : "Later boost") + $" · {v[2] + v[3]} comparable results";
+                return Event($"Air formation · {timing}");
+            case "aid" when ready && !watching && air != 0 &&
+                (Args(4, 2) || Args(4, 1, 752, 405, 130, 17999, 18) && v[0] >= 3 && v[1] == 1 &&
+                    v[2] >= 208 && v[3] >= 70 && (v[4] == 0 || v[4] >= 35) &&
+                    v[6] == (v[0] == 3 ? 18 : 12) && v[5] < 1000 * v[6]) && v[0] >= 1 &&
+                (air & (1 << v[0])) != 0 && (reported & (1 << v[0])) == 0 &&
+                (v[1] == 0 || spent > 0 && changes == 0) && (v[0] <= 2 || v[1] <= 1):
+                reported |= 1 << v[0];
+                var role = v[0] switch { 1 => "Balloons", 2 => "Archers", 3 => "Rage", _ => "Heal" };
+                var aid = Event(v[1] == 0 ? $"{role} · No confirmed use" : $"{role} · {v[1]} confirmed");
+                if (v.Length == 7)
+                {
+                    aid.Zone = new Area(v);
+                    aid.Numbers = new[] { v[0], v[1] };
+                }
+                return aid;
             case "label" when ready && !watching && Args() && changes < 3 && spent + changes + 1 < stock:
                 changes++;
                 return Event($"Counter changed  ·  Rechecking digits  ·  Last confirmed {stock - spent} of {stock}");
@@ -113,7 +157,7 @@ internal sealed class VillageContract
                 revised = true;
                 return Event($"Reserve  ·  {v[1]} toward entry {v[0]}  ·  " +
                     (v[2] == 101 ? "No damage reading" : $"Observed damage {v[2]}%"));
-            case "reinforced" when spent > 0 && !watching && Args(24) && v[0] > support:
+            case "reinforced" when air == 0 && spent > 0 && !watching && Args(24) && v[0] > support:
                 support = v[0];
                 return Event($"Support cards changed  ·  {support}");
             case "monitor" when spent > 0 && !watching && Args():

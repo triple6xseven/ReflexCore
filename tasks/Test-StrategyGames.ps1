@@ -65,6 +65,29 @@ Assert-Rejection { Send-Receipt $here 'label' }
 Assert-Rejection { Send-Receipt $here 'response 1 16 101' }
 Assert-Rejection { Send-Receipt $here 'deployed 4 13' }
 Send-Receipt $here 'deployed 5 12'|Out-Null
+$air=New-VillageRequest
+foreach($y in 0..15){Send-Receipt $air "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+foreach($bad in 'flight 3 0 0 0','flight 31 2 0 0','flight 31 0 96 1','flight 7 1 1 0','aid 3 1'){
+    Assert-Rejection { Send-Receipt $air $bad }
+}
+Send-Receipt $air 'flight 15 1 1 0'|Out-Null
+Assert-Rejection { Send-Receipt $air 'flight 31 1 1 0' }
+Assert-Rejection { Send-Receipt $air 'aid 1 1' }
+Send-Receipt $air 'deployed 5 12'|Out-Null
+Assert-Rejection { Send-Receipt $air 'aid 4 1' }
+Assert-Rejection { Send-Receipt $air 'aid 3 2' }
+foreach($bad in 'aid 3 0 360 270 57 411 18','aid 3 1 199 270 57 411 18','aid 3 1 360 270 131 411 18',
+ 'aid 3 1 360 270 57 18000 18','aid 3 1 360 270 57 411 12','aid 2 1 360 270 57 400 12'){
+    Assert-Rejection { Send-Receipt $air $bad }
+}
+$cast=Send-Receipt $air 'aid 3 1 360 270 57 411 18'
+$zone=$cast.GetType().GetField('Zone',$instance).GetValue($cast)
+if(!$zone -or $cast.GetType().GetField('Numbers',$instance).GetValue($cast).Count -ne 2){throw 'Live projection leaked into history.'}
+$seconds=$zone.GetType().GetMethod('Seconds',$instance)
+$start=$zone.GetType().GetField('received',$instance).GetValue($zone)
+if($seconds.Invoke($zone,@([long]$start)) -ne 18 -or
+   $seconds.Invoke($zone,@([long]($start+[Diagnostics.Stopwatch]::Frequency*18))) -ne 0){throw 'Stale projection.'}
+Assert-Rejection { Send-Receipt $air 'aid 3 1' }
 $privateRequest=New-VillageRequest
 Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 16' }
 foreach($y in 0..15){
@@ -355,6 +378,26 @@ try{
     $vm.GetMethod('Save',$instance).Invoke($attached,@($vp,30))
     $restored=$vm.GetMethod('Summary',$static).Invoke($null,@($vp))
     if($restored -notlike '*Current field*' -or $restored -notlike '*71%*'){throw 'Mixed village history failed to replay.'}
+    # Reuse a timing only after both the cast and the independent final are present.
+    $learn=$vm.GetMethod('CompletedAirRuns',$static)
+    if($learn.Invoke($null,@($vp,('F'*24)))){throw 'History without a cast was admitted.'}
+    foreach($case in @('no-cast','no-result','stopped','complete')){
+        $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
+        $session=New-Request Random
+        $contract.GetProperty('NativeOnly',$instance).SetValue($session,$true)
+        $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','aid 1 2',$(if($case -eq 'no-cast'){'aid 3 0'}else{'aid 3 1'}),
+            'deployed 13 4','response 1 4 21','deployed 17 0','aid 4 1','aid 2 2','monitor','meter 24')
+        if($case -ne 'no-result'){$events+='villageScore 1 53'}
+        foreach($part in $events){
+            $change=Send-Receipt $session $part
+            if($change){$vm.GetMethod('Observe',$instance).Invoke($row,@($change,$clock))}
+        }
+        $vm.GetMethod('Save',$instance).Invoke($row,@($vp,$(if($case -eq 'stopped'){5}else{0})))
+    }
+    if($learn.Invoke($null,@($vp,('F'*24))) -cne '31,17,2,1,53' -or
+       $learn.Invoke($null,@($vp,('B'*24))) -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notlike '*Rage 1*'){
+        throw 'Training comparison crossed a result or profile boundary.'
+    }
     [IO.File]::Delete($vp)
     for($i=0;$i -lt 21;$i++){
         $item=[Activator]::CreateInstance($state,$true)

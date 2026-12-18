@@ -1199,17 +1199,21 @@ function Reset-ResultCapture([bool]$restore){
 }
 # Only dismiss a fully identified army review when the requested goal is solo practice.
 # Its green action belongs to a different flow. It is evidence only.
-function Read-ArmyPanel([byte[]]$px){
+function Read-ArmyPanel([byte[]]$px,[switch]$Editor){
  $close=[RegionReader]::Colors($px,865,59,31,31)
  if($close[6] -lt 410 -or $close[2] -lt 62 -or $close[5] -lt 95){return $false}
  $cta=[RegionReader]::Colors($px,724,428,174,55)
- if($cta[4] -lt 2300 -or $cta[2] -lt 250){return $false}
+ if($cta[2] -lt 250){return $false}
+ if($Editor){
+   if($cta[4] -gt 100 -or $cta[5] -lt 1400){return $false}
+ }elseif($cta[4] -lt 2300){return $false}
  $active=@(Read-LocalRegion $px 163 52 122 40 3 182)
  if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
  $adjacent=@(Read-LocalRegion $px 365 48 218 49 3 182)
  if(!(Match-Anchor $adjacent 'saved' @(452,78) 6) -or !(Match-Anchor $adjacent 'recipes' @(502,78) 6)){return $false}
- $green=@(Read-LocalRegion $px 724 428 174 55 3 182)
- return [bool](Match-Anchor $green 'attack' @(824,457) 6)
+ $label=@(Read-LocalRegion $px 724 428 174 55 3 182)
+ if($Editor){return [bool](Match-Anchor $label 'battle' @(828,459) 6)}
+ return [bool](Match-Anchor $label 'attack' @(824,457) 6)
 }
 # V19 moved both controls. Never read a dimmed background as the active home.
 function Resolve-HomeBar([byte[]]$px){
@@ -2383,6 +2387,19 @@ function Enter-PrivateArmy {
    New-Observation
    if(Read-ArmyPanel $report.snapshot){return}
    if(!$matchSent){
+    # The gray button in Edit Army returns to the chooser. It cannot
+    # serve as the green confirmation for the current ordinary match.
+    if(!$homeSent -and (Read-ArmyPanel $report.snapshot -Editor)){
+     Check-Peer
+     Confirm-Private
+     New-Observation
+     if(!(Read-ArmyPanel $report.snapshot -Editor)){throw 'Army editor changed'}
+     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
+     $homeSent=$true
+     Emit 'navigation 1'
+     if($cancel.WaitOne(480)){Check-Stop}
+     continue
+    }
     if(!$homeSent -and (Resolve-HomeBar $report.snapshot)){
      Check-Peer
      Confirm-Private
@@ -2579,7 +2596,7 @@ function Get-CurrentStack([int]$step=3) {
 function Select-LeadCard {
  $phase.state=32
  $prior=Get-CurrentStack
- if(!$prior.card -or (Read-Stack $prior) -ne $battle.stock){$phase.state=31;throw 'Changed inventory'}
+ if(!$prior.card -or (Read-Stack $prior) -ne $battle.left){$phase.state=31;throw 'Changed inventory'}
  if($prior.stroke -lt 74){Send-PrivateChoice $prior.x $prior.y $true}
  $seen=0
  for($i=0;$i -lt 12;$i++){
@@ -2665,6 +2682,169 @@ function Send-Formation($entry,[int]$count) {
    if($battle.left -ne $expected){throw 'No matching stock drop'}
  }
 }
+# Additional cards are optional. A role needs a matched portrait and an
+# independently read quantity before switching. Never repeat an unconfirmed
+# order. An absent support read cannot consume any of the leading stock.
+function Read-SupportCard([int]$step) {
+ New-Observation
+ Check-PrivateField
+ $card=Read-Survey $step
+ if(!$card.aligned -or !$card.card -or $card.dim -or $card.y -lt 464 -or $card.y -ge 528){return $null}
+ return $card
+}
+function Read-Front([int]$step) {
+ # Reacquire after a slow inventory read. Discard gaps in the native
+ # observer. Only fresh activity can justify a new position.
+ for($try=0;$try -lt 4;$try++){
+    if($try -gt 0 -and $cancel.WaitOne(70)){Check-Stop}
+    New-Observation
+    Check-PrivateField
+    $sample=Read-Survey 3
+    $v=$sample.front
+    if($v.Count -ne 6 -or $v[0] -lt 1 -or $v[0] -gt $battle.plan.plan.Count -or $v[1] -lt 12){continue}
+    $i=if($step -eq 10){2}else{4}
+    if($v[$i] -lt 208 -or $v[$i] -gt 752 -or $v[$i+1] -lt 70 -or $v[$i+1] -gt 405){continue}
+    return @{lane=$v[0];x=$v[$i];y=$v[$i+1]}
+ }
+ return $null
+}
+function Send-Support([int]$step,$entry,[int]$limit) {
+ if($step -lt 8 -or $step -gt 11 -or $limit -lt 1 -or $limit -gt 2){throw 'Unknown role'}
+ if(!($battle.plan.deck -band (2 -shl ($step-8))) -or $battle.confirmed -ne $battle.left -or
+    $battle.confirmed -eq $battle.stock -or $battle.closed.ContainsKey($step) -or
+    [ReflexCore.SharedControl.OraclePointer]::TapsLeft() -lt $battle.left+$limit+3){return}
+ $phase.state=32
+ Confirm-Private
+ Check-Peer
+ $spell=$step -ge 10
+ if($spell){
+   $place=Read-Front $step
+   if(!$place){return}
+ }else{
+   if(!$entry -or $entry.Count -ne 3){throw 'Missing entry'}
+   $place=@{x=$entry[0];y=$entry[1]}
+ }
+ $card=Read-SupportCard $step
+ if(!$card){return}
+ $stock=Read-Stack $card
+ if($stock -lt 1 -or $stock -gt 8){return}
+ $check=Read-SupportCard $step
+ if(!$check -or [math]::Abs($check.x-$card.x) -gt 4 -or (Read-Stack $check) -ne $stock){return}
+ $battle.closed[$step]=$true
+ if($check.stroke -lt 74){Send-PrivateChoice $check.x $check.y $true}
+ $battle.reselect=$true
+ $hits=0
+ for($i=0;$i -lt 9;$i++){
+   if($cancel.WaitOne(55)){Check-Stop}
+   $selected=Read-SupportCard $step
+   if($selected -and $selected.stroke -ge 74 -and (Read-Stack $selected) -eq $stock){$hits++}else{$hits=0}
+   if($hits -ge 2){break}
+ }
+ if($hits -lt 2){return}
+ for($n=0;$n -lt [Math]::Min($limit,$stock);$n++){
+   if($spell){
+      # Never land a spell on a stale point after selecting the card.
+      $fresh=Read-Front $step
+      if(!$fresh -or $fresh.lane -ne $place.lane -or
+         [Math]::Abs($fresh.x-$place.x)+[Math]::Abs($fresh.y-$place.y) -gt 98){return}
+      $place=$fresh
+   }
+   $ready=Read-SupportCard $step
+   if(!$ready -or $ready.stroke -lt 74 -or (Read-Stack $ready) -ne $stock-$n){return}
+   $before=$report.seq
+   $sentAt=$battle.clock.ElapsedMilliseconds
+   Send-PrivateChoice $place.x $place.y $false
+   $expected=$stock-$n-1
+   $hits=0
+   for($k=0;$k -lt 12;$k++){
+      if($cancel.WaitOne(60)){Check-Stop}
+      New-Observation
+      Check-PrivateField
+      $after=Read-Survey $step
+      if($report.seq -le $before){throw 'Stale readback'}
+      $changed=if(!$expected){[bool]$after.dim}else{
+        $after.aligned -and $after.card -and $after.stroke -ge 74 -and (Read-Stack $after) -eq $expected
+      }
+      if($changed){$hits++}else{$hits=0}
+      if($hits -ge 3){break}
+   }
+   if($hits -lt 3){return}
+   $battle.support++
+   if($spell){
+      # Stock is confirmed. The effect itself remains a time-limited
+      # projection. Keep the original dispatch time, not the OCR time.
+      $seconds=if($step -eq 10){18}else{12}
+      $battle.zone=@{x=$place.x;y=$place.y;radius=[int]$battle.plan.radius;at=$sentAt;seconds=$seconds}
+   }
+   if($env:REFLEX_GAME_X_FLIGHT -cne '1'){Emit ('reinforced '+$battle.support)}
+   Observe-VillageDamage
+ }
+}
+function Use-Support([int]$step,$entry,[int]$limit) {
+ if(!($battle.plan.deck -band (2 -shl ($step-8)))){return}
+ $was=$battle.support
+ $battle.zone=$null
+ Send-Support $step $entry $limit
+ if($env:REFLEX_GAME_X_FLIGHT -ceq '1'){
+    $fields=@($($step-7),$($battle.support-$was))
+    $zone=$battle.zone
+    if($zone){
+       $age=$battle.clock.ElapsedMilliseconds-$zone.at
+       if($age -ge 0 -and $age -lt 1000*$zone.seconds){
+          $fields+=@($zone.x,$zone.y,$zone.radius,$age,$zone.seconds)
+       }
+    }
+    Emit ('aid '+($fields -join ' '))
+ }
+}
+function Send-Lead($entry,[int]$count) {
+ if(!$count){return}
+ if($battle.reselect){
+    Select-LeadCard
+    $battle.reselect=$false
+ }
+ Send-Formation $entry $count
+}
+function Send-AirColumn {
+ $routes=$battle.plan.plan
+ $main=$routes[0]
+ $timing=$battle.plan.choice
+ if($timing.Count -ne 3 -or $timing[0] -notin @(0,1) -or $timing[1]+$timing[2] -gt 96){throw 'Unknown formation choice'}
+ if($env:REFLEX_GAME_X_FLIGHT -ceq '1'){ Emit ('flight '+$battle.plan.deck+' '+($timing -join ' ')) }
+ $battle.closed=@{}
+ $battle.support=0
+ $battle.reselect=$false
+ # Open the two shoulders before the central wave. With a single
+ # measured entry, the first pair leads instead.
+ $opening=0
+ for($i=1;$i -lt $routes.Count;$i++){
+   Send-Lead $routes[$i] $routes[$i][2]
+   $opening+=$routes[$i][2]
+ }
+ $sent=0
+ if(!$opening){
+    $sent=[Math]::Min(2,[int]$main[2])
+    Send-Lead $main $sent
+ }
+ Use-Support 8 $main 2
+ $left=[int]$main[2]-$sent
+ if($left -gt 0){
+    $vanguard=[Math]::Min(5,$left)
+    Send-Lead $main $vanguard
+    $left-=$vanguard
+ }
+ if(!$timing[0]){Use-Support 10 $null 1}
+ Send-Lead $main $left
+ if($timing[0]){Use-Support 10 $null 1}
+ if($battle.left -gt 0){
+    if($battle.reselect){Select-LeadCard;$battle.reselect=$false}
+    Follow-Reserve
+ }
+ if(!$battle.left){
+    Use-Support 11 $null 1
+    Use-Support 9 $routes[$routes.Count-1] 2
+ }
+}
 function Follow-Reserve {
  # Revisit the lanes on later frames. Discard the first comparison with
  # deployment and each lane's single largest flash. Only change the lead
@@ -2702,6 +2882,24 @@ function Follow-Reserve {
  if($battle.confirmed -eq $battle.left){Emit ('response '+($lead+1)+' '+$battle.left+' '+$progress)}
  Send-Formation $battle.plan.plan[$lead] $battle.left
 }
+function Read-VillageTotal([byte[]]$pixels){
+ # The green glyph mask can lose the percent sign over a dark backdrop.
+ # Only accept a centered total. Two alternate scales must agree if the
+ # primary green reading fails. Bound the fallback to the end panel.
+ $value=-1
+ foreach($box in @(@(425,74,105,27,4,0),@(409,72,153,52,4,0),@(431,73,97,32,3,95),@(411,75,134,25,4,105))){
+   $hits=@(Read-LocalRegion $pixels $box[0] $box[1] $box[2] $box[3] $box[4] $box[5] |Where-Object {
+     $_.label -cmatch '^([0-9]|[1-9][0-9]|100)%$' -and $_.y -ge 75 -and $_.y -le 84 -and
+     [Math]::Abs(2*$_.x+$_.width-960) -le 20 -and $_.height -ge 10 -and $_.height -le 22
+   })
+   if($hits.Count -gt 1){return -1}
+   if($hits.Count -eq 0){continue}
+   $total=[int]($hits[0].label.TrimEnd('%'))
+   if($box[5] -eq 0 -or $value -eq $total){return $total}
+   $value=$total
+ }
+ return -1
+}
 function Wait-PrivateOutcome {
  [ReflexCore.SharedControl.OraclePointer]::DisarmPointer()
  if($battle.confirmed -eq $battle.stock){$phase.state=33;throw 'No numeric readback'}
@@ -2718,14 +2916,10 @@ function Wait-PrivateOutcome {
    if(++$miss -gt 32){break}
    $panel=$report.Outcome()
    if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){continue}
-   $labels=@(
-    Read-LocalRegion $report.snapshot 350 334 260 155 4 230
-    $score=@(Read-LocalRegion $report.snapshot 425 74 105 27 4 0)
-    if(@($score|Where-Object {$_.label -cmatch '^[0-9]+%$'}).Count){$score}else{Read-LocalRegion $report.snapshot 409 72 153 52 4 0}
-   )
-   $pct=@($labels|Where-Object {$_.label -cmatch '^([0-9]{1,2}|100)%$'})
-   if($pct.Count -ne 1 -or $labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){continue}
-   $value=[int]($pct[0].label.TrimEnd('%'))
+   $labels=@(Read-LocalRegion $report.snapshot 350 334 260 155 4 230)
+   if($labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){continue}
+   $value=Read-VillageTotal $report.snapshot
+   if($value -lt 0){continue}
    $stars=0;$gap=$false
    foreach($v in $panel[5..7]){
     if($v -ge 60 -and $stars -ge 0 -and !$gap){$stars++}elseif($v -le 24){$gap=$true}else{$stars=-1;break}
@@ -2821,8 +3015,12 @@ function Start-PrivateVillage {
    if($action -ceq 'Here'){Read-OpenField}else{Open-NewField}
    Read-NewVillage
    Select-LeadCard
-   foreach($entry in $battle.plan.plan){Send-Formation $entry $entry[2]}
-   if($battle.left -gt 0){Follow-Reserve}
+   if(($battle.plan.deck -band 7) -eq 7 -and $battle.stock -ge 8){
+      Send-AirColumn
+   }else{
+      foreach($entry in $battle.plan.plan){Send-Formation $entry $entry[2]}
+      if($battle.left -gt 0){Follow-Reserve}
+   }
    Wait-PrivateOutcome
  }finally{Close-Survey}
 }
