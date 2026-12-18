@@ -1,6 +1,11 @@
 ## Unreleased
 
-### 0.7.1 Beta 1
+## 0.7.1 Beta 1
+
+[Windows Setup](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1) · [Installation and verification](docs/WINDOWS-DOWNLOADS.md#windows-beta-1) · [Source](https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a)
+
+- **Project Oracle** brings local window observation, small counters and World State to the Windows download. **Connect Chrome** is available on Overview and Agent.
+- **Strategy Games** can display estimated support areas and remaining time after a confirmed inventory change. The private controller compares overlapping groups and can recover a hard-to-read final percentage using two alternate readings. Game X input still requires a separate private profile.
 
 - **Fight here** starts from a visible, untouched private field. **Random village** still starts a new match. **Practice** and **Watch & review** group the secondary tools. **Watch in Oracle** is the former read-only Scout action.
 - Strategy Games now tracks changes to the first troop counter across frames, checks the reserve against observed entries and reads the private result separately from the live meter.

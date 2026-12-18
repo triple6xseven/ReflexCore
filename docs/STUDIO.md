@@ -4,7 +4,7 @@ On an enrolled private lab PC, **Runtime → [Strategy Games](PROJECT-ORACLE.md#
 
 ## Check a small folder
 
-Open **Agent → Try: Find largest files**. Choose **Browse…** or paste a local folder path, then choose **Check folder**. All files tied for the largest size are included. For empty files or duplicates, type a [supported request](HANDOFF-FOLDER.md#check-one-folder-without-a-model) into **Ask Reflex** and choose **Preview task**. This read-only check supports up to 16 direct files. No indexing, Ollama or network connection is required. [Windows Preview 6](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6) includes this shortcut.
+Open **Agent → Try: Find largest files**. Choose **Browse…** or paste a local folder path, then choose **Check folder**. All files tied for the largest size are included. For empty files or duplicates, type a [supported request](HANDOFF-FOLDER.md#check-one-folder-without-a-model) into **Ask Reflex** and choose **Preview task**. This read-only check supports up to 16 direct files. No indexing, Ollama or network connection is required. [Windows Beta 1](WINDOWS-DOWNLOADS.md#first-tasks-in-beta-1) includes this shortcut.
 
 ## Collect files on Reflex Shelf
 
@@ -25,7 +25,7 @@ The list shows previously observed files. Use **F5** for a fresh list and **Ctrl
 
 Collections expire after 24 hours. An imported file keeps the earlier expiry. Removal of expired records occurs on subsequent access. You can have 16 collections with up to 32 references each. Choose regular files up to 64 MiB on fixed local drives. Folders, links, cloud placeholders and certain protected locations are excluded. The local store requires NTFS. The [native inventory contract](#shelf-for-local-tasks) describes shared limits.
 
-Preview 6 includes Shelf. Collections use local references without a model, an index scan or background transfers. The window does not yet support text, URLs, global shortcuts or pinned retention.
+Beta 1 includes Shelf. Collections use local references without a model, an index scan or background transfers. The window does not yet support text, URLs, global shortcuts or pinned retention.
 
 ### Shelf for local tasks
 
@@ -62,7 +62,7 @@ A local caller can opt in to a reference for a verified conversion and pass the 
 
 ## Convert WebP images
 
-**Preview a Shelf image in Agent** (development builds after Preview 6)
+**Preview a Shelf image in Agent** (Beta 1)
 
 1. In **Agent**, choose **Try: Preview WebP → PNG**. Open **Shelf**, select a single WebP and choose **Add to Batch**.
 2. Leave that one **From Shelf** row in **Reflex Batch**. Choose an existing output folder. Adjust the proposed naming and compression there.
@@ -94,7 +94,7 @@ Find the latest comparison under **File Intelligence → What changed?**. The [D
 
 To check the effect of a conversion, save a checkpoint of the output folder first. Keep verified Batch results on Shelf, refresh the folder and choose [**Match Batch outputs**](FILE-INTELLIGENCE.md#match-batch-outputs). Studio separates matching additions from other changes. Automatic comparisons leave saved results alone.
 
-Start with [Getting Started](WINDOWS-DOWNLOADS.md) for Preview 6. See the [screenshot gallery](SCREENSHOTS.md) for capture revisions and the [capability catalogue](FEATURES.md) for development-only features.
+Start with [Getting Started](WINDOWS-DOWNLOADS.md) for Beta 1. See the [screenshot gallery](SCREENSHOTS.md) for capture revisions and the [capability catalogue](FEATURES.md) for development-only features.
 
 **CS 1.6 & Control** runs the owned loopback lobby in the Play section. Choose **Start local teammate**, open the client, join T or CT and press **H** in the game. Stop and restart stay in the same workspace. Learning shows the server's acknowledged mode and policy. New fits remain inactive pending independent comparison. Vision offers selected-window capture and an optional detached stream. Offline Practice and Shared Control are available from the advanced section. See the [owned lobby qualification](CS16-PLAYABLE-TEAMMATE.md) for tested behavior and limits.
 
@@ -107,8 +107,8 @@ If the player, life, client window or server changes, close the tool and open it
 The primary launcher opens a WPF window at **Overview**. **Agent** and **Queue & History** are native WPF workspaces. The remaining runtime panels and workflow configuration dialogs reuse the existing authorized WinForms handlers in the same process. Appearance and Companion & Widgets retain their native WPF workspaces. The .NET Framework 4.8 host uses the .NET SDK's C# compiler and keeps the original single-instance routing.
 
 - **Overview** shows the local queue state, the current task when present, recent activity and the latest terminal evidence. **Ask Reflex** previews supported folder checks and extension changes before submission.
-- On the development build, **Local queue** opens all tasks. **Approval & readback** selects a pending approval or the latest completed entry, leaving the decision to you. **Paste** inserts a task description. **Enter** previews it, **Shift+Enter** adds a line, and **Ctrl+Z** restores a draft after trying an example.
-- [Connect Chrome](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) appears on **Overview** and at the top of **Agent** in the development build. Paste the private code in the Chrome extension. With a saved pairing, use **Media Hunter → Review Chrome image** in the same place. **Refresh summary** asks Chrome for a current observation. Preview 6 keeps the connection under **Agent → Chrome window summary**.
+- On Beta 1, **Local queue** opens all tasks. **Approval & readback** selects a pending approval or the latest completed entry, leaving the decision to you. **Paste** inserts a task description. **Enter** previews it, **Shift+Enter** adds a line, and **Ctrl+Z** restores a draft after trying an example.
+- [Connect Chrome](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) appears on **Overview** and at the top of **Agent** in Beta 1. Paste the private code in the Chrome extension. With a saved pairing, use **Media Hunter → Review Chrome image** in the same place. **Refresh summary** asks Chrome for a current observation. Preview 6 keeps the connection under **Agent → Chrome window summary**.
 - **Agent** exposes the supported workflow presets and a background execution preference. Foreground Notepad actions require access to the active editor and are disabled in background mode.
 - **Queue & History** filters the local queue and shows the selected task's outcome, verification, and available actions. A verified folder report can still record missing files. Approvals, cancellation, report readback and continuation use the existing queue contract.
 - **Find action** or **Ctrl+K** opens the command palette. **Stop task** stays in the workspace header.

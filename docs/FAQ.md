@@ -1,20 +1,20 @@
 # ReflexCore FAQ
 
-**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe)** · [Add-ons](WINDOWS-DOWNLOADS.md#add-ons) · [Get Media Hunter](CHROME-LOCAL-PAGE.md)
+**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [Add-ons](WINDOWS-DOWNLOADS.md#add-ons) · [Get Media Hunter](CHROME-LOCAL-PAGE.md)
 
-This FAQ covers [Windows Preview 6](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6), a supervised local-first Windows app. Use the [capability catalogue](FEATURES.md) for availability and evidence by feature. Intelligence Bridge 0.4.2 is a separate developer package.
+This FAQ covers [Windows Beta 1](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1), a supervised local-first Windows app. Use the [capability catalogue](FEATURES.md) for availability and evidence by feature. Intelligence Bridge 0.4.2 is a separate developer package.
 
 ## What can I do with ReflexCore today?
 
-Start with **Agent → Try: Find largest files → Browse… → Check folder**. Select a local folder with 1–16 files. Studio reports all files tied for the largest size. For an indexed folder you can also find today's largest log, select a verified match in Explorer or compare metadata with a saved checkpoint. [Studio guide](STUDIO.md) · [First tasks](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6)
+Start with **Agent → Try: Find largest files → Browse… → Check folder**. Select a local folder with 1–16 files. Studio reports all files tied for the largest size. For an indexed folder you can also find today's largest log, select a verified match in Explorer or compare metadata with a saved checkpoint. [Studio guide](STUDIO.md) · [First tasks](WINDOWS-DOWNLOADS.md#first-tasks-in-beta-1)
 
 ## Where do I download the Windows app?
 
-Download [Preview 6 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe) and the [SHA-256 checksum](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/SHA256SUMS.txt). The installer is unsigned and targets Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. A managed Preview 5 installation can be updated in place. Close its jobs, widgets, Studio and tray and choose that installation folder. The portable ZIP is still Preview 4. [Install, verify and troubleshoot](WINDOWS-DOWNLOADS.md#download-and-open)
+Download [Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe) and the [SHA-256 checksum](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt). The installer is unsigned and targets Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. A managed Preview 6 installation can be updated in place. Close its jobs, widgets, Studio and tray and choose that installation folder. The portable ZIP is still Preview 4. [Install, verify and troubleshoot](WINDOWS-DOWNLOADS.md#download-and-open)
 
 ## Why does Chrome need a separate step?
 
-Preview 6 includes Media Hunter inside the **ReflexCore Local Page** extension. You decide which Chrome profile to connect. Open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**, then [load and pair it](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio). Reviewing an image, queueing a download and starting a page watch each require your approval.
+Beta 1 includes Media Hunter inside the **ReflexCore Local Page** extension. You decide which Chrome profile to connect. Open **Agent → Set up extension… → Copy extension path**, then [load and pair it](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio). Reviewing an image, queueing a download and starting a page watch each require your approval.
 
 ## Can I collect and convert images without a model?
 
@@ -50,7 +50,7 @@ The native runtime records eligible verified outcomes and can use existing route
 
 ## Is ReflexCore autonomous enough for unattended production use?
 
-The downloadable Windows Preview 6 remains an unsigned alpha. The current source and Studio development line are **0.7.1 Beta 1**. There is no Beta installer yet. The [private strategy research](PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) requires separate lab access. Both channels are supervised. [Capabilities by build](FEATURES.md) · [Audit register](audit/FINDINGS.json)
+No. **0.7.1 Beta 1** is an unsigned Windows prerelease for supervised use. You choose the workspace and approve supported actions. The [private strategy research](PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) requires separate lab access. [Capabilities by build](FEATURES.md) · [Audit register](audit/FINDINGS.json)
 
 ## What is the difference between Studio, MCP and Intelligence Bridge?
 
