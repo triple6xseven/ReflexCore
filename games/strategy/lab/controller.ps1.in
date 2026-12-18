@@ -2882,6 +2882,24 @@ function Follow-Reserve {
  if($battle.confirmed -eq $battle.left){Emit ('response '+($lead+1)+' '+$battle.left+' '+$progress)}
  Send-Formation $battle.plan.plan[$lead] $battle.left
 }
+function Read-VillageTotal([byte[]]$pixels){
+ # The green glyph mask can lose the percent sign over a dark backdrop.
+ # Only accept a centered total. Two alternate scales must agree if the
+ # primary green reading fails. Bound the fallback to the end panel.
+ $value=-1
+ foreach($box in @(@(425,74,105,27,4,0),@(409,72,153,52,4,0),@(431,73,97,32,3,95),@(411,75,134,25,4,105))){
+   $hits=@(Read-LocalRegion $pixels $box[0] $box[1] $box[2] $box[3] $box[4] $box[5] |Where-Object {
+     $_.label -cmatch '^([0-9]|[1-9][0-9]|100)%$' -and $_.y -ge 75 -and $_.y -le 84 -and
+     [Math]::Abs(2*$_.x+$_.width-960) -le 20 -and $_.height -ge 10 -and $_.height -le 22
+   })
+   if($hits.Count -gt 1){return -1}
+   if($hits.Count -eq 0){continue}
+   $total=[int]($hits[0].label.TrimEnd('%'))
+   if($box[5] -eq 0 -or $value -eq $total){return $total}
+   $value=$total
+ }
+ return -1
+}
 function Wait-PrivateOutcome {
  [ReflexCore.SharedControl.OraclePointer]::DisarmPointer()
  if($battle.confirmed -eq $battle.stock){$phase.state=33;throw 'No numeric readback'}
@@ -2898,14 +2916,10 @@ function Wait-PrivateOutcome {
    if(++$miss -gt 32){break}
    $panel=$report.Outcome()
    if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){continue}
-   $labels=@(
-    Read-LocalRegion $report.snapshot 350 334 260 155 4 230
-    $score=@(Read-LocalRegion $report.snapshot 425 74 105 27 4 0)
-    if(@($score|Where-Object {$_.label -cmatch '^[0-9]+%$'}).Count){$score}else{Read-LocalRegion $report.snapshot 409 72 153 52 4 0}
-   )
-   $pct=@($labels|Where-Object {$_.label -cmatch '^([0-9]{1,2}|100)%$'})
-   if($pct.Count -ne 1 -or $labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){continue}
-   $value=[int]($pct[0].label.TrimEnd('%'))
+   $labels=@(Read-LocalRegion $report.snapshot 350 334 260 155 4 230)
+   if($labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){continue}
+   $value=Read-VillageTotal $report.snapshot
+   if($value -lt 0){continue}
    $stars=0;$gap=$false
    foreach($v in $panel[5..7]){
     if($v -ge 60 -and $stars -ge 0 -and !$gap){$stars++}elseif($v -le 24){$gap=$true}else{$stars=-1;break}
