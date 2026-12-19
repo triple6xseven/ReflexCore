@@ -62,6 +62,18 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
+### Next private lab work
+
+The current formation can leave useful cards untouched while the damage meter stalls. The next steps will use the same visible evidence with Live view open or closed.
+
+1. Compare a hero deployment with holding that hero. Use health, nearby threats, troop movement and remaining time to decide whether to activate a confirmed ability. Verify the effect before spending another action.
+2. Identify equipped pets and their supported effects. Keep an unknown pet out of the forecast. Distinguish an equipped ability from one already spent.
+3. Learn defensive range, attack intervals and projectile travel from timed observations at a known scale. Carry uncertainty across camera motion. Reject a range estimate when the map cannot be calibrated.
+4. Predict where a group will be when a spell takes effect. Weigh coverage, duration, remaining charges and overlap against waiting. Compare each forecast with the next observations.
+5. Keep the decision visible without the map. Show what changed, which alternative was held and whether the effect appeared. Keep damage observed during play separate from the confirmed final score.
+
+These are planned experiments. The current reader does not establish pet identity, ability timing or a general combat simulator.
+
 ### Reading Live view
 
 In the private air formation experiment, Rust checks the available cards and compares activity along the selected approach. It can suggest support where nearby groups would share one area. When two measurements agree on the field scale, the diagram projects a five-tile radius. The boost lasts an estimated 18 seconds and healing 12 seconds, timed from the order. The display waits for inventory feedback before showing an estimate. Without a reliable scale it omits the outline.

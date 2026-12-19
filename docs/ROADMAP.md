@@ -12,6 +12,8 @@ Main has delivered later changes to the task queue and evidence rules, bounded m
 
 ## Perception and semantic skills
 
+The [private Game X plan](PROJECT-ORACLE.md#next-private-lab-work) tracks hero abilities, equipped pets, defensive timing and spell placement. The next field decision should work with the visual overlay closed.
+
 The [capture lifecycle checks](REFLEXVISION.md#frame-validity-and-detector-recovery) address stale frames, a stalled detector and blocked readers. The next gates are cancellation at inference and publication, shared typed observations and a reusable local image and text encoder. A warm session must keep verified model identity, release resources on Stop and pass matched [measurements](BENCHMARKS.md). In parallel, extend the three direct folder intents with a preview of a selected Shelf item in Batch. Approval and independent output verification stay separate.
 
 [Project Oracle](PROJECT-ORACLE.md) now reads selected windows, and [the solo lab](PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) has observed final results on two supported exercises. Next, measure recognition on varied terrain and changing zoom, recover from menus that stall and compare adaptive plans against the same recorded inputs. Keep unfamiliar fields read-only until their boundaries, inventory and effects have independent checks.
