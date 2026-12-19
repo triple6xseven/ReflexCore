@@ -6,7 +6,8 @@ use super::{
 };
 
 pub(super) const FIRST: u32 = 8;
-pub(super) const LAST: u32 = 11;
+pub(super) const FIRST_HERO: u32 = 12;
+pub(super) const LAST: u32 = 15;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Role {
@@ -184,6 +185,82 @@ impl Slot {
 pub(super) struct Deck {
     air: Option<Slot>,
     extra: [Option<Slot>; 4],
+    heroes: Option<[Slot; 4]>,
+}
+
+// The compact single-row formation has four *individual* portraits between
+// the siege slot and the spell pair. All four must agree, in order, across
+// two scans. A different skin can disable this option. Never infer a hero
+// from an empty space between troops and spells.
+fn hero_face(index: usize, parts: [u32; 9]) -> bool {
+    let [red, gold, green, cyan, blue, violet, _, light, shade] = parts;
+    match index {
+        0 => red >= 17 && blue >= 20 && cyan < 9 && gold < 12 && shade >= 18,
+        1 => red >= 16 && light >= 9 && shade >= 35 && cyan + blue + violet < 12,
+        2 => cyan >= 32 && blue >= 5 && red < 11 && green < 8,
+        3 => violet >= 29 && green >= 7 && blue < 15 && gold < 10,
+        _ => false,
+    }
+}
+
+// Count long horizontal strips above the portrait only. Green equipment,
+// hotkeys, a white selection outline and a dispatch are not health evidence.
+fn health_strip(px: &[u8], c: Card) -> bool {
+    let half = c.width * 3 / 8;
+    let top = c.bottom - c.width * 5 / 4;
+    let mut previous = false;
+    for y in top.saturating_sub(9)..=top + 9 {
+        let mut run = 0;
+        let mut found = false;
+        for x in c.x - half..=c.x + half {
+            let [b, g, r] = pixel(px, x, y);
+            if g > 128 && g.saturating_sub(b) > 46 && g.saturating_sub(r) > 22 {
+                run += 1;
+                found |= run >= c.width / 2;
+            } else {
+                run = 0;
+            }
+        }
+        if found && previous {
+            return true;
+        }
+        previous = found;
+    }
+    false
+}
+
+fn hero_strip(px: &[u8], slots: &[Card], deck: &Deck, pitch: usize) -> Option<[Slot; 4]> {
+    if deck.flags() != 31 || !(40..=48).contains(&pitch) {
+        return None;
+    }
+    let boost = deck.extra[2]?.origin;
+    let cleanup = deck.extra[1]?.origin;
+    let start = slots.iter().position(|c| c.x == cleanup.x)? + 2;
+    if slots.get(start + 4)?.x != boost.x {
+        return None;
+    }
+    let cards: [Card; 4] = slots.get(start..start + 4)?.try_into().ok()?;
+    for (i, &c) in cards.iter().enumerate() {
+        let key = (526..535)
+            .filter(|&y| {
+                (c.x + c.width / 4..=c.x + c.width / 2 + 3)
+                    .filter(|&x| pixel(px, x, y).into_iter().all(|v| v >= 170))
+                    .count()
+                    >= 2
+            })
+            .count();
+        if boost.x.abs_diff(c.x).abs_diff((4 - i) * pitch) > 9
+            || key < 5
+            || health_strip(px, c)
+            || !hero_face(
+                i,
+                palette(px, c.x - c.width / 2, c.bottom - c.width, c.width),
+            )
+        {
+            return None;
+        }
+    }
+    Some(cards.map(|c| Slot::bind(px, c)))
 }
 impl Deck {
     pub(super) fn read(px: &[u8], r: &strategy::ruler::Ruler, lead: Card, allow: u8) -> Self {
@@ -239,6 +316,7 @@ impl Deck {
                 deck.extra[3] = None;
             }
         }
+        deck.heroes = hero_strip(px, &slots, &deck, pitch);
         deck
     }
     pub(super) fn confirm(mut self, previous: &Self) -> Self {
@@ -254,7 +332,18 @@ impl Deck {
                 *slot = None
             }
         }
+        if self.flags() != 31
+            || !self
+                .heroes
+                .zip(previous.heroes)
+                .is_some_and(|(current, old)| current.iter().zip(old).all(|(a, b)| a.agrees(&b)))
+        {
+            self.heroes = None;
+        }
         self
+    }
+    pub(super) fn has_heroes(&self) -> bool {
+        self.heroes.is_some()
     }
     pub(super) fn flags(&self) -> u8 {
         if self.air.is_none() {
@@ -266,6 +355,18 @@ impl Deck {
             .fold(1, |v, (i, s)| v | if s.is_some() { 2 << i } else { 0 })
     }
     pub(super) fn measure(&self, seq: u64, step: u32, px: &[u8]) -> Option<String> {
+        if step >= FIRST_HERO {
+            let slot = self.heroes.as_ref()?.get((step - FIRST_HERO) as usize)?;
+            let c = slot.origin;
+            let live = locate(px, &slot.face, c.width, Some(c));
+            let stroke = selection(px, c).max(selection(px, live));
+            let base = json_frame(seq, live, c.width, 0, 0, stroke);
+            let aligned = live.valid() && live.x.abs_diff(c.x) <= 5 && live.error < 95;
+            let health = aligned && health_strip(px, c);
+            return Some(format!(
+                r#"{{{base},"aligned":{aligned},"health":{health}}}"#
+            ));
+        }
         Some(
             self.extra
                 .get((step - FIRST) as usize)?
@@ -474,7 +575,7 @@ fn two_orientations_and_surveys_must_agree_on_range() {
     assert_eq!(point([475, 252], 80, 0.5), [480, 252]);
 }
 
-// Read activity in three bands from the outside wall toward the core. A
+// Read activity in overlapping bands from the outside wall toward the core. A
 // flash must survive more than one pair of frames. Movement is not an
 // identity, a damage attribution or a prediction of the final score.
 const K: usize = 17 * 15;
@@ -494,11 +595,19 @@ impl Band {
             )
         })
     }
-    fn new(px: &[u8], p: &strategy::Site, t: u16) -> Self {
+    fn new(px: &[u8], p: &strategy::Site, t: u16, side: i32) -> Self {
         let at = |x: u16, to: u16| {
             ((u32::from(x) * (100 - u32::from(t)) + u32::from(to) * u32::from(t)) / 100) as u16
         };
-        let center = [at(p[2], 480).clamp(212, 748), at(p[3], 252).clamp(78, 400)];
+        // Adjacent bands cover groups spreading along either side of a wall.
+        // Their offsets are perpendicular in the projected ground plane.
+        let dx = 3 * (480 - i32::from(p[2]));
+        let dy = 4 * (252 - i32::from(p[3]));
+        let scale = dx.abs().max(dy.abs()).max(1);
+        let center = [
+            (i32::from(at(p[2], 480)) - side * 40 * dy / scale).clamp(212, 748) as u16,
+            (i32::from(at(p[3], 252)) + side * 30 * dx / scale).clamp(78, 400) as u16,
+        ];
         let last = Self::patch(px, center);
         Self {
             center,
@@ -525,7 +634,8 @@ impl Band {
         if energy < 8 {
             0
         } else {
-            levels[1]
+            // A fading flash must not inherit the peak from its previous frames.
+            levels[1].min(energy)
         }
     }
 }
@@ -588,8 +698,35 @@ fn shared_coverage_can_outweigh_a_single_peak_only_with_measured_zoom() {
     assert!(support_point(&[], 55, 0.30).is_none());
 }
 
+// Keep a moving cluster when another part of the same approach flickers.
+// The previous observation breaks near ties, never supplies missing motion.
+fn follow(last: Option<Front>, options: impl Iterator<Item = Front>) -> Option<Front> {
+    options.filter(|f| f.level >= 12).max_by_key(|f| {
+        let near = last.is_some_and(|p| {
+            p.lane == f.lane
+                && p.center[0].abs_diff(f.center[0]) + p.center[1].abs_diff(f.center[1]) <= 48
+        });
+        (u32::from(f.level) * if near { 5 } else { 4 }, f.level)
+    })
+}
+
+const STRIP: [(u16, i32); 11] = [
+    (12, 0),
+    (34, 0),
+    (56, 0),
+    (74, 0),
+    (0, 0),
+    (12, -1),
+    (12, 1),
+    (34, -1),
+    (34, 1),
+    (56, -1),
+    (56, 1),
+];
+
 pub(super) struct Advance {
-    bands: Vec<[Band; 3]>,
+    bands: Vec<[Band; STRIP.len()]>,
+    active: [Option<Front>; 3],
     radius: u16,
     last: u64,
 }
@@ -599,39 +736,80 @@ impl Advance {
             radius,
             bands: entries
                 .iter()
-                .map(|e| [12, 34, 56].map(|t| Band::new(px, &e.point, t)))
+                .take(3)
+                .map(|e| STRIP.map(|(t, side)| Band::new(px, &e.point, t, side)))
                 .collect(),
+            active: [None; 3],
             last: 0,
         }
     }
+    fn target(front: Front, radius: u16) -> [u16; 6] {
+        let [a, b] = point(front.center, radius, 0.30);
+        let [c, d] = point(front.center, radius, 0.56);
+        [front.lane, front.level, a, b, c, d]
+    }
+
+    // At most one observation per route. Never count overlapping bands
+    // as separate votes for a cast. The controller checks again after selection.
+    pub(super) fn lanes(&self) -> [[u16; 6]; 3] {
+        self.active
+            .map(|f| f.map_or([0; 6], |f| Self::target(f, self.radius)))
+    }
+
+    // Choose a secondary approach among the entries that passed both
+    // boundary scans. Prefer room to spread and less competing motion.
+    // Return a lane number only. Ground points remain in the sealed plan.
+    pub(super) fn alternate(&self, lane: u16) -> usize {
+        let Some(i) = lane.checked_sub(1).map(usize::from) else {
+            return 0;
+        };
+        let Some(band) = self.bands.get(i) else {
+            return 0;
+        };
+        let [x, y] = band[4].center;
+        self.bands
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| *k != i)
+            .max_by_key(|(k, b)| {
+                let [u, v] = b[4].center;
+                let distance = 3 * u32::from(x.abs_diff(u)) + 4 * u32::from(y.abs_diff(v));
+                let busy = self.active[*k].map_or(0, |f| u32::from(f.level));
+                distance * 100 / (32 + busy)
+            })
+            .map_or(0, |(k, _)| k + 1)
+    }
+
     // Return the observed lane, activity and two bounded support points.
     // Stationary or stale evidence cannot generate a target.
     pub(super) fn observe(&mut self, px: &[u8], stamp: u64) -> [u16; 6] {
-        let reset = stamp.saturating_sub(self.last) > 16_000_000;
+        let reset = stamp <= self.last || stamp - self.last > 4_500_000;
         self.last = stamp;
-        let mut fronts = [Front::default(); 9];
+        let mut fronts = [Front::default(); 3];
         let mut count = 0;
-        for (lane, bands) in self.bands.iter_mut().take(3).enumerate() {
-            for band in bands {
-                if reset {
-                    band.signal.fill(0)
-                }
-                let level = band.update(px);
-                if level >= 12 {
-                    fronts[count] = Front {
+        for (lane, bands) in self.bands.iter_mut().enumerate() {
+            let previous = if reset { None } else { self.active[lane] };
+            self.active[lane] = follow(
+                previous,
+                bands.iter_mut().map(|band| {
+                    if reset {
+                        band.signal.fill(0);
+                        band.last = Band::patch(px, band.center);
+                    }
+                    Front {
                         lane: lane as u16 + 1,
-                        level,
+                        level: band.update(px),
                         center: band.center,
-                    };
-                    count += 1;
-                }
+                    }
+                }),
+            );
+            if let Some(front) = self.active[lane] {
+                fronts[count] = front;
+                count += 1;
             }
         }
-        let Some((front, [a, b])) = support_point(&fronts[..count], self.radius, 0.30) else {
-            return [0; 6];
-        };
-        let [c, d] = point(front.center, self.radius, 0.56);
-        [front.lane, front.level, a, b, c, d]
+        support_point(&fronts[..count], self.radius, 0.30)
+            .map_or([0; 6], |(f, _)| Self::target(f, self.radius))
     }
 }
 
@@ -776,6 +954,73 @@ mod tests {
         }
         assert_eq!(a.observe(&px, 20_000_000), [0; 6]);
     }
+    #[test]
+    fn near_ties_cannot_replay_an_inactive_front() {
+        let a = Front {
+            lane: 1,
+            level: 31,
+            center: [312, 240],
+        };
+        let b = Front {
+            center: [450, 215],
+            level: 38,
+            ..a
+        };
+        let pick = |x, y| follow(Some(a), [x, y].into_iter()).map(|f| f.center);
+        assert_eq!(pick(a, b), Some(a.center));
+        assert_eq!(pick(a, Front { level: 60, ..b }), Some(b.center));
+        assert_eq!(pick(Front { level: 0, ..a }, b), Some(b.center));
+        assert_eq!(pick(Front::default(), Front::default()), None);
+    }
+
+    #[test]
+    fn follow_the_flank_only_while_it_moves() {
+        let mut px = vec![0; super::super::BYTES];
+        let mut a = Advance::new(
+            &px,
+            &[
+                Entry {
+                    point: [210, 220, 260, 252, 98, 19],
+                    units: 10,
+                },
+                Entry {
+                    point: [705, 280, 632, 279, 98, 19],
+                    units: 5,
+                },
+            ],
+            0,
+        );
+        assert_eq!(a.alternate(0), 0);
+        assert_eq!(a.alternate(3), 0);
+        let [cx, cy] = a.bands[0][8].center.map(usize::from);
+        for (i, v) in [240, 40, 220, 90].into_iter().enumerate() {
+            for y in cy + 6..cy + 18 {
+                for x in cx - 15..=cx + 15 {
+                    let k = 4 * (y * W + x);
+                    px[k..k + 3].fill(v);
+                }
+            }
+            a.observe(&px, 1_000_000 + i as u64 * 750_000);
+        }
+        assert_eq!(a.lanes()[0][0], 1);
+        assert_eq!(a.lanes()[1], [0; 6]);
+        assert_eq!(a.alternate(1), 2);
+        assert_eq!(a.observe(&px, 9_000_000), [0; 6]);
+        assert_eq!(a.lanes(), [[0; 6]; 3]);
+    }
+
+    #[test]
+    fn health_needs_an_independent_horizontal_transition() {
+        let mut px = vec![0; super::super::BYTES];
+        let c = cell(375, 44);
+        for y in [521, 522, 483, 484] {
+            for x in 361..389 {
+                px[4 * (y * W + x) + 1] = 211;
+            }
+            assert_eq!(health_strip(&px, c), y == 484);
+        }
+    }
+
     #[test]
     fn unrelated_cards_do_not_form_a_deck() {
         let px = vec![80; super::super::BYTES];

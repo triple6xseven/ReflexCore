@@ -40,7 +40,12 @@ internal sealed class PracticePresentation
             case "flight":
                 Comparison = update.Text;
                 break;
-            case "aid":
+            case "push":
+                Comparison = update.Text;
+                Stage = 2;
+                Status = update.Text;
+                break;
+            case "tracking": case "hero": case "aid":
                 Stage = 2;
                 Status = update.Text;
                 break;

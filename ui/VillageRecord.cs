@@ -21,6 +21,8 @@ internal sealed class VillageRecord
     int deck, timing, groups;
     readonly int[] charges = { -1, -1, -1, -1 };
     string spellNote = "";
+    int observedHeroes;
+    string heroNote = "";
 
     internal string SupportStatus
     {
@@ -30,7 +32,7 @@ internal sealed class VillageRecord
             string[] names = { "Balloons", "Archers", "Rage", "Heal" };
             return "Confirmed · " + string.Join(" · ", names.Select((name, i) =>
                 charges[i] < 0 ? "" : name + " " + (charges[i] == 0 ? "—" : charges[i].ToString(CultureInfo.InvariantCulture)))
-                .Where(s => s.Length > 0)) + spellNote;
+                .Where(s => s.Length > 0)) + spellNote + heroNote;
         }
     }
 
@@ -65,7 +67,16 @@ internal sealed class VillageRecord
 
     internal void Observe(GameXUpdate update, long ms)
     {
-        if (update.Kind is "phase" or "pulse") return;
+        if (update.Kind is "phase" or "pulse" or "push" or "tracking") return;
+        // Only live health transitions count. An individual role has no
+        // charge count and cannot be represented as an RV1 support card.
+        if (update.Kind == "hero")
+        {
+            if (update.Numbers[1] == 1) observedHeroes++;
+            heroNote = Environment.NewLine + $"Hero health bars · {observedHeroes}/4" +
+                (update.Numbers[1] == 1 ? "" : " · " + update.Text);
+            return;
+        }
         void Add(string kind, int[] values) => frames.Add(ms.ToString(CultureInfo.InvariantCulture) + ":" + kind +
             (values.Length > 0 ? "," + string.Join(",", values.Select(n => n.ToString(CultureInfo.InvariantCulture))) : ""));
         // The reason belongs to the live attempt. Older readers expect

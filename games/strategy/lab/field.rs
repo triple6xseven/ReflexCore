@@ -620,6 +620,8 @@ impl Survey {
                 .advance
                 .as_mut()
                 .map_or([0; 6], |a| a.observe(px, source.stamp));
+            let lanes = self.advance.as_ref().map_or([[0; 6]; 3], |a| a.lanes());
+            let alternate = self.advance.as_ref().map_or(0, |a| a.alternate(front[0]));
             let base = json_frame(seq, live, c.width, 0, 0, stroke);
             let badge = if live.valid() && stroke >= 74 {
                 Badge::read(px, *c)
@@ -628,7 +630,7 @@ impl Survey {
             };
             let effect = self.effect.observe(badge, step == 4);
             return Some(format!(
-                r#"{{{base},"change":{shifts:?},"effect":{effect},"front":{front:?}}}"#
+                r#"{{{base},"change":{shifts:?},"effect":{effect},"front":{front:?},"lanes":{lanes:?},"alternate":{alternate}}}"#
             ));
         }
         if !matches!(step, 1 | 2) {
@@ -702,7 +704,8 @@ impl Survey {
             self.sealed = Some((card, windows));
         }
         Some(format!(
-            r#"{{{base},"plan":{routes:?},"deck":{flags},"radius":{radius},"choice":{choice:?},"reserve":{},"compared":{},"us":{us},"map":{map:?}}}"#,
+            r#"{{{base},"plan":{routes:?},"deck":{flags},"heroes":{},"radius":{radius},"choice":{choice:?},"reserve":{},"compared":{},"us":{us},"map":{map:?}}}"#,
+            deck.has_heroes(),
             cap.held,
             e.compared()
         ))

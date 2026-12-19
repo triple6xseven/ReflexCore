@@ -68,6 +68,8 @@ In the private air formation experiment, Rust checks the available cards and com
 
 A counter decrease indicates spent inventory. The estimate cannot establish which units benefited. Only a separate stable result panel can supply a final score. The timing comparison uses completed attempts with compatible rosters and approach counts. This experiment does not update model weights.
 
+On the compatible single-row formation, the private controller checks for progress again after the reserve. A rising meter and continued movement favor the active approach. If the meter holds steady, Rust can suggest a quieter flank from the original entries. The controller withholds heroes when the evidence is unclear. **Live view** reports a new health bar only after three matching frames. These are local observations with a separately enrolled profile. Their effect on win rate is unknown.
+
 ### Start one private attempt
 
 Select the enrolled window in **Studio → Strategy Games**. Open **Live view** before starting to see entry groups, the field boundary and the latest counter.
