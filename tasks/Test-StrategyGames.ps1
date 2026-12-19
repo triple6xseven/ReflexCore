@@ -66,6 +66,14 @@ Assert-Rejection { Send-Receipt $here 'label' }
 Assert-Rejection { Send-Receipt $here 'response 1 16 101' }
 Assert-Rejection { Send-Receipt $here 'deployed 4 13' }
 Send-Receipt $here 'deployed 5 12'|Out-Null
+foreach($part in 'deployed 17 0','meter 7','monitor','meter 29','pulse 1 1'){
+    Send-Receipt $here $part | Out-Null
+}
+Assert-Rejection { Send-Receipt $here 'villageScore 0 28' }
+Assert-Rejection { Send-Receipt $here 'villageScore 2 29' }
+$defeat=Send-Receipt $here 'villageScore 0 29'
+if ($event.GetField('Text',$instance).GetValue($defeat) -notlike '*29%*0/3 stars*') {throw 'Zero-star result lost'}
+Send-Receipt $here 'done'|Out-Null
 $air=New-VillageRequest
 foreach($y in 0..15){Send-Receipt $air "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
 foreach($bad in 'flight 3 0 0 0','flight 31 2 0 0','flight 31 0 96 1','flight 7 1 1 0','aid 3 1'){

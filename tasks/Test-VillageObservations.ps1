@@ -65,6 +65,39 @@ foreach ($value in 0,7,19,50,78,99) {
     if ([PracticeHud]::LivePercent($px) -ne $value) { throw "Live damage $value" }
 }
 
+# A dark end panel can lose the percentage under the usual crop. A
+# second read at the same scale cannot corroborate a luminance fallback.
+& {
+    . ([scriptblock]::Create((Section 'function Read-VillageTotal(' 'function Wait-PrivateOutcome')))
+    $battle=@{damage=29}
+    $report=[pscustomobject]@{snapshot=$px;stars=@(0,4,0)}
+    $report|Add-Member ScriptMethod Outcome { @(4498,12331,317,643,779)+$this.stars }
+    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut) {
+        if ($y -eq 334) {
+            if ($hasHome) { [pscustomobject]@{label='home'} }
+            [pscustomobject]@{label='return'}
+        } elseif ($scaleFixtures.ContainsKey($cut)) {
+            [pscustomobject]@{label=$scaleFixtures[$cut];x=463;y=79;width=37;height=15}
+        }
+    }
+    $hasHome=$true
+    $scaleFixtures=@{85='29%';80='29%'}
+    $final=Read-PrivateResult
+    if (!$final -or $final.value -ne 29 -or $final.stars -ne 0) { throw 'Zero-star result lost' }
+    $scaleFixtures=@{95='29%';85='29%'}
+    if (Read-PrivateResult) { throw 'Single scale accepted' }
+    $scaleFixtures=@{85='28%';80='29%'}
+    if (Read-PrivateResult) { throw 'Conflicting scales accepted' }
+    $scaleFixtures=@{0='28%'}
+    if (Read-PrivateResult) { throw 'Decreasing final accepted' }
+    $scaleFixtures=@{0='50%'}
+    if (Read-PrivateResult) { throw 'Zero stars at 50 percent' }
+    $report.stars=@(82,5,0)
+    if ((Read-PrivateResult).stars -ne 1) { throw 'One-star result lost' }
+    $hasHome=$false
+    if (Read-PrivateResult) { throw 'Incomplete return control accepted' }
+}
+
 # No real capture, profile or pointer adapter is loaded in this test.
 . ([scriptblock]::Create((Section 'function Check-PrivateField(' 'function Send-PrivateChoice')))
 . ([scriptblock]::Create((Section 'function Read-SupportCard(' 'function Use-Support')))
