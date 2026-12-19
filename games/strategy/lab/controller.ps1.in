@@ -307,7 +307,11 @@ public sealed class PracticeHud {
     // The white selection border turns inward at the corner by the count.
     // Register the vertical rail below that turn and exclude the corner,
     // even if its first bright pixel is disconnected from the rail.
-    int lineStart=Math.Max(0,cx-width/3),lineEnd=Math.Min(960,cx+width/3);
+    // A fitted portrait can move several pixels inside the same card.
+    // Probe the middle half, clear of the rounded corners, and bind
+    // both vertical rails before widening a clipped counter.
+    bool registered=false;
+    int lineStart=Math.Max(0,cx-width/4),lineEnd=Math.Min(960,cx+width/4);
     for(int y=top;y<low-5;y++){
         int stroke=0;
         for(int p=lineStart;p<lineEnd;p++)if(On(px,p,y,195))stroke++;
@@ -319,6 +323,18 @@ public sealed class PracticeHud {
            if(rail<7)continue;
            while(p>cx+width/4 && On(px,p-1,y+9,190) && On(px,p-1,y+8,190))p--;
            b=Math.Min(b,p-3);
+           for(int left=Math.Max(1,cx-width*3/4);left<cx-width/4;left++){
+              int vertical=0;
+              for(int dy=3;dy<11;dy++)if(On(px,left,y+dy,190))vertical++;
+              if(vertical<7)continue;
+              int measured=p-left;
+              if(Math.Abs(measured-width)<=width/4 && measured>=25 && measured<=90){
+                 registered=true;
+                 a=left+2;b=p-3;width=measured;
+                 top=y+1;low=Math.Min(low,top+measured/5+5);
+              }
+              break;
+           }
            break;
         }
         break;
@@ -374,6 +390,7 @@ public sealed class PracticeHud {
                    if(On(px,k,y-1,cut))above++;
                    if(On(px,k,z+1,cut))below++;
                 }
+                if(registered && y==top)above=0;
                 if(above>1){
                    int bar=0;
                    for(int p=a;p<=b;p++)if(On(px,p,y-1,cut))bar++;
@@ -2801,27 +2818,27 @@ function Read-Front([int]$step,[switch]$AfterSelection) {
  }
  return $null
 }
-function Send-Support([int]$step,$entry,[int]$limit) {
+function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
  if($step -lt 8 -or $step -gt 11 -or $limit -lt 1 -or $limit -gt 2){throw 'Unknown role'}
  if(!($battle.plan.deck -band (2 -shl ($step-8))) -or $battle.confirmed -ne $battle.left -or
     $battle.confirmed -eq $battle.stock -or $battle.closed.ContainsKey($step) -or
-    [ReflexCore.SharedControl.OraclePointer]::TapsLeft() -lt $battle.left+$limit+3){return}
+    $available -lt $battle.left+$limit+3){return 1}
  $phase.state=32
  Confirm-Private
  Check-Peer
  $spell=$step -ge 10
  if($spell){
-   if(!(Read-Front $step)){return}
+   if(!(Read-Front $step)){return 2}
  }else{
    if(!$entry -or $entry.Count -ne 3){throw 'Missing entry'}
    $place=@{x=$entry[0];y=$entry[1]}
  }
  $card=Read-SupportCard $step
- if(!$card){return}
+ if(!$card){return 3}
  $stock=Read-Stack $card
- if($stock -lt 1 -or $stock -gt 8){return}
+ if($stock -lt 1 -or $stock -gt 8){return 3}
  $check=Read-SupportCard $step
- if(!$check -or [math]::Abs($check.x-$card.x) -gt 4 -or (Read-Stack $check) -ne $stock){return}
+ if(!$check -or [math]::Abs($check.x-$card.x) -gt 4 -or (Read-Stack $check) -ne $stock){return 3}
  $battle.closed[$step]=$true
  if($check.stroke -lt 74){Send-PrivateChoice $check.x $check.y $true}
  $battle.reselect=$true
@@ -2832,17 +2849,17 @@ function Send-Support([int]$step,$entry,[int]$limit) {
    if($selected -and $selected.stroke -ge 74 -and (Read-Stack $selected) -eq $stock){$hits++}else{$hits=0}
    if($hits -ge 2){break}
  }
- if($hits -lt 2){return}
+ if($hits -lt 2){return 4}
  for($n=0;$n -lt [Math]::Min($limit,$stock);$n++){
    if($spell){
       $place=Read-Front $step -AfterSelection
-      if(!$place){return}
+      if(!$place){return 5}
    }
    $ready=Read-SupportCard $step
-   if(!$ready -or $ready.stroke -lt 74 -or (Read-Stack $ready) -ne $stock-$n){return}
+   if(!$ready -or $ready.stroke -lt 74 -or (Read-Stack $ready) -ne $stock-$n){return 4}
    $before=$report.seq
    $sentAt=$battle.clock.ElapsedMilliseconds
-   if($spell -and $sentAt-$place.at -gt 450){return}
+   if($spell -and $sentAt-$place.at -gt 450){return 5}
    Send-PrivateChoice $place.x $place.y $false
    $expected=$stock-$n-1
    $hits=0
@@ -2858,7 +2875,7 @@ function Send-Support([int]$step,$entry,[int]$limit) {
       if($changed){$hits++}else{$hits=0}
       if($hits -ge 3){break}
    }
-   if($hits -lt 3){return}
+   if($hits -lt 3){return 6}
    $battle.support++
    if($spell){
       # Stock is confirmed. The effect itself remains a time-limited
@@ -2869,14 +2886,20 @@ function Send-Support([int]$step,$entry,[int]$limit) {
    if($env:REFLEX_GAME_X_FLIGHT -cne '1'){Emit ('reinforced '+$battle.support)}
    Observe-VillageDamage
  }
+ return 0
 }
 function Use-Support([int]$step,$entry,[int]$limit) {
  if(!($battle.plan.deck -band (2 -shl ($step-8)))){return}
  $was=$battle.support
  $battle.zone=$null
- Send-Support $step $entry $limit
+ $reason=Send-Support $step $entry $limit ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())
  if($env:REFLEX_GAME_X_FLIGHT -ceq '1'){
     $fields=@($($step-7),$($battle.support-$was))
+    if($env:REFLEX_GAME_X_HUD -ceq '1' -and $step -ge 10 -and $reason -and $was -eq $battle.support){
+       # Preserve the difference between withheld input and a dispatched
+       # order with no confirmed charge decrease. No retry in either case.
+       $fields+=@($reason)
+    }
     $zone=$battle.zone
     if($zone){
        $age=$battle.clock.ElapsedMilliseconds-$zone.at

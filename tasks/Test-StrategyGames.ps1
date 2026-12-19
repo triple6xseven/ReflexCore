@@ -77,7 +77,7 @@ Assert-Rejection { Send-Receipt $air 'aid 1 1' }
 Send-Receipt $air 'deployed 5 12'|Out-Null
 Assert-Rejection { Send-Receipt $air 'aid 4 1' }
 Assert-Rejection { Send-Receipt $air 'aid 3 2' }
-foreach($bad in 'aid 3 0 360 270 57 411 18','aid 3 1 199 270 57 411 18','aid 3 1 360 270 131 411 18',
+foreach($bad in 'aid 3 0 0','aid 3 0 7','aid 3 1 4','aid 2 0 3','aid 3 0 360 270 57 411 18','aid 3 1 199 270 57 411 18','aid 3 1 360 270 131 411 18',
  'aid 3 1 360 270 57 18000 18','aid 3 1 360 270 57 411 12','aid 2 1 360 270 57 400 12'){
     Assert-Rejection { Send-Receipt $air $bad }
 }
@@ -394,14 +394,18 @@ try{
         $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
         $session=New-Request Random
         $contract.GetProperty('NativeOnly',$instance).SetValue($session,$true)
-        $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','aid 1 2',$(if($case -eq 'no-cast'){'aid 3 0'}else{'aid 3 1'}),
-            'deployed 13 4','response 1 4 21','deployed 17 0','aid 4 1','aid 2 2','monitor','meter 24')
+        $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','aid 1 2',$(if($case -eq 'no-cast'){'aid 3 0 5'}else{'aid 3 1'}),
+            'deployed 13 4','response 1 4 21','deployed 17 0',$(if($case -eq 'no-result'){'aid 4 0 6'}else{'aid 4 1'}),'aid 2 2','monitor','meter 24','pulse 1 1')
         if($case -ne 'no-result'){$events+='villageScore 1 53'}
         foreach($part in $events){
             $change=Send-Receipt $session $part
             if($change){$vm.GetMethod('Observe',$instance).Invoke($row,@($change,$clock))}
         }
+        $detail=$vm.GetProperty('SupportStatus',$instance).GetValue($row)
+        if(($case -eq 'no-cast' -and $detail -notlike '*Lost the moving group*') -or
+           ($case -eq 'no-result' -and $detail -notlike '*Order sent*No retry*')){throw 'Wrong spell outcome.'}
         $vm.GetMethod('Save',$instance).Invoke($row,@($vp,$(if($case -eq 'stopped'){5}else{0})))
+        if([IO.File]::ReadAllText($vp) -match ':pulse,|:aid,[34],0,'){throw 'Live details leaked into history.'}
     }
     if($learn.Invoke($null,@($vp,('F'*24))) -cne '31,17,2,1,53' -or
        $learn.Invoke($null,@($vp,('B'*24))) -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notlike '*Rage 1*'){

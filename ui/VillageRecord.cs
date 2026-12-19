@@ -20,6 +20,7 @@ internal sealed class VillageRecord
     bool opened, unclear;
     int deck, timing, groups;
     readonly int[] charges = { -1, -1, -1, -1 };
+    string spellNote = "";
 
     internal string SupportStatus
     {
@@ -29,7 +30,7 @@ internal sealed class VillageRecord
             string[] names = { "Balloons", "Archers", "Rage", "Heal" };
             return "Confirmed · " + string.Join(" · ", names.Select((name, i) =>
                 charges[i] < 0 ? "" : name + " " + (charges[i] == 0 ? "—" : charges[i].ToString(CultureInfo.InvariantCulture)))
-                .Where(s => s.Length > 0));
+                .Where(s => s.Length > 0)) + spellNote;
         }
     }
 
@@ -67,7 +68,14 @@ internal sealed class VillageRecord
         if (update.Kind is "phase" or "pulse") return;
         void Add(string kind, int[] values) => frames.Add(ms.ToString(CultureInfo.InvariantCulture) + ":" + kind +
             (values.Length > 0 ? "," + string.Join(",", values.Select(n => n.ToString(CultureInfo.InvariantCulture))) : ""));
-        Add(update.Kind, update.Numbers);
+        // The reason belongs to the live attempt. Older readers expect
+        // exactly two values per saved card. Never store a projected point.
+        if (update.Kind == "aid" && update.Numbers.Length == 3)
+        {
+            spellNote = Environment.NewLine + update.Text;
+            Add("aid", new[] { update.Numbers[0], update.Numbers[1] });
+        }
+        else Add(update.Kind, update.Numbers);
         if (update.Kind == "approach") foreach (var row in update.Map) Add("line", row);
         switch (update.Kind)
         {
