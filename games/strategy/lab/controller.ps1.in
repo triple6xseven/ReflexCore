@@ -190,6 +190,9 @@ public sealed class PracticeHud {
     return bestCost;
  }
  public static int[] Digits(byte[] image,int left,int top,int width,int h,int cut){
+    return ReadNumber(image,left,top,width,h,cut,6);
+ }
+ static int[] ReadNumber(byte[] image,int left,int top,int width,int h,int cut,int tens){
     if(image.Length!=960*540*4 || left<0 || left+width>960 || top<0 || top+h>540 ||
        width<3 || width>45 || h<6 || h>18)return new int[]{-1,1000,0};
     int[] costs=new int[100];for(int i=0;i<costs.Length;i++)costs[i]=1000;
@@ -212,7 +215,7 @@ public sealed class PracticeHud {
           if(crossing>1)continue;
           int[] tail=new int[10];
           for(int d=0;d<10;d++)tail[d]=Glyph(image,left+second,top,length-second,h,cut,d);
-          for(int a=1;a<=6;a++){
+          for(int a=1;a<=tens;a++){
              int ca=Glyph(image,left,top,cutAt,h,cut,a);
              if(ca>=44)continue;
              for(int b=0;b<10;b++){
@@ -226,6 +229,28 @@ public sealed class PracticeHud {
     for(int i=1;i<costs.Length;i++)if(costs[i]<costs[best])best=i;
     for(int i=0;i<costs.Length;i++)if(i!=best)runner=Math.Min(runner,costs[i]);
     return new int[]{best,costs[best],runner-costs[best]};
+ }
+ // The live damage label is right aligned. Register against the percent
+ // sign, then read the whole run on its left. Never drop a leading digit
+ // to fit a template. The results panel has its own independent reader.
+ public static int LivePercent(byte[] px) {
+    if(px==null || px.Length!=960*540*4)return -1;
+    int seen=0,value=-1;
+    foreach(int cut in new[]{165,181,196,212}){
+       int best=19,x0=0,y0=0;
+       for(int y=442;y<=445;y++)for(int x=932;x<=935;x++){
+          for(int w=11;w<=13;w++){
+             int cost=Glyph(px,x,y,w,13,cut,10);
+             if(cost<best){best=cost;x0=x;y0=y;}
+          }
+       }
+       if(x0==0)continue;
+       int[] d=ReadNumber(px,895,y0,x0-895,13,cut,9);
+       if(d[0]<0 || d[1]>20 || d[2]<3)continue;
+       if(seen!=0 && value!=d[0])return -1;
+       value=d[0];seen++;
+    }
+    return seen>=3?value:-1;
  }
  public static int ArmyStock(byte[] px) {
     // Relative to the independently recognized My Army panel. Refuse a
@@ -249,6 +274,29 @@ public sealed class PracticeHud {
        value=f[0];votes++;
     }
     return votes>=3?value:-1;
+ }
+ // At seven pixels high a thin 1 can be only two columns wide, while
+ // a 2 loses its diagonal. Require both turns, the foot and the two
+ // open corners. Use only inside a bounded multiplier label.
+ static int SmallAmount(byte[] px,int x,int y,int w,int h,int cut){
+    if(h<7 || h>9)return -1;
+    if(w==2){
+       for(int j=0;j<h;j++)if(!On(px,x,y+j,cut)||!On(px,x+1,y+j,cut))return -1;
+       return 1;
+    }
+    if(w<5 || w>7)return -1;
+    int top=0,foot=0,turn=0;
+    for(int i=0;i<w;i++){
+       if(On(px,x+i,y,cut))top++;
+       if(On(px,x+i,y+h-1,cut))foot++;
+       if(On(px,x+i,y+h/2,cut))turn++;
+    }
+    if(top*5<w*3 || foot*5<w*3 || turn<2 ||
+       !On(px,x+w-2,y+2,cut) && !On(px,x+w-1,y+2,cut) ||
+       !On(px,x,y+h-2,cut) || !On(px,x+w-2,y+h-1,cut) ||
+       On(px,x,y+2,cut) || On(px,x+1,y+2,cut) ||
+       On(px,x+w-2,y+h-2,cut) || On(px,x+w-1,y+h-2,cut))return -1;
+    return 2;
  }
  // A separated multiplier sits immediately to the left of the amount.
  // Infer its box from the white-ink runs above the matched portrait.
@@ -333,6 +381,10 @@ public sealed class PracticeHud {
                    above=0;
                 }
                 if(below>1)continue;
+                int small=SmallAmount(px,x,y,right-x+1,h,cut);
+                if(small>0 && above==0 && below==0 && best>12){
+                    best=12;value=small;continue;
+                }
                 int[] d=Digits(px,x,y,right-x+1,h,cut);
                 if(d[0]<1||d[0]>60||d[1]>26||d[2]<2)continue;
                 int cost=d[1]+above*3+below*3+Math.Max(0,4-d[2]);
@@ -1057,6 +1109,16 @@ public static class RegionReader {
        }else if(Math.Abs(by-y)>height&&score<other)other=score;
     }
     return new int[]{best,bx,by,other};
+ }
+ public static int NeutralSurface(byte[] px,int x,int y,int w,int h){
+   if(px.Length!=4*960*540||x<0||y<0||w<1||h<1||x+w>960||y+h>540)throw new ArgumentException();
+   int n=0;
+   for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++){
+      int p=(960*j+i)*4;
+      int b=px[p],g=px[p+1],r=px[p+2];
+      if(g>=90 && g<=195 && Math.Abs(g-r)<=12 && Math.Abs(g-b)<=12)n++;
+   }
+   return n;
  }
  public static int[] Colors(byte[] bgra,int x,int y,int width,int height){
    if(bgra.Length!=4*960*540||x<0||y<0||width<1||height<1||x+width>960||y+height>540)throw new ArgumentException();
@@ -2371,13 +2433,20 @@ function Read-OrdinaryBattle {
  $button=[RegionReader]::Colors($px,35,351,170,54)
  if($button[0] -lt 4200 -or $button[2] -lt 300){return $false}
  $labels=@(Read-LocalRegion $px 20 302 430 87 3 202)
- # Two identically named buttons. The ranked caption must be on the
- # opposite card. Never use a generic text match or a coordinate fallback.
- return [bool]((Match-Anchor $labels 'find' @(86,366) 8) -and
-   (Match-Anchor $labels 'ranked' @(307,332) 8) -and
-   (Match-Anchor $labels 'battle' @(392,332) 8) -and
-   (Match-Anchor $labels 'find' @(312,370) 8) -and
-   !@($labels|Where-Object {$_.label -ceq 'ranked' -and $_.x -lt 236}).Count)
+ # Identify the target on the left. Ranked may show another Find button
+ # or a gray tournament status. It never supplies the target coordinates.
+ if(!(Match-Anchor $labels 'find' @(86,366) 8) -or
+    !(Match-Anchor $labels 'ranked' @(307,332) 8) -or
+    !(Match-Anchor $labels 'battle' @(392,332) 8) -or
+    @($labels|Where-Object {$_.label -ceq 'ranked' -and $_.x -lt 236}).Count){return $false}
+ if(Match-Anchor $labels 'find' @(312,370) 8){return $true}
+ # Confirm the disabled state independently. Require a second read of
+ # the ordinary caption and action on this frame before accepting it.
+ $muted=[RegionReader]::NeutralSurface($px,266,351,170,54)
+ if($muted -lt 4600){return $false}
+ $left=@(Read-LocalRegion $px 20 302 200 89 3 215)
+ return [bool]((Match-Anchor $left 'battle' @(122,332) 8) -and
+   (Match-Anchor $left 'find' @(86,366) 8) -and $left.label -notcontains 'ranked')
 }
 function Enter-PrivateArmy {
  $phase.state=26
@@ -2479,15 +2548,30 @@ function Read-Stack($item) {
  if($reads.Count -eq 1){return [int]($reads[0].label.Substring(1))}
  return -1
 }
-function Check-PrivateField {
+function Check-PrivateField([switch]$Dispatch) {
+ # A shake may invalidate one observation. Never replace the registered
+ # anchor. Recovery is only legal before a fresh survey, not between
+ # recognizing a card and sending an order on that frame.
  Check-Stop
- if(!$battle.sealed -or $report.generation -ne $battle.generation -or
-    !(Confirm-FieldHud) -or ![ReadOnlyCapture]::SameField([ReadOnlyCapture]::Stationary($battle.anchor,$report.snapshot))){
-    $phase.state=34;throw 'View changed'
+ $stable=0
+ $previous=0
+ for($sample=0;$sample -le 8;$sample++){
+    if(!$battle.sealed -or $report.generation -ne $battle.generation){break}
+    if((Confirm-FieldHud) -and [ReadOnlyCapture]::SameField([ReadOnlyCapture]::Stationary($battle.anchor,$report.snapshot))){
+       $stable++
+       if(!$sample -or $stable -ge 2){return}
+    }else{$stable=0}
+    if($Dispatch -or $sample -eq 8){break}
+    if(!$sample){$wait=[Diagnostics.Stopwatch]::StartNew()}
+    $previous=$report.seq
+    if($cancel.WaitOne(55)){Check-Stop}
+    New-Observation
+    if($report.seq -le $previous -or $wait.ElapsedMilliseconds -gt 800){break}
  }
+ $phase.state=34;throw 'View changed'
 }
 function Send-PrivateChoice([int]$x,[int]$y,[bool]$card) {
- Check-PrivateField
+ Check-PrivateField -Dispatch
  if($battle.clock.ElapsedMilliseconds -gt 110000){$phase.state=35;throw 'Control deadline'}
  if($card){
     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::VillageCard($geometry,$script:mark,$report.Age(),$x,$y))
@@ -2612,12 +2696,14 @@ function Observe-VillageDamage {
  if($report.seq -le $battle.meterFrame -or $time -lt $battle.nextMeter){return}
  $battle.meterFrame=$report.seq
  $battle.nextMeter=$time+360
+ $battle.sameMeter=$false
  $pct=Read-PrivateDamage
  if($pct -lt 0 -or $pct -ne $battle.lastPct){
    $battle.lastPct=$pct
    return
  }
  if($pct -gt $battle.damage){$battle.damage=$pct;Emit ("meter "+$pct)}
+ $battle.sameMeter=$pct -eq $battle.damage
 }
 function Send-Formation($entry,[int]$count) {
  if($count -lt 1 -or $count -gt $battle.left){throw 'Invalid wave'}
@@ -2692,19 +2778,26 @@ function Read-SupportCard([int]$step) {
  if(!$card.aligned -or !$card.card -or $card.dim -or $card.y -lt 464 -or $card.y -ge 528){return $null}
  return $card
 }
-function Read-Front([int]$step) {
- # Reacquire after a slow inventory read. Discard gaps in the native
- # observer. Only fresh activity can justify a new position.
- for($try=0;$try -lt 4;$try++){
-    if($try -gt 0 -and $cancel.WaitOne(70)){Check-Stop}
+function Read-Front([int]$step,[switch]$AfterSelection) {
+ # Selecting a card can take long enough for a different group to lead.
+ # After selection require two nearby observations on the same live lane.
+ # A pre-selection point alone is never a cast target.
+ $last=$null
+ for($try=0;$try -lt 8;$try++){
+    if($try -gt 0 -and $cancel.WaitOne(75)){Check-Stop}
     New-Observation
     Check-PrivateField
     $sample=Read-Survey 3
     $v=$sample.front
-    if($v.Count -ne 6 -or $v[0] -lt 1 -or $v[0] -gt $battle.plan.plan.Count -or $v[1] -lt 12){continue}
     $i=if($step -eq 10){2}else{4}
-    if($v[$i] -lt 208 -or $v[$i] -gt 752 -or $v[$i+1] -lt 70 -or $v[$i+1] -gt 405){continue}
-    return @{lane=$v[0];x=$v[$i];y=$v[$i+1]}
+    if($v.Count -ne 6 -or $v[0] -lt 1 -or $v[0] -gt $battle.plan.plan.Count -or $v[1] -lt 12 -or
+       $v[$i] -lt 208 -or $v[$i] -gt 752 -or $v[$i+1] -lt 70 -or $v[$i+1] -gt 405){
+       $last=$null;continue
+    }
+    $now=@{lane=$v[0];x=$v[$i];y=$v[$i+1];at=$battle.clock.ElapsedMilliseconds}
+    if(!$AfterSelection -or ($last -and $now.lane -eq $last.lane -and $now.at-$last.at -le 450 -and
+       [Math]::Abs($now.x-$last.x)+[Math]::Abs($now.y-$last.y) -le 56)){return $now}
+    $last=$now
  }
  return $null
 }
@@ -2718,8 +2811,7 @@ function Send-Support([int]$step,$entry,[int]$limit) {
  Check-Peer
  $spell=$step -ge 10
  if($spell){
-   $place=Read-Front $step
-   if(!$place){return}
+   if(!(Read-Front $step)){return}
  }else{
    if(!$entry -or $entry.Count -ne 3){throw 'Missing entry'}
    $place=@{x=$entry[0];y=$entry[1]}
@@ -2743,16 +2835,14 @@ function Send-Support([int]$step,$entry,[int]$limit) {
  if($hits -lt 2){return}
  for($n=0;$n -lt [Math]::Min($limit,$stock);$n++){
    if($spell){
-      # Never land a spell on a stale point after selecting the card.
-      $fresh=Read-Front $step
-      if(!$fresh -or $fresh.lane -ne $place.lane -or
-         [Math]::Abs($fresh.x-$place.x)+[Math]::Abs($fresh.y-$place.y) -gt 98){return}
-      $place=$fresh
+      $place=Read-Front $step -AfterSelection
+      if(!$place){return}
    }
    $ready=Read-SupportCard $step
    if(!$ready -or $ready.stroke -lt 74 -or (Read-Stack $ready) -ne $stock-$n){return}
    $before=$report.seq
    $sentAt=$battle.clock.ElapsedMilliseconds
+   if($spell -and $sentAt-$place.at -gt 450){return}
    Send-PrivateChoice $place.x $place.y $false
    $expected=$stock-$n-1
    $hits=0
@@ -2904,15 +2994,25 @@ function Wait-PrivateOutcome {
  [ReflexCore.SharedControl.OraclePointer]::DisarmPointer()
  if($battle.confirmed -eq $battle.stock){$phase.state=33;throw 'No numeric readback'}
  Emit 'monitor'
+ $pulse=0;$nextPulse=$battle.clock.ElapsedMilliseconds+4000
  $miss=0;$confirmed=0;$last=-1
  while($battle.clock.ElapsedMilliseconds -lt 227000){
    if($cancel.WaitOne(370)){Check-Stop}
    New-Observation
    if(Confirm-FieldHud){
      Observe-VillageDamage
+     # A fresh frame can report an unchanged or unreadable meter. This
+     # optional status never awards a score or causes another dispatch.
+     if($env:REFLEX_GAME_X_HUD -ceq '1' -and $battle.meterFrame -eq $report.seq -and
+        $pulse -lt 56 -and $battle.clock.ElapsedMilliseconds -ge $nextPulse){
+        $pulse++
+        Emit ('pulse '+$pulse+' '+[int]$battle.sameMeter)
+        $nextPulse=$battle.clock.ElapsedMilliseconds+4000
+     }
      $miss=0
      continue
    }
+   $battle.lastPct=-1
    if(++$miss -gt 32){break}
    $panel=$report.Outcome()
    if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){continue}
@@ -2936,7 +3036,12 @@ function Wait-PrivateOutcome {
    }
  }
 }
-function Read-PrivateDamage {
+function Read-PrivateDamage([switch]$Opening) {
+ # A live meter sample cannot authorize entering an already open field.
+ if(!$Opening){
+    $live=[PracticeHud]::LivePercent($report.snapshot)
+    if($live -ge 0){return $live}
+ }
  # The ordinary battle HUD places the percentage below the label.
  # Do not combine a training star count with this reading.
  $pct=@(Read-LocalRegion $report.snapshot 888 435 71 29 4 165|Where-Object {
@@ -2958,7 +3063,7 @@ function Confirm-OpenField {
  # Require both words and the zero percentage at the ordinary HUD position.
  $end=@(Read-LocalRegion $report.snapshot 8 432 101 29 4 150)
  if($left.label -notcontains 'end' -and $end.label -notcontains 'end'){return $false}
- return (Read-PrivateDamage) -eq 0
+ return (Read-PrivateDamage -Opening) -eq 0
 }
 function Read-OpenField {
  # Never click through menus, reconnect or enter another search here.

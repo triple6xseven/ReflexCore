@@ -714,6 +714,7 @@ public sealed partial class StudioWindow
             var clock = operation.Clock;
             Buttons();
             long lastEvent = -1, lastScan = -1;
+            bool watchingVillage = false;
             earlier.Text = "";
             signal.Text = "Waiting for a session update";
             var elapsed = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -728,7 +729,9 @@ public sealed partial class StudioWindow
                     }
                     RefreshZones();
                     stop.Content = $"Stop  {clock.Elapsed.Minutes}:{clock.Elapsed.Seconds:00}";
-                    if (lastEvent >= 0)
+                    if (watchingVillage && lastEvent >= 0)
+                        signal.Text = $"No more orders  ·  Last update {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago";
+                    else if (lastEvent >= 0)
                         signal.Text = $"Last event   {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago" +
                             (lastScan < 0 ? "" : $"   ·   Field scan {(clock.ElapsedMilliseconds - lastScan) / 1000}s ago");
                 }
@@ -804,14 +807,18 @@ public sealed partial class StudioWindow
                             summary.Text = update.Text;
                             if (!outcome.Text.Contains("%")) outcome.Text = v[1] == 0 ? "First stack deployed" : "Deploying";
                             break;
-                        case "reinforced": case "monitor":
+                        case "monitor":
+                            watchingVillage = true;
                             timing.Text = record.SupportStatus.Length == 0 ? update.Text : record.SupportStatus;
+                            break;
+                        case "reinforced":
+                            timing.Text = update.Text;
                             break;
                         case "meter": outcome.Text = update.Text; break;
                     }
                     if (update.Kind is "response" or "deployed" or "meter")
                         earlier.Text = record.ReserveStatus;
-                    if (update.Kind is not ("meter" or "survey" or "scanInfo")) Note(update.Text);
+                    if (update.Kind is not ("meter" or "pulse" or "survey" or "scanInfo")) Note(update.Text);
                     return;
                 }
                 ShowProgress(update, id, input);
@@ -930,6 +937,7 @@ public sealed partial class StudioWindow
                 else if (reading == null && action == GameXAction.Play) timing.Text = "No score confirmed.";
                 else if (reading == null) timing.Text = $"{clock.Elapsed.TotalSeconds:0.0} s elapsed · " +
                     (input ? "Control released." : "No input sent.");
+                if (village && record.SupportStatus.Length > 0) timing.Text += "\n" + record.SupportStatus;
                 if (terminal != OperationalEvent.GameXFinished)
                 {
                     if (lastScreen == null) screen.Text = "Check stopped";

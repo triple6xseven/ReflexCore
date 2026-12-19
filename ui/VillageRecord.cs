@@ -64,7 +64,7 @@ internal sealed class VillageRecord
 
     internal void Observe(GameXUpdate update, long ms)
     {
-        if (update.Kind == "phase") return;
+        if (update.Kind is "phase" or "pulse") return;
         void Add(string kind, int[] values) => frames.Add(ms.ToString(CultureInfo.InvariantCulture) + ":" + kind +
             (values.Length > 0 ? "," + string.Join(",", values.Select(n => n.ToString(CultureInfo.InvariantCulture))) : ""));
         Add(update.Kind, update.Numbers);

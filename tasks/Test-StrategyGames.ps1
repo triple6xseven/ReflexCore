@@ -1,8 +1,9 @@
 ﻿[CmdletBinding()]
 param([string]$Assembly,
       [Parameter(Mandatory)][string]$Scratch)
-# Typed receipts and local history only. No private profile, input, model or game.
+# In-memory readers and local history only. No private profile, input, model or game.
 $ErrorActionPreference='Stop'
+& (Join-Path $PSScriptRoot 'Test-VillageObservations.ps1')
 if (!$Assembly) { $Assembly = Join-Path $PSScriptRoot '..\ui\bin\Release\net48\ReflexCore.Studio.dll' }
 $root=[IO.Path]::GetFullPath($Scratch)
 if(Test-Path -LiteralPath $root){throw 'Use a new fixture directory.'}
@@ -98,13 +99,21 @@ Assert-Rejection { Send-Receipt $privateRequest 'field 1' }
 Assert-Rejection { Send-Receipt $privateRequest 'done' }
 Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 15' }
 Send-Receipt $privateRequest 'deployed 1 16' | Out-Null
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 1 0' }
 Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 16' }
 foreach($part in @('deployed 13 4','meter 22','response 1 4 22','deployed 17 0','monitor','meter 71')){
     Send-Receipt $privateRequest $part | Out-Null
 }
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 2 0' }
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 1 2' }
+Send-Receipt $privateRequest 'pulse 1 1' | Out-Null
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 1 1' }
+Send-Receipt $privateRequest 'pulse 2 0' | Out-Null
+Assert-Rejection { Send-Receipt $privateRequest 'meter 71' }
 Assert-Rejection { Send-Receipt $privateRequest 'score 1 71' }
 Assert-Rejection { Send-Receipt $privateRequest 'villageScore 3 71' }
 Send-Receipt $privateRequest 'villageScore 2 71'|Out-Null
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 3 1' }
 $closed=Send-Receipt $privateRequest 'done'
 if ($event.GetField('Numbers',$instance).GetValue($closed).Length) {throw 'Private result leaked into practice scoring.'}
 Assert-Rejection { Send-Receipt $privateRequest 'search' }
