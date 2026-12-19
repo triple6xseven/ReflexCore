@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **Strategy Games** recognizes **Find a Match** beside a gray tournament status. After a brief camera shake, deployment waits for two fresh views of the original field. Small stock labels and live damage have new readers.
+- The private result reader checks a compact score area on dark end screens. It requires three consecutive matching results, including zero-star defeats, and rejects totals below the last observed damage.
+- After selecting a spell, the private controller checks the moving group again before placement. **Live view** distinguishes a confirmed unchanged percentage from an unreadable meter while waiting for the result. These changes require the updated private profile and Studio. The public Beta 1 installer is unchanged.
+
 ## 0.7.1 Beta 1
 
 [Windows Setup](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1) · [Installation and verification](docs/WINDOWS-DOWNLOADS.md#windows-beta-1) · [Source](https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a)

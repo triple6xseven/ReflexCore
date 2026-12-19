@@ -1,8 +1,9 @@
 ﻿[CmdletBinding()]
 param([string]$Assembly,
       [Parameter(Mandatory)][string]$Scratch)
-# Typed receipts and local history only. No private profile, input, model or game.
+# In-memory readers and local history only. No private profile, input, model or game.
 $ErrorActionPreference='Stop'
+& (Join-Path $PSScriptRoot 'Test-VillageObservations.ps1')
 if (!$Assembly) { $Assembly = Join-Path $PSScriptRoot '..\ui\bin\Release\net48\ReflexCore.Studio.dll' }
 $root=[IO.Path]::GetFullPath($Scratch)
 if(Test-Path -LiteralPath $root){throw 'Use a new fixture directory.'}
@@ -65,6 +66,14 @@ Assert-Rejection { Send-Receipt $here 'label' }
 Assert-Rejection { Send-Receipt $here 'response 1 16 101' }
 Assert-Rejection { Send-Receipt $here 'deployed 4 13' }
 Send-Receipt $here 'deployed 5 12'|Out-Null
+foreach($part in 'deployed 17 0','meter 7','monitor','meter 29','pulse 1 1'){
+    Send-Receipt $here $part | Out-Null
+}
+Assert-Rejection { Send-Receipt $here 'villageScore 0 28' }
+Assert-Rejection { Send-Receipt $here 'villageScore 2 29' }
+$defeat=Send-Receipt $here 'villageScore 0 29'
+if ($event.GetField('Text',$instance).GetValue($defeat) -notlike '*29%*0/3 stars*') {throw 'Zero-star result lost'}
+Send-Receipt $here 'done'|Out-Null
 $air=New-VillageRequest
 foreach($y in 0..15){Send-Receipt $air "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
 foreach($bad in 'flight 3 0 0 0','flight 31 2 0 0','flight 31 0 96 1','flight 7 1 1 0','aid 3 1'){
@@ -76,7 +85,7 @@ Assert-Rejection { Send-Receipt $air 'aid 1 1' }
 Send-Receipt $air 'deployed 5 12'|Out-Null
 Assert-Rejection { Send-Receipt $air 'aid 4 1' }
 Assert-Rejection { Send-Receipt $air 'aid 3 2' }
-foreach($bad in 'aid 3 0 360 270 57 411 18','aid 3 1 199 270 57 411 18','aid 3 1 360 270 131 411 18',
+foreach($bad in 'aid 3 0 0','aid 3 0 7','aid 3 1 4','aid 2 0 3','aid 3 0 360 270 57 411 18','aid 3 1 199 270 57 411 18','aid 3 1 360 270 131 411 18',
  'aid 3 1 360 270 57 18000 18','aid 3 1 360 270 57 411 12','aid 2 1 360 270 57 400 12'){
     Assert-Rejection { Send-Receipt $air $bad }
 }
@@ -98,13 +107,21 @@ Assert-Rejection { Send-Receipt $privateRequest 'field 1' }
 Assert-Rejection { Send-Receipt $privateRequest 'done' }
 Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 15' }
 Send-Receipt $privateRequest 'deployed 1 16' | Out-Null
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 1 0' }
 Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 16' }
 foreach($part in @('deployed 13 4','meter 22','response 1 4 22','deployed 17 0','monitor','meter 71')){
     Send-Receipt $privateRequest $part | Out-Null
 }
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 2 0' }
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 1 2' }
+Send-Receipt $privateRequest 'pulse 1 1' | Out-Null
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 1 1' }
+Send-Receipt $privateRequest 'pulse 2 0' | Out-Null
+Assert-Rejection { Send-Receipt $privateRequest 'meter 71' }
 Assert-Rejection { Send-Receipt $privateRequest 'score 1 71' }
 Assert-Rejection { Send-Receipt $privateRequest 'villageScore 3 71' }
 Send-Receipt $privateRequest 'villageScore 2 71'|Out-Null
+Assert-Rejection { Send-Receipt $privateRequest 'pulse 3 1' }
 $closed=Send-Receipt $privateRequest 'done'
 if ($event.GetField('Numbers',$instance).GetValue($closed).Length) {throw 'Private result leaked into practice scoring.'}
 Assert-Rejection { Send-Receipt $privateRequest 'search' }
@@ -385,14 +402,18 @@ try{
         $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
         $session=New-Request Random
         $contract.GetProperty('NativeOnly',$instance).SetValue($session,$true)
-        $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','aid 1 2',$(if($case -eq 'no-cast'){'aid 3 0'}else{'aid 3 1'}),
-            'deployed 13 4','response 1 4 21','deployed 17 0','aid 4 1','aid 2 2','monitor','meter 24')
+        $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','aid 1 2',$(if($case -eq 'no-cast'){'aid 3 0 5'}else{'aid 3 1'}),
+            'deployed 13 4','response 1 4 21','deployed 17 0',$(if($case -eq 'no-result'){'aid 4 0 6'}else{'aid 4 1'}),'aid 2 2','monitor','meter 24','pulse 1 1')
         if($case -ne 'no-result'){$events+='villageScore 1 53'}
         foreach($part in $events){
             $change=Send-Receipt $session $part
             if($change){$vm.GetMethod('Observe',$instance).Invoke($row,@($change,$clock))}
         }
+        $detail=$vm.GetProperty('SupportStatus',$instance).GetValue($row)
+        if(($case -eq 'no-cast' -and $detail -notlike '*Lost the moving group*') -or
+           ($case -eq 'no-result' -and $detail -notlike '*Order sent*No retry*')){throw 'Wrong spell outcome.'}
         $vm.GetMethod('Save',$instance).Invoke($row,@($vp,$(if($case -eq 'stopped'){5}else{0})))
+        if([IO.File]::ReadAllText($vp) -match ':pulse,|:aid,[34],0,'){throw 'Live details leaked into history.'}
     }
     if($learn.Invoke($null,@($vp,('F'*24))) -cne '31,17,2,1,53' -or
        $learn.Invoke($null,@($vp,('B'*24))) -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notlike '*Rage 1*'){

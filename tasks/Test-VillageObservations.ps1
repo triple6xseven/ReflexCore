@@ -1,0 +1,176 @@
+# Exercise the private reader without enrollment, a live screen or any input.
+$ErrorActionPreference = 'Stop'
+$source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../games/strategy/lab/controller.ps1.in'))
+function Section([string]$from, [string]$until) {
+    $a = $source.IndexOf($from, [StringComparison]::Ordinal)
+    $b = $source.IndexOf($until, [StringComparison]::Ordinal)
+    if ($a -lt 0 -or $b -le $a) { throw "Missing reader boundary $from" }
+    $source.Substring($a, $b - $a)
+}
+$hud = Section 'public sealed class PracticeHud' 'public class ReadOnlyCapture'
+$field = Section 'public static int[] Stationary(' 'public int[] Outcome('
+Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field }"
+
+# Generate a small label on a blank surface. No game images or private bindings.
+$px = New-Object byte[] (960*540*4)
+function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
+    foreach ($column in $columns) {
+        for ($row=0; $row -lt 16; $row++) {
+            if ($column -band (1 -shl $row)) {
+                $p = 4 * (960 * ($y + $row) + $x)
+                $px[$p] = $px[$p+1] = $px[$p+2] = 245
+            }
+        }
+        $x++
+    }
+}
+foreach ($amount in 1,2) {
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 232 484 @(108,56,56,108,76)
+    if ($amount -eq 1) { Draw-Ink 239 484 @(127,127) }
+    else { Draw-Ink 238 484 @(115,115,91,91,79) }
+    if ([PracticeHud]::CardStock($px,226,534,40) -ne $amount) { throw "Compact count $amount" }
+    for ($y=484; $y -le 490; $y++) { [Array]::Clear($px,4*(960*$y+232),20) }
+    if ([PracticeHud]::CardStock($px,226,534,40) -ne -1) { throw 'Count without multiplier' }
+}
+# A rounded corner and a bright side rail beside x2 must never read as 21.
+[Array]::Clear($px,0,$px.Length)
+Draw-Ink 162 480 ([int[]](@(1)*34))
+Draw-Ink 161 481 @(8191)
+Draw-Ink 202 482 @(4095,4095)
+Draw-Ink 188 481 @(196,252,120,120,252,132)
+Draw-Ink 195 481 @(227,251,159,159,134)
+foreach ($offset in -5,0,5) {
+    if ([PracticeHud]::CardStock($px,(182+$offset),534,47) -ne 2) { throw 'Side rail read as a digit' }
+}
+# Project a regular percentage at the lower HUD position. Require the
+# suffix and keep the training counter and live reading independent.
+$glyphs = @{}
+foreach ($key in [PracticeHud].GetField('digits','NonPublic,Static').GetValue($null)) {
+    if (!$glyphs.ContainsKey($key[0])) { $glyphs[$key[0]] = $key[1..($key.Length-1)] }
+}
+foreach ($value in 0,7,19,50,78,99) {
+    [Array]::Clear($px,0,$px.Length)
+    $x=932
+    $label=[char[]][string]$value
+    [array]::Reverse($label)
+    foreach ($ch in $label) {
+        $columns=$glyphs[[int]::Parse($ch)]
+        $x-=$columns.Count
+        Draw-Ink $x 442 $columns
+        $x-=2
+    }
+    if ([PracticeHud]::LivePercent($px) -ne -1) { throw 'Unmarked number accepted' }
+    Draw-Ink 934 442 $glyphs[10]
+    if ([PracticeHud]::LivePercent($px) -ne $value) { throw "Live damage $value" }
+}
+
+# A dark end panel can lose the percentage under the usual crop. A
+# second read at the same scale cannot corroborate a luminance fallback.
+& {
+    . ([scriptblock]::Create((Section 'function Read-VillageTotal(' 'function Wait-PrivateOutcome')))
+    $battle=@{damage=29}
+    $report=[pscustomobject]@{snapshot=$px;stars=@(0,4,0)}
+    $report|Add-Member ScriptMethod Outcome { @(4498,12331,317,643,779)+$this.stars }
+    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut) {
+        if ($y -eq 334) {
+            if ($hasHome) { [pscustomobject]@{label='home'} }
+            [pscustomobject]@{label='return'}
+        } elseif ($scaleFixtures.ContainsKey($cut)) {
+            [pscustomobject]@{label=$scaleFixtures[$cut];x=463;y=79;width=37;height=15}
+        }
+    }
+    $hasHome=$true
+    $scaleFixtures=@{85='29%';80='29%'}
+    $final=Read-PrivateResult
+    if (!$final -or $final.value -ne 29 -or $final.stars -ne 0) { throw 'Zero-star result lost' }
+    $scaleFixtures=@{95='29%';85='29%'}
+    if (Read-PrivateResult) { throw 'Single scale accepted' }
+    $scaleFixtures=@{85='28%';80='29%'}
+    if (Read-PrivateResult) { throw 'Conflicting scales accepted' }
+    $scaleFixtures=@{0='28%'}
+    if (Read-PrivateResult) { throw 'Decreasing final accepted' }
+    $scaleFixtures=@{0='50%'}
+    if (Read-PrivateResult) { throw 'Zero stars at 50 percent' }
+    $report.stars=@(82,5,0)
+    if ((Read-PrivateResult).stars -ne 1) { throw 'One-star result lost' }
+    $hasHome=$false
+    if (Read-PrivateResult) { throw 'Incomplete return control accepted' }
+}
+
+# No real capture, profile or pointer adapter is loaded in this test.
+. ([scriptblock]::Create((Section 'function Check-PrivateField(' 'function Send-PrivateChoice')))
+. ([scriptblock]::Create((Section 'function Read-SupportCard(' 'function Use-Support')))
+$anchor=New-Object byte[] $px.Length
+[Random]::new(29).NextBytes($anchor)
+$battle=@{sealed=$true;generation=3;anchor=$anchor;plan=@{plan=@(1,2)};clock=[Diagnostics.Stopwatch]::StartNew()}
+$report=@{generation=3;seq=1;snapshot=$px}
+$phase=@{state=0}
+$cancel=[Threading.ManualResetEvent]::new($false)
+function Check-Stop { if ($cancel.WaitOne(0)) {throw 'Cancelled'} }
+function Confirm-FieldHud { return $true }
+function New-Observation {
+    $report.seq++
+    $report.snapshot=if ($report.seq -ge $recoverAt) {,$anchor} else {,$px}
+}
+function Read-Survey([int]$step) {
+    if ($step -eq 11) {
+        $count = if ($report.sent -and $case -eq 'drop') { 1 } else { 2 }
+        return @{aligned=$true;card=$true;x=595;y=514;stroke=100*[int]$report.selected;stock=$count}
+    }
+    $front = if ($report.selected -and $case -eq 'lost') { @(0,0,0,0,0,0) }
+             elseif ($report.seq -eq 2) { @(1,20,280,150,320,165) }
+             else { @(2,25,630,260,614,239) }
+    return @{front=$front}
+}
+function Read-Stack($card) { return $card.stock }
+function Confirm-Private {}
+function Check-Peer {}
+function Observe-VillageDamage {}
+function Emit([string]$message) {
+    if ($message -cne 'reinforced 1') { throw 'Unexpected legacy confirmation' }
+}
+function Send-PrivateChoice($x,$y,$card) {
+    if ($card) { $report.selected++; return }
+    if ($x -ne 614 -or $y -ne 239) { throw 'Stale spell location' }
+    $report.sent++
+}
+function Assert-ViewStop([switch]$Dispatch) {
+    try { Check-PrivateField -Dispatch:$Dispatch }
+    catch { if ($phase.state -eq 34 -and $_.Exception.Message -ceq 'View changed') { return }; throw }
+    throw 'Changed field accepted'
+}
+try {
+    $recoverAt=3
+    Assert-ViewStop -Dispatch
+    if ($report.seq -ne 1) { throw 'Dispatch changed the approved frame' }
+    Check-PrivateField
+    if ($report.seq -ne 4 -or ![Object]::ReferenceEquals($battle.anchor,$anchor)) { throw 'Camera recovery lost its anchor' }
+    $report.generation++
+    Assert-ViewStop
+    if ($report.seq -ne 4) { throw 'Crossed capture generation' }
+    $report.generation=3
+    $report.seq=1
+    $recoverAt=1
+    $spot=Read-Front 11 -AfterSelection
+    if ($report.seq -ne 4 -or $spot.lane -ne 2 -or $spot.x -ne 614 -or $spot.y -ne 239) {
+        throw 'Support did not wait for two fresh observations on one lane'
+    }
+    $battle.plan.deck=31
+    $battle.plan.radius=55
+    $battle.confirmed=$battle.left=0
+    $battle.stock=17
+    foreach ($case in 'lost','unclear','drop') {
+        $battle.closed=@{}
+        $battle.support=$report.sent=$report.selected=0
+        $battle.zone=$null
+        $report.seq=1
+        $reason=Send-Support 11 $null 1 4
+        if ($report.selected -ne 1 -or $report.sent -ne [int]($case -ne 'lost')) { throw 'Duplicate or missing order' }
+        if (($case -eq 'lost' -and $reason -ne 5) -or ($case -eq 'unclear' -and $reason -ne 6) -or
+            ($case -eq 'drop' -and $reason -ne 0) -or $battle.support -ne [int]($case -eq 'drop') -or
+            [bool]$battle.zone -ne ($case -eq 'drop')) { throw "Wrong outcome for $case" }
+        if ((Send-Support 11 $null 1 4) -ne 1 -or $report.selected -ne 1) { throw 'Role reopened' }
+    }
+} finally { $cancel.Dispose() }
+'PASS: compact counts, live damage, camera recovery, target tracking and charge readback.'

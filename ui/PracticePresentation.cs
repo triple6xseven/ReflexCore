@@ -56,7 +56,7 @@ internal sealed class PracticePresentation
             case "response":
                 Comparison = update.Text;
                 break;
-            case "monitor": case "meter": case "reinforced":
+            case "monitor": case "pulse": case "meter": case "reinforced":
                 if (update.Kind == "monitor") Stage = 3;
                 Status = update.Text;
                 break;

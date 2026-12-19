@@ -14,7 +14,7 @@ internal sealed class VillageContract
     int[] header;
     bool searching, ready, revised, watching, final;
     bool reconnecting, resumed;
-    int air, reported;
+    int air, reported, pulses;
 
     // Live overlay only. A reduced card count proves consumption. It
     // cannot establish pixel coverage, buffs, healing or damage credit.
@@ -57,7 +57,7 @@ internal sealed class VillageContract
                 5 => "Control released after a stop or window change.",
                 17 => "The enrolled emulator changed. Check the private profile.",
                 20 or 21 => "The private session is idle. Reconnect and verify the home screen.",
-                26 => "For a new match, start at home or My Army. If the battlefield is open, use Fight here.",
+                26 => "Show Battle with Find a Match on the left, or open My Army. On a field, use Fight here.",
                 27 => "Could not verify the current army and its leading stack.",
                 28 => "The private village reader is missing or changed.",
                 29 => "The field did not appear before the search deadline.",
@@ -66,7 +66,7 @@ internal sealed class VillageContract
                 32 => "The stack selection was not visible. No further input sent.",
                 33 => spent > 0 ? $"Last confirmed count {stock - spent} of {stock}. The next drop was unclear. Control released." :
                     "Could not confirm a drop after deployment. Control released without repeating the order.",
-                34 => "The camera, battlefield or unit bar changed.",
+                34 => "Lost the original field or HUD. Control released without retrying the order.",
                 35 => "Control window expired. Check the battle in the simulator.",
                 36 => "The simulator did not confirm the requested menu.",
                 37 => "The private field reader stopped before the next observation.",
@@ -131,13 +131,27 @@ internal sealed class VillageContract
                     (v[1] == 0 ? "Early boost" : "Later boost") + $" · {v[2] + v[3]} comparable results";
                 return Event($"Air formation · {timing}");
             case "aid" when ready && !watching && air != 0 &&
-                (Args(4, 2) || Args(4, 1, 752, 405, 130, 17999, 18) && v[0] >= 3 && v[1] == 1 &&
+                (Args(4, 2) || request != null && Args(4, 0, 6) && v[0] >= 3 && v[2] > 0 ||
+                    Args(4, 1, 752, 405, 130, 17999, 18) && v[0] >= 3 && v[1] == 1 &&
                     v[2] >= 208 && v[3] >= 70 && (v[4] == 0 || v[4] >= 35) &&
                     v[6] == (v[0] == 3 ? 18 : 12) && v[5] < 1000 * v[6]) && v[0] >= 1 &&
                 (air & (1 << v[0])) != 0 && (reported & (1 << v[0])) == 0 &&
                 (v[1] == 0 || spent > 0 && changes == 0) && (v[0] <= 2 || v[1] <= 1):
                 reported |= 1 << v[0];
                 var role = v[0] switch { 1 => "Balloons", 2 => "Archers", 3 => "Rage", _ => "Heal" };
+                if (v.Length == 3)
+                {
+                    string detail = v[2] switch
+                    {
+                        1 => "Held for the lead stack or input limit",
+                        2 => "No active group in range",
+                        3 => "Card or charge count unclear",
+                        4 => "Selection could not be confirmed",
+                        5 => "Lost the moving group before casting",
+                        _ => "Order sent, charge change unclear. No retry."
+                    };
+                    return Event($"{role} · {detail}");
+                }
                 var aid = Event(v[1] == 0 ? $"{role} · No confirmed use" : $"{role} · {v[1]} confirmed");
                 if (v.Length == 7)
                 {
@@ -163,6 +177,13 @@ internal sealed class VillageContract
             case "monitor" when spent > 0 && !watching && Args():
                 watching = true;
                 return Event("Control released  ·  Watching for the result");
+            // A live check can confirm the last observation or report a gap.
+            // It has no authority to advance damage or produce a score.
+            case "pulse" when watching && request != null && Args(56, 1) &&
+                v[0] == pulses + 1 && (v[1] == 0 || damage >= 0):
+                pulses++;
+                return Event(v[1] == 1 ? $"Watching  ·  Confirmed {damage}% again" :
+                    "Watching  ·  Waiting for a stable damage reading");
             case "meter" when ready && Args(100) && v[0] > damage:
                 damage = v[0];
                 return Event($"Observed in battle  ·  {damage}% damage");
