@@ -15,6 +15,9 @@ internal sealed class VillageContract
     bool searching, ready, revised, watching, final;
     bool reconnecting, resumed;
     int air, reported, pulses;
+    int tracking, nextHero;
+    bool assessed;
+    static readonly int[] HeroOrder = { 2, 1, 4, 3 };
 
     // Live overlay only. A reduced card count proves consumption. It
     // cannot establish pixel coverage, buffs, healing or damage credit.
@@ -130,6 +133,33 @@ internal sealed class VillageContract
                 var timing = (air & 8) == 0 ? "No boost identified" :
                     (v[1] == 0 ? "Early boost" : "Later boost") + $" · {v[2] + v[3]} comparable results";
                 return Event($"Air formation · {timing}");
+            case "tracking" when request != null && ready && !watching && spent > 0 && changes == 0 &&
+                Args(4) && v[0] >= 3 && (air & (1 << v[0])) != 0 && ((tracking | reported) & (1 << v[0])) == 0:
+                tracking |= 1 << v[0];
+                return Event((v[0] == 3 ? "Rage" : "Heal") + " · Rechecking moving groups before casting");
+            case "push" when request != null && ready && !watching && !assessed && spent == stock &&
+                changes == 0 && air != 0 && Args(groups, 2, 1) &&
+                (v[1] == 0 ? v[0] == 0 && v[2] == 0 :
+                    v[0] > 0 && damage >= 0 && (v[1] == 1 ? damage > 0 : groups > 1) &&
+                    (v[2] == 0 || air == 31)):
+                assessed = true;
+                nextHero = v[2] == 1 ? 1 : 0;
+                return Event(v[1] switch
+                {
+                    1 => $"Damage rising · Active group at entry {v[0]}",
+                    2 => $"Damage flat · Try the flank at entry {v[0]}",
+                    _ => "No stable front · Hold heroes"
+                });
+            case "hero" when request != null && !watching && nextHero > 0 &&
+                (reported & 16) != 0 && (reported & 4) == 0 &&
+                Args(4, 2) && v[0] == HeroOrder[nextHero - 1]:
+                nextHero = v[1] == 1 && nextHero < HeroOrder.Length ? nextHero + 1 : 0;
+                return Event($"Hero {v[0]} · " + (v[1] switch
+                {
+                    1 => "Health bar appeared",
+                    2 => "Order sent, no clear health bar. No retry.",
+                    _ => "Card or selection unclear. Group held."
+                }));
             case "aid" when ready && !watching && air != 0 &&
                 (Args(4, 2) || request != null && Args(4, 0, 6) && v[0] >= 3 && v[2] > 0 ||
                     Args(4, 1, 752, 405, 130, 17999, 18) && v[0] >= 3 && v[1] == 1 &&

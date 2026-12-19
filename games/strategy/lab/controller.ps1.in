@@ -2465,12 +2465,29 @@ function Read-OrdinaryBattle {
  return [bool]((Match-Anchor $left 'battle' @(122,332) 8) -and
    (Match-Anchor $left 'find' @(86,366) 8) -and $left.label -notcontains 'ranked')
 }
+# Some ordinary-menu transitions stop producing frames. Only wait while
+# no decision is in progress. Do not start a new capture, reuse a frame
+# or repeat a click to wake the window.
+function Wait-ArmyFrame($wait,[long]$generation) {
+ $before=$report.seq
+ while($wait.ElapsedMilliseconds -lt 16000){
+   Check-Stop
+   if($report.generation -ne $generation){throw 'Menu stream changed'}
+   if(!$report.Next($generation,800)){continue}
+   Check-Stop
+   if($report.generation -ne $generation -or $report.seq -le $before -or
+      $report.width -ne 960 -or $report.height -ne 540){throw 'Menu capture changed'}
+   if($wait.ElapsedMilliseconds -lt 16000){return}
+ }
+ throw 'Menu did not settle'
+}
 function Enter-PrivateArmy {
  $phase.state=26
  $wait=[Diagnostics.Stopwatch]::StartNew()
+ $generation=$report.generation
  $homeSent=$false;$matchSent=$false
  while($wait.ElapsedMilliseconds -lt 16000) {
-   New-Observation
+   Wait-ArmyFrame $wait $generation
    if(Read-ArmyPanel $report.snapshot){return}
    if(!$matchSent){
     # The gray button in Edit Army returns to the chooser. It cannot
@@ -2796,25 +2813,46 @@ function Read-SupportCard([int]$step) {
  return $card
 }
 function Read-Front([int]$step,[switch]$AfterSelection) {
- # Selecting a card can take long enough for a different group to lead.
- # After selection require two nearby observations on the same live lane.
- # A pre-selection point alone is never a cast target.
- $last=$null
- for($try=0;$try -lt 8;$try++){
-    if($try -gt 0 -and $cancel.WaitOne(75)){Check-Stop}
+ # Compare all currently supported lanes between adjacent observations.
+ # Alternating winners must not hide a second, steadily advancing column.
+ # No pre-selection observation survives into the dispatch decision.
+ $prior=@{}
+ $watch=[Diagnostics.Stopwatch]::StartNew()
+ $duration=if($AfterSelection -and $step -eq 11){2400}else{1350}
+ $tries=if($AfterSelection){22}else{10}
+ $i=if($step -eq 10){2}else{4}
+ for($try=0;$try -lt $tries -and $watch.ElapsedMilliseconds -lt $duration;$try++){
+    if($try -gt 0 -and $cancel.WaitOne(85)){Check-Stop}
     New-Observation
     Check-PrivateField
     $sample=Read-Survey 3
-    $v=$sample.front
-    $i=if($step -eq 10){2}else{4}
-    if($v.Count -ne 6 -or $v[0] -lt 1 -or $v[0] -gt $battle.plan.plan.Count -or $v[1] -lt 12 -or
-       $v[$i] -lt 208 -or $v[$i] -gt 752 -or $v[$i+1] -lt 70 -or $v[$i+1] -gt 405){
-       $last=$null;continue
+    $now=$battle.clock.ElapsedMilliseconds
+    if($watch.ElapsedMilliseconds -gt $duration){break}
+    $list=$sample.lanes
+    if($null -eq $list){$list=,($sample.front)}
+    if($list.Count -gt 3){throw 'Invalid lane count'}
+    $current=@{}
+    $best=$null
+    foreach($v in $list){
+       if($v.Count -ne 6 -or $v[0] -lt 1 -or $v[0] -gt $battle.plan.plan.Count -or
+          $v[1] -lt 12 -or $v[1] -gt 255 -or
+          $v[$i] -lt 208 -or $v[$i] -gt 752 -or $v[$i+1] -lt 70 -or $v[$i+1] -gt 405){continue}
+       $lane=[int]$v[0]
+       if($current.ContainsKey($lane)){throw 'Ambiguous lane'}
+       $f=@{lane=$lane;x=[int]$v[$i];y=[int]$v[$i+1];at=$now;level=[int]$v[1]}
+       $current[$lane]=$f
+       $last=$prior[$lane]
+       if($AfterSelection -and (!$last -or $now-$last.at -gt 450 -or
+          [Math]::Abs($f.x-$last.x)+[Math]::Abs($f.y-$last.y) -gt 56)){continue}
+       # Prefer the highest shared coverage if it is still supported.
+       if($lane -eq $sample.front[0]){return $f}
+       if(!$best -or $f.level -gt $best.level){$best=$f}
     }
-    $now=@{lane=$v[0];x=$v[$i];y=$v[$i+1];at=$battle.clock.ElapsedMilliseconds}
-    if(!$AfterSelection -or ($last -and $now.lane -eq $last.lane -and $now.at-$last.at -le 450 -and
-       [Math]::Abs($now.x-$last.x)+[Math]::Abs($now.y-$last.y) -le 56)){return $now}
-    $last=$now
+    if($best){return $best}
+    $prior=$current
+    if($AfterSelection -and $try -eq 6 -and $env:REFLEX_GAME_X_TACTICS -ceq '1'){
+       Emit ('tracking '+($step-7))
+    }
  }
  return $null
 }
@@ -2918,6 +2956,101 @@ function Send-Lead($entry,[int]$count) {
  }
  Send-Formation $entry $count
 }
+# Read the response to the reserve, independently of the earlier wave.
+# Growth can support reinforcing the current front. Sustained motion with
+# a flat meter can justify trying another previously validated approach.
+# An unknown meter or an unstable front cannot authorize either choice.
+function Read-PushWindow {
+ $baseline=$battle.damage
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ $previous=$null
+ while($clock.ElapsedMilliseconds -lt 3200){
+    if($cancel.WaitOne(120)){Check-Stop}
+    New-Observation
+    Check-PrivateField
+    $sample=Read-Survey 3
+    $seen=$battle.clock.ElapsedMilliseconds
+    Observe-VillageDamage
+    $v=$sample.front
+    if($v.Count -ne 6 -or $v[0] -lt 1 -or $v[0] -gt $battle.plan.plan.Count -or
+       $v[1] -lt 12 -or $v[1] -gt 255){$previous=$null;continue}
+    $prior=$previous
+    $previous=@{lane=[int]$v[0];at=$seen;other=[int]$sample.alternate}
+    if(!$prior -or $prior.lane -ne $previous.lane -or $seen-$prior.at -gt 450 -or
+       $clock.ElapsedMilliseconds -gt 3200 -or $battle.clock.ElapsedMilliseconds-$seen -gt 450){continue}
+    if($battle.meterFrame -ne $report.seq -or !$battle.sameMeter -or $battle.damage -lt 0){continue}
+    if($baseline -lt 0){$baseline=$battle.damage;continue}
+    if($battle.damage -gt $baseline){
+       return @{lane=$previous.lane;kind=1}
+    }
+    if($clock.ElapsedMilliseconds -ge 2100 -and $battle.damage -eq $baseline -and
+       $previous.other -eq $prior.other -and $previous.other -ge 1 -and
+       $previous.other -ne $previous.lane -and $previous.other -le $battle.plan.plan.Count){
+       return @{lane=$previous.other;kind=2}
+    }
+ }
+ return $null
+}
+
+function Read-Hero([int]$role) {
+ New-Observation
+ Check-PrivateField
+ $card=Read-Survey ($role+11)
+ if(!$card.aligned -or !$card.card -or $card.health -isnot [bool] -or
+    $card.x -lt 20 -or $card.x -gt 940 -or $card.y -lt 464 -or $card.y -ge 528){return $null}
+ return $card
+}
+
+function Send-Hero([int]$role,$entry) {
+ if($role -lt 1 -or $role -gt 4 -or $battle.plan.heroes -ne $true -or
+    $battle.plan.deck -ne 31 -or $battle.confirmed -ne 0 -or $battle.left -ne 0 -or
+    $battle.closed.ContainsKey($role+11) -or $entry.Count -ne 3){throw 'Unbound hero'}
+ # Bind the role once, even if the effect is never legible. A second
+ # selection could activate a live ability instead of deploying a troop.
+ $battle.closed[$role+11]=$true
+ $phase.state=32
+ Confirm-Private
+ Check-Peer
+ $card=Read-Hero $role
+ if(!$card -or $card.health -or $card.stroke -ge 65){return 0}
+ $check=Read-Hero $role
+ if(!$check -or $check.health -or $check.stroke -ge 65 -or
+    [Math]::Abs($check.x-$card.x) -gt 4){return 0}
+ Send-PrivateChoice $check.x $check.y $true
+ $hits=0
+ for($k=0;$k -lt 9;$k++){
+    if($cancel.WaitOne(60)){Check-Stop}
+    $ready=Read-Hero $role
+    if($ready -and !$ready.health -and $ready.stroke -ge 74 -and
+       [Math]::Abs($ready.x-$card.x) -le 5){$hits++}else{$hits=0}
+    if($hits -ge 2){break}
+ }
+ if($hits -lt 2){return 0}
+ $before=$report.seq
+ Send-PrivateChoice $entry[0] $entry[1] $false
+ $hits=0
+ for($k=0;$k -lt 13;$k++){
+    if($cancel.WaitOne(75)){Check-Stop}
+    $after=Read-Hero $role
+    if($report.seq -le $before){throw 'Stale hero readback'}
+    if($after -and $after.health -and [Math]::Abs($after.x-$card.x) -le 5){$hits++}else{$hits=0}
+    Observe-VillageDamage
+    if($hits -ge 3){return 1}
+ }
+ return 2
+}
+
+function Send-Push($decision) {
+ $entry=$battle.plan.plan[$decision.lane-1]
+ # The durable member leads and the ranged roles follow. An unclear
+ # transition ends this group. No ability, siege or re-selection here.
+ foreach($role in @(2,1,4,3)){
+    if([ReflexCore.SharedControl.OraclePointer]::TapsLeft() -lt 6 -or $battle.clock.ElapsedMilliseconds -gt 96000){break}
+    $result=Send-Hero $role $entry
+    Emit ('hero '+$role+' '+$result)
+    if($result -ne 1){break}
+ }
+}
 function Send-AirColumn {
  $routes=$battle.plan.plan
  $main=$routes[0]
@@ -2954,8 +3087,20 @@ function Send-AirColumn {
     Follow-Reserve
  }
  if(!$battle.left){
+    $decision=$null
+    $heroes=$false
+    if($env:REFLEX_GAME_X_TACTICS -ceq '1' -and !$battle.confirmed -and
+       $battle.clock.ElapsedMilliseconds -lt 90000){
+       $decision=Read-PushWindow
+       if($decision){
+          $heroes=$battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31
+          Emit ('push '+$decision.lane+' '+$decision.kind+' '+[int]$heroes)
+       }else{Emit 'push 0 0 0'}
+    }
     Use-Support 11 $null 1
-    Use-Support 9 $routes[$routes.Count-1] 2
+    if($heroes){Send-Push $decision}
+    $cleanup=if($decision -and $decision.kind -eq 2){$decision.lane-1}else{$routes.Count-1}
+    Use-Support 9 $routes[$cleanup] 2
  }
 }
 function Follow-Reserve {

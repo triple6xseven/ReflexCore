@@ -219,10 +219,12 @@ internal static class GameXProfile
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_AIR");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_FLIGHT");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_HUD");
+        start.EnvironmentVariables.Remove("REFLEX_GAME_X_TACTICS");
         if (action is GameXAction.Random or GameXAction.Here)
         {
             start.EnvironmentVariables["REFLEX_GAME_X_FLIGHT"] = "1";
             start.EnvironmentVariables["REFLEX_GAME_X_HUD"] = "1";
+            start.EnvironmentVariables["REFLEX_GAME_X_TACTICS"] = "1";
             string examples = VillageRecord.CompletedAirRuns(VillageRecord.Location, profile);
             if (examples.Length > 0) start.EnvironmentVariables["REFLEX_GAME_X_AIR"] = examples;
         }

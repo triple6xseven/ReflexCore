@@ -99,6 +99,23 @@ foreach ($value in 0,7,19,50,78,99) {
 }
 
 # No real capture, profile or pointer adapter is loaded in this test.
+& {
+    . ([scriptblock]::Create((Section 'function Wait-ArmyFrame(' 'function Enter-PrivateArmy')))
+    function Check-Stop {}
+    $report=[pscustomobject]@{generation=3;seq=20;width=960;height=540;polls=0}
+    $report|Add-Member ScriptMethod Next {
+        param($id,$timeout)
+        if ($id -ne 3 -or $timeout -ne 800) {throw 'Capture ownership changed'}
+        $this.polls++
+        if ($this.polls -eq 1) {return $false}
+        $this.seq++
+        return $true
+    }
+    Wait-ArmyFrame ([Diagnostics.Stopwatch]::StartNew()) 3
+    if ($report.polls -ne 2 -or $report.seq -ne 21) {throw 'No fresh menu after transition'}
+    try {Wait-ArmyFrame ([Diagnostics.Stopwatch]::StartNew()) 4; throw 'New stream accepted'}
+    catch {if ($_.Exception.Message -cne 'Menu stream changed') {throw}}
+}
 . ([scriptblock]::Create((Section 'function Check-PrivateField(' 'function Send-PrivateChoice')))
 . ([scriptblock]::Create((Section 'function Read-SupportCard(' 'function Use-Support')))
 $anchor=New-Object byte[] $px.Length
@@ -114,6 +131,12 @@ function New-Observation {
     $report.snapshot=if ($report.seq -ge $recoverAt) {,$anchor} else {,$px}
 }
 function Read-Survey([int]$step) {
+    if ($step -eq 3 -and $case -eq 'alternating') {
+        $a=@(1,21,280,150,320,165)
+        $b=@(2,27,630,260,614,239)
+        if ($report.seq -eq 2) {return @{lanes=@($a,$b);front=$a}}
+        return @{lanes=@($a,$b);front=$b}
+    }
     if ($step -eq 11) {
         $count = if ($report.sent -and $case -eq 'drop') { 1 } else { 2 }
         return @{aligned=$true;card=$true;x=595;y=514;stroke=100*[int]$report.selected;stock=$count}
@@ -156,6 +179,10 @@ try {
     if ($report.seq -ne 4 -or $spot.lane -ne 2 -or $spot.x -ne 614 -or $spot.y -ne 239) {
         throw 'Support did not wait for two fresh observations on one lane'
     }
+    $case='alternating'
+    $report.seq=1
+    $spot=Read-Front 11 -AfterSelection
+    if ($report.seq -ne 3 -or $spot.lane -ne 2 -or $spot.x -ne 614) {throw 'Lost simultaneous moving groups'}
     $battle.plan.deck=31
     $battle.plan.radius=55
     $battle.confirmed=$battle.left=0
@@ -171,6 +198,38 @@ try {
             ($case -eq 'drop' -and $reason -ne 0) -or $battle.support -ne [int]($case -eq 'drop') -or
             [bool]$battle.zone -ne ($case -eq 'drop')) { throw "Wrong outcome for $case" }
         if ((Send-Support 11 $null 1 4) -ne 1 -or $report.selected -ne 1) { throw 'Role reopened' }
+    }
+    & {
+        . ([scriptblock]::Create((Section 'function Read-PushWindow' 'function Send-Push(')))
+        $battle.plan.heroes=$true
+        $battle.damage=5
+        function Observe-VillageDamage {
+            $battle.meterFrame=$report.seq
+            $battle.sameMeter=$true
+            if ($report.seq -gt 1) {$battle.damage=9}
+        }
+        function Read-Survey([int]$step) {
+            if ($step -eq 3) {return @{front=@(2,24,336,173,345,179);alternate=1}}
+            if ($step -ne 13) {throw 'Unexpected hero'}
+            return @{x=414;y=515;aligned=$true;card=$true;stroke=100*[int]$report.selected;
+                health=[bool]($report.sent -and $seenHealth)}
+        }
+        function Send-PrivateChoice($x,$y,$card) {
+            if ($card) {$report.selected++;return}
+            if ($x -ne 241 -or $y -ne 151) {throw 'Unbound hero placement'}
+            $report.sent++
+        }
+        $report.seq=0
+        $push=Read-PushWindow
+        if ($push.kind -ne 1 -or $push.lane -ne 2) {throw 'Missed reserve response'}
+        foreach ($seenHealth in $true,$false) {
+            $battle.closed=@{}
+            $report.sent=$report.selected=0
+            $code=Send-Hero 2 @(241,151,3)
+            if ($report.sent -ne 1 -or $report.selected -ne 1 -or $code -ne (2-[int]$seenHealth)) {throw 'Hero readback'}
+            try {Send-Hero 2 @(241,151,3);throw 'Repeated hero'}
+            catch {if ($_.Exception.Message -cne 'Unbound hero') {throw}}
+        }
     }
 } finally { $cancel.Dispose() }
 'PASS: compact counts, live damage, camera recovery, target tracking and charge readback.'

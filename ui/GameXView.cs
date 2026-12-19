@@ -124,7 +124,7 @@ public sealed partial class StudioWindow
             random = studio.LivingButton("Random village", () => Start(GameXAction.Random), true);
             random.Margin = new Thickness(0, 0, 8, 5);
             random.Visibility = Visibility.Collapsed;
-            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Rust plans the entry and checks available support.";
+            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Checks support, including recognized heroes.";
             AutomationProperties.SetAutomationId(random, "Random village");
             AutomationProperties.SetHelpText(random, (string)random.ToolTip);
             startBar.Children.Add(random);
@@ -794,6 +794,9 @@ public sealed partial class StudioWindow
                             studio.logs.Record(OperationalEvent.GameXRanked, id);
                             break;
                         case "flight": plan.Text += "\n" + update.Text; break;
+                        case "push": plan.Text += "\n" + update.Text; break;
+                        case "tracking": timing.Text = update.Text; break;
+                        case "hero": timing.Text = record.SupportStatus; break;
                         case "aid":
                             timing.Text = record.SupportStatus;
                             if (update.Zone != null)
