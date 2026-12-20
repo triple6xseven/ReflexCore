@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** checks where the group is moving after support. If one approach fades, the hero can follow a clearer one before selection. Studio shows the change or explains why the hero stayed in reserve.
+
 - **Strategy Games** can read a small green final percentage when Windows misses it. If the wider panel misses part of the return button, ReflexCore checks both words together in a closer view. The battle meter alone still cannot supply a final score.
 
 - **Strategy Games** fixes a false Stop after reserve deployment. ReflexCore can now read the next frames and decide whether to send support. A new Stop signal still ends control.

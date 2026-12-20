@@ -70,6 +70,8 @@ The [controller fixture](../tasks/Test-VillageObservations.ps1) passed 14 cases 
 
 A separate local check read two existing private images and seven controlled card variations. The initial formation bound the portrait. The same portrait remained readable on a depleted bar, which could not establish a fresh formation on its own. The variations exercised selection, health, dimming, partial strips, replacement and a missing neighbor. These are isolated visual checks. No battle was started for this measurement, and neither a damage improvement nor a win rate follows from it.
 
+A later Windows comparison replayed ten scripted observations through the old and revised controllers with input disabled. The original controller placed on one sequence. The revision placed on three. It recovered a single missing neighbor and changed from entry 2 to 1 after the original approach became exposed. Seven sequences still blocked placement, including a lost neighbor after selection and an unstable alternative. These are decisions on supplied signals. The separate [Rust checks](../games/strategy/lab/vanguard.rs) cover ambiguity, overlap and exposure. Neither experiment measures damage gained.
+
 #### Earlier observations
 
 Game X is an alias for the operator-selected application. The operator authorized observation. The identity of any service behind the window was not independently verified. These tests sent no input. No game-specific adapter, recorded frames, prompts, account data or service details are included.

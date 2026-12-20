@@ -82,7 +82,8 @@ A [failed attempt and its replay](BENCHMARKS.md#recovering-one-approach) illustr
 
 On a supported single-row formation, **Strategy Games** compares releasing one hero from the current formation with keeping the card in reserve. A skin can change a portrait. A match to a card seen earlier in this attempt establishes continuity only. The controller assumes no hero name, attack type or ability. **Random village** and **Fight here** use the same decision. **Live view** mirrors it. Closing the separate viewer does not change how the controller reads the field.
 
-- **Hero held** explains which check failed. A quiet boundary needs sustained activity farther inside the same approach. A busy edge, weak movement, a retreat or a change of side can cancel the release even after selection.
+- **Entry 2 → 1** means the original route faded or became exposed during support. After a rise in damage, three matching frames can identify one clearer route. A planned flank stays on its original side. Selecting the card locks the route.
+- **Hero held** distinguishes a changed portrait, a possible short health bar and missing neighbors. If only a neighboring card disappears briefly, the controller waits for a fresh match before selecting. A quiet boundary needs sustained activity farther inside the same approach. A busy edge, weak movement, a retreat or a change of side can cancel the release even after selection.
 - **Hero order** means the controller sent one placement. It looks for the health bar in three subsequent frames and separately checks whether the strongest activity moves deeper on the same side. A dimmed card with a health bar blocks further use. Unknown equipment stays unknown.
 - **No confirmed health bar** ends the decision without retrying. A higher damage reading cannot substitute for the missing bar. Only the result screen supplies a final score.
 
