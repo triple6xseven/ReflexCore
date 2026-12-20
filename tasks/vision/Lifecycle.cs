@@ -88,7 +88,7 @@ public static class Lifecycle
                 Check(!capture.CanPresent(first), "Stale geometry");
                 return;
             }
-            var expected = mode == "lost" || mode == "reset-eof" || mode == "geometry-eof"
+            var expected = mode == "lost" || mode == "clean-eof" || mode == "reset-eof" || mode == "geometry-eof"
                 ? VisionCaptureState.SourceLost : VisionCaptureState.ProtocolError;
             Wait(() => capture.State == expected, mode);
             Check(!capture.CanPresent(first) && !capture.WithLatest(0, (f,p) => {}), "Fault left usable pixels");
@@ -214,10 +214,53 @@ public static class Lifecycle
         }
     }
 
+    static void CheckDelayedPreview(string root, VisionWindowSource source, bool expired)
+    {
+        string key = @"Local\ReflexVisionTest_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable("RV_NEXT", key);
+        Environment.SetEnvironmentVariable("RV_TEST", expired ? "expired-preview" : "pending-preview");
+        var ui = Dispatcher.CurrentDispatcher;
+        int published = 0, observed = 0;
+        VisionPreview view = null;
+        using (var step = new EventWaitHandle(false, EventResetMode.AutoReset, key))
+        using (view = new VisionPreview(root, source, 60, 160, expired ? 650 : 2000, ui,
+            () => view.Present(320, 192), (data, pixels) =>
+            {
+                Check(data.Sequence == 1 && data.Generation == 1 && pixels[0] == 1, "Wrong pending pixels");
+                observed++;
+            }))
+        {
+            view.Session.FrameReady += () => Interlocked.Increment(ref published);
+            Action<int> send = index =>
+            {
+                step.Set();
+                Wait(() => Volatile.Read(ref published) == index, "Delayed preview packet " + index);
+            };
+            // Hold the dispatcher until the heartbeat has overtaken the first image.
+            send(1);
+            send(2);
+            Check(view.Session.State == VisionCaptureState.NoNewFrame && observed == 0 &&
+                !view.Session.WithLatest(0, (f, p) => { }), "Heartbeat entered live-only path");
+            ui.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+            if (expired)
+            {
+                Check(view.Image == null && view.Sequence == 0 && observed == 0, "Heartbeat revived an old frame");
+                return;
+            }
+            Check(view.Image != null && view.Sequence == 1 && observed == 1, "Unseen frame skipped");
+            view.Clear();
+            Check(!view.Present() && observed == 1, "Heartbeat repeated a consumed frame");
+            send(3);
+            send(4);
+            Check(!view.Present() && view.Frame == null && observed == 1, "Reset kept a pending frame");
+        }
+    }
+
     public static void Run(string root)
     {
         var modes = new[] { "borrow", "reset-eof", "geometry-eof", "geometry-stall", "heartbeat", "reset",
-            "lost", "magic", "sequence", "generation", "time", "future", "size", "gap" };
+            "lost", "magic", "sequence", "generation", "time", "future", "size", "gap",
+            "clean-eof", "prefix-eof", "header-eof", "pixels-eof" };
         using (var window = new Form())
         using (var self = Process.GetCurrentProcess())
         {
@@ -226,6 +269,8 @@ public static class Lifecycle
             foreach (string mode in modes) Wire(root, source, mode, ref prior);
             CheckDispatch(root, source);
             CheckPreview(root, source);
+            CheckDelayedPreview(root, source, false);
+            CheckDelayedPreview(root, source, true);
             Check(!new VisionFrameInfo(160, 96, 1, 1, PacketFixture.Now() + 10000000).IsFresh(2000), "Future date");
             Check(!new VisionFrameInfo(160, 96, 0, 1, PacketFixture.Now()).IsFresh(2000), "Missing sequence");
         }
