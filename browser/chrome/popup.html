@@ -71,6 +71,16 @@
     <label for="filter">Search headings</label>
     <input id="filter" type="search" maxlength="100" placeholder="Enter text from a heading">
     <ul id="headings" aria-label="Headings to highlight"></ul>
+    <section aria-labelledby="disclosure-title">
+      <h2 id="disclosure-title">Open a section</h2>
+      <p>Enter the label of a collapsible section on a local page you control. The agent only opens the section; the page’s own scripts can react.</p>
+      <form id="disclosure-form">
+        <label for="disclosure-goal">Exact section label</label>
+        <input id="disclosure-goal" type="text" maxlength="120" required autocomplete="off" spellcheck="false">
+        <button id="disclosure-run" type="submit">Open and verify</button>
+      </form>
+      <p id="disclosure-status" role="status"></p>
+    </section>
     <details id="links-panel">
       <summary>Visible links</summary>
       <ul id="links"></ul>

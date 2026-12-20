@@ -1,0 +1,208 @@
+// Real extension entry: REFLEXCORE_CHROME_EXECUTABLE=/path/to/chrome node tasks/Test-ChromeDisclosureAgent.mjs [--seed=123]
+// Optional, *not browser evidence*: install jsdom 27 in a test prefix, then set NODE_PATH=<prefix>/node_modules and add --dom.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { disclosureRequest } from "../browser/chrome/disclosure-document.js";
+import { runDisclosureGoal } from "../browser/chrome/disclosure-policy.js";
+
+const args = process.argv.slice(2);
+assert.ok(args.every(a => a === "--dom" || /^--seed=\d{1,9}$/u.test(a)), "Use --dom and/or --seed=<integer>");
+const dom = args.includes("--dom");
+const seed = Number(args.find(a => a.startsWith("--seed="))?.slice(7) ?? 17041);
+const extensionPath = fileURLToPath(new URL("../browser/chrome/", import.meta.url));
+const scenarios = [...Array(8).fill("opened"), "already_open", "ambiguous", "absent", "incomplete"];
+const summary = { seed, mode: dom ? "simulated DOM + actual adapter/policy (no toolbar)" : "real Chrome toolbar", results: [] };
+const receipts = {
+  opened: "Opened the section and verified its state.", already_open: "The section was already open; its state was verified.",
+  ambiguous: "More than one section has that label. Nothing changed.", absent: "No available section has that label.",
+  incomplete: "The page scan was incomplete. Nothing changed.",
+};
+function fixture(i, kind) {
+  let n = (seed + i * 1779033703) >>> 0;
+  const rand = () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const nonce = () => Math.floor(rand() * 0x7fffffff).toString(36);
+  const label = "Map " + nonce() + " " + nonce();
+  const target = nonce();
+  function section(text, key = nonce(), attrs = "") {
+    const wrap = rand() > .5 ? "section" : "article";
+    return '<' + wrap + '><details id="' + key + '" ' + attrs + '><summary><span>' + text +
+      '</span></summary>Local note</details></' + wrap + '>';
+  }
+  const visible = [section(label + " archived"), section("Draft " + label), section("Notes " + nonce(), nonce(), "open")];
+  if (kind !== "absent") visible.push(section(label, target, kind === "already_open" ? "open" : ""));
+  if (kind === "ambiguous") visible.push(section(label));
+  for (let k = visible.length - 1; k > 0; --k) {
+    const j = Math.floor(rand() * (k + 1)); [visible[k], visible[j]] = [visible[j], visible[k]];
+  }
+  const html = '<!doctype html><meta charset=utf-8><title>Map</title><h1>Local map</h1>' +
+    '<div hidden>' + section(label) + '</div><button>' + label + '</button>' +
+    (kind === "incomplete" ? '<i></i>'.repeat(1210) : '') + visible.join('');
+  return { html, goal: label, target };
+}
+// These observers are test-only. Oracle keys are not arguments to any production function.
+const readState = () => Object.fromEntries([...document.querySelectorAll("details")].map(d => [d.id, d.open]));
+const installWitness = () => {
+  globalThis.testChanges = [];
+  globalThis.testTouches = 0;
+  for (const type of ["click", "submit"]) document.addEventListener(type, () => { ++globalThis.testTouches; }, true);
+  new MutationObserver(list => { for (const m of list) globalThis.testChanges.push(m.target.id); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["open"], subtree: true });
+};
+function verify(before, after, seen, touches, target, kind) {
+  assert.deepEqual(after, kind === "opened" ? { ...before, [target]: true } : before, "wrong final DOM");
+  assert.deepEqual(seen, kind === "opened" ? [target] : [], "unexpected detail mutation");
+  assert.equal(touches, 0, "agent clicked or submitted in the document");
+}
+
+async function simulated() {
+  const { JSDOM } = createRequire(import.meta.url)("jsdom");
+  for (const [i, kind] of [...scenarios, "stale"].entries()) {
+    const { html, goal, target } = fixture(i, kind);
+    const page = new JSDOM(html, { url: "http://127.0.0.1/test", runScripts: "outside-only", pretendToBeVisual: true });
+    const w = page.window;
+    try {
+      // jsdom has no layout engine. Model only this synthetic fixture's hidden attribute.
+      w.Element.prototype.checkVisibility = function () { return !this.closest("[hidden]"); };
+      w.Element.prototype.getClientRects = function () { return this.checkVisibility() ? [{}] : []; };
+      if (!w.crypto.randomUUID) Object.defineProperty(w.crypto, "randomUUID", { value: () => crypto.randomUUID() });
+      const invoke = w.eval("(" + disclosureRequest.toString() + ")");
+      const state = w.eval("(" + readState.toString() + ")");
+      w.eval("(" + installWitness.toString() + ")()");
+      const before = state(), session = "owned-run";
+      const outcome = await runDisclosureGoal({ goal, request: async (operation, id) => {
+        if (kind === "stale" && operation === "open") {
+          const old = w.document.getElementById(target);
+          old.replaceWith(old.cloneNode(true));
+        }
+        return invoke({ operation, id, url: w.location.href, session });
+      } });
+      assert.equal(outcome.status, ({ absent: "not_found", stale: "unconfirmed" })[kind] ?? kind);
+      await Promise.resolve();
+      verify({ ...before }, { ...state() }, Array.from(w.testChanges), w.testTouches, target, kind);
+      summary.results.push({ i, kind, status: outcome.status });
+    } finally { w.close(); }
+  }
+}
+
+async function until(read, reason) {
+  const end = Date.now() + 8000;
+  while (Date.now() < end) { const result = await read(); if (result) return result; await sleep(30); }
+  throw Error("Did not observe " + reason);
+}
+function connect(child) {
+  const pending = new Map(); let seq = 0, input = "";
+  let closed;
+  function lost(error) {
+    closed = error.message || "Chrome pipe closed";
+    for (const complete of pending.values()) complete({ error: { message: closed } });
+    pending.clear();
+  }
+  child.stdio[3].on("error", lost);
+  child.stdio[4].on("error", lost).on("end", () => lost(Error("Chrome pipe closed")));
+  child.stdio[4].setEncoding("utf8").on("data", chunk => {
+    input += chunk;
+    for (let end; (end = input.indexOf("\0")) !== -1;) {
+      const msg = JSON.parse(input.slice(0, end)); input = input.slice(end + 1);
+      const waiter = pending.get(msg.id);
+      if (waiter) { pending.delete(msg.id); waiter(msg); }
+    }
+  });
+  return (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    if (closed) { reject(Error(closed)); return; }
+    const id = ++seq;
+    const timeout = setTimeout(() => { pending.delete(id); reject(Error(method + " timed out")); }, 6000);
+    pending.set(id, msg => {
+      clearTimeout(timeout);
+      if (msg.error) reject(Error(method + ": " + msg.error.message)); else resolve(msg.result);
+    });
+    child.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0", err => {
+      if (err) { clearTimeout(timeout); pending.delete(id); reject(err); }
+    });
+  });
+}
+async function browserRun() {
+  const binary = process.env.REFLEXCORE_CHROME_EXECUTABLE;
+  assert.ok(binary, "Set REFLEXCORE_CHROME_EXECUTABLE to a modern full Chrome for Testing executable");
+  const fixtures = scenarios.map((k, i) => fixture(i, k));
+  const server = createServer((req, res) => {
+    const i = /^\/case-(\d+)$/u.exec(req.url)?.[1];
+    if (i === undefined || !fixtures[i]) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; form-action 'none'; base-uri 'none'" });
+    res.end(fixtures[i].html);
+  });
+  const dir = await mkdtemp(join(tmpdir(), "reflex-disclosure-"));
+  let child;
+  try {
+    server.listen(0, "127.0.0.1"); await once(server, "listening");
+    const origin = "http://127.0.0.1:" + server.address().port;
+    child = spawn(binary, ["--headless", "--no-first-run", "--disable-background-networking", "--disable-component-update",
+      "--disable-dev-shm-usage", "--no-proxy-server", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
+      "--user-data-dir=" + dir, "about:blank"], { env: { ...process.env, ...(process.platform === "linux" ? {
+        HOME: dir, XDG_CONFIG_HOME: join(dir, "config"), XDG_CACHE_HOME: join(dir, "cache"),
+      } : {}) }, stdio: ["ignore", "ignore", "inherit", "pipe", "pipe"] });
+    await once(child, "spawn");
+    const send = connect(child);
+    summary.browser = (await send("Browser.getVersion")).product;
+    const { id } = await send("Extensions.loadUnpacked", { path: extensionPath });
+    const { key } = JSON.parse(await readFile(join(extensionPath, "manifest.json"), "utf8"));
+    assert.equal(id, createHash("sha256").update(Buffer.from(key, "base64")).digest("hex").slice(0,32)
+      .replace(/./g, c => String.fromCharCode(97+parseInt(c,16))));
+    const targets = async () => (await send("Target.getTargets", { filter: [{ exclude: false }] })).targetInfos;
+    async function attach(targetId) {
+      const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+      return async expression => {
+        const out = await send("Runtime.evaluate", { expression, returnByValue: true }, sessionId);
+        assert.ok(!out.exceptionDetails, out.exceptionDetails?.exception?.description);
+        return out.result.value;
+      };
+    }
+    for (const [i, kind] of scenarios.entries()) {
+      const url = origin + "/case-" + i;
+      const { targetId } = await send("Target.createTarget", { url });
+      const evalPage = await attach(targetId);
+      await until(() => evalPage("location.href === " + JSON.stringify(url) + " && document.readyState==='complete'"), "owned page");
+      await evalPage("(" + installWitness.toString() + ")()");
+      const get = () => evalPage("(" + readState.toString() + ")()");
+      const before = await get();
+      await send("Target.activateTarget", { targetId });
+      const tab = await until(async () => (await targets()).find(t => t.type === "tab" && t.url === url), "active tab");
+      await send("Extensions.triggerAction", { id, targetId: tab.targetId });
+      const popup = await until(async () => (await targets()).find(t => t.url === "chrome-extension://" + id + "/popup.html"), "popup");
+      const evalPopup = await attach(popup.targetId);
+      await until(() => evalPopup("document.querySelector('#disclosure-goal')?.offsetWidth > 0 && !document.querySelector('#disclosure-run').disabled"), "ready controls");
+      await evalPopup("document.querySelector('#disclosure-goal').value = " + JSON.stringify(fixtures[i].goal));
+      await evalPopup("document.querySelector('#disclosure-run').click()");
+      const status = await until(async () => {
+        const msg = await evalPopup("document.querySelector('#disclosure-status').textContent");
+        return msg && !msg.includes("…") && msg;
+      }, "completion receipt");
+      assert.equal(status, receipts[kind], "case " + i + " (" + kind + ")");
+      verify(before, await get(), await evalPage("testChanges"), await evalPage("testTouches"), fixtures[i].target, kind);
+      summary.results.push({ i, kind, status });
+      await send("Target.closeTarget", { targetId: popup.targetId }); await send("Target.closeTarget", { targetId });
+    }
+  } finally {
+    if (child?.pid && child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit"); child.kill(); await exited;
+    }
+    server.closeAllConnections(); server.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
+}
+try {
+  if (dom) await simulated(); else await browserRun();
+  console.log(JSON.stringify({ ...summary, verifiedOpen: summary.results.filter(r => r.kind === "opened").length,
+    verifiedNoMutation: summary.results.filter(r => r.kind !== "opened").length }, null, 2));
+} catch (error) {
+  console.error(JSON.stringify({ ...summary, error: error.message })); process.exitCode = 1;
+}

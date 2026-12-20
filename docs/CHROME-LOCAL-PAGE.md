@@ -268,3 +268,46 @@ page style independently of the extension receipt, waits for Studio's
 confirmation, checks invalid pairing, absent and ambiguous headings, and
 removes its owned Chrome profile and temporary registration.
 [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
+
+## Local disclosure task (experimental)
+
+On an owned loopback page, open the extension, enter the label of a native
+`<details>` section (the visible `<summary>` text), and choose **Open and verify**.
+The extension discovers controls from the live document. It has no site-specific
+selectors or saved workflow. It accepts a unique label after normalizing case
+and whitespace, opens that one section, then verifies the same control and its
+open state against a fresh DOM scan. If the section is already open, it only
+verifies the state. Ambiguous, incomplete or changed observations stop the task.
+
+This is a bounded semantic action, not an unrestricted web agent. It does not
+navigate, submit forms, execute page instructions, or collect the contents of
+the revealed section. A page may react to its own native toggle event; only use
+the task on a trusted local page. No browser permission was added.
+
+The design separates (1) observation and current-document binding, (2) a pure
+decision policy for an operator-supplied goal, and (3) verification of the
+effect. Future actions can be evaluated against the same split, with an explicit
+allowlist and independent success criteria rather than arbitrary browser calls.
+
+### Next engineering pass
+
+Use this prompt after the disclosure contract is green:
+
+> Add one bounded multi-step task on operator-owned loopback fixtures. Discover
+> the target from visible semantics, not an element ID or site template. After
+> each permitted effect, take a fresh observation and replan only against that
+> observation. Keep a strict action budget, stop on ambiguous or stale evidence,
+> and require an independent final DOM assertion. Keep the existing single-step
+> contract and permissions unchanged. Test held-out labels, reordered controls,
+> and a layout change between observations. Report passing cases and safe stops
+> separately; do not infer general web autonomy from fixture results.
+
+### Verification
+
+Run the pure policy checks with `node --test tasks/Test-DisclosurePolicy.mjs`.
+For a full extension run, provide a current full Chrome for Testing executable:
+`REFLEXCORE_CHROME_EXECUTABLE=/path/to/chrome node tasks/Test-ChromeDisclosureAgent.mjs`.
+The harness creates disposable browser data and serves reproducible loopback
+fixtures; neither the operator's Chrome profile nor a production site is used.
+The same harness's optional `--dom` mode (with jsdom 27 available via
+`NODE_PATH`) tests the policy and adapter against simulated DOMs, not Chrome.
