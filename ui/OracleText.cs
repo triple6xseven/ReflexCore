@@ -581,7 +581,7 @@ public sealed partial class StudioWindow
                 bool small = counters.IsChecked == true;
                 reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true, small, compare.IsChecked == true)
                 {
-                    ReadingReady = delivery.Schedule
+                    ReadingReady = preview.Schedule
                 };
                 bool confirming = reviewed != null && (reviewed.Submitted == 0 || pendingModel != null || choice >= 0);
                 reader.Update(data, buffer, confirming);

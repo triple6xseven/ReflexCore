@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Project Oracle and ReflexVision** share the Studio preview code. If the capture helper exits during a resize or graphics reset, Studio clears the picture and offers a restart. Each viewer keeps its own source selection, expiry limit and controls.
+
 - **Strategy Games** gives a moving group time to clear a brief burst on the edge before choosing a hero. The decision needs three new matching views and an updated damage reading.
 
 - **Strategy Games** can recover the final score in a narrow window when scaling distorts the percent sign or the return button. Earlier unconfirmed attempts stay unchanged.

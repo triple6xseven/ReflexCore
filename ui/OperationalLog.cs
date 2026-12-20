@@ -195,7 +195,7 @@ internal sealed class OperationalLog
             OperationalEvent.VisionStopped => ("INFO", "ReflexVision", "Window capture stopped."),
             OperationalEvent.VisionGlobalStop => ("INFO", "ReflexVision", "Window capture stopped by global stop."),
             OperationalEvent.VisionLaunchFailed => ("ERROR", "ReflexVision", "Could not start window capture. See the preview status."),
-            OperationalEvent.VisionSourceLost => ("WARN", "ReflexVision", "The captured window closed or changed."),
+            OperationalEvent.VisionSourceLost => ("WARN", "ReflexVision", "The selected capture stream ended."),
             OperationalEvent.VisionProtocolError => ("ERROR", "ReflexVision", "The capture worker sent invalid frame data."),
             OperationalEvent.VisionUnsupported => ("ERROR", "ReflexVision", "Window capture is unsupported for this source."),
             OperationalEvent.VisionAccessDenied => ("ERROR", "ReflexVision", "Windows denied access to the capture source."),

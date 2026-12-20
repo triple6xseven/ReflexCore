@@ -19,13 +19,14 @@ try{
     $csc=Join-Path ([System.Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'csc.exe'
     & $csc /nologo /target:exe /optimize+ "/out:$tool\reflex-vision-capture.exe" "$fixtures\Packets.cs"
     if($LASTEXITCODE){throw 'Fixture compilation failed'}
-    Add-Type -AssemblyName System.Windows.Forms,System.Drawing,System.Web.Extensions,WindowsBase
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing,System.Web.Extensions,WindowsBase,PresentationCore
     $sources=@("$root\tools\ReflexVision-WindowSession.cs","$root\tools\ReflexVision-PersonSession.cs",
-        "$root\ui\VisionFrameDispatch.cs","$fixtures\Packets.cs","$fixtures\Lifecycle.cs")
+        "$root\ui\VisionFrameDispatch.cs","$root\ui\VisionPreview.cs","$fixtures\Packets.cs","$fixtures\Lifecycle.cs")
     $windowsBase=[System.Windows.Threading.Dispatcher].Assembly.Location
-    Add-Type -Path $sources -ReferencedAssemblies 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Web.Extensions.dll',$windowsBase
+    $presentation=[System.Windows.Media.Imaging.WriteableBitmap].Assembly.Location
+    Add-Type -Path $sources -ReferencedAssemblies 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Web.Extensions.dll',$windowsBase,$presentation
     [Lifecycle]::Run($dir)
-    Write-Output 'Verified RVF1 ownership, stale and invalid frames, held pixels, static display and reset.'
+    Write-Output 'Verified RVF1 ownership, frame expiry, reset recovery, lost helpers and shared preview delivery.'
     if($IncludeDetector){
         # Exercise the normal interpreter and model-presence checks on a configured PC.
         # The worker is an owned test double. It never loads weights or captures a screen.

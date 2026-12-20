@@ -81,7 +81,15 @@ public static class Lifecycle
                 Check(!capture.CanPresent(first), "Retired generation restored");
                 return;
             }
-            var expected = mode == "lost" ? VisionCaptureState.SourceLost : VisionCaptureState.ProtocolError;
+            if (mode == "geometry-stall")
+            {
+                Wait(() => capture.State == VisionCaptureState.GeometryUnavailable, mode);
+                Wait(() => capture.State == VisionCaptureState.Unresponsive, "Missing geometry heartbeat");
+                Check(!capture.CanPresent(first), "Stale geometry");
+                return;
+            }
+            var expected = mode == "lost" || mode == "reset-eof" || mode == "geometry-eof"
+                ? VisionCaptureState.SourceLost : VisionCaptureState.ProtocolError;
             Wait(() => capture.State == expected, mode);
             Check(!capture.CanPresent(first) && !capture.WithLatest(0, (f,p) => {}), "Fault left usable pixels");
         }
@@ -148,9 +156,68 @@ public static class Lifecycle
         }
     }
 
+    static void CheckPreview(string root, VisionWindowSource source)
+    {
+        Check(source.SameWindow(VisionFrameSession.Bind(source.Pid, source.Window, "New label")) &&
+            !source.SameWindow(new VisionWindowSource(source.Pid, source.Window, source.CreationFileTime + 1, "Test")) &&
+            !source.SameWindow(new VisionWindowSource(source.Pid, IntPtr.Zero, source.CreationFileTime, "Test")),
+            "Source identity");
+
+        string key = @"Local\ReflexVisionTest_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable("RV_NEXT", key);
+        Environment.SetEnvironmentVariable("RV_TEST", "preview");
+        var ui = Dispatcher.CurrentDispatcher;
+        int published = 0, observed = 0, callbacks = 0;
+        using (var step = new EventWaitHandle(false, EventResetMode.AutoReset, key))
+        {
+            Action<int> send = i =>
+            {
+                step.Set();
+                Wait(() => Volatile.Read(ref published) == i, "Preview frame " + i);
+            };
+            var preview = new VisionPreview(root, source, 60, 160, 2000, ui, () => callbacks++, (data, pixels) =>
+            {
+                Check(data.Sequence == pixels[0], "Borrowed pixels");
+                observed++;
+                if (data.Sequence == 5) send(6); // Reset before the observer returns.
+            });
+            using (preview)
+            {
+                preview.Session.FrameReady += () => Interlocked.Increment(ref published);
+                send(1);
+                Check(!preview.Present(0, 0) && !preview.Present(320, 190) && observed == 0 &&
+                    preview.Image == null && preview.Sequence == 0, "Invalid client was observed");
+                Check(preview.Present(320, 192) && observed == 1, "Measured preview");
+                var original = preview.Image;
+                Check(preview.Present() && observed == 1, "Duplicate observer");
+                send(2);
+                send(3);
+                Check(preview.Present() && preview.Image == original && preview.Sequence == 3 &&
+                    preview.Superseded == 1 && observed == 2, "Same generation reuse");
+                byte[] sample = new byte[4];
+                preview.Image.CopyPixels(new System.Windows.Int32Rect(0, 0, 1, 1), sample, 4, 0);
+                Check(sample[0] == 3, "Latest pixel was not displayed");
+                send(4);
+                Check(preview.Present() && preview.Image != original && preview.Frame.Generation == 2,
+                    "Old bitmap survived reset");
+                send(5);
+                Check(!preview.Present() && preview.Image == null && preview.Frame == null,
+                    "Stale observer published");
+                Check(preview.Present() && preview.Frame.Sequence == 6 && observed == 5, "Post-reset recovery");
+                Check(!preview.Present(100, 100) && !preview.Present() && observed == 5,
+                    "Old frame offered twice after resize");
+            }
+            preview.Schedule();
+            ui.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => {}));
+            Check(callbacks == 0 && preview.Frame == null && preview.Image == null &&
+                preview.Session.State == VisionCaptureState.Stopped, "Disposed callback or session");
+        }
+    }
+
     public static void Run(string root)
     {
-        var modes = new[] { "borrow", "heartbeat", "reset", "lost", "magic", "sequence", "generation", "time", "future", "size", "gap" };
+        var modes = new[] { "borrow", "reset-eof", "geometry-eof", "geometry-stall", "heartbeat", "reset",
+            "lost", "magic", "sequence", "generation", "time", "future", "size", "gap" };
         using (var window = new Form())
         using (var self = Process.GetCurrentProcess())
         {
@@ -158,6 +225,7 @@ public static class Lifecycle
             VisionFrameInfo prior = null;
             foreach (string mode in modes) Wire(root, source, mode, ref prior);
             CheckDispatch(root, source);
+            CheckPreview(root, source);
             Check(!new VisionFrameInfo(160, 96, 1, 1, PacketFixture.Now() + 10000000).IsFresh(2000), "Future date");
             Check(!new VisionFrameInfo(160, 96, 0, 1, PacketFixture.Now()).IsFresh(2000), "Missing sequence");
         }

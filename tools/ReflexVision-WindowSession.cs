@@ -25,6 +25,14 @@ namespace ReflexCore.Vision
             Label = label;
         }
 
+        // Labels and client size may change. A reused PID or HWND alone
+        // does not identify a source, nor does identity authorize input.
+        internal bool SameWindow(VisionWindowSource other)
+        {
+            return other != null && Window == other.Window && Pid == other.Pid &&
+                CreationFileTime == other.CreationFileTime;
+        }
+
         public override string ToString() { return Label; }
     }
 
@@ -104,14 +112,22 @@ namespace ReflexCore.Vision
         // pixels across threads. It must still acquire and verify the frame.
         internal event Action FrameReady;
 
+        // The helper may resume after a resize or device reset, or end the
+        // stream with that same status. Every resumable state needs liveness.
+        private static bool ExpectsPackets(VisionCaptureState value)
+        {
+            return value == VisionCaptureState.Starting || value == VisionCaptureState.Live ||
+                value == VisionCaptureState.NoNewFrame || value == VisionCaptureState.Minimized ||
+                value == VisionCaptureState.GeometryUnavailable || value == VisionCaptureState.DeviceReset;
+        }
+
         public VisionCaptureState State
         {
             get
             {
                 lock (gate)
                 {
-                    if ((state == VisionCaptureState.Starting || state == VisionCaptureState.Live ||
-                         state == VisionCaptureState.NoNewFrame || state == VisionCaptureState.Minimized) &&
+                    if (ExpectsPackets(state) &&
                         (Stopwatch.GetTimestamp() - checkedAt) / (double)Stopwatch.Frequency > 3)
                         return VisionCaptureState.Unresponsive;
                     return state;
@@ -128,7 +144,7 @@ namespace ReflexCore.Vision
                     case VisionCaptureState.Live: return "Live";
                     case VisionCaptureState.NoNewFrame: return "No new frame from the selected window";
                     case VisionCaptureState.Minimized: return "Capture paused. Restore the selected window.";
-                    case VisionCaptureState.SourceLost: return "Selected window closed or replaced. Select a source again.";
+                    case VisionCaptureState.SourceLost: return "Capture ended. Restore the window or select a source again.";
                     case VisionCaptureState.Unsupported: return "Window capture unavailable. Check Windows 10 1903+ and Direct3D support.";
                     case VisionCaptureState.AccessDenied: return "Windows denied access to the selected source";
                     case VisionCaptureState.GeometryUnavailable: return "Waiting for supported client dimensions";
@@ -374,9 +390,7 @@ namespace ReflexCore.Vision
                 info = null;
                 if (disposed) return;
                 if (badProtocol) state = VisionCaptureState.ProtocolError;
-                else if (state == VisionCaptureState.Starting || state == VisionCaptureState.Live ||
-                         state == VisionCaptureState.NoNewFrame || state == VisionCaptureState.Minimized)
-                    state = VisionCaptureState.SourceLost;
+                else if (ExpectsPackets(state)) state = VisionCaptureState.SourceLost;
             }
         }
 

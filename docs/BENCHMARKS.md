@@ -276,6 +276,8 @@ driver recovery claim.
 
 ## ReflexVision frame delivery
 
+**Recovery check on Windows, December 20.** The [packet test](../tasks/Test-ReflexVisionLifecycle.ps1) reproduced a stalled reset on `6a00ef3` when the helper closed its stream after a device reset. With the receiver in `b92a360`, both reset and geometry exits surfaced as lost capture. A silent geometry wait expired and a healthy reset resumed. A generated 160 × 96 frame was also read back from WPF after two arrivals. A generation change during the observer callback invalidated the frame and the next generation was displayed. This fixture uses scripted packets. The timings below describe the earlier capture experiment.
+
 **Main after Preview 6.** Windows 11 build 26300, Ryzen 5 4600H, 7.37 GiB visible RAM. A non-activating owned 360 × 240 window painted changing colors. The WGC helper requested a 320 px output width and a 60 FPS ceiling. Both schedules used the same updated helper and strict receiver. A used the previous 15 ms background DispatcherTimer at this ceiling. B used [the coalesced dispatcher](../ui/VisionFrameDispatch.cs). The harness checked BGRA, wrote a WPF bitmap and read one center pixel back. It also checked the borrowed pixel after each hold. No game, model or personal window was used.
 
 Each row contains 120 measured frames across three processes after a first-frame warmup. Order was AB, BA, AB. Age is the original capture time to pixel readback, before the optional hold, with pooled nearest-rank percentiles. FPS counts completed callbacks. Skipped sequences include frames superseded before delivery. CPU is producer plus observing host time per measured callback, including painting. Memory is the maximum sampled sum of those two processes, excluding the compositor.
