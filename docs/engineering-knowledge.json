@@ -107,11 +107,14 @@
         "games/strategy/lab/vanguard.rs",
         "games/strategy/lab/controller.ps1.in",
         "hero decision",
+        "archers",
+        "hero follow-up",
         "ui/VillageContract.cs"
       ],
       "record_ids": [
         "strategy-games-results-01",
-        "village-hero-decision-01"
+        "village-hero-decision-01",
+        "village-cleanup-01"
       ]
     },
     {

@@ -39,6 +39,26 @@
       "validated": "2026-12-17"
     },
     {
+      "id": "village-cleanup-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "decision",
+      "statement": "Recheck each of the last two archers against current motion on a sealed entry. A recent advance can resolve a close choice. Exclude overlapping approaches after a retreat and hold both orders after a hero dispatch with no confirmed health bar.",
+      "rationale": "The second landing can differ from the first. Recheck the selected card and count with the field. A count change supports consumption only. An unresolved order never permits a retry. A skin does not identify a hero or ability.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "ee5a2c1b2b3dd147b1d1cd6c246716c4e93c4ca5",
+      "dependencies": [
+        "ui/GameXProfile.cs",
+        "ui/VillageContract.cs",
+        "ui/VillageRecord.cs",
+        "tasks/Test-StrategyGames.ps1",
+        "tasks/Test-VillageObservations.ps1",
+        "docs/PROJECT-ORACLE.md"
+      ],
+      "created": "2026-12-20",
+      "validated": "2026-12-20"
+    },
+    {
       "id": "village-hero-decision-01",
       "component": "universal",
       "topic": "strategy-observation",
