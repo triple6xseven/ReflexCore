@@ -436,6 +436,9 @@ impl Queue {
         let jobs = self.jobs.iter().enumerate().rev().map(|(i, j)| {
             let stale = j.running() && !(if j.background { worker } else { manual });
             let cancelling = j.background && j.cancelled && j.status == "downloading";
+            // A reopened journal can prove the file matches, not whether Stop
+            // preceded its publication. Retained selection refuses these rows.
+            let stopped_result = j.cancelled && j.status == "verified";
             // Report the kind of approval, never the rule ID, page URL or
             // destination. The format is the one approved for the output.
             let channel = if j.rule.is_some() {
@@ -451,9 +454,12 @@ impl Queue {
                 "format": Format::from_path(&j.request.output).ok().map(Format::extension),
                 "priority": j.priority, "position": positions[i],
                 "name": j.request.output.file_name().and_then(|s| s.to_str()).unwrap_or("Image"),
-                "status": if stale { "interrupted" } else if cancelling { "cancelling" } else { j.status.as_str() },
+                "status": if stale { "interrupted" } else if cancelling { "cancelling" }
+                    else if stopped_result { "unconfirmed" } else { j.status.as_str() },
                 "reason": if stale { "Use Check interrupted to verify the result." }
-                    else if cancelling { "Waiting for the worker to stop this download." } else { j.reason.as_str() },
+                    else if cancelling { "Waiting for the worker to stop this download." }
+                    else if stopped_result { "Image present after Stop; publication order is unknown. Inspect the destination before retrying." }
+                    else { j.reason.as_str() },
                 "bytes": j.bytes, "width": j.request.width, "height": j.request.height
             });
             if !stale {
@@ -590,6 +596,11 @@ pub(super) fn finish(journal: &Journal, id: &str, result: Checked<Reply>) -> Che
     journal.with(true, |queue| {
         let job = queue.job(id)?;
         job.update(reply.status, reply.reason);
+        // Only a live, successfully published and independently rechecked
+        // image proves Stop arrived too late. Recovery cannot infer that.
+        if reply.status == "verified" {
+            job.cancelled = false;
+        }
         if reply.bytes > 0 {
             job.bytes = reply.bytes;
             job.sha256.clone_from(&reply.sha256);

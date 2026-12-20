@@ -233,3 +233,101 @@ fn verify_exact_publication_only_after_owner_loss() {
         assert_eq!(fs::read(&state).unwrap(), blob);
     }
 }
+
+#[test]
+fn late_watch_stop_distinguishes_live_completion_from_recovery() {
+    // No HTTP, real profile, or Shelf collection. Use the same automatic-stop,
+    // seal, publication, readback and retained-selection paths as the worker.
+    for (publish_first, restart) in [(true, false), (true, true), (false, true)] {
+        let root = std::env::temp_dir().join(format!("rc-late-stop-{}", task_integrity::run_id()));
+        fs::create_dir(&root).unwrap();
+        let _owned = Fixture(root.clone());
+        let target = root.join("destination");
+        fs::create_dir(&target).unwrap();
+        let name = "approved.png";
+        let output = target.join(name);
+        let journal = Journal::at(&root).unwrap();
+        let mut job = Job::approve(
+            Request {
+                url: format!("http://127.0.0.1:8081/{name}"),
+                output: output.clone(),
+                width: 1,
+                height: 1,
+            },
+            true,
+        )
+        .unwrap();
+        job.rule = Some(task_integrity::run_id());
+        journal
+            .with(true, |q| {
+                q.add(job.clone())?;
+                q.job(&job.id)?.update("downloading", "");
+                Ok(())
+            })
+            .unwrap();
+        let bytes = sample(name);
+        let mut stage = scope::StagedFile::create(target.join("owned.partial")).unwrap();
+        stage.file.write_all(&bytes).unwrap();
+        stage.file.sync_all().unwrap();
+        let identity = scope::file_identity(&stage.file).unwrap();
+        let witness = Witness {
+            bytes: bytes.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        };
+        let (_tx, stop) = watch::channel(());
+        job.request
+            .check_image(witness.verify(&stage.path, identity).unwrap(), &stop)
+            .unwrap();
+        seal(&journal, &job.id, identity, &witness).unwrap();
+        if publish_first {
+            publish(&journal, &job.id, &mut stage, &output, &stop).unwrap();
+        }
+        journal
+            .with(true, |q| {
+                q.disable_automatic();
+                assert!(q.job(&job.id)?.cancelled);
+                Ok(())
+            })
+            .unwrap();
+        if !publish_first {
+            assert_eq!(
+                publish(&journal, &job.id, &mut stage, &output, &stop),
+                Err(CANCEL)
+            );
+        } else if !restart {
+            witness.verify(&output, identity).unwrap();
+            finish(&journal, &job.id, Ok(witness.reply("verified", ""))).unwrap();
+        }
+        drop(stage);
+        drop(journal);
+        let opened = Journal::at(&root).unwrap();
+        if restart {
+            opened
+                .with(true, |q| {
+                    q.recover();
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let state = opened.with(false, |q| q.status(&opened, "")).unwrap();
+        let selection = MediaSelection {
+            id: job.id,
+            name: name.into(),
+            bytes: bytes.len() as u64,
+            width: 1,
+            height: 1,
+        };
+        if publish_first {
+            assert_eq!(fs::read(&output).unwrap(), bytes);
+        } else {
+            assert!(!output.exists());
+        }
+        if publish_first && !restart {
+            assert_eq!(state["jobs"][0]["status"], "verified");
+            assert_eq!(selection.retained(&root).unwrap().file, identity.parts());
+        } else {
+            assert_eq!(state["jobs"][0]["status"], "unconfirmed");
+            assert!(selection.retained(&root).is_err());
+        }
+    }
+}
