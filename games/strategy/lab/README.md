@@ -6,6 +6,8 @@ Studio owns the selected window, cancellation, one-attempt permission and bounde
 
 ## What runs
 
+- On a narrow window the reader can check the return button on its original pixel grid within the current frame. The percentage check allows one column of horizontal adjustment for the sign if the far edge contains at most two green pixels. The number itself stays fixed.
+
 - The final panel reader matches one or two centered digits and a percent sign across at least three green thresholds. Windows text recognition still handles three digits. Conflicting readings fail closed. The return button can be read in a tighter crop, with both words in one aligned observation. The controller still requires three matching frames and rechecks ownership before reporting a score.
 
 - The stop guard compares the signal timestamp with the script's UTC start time on every observation. The reserve decision tracks its starting damage separately. A new stop, loss of control or a manual takeover still interrupts the attempt.

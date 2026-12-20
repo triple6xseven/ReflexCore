@@ -66,6 +66,8 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 Studio separates the last visible meter from the result panel. If Windows misses a small green number, the [reader](../games/strategy/lab/controller.ps1.in) checks the centered digits and percent sign independently. A score needs consistent stars, a complete return button and three agreeing observations on the same connection. An uncertain result stays out of timing comparisons. [One loss and the optical replay](BENCHMARKS.md#when-the-total-disappears-from-text-recognition) illustrate this distinction.
 
+If scaling obscures a word, the reader checks the return button on the source pixel grid of the same frame. A [narrow window replay](BENCHMARKS.md#a-narrow-window-with-an-18-result) shows how a missed score can persist even when the last meter reading was accurate.
+
 ### What happens after the reserve lands?
 
 The controller compares the damage meter and movement across fresh frames before deciding whether to reinforce, change direction or wait. Every observation checks for operator takeover. The stop check reads the session start time directly from script scope. A local damage reading cannot change that threshold.

@@ -42,6 +42,12 @@ Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -Runt
 
 ### Game X private laboratory test
 
+#### A narrow window with an 18% result
+
+On [fa28402](https://github.com/triple6xseven/ReflexCore/commit/fa2840257b490a316672c8880f164325f30b9d3f), one supervised **Random village** request ran with Live view closed and no manual tactical input. Rust compared 14 candidates across three entries in 71.8 ms. The controller used all 17 main units, two balloons, one archer, one boost and one heal. It held the hero at an active boundary and kept the second archer back after the approach changed. The field ended in a loss at 18% and zero stars. Studio saw 18% during play and missed the final. This row remains ineligible.
+
+The [reader change](https://github.com/triple6xseven/ReflexCore/commit/c0cb02e8e152abf2421264480fa6a77e9637c50b) was checked on five later JPEG observations of that same 882 × 496 panel in memory. The old reader accepted 0/5. Reading the button at source resolution recovered both words on 5/5, but the first percentage check passed only 3/5 with no three consecutive matches. Checking the faint edge of the percent sign across additional green thresholds recovered 5/5. A separate 50% one-star example stayed unchanged. A higher prior meter or lost test connection blocked confirmation. This replay used simulated ownership and issued no commands. Live capture under the revised reader and performance across different fields remain open.
+
 #### When the total disappears from text recognition
 
 In one supervised run on [f47bcd2](https://github.com/triple6xseven/ReflexCore/commit/f47bcd2442e7a3ecf5eefc8bde9c1059a10198e2), the Rust planner ranked 494 candidate approaches in 61.265 ms. The controller used 17 primary units, two balloons, two archers, one boost and one heal. It held the hero because readiness was uncertain. The visible loss was 16% with zero stars. Studio tracked the live meter to 16% but missed the final score. This attempt remains ineligible for timing comparisons.
