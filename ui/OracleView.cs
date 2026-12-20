@@ -9,7 +9,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace ReflexCore.Studio;
 
@@ -45,13 +44,12 @@ public sealed partial class StudioWindow
         readonly Stopwatch clock = new();
         Guid id;
         DateTime started;
-        long sequence, nextStop, lastSample;
+        long lastSample;
         double lastCpu;
-        VisionFrameSession session;
-        VisionFrameDispatch delivery;
-        VisionFrameInfo displayed;
+        VisionPreview preview;
+        VisionFrameSession session => preview?.Session;
+        VisionFrameInfo displayed => preview?.Frame;
         VisionWindowSource scanSource;
-        WriteableBitmap pixels;
 
         internal OracleView(StudioWindow studio)
         {
@@ -156,9 +154,7 @@ public sealed partial class StudioWindow
         {
             if (studio.active != OraclePage || session != null || expected == null) return;
             Refresh();
-            var matches = windows.Items.OfType<VisionWindowSource>().Where(w =>
-                w.Pid == expected.Pid && w.Window == expected.Window &&
-                w.CreationFileTime == expected.CreationFileTime).Take(2).ToArray();
+            var matches = windows.Items.OfType<VisionWindowSource>().Where(expected.SameWindow).Take(2).ToArray();
             if (matches.Length != 1 || !GameXProfile.Current(matches[0]))
             {
                 prompt.Text = "The selected window changed. Return to Strategy Games and refresh windows.";
@@ -209,7 +205,7 @@ public sealed partial class StudioWindow
             CloseTrialReview();
             started = DateTime.UtcNow;
             id = Guid.NewGuid();
-            nextStop = sequence = lastSample = 0;
+            lastSample = 0;
             lastCpu = 0;
             clock.Restart();
             events.Clear();
@@ -220,8 +216,8 @@ public sealed partial class StudioWindow
             studio.logs.Record(OperationalEvent.VisionStarting, id);
             try
             {
-                session = new VisionFrameSession(studio.projectRoot, source, Fps, WidthLimit);
-                delivery = new VisionFrameDispatch(session, studio.Dispatcher, Present);
+                preview = new VisionPreview(studio.projectRoot, source, Fps, WidthLimit, FreshMs,
+                    studio.Dispatcher, Present, ReadText);
                 FitForecast();
                 UpdateButtons();
             }
@@ -251,10 +247,8 @@ public sealed partial class StudioWindow
                 read.IsEnabled = inspect.IsEnabled = compare.IsEnabled = light.IsEnabled = true;
             }
             StopReading(true);
-            delivery?.Dispose();
-            delivery = null;
-            session?.Dispose();
-            session = null;
+            preview?.Dispose();
+            preview = null;
             if (result == OperationalEvent.VisionSourceLost) windows.SelectedIndex = -1;
             clock.Stop();
             Clear(reason);
@@ -271,28 +265,16 @@ public sealed partial class StudioWindow
             trial?.Reset();
             StopReading(false);
             picture.Source = null;
-            pixels = null;
-            displayed = null;
+            preview?.Clear();
             frame.Text = "No fresh frame";
             geometry.Text = "No current geometry";
             prompt.Text = message;
             prompt.Visibility = Visibility.Visible;
         }
 
-        void Present()
-        {
-            if (session == null) return;
-            try { UpdateFrame(); }
-            catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
-                ex is Win32Exception || ex is UnauthorizedAccessException || ex is ArgumentException ||
-                ex is System.Runtime.InteropServices.COMException)
-            {
-                Finish("Capture interrupted. Refresh windows and select a visible source again.", OperationalEvent.VisionProtocolError);
-            }
-        }
+        void Present() => preview?.Refresh(started, UpdateFrame, Finish);
 
-        bool GlobalStop(DateTime since) =>
-            File.GetLastWriteTimeUtc(System.IO.Path.Combine(studio.projectRoot, "data", "bridge", "global-stop.signal")) >= since;
+        bool GlobalStop(DateTime since) => VisionPreview.GlobalStop(studio.projectRoot, since);
 
         // A manual Scan only may fall back to a single observation. No pixels,
         // labels, score, input ticket or plan cross back to Strategy Games.
@@ -336,25 +318,6 @@ public sealed partial class StudioWindow
         void UpdateFrame()
         {
             var now = clock.ElapsedMilliseconds;
-            if (now >= nextStop)
-            {
-                nextStop = now + 250;
-                if (GlobalStop(started))
-                {
-                    Finish("Observation stopped by global stop.", OperationalEvent.VisionGlobalStop);
-                    return;
-                }
-            }
-            var failure = session.State switch
-            {
-                VisionCaptureState.SourceLost => OperationalEvent.VisionSourceLost,
-                VisionCaptureState.Unsupported => OperationalEvent.VisionUnsupported,
-                VisionCaptureState.AccessDenied => OperationalEvent.VisionAccessDenied,
-                VisionCaptureState.Unresponsive => OperationalEvent.VisionUnresponsive,
-                VisionCaptureState.Stopped or VisionCaptureState.ProtocolError => OperationalEvent.VisionProtocolError,
-                _ => (OperationalEvent?)null
-            };
-            if (failure.HasValue) { Finish(session.Status, failure.Value); return; }
             if (trial != null && (now >= 20000 || readerFailed))
             {
                 Finish(readerFailed ? "Text reader unavailable. Check the Windows OCR language pack." :
@@ -373,7 +336,7 @@ public sealed partial class StudioWindow
                 }
                 else resources.Text = "Capture resources unavailable  ·  " + ModelState;
             }
-            if (sequence == 0 && now > 10000)
+            if (preview.Sequence == 0 && now > 10000)
             {
                 Finish("No fresh frame in 10 seconds. Restore the source window and try again.", OperationalEvent.VisionUnresponsive);
                 return;
@@ -385,34 +348,25 @@ public sealed partial class StudioWindow
                 state.Text = "Paused";
                 return;
             }
-            session.WithLatest(sequence, (data, buffer) =>
+            var previous = displayed;
+            bool first = preview.Sequence == 0;
+            if (!preview.Present(size.Width, size.Height))
             {
-                if (!data.IsFresh(FreshMs) || !size.Matches(data, WidthLimit)) return;
-                if (pixels == null || displayed?.Generation != data.Generation ||
-                    pixels.PixelWidth != data.Width || pixels.PixelHeight != data.Height)
-                    pixels = new WriteableBitmap(data.Width, data.Height, 96, 96, PixelFormats.Bgra32, null);
-                pixels.WritePixels(new Int32Rect(0, 0, data.Width, data.Height), buffer, data.Stride, 0);
-                if (!session.IsCurrentFrame(data, FreshMs)) { Clear("Waiting for a fresh frame."); return; }
-                if (sequence == 0)
-                    studio.logs.Record(OperationalEvent.VisionFirstFrame, id, clock.ElapsedMilliseconds);
-                if (displayed?.Generation != data.Generation) Note($"Live G{data.Generation}");
-                sequence = data.Sequence;
-                displayed = data;
-                picture.Source = pixels;
-                ReadText(data, buffer);
-                prompt.Visibility = Visibility.Collapsed;
-            });
-            if (displayed == null || !session.CanPresent(displayed) || !displayed.IsFresh(FreshMs) ||
-                !size.Matches(displayed, WidthLimit))
-            {
-                if (displayed != null) Note("Frame expired");
+                if (previous != null) Note("Frame expired");
                 Clear(session.State == VisionCaptureState.Live ? "Waiting for a fresh frame." : session.Status);
                 state.Text = "Waiting";
                 return;
             }
+            if (first) studio.logs.Record(OperationalEvent.VisionFirstFrame, id, clock.ElapsedMilliseconds);
+            if (previous?.Generation != displayed.Generation)
+            {
+                picture.Source = preview.Image;
+                prompt.Visibility = Visibility.Collapsed;
+                Note($"Live G{displayed.Generation}");
+            }
             ExpireText();
             state.Text = scanSource == null ? "Live" : "Scout · One reading";
-            frame.Text = $"Frame {sequence}  ·  Generation {displayed.Generation}  ·  Age {displayed.AgeMilliseconds:0} ms";
+            frame.Text = $"Frame {displayed.Sequence}  ·  Generation {displayed.Generation}  ·  Age {displayed.AgeMilliseconds:0} ms";
             geometry.Text = $"Client {size} at {size.Dpi} DPI  →  {displayed.Width} × {displayed.Height} px  ·  {100d * displayed.Width / size.Width:0.#}% scale";
             if (scanSource != null) ReadScene();
             else if (trial != null) TrialFrame();

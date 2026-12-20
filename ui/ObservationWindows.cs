@@ -17,10 +17,6 @@ internal static class ObservationWindows
         internal readonly uint Dpi;
         internal Size(int width, int height, uint dpi) { Width = width; Height = height; Dpi = dpi; }
 
-        internal bool Matches(VisionFrameInfo frame, int limit) =>
-            Width > 0 && Height > 0 && frame.Width == Math.Min(Width, limit) &&
-            frame.Height == (long)Height * frame.Width / Width;
-
         public override string ToString() => $"{Width} × {Height}";
     }
 

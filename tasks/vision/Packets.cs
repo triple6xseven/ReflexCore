@@ -24,6 +24,7 @@ public static class PacketFixture
                 long generation = i, sequence = i, time = Now();
                 int width = 160, height = 96;
                 uint status = 0, magic = 0x31465652;
+                if (mode == "preview") generation = i <= 3 ? 1 : i <= 5 ? 2 : 3;
                 if (i == 2)
                 {
                     if (mode == "magic") magic = 0;
@@ -32,6 +33,12 @@ public static class PacketFixture
                     if (mode == "time") time = start - 1;
                     if (mode == "future") time += 30000000L;
                     if (mode == "size") { generation = 1; width = 161; }
+                    if (mode == "reset-eof" || mode == "geometry-eof" || mode == "geometry-stall")
+                    {
+                        status = mode == "reset-eof" ? 7u : 6u;
+                        sequence = 1;
+                        time = width = height = 0;
+                    }
                     if (mode == "heartbeat" || mode == "gap" || mode == "reset" || mode == "lost")
                     {
                         status = mode == "reset" ? 7u : mode == "lost" ? 3u : 1u;
@@ -51,6 +58,7 @@ public static class PacketFixture
                     output.Write(bytes);
                 }
                 output.Flush();
+                if (i == 2 && (mode == "reset-eof" || mode == "geometry-eof")) return;
             }
         }
     }

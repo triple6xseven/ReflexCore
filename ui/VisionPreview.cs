@@ -1,0 +1,112 @@
+using ReflexCore.Vision;
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace ReflexCore.Studio
+{
+    // One owner per explicitly selected window. Never share a live feed,
+    // a queued wake-up, or a bitmap between two operator sessions.
+    internal sealed partial class VisionPreview : IDisposable
+    {
+        private readonly VisionFrameDispatch delivery;
+        private readonly Action<VisionFrameInfo, byte[]> observe, copy;
+        private readonly double lifetime;
+        private readonly int widthLimit;
+        private readonly string root;
+        private long nextStop;
+        private int clientWidth, clientHeight;
+        private bool measured;
+
+        internal readonly VisionWindowSource Source;
+        internal readonly VisionFrameSession Session;
+        internal VisionFrameInfo Frame { get; private set; }
+        internal WriteableBitmap Image { get; private set; }
+        internal long Sequence { get; private set; }
+        internal long Superseded { get; private set; }
+
+        internal VisionPreview(string project, VisionWindowSource source, int fps, int width,
+            double maximumAgeMs, Dispatcher ui, Action update, Action<VisionFrameInfo, byte[]> onFrame)
+        {
+            ui.VerifyAccess();
+            root = project;
+            Source = source;
+            lifetime = maximumAgeMs;
+            widthLimit = width;
+            observe = onFrame;
+            copy = CopyFrame;
+            Session = new VisionFrameSession(project, source, fps, width);
+            try { delivery = new VisionFrameDispatch(Session, ui, update); }
+            catch { Session.Dispose(); throw; }
+        }
+
+        internal void Schedule() { delivery.Schedule(); }
+
+        internal static bool GlobalStop(string project, DateTime since)
+        {
+            return File.GetLastWriteTimeUtc(Path.Combine(project, "data", "bridge", "global-stop.signal")) >= since;
+        }
+
+        internal bool StopRequested(DateTime since)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (now < nextStop) return false;
+            nextStop = now + Stopwatch.Frequency / 4;
+            return GlobalStop(root, since);
+        }
+
+        // Oracle supplies independently measured physical client dimensions.
+        // The game preview uses the native client crop without an extra probe.
+        internal bool Present(int? width = null, int? height = null)
+        {
+            measured = width.HasValue || height.HasValue;
+            clientWidth = width.GetValueOrDefault();
+            clientHeight = height.GetValueOrDefault();
+            Session.WithLatest(Sequence, copy);
+            // The producer can reset while a consumer submits a detector job.
+            if (Frame != null && Fits(Frame) && Frame.IsFresh(lifetime) && Session.CanPresent(Frame)) return true;
+            Clear();
+            return false;
+        }
+
+        private bool Fits(VisionFrameInfo data)
+        {
+            if (!measured) return true;
+            return clientWidth > 0 && clientHeight > 0 && data.Width == Math.Min(clientWidth, widthLimit) &&
+                data.Height == (long)clientHeight * data.Width / clientWidth;
+        }
+
+        private void CopyFrame(VisionFrameInfo data, byte[] buffer)
+        {
+            if (!Fits(data) || !data.IsFresh(lifetime)) return;
+            bool same = Frame != null && Frame.Generation == data.Generation;
+            var target = same ? Image : new WriteableBitmap(data.Width, data.Height, 96, 96, PixelFormats.Bgra32, null);
+            target.WritePixels(new Int32Rect(0, 0, data.Width, data.Height), buffer, data.Stride, 0);
+            if (!Session.IsCurrentFrame(data, lifetime)) { Clear(); return; }
+            if (same) Superseded += data.Sequence - Sequence - 1;
+            Sequence = data.Sequence;
+            Image = target;
+            Frame = data;
+            // Only a synchronous borrower can inspect these pixels.
+            observe(data, buffer);
+        }
+
+        internal void Clear()
+        {
+            // Keep the high-water mark. A cleared frame cannot be offered twice.
+            Image = null;
+            Frame = null;
+        }
+
+        public void Dispose()
+        {
+            delivery.Dispose();
+            Session.Dispose();
+            Clear();
+        }
+    }
+}
