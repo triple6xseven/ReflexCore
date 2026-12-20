@@ -11,6 +11,7 @@ on:
       - 'tasks/Test-GitHubAttention.mjs'
       - 'tasks/Test-GitHubAttentionHistory.mjs'
       - 'tasks/Test-GitHubAttentionNext.mjs'
+      - 'tasks/Test-GitHubAttentionBrief.mjs'
 
 permissions:
   contents: read
@@ -30,7 +31,7 @@ jobs:
         with:
           node-version: '24.24.0'
       - name: Verify the offline attention contract
-        run: node --test tasks/Test-GitHubAttention.mjs tasks/Test-GitHubAttentionHistory.mjs tasks/Test-GitHubAttentionNext.mjs
+        run: node --test tasks/Test-GitHubAttention.mjs tasks/Test-GitHubAttentionHistory.mjs tasks/Test-GitHubAttentionNext.mjs tasks/Test-GitHubAttentionBrief.mjs
       - name: Read and verify a single public pull request through the CLI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,3 +89,25 @@ jobs:
             assert.equal(Object.values(data.counts).reduce((a, b) => a + b, 0), 1);
             console.log("Live next-step digest verified: " + data.status + "; counts " + JSON.stringify(data.counts));
           '
+      - name: Verify the combined daily brief reuses a verified snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/reflexcore-brief-XXXXXX")
+          node tools/github-attention.mjs --pr 125 --changes "$scratch/state.json" --json > "$scratch/first.json"
+          node tools/github-attention.mjs --pr 125 --brief "$scratch/state.json" --json > "$scratch/brief.json"
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { readFileSync } from "node:fs";
+            const [first, brief] = process.argv.slice(1).map(path => JSON.parse(readFileSync(path, "utf8")));
+            assert.equal(first.delta.status, "baseline");
+            assert.equal(brief.repo, "triple6xseven/ReflexCore");
+            assert.equal(brief.scope.prNumber, 125);
+            assert.equal(brief.next.scope.prNumber, brief.scope.prNumber);
+            assert.equal(brief.next.sourceState, "ok");
+            assert.equal(brief.delta.previousAsOf, first.delta.asOf);
+            assert.ok(["changed", "unchanged"].includes(brief.delta.status));
+            assert.equal(brief.state.status, "updated");
+            console.log("Live combined brief verified: changes " + brief.delta.status + "; next steps " + brief.next.status);
+          ' "$scratch/first.json" "$scratch/brief.json"

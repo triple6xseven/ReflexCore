@@ -9,6 +9,7 @@ Use the existing ReflexCore checkout. Run this from the repository root:
 node tools/github-attention.mjs --json
 node tools/github-attention.mjs --pr 263 --json
 node tools/github-attention.mjs --next --json
+node tools/github-attention.mjs --brief .reflexcore-attention.json --json
 ```
 
 By default the command samples the six most recently updated open PRs; use
@@ -41,8 +42,12 @@ at most three suggested next steps, and counts PRs waiting for CI, needing
 verification, or still in draft separately. A partly read or truncated result
 does not describe the whole repository. An observed block can justify
 inspecting GitHub's merge panel but does not identify a missing reviewer.
-`--next` does not use or change the local history file; run `--changes`
-separately when comparing two samples.
+`--next` does not use or change the local history file. With an explicitly
+selected history file, prefer `--brief FILE` for both changes and next steps.
+It derives both sections from one collection of GitHub evidence and reuses a
+`--changes` snapshot of the same requested scope. If evidence is incomplete,
+keep any independently verified current suggestions, but do not claim no
+change or advance the saved snapshot. This does not schedule future checks.
 
 Report the items most worth the user's attention with direct links. Bind the
 Windows runtime run to the same PR and exact current head. Do not confuse a

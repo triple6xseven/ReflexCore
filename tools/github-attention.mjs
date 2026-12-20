@@ -2,13 +2,15 @@ import { ATTENTION_REPO, readAttention } from "./github-attention-client.mjs";
 import { diffAttentionSnapshots, projectAttentionSnapshot, validateAttentionSnapshot } from "./github-attention-history.mjs";
 import { loadAttentionState, saveAttentionState } from "./github-attention-state.mjs";
 import { summarizeAttentionNext } from "./github-attention-next.mjs";
+import { buildAttentionBrief } from "./github-attention-brief.mjs";
 
 const usage = `ReflexCore GitHub attention (read only)
-Usage: node tools/github-attention.mjs [--limit N | --pr N] [--next | --changes FILE] [--json]
+Usage: node tools/github-attention.mjs [--limit N | --pr N] [--next | --changes FILE | --brief FILE] [--json]
   --limit N   Inspect at most N recently updated open PRs (1–12; default 6).
   --pr N      Inspect this exact pull request number, open or closed.
   --next      List up to three next steps from the verified sample; do not write anything.
   --changes FILE  Compare with this explicit local baseline and update it only with verified data.
+  --brief FILE    Show changes and next steps from one GitHub sample; update the explicit baseline only if verified.
   --json      Print machine-readable results.
   --help      Show this help without contacting GitHub.`;
 
@@ -22,12 +24,13 @@ function parseArgs(args) {
     if (key === "--help") result.help = true;
     else if (key === "--json") result.json = true;
     else if (key === "--next") result.next = true;
-    else if (key === "--changes") {
+    else if (key === "--changes" || key === "--brief") {
       const file = args[++i];
       if (!file || file.startsWith("-") || file.length > 4096 || file.includes("\0")) {
         throw new Error("Invalid state path.");
       }
-      result.changes = file;
+      if (key === "--changes") result.changes = file;
+      else result.brief = file;
     } else if (key === "--limit" || key === "--pr") {
       const raw = args[++i];
       const num = Number(raw);
@@ -40,7 +43,9 @@ function parseArgs(args) {
   if (result.limit !== undefined && result.prNumber !== undefined) {
     throw new Error("Use either --limit or --pr.");
   }
-  if (result.next && result.changes) throw new Error("Use either --next or --changes.");
+  if ([result.next, result.changes, result.brief].filter(Boolean).length > 1) {
+    throw new Error("Use only one of --next, --changes, or --brief.");
+  }
   return result;
 }
 
@@ -91,6 +96,11 @@ function show(result) {
   }
 }
 
+function showSampleScope(scope, truncationText = "; more PRs are outside the sample") {
+  if (scope.prNumber !== null) console.log(`Scope: PR #${scope.prNumber}.`);
+  else console.log(`Scope: up to ${scope.limit} recently updated open PRs${scope.truncated ? truncationText : ""}.`);
+}
+
 const nextSteps = {
   "ci-failure": "Inspect the failing Windows runtime run for this PR head.",
   "merge-conflict": "Inspect the conflicts on the PR and decide how to resolve them.",
@@ -105,11 +115,12 @@ const nextSteps = {
   "gate-unknown": "Verify the current merge requirements on the PR.",
 };
 
-function showNext(digest) {
+function showNext(digest, standalone = true) {
   const { repo, scope, status, counts, suggestions } = digest;
-  console.log(`ReflexCore GitHub next steps | ${repo}`);
-  if (scope.prNumber !== null) console.log(`Scope: PR #${scope.prNumber}.`);
-  else console.log(`Scope: up to ${scope.limit} recently updated open PRs${scope.truncated ? "; more PRs are outside the sample" : ""}.`);
+  if (standalone) {
+    console.log(`ReflexCore GitHub next steps | ${repo}`);
+    showSampleScope(scope);
+  } else console.log("Next steps");
 
   if (status === "incomplete") {
     console.log("Evidence is incomplete. An unlisted PR or check is not an all-clear.");
@@ -148,25 +159,31 @@ function deltaValue(row, field) {
   }
 }
 
-function showDelta(outcome) {
+function showDelta(outcome, standalone = true) {
   const { repo, scope, delta } = outcome;
-  console.log(`ReflexCore GitHub attention changes | ${repo}`);
-  if (scope.prNumber !== null) console.log(`Scope: PR #${scope.prNumber}.`);
-  else console.log(`Scope: up to ${scope.limit} recently updated open PRs${scope.truncated ? "; more PRs exist" : ""}.`);
+  if (standalone) {
+    console.log(`ReflexCore GitHub attention changes | ${repo}`);
+    showSampleScope(scope, "; more PRs exist");
+  } else console.log("Changes");
+  const status = delta.status === "unverified" ? ({
+    "invalid-baseline": "invalid-state",
+    "invalid-chronology": "state-conflict",
+    "state-not-saved": "state-not-saved",
+  }[delta.reason] ?? "unverified") : delta.status;
 
-  if (delta.status === "invalid-state") {
+  if (status === "invalid-state") {
     console.log("The baseline file is invalid, unreadable, or for a different scope. Not replaced.");
-  } else if (delta.status === "state-conflict") {
+  } else if (status === "state-conflict") {
     console.log("This sample conflicts with the baseline time. The baseline was not changed.");
-  } else if (delta.status === "state-not-saved") {
+  } else if (status === "state-not-saved") {
     console.log("The baseline could not be safely updated. No change result was saved.");
-  } else if (delta.status === "unverified") {
+  } else if (status === "unverified") {
     console.log("GitHub evidence could not be fully verified. The baseline was not changed.");
-  } else if (delta.status === "baseline") {
+  } else if (status === "baseline") {
     console.log("Baseline saved. No comparison yet.");
-  } else if (delta.status === "unchanged") {
+  } else if (status === "unchanged") {
     console.log("No verified changes in this sample.");
-  } else if (delta.status === "changed") {
+  } else if (status === "changed") {
     const pr = row => `#${row.number} https://github.com/${repo}/pull/${row.number}`;
     for (const row of delta.newlySampled) console.log(`${pr(row)} | newly sampled`);
     for (const row of delta.noLongerSampled) console.log(`${pr(row)} | no longer sampled (not proof of closure)`);
@@ -222,6 +239,61 @@ async function runChanges(options) {
   return finish(delta);
 }
 
+function briefWithoutDelta(reason, previousAsOf = null) {
+  return { status: "unverified", reason, previousAsOf, asOf: null,
+    newlySampled: [], noLongerSampled: [], changed: [] };
+}
+
+function showBrief(output) {
+  console.log(`ReflexCore GitHub daily brief | ${output.repo}`);
+  showSampleScope(output.scope);
+  showDelta(output, false);
+  if (output.next) showNext(output.next, false);
+  else {
+    console.log("Next steps");
+    console.log("No current recommendations could be verified.");
+  }
+}
+
+async function runBrief(options) {
+  const repo = ATTENTION_REPO;
+  const scope = { prNumber: options.prNumber ?? null, limit: options.limit ?? 6, truncated: false };
+  const expectedScope = { repo, prNumber: scope.prNumber, limit: scope.limit };
+  function finish(next, delta, status) {
+    const output = { repo, scope, next, delta, state: { status } };
+    if (options.json) console.log(JSON.stringify(output, null, 2));
+    else showBrief(output);
+    if (status !== "updated") process.exitCode = 1;
+  }
+
+  let loaded, previous;
+  try {
+    loaded = await loadAttentionState(options.brief);
+    previous = loaded.snapshot === null ? null : validateAttentionSnapshot(loaded.snapshot, expectedScope);
+  } catch {
+    return finish(null, briefWithoutDelta("invalid-baseline"), "invalid-state");
+  }
+
+  let brief;
+  try {
+    // One observed sample feeds the changes, next steps, and the next baseline.
+    const result = await readAttention({ prNumber: options.prNumber, limit: options.limit });
+    scope.truncated = result.scope.truncated;
+    brief = buildAttentionBrief(result, previous, expectedScope, { asOf: new Date().toISOString() });
+  } catch {
+    return finish(null, briefWithoutDelta("invalid-sample", previous?.asOf), "not-updated");
+  }
+  if (brief.snapshot === null) return finish(brief.next, brief.delta, "not-updated");
+
+  try {
+    await saveAttentionState(loaded, brief.snapshot);
+  } catch {
+    // The prospective delta is not a recorded daily result until state commits.
+    return finish(brief.next, briefWithoutDelta("state-not-saved", previous?.asOf), "state-not-saved");
+  }
+  return finish(brief.next, brief.delta, "updated");
+}
+
 async function main() {
   let options;
   try {
@@ -236,6 +308,7 @@ async function main() {
     return;
   }
   try {
+    if (options.brief) return await runBrief(options);
     if (options.changes) return await runChanges(options);
     const result = await readAttention({ prNumber: options.prNumber, limit: options.limit });
     if (options.next) {
