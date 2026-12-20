@@ -25,8 +25,14 @@ public static class PacketFixture
                 int width = 160, height = 96;
                 uint status = 0, magic = 0x31465652;
                 if (mode == "preview") generation = i <= 3 ? 1 : i <= 5 ? 2 : 3;
+                bool delayed = mode == "pending-preview" || mode == "expired-preview";
+                if (i == 1 && mode == "expired-preview") time -= 10000000;
                 if (i == 2)
                 {
+                    if (mode == "clean-eof") return;
+                    if (mode == "prefix-eof") { output.Write((ushort)0x5652); return; }
+                    if (mode == "header-eof") { output.Write(magic); output.Write(status); return; }
+                    if (delayed) { status = 1; sequence = generation = 1; time = width = height = 0; }
                     if (mode == "magic") magic = 0;
                     if (mode == "generation") generation = 0;
                     if (mode == "sequence") sequence = 1;
@@ -48,6 +54,8 @@ public static class PacketFixture
                     }
                 }
                 if (i == 3 && mode == "reset") { sequence = 2; generation = 2; }
+                if (delayed && i == 3) { sequence = 2; generation = 1; }
+                if (delayed && i == 4) { status = 7; sequence = generation = 2; time = width = height = 0; }
                 output.Write(magic); output.Write(status);
                 output.Write(width); output.Write(height);
                 output.Write(generation); output.Write(sequence); output.Write(time);
@@ -55,6 +63,7 @@ public static class PacketFixture
                 {
                     var bytes = new byte[width * height * 4];
                     bytes[0] = bytes[bytes.Length - 1] = (byte)i;
+                    if (i == 2 && mode == "pixels-eof") { output.Write(bytes, 0, bytes.Length - 1); return; }
                     output.Write(bytes);
                 }
                 output.Flush();

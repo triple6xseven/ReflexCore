@@ -245,12 +245,27 @@ namespace ReflexCore.Vision
         // Do not retain or modify pixels. Busy or recursive consumers skip a frame.
         public bool WithLatest(long afterSequence, Action<VisionFrameInfo, byte[]> copy)
         {
+            return Borrow(afterSequence, false, copy);
+        }
+
+        // A coalesced WPF wake-up may arrive after an idle heartbeat. The
+        // preview can still consume an unseen real sequence once, using its
+        // original timestamp. General-purpose readers remain live-only.
+        internal bool WithPendingPreview(long afterSequence, Action<VisionFrameInfo, byte[]> copy)
+        {
+            return Borrow(afterSequence, true, copy);
+        }
+
+        private bool Borrow(long afterSequence, bool preview, Action<VisionFrameInfo, byte[]> copy)
+        {
             if (copy == null) throw new ArgumentNullException("copy");
             VisionFrameInfo captured;
             byte[] pixels;
             lock (gate)
             {
-                if (disposed || borrowed >= 0 || info == null || state != VisionCaptureState.Live ||
+                bool eligible = state == VisionCaptureState.Live ||
+                    (preview && state == VisionCaptureState.NoNewFrame);
+                if (disposed || borrowed >= 0 || info == null || !eligible ||
                     info.Sequence <= afterSequence || !info.IsFresh(2000))
                     return false;
                 captured = info;
@@ -300,6 +315,24 @@ namespace ReflexCore.Vision
             return CanPresent(displayed) && displayed.IsFresh(maximumAgeMilliseconds);
         }
 
+        // Only zero bytes at a packet boundary can indicate a clean exit.
+        // Partial reads are legal on the pipe, including within the magic.
+        private static bool TryFill(BinaryReader input, byte[] buffer)
+        {
+            int offset = 0;
+            while (offset < buffer.Length)
+            {
+                int count = input.Read(buffer, offset, buffer.Length - offset);
+                if (count == 0)
+                {
+                    if (offset == 0) return false;
+                    throw new EndOfStreamException();
+                }
+                offset += count;
+            }
+            return true;
+        }
+
         private void ReadPackets(Stream stream)
         {
             try
@@ -307,9 +340,11 @@ namespace ReflexCore.Vision
                 using (var input = new BinaryReader(stream))
                 {
                     long lastCapture = 0;
+                    var prefix = new byte[sizeof(uint)];
                     for (;;)
                     {
-                        if (input.ReadUInt32() != Magic) throw new InvalidDataException();
+                        if (!TryFill(input, prefix)) { FinishReader(false); return; }
+                        if (BitConverter.ToUInt32(prefix, 0) != Magic) throw new InvalidDataException();
                         uint code = input.ReadUInt32();
                         int width = input.ReadInt32(), height = input.ReadInt32();
                         long nextGeneration = input.ReadInt64(), sequence = input.ReadInt64(), captured = input.ReadInt64();
@@ -335,13 +370,7 @@ namespace ReflexCore.Vision
                             int needed = width * height * 4;
                             var spare = slots[writing];
                             if (spare == null || spare.Length != needed) slots[writing] = spare = new byte[needed];
-                            int cursor = 0;
-                            while (cursor < needed)
-                            {
-                                int received = input.Read(spare, cursor, needed - cursor);
-                                if (received == 0) throw new EndOfStreamException();
-                                cursor += received;
-                            }
+                            if (!TryFill(input, spare)) throw new EndOfStreamException();
                         }
                         else if (width != 0 || height != 0 || captured != 0 || sequence != lastSequence)
                             throw new InvalidDataException();
@@ -370,7 +399,6 @@ namespace ReflexCore.Vision
                     }
                 }
             }
-            catch (EndOfStreamException) { FinishReader(false); }
             catch (InvalidDataException) { FinishReader(true); }
             catch (IOException) { FinishReader(true); }
             catch (ObjectDisposedException) { FinishReader(false); }

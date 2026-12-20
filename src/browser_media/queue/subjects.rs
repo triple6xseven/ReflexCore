@@ -125,8 +125,7 @@ fn selected(journal: &Journal, ids: &[String]) -> Checked<Vec<Job>> {
                 let mut jobs = queue.jobs.iter().filter(|j| j.id == *id);
                 let job = jobs.next().ok_or(STALE)?;
                 if jobs.next().is_some()
-                    || job.cancelled
-                    || job.status != "verified"
+                    || !job.verified()
                     || job.sha256.len() != 64
                     || job.stage.is_none()
                     || !(1..=BYTE_LIMIT).contains(&job.bytes)
