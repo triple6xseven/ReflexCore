@@ -126,7 +126,22 @@ foreach($bad in 'vanguard 2 0','follow 2 0 1','follow 1 2 0','aid 2 1','monitor'
 Send-Receipt $guard 'meter 14'|Out-Null
 Send-Receipt $guard 'follow 2 0 0'|Out-Null
 Assert-Rejection { Send-Receipt $guard 'follow 2 2 0' }
+foreach($bad in 'aid 2 0 0 0 0 2','aid 2 1 1 0 7 7','aid 2 0 0 0 7 2','aid 2 0 1 0 7 7'){
+    Assert-Rejection {Send-Receipt $guard $bad}
+}
+Send-Receipt $guard 'aid 2 0 0 0 7 7'|Out-Null
+Assert-Rejection { Send-Receipt $guard 'aid 2 1' }
 Send-Receipt $guard 'monitor'|Out-Null
+$back=New-VillageRequest
+foreach($y in 0..15){Send-Receipt $back "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9','push 2 1 2','aid 4 1','vanguard 2 0','follow 2 4 1'){
+    Send-Receipt $back $part|Out-Null
+}
+foreach($bad in 'aid 2 2 1 2 5 0','aid 2 1 1 0 0 5','aid 2 2 1 0 5 0','aid 2 1 1 0 5 3','aid 2 1 1 0 5 7','aid 2 2 1 1 5 6'){
+    Assert-Rejection {Send-Receipt $back $bad}
+}
+Send-Receipt $back 'aid 2 1 1 0 5 6'|Out-Null
+Assert-Rejection {Send-Receipt $back 'aid 2 1 1 0 5 6'}
 $privateRequest=New-VillageRequest
 Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 16' }
 foreach($y in 0..15){
@@ -437,7 +452,7 @@ try{
             $(if($case -eq 'no-result'){'aid 4 0 6'}else{'aid 4 1'}))
         if($case -eq 'no-result'){$events+='vanguard 2 4'}
         else{$events+=@('vanguard 2 0','follow 2 2 0')}
-        $events+=@('aid 2 2','monitor','meter 24','pulse 1 1')
+        $events+=@($(if($case -eq 'no-result'){'aid 2 0 0 0 0 2'}else{'aid 2 2 2 1 2 0'}),'monitor','meter 24','pulse 1 1')
         if($case -ne 'no-result'){$events+='villageScore 1 53'}
         foreach($part in $events){
             $change=Send-Receipt $session $part
@@ -451,7 +466,11 @@ try{
            ($case -ne 'no-result' -and $detail -notlike '*Hero order*Health appeared*Activity moved deeper*')){
             throw 'Wrong hero feedback.'
         }
-        if([IO.File]::ReadAllText($vp) -match ':(pulse|hero|tracking|push|vanguard|follow),|:aid,[34],0,'){throw 'Live details leaked into history.'}
+        if(($case -eq 'no-result' -and $detail -notlike '*No clear approach*') -or
+           ($case -ne 'no-result' -and $detail -notlike '*Archers*Entries 2*1*Follow the advance*')){
+            throw 'Lost the cleanup decision.'
+        }
+        if([IO.File]::ReadAllText($vp) -match ':(pulse|hero|tracking|push|vanguard|follow),|:aid,[234],\d+,'){throw 'Live details leaked into history.'}
     }
     if($learn.Invoke($null,@($vp,('F'*24))) -cne '31,17,2,1,53' -or
        $learn.Invoke($null,@($vp,('B'*24))) -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notlike '*Rage 1*'){

@@ -16,7 +16,7 @@ internal sealed class VillageContract
     bool reconnecting, resumed;
     int air, reported, pulses;
     int tracking, nextHero;
-    int vanguardLane, followLane;
+    int vanguardLane, followLane, finishMode;
     bool assessed;
     static readonly int[] HeroOrder = { 2, 1, 4, 3 };
 
@@ -182,6 +182,7 @@ internal sealed class VillageContract
                 }));
             case "follow" when request != null && !watching && followLane > 0 &&
                 Args(groups, 4, 1) && v[0] == followLane && (v[1] != 0 || v[2] == 0):
+                finishMode = v[1] switch { 0 => 7, 2 => followLane, 4 => 3 + followLane, _ => 0 };
                 followLane = 0;
                 return Event((v[1] switch
                 {
@@ -201,6 +202,35 @@ internal sealed class VillageContract
                     2 => "Order sent, no clear health bar. No retry.",
                     _ => "Card or selection unclear. Group held."
                 }));
+            // Live cleanup context is bound to the health and motion outcome.
+            // Legacy RV1 only records the number of confirmed card decreases.
+            case "aid" when request != null && ready && !watching && assessed && spent == stock &&
+                changes == 0 && (air & 4) != 0 && (reported & 4) == 0 &&
+                (air & 16) == (reported & 16) && Args(2, 2, groups, groups, 7, 7) && v[0] == 2 &&
+                v[4] == finishMode && (v[2] > 0) == (v[1] >= 1) && (v[3] > 0) == (v[1] == 2) &&
+                (finishMode == 7 ? v[5] == 7 : v[5] != 7) &&
+                (finishMode < 4 || v[2] != finishMode - 3 && v[3] != finishMode - 3) &&
+                (v[5] == 0 ? v[1] > 0 : v[1] == 0 || v[1] == 1 && v[5] is 4 or 5 or 6):
+                reported |= 4;
+                string entry = v[1] switch
+                {
+                    2 when v[2] != v[3] => $"Entries {v[2]} → {v[3]}",
+                    > 0 => $"Entry {v[2]}",
+                    _ => "No confirmed drop"
+                };
+                string outcome = v[5] switch
+                {
+                    1 => "Input budget reached",
+                    2 => "No clear approach",
+                    3 or 4 => "Card or selection unclear",
+                    5 => "Approach changed",
+                    6 => "Count unclear · No retry",
+                    7 => "Prior order unconfirmed · Hold",
+                    _ when finishMode > 3 => $"Avoid retreat at {finishMode - 3}",
+                    _ when finishMode > 0 && v[2] == finishMode => "Follow the advance",
+                    _ => "Stronger motion inside a quiet edge"
+                };
+                return Event($"Archers · {entry} · {outcome}");
             case "aid" when ready && !watching && air != 0 &&
                 (Args(4, 2) || request != null && Args(4, 0, 6) && v[0] >= 3 && v[2] > 0 ||
                     Args(4, 1, 752, 405, 130, 17999, 18) && v[0] >= 3 && v[1] == 1 &&

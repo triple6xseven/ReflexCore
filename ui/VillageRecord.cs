@@ -23,6 +23,7 @@ internal sealed class VillageRecord
     string spellNote = "";
     int observedHeroes;
     string heroNote = "";
+    string finishNote = "";
 
     internal string SupportStatus
     {
@@ -32,7 +33,7 @@ internal sealed class VillageRecord
             string[] names = { "Balloons", "Archers", "Rage", "Heal" };
             return "Confirmed · " + string.Join(" · ", names.Select((name, i) =>
                 charges[i] < 0 ? "" : name + " " + (charges[i] == 0 ? "—" : charges[i].ToString(CultureInfo.InvariantCulture)))
-                .Where(s => s.Length > 0)) + spellNote + heroNote;
+                .Where(s => s.Length > 0)) + spellNote + heroNote + finishNote;
         }
     }
 
@@ -89,9 +90,10 @@ internal sealed class VillageRecord
             (values.Length > 0 ? "," + string.Join(",", values.Select(n => n.ToString(CultureInfo.InvariantCulture))) : ""));
         // The reason belongs to the live attempt. Older readers expect
         // exactly two values per saved card. Never store a projected point.
-        if (update.Kind == "aid" && update.Numbers.Length == 3)
+        if (update.Kind == "aid" && update.Numbers.Length is 3 or 6)
         {
-            spellNote = Environment.NewLine + update.Text;
+            if (update.Numbers.Length == 6) finishNote = Environment.NewLine + update.Text;
+            else spellNote = Environment.NewLine + update.Text;
             Add("aid", new[] { update.Numbers[0], update.Numbers[1] });
         }
         else Add(update.Kind, update.Numbers);

@@ -289,9 +289,66 @@ try {
             Send-Vanguard $push 6
             if ($report.sent -ne $sample[2] -or $report.selected -ne $sample[1] -or
                 ($report.receipts -join '|') -cne ('vanguard 2 '+$sample[3])) {throw "Wrong decision for $case ($($report.receipts))"}
+            $mode = switch ($case) {'advance'{2} 'mute'{5} 'no-health'{7} default{0}}
+            if ([int]$battle.finishMode -ne $mode) {throw "Wrong follow-up context for $case"}
+            $battle.finishMode=0
             try {Send-Vanguard $push 6;throw 'Repeated hero'}
             catch {if ($_.Exception.Message -cne 'Unbound hero') {throw}}
         }
+        # Replace only the host's tap budget. Selection, preflight, readback
+        # and wire receipts come from the same functions as the live owner.
+        $text=(Section 'function Use-Support(' 'function Send-Lead(').Replace('[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','5')
+        . ([scriptblock]::Create($text))
+        function Observe-VillageDamage { $battle.sameMeter=$case -ne 'no-meter' }
+        function Read-Survey([int]$step) {
+            $battle.clock.ElapsedMilliseconds+=98
+            $stock=2-$report.sent
+            if ($case -eq 'no-drop') {$stock=2}
+            $reading=@{seq=$report.seq;x=271;y=515;aligned=$true;card=$true;dim=(!$stock)
+              stock=$stock;stroke=100*[int]$report.selected}
+            if ($step -eq 9) {return $reading}
+            if ($step -ne (13+$battle.finishMode)) {throw 'Wrong motion request'}
+            $lane=if($report.sent -and $case -eq 'switch'){2}else{1}
+            if ($report.sent -and $case -eq 'unstable') {$lane=1+$report.seq%2}
+            $reading.finish=@($lane,34,1)
+            if ($case -eq 'quiet') {$reading.finish=@(0,0,0)}
+            if ($case -eq 'lost' -and $report.selected) {$reading.finish=@(0,0,0)}
+            return $reading
+        }
+        function Send-PrivateChoice($x,$y,$card) {
+            if ($card) {
+                if ($x -ne 271 -or $y -ne 515) {throw 'Wrong selection'}
+                $report.selected++;return
+            }
+            $lane=if($report.sent -and $case -eq 'switch'){1}else{0}
+            $p=$battle.plan.plan[$lane]
+            if ($x -ne $p[0] -or $y -ne $p[1]) {throw 'Wrong follow-up entry'}
+            $report.sent++
+        }
+        $flags=@('REFLEX_GAME_X_FLIGHT','REFLEX_GAME_X_TACTICS','REFLEX_GAME_X_FINISH')
+        $original=@{}
+        try {
+            foreach($key in $flags){$original[$key]=[Environment]::GetEnvironmentVariable($key);[Environment]::SetEnvironmentVariable($key,'1')}
+            foreach($t in @(
+                @('freeze',7,0,0,'0 0 0 7 7'), @('quiet',0,0,0,'0 0 0 0 2'),
+                @('no-meter',0,0,0,'0 0 0 0 2'), @('lost',0,1,0,'0 0 0 0 5'),
+                @('avoid',5,1,2,'2 1 1 5 0'), @('switch',1,1,2,'2 1 2 1 0'),
+                @('unstable',0,1,1,'1 1 0 0 5'), @('no-drop',0,1,1,'0 0 0 0 6')
+            )){
+                $case=$t[0]
+                $battle.finishMode=$t[1]
+                $battle.finishLanes=@(0,0)
+                $battle.closed=@{}
+                $battle.support=$report.selected=$report.sent=0
+                $report.receipts=@()
+                Use-Support 9 $null 2
+                if ($report.selected -ne $t[2] -or $report.sent -ne $t[3] -or
+                    ($report.receipts -join '|') -cne ('aid 2 '+$t[4])) {throw "Wrong pair for $case ($($report.receipts))"}
+                if ((Send-Support 9 $null 2 5) -notin 1,7) {throw 'Reopened the pair'}
+            }
+        }finally{
+            foreach($key in $original.Keys){[Environment]::SetEnvironmentVariable($key,$original[$key])}
+        }
     }
 } finally { $cancel.Dispose() }
-'PASS: compact counts, live damage, camera recovery, target tracking, charges and hero feedback.'
+'PASS: compact counts, live damage, camera recovery, target tracking, charges, hero feedback and adaptive follow-up.'

@@ -10,6 +10,7 @@ mod vanguard;
 
 pub(super) const FIRST: u32 = 8;
 pub(super) const VANGUARD: u32 = 12;
+pub(super) const FINISH: u32 = VANGUARD + 1;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Role {
@@ -160,7 +161,7 @@ impl Slot {
             && self.origin.width.abs_diff(other.origin.width) <= 3
             && distance(&self.face, &other.face) < 59
     }
-    fn describe(&self, seq: u64, px: &[u8]) -> String {
+    fn describe(&self, seq: u64, px: &[u8], finish: Option<[u16; 3]>) -> String {
         let c = self.origin;
         let live = locate(px, &self.face, c.width, Some(c));
         let selected = selection(px, c).max(selection(px, live));
@@ -176,8 +177,9 @@ impl Slot {
         }
         let dim = faded >= 22 && selected < 65 && distance(&self.face, &now) > 70;
         let base = json_frame(seq, live, c.width, 0, 0, selected);
+        let extra = finish.map_or_else(String::new, |path| format!(r#","finish":{path:?}"#));
         format!(
-            r#"{{{base},"aligned":{},"dim":{dim}}}"#,
+            r#"{{{base},"aligned":{},"dim":{dim}{extra}}}"#,
             live.x.abs_diff(c.x) <= 6 && live.error < 104
         )
     }
@@ -356,12 +358,18 @@ impl Deck {
             .enumerate()
             .fold(1, |v, (i, s)| v | if s.is_some() { 2 << i } else { 0 })
     }
-    pub(super) fn measure(&self, seq: u64, step: u32, px: &[u8]) -> Option<String> {
+    pub(super) fn measure(
+        &self,
+        seq: u64,
+        step: u32,
+        px: &[u8],
+        finish: Option<[u16; 3]>,
+    ) -> Option<String> {
         Some(
             self.extra
                 .get((step - FIRST) as usize)?
                 .as_ref()?
-                .describe(seq, px),
+                .describe(seq, px, finish),
         )
     }
 }
@@ -716,6 +724,7 @@ const STRIP: [(u16, i32); 11] = [
 
 pub(super) struct Advance {
     bands: Vec<[Band; STRIP.len()]>,
+    landings: [[u16; 2]; 3],
     active: [Option<Front>; 3],
     radius: u16,
     last: u64,
@@ -729,6 +738,9 @@ impl Advance {
                 .take(3)
                 .map(|e| STRIP.map(|(t, side)| Band::new(px, &e.point, t, side)))
                 .collect(),
+            landings: std::array::from_fn(|i| {
+                entries.get(i).map_or([0; 2], |e| [e.point[0], e.point[1]])
+            }),
             active: [None; 3],
             last: 0,
         }
