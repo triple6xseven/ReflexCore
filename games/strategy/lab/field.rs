@@ -603,10 +603,13 @@ impl Survey {
             return None;
         }
         if let Some((c, windows)) = &mut self.sealed {
-            if (wing::FIRST..=wing::LAST).contains(&step) {
-                if let Some(advance) = self.advance.as_mut() {
-                    // A long wait for selection must not freeze the activity map.
-                    advance.observe(px, source.stamp);
+            if (wing::FIRST..=wing::VANGUARD).contains(&step) {
+                // Keep the battlefield and card on the same capture. A long
+                // selection wait must not freeze the activity map.
+                let advance = self.advance.as_mut()?;
+                advance.observe(px, source.stamp);
+                if step == wing::VANGUARD {
+                    return Some(self.deck.vanguard(seq, px, advance));
                 }
                 return self.deck.measure(seq, step, px);
             }

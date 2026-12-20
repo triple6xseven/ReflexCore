@@ -5,9 +5,11 @@ use super::{
     distance, field_portrait, json_frame, locate, pixel, selection, strategy, Card, Entry, Thumb, W,
 };
 
+#[path = "vanguard.rs"]
+mod vanguard;
+
 pub(super) const FIRST: u32 = 8;
-pub(super) const FIRST_HERO: u32 = 12;
-pub(super) const LAST: u32 = 15;
+pub(super) const VANGUARD: u32 = 12;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Role {
@@ -355,18 +357,6 @@ impl Deck {
             .fold(1, |v, (i, s)| v | if s.is_some() { 2 << i } else { 0 })
     }
     pub(super) fn measure(&self, seq: u64, step: u32, px: &[u8]) -> Option<String> {
-        if step >= FIRST_HERO {
-            let slot = self.heroes.as_ref()?.get((step - FIRST_HERO) as usize)?;
-            let c = slot.origin;
-            let live = locate(px, &slot.face, c.width, Some(c));
-            let stroke = selection(px, c).max(selection(px, live));
-            let base = json_frame(seq, live, c.width, 0, 0, stroke);
-            let aligned = live.valid() && live.x.abs_diff(c.x) <= 5 && live.error < 95;
-            let health = aligned && health_strip(px, c);
-            return Some(format!(
-                r#"{{{base},"aligned":{aligned},"health":{health}}}"#
-            ));
-        }
         Some(
             self.extra
                 .get((step - FIRST) as usize)?

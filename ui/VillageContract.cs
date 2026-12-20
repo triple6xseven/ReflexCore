@@ -16,6 +16,7 @@ internal sealed class VillageContract
     bool reconnecting, resumed;
     int air, reported, pulses;
     int tracking, nextHero;
+    int vanguardLane, followLane;
     bool assessed;
     static readonly int[] HeroOrder = { 2, 1, 4, 3 };
 
@@ -79,6 +80,9 @@ internal sealed class VillageContract
             });
         }
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
+        if (followLane != 0 && kind is not ("meter" or "follow")) throw new InvalidDataException();
+        if (vanguardLane != 0 && (kind == "monitor" || kind == "aid" && v.Length > 0 && v[0] == 2))
+            throw new InvalidDataException();
         if (reconnecting && kind != "resumed") throw new InvalidDataException();
         switch (kind)
         {
@@ -138,18 +142,55 @@ internal sealed class VillageContract
                 tracking |= 1 << v[0];
                 return Event((v[0] == 3 ? "Rage" : "Heal") + " · Rechecking moving groups before casting");
             case "push" when request != null && ready && !watching && !assessed && spent == stock &&
-                changes == 0 && air != 0 && Args(groups, 2, 1) &&
+                changes == 0 && air != 0 && Args(groups, 2, 2) &&
                 (v[1] == 0 ? v[0] == 0 && v[2] == 0 :
                     v[0] > 0 && damage >= 0 && (v[1] == 1 ? damage > 0 : groups > 1) &&
                     (v[2] == 0 || air == 31)):
                 assessed = true;
+                // Version 1 receipts are still readable from the previous signed controller.
                 nextHero = v[2] == 1 ? 1 : 0;
+                vanguardLane = v[2] == 2 ? v[0] : 0;
+                string hold = v[2] == 0 ? " · Hero group unconfirmed, hold" : "";
                 return Event(v[1] switch
                 {
-                    1 => $"Damage rising · Active group at entry {v[0]}",
-                    2 => $"Damage flat · Try the flank at entry {v[0]}",
+                    1 => $"Damage rising · Active group at entry {v[0]}" + hold,
+                    2 => $"Damage flat · Check flank at entry {v[0]}" + hold,
                     _ => "No stable front · Hold heroes"
                 });
+            case "vanguard" when request != null && !watching && vanguardLane > 0 &&
+                (reported & 16) != 0 && (reported & 4) == 0 &&
+                Args(groups, 11) && v[0] == vanguardLane:
+                vanguardLane = 0;
+                if (v[1] == 0)
+                {
+                    followLane = v[0];
+                    return Event($"Hero order · Entry {v[0]} · Quiet edge, motion inside");
+                }
+                return Event($"Hero held · Entry {v[0]} · " + (v[1] switch
+                {
+                    1 => "Portrait or readiness unclear",
+                    2 => "Health already visible",
+                    3 => "No sustained motion inside",
+                    4 => "Boundary too active",
+                    5 => "Weak movement beyond the boundary",
+                    6 => "Group too far ahead",
+                    7 => "Approach changed",
+                    8 => "Selection unclear · No retry",
+                    9 => "Time or input limit",
+                    10 => "Dimmed card with health · No ability input",
+                    _ => "Damage reading unstable"
+                }));
+            case "follow" when request != null && !watching && followLane > 0 &&
+                Args(groups, 4, 1) && v[0] == followLane && (v[1] != 0 || v[2] == 0):
+                followLane = 0;
+                return Event((v[1] switch
+                {
+                    0 => "No confirmed health bar · No retry",
+                    1 => "Health appeared · Movement unclear",
+                    2 => "Health appeared · Activity moved deeper",
+                    3 => "Health appeared · No further advance seen",
+                    _ => "Health appeared · Motion fell back"
+                }) + (v[2] == 1 ? " · Card dimmed" : ""));
             case "hero" when request != null && !watching && nextHero > 0 &&
                 (reported & 16) != 0 && (reported & 4) == 0 &&
                 Args(4, 2) && v[0] == HeroOrder[nextHero - 1]:

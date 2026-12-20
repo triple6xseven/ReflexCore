@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** can hold or release one visually identified hero after the reserve and healing decisions. Studio explains the choice and reports health and movement separately. Unclear orders are never repeated. This change requires the matching private Game X profile.
+
 - **Strategy Games** checks the current display in the private lab. A stored Android report from an earlier freeze could make one game window appear twice. Ambiguous focus still stops control.
 
 - **Agent → Codex limit note** can record a visible five-hour or weekly reset in an existing Desktop note. Enable the shortcut, hover over a usage row in Codex and tap Ctrl + left Alt. Studio refreshes countdowns from the PC clock and preserves text outside its section. If a slow start expires the first frame, Studio can read the same visible menu once more.

@@ -225,36 +225,73 @@ try {
         if ((Send-Support 11 $null 1 4) -ne 1 -or $report.selected -ne 1) { throw 'Role reopened' }
     }
     & {
-        . ([scriptblock]::Create((Section 'function Read-PushWindow' 'function Send-Push(')))
+        . ([scriptblock]::Create((Section 'function Read-PushWindow' 'function Send-AirColumn')))
         $battle.plan.heroes=$true
+        $battle.plan.plan=@(@(639,283,12),@(241,151,3))
         $battle.damage=5
         function Observe-VillageDamage {
             $battle.meterFrame=$report.seq
-            $battle.sameMeter=$true
+            $battle.sameMeter=$case -ne 'no-meter'
             if ($report.seq -gt 1) {$battle.damage=9}
+            if ($report.sent) {$battle.damage=25} # Even an unconfirmed dispatch can coincide with damage.
         }
         function Read-Survey([int]$step) {
             if ($step -eq 3) {return @{front=@(2,24,336,173,345,179);alternate=1}}
-            if ($step -ne 13) {throw 'Unexpected hero'}
-            return @{x=414;y=515;aligned=$true;card=$true;stroke=100*[int]$report.selected;
-                health=[bool]($report.sent -and $seenHealth)}
+            if ($step -ne 12) {throw 'Unexpected hero'}
+            $battle.clock.ElapsedMilliseconds+=120
+            $pose=1;$advice=4;$depth=34;$side=1
+            if ($case -eq 'pressure') {$advice=1}
+            if ($case -eq 'active') {$pose=3}
+            if ($case -eq 'unclear') {$pose=0}
+            if ($report.selected) {
+                $pose=2
+                if ($case -eq 'lost') {$advice=0;$depth=0}
+                if ($case -eq 'retreat') {$depth=12}
+                if ($case -eq 'cross') {$side=2}
+                if ($case -eq 'not-selected') {$pose=1}
+            }
+            if ($report.sent) {
+                $pose=3
+                if ($case -eq 'advance') {$depth=56}
+                if ($case -eq 'mute') {$pose=4;$depth=12}
+                if ($case -eq 'other-group') {$depth=56;$side=0}
+                if ($case -eq 'no-health') {$pose=2}
+                if ($case -eq 'no-motion') {$advice=0;$depth=0}
+            }
+            return @{seq=$report.seq;x=414;y=515;stance=$pose;corridors=@(@(4,34,1),@($advice,$depth,$side))}
         }
         function Send-PrivateChoice($x,$y,$card) {
-            if ($card) {$report.selected++;return}
+            if ($card) {
+                if ($x -ne 414 -or $y -ne 515) {throw 'Unbound hero card'}
+                $report.selected++;return
+            }
             if ($x -ne 241 -or $y -ne 151) {throw 'Unbound hero placement'}
             $report.sent++
         }
-        $report.seq=0
+        $report.sent=$report.seq=0
         $push=Read-PushWindow
         if ($push.kind -ne 1 -or $push.lane -ne 2) {throw 'Missed reserve response'}
-        foreach ($seenHealth in $true,$false) {
+        $battle.clock=@{ElapsedMilliseconds=0}
+        $cancel=[pscustomobject]@{}
+        $cancel|Add-Member ScriptMethod WaitOne {param($delay) return $false}
+        function Emit([string]$message) {$report.receipts+=$message}
+        foreach ($sample in @(
+            @('unclear',0,0,'1'), @('active',0,0,'2'), @('pressure',0,0,'4'), @('no-meter',0,0,'11'),
+            @('lost',1,0,'3'), @('retreat',1,0,'7'), @('not-selected',1,0,'8'),
+            @('cross',1,0,'7'), @('other-group',1,1,'0|follow 2 1 0'),
+            @('no-health',1,1,'0|follow 2 0 0'), @('no-motion',1,1,'0|follow 2 1 0'),
+            @('advance',1,1,'0|follow 2 2 0'), @('flat',1,1,'0|follow 2 3 0'), @('mute',1,1,'0|follow 2 4 1')
+        )) {
+            $case=$sample[0]
             $battle.closed=@{}
             $report.sent=$report.selected=0
-            $code=Send-Hero 2 @(241,151,3)
-            if ($report.sent -ne 1 -or $report.selected -ne 1 -or $code -ne (2-[int]$seenHealth)) {throw 'Hero readback'}
-            try {Send-Hero 2 @(241,151,3);throw 'Repeated hero'}
+            $report.receipts=@()
+            Send-Vanguard $push 6
+            if ($report.sent -ne $sample[2] -or $report.selected -ne $sample[1] -or
+                ($report.receipts -join '|') -cne ('vanguard 2 '+$sample[3])) {throw "Wrong decision for $case ($($report.receipts))"}
+            try {Send-Vanguard $push 6;throw 'Repeated hero'}
             catch {if ($_.Exception.Message -cne 'Unbound hero') {throw}}
         }
     }
 } finally { $cancel.Dispose() }
-'PASS: compact counts, live damage, camera recovery, target tracking and charge readback.'
+'PASS: compact counts, live damage, camera recovery, target tracking, charges and hero feedback.'

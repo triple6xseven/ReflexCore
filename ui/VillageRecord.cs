@@ -68,6 +68,14 @@ internal sealed class VillageRecord
     internal void Observe(GameXUpdate update, long ms)
     {
         if (update.Kind is "phase" or "pulse" or "push" or "tracking") return;
+        if (update.Kind is "vanguard" or "follow")
+        {
+            // The release reason and subsequent observation belong together.
+            // Neither is a charge, an attributed hit or a final score in RV1.
+            if (update.Kind == "vanguard") heroNote = Environment.NewLine + update.Text;
+            else heroNote += Environment.NewLine + update.Text;
+            return;
+        }
         // Only live health transitions count. An individual role has no
         // charge count and cannot be represented as an RV1 support card.
         if (update.Kind == "hero")

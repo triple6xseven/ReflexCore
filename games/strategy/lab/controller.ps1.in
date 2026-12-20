@@ -3013,64 +3013,120 @@ function Read-PushWindow {
  return $null
 }
 
-function Read-Hero([int]$role) {
+# A single joint observation. The survey matches a portrait and checks the
+# other three anchors even if the opening troops are now grayed out.
+function Read-Vanguard([int]$lane) {
  New-Observation
  Check-PrivateField
- $card=Read-Survey ($role+11)
- if(!$card.aligned -or !$card.card -or $card.health -isnot [bool] -or
-    $card.x -lt 20 -or $card.x -gt 940 -or $card.y -lt 464 -or $card.y -ge 528){return $null}
- return $card
+ $reading=Read-Survey 12
+ $at=$battle.clock.ElapsedMilliseconds
+ if($reading.corridors.Count -ne $battle.plan.plan.Count -or $reading.seq -ne $report.seq){throw 'Unbound hero survey'}
+ $path=$reading.corridors[$lane-1]
+ if($path.Count -ne 3){throw 'Missing approach'}
+ foreach($n in @($reading.stance,$reading.x,$reading.y,$path[0],$path[1],$path[2])){
+    if($n -isnot [int] -and $n -isnot [long]){throw 'Invalid hero reading'}
+ }
+ if($reading.stance -notin 0,1,2,3,4 -or $path[0] -notin 0,1,2,3,4 -or
+    $path[2] -notin 0,1,2 -or ($path[0] -eq 3 -and $path[1] -ne 74) -or
+    $path[1] -notin 0,12,34,56,74 -or ($path[0] -eq 4 -and $path[1] -notin 12,34,56) -or
+    ($reading.stance -and ($reading.x -lt 20 -or $reading.x -gt 940 -or
+     $reading.y -lt 464 -or $reading.y -ge 528))){throw 'Invalid hero survey'}
+ Observe-VillageDamage
+ return @{state=$reading.stance;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
 }
 
-function Send-Hero([int]$role,$entry) {
- if($role -lt 1 -or $role -gt 4 -or $battle.plan.heroes -ne $true -or
-    $battle.plan.deck -ne 31 -or $battle.confirmed -ne 0 -or $battle.left -ne 0 -or
-    $battle.closed.ContainsKey($role+11) -or $entry.Count -ne 3){throw 'Unbound hero'}
- # Bind the role once, even if the effect is never legible. A second
- # selection could activate a live ability instead of deploying a troop.
- $battle.closed[$role+11]=$true
+# Two consecutive agreements before selection and two new ones after it.
+# A quiet boundary alone is not a reason to commit. A stale prediction
+# cannot be used if the group retreats or the entry becomes busy.
+function Get-VanguardWindow([int]$lane,$selected) {
+ $prior=$null
+ $reason=if($selected){8}else{3}
+ $start=$battle.clock.ElapsedMilliseconds
+ for($k=0;$k -lt 14;$k++){
+    if($k -and $cancel.WaitOne(85)){Check-Stop}
+    $v=Read-Vanguard $lane
+    $now=$battle.clock.ElapsedMilliseconds
+    if($now-$start -gt 1800 -or $now -gt 96000){return @{reason=9}}
+    if($v.state -eq 4){return @{reason=10}}
+    if($v.state -eq 3){return @{reason=2}}
+    if(!$v.state -or (!$selected -and $v.state -ne 1)){return @{reason=1}}
+    if($selected -and ([Math]::Abs($selected.x-$v.x) -gt 5 -or $v.seq -le $selected.seq)){
+       return @{reason=7}
+    }
+    if($selected -and $v.state -ne 2){$prior=$null;$reason=8;continue}
+    if($v.advice -ne 4){
+       $prior=$null;$reason=3+$v.advice
+       if($selected -or $v.advice -eq 1){break}
+       continue
+    }
+    if($selected -and ($v.depth -lt $selected.depth -or $v.side -ne $selected.side)){return @{reason=7}}
+    if($now-$v.at -gt 450 -or !$battle.sameMeter -or $battle.damage -lt 0 -or $battle.damage -ge 100){
+       $prior=$null;$reason=11;continue
+    }
+    if($prior -and $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
+       $v.side -eq $prior.side -and $v.depth -eq $prior.depth -and [Math]::Abs($v.x-$prior.x) -le 4){
+       return @{reason=0;card=$v}
+    }
+    $prior=$v;$reason=7
+ }
+ return @{reason=$reason}
+}
+
+function Observe-Vanguard([int]$lane,$sent) {
+ $health=$dim=$hits=$trend=0
+ $last=$sent
+ $confirmed=$muted=$settled=$false
+ for($k=0;$k -lt 23;$k++){
+    if($cancel.WaitOne(100)){Check-Stop}
+    $v=Read-Vanguard $lane
+    if($v.seq -le $last.seq){throw 'Stale hero readback'}
+    if($v.at-$sent.at -gt 3000){break}
+    if($v.at-$last.at -gt 450){$health=$dim=$hits=0}
+    $last=$v
+    if($v.state -notin 3,4 -or [Math]::Abs($v.x-$sent.x) -gt 5){
+       $health=$dim=$hits=0
+       continue
+    }
+    $health++
+    if($health -ge 3){$confirmed=$true}
+    if($v.state -eq 4){$dim++}else{$dim=0}
+    if($confirmed -and $dim -ge 3){$muted=$true}
+    # A stable change in the position of motion is observable. Who caused
+    # damage is not. Never attribute a meter change to this dispatch.
+    if($health -lt 3 -or $v.at-$sent.at -lt 450 -or $v.advice -notin 3,4 -or
+       $v.side -ne $sent.side){$hits=0;continue}
+    $current=if($v.depth -gt $sent.depth){2}elseif($v.depth -lt $sent.depth){4}else{3}
+    if($trend -ne $current){$hits=0}
+    $trend=$current
+    $hits++
+    if($hits -ge 3 -and ($trend -ne 3 -or $v.at-$sent.at -ge 1800)){$settled=$true;break}
+ }
+ $effect=if(!$confirmed){0}elseif(!$settled){1}else{$trend}
+ Emit ('follow '+$lane+' '+$effect+' '+[int]$muted)
+}
+
+function Send-Vanguard($decision,[int]$available) {
+ $lane=[int]$decision.lane
+ if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count -or $decision.kind -notin 1,2 -or
+    $battle.plan.heroes -ne $true -or $battle.plan.deck -ne 31 -or
+    $battle.confirmed -ne 0 -or $battle.left -ne 0 -or $battle.closed.ContainsKey(12)){throw 'Unbound hero'}
+ $entry=$battle.plan.plan[$lane-1]
+ if($entry.Count -ne 3){throw 'Missing hero entry'}
+ # Close the role before the first possible side effect. Never reselect
+ # after an ambiguous dispatch. Doing so could consume a live ability.
+ $battle.closed[12]=$true
+ if($available -lt 6 -or $battle.clock.ElapsedMilliseconds -gt 94000){Emit "vanguard $lane 9";return}
  $phase.state=32
  Confirm-Private
  Check-Peer
- $card=Read-Hero $role
- if(!$card -or $card.health -or $card.stroke -ge 65){return 0}
- $check=Read-Hero $role
- if(!$check -or $check.health -or $check.stroke -ge 65 -or
-    [Math]::Abs($check.x-$card.x) -gt 4){return 0}
- Send-PrivateChoice $check.x $check.y $true
- $hits=0
- for($k=0;$k -lt 9;$k++){
-    if($cancel.WaitOne(60)){Check-Stop}
-    $ready=Read-Hero $role
-    if($ready -and !$ready.health -and $ready.stroke -ge 74 -and
-       [Math]::Abs($ready.x-$card.x) -le 5){$hits++}else{$hits=0}
-    if($hits -ge 2){break}
- }
- if($hits -lt 2){return 0}
- $before=$report.seq
+ $ready=Get-VanguardWindow $lane $null
+ if($ready.reason){Emit ("vanguard $lane "+$ready.reason);return}
+ Send-PrivateChoice $ready.card.x $ready.card.y $true
+ $selected=Get-VanguardWindow $lane $ready.card
+ if($selected.reason){Emit ("vanguard $lane "+$selected.reason);return}
  Send-PrivateChoice $entry[0] $entry[1] $false
- $hits=0
- for($k=0;$k -lt 13;$k++){
-    if($cancel.WaitOne(75)){Check-Stop}
-    $after=Read-Hero $role
-    if($report.seq -le $before){throw 'Stale hero readback'}
-    if($after -and $after.health -and [Math]::Abs($after.x-$card.x) -le 5){$hits++}else{$hits=0}
-    Observe-VillageDamage
-    if($hits -ge 3){return 1}
- }
- return 2
-}
-
-function Send-Push($decision) {
- $entry=$battle.plan.plan[$decision.lane-1]
- # The durable member leads and the ranged roles follow. An unclear
- # transition ends this group. No ability, siege or re-selection here.
- foreach($role in @(2,1,4,3)){
-    if([ReflexCore.SharedControl.OraclePointer]::TapsLeft() -lt 6 -or $battle.clock.ElapsedMilliseconds -gt 96000){break}
-    $result=Send-Hero $role $entry
-    Emit ('hero '+$role+' '+$result)
-    if($result -ne 1){break}
- }
+ Emit "vanguard $lane 0"
+ Observe-Vanguard $lane $selected.card
 }
 function Send-AirColumn {
  $routes=$battle.plan.plan
@@ -3110,16 +3166,15 @@ function Send-AirColumn {
  if(!$battle.left){
     $decision=$null
     $heroes=$false
-    if($env:REFLEX_GAME_X_TACTICS -ceq '1' -and !$battle.confirmed -and
-       $battle.clock.ElapsedMilliseconds -lt 90000){
-       $decision=Read-PushWindow
+    if($env:REFLEX_GAME_X_TACTICS -ceq '1' -and !$battle.confirmed){
+       if($battle.clock.ElapsedMilliseconds -lt 90000){$decision=Read-PushWindow}
        if($decision){
-          $heroes=$battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31
-          Emit ('push '+$decision.lane+' '+$decision.kind+' '+[int]$heroes)
+          $heroes=$battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31 -and $env:REFLEX_GAME_X_VANGUARD -ceq '1'
+          Emit ('push '+$decision.lane+' '+$decision.kind+' '+(2*[int]$heroes))
        }else{Emit 'push 0 0 0'}
     }
     Use-Support 11 $null 1
-    if($heroes){Send-Push $decision}
+    if($heroes){Send-Vanguard $decision ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
     $cleanup=if($decision -and $decision.kind -eq 2){$decision.lane-1}else{$routes.Count-1}
     Use-Support 9 $routes[$cleanup] 2
  }

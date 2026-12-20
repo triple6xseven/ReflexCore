@@ -42,6 +42,14 @@ Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -Runt
 
 ### Game X private laboratory test
 
+#### One hero decision
+
+The [controller fixture](../tasks/Test-VillageObservations.ps1) passed 14 cases on Windows with input replaced by a counter. Eight cases withheld placement. Six sent one placement each. In one of those six the damage meter rose without a health bar. The result stayed unconfirmed and the controller never repeated the order. The [Rust checks](../games/strategy/lab/vanguard.rs) also show how activity at the boundary, uncertainty about scale and a stale frame change the choice.
+
+A separate local check read two existing private images and seven controlled card variations. The initial formation bound the portrait. The same portrait remained readable on a depleted bar, which could not establish a fresh formation on its own. The variations exercised selection, health, dimming, partial strips, replacement and a missing neighbor. These are isolated visual checks. No battle was started for this measurement, and neither a damage improvement nor a win rate follows from it.
+
+#### Earlier observations
+
 Game X is an alias for the operator-selected application. The operator authorized observation. The identity of any service behind the window was not independently verified. These tests sent no input. No game-specific adapter, recorded frames, prompts, account data or service details are included.
 
 **Installed viewer.** On the same Windows PC, the installed Studio at `2c83462` selected the existing 882 × 496 client at 96 DPI. A separate UI Automation process read 15 distinct sequence numbers from one generation. Start to first displayed live status took 768 ms. Displayed ages ranged from 82 to 201 ms with a 113 ms median. Stop to confirmed blank view and worker exit took 116 ms. Sampling includes polling delay. These are control readbacks, not display scan-out times. Across the 1.936 s from first to last sampled status, the largest sampled Studio and helper working sets were 126.1 and 30.2 MiB. The helper CPU delta was below the resolution of this short readback. The earlier capture-only timings above use a different boundary. A separate generated source exercised resize, minimize, restore, navigation, global Stop and source loss with that installed assembly.

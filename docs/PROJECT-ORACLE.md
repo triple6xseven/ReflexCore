@@ -62,15 +62,23 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
+### When does the hero join?
+
+On a supported single-row formation, **Strategy Games** compares releasing one recognizable melee hero with keeping the card in reserve. **Random village** and **Fight here** use the same decision. **Live view** mirrors it. Closing the separate viewer does not change how the controller reads the field.
+
+- **Hero held** explains which check failed. A quiet boundary needs sustained activity farther inside the same approach. A busy edge, weak movement, a retreat or a change of side can cancel the release even after selection.
+- **Hero order** means the controller sent one placement. It looks for the health bar in three subsequent frames and separately checks whether the strongest activity moves deeper on the same side. A dimmed card with a health bar blocks further use. Unknown equipment stays unknown.
+- **No confirmed health bar** ends the decision without retrying. A higher damage reading cannot substitute for the missing bar. Only the result screen supplies a final score.
+
+The [fixture results](BENCHMARKS.md#one-hero-decision) cover the decision and the observations. They do not measure battle success. No ability, pet or siege deployment is included.
+
 ### Next private lab work
 
-The current formation can leave useful cards untouched while the damage meter stalls. The next steps will use the same visible evidence with Live view open or closed.
-
-1. Compare a hero deployment with holding that hero. Use health, nearby threats, troop movement and remaining time to decide whether to activate a confirmed ability. Verify the effect before spending another action.
+1. Measure the decision on fresh authorized attempts. Use health, nearby threats, troop movement and remaining time to decide whether to activate a confirmed ability. Verify the effect before spending another action.
 2. Identify equipped pets and their supported effects. Keep an unknown pet out of the forecast. Distinguish an equipped ability from one already spent.
 3. Learn defensive range, attack intervals and projectile travel from timed observations at a known scale. Carry uncertainty across camera motion. Reject a range estimate when the map cannot be calibrated.
 4. Predict where a group will be when a spell takes effect. Weigh coverage, duration, remaining charges and overlap against waiting. Compare each forecast with the next observations.
-5. Keep the decision visible without the map. Show what changed, which alternative was held and whether the effect appeared. Keep damage observed during play separate from the confirmed final score.
+5. Extend the visible hold and outcome reasons to the remaining roles. Keep damage observed during play separate from the confirmed final score.
 
 These are planned experiments. The current reader does not establish pet identity, ability timing or a general combat simulator.
 
@@ -80,7 +88,7 @@ In the private air formation experiment, Rust checks the available cards and com
 
 A counter decrease indicates spent inventory. The estimate cannot establish which units benefited. Only a separate stable result panel can supply a final score. The timing comparison uses completed attempts with compatible rosters and approach counts. This experiment does not update model weights.
 
-On the compatible single-row formation, the private controller checks for progress again after the reserve. A rising meter and continued movement favor the active approach. If the meter holds steady, Rust can suggest a quieter flank from the original entries. The controller withholds heroes when the evidence is unclear. **Live view** reports a new health bar only after three matching frames. These are local observations with a separately enrolled profile. Their effect on win rate is unknown.
+After the reserve, a rising meter and continued movement favor the active approach. If the meter holds steady, Rust can suggest a quieter flank from the original entries. The controller checks again after the healing decision. A new group on the opposite side cannot confirm the predicted advance. These observations require a separately enrolled profile. Their effect on win rate is unknown.
 
 ### Start one private attempt
 
