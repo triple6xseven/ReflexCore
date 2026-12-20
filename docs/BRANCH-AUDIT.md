@@ -1,5 +1,20 @@
 # Integration branch audit
 
+## Current branch triage
+
+The reviews below are dated evidence, not a live merge queue. Fetch the intended
+remote and record the current main SHA and candidate head before comparing.
+
+- **Already included:** the exact head is an ancestor of current main. Do not merge it again.
+- **Previously ported:** check patch equivalents and the affected paths on main.
+  An identical historical tree establishes a historical match, not current
+  behavior or a reason to restore that snapshot.
+- **Needs qualification:** check the live PR target, draft status, conflicts,
+  exact-head runtime result, and the protected-main rules. Re-read both heads
+  immediately before any merge when another contributor is working.
+- Keep active, draft, archived and blocked refs intact. Publish a small reviewable
+  port when only part of an old branch is still useful.
+
 ## December 20 integration review
 
 The protected baseline [b61e7d3](https://github.com/triple6xseven/ReflexCore/commit/b61e7d3273ed151e8b1f0dd7c70bccbb7b46bf6c) includes the [three runtime and tooling fixes](https://github.com/triple6xseven/ReflexCore/pull/263) and [shared Oracle and ReflexVision preview](https://github.com/triple6xseven/ReflexCore/pull/264). The preview shares frame delivery, expiry and recovery. Each selected window retains its own capture lifetime. Read-only inspection grants no control over that window.
