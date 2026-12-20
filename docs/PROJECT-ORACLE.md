@@ -62,6 +62,12 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
+### What happens after the reserve lands?
+
+The controller compares the damage meter and movement across fresh frames before deciding whether to reinforce, change direction or wait. Every observation checks for operator takeover. The stop check reads the session start time directly from script scope. A local damage reading cannot change that threshold.
+
+A [supervised run and regression check](BENCHMARKS.md#stop-during-the-reserve-decision) explain why a run could stop after all primary units landed.
+
 ### Why keep a field with one clear approach?
 
 A themed backdrop can interrupt three sides of the visible boundary. When only one outer edge has strong support, the reader looks for a continuous segment on all four sides at a compatible scale. Only the original well-supported side can supply a landing. The private controller gives a sparse view three observations and keeps a complete plan in view while it checks the troop count. The next frame must still support the route. An inconsistent count stops the attempt.

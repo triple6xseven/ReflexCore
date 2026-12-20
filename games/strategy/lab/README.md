@@ -6,6 +6,8 @@ Studio owns the selected window, cancellation, one-attempt permission and bounde
 
 ## What runs
 
+- The stop guard compares the signal timestamp with the script's UTC start time on every observation. The reserve decision tracks its starting damage separately. A new stop, loss of control or a manual takeover still interrupts the attempt.
+
 - [Silhouette](../silhouette.rs) checks the global extrema before proposing approaches. A single extreme needs 48 distinct supporting columns and four independent segments, each covering at least 32 of 36 columns with at most three pixels of perpendicular spread. These segments cannot move a support line. A complete plan on a sparse view suppresses automatic zoom. The owner still rechecks the HUD, card, route and inventory on a fresh capture.
 - The hero reader excludes terrain above a unique dark divider spanning all six horizontal regions of the screen. A missing or ambiguous divider keeps the full status window. A portrait match cannot identify a skin, pet or ability.
 

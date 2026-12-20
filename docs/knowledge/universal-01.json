@@ -39,6 +39,23 @@
       "validated": "2026-12-17"
     },
     {
+      "id": "village-reserve-clock-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "defect",
+      "statement": "Keep the UTC stop threshold in script scope. The damage meter at reserve release belongs to the decision function.",
+      "rationale": "PowerShell looked up a local percentage in the caller and treated an old stop signal as current. Exercise Check-Stop inside Read-PushWindow with both older and newer timestamps.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "23585807c6b27d42115ce06528e8eeafdb1fd07e",
+      "dependencies": [
+        "tasks/Test-VillageObservations.ps1",
+        "docs/PROJECT-ORACLE.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-12-20",
+      "validated": "2026-12-20"
+    },
+    {
       "id": "village-boundary-01",
       "component": "universal",
       "topic": "strategy-observation",

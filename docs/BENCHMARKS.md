@@ -42,6 +42,12 @@ Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -Runt
 
 ### Game X private laboratory test
 
+#### Stop during the reserve decision
+
+One supervised Game X run on [021e517](https://github.com/triple6xseven/ReflexCore/commit/021e5173fff90aaaed9a07f05377a423789322ee) confirmed all 17 primary units and one boost. At 8% damage the controller reported GX-05 after 32.4 seconds. The independent final screen showed a loss at 26% with zero stars. The session has no final reading. The later observation stays separate.
+
+The Windows PowerShell [regression check](../tasks/Test-VillageObservations.ps1) ran the production stop guard inside the reserve decision with a pre-existing signal. The prior controller stopped because a local percentage shadowed the session start time. With separate variables the same observations selected the advancing route. A signal one tick newer than the start still stopped the run. The check used simulated observations and sent no input.
+
 #### Recovering one approach
 
 A supervised Game X attempt on [7f89676](https://github.com/triple6xseven/ReflexCore/commit/7f896762f8ce13cfaf5c711efa6eaafe13937a49) stopped at GX-30 without deploying. The operator-visible result was a loss at 0%. Five later frames from the same field reproduced zero approaches. One outer edge had 108–115 supporting columns and the next had 23. Lowering the threshold would have counted a short outlying stroke.

@@ -109,6 +109,8 @@
         "hero decision",
         "archers",
         "hero follow-up",
+        "GX-05",
+        "Read-PushWindow",
         "GX-30",
         "games/strategy/silhouette.rs",
         "games/strategy/lab/wing.rs",
@@ -118,7 +120,8 @@
         "strategy-games-results-01",
         "village-hero-decision-01",
         "village-cleanup-01",
-        "village-boundary-01"
+        "village-boundary-01",
+        "village-reserve-clock-01"
       ]
     },
     {
