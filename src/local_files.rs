@@ -21,6 +21,9 @@ use windows::{
     },
 };
 
+mod output;
+pub(crate) use output::OutputStage;
+
 const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const READ_ATTRIBUTES: u32 = 0x80;
@@ -225,13 +228,16 @@ impl Directory {
         mark_for_removal(&handle)
     }
 
-    pub(crate) fn require_ntfs(&self)->io::Result<()> {
+    fn is_ntfs(&self) -> io::Result<bool> {
         use windows::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
-        let mut name=[0u16;32];
-        let dir=self._pins.last().ok_or_else(invalid)?;
-        unsafe {GetVolumeInformationByHandleW(HANDLE(dir.as_raw_handle()),None,None,None,None,Some(&mut name))}.map_err(|_|invalid())?;
-        if !name.starts_with(&[78,84,70,83,0]) { return Err(invalid()); }
-        Ok(())
+        let mut name = [0u16; 32];
+        let dir = HANDLE(self.index_handle()?.as_raw_handle());
+        unsafe { GetVolumeInformationByHandleW(dir, None, None, None, None, Some(&mut name)) }
+            .map_err(io::Error::from)?;
+        Ok(name.starts_with(&[78, 84, 70, 83, 0]))
+    }
+    pub(crate) fn require_ntfs(&self) -> io::Result<()> {
+        self.is_ntfs()?.then_some(()).ok_or_else(invalid)
     }
     pub(crate) fn index_handle(&self) -> io::Result<&File> {
         self._pins.last().ok_or_else(invalid)
@@ -386,8 +392,13 @@ pub(crate) struct StagedFile {
 
 impl StagedFile {
     pub(crate) fn create(path: PathBuf) -> io::Result<Self> {
+        Self::with_flags(path, 0)
+    }
+
+    fn with_flags(path: PathBuf, flags: u32) -> io::Result<Self> {
         let file = OpenOptions::new()
-            .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based rename.
+            .custom_flags(flags)
+            .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based publication.
             .read(true)
             .write(true)
             .create_new(true)
