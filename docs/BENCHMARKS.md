@@ -78,6 +78,8 @@ A separate local check read two existing private images and seven controlled car
 
 A later Windows comparison replayed ten scripted observations through the old and revised controllers with input disabled. The original controller placed on one sequence. The revision placed on three. It recovered a single missing neighbor and changed from entry 2 to 1 after the original approach became exposed. Seven sequences still blocked placement, including a lost neighbor after selection and an unstable alternative. These are decisions on supplied signals. The separate [Rust checks](../games/strategy/lab/vanguard.rs) cover ambiguity, overlap and exposure. Neither experiment measures damage gained.
 
+A separate ten-sequence Windows comparison isolated a burst at the boundary. The earlier controller proposed one placement. [The revision](https://github.com/triple6xseven/ReflexCore/commit/95ec33054829bc8c9e2e6a55e486e71468c2d733) proposed four. It waited through a burst on frame one or two and also found a distinct approach that opened later. Six sequences still withheld placement for repeated or persistent activity, a shallow or disappearing group, exposure after selection or a stale frame. The [Windows fixture](../tasks/Test-VillageObservations.ps1) separately rejected a cached damage reading. These checks used simulated readings and counted decisions without sending game input. They cannot establish a change in win rate.
+
 #### Earlier observations
 
 Game X is an alias for the operator-selected application. The operator authorized observation. The identity of any service behind the window was not independently verified. These tests sent no input. No game-specific adapter, recorded frames, prompts, account data or service details are included.
