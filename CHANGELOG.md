@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Branch review** lists every remote-tracking branch outside the selected history with `Compare-IntegrationBranches.ps1 -Remote origin`. The detailed comparison distinguishes ancestry from equivalent patches and flags commits omitted by `git cherry`.
+
 - **Studio previews** can show the first fresh picture even if a heartbeat reaches the window first. Oracle and ReflexVision distinguish a broken packet from a closed source.
 - **File Intelligence** opens existing snapshots for search, Agent, content and Delta reads. Stale requests and inaccessible folder selections leave a missing index alone.
 - **Media Hunter** keeps a verified save usable when Stop arrives after publication. If the order is unclear after restart, Studio asks you to check the destination.
