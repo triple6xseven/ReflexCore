@@ -333,7 +333,7 @@ try {
         $battle.plan.plan=@(@(639,283,12),@(241,151,3))
         $battle.damage=5
         function Observe-VillageDamage {
-            $battle.meterFrame=$report.seq
+            if ($case -ne 'old-meter' -or $report.seq -eq 1) {$battle.meterFrame=$report.seq}
             $battle.sameMeter=$case -ne 'no-meter'
             if ($report.seq -gt 1) {$battle.damage=9}
             if ($report.sent) {$battle.damage=25} # Even an unconfirmed dispatch can coincide with damage.
@@ -343,7 +343,11 @@ try {
             if ($step -ne 12) {throw 'Unexpected hero'}
             $battle.clock.ElapsedMilliseconds+=120
             $pose=1;$advice=4;$depth=34;$side=1;$issue=0;$alt=0
-            if ($case -eq 'pressure') {$advice=1}
+            if ($case -eq 'pressure' -or
+                ($case -in 'old-meter','repeated-edge','shallow','new-lane','edge' -and $report.seq -eq 1) -or
+                ($case -eq 'repeated-edge' -and $report.seq -eq 3)) {$advice=1}
+            if ($case -eq 'shallow' -and $report.seq -gt 1) {$depth=12}
+            if ($case -eq 'new-lane' -and $report.seq -gt 1) {$advice=1;$alt=1}
             if ($case -eq 'active') {$pose=3}
             if ($case -eq 'unclear') {$pose=0;$issue=5}
             if ($case -eq 'blocked' -or ($case -eq 'blink' -and $report.seq -eq 1)) {$pose=0;$issue=1}
@@ -375,9 +379,12 @@ try {
             if ($card) {
                 if ($x -ne 414 -or $y -ne 515) {throw 'Unbound hero card'}
                 if ($case -in 'blink','changed' -and $report.seq -ne 3) {throw 'Premature card choice'}
+                if ($case -in 'edge','new-lane' -and $report.seq -ne 4) {throw 'Expected three new readings after exposure'}
                 $report.selected++;return
             }
-            if ($case -eq 'changed') {
+            if ($case -eq 'new-lane') {
+                if ($x -ne 639 -or $y -ne 283 -or $report.seq -ne 6) {throw 'Lost the new post-burst route'}
+            } elseif ($case -eq 'changed') {
                 if ($x -ne 639 -or $y -ne 283 -or $report.seq -ne 5) {throw 'Wrong new route'}
             } elseif ($x -ne 241 -or $y -ne 151) {throw 'Unbound hero placement'}
             $report.sent++
@@ -413,6 +420,8 @@ try {
             @('blink',1,1,'0|follow 2 3 0'), @('late-blink',1,0,'12 2'),
             @('changed',1,1,'0 2|follow 1 3 0'), @('flicker',0,0,'4'), @('late-switch',1,0,'4'),
             @('active',0,0,'2'), @('pressure',0,0,'4'), @('no-meter',0,0,'11'),
+            @('edge',1,1,'0|follow 2 3 0'), @('new-lane',1,1,'0 2|follow 1 3 0'),
+            @('repeated-edge',0,0,'4'), @('shallow',0,0,'4'), @('old-meter',0,0,'11'),
             @('lost',1,0,'3'), @('retreat',1,0,'7'), @('not-selected',1,0,'8'),
             @('cross',1,0,'7'), @('other-group',1,1,'0|follow 2 1 0'),
             @('no-health',1,1,'0|follow 2 0 0'), @('no-motion',1,1,'0|follow 2 1 0'),
@@ -423,7 +432,7 @@ try {
             $report.sent=$report.selected=$report.seq=0
             $report.receipts=@()
             Send-Vanguard $push 6
-            $lane=if($case -eq 'changed'){1}else{2}
+            $lane=if($case -in 'changed','new-lane'){1}else{2}
             if ($report.sent -ne $sample[2] -or $report.selected -ne $sample[1] -or
                 ($report.receipts -join '|') -cne ("vanguard $lane "+$sample[3])) {throw "Wrong decision for $case ($($report.receipts))"}
             $mode = switch ($case) {'advance'{2} 'mute'{5} 'no-health'{7} default{0}}
