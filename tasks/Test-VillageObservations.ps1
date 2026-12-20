@@ -49,10 +49,31 @@ foreach ($bad in @(
 
 $hud = Section 'public sealed class PracticeHud' 'public class ReadOnlyCapture'
 $field = Section 'public static int[] Stationary(' 'public int[] Outcome('
-Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field }"
+$gray = Section 'public static byte[] Gray(' 'public static int[] Shape('
+Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $gray }"
 
-# Generate a small label on a blank surface. No game images or private bindings.
+# Generate small labels on a blank surface. No game images or private bindings.
 $px = New-Object byte[] (960*540*4)
+# Compare a projected crop with the same pattern at source resolution.
+& {
+    $original=New-Object byte[] $px.Length
+    for ($y=396; $y -lt 412; $y++) {
+        for ($x=377; $x -lt 409; $x++) {
+            $p=4*(960*$y+$x)
+            $original[$p]=$original[$p+1]=$original[$p+2]=[byte](255*(($x+$y)%2))
+        }
+    }
+    for ($y=430; $y -lt 451; $y++) {
+        for ($x=409; $x -lt 446; $x++) {
+            $i=960*[Math]::Floor(($y+0.5)*496/540)+[Math]::Floor(($x+0.5)*882/960)
+            [Array]::Copy($original,[int](4*$i),$px,(960*$y+$x)*4,4)
+        }
+    }
+    $expected=[ReadOnlyCapture]::Gray($original,377,396,32,16,4,198,960,540)
+    $actual=[ReadOnlyCapture]::Gray($px,377,396,32,16,4,198,882,496)
+    if (![Linq.Enumerable]::SequenceEqual($expected,$actual)) { throw 'Repeated rows in original grid' }
+    [Array]::Clear($px,0,$px.Length)
+}
 function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
     foreach ($column in $columns) {
         for ($row=0; $row -lt 16; $row++) {
@@ -107,7 +128,7 @@ foreach ($value in 0,7,19,50,78,99) {
 
 # A tiny green total can be unreadable by the OS text reader. Check
 # centered digits and the percent sign independently of the live meter.
-function Draw-Total([int]$value, [int]$offset=0, [int]$suffix=10) {
+function Draw-Total([int]$value, [int]$offset=0, [int]$suffix=10, [int]$green=205) {
     $digits = @()
     foreach ($ch in [char[]][string]$value) { $digits += $glyphs[[int]::Parse($ch)] + 0 }
     $digits += $glyphs[$suffix]
@@ -117,16 +138,23 @@ function Draw-Total([int]$value, [int]$offset=0, [int]$suffix=10) {
         for ($row=0; $row -lt 15; $row++) {
             if ($column -band (1 -shl $row)) {
                 $p=4*(960*(79+$row)+$x)
-                $px[$p]=55; $px[$p+1]=205; $px[$p+2]=122
+                $px[$p]=55; $px[$p+1]=$green; $px[$p+2]=122
             }
         }
         $x++
     }
 }
-foreach ($n in 0,1,7,10,16,29,30,46,50,78,99) {
+foreach ($n in 0,1,7,10,16,18,29,30,46,50,78,99) {
     Draw-Total $n
     if ([PracticeHud]::FinalPercent($px) -ne $n) { throw "Centered score $n" }
 }
+# A faint extra column can shift the sign. Never discard a dense stroke.
+$glyphs[11]=@(0)+$glyphs[10][1..11]+12288
+Draw-Total 18 0 11 162
+if ([PracticeHud]::FinalPercent($px) -ne 18) { throw 'Lost a narrow score after projection' }
+$glyphs[11][-1]=32764
+Draw-Total 18 0 11 162
+if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Discarded a dense trailing stroke' }
 Draw-Total 100
 if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Clipped a three-digit score' }
 Draw-Total 16 6
@@ -140,13 +168,14 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
 & {
     . ([scriptblock]::Create((Section 'function Read-VillageTotal(' 'function Wait-PrivateOutcome')))
     $battle=@{damage=29}
-    $report=[pscustomobject]@{snapshot=$px;stars=@(0,4,0)}
+    $report=[pscustomobject]@{snapshot=$px;stars=@(0,4,0);SourceWidth=882;SourceHeight=496}
     $report|Add-Member ScriptMethod Outcome { @(4498,12331,317,643,779)+$this.stars }
-    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut) {
+    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gridW,$gridH) {
         if ($y -eq 334) {
             if ($hasHome) { [pscustomobject]@{label='home'} }
             [pscustomobject]@{label='return'}
         } elseif ($y -eq 431) {
+            if ($gridW -eq 882 -and $gridH -eq 496 -and $cut -eq 198) { return $originalButton }
             if ($button) { $button }
         } elseif ($scaleFixtures.ContainsKey($cut)) {
             [pscustomobject]@{label=$scaleFixtures[$cut];x=463;y=79;width=37;height=15}
@@ -188,6 +217,12 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
     if ((Read-PrivateResult).value -ne 16) { throw 'Lost a complete button' }
     $button[1].x=433
     if (Read-PrivateResult) { throw 'Misaligned button label' }
+    $originalButton=@([pscustomobject]@{label='return';x=450;y=450;width=61;height=10})
+    if (Read-PrivateResult) { throw 'Joined different source grids' }
+    $originalButton+=[pscustomobject]@{label='home';x=460;y=464;width=42;height=11}
+    if ((Read-PrivateResult).value -ne 16) { throw 'Rejected a complete source grid button' }
+    $originalButton[1].y=454
+    if (Read-PrivateResult) { throw 'Overlapping words accepted' }
     [Array]::Clear($px,0,$px.Length)
 }
 
