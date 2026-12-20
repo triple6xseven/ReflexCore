@@ -109,6 +109,24 @@ Send-Receipt $push 'hero 1 2'|Out-Null
 Assert-Rejection {Send-Receipt $push 'hero 4 1'}
 Send-Receipt $push 'monitor'|Out-Null
 Assert-Rejection {Send-Receipt $push 'hero 3 1'}
+$guard=New-VillageRequest
+foreach($y in 0..15){Send-Receipt $guard "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9','push 2 1 2'){
+    Send-Receipt $guard $part|Out-Null
+}
+Assert-Rejection { Send-Receipt $guard 'vanguard 2 0' }
+Send-Receipt $guard 'aid 4 0 2'|Out-Null
+foreach($bad in 'hero 2 1','follow 2 2 0','vanguard 1 0','vanguard 2 12','monitor'){
+    Assert-Rejection {Send-Receipt $guard $bad}
+}
+Send-Receipt $guard 'vanguard 2 0'|Out-Null
+foreach($bad in 'vanguard 2 0','follow 2 0 1','follow 1 2 0','aid 2 1','monitor'){
+    Assert-Rejection {Send-Receipt $guard $bad}
+}
+Send-Receipt $guard 'meter 14'|Out-Null
+Send-Receipt $guard 'follow 2 0 0'|Out-Null
+Assert-Rejection { Send-Receipt $guard 'follow 2 2 0' }
+Send-Receipt $guard 'monitor'|Out-Null
 $privateRequest=New-VillageRequest
 Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 16' }
 foreach($y in 0..15){
@@ -415,8 +433,11 @@ try{
         $session=New-Request Random
         $contract.GetProperty('NativeOnly',$instance).SetValue($session,$true)
         $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','aid 1 2',$(if($case -eq 'no-cast'){'aid 3 0 5'}else{'aid 3 1'}),
-            'deployed 13 4','response 1 4 21','deployed 17 0','meter 21','push 2 2 1','tracking 4',
-            $(if($case -eq 'no-result'){'aid 4 0 6'}else{'aid 4 1'}),'hero 2 1','hero 1 0','aid 2 2','monitor','meter 24','pulse 1 1')
+            'deployed 13 4','response 1 4 21','deployed 17 0','meter 21','push 2 2 2','tracking 4',
+            $(if($case -eq 'no-result'){'aid 4 0 6'}else{'aid 4 1'}))
+        if($case -eq 'no-result'){$events+='vanguard 2 4'}
+        else{$events+=@('vanguard 2 0','follow 2 2 0')}
+        $events+=@('aid 2 2','monitor','meter 24','pulse 1 1')
         if($case -ne 'no-result'){$events+='villageScore 1 53'}
         foreach($part in $events){
             $change=Send-Receipt $session $part
@@ -426,8 +447,11 @@ try{
         if(($case -eq 'no-cast' -and $detail -notlike '*Lost the moving group*') -or
            ($case -eq 'no-result' -and $detail -notlike '*Order sent*No retry*')){throw 'Wrong spell outcome.'}
         $vm.GetMethod('Save',$instance).Invoke($row,@($vp,$(if($case -eq 'stopped'){5}else{0})))
-        if($detail -notlike '*Hero health bars*1/4*Group held*'){throw 'Wrong hero feedback.'}
-        if([IO.File]::ReadAllText($vp) -match ':(pulse|hero|tracking|push),|:aid,[34],0,'){throw 'Live details leaked into history.'}
+        if(($case -eq 'no-result' -and $detail -notlike '*Hero held*Boundary too active*') -or
+           ($case -ne 'no-result' -and $detail -notlike '*Hero order*Health appeared*Activity moved deeper*')){
+            throw 'Wrong hero feedback.'
+        }
+        if([IO.File]::ReadAllText($vp) -match ':(pulse|hero|tracking|push|vanguard|follow),|:aid,[34],0,'){throw 'Live details leaked into history.'}
     }
     if($learn.Invoke($null,@($vp,('F'*24))) -cne '31,17,2,1,53' -or
        $learn.Invoke($null,@($vp,('B'*24))) -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notlike '*Rage 1*'){
