@@ -1,6 +1,6 @@
 # ReflexCore Studio
 
-On an enrolled private lab PC, **Runtime → [Strategy Games](PROJECT-ORACLE.md#strategy-games)** opens a field scan, one-attempt controls and local score history. With the matching controller, the current attempt [explains whether the hero joined](PROJECT-ORACLE.md#when-does-the-hero-join) even with **Live view** closed. The Game X adapter is excluded from public downloads.
+On an enrolled private lab PC, **Runtime → [Strategy Games](PROJECT-ORACLE.md#strategy-games)** opens a field scan, one-attempt controls and local score history. With the matching controller, the current attempt [explains whether the hero joined](PROJECT-ORACLE.md#when-does-the-hero-join) and [where each archer went](PROJECT-ORACLE.md#why-did-the-archers-change-direction) even with **Live view** closed. The Game X adapter is excluded from public downloads.
 
 ## Keep a Codex reset note
 

@@ -1,6 +1,7 @@
 ## Unreleased
 
-- **Strategy Games** can hold or release one visually identified hero after the reserve and healing decisions. Studio explains the choice and reports health and movement separately. Unclear orders are never repeated. This change requires the matching private Game X profile.
+- **Strategy Games** reassesses the approach before each of the last two archers. A retreat can redirect them. An unconfirmed hero placement keeps both back. Studio shows the chosen entries or the reason for holding them on the enrolled Game X profile.
+- **Strategy Games** can hold or release one matched hero card after the reserve and healing decisions. Studio explains the choice and reports health and movement separately. Unclear orders are never repeated. This change requires the matching private Game X profile.
 
 - **Strategy Games** checks the current display in the private lab. A stored Android report from an earlier freeze could make one game window appear twice. Ambiguous focus still stops control.
 

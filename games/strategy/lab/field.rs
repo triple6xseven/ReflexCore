@@ -603,7 +603,7 @@ impl Survey {
             return None;
         }
         if let Some((c, windows)) = &mut self.sealed {
-            if (wing::FIRST..=wing::VANGUARD).contains(&step) {
+            if (wing::FIRST..=wing::FINISH + 6).contains(&step) {
                 // Keep the battlefield and card on the same capture. A long
                 // selection wait must not freeze the activity map.
                 let advance = self.advance.as_mut()?;
@@ -611,7 +611,13 @@ impl Survey {
                 if step == wing::VANGUARD {
                     return Some(self.deck.vanguard(seq, px, advance));
                 }
-                return self.deck.measure(seq, step, px);
+                // Modes 13..19 read the cleanup portrait and the field on
+                // one capture. Step 9 still checks the count after the order.
+                if step >= wing::FINISH {
+                    let path = advance.cleanup(step - wing::FINISH)?;
+                    return self.deck.measure(seq, 9, px, Some(path));
+                }
+                return self.deck.measure(seq, step, px, None);
             }
             if !matches!(step, 3 | 4) {
                 return None;

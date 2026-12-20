@@ -2877,8 +2877,43 @@ function Read-Front([int]$step,[switch]$AfterSelection) {
  }
  return $null
 }
+# The sealed plan supplies the only possible coordinates. A new pair of
+# matching frames is required for every unit, including after a confirmed drop.
+# The sensor can nominate only a sealed entry. Before each drop, check the
+# same portrait, stock, selection and moving group on two separate frames.
+function Read-Finish([int]$mode,[int]$stock,[int]$x,[switch]$Selected) {
+ if($mode -lt 0 -or $mode -gt 6){throw 'Unknown follow-up state'}
+ $prior=$null
+ $started=$battle.clock.ElapsedMilliseconds
+ for($k=0;$k -lt 9;$k++){
+    if($k -and $cancel.WaitOne(75)){Check-Stop}
+    $card=Read-SupportCard (13+$mode)
+    if(!$card -or [math]::Abs($x-$card.x) -gt 4 -or ($Selected -and $card.stroke -lt 74) -or
+       (Read-Stack $card) -ne $stock){return $null}
+    Observe-VillageDamage
+    if($battle.damage -ge 100){return $null}
+    $a=$card.finish
+    if($a -isnot [array] -or $a.Count -ne 3 -or $card.seq -ne $report.seq){throw 'Unbound follow-up'}
+    foreach($v in $a){if($v -isnot [int] -and $v -isnot [long]){throw 'Wrong approach type'}}
+    $seen=$battle.clock.ElapsedMilliseconds
+    if($seen-$started -gt 1250 -or $seen -gt 108000){return $null}
+    if($a[0] -eq 0 -and $a[1] -eq 0 -and $a[2] -eq 0){$prior=$null;continue}
+    if($a[0] -lt 1 -or $a[0] -gt $battle.plan.plan.Count -or $a[1] -notin 34,56,74 -or
+       $a[2] -notin 0,1,2 -or ($mode -gt 3 -and $a[0] -eq ($mode-3))){throw 'Invalid follow-up'}
+    if(!$battle.sameMeter -or $battle.damage -lt 0){$prior=$null;continue}
+    if($prior -and $prior.seq -lt $report.seq -and $seen-$prior.at -le 450 -and
+       $a[0] -eq $prior.lane -and $a[1] -eq $prior.depth -and $a[2] -eq $prior.side){
+        $point=$battle.plan.plan[$a[0]-1]
+        if($point.Count -ne 3){throw 'Missing follow-up entry'}
+        return @{x=$point[0];y=$point[1];lane=$a[0];card=$card;at=$seen}
+    }
+    $prior=@{seq=$report.seq;at=$seen;lane=$a[0];depth=$a[1];side=$a[2]}
+ }
+ return $null
+}
 function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
  if($step -lt 8 -or $step -gt 11 -or $limit -lt 1 -or $limit -gt 2){throw 'Unknown role'}
+ if($step -eq 9 -and $battle.finishMode -eq 7){return 7}
  if(!($battle.plan.deck -band (2 -shl ($step-8))) -or $battle.confirmed -ne $battle.left -or
     $battle.confirmed -eq $battle.stock -or $battle.closed.ContainsKey($step) -or
     $available -lt $battle.left+$limit+3){return 1}
@@ -2886,9 +2921,10 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
  Confirm-Private
  Check-Peer
  $spell=$step -ge 10
+ $pair=$step -eq 9
  if($spell){
    if(!(Read-Front $step)){return 2}
- }else{
+ }elseif(!$pair){
    if(!$entry -or $entry.Count -ne 3){throw 'Missing entry'}
    $place=@{x=$entry[0];y=$entry[1]}
  }
@@ -2899,6 +2935,11 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
  $check=Read-SupportCard $step
  if(!$check -or [math]::Abs($check.x-$card.x) -gt 4 -or (Read-Stack $check) -ne $stock){return 3}
  $battle.closed[$step]=$true
+ if($pair){
+    $proposal=Read-Finish $battle.finishMode $stock $card.x
+    if(!$proposal){return 2}
+    $check=$proposal.card
+ }
  if($check.stroke -lt 74){Send-PrivateChoice $check.x $check.y $true}
  $battle.reselect=$true
  $hits=0
@@ -2914,11 +2955,16 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
       $place=Read-Front $step -AfterSelection
       if(!$place){return 5}
    }
-   $ready=Read-SupportCard $step
-   if(!$ready -or $ready.stroke -lt 74 -or (Read-Stack $ready) -ne $stock-$n){return 4}
+   if($pair){
+      $place=Read-Finish $battle.finishMode ($stock-$n) $card.x -Selected
+      if(!$place){return 5}
+   }else{
+      $ready=Read-SupportCard $step
+      if(!$ready -or $ready.stroke -lt 74 -or (Read-Stack $ready) -ne $stock-$n){return 4}
+   }
    $before=$report.seq
    $sentAt=$battle.clock.ElapsedMilliseconds
-   if($spell -and $sentAt-$place.at -gt 450){return 5}
+   if(($spell -or $pair) -and $sentAt-$place.at -gt 450){return 5}
    Send-PrivateChoice $place.x $place.y $false
    $expected=$stock-$n-1
    $hits=0
@@ -2936,6 +2982,7 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
    }
    if($hits -lt 3){return 6}
    $battle.support++
+   if($pair){$battle.finishLanes[$n]=[int]$place.lane}
    if($spell){
       # Stock is confirmed. The effect itself remains a time-limited
       # projection. Keep the original dispatch time, not the OCR time.
@@ -2958,6 +3005,9 @@ function Use-Support([int]$step,$entry,[int]$limit) {
        # Preserve the difference between withheld input and a dispatched
        # order with no confirmed charge decrease. No retry in either case.
        $fields+=@($reason)
+    }
+    if($step -eq 9 -and $env:REFLEX_GAME_X_FINISH -ceq '1' -and $env:REFLEX_GAME_X_TACTICS -ceq '1'){
+       $fields+=@($battle.finishLanes[0],$battle.finishLanes[1],$battle.finishMode,$reason)
     }
     $zone=$battle.zone
     if($zone){
@@ -3102,6 +3152,9 @@ function Observe-Vanguard([int]$lane,$sent) {
     if($hits -ge 3 -and ($trend -ne 3 -or $v.at-$sent.at -ge 1800)){$settled=$true;break}
  }
  $effect=if(!$confirmed){0}elseif(!$settled){1}else{$trend}
+ # A health bar confirms the prior release. An unresolved order freezes
+ # the pair. A retreat rules out that entry even if its activity persists.
+ $battle.finishMode=switch($effect){0{7} 2{$lane} 4{3+$lane} default{0}}
  Emit ('follow '+$lane+' '+$effect+' '+[int]$muted)
 }
 
@@ -3174,9 +3227,10 @@ function Send-AirColumn {
        }else{Emit 'push 0 0 0'}
     }
     Use-Support 11 $null 1
+    $battle.finishLanes=@(0,0)
+    $battle.finishMode=0
     if($heroes){Send-Vanguard $decision ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
-    $cleanup=if($decision -and $decision.kind -eq 2){$decision.lane-1}else{$routes.Count-1}
-    Use-Support 9 $routes[$cleanup] 2
+    Use-Support 9 $null 2
  }
 }
 function Follow-Reserve {

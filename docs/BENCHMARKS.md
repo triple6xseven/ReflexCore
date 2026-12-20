@@ -42,6 +42,10 @@ Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -Runt
 
 ### Game X private laboratory test
 
+#### Redirecting the last two archers
+
+The [Windows controller fixture](../tasks/Test-VillageObservations.ps1) ran eight follow-up cases with a simulated pointer. The second order switched entries when the observed front shifted. It stayed back when the readings alternated. Four cases sent no placement, including an unresolved hero order. One placement with no confirmed count change stopped the sequence. A separate [Rust check](../games/strategy/lab/vanguard.rs) covered a nearby entry overlapping a retreat, a stronger alternative and uncertain scale. These checks measure decisions and receipt handling only. No battle score was collected.
+
 #### One hero decision
 
 The [controller fixture](../tasks/Test-VillageObservations.ps1) passed 14 cases on Windows with input replaced by a counter. Eight cases withheld placement. Six sent one placement each. In one of those six the damage meter rose without a health bar. The result stayed unconfirmed and the controller never repeated the order. The [Rust checks](../games/strategy/lab/vanguard.rs) also show how activity at the boundary, uncertainty about scale and a stale frame change the choice.

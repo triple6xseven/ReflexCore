@@ -182,10 +182,150 @@ impl Deck {
     }
 }
 
+// The final pair can arrive seconds after the reserve. Re-evaluate only
+// sealed approaches. The caller supplies one bounded observation context,
+// never a target position. No unit type or equipment is inferred from motion.
+#[derive(Clone, Copy)]
+struct Approach {
+    lane: u16,
+    landing: [u16; 2],
+    boundary: [u16; 2],
+    depth: u16,
+    side: u16,
+    motion: u16,
+    exposure: u16,
+}
+
+// Treat overlapping landing patches and overlapping boundary patches
+// conservatively even when the planner gave them different lane labels.
+fn near(a: [u16; 2], b: [u16; 2]) -> bool {
+    let dx = u32::from(a[0].abs_diff(b[0]));
+    let dy = u32::from(a[1].abs_diff(b[1]));
+    dx <= 48 && dy <= 36 && 9 * dx * dx + 16 * dy * dy <= 144 * 144
+}
+
+fn finish(paths: &[Approach], context: u32, measured: bool) -> Option<[u16; 3]> {
+    // 0 is neutral, 1..3 favor a prior advance and 4..6 exclude a retreat.
+    let lane = match context {
+        0 => None,
+        1..=6 => Some(paths.get(((context - 1) % 3) as usize)?),
+        _ => return None,
+    };
+    let mut best = [0; 3];
+    let (mut first, mut second) = (0, 0);
+    for p in paths {
+        // Motion near a drop or a bright flash cannot justify that drop.
+        if p.exposure >= 12
+            || !matches!(p.depth, 34 | 56 | 74)
+            || p.motion < p.exposure + if measured { 16 } else { 24 }
+        {
+            continue;
+        }
+        let mut merit = p.motion.min(56) - p.exposure;
+        if let Some(prior) = lane {
+            if context > 3 {
+                // A neighboring label for the same landing area is no escape.
+                if p.lane == prior.lane
+                    || near(p.boundary, prior.boundary)
+                    || near(p.landing, prior.landing)
+                {
+                    continue;
+                }
+            } else if p.lane == prior.lane {
+                // A recent advance can resolve a close choice, never reopen
+                // a noisy edge or outweigh substantially better live evidence.
+                merit += 6;
+            }
+        }
+        if merit > first {
+            second = first;
+            first = merit;
+            best = [p.lane, p.depth, p.side];
+        } else {
+            second = second.max(merit);
+        }
+    }
+    Some(if first >= second + 4 { best } else { [0; 3] })
+}
+
+impl Advance {
+    pub(in super::super) fn cleanup(&self, context: u32) -> Option<[u16; 3]> {
+        let corridors = self.corridors();
+        let routes: Vec<_> = self
+            .bands
+            .iter()
+            .enumerate()
+            .map(|(i, bands)| {
+                let [_, depth, side] = corridors[i];
+                let edge = &bands[4];
+                Approach {
+                    lane: (i + 1) as u16,
+                    landing: self.landings[i],
+                    boundary: edge.center,
+                    depth,
+                    side,
+                    motion: self.active[i].map_or(0, |f| f.level),
+                    exposure: edge.signal[2].max(edge.signal[3]),
+                }
+            })
+            .collect();
+        finish(&routes, context, self.radius != 0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{Entry, W};
     use super::*;
+
+    #[test]
+    fn reconsider_the_pair_without_reopening_a_retreat() {
+        let first = Approach {
+            lane: 1,
+            landing: [198, 180],
+            boundary: [240, 190],
+            depth: 34,
+            side: 1,
+            motion: 32,
+            exposure: 2,
+        };
+        let other = Approach {
+            lane: 2,
+            landing: [700, 280],
+            boundary: [638, 280],
+            motion: 33,
+            ..first
+        };
+        let mut paths = [first, other];
+        assert_eq!(finish(&paths, 0, true), Some([0; 3]));
+        assert_eq!(finish(&paths, 1, true), Some([1, 34, 1]));
+        assert_eq!(finish(&paths, 4, true), Some([2, 34, 1]));
+        assert_eq!(finish(&paths, 3, true), None);
+        assert_eq!(finish(&paths, 7, true), None);
+        paths[1].boundary = [259, 193];
+        assert_eq!(finish(&paths, 4, true), Some([0; 3]));
+        paths[1] = Approach {
+            landing: [230, 192],
+            ..other
+        };
+        assert_eq!(finish(&paths, 4, true), Some([0; 3]));
+        paths[1] = Approach {
+            motion: 55,
+            ..other
+        };
+        assert_eq!(finish(&paths, 1, true), Some([2, 34, 1]));
+        paths[1].exposure = 12;
+        assert_eq!(finish(&paths, 2, true), Some([1, 34, 1]));
+        paths[0].depth = 12;
+        assert_eq!(finish(&paths, 0, true), Some([0; 3]));
+        assert_eq!(finish(&[first], 4, true), Some([0; 3]));
+        let weak = Approach {
+            motion: 25,
+            ..first
+        };
+        assert_eq!(finish(&[weak], 0, true), Some([1, 34, 1]));
+        assert_eq!(finish(&[weak], 0, false), Some([0; 3]));
+    }
 
     #[test]
     fn weak_evidence_or_an_unknown_scale_can_change_the_choice() {
@@ -229,9 +369,12 @@ mod tests {
             }
             if i == 3 {
                 assert_eq!(a.corridors(), [[4, 34, 1]]);
+                assert_eq!(a.cleanup(0), Some([1, 34, 1]));
+                assert_eq!(a.cleanup(4), Some([0; 3]));
             }
         }
         assert_eq!(a.corridors(), [[1, 34, 1]]);
+        assert_eq!(a.cleanup(1), Some([0; 3]));
         a.observe(&px, 10_000_000);
         assert_eq!(a.corridors(), [[0, 0, 1]]);
     }

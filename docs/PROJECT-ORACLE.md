@@ -64,13 +64,19 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ### When does the hero join?
 
-On a supported single-row formation, **Strategy Games** compares releasing one recognizable melee hero with keeping the card in reserve. **Random village** and **Fight here** use the same decision. **Live view** mirrors it. Closing the separate viewer does not change how the controller reads the field.
+On a supported single-row formation, **Strategy Games** compares releasing one hero from the current formation with keeping the card in reserve. A skin can change a portrait. A match to a card seen earlier in this attempt establishes continuity only. The controller assumes no hero name, attack type or ability. **Random village** and **Fight here** use the same decision. **Live view** mirrors it. Closing the separate viewer does not change how the controller reads the field.
 
 - **Hero held** explains which check failed. A quiet boundary needs sustained activity farther inside the same approach. A busy edge, weak movement, a retreat or a change of side can cancel the release even after selection.
 - **Hero order** means the controller sent one placement. It looks for the health bar in three subsequent frames and separately checks whether the strongest activity moves deeper on the same side. A dimmed card with a health bar blocks further use. Unknown equipment stays unknown.
 - **No confirmed health bar** ends the decision without retrying. A higher damage reading cannot substitute for the missing bar. Only the result screen supplies a final score.
 
 The [fixture results](BENCHMARKS.md#one-hero-decision) cover the decision and the observations. They do not measure battle success. No ability, pet or siege deployment is included.
+
+### Why did the archers change direction?
+
+After the main stack is spent, watch **Current attempt**. Each archer needs two matching readings of the selected card, a stable damage reading and sustained movement inside a quiet boundary. ReflexCore compares the original entries again before the second drop. **Entries 2 → 1** means the two confirmed drops used different approaches.
+
+If activity fell back after the hero joined, ReflexCore avoids that entry and nearby overlapping lanes. If the hero order went unconfirmed, it holds both archers. If only the first archer's count changed, the second stays unconfirmed. The [controlled cases](BENCHMARKS.md#redirecting-the-last-two-archers) show why a hold can be the right result.
 
 ### Next private lab work
 
