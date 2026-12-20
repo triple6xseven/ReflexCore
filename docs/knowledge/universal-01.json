@@ -6,17 +6,19 @@
       "component": "universal",
       "topic": "visible-limit-note",
       "kind": "contract",
-      "statement": "Keep the original capture timestamp when sending narrow UI regions to the local label reader. Confirm the profile, period, clock and document separately before accepting a Codex reset note.",
-      "rationale": "A full preview lost small timer digits. A stronger contrast filter recovered the numbers but lost the profile. Pair distinct views using one foreground observation and refuse conflicting readings.",
+      "statement": "Bind a visible reset to a stable foreground observation or use the separately enabled account-bound usage response. Prepare both available periods together, recheck cancellation and confirm the published note.",
+      "rationale": "An optical shortcut can miss a hidden tooltip. A manual usage read can provide the reset without hovering. A display name alone cannot distinguish accounts and a managed-task cache cannot establish the active identity.",
       "reference": "docs/REFLEXVISION.md",
-      "commit": "a6fad247e3cab23b7501dca81fbc0a73030d8f8f",
+      "commit": "57bf3bb126e5e2a431d1f17dd60edcea2bfb0a73",
       "dependencies": [
         "ui/WindowTextReader.cs",
+        "ui/CodexResetReader.cs",
+        "ui/CodexNote.cs",
         "src/world/visual/labels.rs",
         "tools/ReflexVision-WindowSession.cs"
       ],
       "created": "2026-12-19",
-      "validated": "2026-12-19"
+      "validated": "2026-12-20"
     },
     {
       "id": "scout-meter-timing-01",

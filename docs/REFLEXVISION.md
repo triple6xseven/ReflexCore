@@ -6,7 +6,11 @@ ReflexVision provides a live preview for windowed Counter-Strike 1.6. The separa
 
 ## Codex limit note
 
-The [opt-in Studio shortcut](STUDIO.md#keep-a-codex-reset-note) samples the visible lower-left corner of the foreground Codex desktop client at native screen resolution. At a 1280-pixel preview width, small timer digits could disappear. The shortcut instead prepares narrow profile, alert and usage strips for the existing [local label reader](../ui/WindowTextReader.cs). It checks the owning process, foreground, geometry, occlusion and final pixels before accepting the observation. No model or cloud service is required.
+[Studio](STUDIO.md#keep-a-codex-reset-note) offers two sources. The original, local menu reader samples the visible lower-left corner of the foreground Codex desktop client at native screen resolution. At a 1280-pixel preview width, small timer digits could disappear. The shortcut prepares narrow profile, alert and usage strips for the existing [local label reader](../ui/WindowTextReader.cs). It checks the owning process, foreground, geometry, occlusion and final pixels before accepting the observation. This path requires no model or cloud service.
+
+The optional [direct reader](../ui/CodexResetReader.cs) binds the bundled client to the Windows Codex package family. A shortcut samples only the 204 × 44 DIP footer for an optional display name. The Studio button needs one Codex desktop client and reads no pixels. One private stdio exchange requests `account/rateLimits/read` with a 12-second cancellation deadline. Only a source-bound Codex bucket with known window lengths and future reset times can update the note. The reader distinguishes accounts using a shortened digest of the returned account identifier. It sends no profile request. If the client omits the identifier, direct reading stops.
+
+Each available window is keyed by account tag and duration. Both rows are prepared in memory and published in a single replacement. Opening Notepad recalculates existing countdowns locally. Turning direct reading off restores the original menu workflow. The following optical checks apply to that workflow.
 
 Each label request has the original 650 ms image lifetime. If a frame expires, the shortcut can take one new sample within the existing four-second request. It discards both earlier passes and checks the owner, focus, window area and the visible strips again. Any change beyond the pixel tolerance aborts that attempt. Profile or timer disagreements do not trigger recovery. Only a final stable result reaches the writer.
 
