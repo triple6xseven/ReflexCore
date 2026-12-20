@@ -203,13 +203,14 @@ function disclosureDiscoveryMessage(result, run) {
   return problem + progress + effects;
 }
 
-async function executeDisclosure(run, operation, id) {
+async function executeDisclosure(run, operation, id, label) {
   const [reply, extra] = await chrome.scripting.executeScript({
     target: { tabId: run.tabId, documentIds: [run.documentId] },
     world: "ISOLATED",
     func: disclosureRequest,
     args: [{ operation, url: run.url, session: run.session, ...(run.pathMode ? { pathMode: true } : {}),
-      ...(run.discoveryMode ? { discoveryMode: true } : {}), ...(id === undefined ? {} : { id }) }],
+      ...(run.discoveryMode ? { discoveryMode: true } : {}), ...(id === undefined ? {} : { id }),
+      ...(run.discoveryMode && operation === "locate-visible" ? { goal: label } : {}) }],
   });
   if (!reply || extra || reply.frameId !== 0 || reply.documentId !== run.documentId) {
     throw new Error("Document binding unavailable");
@@ -241,10 +242,10 @@ async function runDisclosure(event) {
   disclosureSession = run;
   setPending(true);
   disclosureStatus.textContent = segments ? "Looking for the sections…" : "Looking for the section…";
-  const request = async (operation, id) => {
+  const request = async (operation, id, label) => {
     if (!(await currentTab(run.windowId)) || disclosureSession !== run) throw new Error("Task stopped");
-    if (operation === "open") run.openRequested = true;
-    return executeDisclosure(run, operation, id);
+    if (operation === "open" || operation === "open-visible") run.openRequested = true;
+    return executeDisclosure(run, operation, id, label);
   };
   try {
     const result = await (discovery ? runDisclosureDiscovery({ goal, request }) :

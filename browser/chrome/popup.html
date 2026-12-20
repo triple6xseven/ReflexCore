@@ -89,7 +89,7 @@
           <label for="disclosure-grandchild">Exact label inside the second section (optional)</label>
           <input id="disclosure-grandchild" type="text" maxlength="120" disabled autocomplete="off" spellcheck="false">
         </div>
-        <p id="disclosure-discovery-note" hidden>Search up to three levels deep. To look inside, the agent may open up to two sections along the way. It stops rather than guessing, and it does not close sections it opened.</p>
+        <p id="disclosure-discovery-note" hidden>First check visible sections for an exact match without opening anything. If none is visible, the agent may open up to two sections along one route. It searches up to three levels deep, stops when there is more than one match, and leaves opened sections open.</p>
         <button id="disclosure-run" type="submit">Open and verify</button>
       </form>
       <p id="disclosure-status" role="status"></p>

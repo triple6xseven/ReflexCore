@@ -308,26 +308,29 @@ whose final result was unconfirmed.
 ### Find by label
 
 In **Find by label**, give only the exact visible label of the section you want,
-not its parents. This also authorizes the agent to open up to two intermediate
-native disclosures on the trusted local page. At each level it observes the
-current scope again. It prefers a unique exact target; without one it can
-follow a sole section with native disclosure children or a unique whole-word
-hint among such sections. It checks only the bounded structure of a closed
-section, not the contents or labels of its children. The word hint is a narrow
-rule, not semantic understanding of arbitrary text. If several candidates have
-hints, it stops without guessing. It does not backtrack or try another branch.
+not its parents. The agent first searches readable native disclosure labels in
+already-open branches, without changing the page. A unique match is bound to the
+same document, node, and open ancestors, and verified again immediately before
+any effect. If more than one eligible visible section matches, or the bounded
+scan cannot establish uniqueness (including an unreadable open native scope),
+the task stops. It opens at most the exact
+target during this first search, and does not reopen a section that is already
+open.
 
-Success still requires an exact target and a separate readback in the same live
-document. Earlier sections can remain open on a partial run. The popup reports
-the number of verified sections and does not claim that the rest of the page
-was searched.
+Only a complete first scan with no match permits the earlier bounded search.
+The agent rechecks that absence before its first fallback write or read-only
+route transition. The fallback can open up to two intermediate native
+disclosures on a trusted local page. At each level it observes the current scope again, prefers a unique
+exact target, and otherwise can follow a sole section with native disclosure
+children or a unique whole-word hint among such sections. It checks only the
+bounded structure of a closed section, not the contents or labels of its
+children. The word hint is a narrow rule, not semantic understanding of
+arbitrary text. It never backtracks or tries another branch.
 
-### Next engineering pass
-
-> Expand the held-out browser fixtures beyond this source set. Compare the
-> bounded policy against a no-action and a choose-first baseline. Publish goal
-> completions, safe stops, and unintended mutations separately. Preserve the
-> readback and authority boundary; do not broaden to external sites or forms.
+Success requires exact target readback in the same live document. Earlier
+sections may remain open on a partial run. The popup reports the number of
+verified stages and does not claim that it searched hidden or unsupported
+content, or recognized the entire rendered page.
 
 ### Verification
 
@@ -377,7 +380,7 @@ an allowed partial prefix and an off-route mutation are reported separately.
 A partially opened route is never counted as a target completion. The Chrome
 workflow independently checks the real toolbar and browser DOM.
 
-Reference run: 14 scenario families × seeds `5483, 17041, 73622, 104731,
+Reference run of the earlier policy (commit `2329df7`): 14 scenario families × seeds `5483, 17041, 73622, 104731,
 402889, 606401, 705227, 938031` = 112 fixtures per strategy, of which 56 had an
 unambiguous target within the task's depth limit. The `17041` JSON was identical
 on a repeat run. Counts refer to test cases, except where noted.
@@ -392,6 +395,6 @@ The final two columns can overlap. The first-branch comparator made 48
 off-route writes across the 42 cases. The discovery policy abstained on all
 eight paraphrase fixtures where the relevant branch had no lexical overlap.
 These numbers depend on the fixture mix and order; they are not general web
-accuracy or a guarantee of harmless exploration. A useful next experiment is
-a bounded read-only search of already-open sibling sections before making any
-exploratory write.
+accuracy or a guarantee of harmless exploration. The real Chrome test now also
+checks exact matches across already-open siblings and checks for a stop when
+multiple readable sections share the requested label.

@@ -28,6 +28,7 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
   const ids = Array.from({ length: 3 }, () => crypto.randomUUID());
   const extraId = crypto.randomUUID();
   let labels = ["Delivery"], verify = true, allowBegin = true;
+  let visibleReceipt = { status: "absent" }, submittedGoal;
   let alreadyOpen = false, holdObservation = false, resume, calls = [];
   let expectPathMode = false, expectDiscoveryMode = false, stage = 0, session;
   globalThis.chrome = {
@@ -50,9 +51,13 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
         session ??= args.session;
         assert.equal(args.session, session);
         if (["open", "verify", "advance"].includes(args.operation)) assert.equal(args.id, ids[stage]);
-        if (args.operation === "begin") assert.equal(args.id, undefined);
+        if (["begin", "locate-visible"].includes(args.operation)) assert.equal(args.id, undefined);
+        if (["open-visible", "verify-visible"].includes(args.operation)) assert.equal(args.id, extraId);
+        assert.equal(args.goal, args.operation === "locate-visible" ? submittedGoal : undefined);
         calls.push(args.operation);
-        if (args.operation === "observe") {
+        if (args.operation === "locate-visible") {
+          result = visibleReceipt;
+        } else if (args.operation === "observe") {
           if (holdObservation) await new Promise(resolve => { resume = resolve; });
           const choices = labels[stage] === undefined ? [] : [labels[stage]].flat();
           result = { complete: true, controls: choices.map((label, index) =>
@@ -60,7 +65,7 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
               ...(expectDiscoveryMode ? { hasChild: stage === 0 } : {}) })) };
         } else {
           if (args.operation === "advance") stage++;
-          result = args.operation === "verify" ? verify : args.operation === "begin" ? allowBegin : true;
+          result = ["verify", "verify-visible"].includes(args.operation) ? verify : args.operation === "begin" ? allowBegin : true;
         }
       }
       return [{ frameId: 0, documentId: doc, result }];
@@ -75,6 +80,7 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
     calls = [];
     stage = 0;
     session = undefined;
+    submittedGoal = label;
     control("disclosure-goal").value = label;
     control("disclosure-form").dispatchEvent(new Event("submit", { cancelable: true }));
     await tick();
@@ -148,14 +154,14 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
     labels = ["Delivery", "Parcel details"];
     await submit(labels[1]);
     assert.equal(control("disclosure-status").textContent, "Found and verified the requested section.");
-    assert.deepEqual(calls, ["begin", "observe", "open", "verify", "advance", "observe", "open", "verify", "stop"]);
+    assert.deepEqual(calls, ["begin", "locate-visible", "observe", "open", "verify", "advance", "observe", "open", "verify", "stop"]);
   });
   await t.test("discovery never writes when multiple intermediate choices are visible", async () => {
     labels = [["Parcel Delivery", "Parcel Analytics"]];
     await submit("Parcel details");
     assert.equal(control("disclosure-status").textContent,
       "Stopped: more than one section could match or continue the search.");
-    assert.deepEqual(calls, ["begin", "observe", "stop"]);
+    assert.deepEqual(calls, ["begin", "locate-visible", "observe", "stop"]);
   });
   await t.test("discovery distinguishes a verified intermediary from an unfound target", async () => {
     labels = ["Delivery"];
@@ -163,7 +169,29 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
     assert.match(control("disclosure-status").textContent, /Verified 1 section on the way/u);
     assert.match(control("disclosure-status").textContent, /Sections may have opened/u);
     assert.doesNotMatch(control("disclosure-status").textContent, /Found and verified/u);
-    assert.deepEqual(calls, ["begin", "observe", "open", "verify", "advance", "observe", "stop"]);
+    assert.deepEqual(calls, ["begin", "locate-visible", "observe", "open", "verify", "advance", "observe", "stop"]);
+  });
+  await t.test("unique visible exact target writes once without walking preopened branches", async () => {
+    visibleReceipt = { status: "found", id: extraId, open: false, depth: 3 };
+    await submit("  CAFE\u0301 parcel  ");
+    assert.equal(control("disclosure-status").textContent, "Found and verified the requested section.");
+    assert.deepEqual(calls, ["begin", "locate-visible", "open-visible", "verify-visible", "stop"]);
+  });
+  await t.test("duplicate visible exact targets stop without fallback or mutation", async () => {
+    visibleReceipt = { status: "ambiguous" };
+    await submit("Parcel details");
+    assert.equal(control("disclosure-status").textContent,
+      "Stopped: more than one section could match or continue the search.");
+    assert.deepEqual(calls, ["begin", "locate-visible", "stop"]);
+  });
+  await t.test("failed visible readback reports possible physical effects, not success", async () => {
+    visibleReceipt = { status: "found", id: extraId, open: false, depth: 2 };
+    verify = false;
+    await submit("Parcel details");
+    assert.match(control("disclosure-status").textContent, /could not be verified/u);
+    assert.match(control("disclosure-status").textContent, /Sections may have opened/u);
+    assert.deepEqual(calls, ["begin", "locate-visible", "open-visible", "verify-visible", "stop"]);
+    verify = true;
   });
   await t.test("single labels still accept > literally and ignore disabled path fields", async () => {
     setMode("single");

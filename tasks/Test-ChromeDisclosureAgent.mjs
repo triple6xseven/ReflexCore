@@ -76,8 +76,9 @@ function discoveryFixture(kind) {
     (open ? " open" : "") + "><summary><span>" + label + "</span></summary>" + content + "</details>";
   const leaf = details(target, goal, "<p>Expected owned note</p>");
   const child = details("chosen-desk", subject + " intake desk", "<article>" + leaf + "</article>");
+  // This remains a fallback fixture: neither visible scope already offers the exact goal.
   const outside = details("outside-register", "Unrelated register",
-    details("outside-permit", goal, "<p>Same label in a different branch</p>"), true);
+    details("outside-permit", goal + " facsimile", "<p>Near match in a different branch</p>"), true);
   const innerDecoy = details("alternate-desk", subject + " review desk",
     details("alternate-permit", goal, "<p>Another equally plausible branch</p>"));
   const outerDecoy = details("alternate-depot", subject + " upland depot",
@@ -99,8 +100,39 @@ function discoveryFixture(kind) {
       ordered.map((root, i) => i % 2 ? "<article>" + root + "</article>" : "<section>" + root + "</section>").join(""),
   };
 }
+const visibleExactKinds = ["visible_exact", "visible_exact_already_open", "visible_exact_ambiguous"];
+function visibleExactFixture(kind) {
+  const subject = ["Talus", "Jardín", "Cèdre", "Archives"][seed % 4];
+  const goal = "Request " + subject + " " + seed.toString(36);
+  const target = "visible-selected";
+  const duplicate = kind === "visible_exact_ambiguous";
+  const alreadyOpen = kind === "visible_exact_already_open";
+  const details = (id, label, content, open = false) => '<details id="' + id + '"' +
+    (open ? " open" : "") + "><summary><span>" + label + "</span></summary>" + content + "</details>";
+  // Both top-level branches have the same strong topical clue and are already
+  // open. Their order does not encode the goal: the genuine target is in the
+  // second branch, behind one more already-open scope.
+  const first = details("visible-first-root", subject + " east office",
+    details("visible-first-result", duplicate ? goal : goal + " draft", "<p>Other record</p>"), true);
+  const second = details("visible-second-root", subject + " west office",
+    "<article>" + details("visible-nested-room", "Desk inventory",
+      details(target, goal, "<p>Expected owned note</p>", alreadyOpen), true) + "</article>", true);
+  return {
+    kind, goal, target, discovery: true,
+    expectedWrites: duplicate || alreadyOpen ? [] : [target],
+    expectedOutcome: { status: duplicate ? "ambiguous" : alreadyOpen ? "already_open" : "opened",
+      verified: duplicate ? 0 : 1, targetVerified: !duplicate },
+    expectedReceipt: duplicate ? discoveryAmbiguous :
+      "Found and verified the requested section." + (alreadyOpen ? " It was already open." : ""),
+    expectedOperations: ["begin", "locate-visible", ...(duplicate ? [] :
+      [...(alreadyOpen ? [] : ["open-visible"]), "verify-visible"])],
+    html: "<!doctype html><meta charset=utf-8><title>Visible scopes</title><h1>Local directory</h1>" +
+      "<section>" + first + "</section><div>" + second + "</div>",
+  };
+}
+
 // Real-toolbar holdout, deliberately not included in the simulated suite:
-// normalize a copied label, verify already-open parents, write the exact leaf only.
+// Normalize a copied label and open only the eligible leaf under already-open parents.
 function discoveryHoldoutFixture() {
   const subject = ["Café", "Cèdre", "Érable"][seed % 3];
   const label = subject + " historique " + seed.toString(36);
@@ -135,11 +167,28 @@ function verify(before, after, seen, touches, expectedWrites) {
 async function simulated() {
   const { JSDOM } = createRequire(import.meta.url)("jsdom");
   const fixtures = [...scenarios, "stale"].map((kind, i) => ({ kind, ...fixture(i, kind) }));
-  fixtures.push(...discoverKinds.map(discoveryFixture));
-  for (const [i, { kind, html, goal, target, discovery, expectedWrites }] of fixtures.entries()) {
+  fixtures.push(...discoverKinds.map(discoveryFixture), ...visibleExactKinds.map(visibleExactFixture));
+  fixtures.push({
+    ...visibleExactFixture("visible_exact_ambiguous"),
+    kind: "visible_unreadable_open_scope",
+    expectedOutcome: { status: "incomplete", verified: 0, targetVerified: false },
+    expectedOperations: ["begin", "locate-visible"],
+  });
+  fixtures.push({
+    kind: "stale_visible_absence", discovery: true, goal: "Shipping Label", expectedWrites: [],
+    html: '<!doctype html><details open><summary>Shipping workspace</summary>' +
+      '<details id="stale-first"><summary>Draft</summary></details></details>' +
+      '<details open><summary>Archive collection</summary>' +
+      '<details id="stale-second"><summary>Old entry</summary></details></details>',
+  });
+  for (const [i, { kind, html, goal, target, discovery, expectedWrites, expectedOutcome, expectedOperations }]
+    of fixtures.entries()) {
     const page = new JSDOM(html, { url: "http://127.0.0.1/test", runScripts: "outside-only", pretendToBeVisual: true });
     const w = page.window;
     try {
+      if (kind === "visible_unreadable_open_scope") {
+        w.document.querySelector("#visible-first-root > summary").textContent = "x".repeat(121);
+      }
       // jsdom has no layout engine. These fixtures need only hidden and closed disclosures.
       w.Element.prototype.checkVisibility = function () {
         if (this.closest("[hidden]")) return false;
@@ -156,15 +205,31 @@ async function simulated() {
       w.eval("(" + installWitness.toString() + ")()");
       const before = state(), session = "owned-run";
       const run = discovery ? runDisclosureDiscovery : runDisclosureGoal;
-      const outcome = await run({ goal, request: async (operation, id) => {
+      const operations = [];
+      const outcome = await run({ goal, request: async (operation, id, operationGoal) => {
+        operations.push(operation);
         if (kind === "stale" && operation === "open") {
           const old = w.document.getElementById(target);
           old.replaceWith(old.cloneNode(true));
         }
-        return invoke({ operation, id, url: w.location.href, session,
+        const reply = invoke({ operation, id, url: w.location.href, session,
+          ...(operationGoal === undefined ? {} : { goal: operationGoal }),
           ...(discovery ? { pathMode: true, discoveryMode: true } : {}) });
+        if (kind === "stale_visible_absence" && operation === "locate-visible") {
+          assert.equal(reply.status, "absent");
+          for (const id of ["stale-first", "stale-second"]) {
+            w.document.querySelector("#" + id + " > summary").textContent = goal;
+          }
+        }
+        return reply;
       } });
-      if (discovery) {
+      if (kind === "stale_visible_absence") {
+        assert.ok(["incomplete", "unconfirmed"].includes(outcome.status));
+        assert.equal(outcome.targetVerified, false);
+      } else if (expectedOutcome) {
+        assert.deepEqual(outcome, expectedOutcome);
+        assert.deepEqual(operations, expectedOperations);
+      } else if (discovery) {
         const success = kind === "opened_discovery";
         assert.deepEqual(outcome, { status: success ? "opened" :
           kind === "no_branch_discovery" ? "not_found" : "ambiguous",
@@ -239,7 +304,7 @@ async function browserRun() {
   assert.ok(binary, "Set REFLEXCORE_CHROME_EXECUTABLE to a modern full Chrome for Testing executable");
   const fixtures = [...scenarios.map((kind, i) => ({ kind, ...fixture(i, kind) })),
     { kind: "opened_path", ...pathFixture() }, { kind: "partial_path", ...pathFixture(true) },
-    ...discoverKinds.map(discoveryFixture), discoveryHoldoutFixture()];
+    ...discoverKinds.map(discoveryFixture), ...visibleExactKinds.map(visibleExactFixture), discoveryHoldoutFixture()];
   const server = createServer((req, res) => {
     const i = /^\/case-(\d+)$/u.exec(req.url)?.[1];
     if (i === undefined || !fixtures[i]) { res.writeHead(404); res.end(); return; }
@@ -285,7 +350,8 @@ async function browserRun() {
     await until(async () => !(await targets()).some(t => t.url === popupUrl), "unbound popup tab closure");
     summary.unboundPopupRefused = true;
 
-    for (const [i, { kind, goal, child, grandchild, target, discovery, expectedWrites }] of fixtures.entries()) {
+    for (const [i, { kind, goal, child, grandchild, target, discovery, expectedWrites, expectedReceipt }]
+      of fixtures.entries()) {
       const url = origin + "/case-" + i;
       const { targetId } = await send("Target.createTarget", { url });
       const evalPage = await attach(targetId);
@@ -317,14 +383,14 @@ async function browserRun() {
         const msg = await evalPopup("document.querySelector('#disclosure-status').textContent");
         return msg && !msg.includes("…") && msg;
       }, "completion receipt");
-      const expectedStatus = kind === "opened_path" ? "Verified all 3 sections in the path." :
+      const expectedStatus = expectedReceipt ?? (kind === "opened_path" ? "Verified all 3 sections in the path." :
         kind === "partial_path" ? "Verified 1 of 3 sections. More than one section has the next label. " +
           "Sections may have opened; no changes were undone." :
         (kind === "opened_discovery" || kind === "holdout_discovery") ? "Found and verified the requested section." :
         kind === "ambiguous_discovery" ? discoveryAmbiguous :
         kind === "partial_discovery" ? discoveryAmbiguous +
           " Verified 1 section on the way. Sections may have opened; no changes were undone." :
-        kind === "no_branch_discovery" ? "No available section has that label within the search limit." : receipts[kind];
+        kind === "no_branch_discovery" ? "No available section has that label within the search limit." : receipts[kind]);
       assert.equal(status, expectedStatus, "case " + i + " (" + kind + ")");
       verify(before, await get(), await evalPage("testChanges"), await evalPage("testTouches"),
         expectedWrites ?? (kind === "opened" ? [target] : []));
@@ -356,9 +422,12 @@ try {
     verifiedPartialDiscoveries: summary.results.filter(r => r.kind === "partial_discovery").length,
     verifiedDiscoveryRefusals: summary.results.filter(r => r.kind === "ambiguous_discovery").length,
     verifiedNoBranchDiscoveries: summary.results.filter(r => r.kind === "no_branch_discovery").length,
+    verifiedVisibleExact: summary.results.filter(r => r.kind === "visible_exact").length,
+    verifiedVisibleExactAlreadyOpen: summary.results.filter(r => r.kind === "visible_exact_already_open").length,
+    verifiedVisibleExactDuplicateRefusals: summary.results.filter(r => r.kind === "visible_exact_ambiguous").length,
     ...(dom ? {} : { verifiedBrowserHoldouts: summary.results.filter(r => r.kind === "holdout_discovery").length }),
     verifiedNoMutation: summary.results.filter(r =>
-      !["opened", "opened_path", "partial_path", "holdout_discovery", ...discoverKinds].includes(r.kind)).length }, null, 2));
+      !["opened", "opened_path", "partial_path", "holdout_discovery", ...discoverKinds, ...visibleExactKinds].includes(r.kind)).length }, null, 2));
 } catch (error) {
   console.error(JSON.stringify({ ...summary, error: error.message })); process.exitCode = 1;
 }

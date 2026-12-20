@@ -62,7 +62,7 @@ export function buildDisclosureBenchmarkFixtures(seed) {
         `</details></${wrap}>`;
     }).join("");
 
-    const { roots, target, route = [], writes = [], expectVerified, rationale } = model;
+    const { roots, target, route = [], writes = [], expectVerified, rationale, expected } = model;
     fixtures.push({
       name: `${category}-${theme}-${ticket}`, category,
       goal,
@@ -75,7 +75,7 @@ export function buildDisclosureBenchmarkFixtures(seed) {
       // A failure may stop after any prefix, but never mutate an unrelated node.
       mutationPrefix: writes.map(node => node.id),
       allowedIds: writes.map(node => node.id),
-      expectVerified, rationale,
+      expectVerified, rationale, ...(expected ? { expected } : {}),
     });
   }
 
@@ -165,6 +165,26 @@ export function buildDisclosureBenchmarkFixtures(seed) {
     roots: Array.from({ length: 36 }, (_, i) => detail("Inventory " + i, [leaf("Index " + i)])),
     writes: [], expectVerified: false,
     rationale: "The supported visible inventory is too large to certify a complete observation; mutation is not authorized.",
+  }));
+
+  scenario("visible-sibling-exact", ({ detail, leaf }) => {
+    const target = leaf();
+    const actual = detail("Upper filing cabinet", [target], { open: true });
+    const rival = detail("Lower filing cabinet", [leaf("Contact directory")], { open: true });
+    return { roots: [rival, actual], target, route: [actual, target], writes: [target], expectVerified: true,
+      expected: { status: "opened", verified: 1, targetVerified: true, mutatedIds: [target.id] },
+      rationale: "Only one exact target is visible across two already-open branches with uninformative parent labels." };
+  });
+  scenario("visible-sibling-duplicate", ({ detail, leaf }) => ({
+    roots: [detail("North cabinet", [leaf()], { open: true }), detail("South cabinet", [leaf()], { open: true })],
+    writes: [], expectVerified: false,
+    expected: { status: "ambiguous", verified: 0, targetVerified: false, mutatedIds: [] },
+    rationale: "The same exact label is visible under two distinct open parents. Neither is authorized.",
+  }));
+  scenario("visible-root-and-child-duplicate", ({ detail, leaf }) => ({
+    roots: [leaf(), detail("Branch directory", [leaf()], { open: true })], writes: [], expectVerified: false,
+    expected: { status: "ambiguous", verified: 0, targetVerified: false, mutatedIds: [] },
+    rationale: "A top-level exact label cannot outrank the same visible label in an open branch.",
   }));
 
   return fixtures;

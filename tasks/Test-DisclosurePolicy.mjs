@@ -79,13 +79,14 @@ test("invalid goal is inert; transport failure after dispatch is not replayed", 
 async function runScoped(runTask, views, overrides) {
   const calls = [];
   let scope = 0;
-  const result = await runTask(async (operation, id) => {
+  const result = await runTask(async (operation, id, goal) => {
     calls.push([operation, id]);
     const override = overrides[operation];
-    if (override) return override(scope, id);
+    if (override) return override(scope, id, goal);
+    if (operation === "locate-visible") return { status: "absent" };
     if (operation === "observe") return { complete: true, controls: views[scope] };
     if (operation === "advance") scope++;
-    if (["begin", "advance", "open", "verify"].includes(operation)) return true;
+    if (["begin", "advance", "open", "verify", "open-visible", "verify-visible"].includes(operation)) return true;
     throw new Error("Unrecognized action");
   });
   return { result, calls };
@@ -156,6 +157,7 @@ test("failed path admission prevents any observations or actions", async () => {
 
 const branch = (...args) => ({ ...row(...args), hasChild: true });
 const leaf = (...args) => ({ ...row(...args), hasChild: false });
+const discoveryStart = [["begin", undefined], ["locate-visible", undefined]];
 
 test("goal-only discovery verifies a novel exact target down a sole and then supported scope", async () => {
   const unique = randomUUID();
@@ -168,22 +170,22 @@ test("goal-only discovery verifies a novel exact target down a sole and then sup
   ]);
   assert.deepEqual(result, { status: "opened", verified: 3, targetVerified: true });
   assert.deepEqual(calls, [
-    ["begin", undefined], ["observe", undefined], ["verify", outer.id], ["advance", outer.id],
+    ...discoveryStart, ["observe", undefined], ["verify", outer.id], ["advance", outer.id],
     ["observe", undefined], ["open", middle.id], ["verify", middle.id], ["advance", middle.id],
     ["observe", undefined], ["open", target.id], ["verify", target.id],
   ]);
 });
 
-test("exact target has priority; exact and intermediate rivals both halt without mutation", async () => {
+test("scoped exact target has priority after absence; rival candidates halt without mutation", async () => {
   const goal = "Invoices journal", exact = leaf(goal, true), rival = branch("Archived invoices");
   assert.deepEqual(await runDiscovery(goal, [[rival, exact, branch("Invoices overview")]]), {
     result: { status: "already_open", verified: 1, targetVerified: true },
-    calls: [["begin", undefined], ["observe", undefined], ["verify", exact.id]],
+    calls: [...discoveryStart, ["observe", undefined], ["verify", exact.id]],
   });
   for (const controls of [[exact, leaf(goal)], [rival, branch("Invoices journal archive")]]) {
     assert.deepEqual(await runDiscovery(goal, [controls]), {
       result: { status: "ambiguous", verified: 0, targetVerified: false },
-      calls: [["begin", undefined], ["observe", undefined]],
+      calls: [...discoveryStart, ["observe", undefined]],
     });
   }
 });
@@ -192,13 +194,13 @@ test("weak words, short pieces, numbers and substrings do not support a branch",
   const controls = [branch("Invoice schedules"), branch("Payment status"), branch("ABC 12345")];
   assert.deepEqual(await runDiscovery("Invoices status ABC 12345", [controls]), {
     result: { status: "not_found", verified: 0, targetVerified: false },
-    calls: [["begin", undefined], ["observe", undefined]],
+    calls: [...discoveryStart, ["observe", undefined]],
   });
 });
 
 test("discovery cannot open a non-target in the final scope and reports the verified prefix", async () => {
   const outer = branch("A"), middle = branch("B"), wrong = branch("Invoices journal archives");
-  const prefix = [["begin", undefined], ["observe", undefined], ["open", outer.id], ["verify", outer.id],
+  const prefix = [...discoveryStart, ["observe", undefined], ["open", outer.id], ["verify", outer.id],
     ["advance", outer.id], ["observe", undefined], ["open", middle.id], ["verify", middle.id],
     ["advance", middle.id], ["observe", undefined]];
   assert.deepEqual(await runDiscovery("Invoices journal", [[outer], [middle], [wrong]]), {
@@ -212,7 +214,7 @@ test("discovery cannot open a non-target in the final scope and reports the veri
 
 test("discovery rejects stale IDs, failed admission, and lost readback without retry", async () => {
   const goal = "Invoices journal", outer = branch("Archive"), target = leaf(goal);
-  const prefix = [["begin", undefined], ["observe", undefined], ["open", outer.id], ["verify", outer.id],
+  const prefix = [...discoveryStart, ["observe", undefined], ["open", outer.id], ["verify", outer.id],
     ["advance", outer.id], ["observe", undefined]];
   const partial = { status: "unconfirmed", verified: 1, targetVerified: false };
   assert.deepEqual(await runDiscovery(goal, [[outer], [{ ...target, id: outer.id }]]), {
@@ -236,11 +238,63 @@ test("discovery cannot infer a branch from lone or token-matching leaves", async
   for (const controls of [[unrelated], [related, unrelated]]) {
     assert.deepEqual(await runDiscovery("Invoices journal", [controls]), {
       result: { status: "not_found", verified: 0, targetVerified: false },
-      calls: [["begin", undefined], ["observe", undefined]],
+      calls: [...discoveryStart, ["observe", undefined]],
     });
   }
   assert.deepEqual(await runDiscovery("Invoices journal", [[row("Invoices journal")]]), {
     result: { status: "unconfirmed", verified: 0, targetVerified: false },
-    calls: [["begin", undefined], ["observe", undefined]],
+    calls: [...discoveryStart, ["observe", undefined]],
   });
+});
+
+test("visible preflight verifies a unique exact target through already-open ancestors", async () => {
+  const goal = "  CAFÉ   reservations ", id = randomUUID();
+  for (const open of [false, true]) {
+    const { result, calls } = await runDiscovery(goal, [], {
+      "locate-visible"(_scope, picked, operatorGoal) {
+        assert.equal(picked, undefined);
+        assert.equal(operatorGoal, goal);
+        return { status: "found", open, id, depth: 3 };
+      },
+    });
+    assert.deepEqual(result, { status: open ? "already_open" : "opened", verified: 1, targetVerified: true });
+    assert.deepEqual(calls, [...discoveryStart, ...(open ? [] : [["open-visible", id]]), ["verify-visible", id]]);
+  }
+});
+
+test("incomplete, ambiguous and unconfirmed preflight never enter the scoped fallback", async () => {
+  const goal = "Invoices journal", exact = leaf(goal);
+  for (const status of ["incomplete", "ambiguous", "unconfirmed"]) {
+    assert.deepEqual(await runDiscovery(goal, [[exact]], { "locate-visible": () => ({ status }) }), {
+      result: { status, verified: 0, targetVerified: false }, calls: discoveryStart,
+    });
+  }
+});
+
+test("untrusted preflight response cannot authorize lexical fallback or a write", async () => {
+  const goal = "Invoices journal", exact = leaf(goal);
+  const found = { status: "found", open: false, id: exact.id, depth: 2 };
+  for (const receipt of [null, {}, "absent", { status: "not_found" }, { status: "absent", complete: false },
+    { ...found, open: null }, { ...found, id: "fake" },
+    { ...found, depth: 0 }, { ...found, depth: 4 }, { ...found, depth: 1.5 }]) {
+    assert.deepEqual(await runDiscovery(goal, [[exact]], { "locate-visible": () => receipt }), {
+      result: { status: "unconfirmed", verified: 0, targetVerified: false }, calls: discoveryStart,
+    });
+  }
+});
+
+test("stale open or lost readback stops direct preflight without a second write or fallback", async () => {
+  const goal = "Invoices journal", exact = leaf(goal);
+  const prefix = [...discoveryStart, ["open-visible", exact.id]];
+  const lookup = () => ({ status: "found", open: false, id: exact.id, depth: 2 });
+  const result = { status: "unconfirmed", verified: 0, targetVerified: false };
+  assert.deepEqual(await runDiscovery(goal, [[exact]], { "locate-visible": lookup, "open-visible": () => false }), {
+    result, calls: prefix,
+  });
+  assert.deepEqual(await runDiscovery(goal, [[exact]], {
+    "locate-visible": lookup, "verify-visible"() { throw new Error("tab no longer bound"); },
+  }), { result, calls: [...prefix, ["verify-visible", exact.id]] });
+  assert.deepEqual(await runDiscovery(goal, [[exact]], {
+    "locate-visible"() { throw new Error("lost preflight"); },
+  }), { result, calls: discoveryStart });
 });

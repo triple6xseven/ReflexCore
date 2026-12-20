@@ -11,20 +11,22 @@ export function disclosureRequest(request) {
   const forbidden = "a, button, input, textarea, select, option, label, form, iframe, object, embed, " +
     "audio[controls], video[controls], [contenteditable], [tabindex], [role]";
   const hidden = "[hidden], [inert], [aria-hidden=true]";
-  const { operation, url, session, id } = request ?? {};
+  const { operation, url, session, id, goal } = request ?? {};
   const pathMode = request?.pathMode === true;
   const discoveryMode = request?.discoveryMode === true;
   const empty = { complete: false, controls: [] };
+  const unavailable = () => operation === "observe" ? empty :
+    operation === "locate-visible" ? { status: "unconfirmed" } : false;
 
   if ((discoveryMode && !pathMode) || typeof session !== "string" || !session || session.length > 128 ||
       typeof url !== "string" || location.href !== url ||
       !["http:", "https:"].includes(location.protocol) ||
       !allowedHosts.includes(location.hostname) || window.top !== window) {
-    return operation === "observe" ? empty : false;
+    return unavailable();
   }
 
   const parsed = new URL(url);
-  if (parsed.username || parsed.password) return operation === "observe" ? empty : false;
+  if (parsed.username || parsed.password) return unavailable();
 
   function clear(state) {
     if (globalThis[stateKey] !== state) return;
@@ -40,6 +42,8 @@ export function disclosureRequest(request) {
     state.invalid = true;
     state.controls = null;
     state.ancestors = [];
+    state.visibleMatch = null;
+    state.absentNeedle = null;
     // Keep only this ineligible session record. Otherwise a delayed path
     // observation could restart at the root and resolve the wrong label.
   }
@@ -52,7 +56,7 @@ export function disclosureRequest(request) {
     else clear(state);
     return true;
   }
-  if (document.visibilityState !== "visible") return operation === "observe" ? empty : false;
+  if (document.visibilityState !== "visible") return unavailable();
 
   function visible(element) {
     return !element.closest(hidden) &&
@@ -99,6 +103,14 @@ export function disclosureRequest(request) {
     return { complete: true, text: text.length > maxLabel ? "" : text };
   }
 
+  function nativeDetails(node) {
+    if (node.localName !== "summary") return null;
+    const details = node.parentElement;
+    // Grouped native details can close their peers, so they are not actionable.
+    return details instanceof HTMLDetailsElement && details.firstElementChild === node &&
+      !details.hasAttribute("name") && !node.closest(forbidden) ? details : null;
+  }
+
   function scan(scope = null) {
     if (!document.documentElement) return { complete: false, controls: [] };
     const walker = document.createTreeWalker(scope ?? document.documentElement, NodeFilter.SHOW_ELEMENT);
@@ -119,11 +131,8 @@ export function disclosureRequest(request) {
         if (childHint.safe) childHint.branch.hasChild = true;
         childHint = undefined;
       }
-      if (node.localName !== "summary") continue;
-      const details = node.parentElement;
-      // Native, ungrouped disclosures only. Named groups can close siblings.
-      if (!(details instanceof HTMLDetailsElement) || details.firstElementChild !== node ||
-          details.hasAttribute("name") || node.closest(forbidden)) continue;
+      const details = nativeDetails(node);
+      if (!details) continue;
       const owner = pathMode ? (details.parentElement?.closest("details") ?? null) : null;
       if (pathMode && node.closest("[aria-disabled=true]")) continue;
       if (pathMode && owner !== scope) {
@@ -150,6 +159,61 @@ export function disclosureRequest(request) {
     }
     if (childHint?.safe) childHint.branch.hasChild = true;
     return { complete, controls };
+  }
+
+  function exactGoal(value) {
+    return typeof value === "string" && value.length <= maxLabel &&
+      !/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value)
+      ? value.trim().replace(/\s+/gu, " ").normalize("NFC").toLowerCase() : "";
+  }
+
+  function scanVisible(needle) {
+    if (!document.documentElement) return { status: "incomplete" };
+    const seen = new Map();
+    const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
+    let visited = 0;
+    let match = null;
+    let matches = 0;
+    let overDepth = false;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (++visited > maxElements) return { status: "incomplete" };
+      const details = nativeDetails(node);
+      if (!details || node.closest("[aria-disabled=true]") || !visible(node)) continue;
+      const owner = details.parentElement?.closest("details") ?? null;
+      const parent = owner ? seen.get(owner) : null;
+      // This second check rejects collapsed (and unsupported) scopes before
+      // any attempt to read their labels, even if a browser reports a CSS box.
+      if (owner && !parent?.open) continue;
+      const label = readLabel(node);
+      // An unsupported label on a visibly open native ancestor leaves
+      // its visible descendants' eligibility unproved. Never claim absence
+      // or uniqueness by silently dropping that subtree.
+      if (!label.complete || (details.open && !label.text)) return { status: "incomplete" };
+      if (!label.text) continue;
+      if (seen.size >= maxControls) return { status: "incomplete" };
+      const control = {
+        summary: node, details, label: label.text, open: details.open,
+        parent, depth: (parent?.depth ?? 0) + 1,
+      };
+      seen.set(details, control);
+      if (label.text.toLowerCase() !== needle) continue;
+      matches++;
+      if (control.depth > maxPathDepth) overDepth = true;
+      else match = control;
+    }
+    if (overDepth) return { status: "incomplete" };
+    if (matches > 1) return { status: "ambiguous" };
+    return match ? { status: "found", match } : { status: "absent" };
+  }
+
+  function sameVisibleLineage(previous, live) {
+    while (previous && live) {
+      if (previous.details !== live.details || previous.summary !== live.summary ||
+          previous.label !== live.label || previous.depth !== live.depth) return false;
+      previous = previous.parent;
+      live = live.parent;
+    }
+    return !previous && !live;
   }
 
   function liveControl(original, current) {
@@ -181,7 +245,8 @@ export function disclosureRequest(request) {
   function start() {
     const next = {
       session, url, pathMode, discoveryMode, controls: null, until: performance.now() + 60_000,
-      openedId: null, ancestors: [], invalid: false,
+      openedId: null, ancestors: [], invalid: false, preflightStatus: null, visibleMatch: null,
+      absentNeedle: null, fallbackMutated: false,
     };
     next.pageHide = () => pathMode ? expire(next) : clear(next);
     next.timer = setTimeout(next.pageHide, 60_000);
@@ -202,6 +267,16 @@ export function disclosureRequest(request) {
       state.discoveryMode === discoveryMode && !state.invalid && hasTime(state) && (!pathMode || scopeIsLive(state));
   }
 
+  function fallbackIsFresh(state) {
+    if (!state.absentNeedle || state.fallbackMutated) return true;
+    // A read-only advance into an already-open scope cannot reveal labels.
+    // Re-prove global absence until the first scoped write; after that, new
+    // labels are expected and are only evaluated inside the bound route.
+    if (scanVisible(state.absentNeedle).status === "absent" && hasTime(state)) return true;
+    expire(state);
+    return false;
+  }
+
   function scopeOf(state) {
     return pathMode ? (state.ancestors.at(-1)?.details ?? null) : null;
   }
@@ -213,6 +288,40 @@ export function disclosureRequest(request) {
     return true;
   }
 
+  if (operation === "locate-visible") {
+    if (!discoveryMode || !liveState(state) || state.preflightStatus !== null) return unavailable();
+    // Baseline callers may omit preflight, but must not switch an existing
+    // scoped run to a second independent search.
+    state.preflightStatus = "unconfirmed";
+    if (state.controls !== null || state.ancestors.length || state.openedId !== null) return unavailable();
+    const needle = exactGoal(goal);
+    if (!needle) return unavailable();
+    const { status, match } = scanVisible(needle);
+    if (!hasTime(state)) return unavailable();
+    state.preflightStatus = status;
+    if (status === "absent") state.absentNeedle = needle;
+    if (status !== "found") return { status };
+    const ref = crypto.randomUUID();
+    state.visibleMatch = { id: ref, match, needle, opened: false };
+    return { status, id: ref, open: match.open, depth: match.depth };
+  }
+
+  if (operation === "open-visible" || operation === "verify-visible") {
+    if (!discoveryMode || !liveState(state) || state.preflightStatus !== "found") return false;
+    const bound = state.visibleMatch;
+    if (!bound || bound.id !== id) return false;
+    const { status, match: live } = scanVisible(bound.needle);
+    if (status !== "found" || !sameVisibleLineage(bound.match, live) || !hasTime(state)) return false;
+    if (operation === "verify-visible") return live.open && (bound.match.open || bound.opened);
+    if (bound.opened || bound.match.open || live.open || !hasTime(state)) return false;
+    // Same native, one-write actuator: no navigation, click or arbitrary code.
+    live.details.open = true;
+    bound.opened = true;
+    return true;
+  }
+
+  if (discoveryMode && state?.preflightStatus && state.preflightStatus !== "absent") return unavailable();
+
   if (operation === "observe") {
     // A delayed path observation never starts a new root run, even if a
     // different popup replaced this session after an advance.
@@ -222,7 +331,7 @@ export function disclosureRequest(request) {
     }
     // A repeat observation at the same stage cannot replenish its write budget.
     // Only advance consumes an existing stage and permits a fresh observation.
-    if (!liveState(state) || state.controls !== null) return empty;
+    if (!liveState(state) || state.controls !== null || !fallbackIsFresh(state)) return empty;
     const current = scan(scopeOf(state));
     if (!current.complete) {
       if (pathMode) state.invalid = true;
@@ -243,6 +352,7 @@ export function disclosureRequest(request) {
 
   const original = typeof id === "string" && state.controls.find(control => control.id === id);
   if (!original) return false;
+  if (!fallbackIsFresh(state)) return false;
   const current = scan(scopeOf(state));
   const live = liveControl(original, current);
   if (!live || !hasTime(state)) return false;
@@ -270,5 +380,6 @@ export function disclosureRequest(request) {
   // Direct native state change: no click handler, link navigation or form submission.
   live.details.open = true;
   state.openedId = id;
+  state.fallbackMutated = true;
   return true;
 }

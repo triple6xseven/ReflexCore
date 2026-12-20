@@ -5,6 +5,7 @@ const cleanLabel = text => typeof text === "string" && text.length <= 120 &&
   !/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text)
   ? text.trim().replace(/\s+/gu, " ").normalize("NFC").toLowerCase() : "";
 const maxStages = 3;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const weakWords = new Set(
   ("about another click close details here information items menu more open overview page panel section " +
    "select settings show status that this tools view what when where which with your").split(" "),
@@ -25,6 +26,28 @@ async function confirm(request, operation, id) {
   }
 }
 
+async function verifyVisibleTarget(goal, request) {
+  try {
+    const visible = await request("locate-visible", undefined, goal);
+    if (!visible || typeof visible !== "object" || Array.isArray(visible)) return "unconfirmed";
+    const { status, id, open, depth } = visible;
+    const fieldCount = Object.keys(visible).length;
+    if (status !== "found") {
+      // Only a complete, explicit no-match receipt authorizes lexical fallback.
+      return fieldCount === 1 && ["absent", "ambiguous", "incomplete"].includes(status) ? status : "unconfirmed";
+    }
+    if (fieldCount !== 4 || typeof id !== "string" || !uuid.test(id) ||
+        typeof open !== "boolean" || !Number.isInteger(depth) || depth < 1 || depth > maxStages) {
+      return "unconfirmed";
+    }
+    if (!open && !await confirm(request, "open-visible", id)) return "unconfirmed";
+    if (!await confirm(request, "verify-visible", id)) return "unconfirmed";
+    return open ? "already_open" : "opened";
+  } catch {
+    return "unconfirmed";
+  }
+}
+
 async function verifyStage(needle, request, { discovery, intermediate, priorIds } = {}) {
   try {
     const view = await request("observe");
@@ -33,7 +56,6 @@ async function verifyStage(needle, request, { discovery, intermediate, priorIds 
       return { status: "unconfirmed" };
     }
 
-    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
     const ids = new Set();
     const controls = [];
     for (const control of view.controls) {
@@ -114,6 +136,14 @@ export async function runDisclosureDiscovery({ goal, request }) {
   const result = (status, targetVerified = false) => ({ status, verified, targetVerified });
   if (!needle) return result("invalid_goal");
   if (!await confirm(request, "begin")) return result("unconfirmed");
+
+  const direct = await verifyVisibleTarget(goal, request);
+  if (direct !== "absent") {
+    const targetVerified = direct === "opened" || direct === "already_open";
+    // A visible preflight confirms one target, not its already-open ancestors.
+    verified = targetVerified ? 1 : 0;
+    return result(direct, targetVerified);
+  }
 
   const evidence = new Set(meaningfulWords(needle));
   const priorIds = new Set();
