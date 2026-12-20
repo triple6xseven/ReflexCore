@@ -101,8 +101,8 @@ fn run_search(
     let mut delivery = Ok(());
     let result = (|| {
         let query = decode_preview(input)?;
-        let path = store::path()?;
-        let (directory, _database_pin, mut db) = store::open(&path)?;
+        let path = store::existing_path()?.ok_or("The selected index is unavailable.")?;
+        let (directory, _database_pin, mut db) = store::open_read_only(&path)?;
         windows::canonical_scope(&directory)?;
         search_preview_request(&mut db, query, disconnected, deadline, &mut |page: Json| {
             let body = serde_json::to_vec(&page)?;
