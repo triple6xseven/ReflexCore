@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** checks the current display in the private lab. A stored Android report from an earlier freeze could make one game window appear twice. Ambiguous focus still stops control.
+
 - **Agent → Codex limit note** can record a visible five-hour or weekly reset in an existing Desktop note. Enable the shortcut, hover over a usage row in Codex and tap Ctrl + left Alt. Studio refreshes countdowns from the PC clock and preserves text outside its section. If a slow start expires the first frame, Studio can read the same visible menu once more.
 
 - **Strategy Games** can follow several moving groups while selecting a spell. After the reserve goes in, the private controller can reinforce a push or try another scanned entry. **Live view** shows the decision and new hero health bars on one supported formation. Menu transitions wait for a fresh frame without repeating a click. Requires a matching private controller. The public installer is unchanged.

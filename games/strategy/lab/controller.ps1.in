@@ -71,6 +71,27 @@ function Check-Peer([switch]$DetectIdle) {
  }elseif($phase.peer -cne $key){throw 'Connection changed'}
  $phase.state=$was
 }
+# A full window report may include the focus captured during the last ANR.
+# Accept only one current display, with one unambiguous owner on that display.
+function Test-CurrentDisplay([string[]]$lines,[string]$expected){
+ if(!$expected -or $lines.Count -lt 3 -or $lines.Count -gt 8192 -or
+    $lines[0] -cnotmatch '^WINDOW MANAGER DISPLAY CONTENTS \(dumpsys window displays\)\s*$'){return $false}
+ $display=$false
+ $focus=$false
+ for($i=1;$i -lt $lines.Count;$i++){
+  $line=$lines[$i]
+  if($line -match '^\s*WINDOW MANAGER '){return $false}
+  if($line -match '^\s*Display:'){
+   if($display -or $line -cnotmatch '^\s*Display:\s+mDisplayId=0(?:\s|$)'){return $false}
+   $display=$true
+  }
+  if($line -match 'mCurrentFocus'){
+   if(!$display -or $focus -or $line -cnotmatch ('^\s*mCurrentFocus=Window\{[a-fA-F0-9]+ u0 '+$expected+'\}\s*$')){return $false}
+   $focus=$true
+  }
+ }
+ return $focus
+}
 function Confirm-Private {
  $was=$phase.state;$phase.state=2
  Check-Stop
@@ -81,8 +102,8 @@ function Confirm-Private {
   if($LASTEXITCODE -or $v.Count -ne 1){throw 'Private version changed'}
   $phase.guest=[int]$p
  }
- $task=@(& $ad @argv shell dumpsys window | Select-String 'mCurrentFocus=Window\{\w+ u0 @@foreground@@\}')
- if($task.Count -ne 1 -or $LASTEXITCODE){throw 'Foreground activity changed'}
+ $displayReport=@(& $ad @argv shell dumpsys window displays)
+ if($LASTEXITCODE -or !(Test-CurrentDisplay $displayReport '@@foreground@@')){throw 'Foreground activity changed'}
  $phase.state=$was
 }
 try {

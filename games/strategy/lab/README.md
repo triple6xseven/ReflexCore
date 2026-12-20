@@ -22,6 +22,10 @@ Studio owns the selected window, cancellation, one-attempt permission and bounde
 - The Rust reader estimates the perimeter and inventory and compares one-, two- and three-group routes. Cost is a geometric heuristic. A combination is a candidate placement. A local planner can choose among bounded options. Rust-only mode skips inference.
 - **Watch & review → Watch in Oracle** uses the observation path. A plausible route does not establish a unit's identity, a legal move, a hit or a win. **Study attacks** compares earlier, matched attempts without assigning the actual score to alternatives.
 
+### Current window check
+
+A developer emulator can include a previous window snapshot in its report after an app stops responding. The controller requests only the display section and requires one current foreground activity on the default display. A missing focus, a second focus or a second display stops the check. The package, version, private connection and operator controls still have to match. The [reader tests](../../../tasks/Test-VillageObservations.ps1) cover a historical snapshot and conflicting owners without a live device.
+
 ## Recover a reviewed revision
 
 The private village sensor has no external dependencies. Compile `field.rs` with `rustc --edition 2021 -O field.rs` using the matching source tree. Its executable digest is the private `survey` binding. The renderer does not build or install it. A new sensor or controller requires a new signed enrollment.
