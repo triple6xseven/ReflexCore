@@ -85,6 +85,51 @@ fn dense_rim_finishes_all_group_counts_before_the_split_limit() {
 }
 
 #[test]
+fn distant_marks_cannot_lend_their_side_to_a_landing() {
+    let floor = [60, 139, 112];
+    let mut image = diamond(floor, false);
+    let mark = |image: &mut [u8], sx: i32, sy: i32| {
+        // A short stroke across each normal moves the outer support line
+        // without providing a long edge parallel to the field.
+        for t in -20..=20 {
+            let x = (480 + sx * (198 + t)) as usize;
+            let y = (235 + sy * (128 + 3 * t / 4)) as usize;
+            let p = 4 * (y * W + x);
+            image[p..p + 3].copy_from_slice(&[30, 40, 211]);
+        }
+    };
+    for (sx, sy) in [(1, 1), (1, -1), (-1, -1)] {
+        mark(&mut image, sx, sy);
+    }
+    let scan = |image: &[u8]| entries(image, &mut [0; 16]);
+    let (sites, ..) = scan(&image);
+    assert!(!sites.is_empty());
+    for [x, y, ..] in sites {
+        // Only the unspoiled lower left may supply a point. Preserve all
+        // twenty pixels of clearance from the independent ideal outline.
+        assert!(4 * (i32::from(y) - 235) - 3 * (i32::from(x) - 480) >= 670 + 5 * 20);
+    }
+
+    let mut lost = image.clone();
+    for y in 0..235 {
+        for x in 481..W {
+            let p = 4 * (y * W + x);
+            lost[p..p + 3].copy_from_slice(&floor);
+        }
+    }
+    mark(&mut lost, 1, -1);
+    let (sites, _, rows, cols) = scan(&lost);
+    assert!(rows >= 116 && cols >= 137);
+    assert!(
+        sites.is_empty(),
+        "a missing quadrant must not count as a side"
+    );
+
+    mark(&mut image, -1, 1);
+    assert!(scan(&image).0.is_empty(), "no measured extreme left");
+}
+
+#[test]
 fn preserve_gaps_and_abstain_on_scenery_without_a_rim() {
     let mut mask = [0; 16];
     let image = diamond([202, 167, 96], true);

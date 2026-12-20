@@ -8,6 +8,21 @@ function Section([string]$from, [string]$until) {
     $source.Substring($a, $b - $a)
 }
 
+# A sparse field can still have a proven route. The camera must not
+# discard its third observation or change while a plan is available.
+. ([scriptblock]::Create((Section 'function Test-WiderField' 'function Read-NewVillage')))
+$view = @{pitch=44;edge=120;points=1;card=$true;plan=$null;compared=0}
+if ((Test-WiderField $view 2) -or (Test-WiderField $view 3) -or !(Test-WiderField $view 4)) {
+    throw 'Sparse survey must have a bounded opportunity to converge'
+}
+$view.plan = ,@(220,250,10)
+$view.compared = 3
+if (Test-WiderField $view 5) { throw 'Moved away from a complete single-entry plan' }
+$view.points = 0
+if (!(Test-WiderField $view 2)) { throw 'Lost recovery on an empty field' }
+$view.pitch = 0
+if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
+
 # A stale focus in the last unresponsive-app report must never identify the live app.
 . ([scriptblock]::Create((Section 'function Test-CurrentDisplay' 'function Confirm-Private')))
 $heading = 'WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)'

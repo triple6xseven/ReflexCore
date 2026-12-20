@@ -39,6 +39,23 @@
       "validated": "2026-12-17"
     },
     {
+      "id": "village-boundary-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "defect",
+      "statement": "A narrow field can yield a complete plan. Before widening, give the reader three stable views. Require coherent geometry in every quadrant when only one outer edge is supported. Preserve the measured extrema and check the same route again before accepting it.",
+      "rationale": "Scenery spoiled three extremes on one private field. Lowering the vote threshold counted an outlier. Green terrain also looked like two deployed cards. Clip that region only at a unique full-width divider. Replay recovered a plan but cannot establish a legal landing.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "0c52c0f770dafab3c312144b6ec10b50dd67bf57",
+      "dependencies": [
+        "tasks/Test-VillageObservations.ps1",
+        "docs/PROJECT-ORACLE.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-12-20",
+      "validated": "2026-12-20"
+    },
+    {
       "id": "village-cleanup-01",
       "component": "universal",
       "topic": "strategy-observation",
