@@ -23,6 +23,11 @@ pub(crate) fn train_batch<const INPUT: usize, const WIDTH: usize, const N: usize
     output_bias: &mut [f32; N],
     batch: &[([f32; INPUT], usize)],
 ) {
+    // An empty batch contributes no gradient and must leave the model unchanged.
+    if batch.is_empty() {
+        return;
+    }
+
     let mut d_input = [[0.0; INPUT]; WIDTH];
     let mut d_hidden_bias = [0.0; WIDTH];
     let mut d_output = [[0.0; WIDTH]; N];
