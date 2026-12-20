@@ -4,7 +4,7 @@
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
-$baseline=[DateTime]::UtcNow
+$script:stopBaselineUtc=[DateTime]::UtcNow
 $first=[Console]::ReadLine()
 if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random|Here) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])$'){exit 2}
 $token=$Matches[1];$action=$Matches[2]
@@ -39,7 +39,7 @@ function Pin([string]$path,[string]$expect){
  if((Get-FileHash -InputStream $fp -Algorithm SHA256).Hash -cne $expect){throw 'Changed component'}
 }
 function Check-Stop {
- if($cancel.WaitOne(0) -or [IO.File]::Exists($pausePath) -or [IO.File]::GetLastWriteTimeUtc($stop) -gt $baseline){$phase.state=5;throw 'Control stopped'}
+ if($cancel.WaitOne(0) -or [IO.File]::Exists($pausePath) -or [IO.File]::GetLastWriteTimeUtc($stop) -gt $script:stopBaselineUtc){$phase.state=5;throw 'Control stopped'}
  if($inputGranted -and $phase.bound -and (![ReflexCore.SharedControl.OraclePointer]::Available($script:mark,$geometry))){$phase.state=5;throw 'Manual takeover'}
 }
 function Check-Peer([switch]$DetectIdle) {
@@ -2393,7 +2393,7 @@ function Play-Group($c,$n,$lanes){
  }
  throw 'No confirmed result'
 }
-$out=[ordered]@{clock=$baseline;input=$false;state='unknown';steps=(New-Object 'System.Collections.Generic.List[object]')}
+$out=[ordered]@{clock=$script:stopBaselineUtc;input=$false;state='unknown';steps=(New-Object 'System.Collections.Generic.List[object]')}
 if($action -cin @('Play','Plan','Check','Open','Again')){
  Pin "$profileAssets\Contour-02.exe" '@@sensor@@'
  Pin "$profileAssets\Experience.txt" '@@experience@@'
@@ -3043,7 +3043,7 @@ function Send-Lead($entry,[int]$count) {
 # a flat meter can justify trying another previously validated approach.
 # An unknown meter or an unstable front cannot authorize either choice.
 function Read-PushWindow {
- $baseline=$battle.damage
+ $initialDamage=$battle.damage
  $clock=[Diagnostics.Stopwatch]::StartNew()
  $previous=$null
  while($clock.ElapsedMilliseconds -lt 3200){
@@ -3061,11 +3061,11 @@ function Read-PushWindow {
     if(!$prior -or $prior.lane -ne $previous.lane -or $seen-$prior.at -gt 450 -or
        $clock.ElapsedMilliseconds -gt 3200 -or $battle.clock.ElapsedMilliseconds-$seen -gt 450){continue}
     if($battle.meterFrame -ne $report.seq -or !$battle.sameMeter -or $battle.damage -lt 0){continue}
-    if($baseline -lt 0){$baseline=$battle.damage;continue}
-    if($battle.damage -gt $baseline){
+    if($initialDamage -lt 0){$initialDamage=$battle.damage;continue}
+    if($battle.damage -gt $initialDamage){
        return @{lane=$previous.lane;kind=1}
     }
-    if($clock.ElapsedMilliseconds -ge 2100 -and $battle.damage -eq $baseline -and
+    if($clock.ElapsedMilliseconds -ge 2100 -and $battle.damage -eq $initialDamage -and
        $previous.other -eq $prior.other -and $previous.other -ge 1 -and
        $previous.other -ne $previous.lane -and $previous.other -le $battle.plan.plan.Count){
        return @{lane=$previous.other;kind=2}
