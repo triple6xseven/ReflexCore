@@ -283,9 +283,28 @@ try {
             if ($x -ne 241 -or $y -ne 151) {throw 'Unbound hero placement'}
             $report.sent++
         }
-        $report.sent=$report.seq=0
-        $push=Read-PushWindow
-        if ($push.kind -ne 1 -or $push.lane -ne 2) {throw 'Missed reserve response'}
+        # Run the real stop guard inside the reserve decision. A stub missed
+        # PowerShell resolving a damage counter as the global stop time.
+        $push = & {
+            . ([scriptblock]::Create((Section '$ErrorActionPreference=' '$first=[Console]::ReadLine()')))
+            . ([scriptblock]::Create((Section 'function Check-Stop {' 'function Check-Peer')))
+            $inputGranted=$false
+            $pausePath=$null
+            $stop=$PSCommandPath
+            $report.sent=$report.seq=0
+            $battle.damage=8
+            $choice=Read-PushWindow
+            if ($choice.kind -ne 1 -or $choice.lane -ne 2) {throw 'Missed reserve response'}
+            # Use this fixture's timestamp as a stop signal after an earlier
+            # start. No write to the real stop file or desktop input.
+            $script:stopBaselineUtc=[IO.File]::GetLastWriteTimeUtc($stop).AddTicks(-1)
+            $phase.state=0
+            $report.seq=0
+            $battle.damage=8
+            try {Read-PushWindow; throw 'Missed a new stop during the reserve decision'}
+            catch {if ($phase.state -ne 5 -or $_.Exception.Message -cne 'Control stopped') {throw}}
+            $choice
+        }
         $battle.clock=@{ElapsedMilliseconds=0}
         $cancel=[pscustomobject]@{}
         $cancel|Add-Member ScriptMethod WaitOne {param($delay) return $false}
