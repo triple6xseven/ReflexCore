@@ -3171,7 +3171,7 @@ function Read-Vanguard([int]$lane,[bool]$reconsider=$false) {
 # A quiet boundary alone is not a reason to commit. A stale prediction
 # cannot be used if the group retreats or the entry becomes busy.
 function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
- $prior=$null
+ $prior=$edge=$null
  $misses=$streak=0
  $reason=if($selected){8}else{3}
  $start=$battle.clock.ElapsedMilliseconds
@@ -3186,7 +3186,7 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
        $reason=11+$v.issue
        # Recover only a missing neighbor while the target itself is ready.
        # This consumes the original window and never retries a selection.
-       if(!$selected -and $v.issue -eq 1 -and $misses -lt 2){
+       if(!$selected -and !$edge -and $v.issue -eq 1 -and $misses -lt 2){
           $misses++;$prior=$null;continue
        }
        return @{reason=$reason}
@@ -3198,19 +3198,40 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
     if($selected -and $v.state -ne 2){$prior=$null;$reason=8;continue}
     if($v.advice -ne 4){
        $prior=$null;$reason=3+$v.advice
-       if($selected -or $v.advice -eq 1){break}
+       if($selected -or $edge){break}
+       if($v.advice -eq 1){
+          # A single burst on a rising approach may clear. It grants no
+          # placement. Discard earlier votes and wait within the same window.
+          if(!$reconsider -or !$battle.sameMeter -or $battle.damage -lt 0 -or
+             $battle.damage -ge 100 -or $now-$v.at -gt 450){break}
+          $edge=$v
+       }
        continue
     }
     if($selected -and ($v.depth -lt $selected.depth -or $v.side -ne $selected.side)){return @{reason=7}}
     if($now-$v.at -gt 450 -or !$battle.sameMeter -or $battle.damage -lt 0 -or $battle.damage -ge 100){
+       if($edge){return @{reason=11}}
        $prior=$null;$reason=11;continue
     }
-    if($prior -and $v.lane -eq $prior.lane -and $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
-       $v.side -eq $prior.side -and $v.depth -eq $prior.depth -and [Math]::Abs($v.x-$prior.x) -le 4){
-       $streak++
-       if($v.lane -eq $lane -or $streak -ge 3){return @{reason=0;card=$v}}
-    }else{$streak=1}
+    if($edge){
+       # Require three new, uninterrupted readings of a deeper front. A
+       # second burst, drift or loss of the same card ends the opportunity.
+       $last=if($prior){$prior}else{$edge}
+       if($v.depth -notin 34,56){return @{reason=4}}
+       if($v.seq -le $last.seq -or $v.at -le $last.at -or $v.at-$last.at -gt 450 -or
+          [Math]::Abs($v.x-$edge.x) -gt 4){return @{reason=7}}
+    }
+    $same=$prior -and $v.lane -eq $prior.lane -and $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
+          $v.side -eq $prior.side -and $v.depth -eq $prior.depth -and [Math]::Abs($v.x-$prior.x) -le 4
+    if($edge -and $prior -and !$same){return @{reason=7}}
+    if($same){$streak++}else{$streak=1}
     $prior=$v;$reason=7
+    $needed=if($edge -or $v.lane -ne $lane){3}else{2}
+    if($streak -lt $needed){continue}
+    # The meter runs on its own cadence. A cached value from before the
+    # burst cannot confirm that this approach is still usable.
+    if($edge -and $battle.meterFrame -le $edge.seq){$reason=11;continue}
+    return @{reason=0;card=$v}
  }
  return @{reason=$reason}
 }

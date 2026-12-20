@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** gives a moving group time to clear a brief burst on the edge before choosing a hero. The decision needs three new matching views and an updated damage reading.
+
 - **Strategy Games** can recover the final score in a narrow window when scaling distorts the percent sign or the return button. Earlier unconfirmed attempts stay unchanged.
 
 - **Strategy Games** checks where the group is moving after support. If one approach fades, the hero can follow a clearer one before selection. Studio shows the change or explains why the hero stayed in reserve.

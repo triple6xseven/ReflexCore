@@ -114,10 +114,10 @@
       "component": "universal",
       "topic": "strategy-observation",
       "kind": "decision",
-      "statement": "After support, an advancing group may change entry before hero selection. Require one distinct active approach and three matching readings. Selection locks that route. Hold on a changed portrait, possible health bar or ambiguous outline.",
-      "rationale": "A missing neighbor can recover before selection. A second selection might spend an ability. Recheck the chosen side and the health strip independently of the damage meter. Skins preclude assuming an identity or equipment.",
+      "statement": "After support, a rising approach can change entry before hero selection. After one brief burst at the edge, require three new matching views of a deeper group and a fresh meter reading. Selection locks the route.",
+      "rationale": "One frame can show a transient burst. Earlier votes cannot carry over. A second burst, an uncertain card or an ambiguous health strip vetoes placement. Skins cannot establish identity or equipment and selecting twice might spend an ability.",
       "reference": "docs/PROJECT-ORACLE.md",
-      "commit": "32ab7ef124d4b6c22b5520cf362965499fa3744e",
+      "commit": "95ec33054829bc8c9e2e6a55e486e71468c2d733",
       "dependencies": [
         "ui/GameXProfile.cs",
         "ui/VillageContract.cs",
