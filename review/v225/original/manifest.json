@@ -1,0 +1,156 @@
+{
+  "schema": "reflexcore.collaboration.dot-handoff.v1",
+  "review": "ReflexCore architecture debt v225",
+  "base_sha": "0f9a77323af183b7f49fe011ed78fc173322a0cd",
+  "public_main_overlap_sha": "b61e7d3273ed151e8b1f0dd7c70bccbb7b46bf6c",
+  "observed_main_divergence": {
+    "behind": 0,
+    "ahead": 9
+  },
+  "folder": "dot-20261220T140302Z-55271d",
+  "prepared_utc": "2026-12-20T14:06:26Z",
+  "worker_count": 6,
+  "worker_execution": "six independent work packages started in parallel",
+  "native_windows_execution": false,
+  "combined_patch_apply_check": "passed on pristine frozen base, including whitespace check with cr-at-eol",
+  "workers": [
+    {
+      "id": "dot-v225-01",
+      "package": "01",
+      "scope": "vision-oracle",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "priority": "P3 residuals",
+      "disposition": "read_only",
+      "test_outcome": "19 pinned source/doc/fixture Git blob IDs verified; static comparison against merged #264; Windows not run",
+      "files": [
+        {
+          "name": "01.md",
+          "bytes": 9653,
+          "sha256": "5b43eb4de8531d4071472e49ed875cde8949519a07d9f4f4b9f00aba12529c27"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-02",
+      "package": "02",
+      "scope": "git-integration",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "priority": "advisory",
+      "disposition": "read_only",
+      "test_outcome": "312 remote refs, ancestry, stable patch IDs, tree equality and archived-net-diff applicability checked; no code execution or Windows check",
+      "files": [
+        {
+          "name": "02.md",
+          "bytes": 10860,
+          "sha256": "8447c2fcff8fce1a0c9fb8c550730f392354ba76a2377c0d31f416791ce48a0f"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-03",
+      "package": "03",
+      "scope": "skills-recovery",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "priority": "P2",
+      "disposition": "candidate_patch",
+      "test_outcome": "Disposable sink error and static branches checked (3/3 to 0/3); inline 10-case Rust test and Windows integration not run",
+      "files": [
+        {
+          "name": "03.md",
+          "bytes": 2851,
+          "sha256": "fa4647e422421f33910ea30ec905c7b8136a595a2f431b52a19e43de263057d4"
+        },
+        {
+          "name": "03.patch",
+          "bytes": 3103,
+          "sha256": "879b639b2da1f502dbf96353df01df0d5afdba3eca2706d1b10e8bff9af6d437",
+          "paths": [
+            "src/flow.rs"
+          ],
+          "apply_check": "passed on pristine frozen base"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-04",
+      "package": "04",
+      "scope": "media-shelf",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "priority": "P2",
+      "disposition": "candidate_patch",
+      "test_outcome": "Reduced source-transition probe: 2 failures before, 0 after across 3 cases; Rust/Windows integration not run",
+      "files": [
+        {
+          "name": "04.md",
+          "bytes": 5841,
+          "sha256": "eac43ac2b6c7f8c57601084e0e343713cb07eebd3fcaf5da9402c15376d1e2ee"
+        },
+        {
+          "name": "04.patch",
+          "bytes": 6750,
+          "sha256": "0220c248434f27556d1a0ffd180f1a47757c1bbed074f032bf83a3fdbd2e9d07",
+          "paths": [
+            "src/browser_media/queue.rs",
+            "src/browser_media/queue/tests.rs"
+          ],
+          "apply_check": "passed on pristine frozen base"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-05",
+      "package": "05",
+      "scope": "file-intelligence",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "priority": "P2",
+      "disposition": "candidate_patch",
+      "test_outcome": "Portable SQLite reproduction: absent/zero-byte fixtures unchanged after, recognized-generation read preserved; native Windows framed regression not run",
+      "files": [
+        {
+          "name": "05.md",
+          "bytes": 5920,
+          "sha256": "6aa0537326471a2465944ec483674d8acba3c29992279bce89fe750bbddb9801"
+        },
+        {
+          "name": "05.patch",
+          "bytes": 2790,
+          "sha256": "1b8802d32738b15769db0b626285ebcb3bd88290216ae5f55b1a9bd11dcd8304",
+          "paths": [
+            "src/file_intelligence/search_session.rs",
+            "tasks/Test-Dot05SearchStore.ps1"
+          ],
+          "apply_check": "passed on pristine frozen base"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-06",
+      "package": "06",
+      "scope": "batch-assets",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "priority": "P2",
+      "disposition": "report_only",
+      "test_outcome": "5 source assertions passed; NTFS hard-stop test not run; no patch without crash-safe ownership proof",
+      "files": [
+        {
+          "name": "06.md",
+          "bytes": 5183,
+          "sha256": "3bf16df1ac54865e5466c38f2d9066aeaf7b009fcc81e453b04ad2e394dbc035"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "name": "SUMMARY.md",
+    "bytes": 4438,
+    "sha256": "351693b46a71404ca63ddeb735f9669a223a5ed7db6a97abd0e95ddcbdefd0e0"
+  },
+  "hash_algorithm": "SHA-256",
+  "manifest_published_last": true
+}

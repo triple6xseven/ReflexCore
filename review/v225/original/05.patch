@@ -1,0 +1,58 @@
+diff --git a/src/file_intelligence/search_session.rs b/src/file_intelligence/search_session.rs
+index 0fdd5cb..c5d11ec 100644
+--- a/src/file_intelligence/search_session.rs
++++ b/src/file_intelligence/search_session.rs
+@@ -101,8 +101,8 @@ fn run_search(
+     let mut delivery = Ok(());
+     let result = (|| {
+         let query = decode_preview(input)?;
+-        let path = store::path()?;
+-        let (directory, _database_pin, mut db) = store::open(&path)?;
++        let path = store::existing_path()?.ok_or("The selected index is unavailable.")?;
++        let (directory, _database_pin, mut db) = store::open_read_only(&path)?;
+         windows::canonical_scope(&directory)?;
+         search_preview_request(&mut db, query, disconnected, deadline, &mut |page: Json| {
+             let body = serde_json::to_vec(&page)?;
+diff --git a/tasks/Test-Dot05SearchStore.ps1 b/tasks/Test-Dot05SearchStore.ps1
+new file mode 100644
+index 0000000..984edf2
+--- /dev/null
++++ b/tasks/Test-Dot05SearchStore.ps1
+@@ -0,0 +1,37 @@
++# Manual Windows fixture. Review base: 0f9a77323af183b7f49fe011ed78fc173322a0cd.
++param([Parameter(Mandatory)][string]$Executable, [Parameter(Mandatory)][string]$FixtureParent)
++$ErrorActionPreference = 'Stop'
++$exe = (Get-Item -LiteralPath $Executable).FullName
++$parent = (Get-Item -LiteralPath $FixtureParent).FullName
++$fixture = Join-Path $PSScriptRoot 'Test-FileIntelligence-SearchSession.py'
++@'
++from pathlib import Path
++from types import SimpleNamespace
++import runpy
++import sys
++import tempfile
++
++h = SimpleNamespace(**runpy.run_path(sys.argv[1]))
++exe, parent = map(Path, sys.argv[2:])
++h.fixture.check_parents(parent)
++with tempfile.TemporaryDirectory(prefix="dot05-search-", dir=parent) as tmp:
++    profile = Path(tmp)
++    store = profile / "ReflexCore" / "file-intelligence"
++    db = store / "index.sqlite3"
++    workspace = SimpleNamespace(profile=profile, active_workers=set())
++    with h.SearchSession(workspace, exe) as worker:
++        query = {"query_id": 1, "query": {"scope": 1, "generation": 1}}
++        worker.request(query)
++        h.expect_refusal(worker)
++        h.fixture.require(not (profile / "ReflexCore").exists(),
++                          "Searching an absent index created private storage")
++        store.mkdir(parents=True)
++        db.touch(exist_ok=False)
++        query["query_id"] = 2
++        worker.request(query)
++        h.expect_refusal(worker)
++        h.fixture.require(db.stat().st_size == 0 and list(store.iterdir()) == [db],
++                          "Searching an empty index initialized or extended it")
++print("PASS: stale search refused; absent and empty stores unchanged")
++'@ | py -3 -I -B - $fixture $exe $parent
++if ($LASTEXITCODE -ne 0) { throw "Dot05 search-store regression failed ($LASTEXITCODE)" }

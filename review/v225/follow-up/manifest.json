@@ -1,0 +1,103 @@
+{
+  "schema": "reflexcore.collaboration.dot-followup.v1",
+  "base_sha": "0f9a77323af183b7f49fe011ed78fc173322a0cd",
+  "public_main_overlap_sha": "b61e7d3273ed151e8b1f0dd7c70bccbb7b46bf6c",
+  "previous_handoff": "dot-20261220T140302Z-55271d",
+  "prepared_utc": "2026-12-20T14:25:24Z",
+  "worker_count": 6,
+  "parallel": true,
+  "native_windows_executed": false,
+  "git_push": false,
+  "new_patches": 0,
+  "workers": [
+    {
+      "id": "dot-v225-01",
+      "scope": "vision-oracle",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "test_outcome": "47 stream cuts modeled; 45 truncated",
+      "files": [
+        {
+          "name": "01.md",
+          "bytes": 5924,
+          "sha256": "42d99636d832df4f05389d0bdc824811e2db178f1fb0d12ac2b725a367acc9be"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-02",
+      "scope": "git-overlap",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "test_outcome": "all 3 exact patches forward-pass, reverse-fail; combined gate passed",
+      "files": [
+        {
+          "name": "02.md",
+          "bytes": 3015,
+          "sha256": "180104ee50e2cf7655e70552fd6268af490d5e26cd6d9cc7bf3b01664f459221"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-03",
+      "scope": "skills-recovery",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "test_outcome": "6 reduced effect/report sink cases passed",
+      "files": [
+        {
+          "name": "03.md",
+          "bytes": 3736,
+          "sha256": "8c29b8b5d582f83d3bb02a4057fca16569550d533779a440c24862656d0f9dfa"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-04",
+      "scope": "media-shelf",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "test_outcome": "137 assertions per arm, 7 baseline failures, 0 candidate",
+      "files": [
+        {
+          "name": "04.md",
+          "bytes": 5295,
+          "sha256": "dca92c59b537b36c8835b0b8314ff1f5fba364405ad19b2c9d26bffbb9d42a9a"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-05",
+      "scope": "file-intelligence-wal",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "test_outcome": "three cross-process Linux SQLite WAL runs passed",
+      "files": [
+        {
+          "name": "05.md",
+          "bytes": 6567,
+          "sha256": "b7253410f4f625c0fcf565c024b8ab5ca0ceadd61c9484ecbc028f15857234d3"
+        }
+      ]
+    },
+    {
+      "id": "dot-v225-06",
+      "scope": "batch-staging",
+      "model": "gpt-6.2-astra",
+      "reasoning_effort": "ultra",
+      "test_outcome": "10 Linux tmpfs staging contrasts passed",
+      "files": [
+        {
+          "name": "06.md",
+          "bytes": 4508,
+          "sha256": "4fb58b9a33817b4cc4534e52c1a606b1953bcc4564a23b71eae0d5e0e658cbaf"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "name": "SUMMARY.md",
+    "bytes": 3823,
+    "sha256": "4e89e673c6efda515f839322d587c448c04e11fa7805a0d05b69214aeea68c18"
+  }
+}

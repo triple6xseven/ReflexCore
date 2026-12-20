@@ -1,0 +1,149 @@
+Base: 0f9a77323af183b7f49fe011ed78fc173322a0cd
+
+diff --git a/src/browser_media/queue.rs b/src/browser_media/queue.rs
+index 81ff3b4..4dd359b 100644
+--- a/src/browser_media/queue.rs
++++ b/src/browser_media/queue.rs
+@@ -436,6 +436,9 @@ impl Queue {
+         let jobs = self.jobs.iter().enumerate().rev().map(|(i, j)| {
+             let stale = j.running() && !(if j.background { worker } else { manual });
+             let cancelling = j.background && j.cancelled && j.status == "downloading";
++            // A reopened journal can prove the file matches, not whether Stop
++            // preceded its publication. Retained selection refuses these rows.
++            let stopped_result = j.cancelled && j.status == "verified";
+             // Report the kind of approval, never the rule ID, page URL or
+             // destination. The format is the one approved for the output.
+             let channel = if j.rule.is_some() {
+@@ -451,9 +454,12 @@ impl Queue {
+                 "format": Format::from_path(&j.request.output).ok().map(Format::extension),
+                 "priority": j.priority, "position": positions[i],
+                 "name": j.request.output.file_name().and_then(|s| s.to_str()).unwrap_or("Image"),
+-                "status": if stale { "interrupted" } else if cancelling { "cancelling" } else { j.status.as_str() },
++                "status": if stale { "interrupted" } else if cancelling { "cancelling" }
++                    else if stopped_result { "unconfirmed" } else { j.status.as_str() },
+                 "reason": if stale { "Use Check interrupted to verify the result." }
+-                    else if cancelling { "Waiting for the worker to stop this download." } else { j.reason.as_str() },
++                    else if cancelling { "Waiting for the worker to stop this download." }
++                    else if stopped_result { "Image present after Stop; publication order is unknown. Inspect the destination before retrying." }
++                    else { j.reason.as_str() },
+                 "bytes": j.bytes, "width": j.request.width, "height": j.request.height
+             });
+             if !stale {
+@@ -590,6 +596,11 @@ pub(super) fn finish(journal: &Journal, id: &str, result: Checked<Reply>) -> Che
+     journal.with(true, |queue| {
+         let job = queue.job(id)?;
+         job.update(reply.status, reply.reason);
++        // Only a live, successfully published and independently rechecked
++        // image proves Stop arrived too late. Recovery cannot infer that.
++        if reply.status == "verified" {
++            job.cancelled = false;
++        }
+         if reply.bytes > 0 {
+             job.bytes = reply.bytes;
+             job.sha256.clone_from(&reply.sha256);
+diff --git a/src/browser_media/queue/tests.rs b/src/browser_media/queue/tests.rs
+index 0b54b50..d0104f7 100644
+--- a/src/browser_media/queue/tests.rs
++++ b/src/browser_media/queue/tests.rs
+@@ -233,3 +233,101 @@ fn verify_exact_publication_only_after_owner_loss() {
+         assert_eq!(fs::read(&state).unwrap(), blob);
+     }
+ }
++
++#[test]
++fn late_watch_stop_distinguishes_live_completion_from_recovery() {
++    // No HTTP, real profile, or Shelf collection. Use the same automatic-stop,
++    // seal, publication, readback and retained-selection paths as the worker.
++    for (publish_first, restart) in [(true, false), (true, true), (false, true)] {
++        let root = std::env::temp_dir().join(format!("rc-late-stop-{}", task_integrity::run_id()));
++        fs::create_dir(&root).unwrap();
++        let _owned = Fixture(root.clone());
++        let target = root.join("destination");
++        fs::create_dir(&target).unwrap();
++        let name = "approved.png";
++        let output = target.join(name);
++        let journal = Journal::at(&root).unwrap();
++        let mut job = Job::approve(
++            Request {
++                url: format!("http://127.0.0.1:8081/{name}"),
++                output: output.clone(),
++                width: 1,
++                height: 1,
++            },
++            true,
++        )
++        .unwrap();
++        job.rule = Some(task_integrity::run_id());
++        journal
++            .with(true, |q| {
++                q.add(job.clone())?;
++                q.job(&job.id)?.update("downloading", "");
++                Ok(())
++            })
++            .unwrap();
++        let bytes = sample(name);
++        let mut stage = scope::StagedFile::create(target.join("owned.partial")).unwrap();
++        stage.file.write_all(&bytes).unwrap();
++        stage.file.sync_all().unwrap();
++        let identity = scope::file_identity(&stage.file).unwrap();
++        let witness = Witness {
++            bytes: bytes.len() as u64,
++            sha256: format!("{:x}", Sha256::digest(&bytes)),
++        };
++        let (_tx, stop) = watch::channel(());
++        job.request
++            .check_image(witness.verify(&stage.path, identity).unwrap(), &stop)
++            .unwrap();
++        seal(&journal, &job.id, identity, &witness).unwrap();
++        if publish_first {
++            publish(&journal, &job.id, &mut stage, &output, &stop).unwrap();
++        }
++        journal
++            .with(true, |q| {
++                q.disable_automatic();
++                assert!(q.job(&job.id)?.cancelled);
++                Ok(())
++            })
++            .unwrap();
++        if !publish_first {
++            assert_eq!(
++                publish(&journal, &job.id, &mut stage, &output, &stop),
++                Err(CANCEL)
++            );
++        } else if !restart {
++            witness.verify(&output, identity).unwrap();
++            finish(&journal, &job.id, Ok(witness.reply("verified", ""))).unwrap();
++        }
++        drop(stage);
++        drop(journal);
++        let opened = Journal::at(&root).unwrap();
++        if restart {
++            opened
++                .with(true, |q| {
++                    q.recover();
++                    Ok(())
++                })
++                .unwrap();
++        }
++        let state = opened.with(false, |q| q.status(&opened, "")).unwrap();
++        let selection = MediaSelection {
++            id: job.id,
++            name: name.into(),
++            bytes: bytes.len() as u64,
++            width: 1,
++            height: 1,
++        };
++        if publish_first {
++            assert_eq!(fs::read(&output).unwrap(), bytes);
++        } else {
++            assert!(!output.exists());
++        }
++        if publish_first && !restart {
++            assert_eq!(state["jobs"][0]["status"], "verified");
++            assert_eq!(selection.retained(&root).unwrap().file, identity.parts());
++        } else {
++            assert_eq!(state["jobs"][0]["status"], "unconfirmed");
++            assert!(selection.retained(&root).is_err());
++        }
++    }
++}
