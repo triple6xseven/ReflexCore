@@ -92,11 +92,11 @@ pub(super) fn query(input: &[u8]) -> Result<Json> {
     let terms = normalize(&request.terms)?;
     let cancel = until_input_closes();
     let deadline = Instant::now() + PREVIEW_TIMEOUT;
-    let path = store::existing_path()?.ok_or("Index a folder before searching its contents")?;
-    let (_store_dir, _database_pin, mut db) = store::open_read_only(&path)?;
+    let mut reader =
+        store::Index::existing()?.ok_or("Index a folder before searching its contents")?;
     let stopped = Arc::clone(&cancel);
     let (scope, mut entries) = store::interruptible(
-        &mut db,
+        &mut reader.db,
         move || stopped.load(Ordering::Acquire) || Instant::now() >= deadline,
         |db| {
             let tx = db.transaction()?;
@@ -137,7 +137,7 @@ pub(super) fn query(input: &[u8]) -> Result<Json> {
         }
     }
     check_preview(&cancel, deadline)?;
-    let current = selected_scope(&db, &request)?;
+    let current = selected_scope(&reader.db, &request)?;
     if current.root_volume != scope.root_volume || current.root_file != scope.root_file {
         return Err("The selected indexed folder changed".into());
     }

@@ -308,7 +308,10 @@ pub(super) fn watch(
             let request = Scan {
                 root: PathBuf::from(&scope.root),
             };
-            match scan(db, request, private_dir, cancel, Some(&scope)) {
+            match request
+                .pin()
+                .and_then(|pinned| scan(db, pinned, private_dir, cancel, Some(&scope)))
+            {
                 Ok(updated) => {
                     scope = updated;
                     catch_up = false;

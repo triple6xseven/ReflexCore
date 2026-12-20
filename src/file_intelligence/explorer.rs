@@ -259,9 +259,8 @@ fn reveal(db: &mut Connection, request: &Reveal, stop: &AtomicBool) -> Result<&'
 pub(super) fn run(input: &[u8]) -> Result<()> {
     let request: Reveal = decode(input)?;
     let stop = until_input_closes();
-    let path = store::existing_path()?.ok_or("The selected index is unavailable.")?;
-    let (_parent, _pin, mut db) = store::open_read_only(&path)?;
-    let confirmation = reveal(&mut db, &request, &stop)?;
+    let mut reader = store::Index::required()?;
+    let confirmation = reveal(&mut reader.db, &request, &stop)?;
     println!(
         "{}",
         json!({
