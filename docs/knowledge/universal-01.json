@@ -234,19 +234,22 @@
       "component": "universal",
       "topic": "vision-frame-lifecycle",
       "kind": "contract",
-      "statement": "Project Oracle binds an explicitly selected visible client to its window, process birth and capture session. Present fresh frames only. Navigation and Stop clear the preview and release the owned helper.",
-      "rationale": "Seeing a desktop surface does not prove a private environment or grant input authority. WPF display and native World State evidence have separate readback contracts. Preserve the specialized source picker for existing game workflows.",
+      "statement": "Share Studio presentation between Oracle and ReflexVision. Bind one subscription and bitmap to each selected window session. Check client size for Oracle and retire queued work before releasing the helper.",
+      "rationale": "Reset and resize may precede either a fresh generation or a closed stream. Check both recovery and loss. Each viewer retains its own lifetime, source picker and authority. An observation cannot authorize input.",
       "reference": "docs/PROJECT-ORACLE.md",
-      "commit": "5aaf7b6a46c3b238a10c083815905206ee2e874c",
+      "commit": "b92a3607537387db62412f621ba3a7559e3ddee1",
       "dependencies": [
         "ui/ObservationWindows.cs",
         "ui/OracleView.cs",
-        "ui/VisionFrameDispatch.cs",
+        "ui/LocalPlayVision.cs",
+        "ui/VisionPreview.cs",
+        "ui/VisionPreview.Events.cs",
         "tools/ReflexVision-WindowSession.cs",
+        "tasks/vision/Lifecycle.cs",
         "tasks/OracleObservationFixture.cs"
       ],
       "created": "2026-12-14",
-      "validated": "2026-12-14"
+      "validated": "2026-12-20"
     },
     {
       "id": "vision-repaint-watermark-01",

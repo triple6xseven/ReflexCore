@@ -2,7 +2,7 @@
 
 ReflexVision provides a live preview for windowed Counter-Strike 1.6. The separately supervised Plant Drill controls a player in an isolated GoldSrc server.
 
-[Project Oracle](PROJECT-ORACLE.md) reuses the native helper for read-only observation of a selected application window. Its separate picker keeps the GoldSrc source list and control permissions unchanged.
+[Project Oracle](PROJECT-ORACLE.md) and the game preview use the same [Studio capture owner](../ui/VisionPreview.cs). Each start binds one selected window, process creation time, helper and dispatcher subscription. Only fresh pixels from that session reach its observer. Oracle checks the measured client dimensions before OCR. The game viewer can mirror its own bitmap to a detached window. The pickers, detectors and permissions remain independent.
 
 ## Codex limit note
 
@@ -67,6 +67,10 @@ Windows Graphics Capture requires Windows 10 version 1903 or later and Direct3D 
 Run `tasks/Test-ReflexVisionLifecycle.ps1` in Windows PowerShell for the generated packet and UI dispatch checks. Add `-IncludeDetector` on a configured PC for a held test worker. This verifies recovery without loading model weights. See the [Windows measurements](BENCHMARKS.md#reflexvision-frame-delivery).
 
 ### Perception findings
+
+The [Studio event handler](../ui/VisionPreview.Events.cs) checks Stop and terminal status even when a window stops repainting. A resize or graphics reset can recover within the session. If the stream closes during recovery, select a visible source again. Three seconds without a packet marks the helper unresponsive. A later generation always starts with a new bitmap.
+
+Sharing the presentation code keeps these rules consistent without introducing a global stream. Sharing the live helper between independently selected windows would also couple their Stop actions. The [packet fixture](../tasks/vision/Lifecycle.cs) checks generation changes while a consumer holds a frame and verifies a displayed pixel. It exercises no game input.
 
 The source baseline for these checks is `3f28978`. Experimental stages remain separate from the public installer.
 

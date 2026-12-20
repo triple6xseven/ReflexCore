@@ -39,6 +39,8 @@ Open **Studio → Project Oracle** in Beta 1 on a Windows desktop with Windows G
 6. For tiny bright labels such as **x27** or **82%**, try **Small counters**. It reads only marked quantities and percentages. Compare the boxes with the original picture. Turn the option off to see ordinary words and interruption hints again. Leave **Light on dark** off for normal dialog text.
 7. Choose **Stop observation** to clear the picture and release capture. Leaving the page, minimizing or closing Studio stops it too. Reselect a replaced window explicitly.
 
+Oracle uses the [ReflexVision preview](REFLEXVISION.md#selected-window-capture). If capture ends during a resize or graphics reset, restore the window, refresh the list and start again. A new session cannot receive frames or queued recognition callbacks from the previous one. Selecting a window here grants no control over it.
+
 Text recognition is optional. It uses the local Windows OCR language pack and the matching native runtime. A missing pack, unavailable worker or timeout leaves observation usable. Turn **Read text** off and on to retry. Check the source size and language if labels are missing. A label is an unverified reading. It never makes a button clickable or confirms a resource quantity.
 
 A hidden or minimized source can pause observation. A frame older than 650 ms clears the view even when the capture worker still responds. A completely static window can therefore produce an empty preview until it repaints. Window identity establishes the source of pixels. It says nothing about who operates the service behind that window.
