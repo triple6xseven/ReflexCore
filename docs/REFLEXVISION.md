@@ -4,6 +4,12 @@ ReflexVision provides a live preview for windowed Counter-Strike 1.6. The separa
 
 [Project Oracle](PROJECT-ORACLE.md) reuses the native helper for read-only observation of a selected application window. Its separate picker keeps the GoldSrc source list and control permissions unchanged.
 
+## Codex limit note
+
+The [opt-in Studio shortcut](STUDIO.md#keep-a-codex-reset-note) samples the visible lower-left corner of the foreground Codex desktop client at native screen resolution. At a 1280-pixel preview width, small timer digits could disappear. The shortcut instead prepares narrow profile, alert and usage strips for the existing [local label reader](../ui/WindowTextReader.cs). It checks the owning process, foreground, geometry, occlusion and final pixels before accepting the observation. No model or cloud service is required.
+
+[Timer matching](../ui/CodexUsage.cs) associates the tooltip with one of two visible rows. Account names must agree across readings. A displayed short-window clock can corroborate a relative timer to within one minute. A missing AM/PM marker alone cannot establish a deadline. An absolute time without a matching account and period is insufficient. No token, account switch, mailbox access, chat export or persistent screenshot is involved. [The note writer](../ui/CodexNote.cs) verifies the document again before replacement and checks the published bytes. Its scope is one existing local UTF-8 file of up to 64 KiB with up to 64 rows. No external client receives these observations.
+
 ## Optional Oracle text recognition
 
 **Read text** starts one local [Rust reader](../src/world/visual/labels.rs) when a fresh frame is available. Studio lends no window handles to OCR. The worker consumes pixels through a private pipe, uses the installed Windows recognition language and returns tentative readings in capture coordinates. **Light on dark** selects a high-contrast filter for bright lettering. The enlarged single-channel image is limited to four million pixels. Once a result is available, the preview checks that each region still has the same pixels. Title, image and reading data are excluded from operational logs.

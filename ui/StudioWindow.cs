@@ -82,6 +82,7 @@ public sealed partial class StudioWindow : Window
         motionSwitch.Put(animate);
         captionSwitch.Put(WidgetSettings.Bool(appearanceSettings, "themed_title_bar", true));
         LoadLiving(); LoadOperationalLog(); InitStudioButtons(); InitSurfaceStyles();
+        InitializeLimitNote();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
         var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory);
@@ -235,6 +236,7 @@ public sealed partial class StudioWindow : Window
         {
             gameX?.Stop();
             oracle?.Stop();
+            limitRequest?.Cancel();
             stopAgentSearch?.Invoke();
             stopFolderCheck?.Invoke();
             stopChromeHeading?.Invoke();

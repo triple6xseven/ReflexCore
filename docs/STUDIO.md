@@ -2,6 +2,17 @@
 
 On an enrolled private lab PC, **Runtime → [Strategy Games](PROJECT-ORACLE.md#strategy-games)** opens a field scan, one-attempt controls and local score history. The Game X adapter is excluded from public downloads.
 
+## Keep a Codex reset note
+
+1. Create an empty UTF-8 file named `ladno.txt` on your Windows Desktop. Keep it available locally. If Windows syncs your Desktop, the note may sync too.
+2. In **Agent → Codex limit note**, turn on **Ctrl + Alt**. You can minimize Studio.
+3. In the English Codex desktop app, show the usage menu in the lower left. Hover over **5-hour limit** or **Weekly limit** until **Resets in** appears. Leave the profile name visible. Tap **Ctrl + left Alt** together and release. Keep the menu still until the notice appears.
+4. Use **Open refreshed note** to recalculate the countdowns and open the file in Notepad. With the skill on, Studio also checks the note on startup and when its saved Notepad tab comes to the front. Tap the shortcut there to refresh again. If the editor shows an old copy, save your own edits and reopen it.
+
+A row is keyed by visible profile name and period. Identical display names share a row. **Checked** records the observation. **Updated** records the last calculation from the PC clock. A passed reset time does not prove that more usage is available. Plain text does not update by itself when Studio is closed.
+
+Keep your notes above or below the marked section. An unreadable timer, conflicting observation, changed window or damaged section stops the update. The reader needs both usage rows, a visible timer and the standard sidebar layout. Profile menus alone do not provide a timer. The skill is off by default. Turning it off leaves the note intact.
+
 ## Check a small folder
 
 Open **Agent → Try: Find largest files**. Choose **Browse…** or paste a local folder path, then choose **Check folder**. All files tied for the largest size are included. For empty files or duplicates, type a [supported request](HANDOFF-FOLDER.md#check-one-folder-without-a-model) into **Ask Reflex** and choose **Preview task**. This read-only check supports up to 16 direct files. No indexing, Ollama or network connection is required. [Windows Beta 1](WINDOWS-DOWNLOADS.md#first-tasks-in-beta-1) includes this shortcut.

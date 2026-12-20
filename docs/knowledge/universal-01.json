@@ -2,6 +2,23 @@
   "schema": 1,
   "records": [
     {
+      "id": "visible-limit-note-01",
+      "component": "universal",
+      "topic": "visible-limit-note",
+      "kind": "contract",
+      "statement": "Keep the original capture timestamp when sending narrow UI regions to the local label reader. Confirm the profile, period, clock and document separately before accepting a Codex reset note.",
+      "rationale": "A full preview lost small timer digits. A stronger contrast filter recovered the numbers but lost the profile. Pair distinct views using one foreground observation and refuse conflicting readings.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "a6fad247e3cab23b7501dca81fbc0a73030d8f8f",
+      "dependencies": [
+        "ui/WindowTextReader.cs",
+        "src/world/visual/labels.rs",
+        "tools/ReflexVision-WindowSession.cs"
+      ],
+      "created": "2026-12-19",
+      "validated": "2026-12-19"
+    },
+    {
       "id": "scout-meter-timing-01",
       "component": "universal",
       "topic": "scout-meter-timing",

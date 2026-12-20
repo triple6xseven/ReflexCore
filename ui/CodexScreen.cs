@@ -1,0 +1,151 @@
+using ReflexCore.Vision;
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace ReflexCore.Studio;
+
+// A single foreground observation. No global keyboard hook, clipboard access,
+// browser storage, Codex config, conversation search or background screen reads.
+internal static class CodexScreen
+{
+    [StructLayout(LayoutKind.Sequential)] struct Area { public int Left, Top, Right, Bottom; }
+    delegate bool Visit(IntPtr hwnd, IntPtr context);
+    [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int id);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Area rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit visitor, IntPtr ignored);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Area rect);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder title, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, uint flag, out int value, uint size);
+
+    internal static string App(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || GetWindowThreadProcessId(hwnd, out int id) == 0) return "";
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            return process.ProcessName.ToLowerInvariant();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { return ""; }
+    }
+
+    internal static bool NoteInFront(IntPtr hwnd)
+    {
+        var title = new StringBuilder(160);
+        if (GetWindowText(hwnd, title, title.Capacity) <= 0) return false;
+        string value = title.ToString();
+        return value.Equals("ladno.txt", StringComparison.OrdinalIgnoreCase) ||
+               value.StartsWith("ladno.txt - ", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool StillSelected(IntPtr hwnd, int pid) =>
+        GetForegroundWindow() == hwnd && GetWindowThreadProcessId(hwnd, out int id) != 0 && id == pid &&
+        IsWindowVisible(hwnd) && !IsIconic(hwnd);
+
+    // Refuse the whole observation when another visible top-level window
+    // covers the relevant region. Leave the user's focus and mouse in place.
+    static bool Clear(IntPtr hwnd, Rectangle region)
+    {
+        bool reached = false;
+        EnumWindows((other, _) =>
+        {
+            if (other == hwnd) { reached = true; return false; }
+            if (!IsWindowVisible(other) || IsIconic(other) || !GetWindowRect(other, out var r)) return true;
+            if (!region.IntersectsWith(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom))) return true;
+            return DwmGetWindowAttribute(other, 14, out int cloaked, 4) == 0 && cloaked != 0;
+        }, IntPtr.Zero);
+        return reached;
+    }
+
+    static Rectangle Locate(IntPtr hwnd, int pid)
+    {
+        if (!StillSelected(hwnd, pid) || !GetClientRect(hwnd, out var r)) throw new OperationCanceledException();
+        double scale = GetDpiForWindow(hwnd) / 96d;
+        if (scale < 1 || scale > 3) throw new InvalidDataException();
+        int w = (int)Math.Round(CodexUsage.Width * scale), h = (int)Math.Round(CodexUsage.Height * scale);
+        var origin = new Point(0, r.Bottom - h);
+        if (w > r.Right || h > r.Bottom || !ClientToScreen(hwnd, ref origin)) throw new InvalidDataException();
+        var area = new Rectangle(origin.X, origin.Y, w, h);
+        if (!System.Windows.Forms.Screen.FromRectangle(area).Bounds.Contains(area) || !Clear(hwnd, area))
+            throw new InvalidOperationException("Make the usage menu fully visible.");
+        return area;
+    }
+
+    static byte[] Capture(IntPtr hwnd, int pid, out Rectangle bounds)
+    {
+        IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try
+        {
+            bounds = Locate(hwnd, pid);
+            using var display = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(display))
+                g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
+            if (Locate(hwnd, pid) != bounds) throw new OperationCanceledException();
+            var size = new Size(CodexUsage.Width, CodexUsage.Height);
+            using var tile = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(tile))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                if (display.Size == size) g.DrawImageUnscaled(display, 0, 0);
+                else g.DrawImage(display, new Rectangle(Point.Empty, size));
+            }
+            var data = tile.LockBits(new Rectangle(Point.Empty, size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                if (data.Stride != size.Width * 4) throw new InvalidDataException();
+                var raw = new byte[data.Stride * size.Height];
+                Marshal.Copy(data.Scan0, raw, 0, raw.Length);
+                return raw;
+            }
+            finally { tile.UnlockBits(data); }
+        }
+        finally { if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
+    }
+
+    static bool SameRegions(byte[] a, byte[] b)
+    {
+        var first = CodexUsage.Tile(a, 0);
+        var last = CodexUsage.Tile(b, 0);
+        for (int i = 0; i < first.Length; i += 4)
+            if (Math.Abs(first[i] - last[i]) > 12) return false;
+        return true;
+    }
+
+    internal static async Task<CodexLimit> ReadAsync(string root, IntPtr window, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (App(window) is not ("codex" or "chatgpt") || GetWindowThreadProcessId(window, out int pid) == 0)
+            throw new OperationCanceledException();
+        using var owner = Process.GetProcessById(pid);
+        var started = owner.StartTime;
+        DateTimeOffset seen = DateTimeOffset.Now;
+        long timestamp = VisionFrameInfo.Now100ns();
+        var corner = Capture(window, pid, out var bounds);
+        var normal = await CodexUsage.RecognizeAsync(root, corner, timestamp, false, token).ConfigureAwait(false);
+        if (normal.Length != 2 || normal[0].Profile == null ||
+            !string.Equals(normal[0].Profile, normal[1].Profile, StringComparison.OrdinalIgnoreCase)) return null;
+        if (!StillSelected(window, pid)) throw new OperationCanceledException();
+        var contrast = await CodexUsage.RecognizeAsync(root, corner, timestamp, true, token).ConfigureAwait(false);
+        var result = CodexUsage.Agree(normal.Concat(contrast).ToArray(), seen);
+        if (result == null) return null;
+        token.ThrowIfCancellationRequested();
+        var latest = Capture(window, pid, out var finalBounds);
+        if (owner.HasExited || owner.StartTime != started || bounds != finalBounds || !SameRegions(corner, latest) ||
+            VisionFrameInfo.Now100ns() - timestamp > 10000000 || !StillSelected(window, pid)) throw new OperationCanceledException();
+        return result;
+    }
+}
