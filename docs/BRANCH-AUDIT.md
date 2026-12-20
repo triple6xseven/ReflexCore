@@ -1,5 +1,27 @@
 # Integration branch audit
 
+## December 20 integration review
+
+The protected baseline [b61e7d3](https://github.com/triple6xseven/ReflexCore/commit/b61e7d3273ed151e8b1f0dd7c70bccbb7b46bf6c) includes the [three runtime and tooling fixes](https://github.com/triple6xseven/ReflexCore/pull/263) and [shared Oracle and ReflexVision preview](https://github.com/triple6xseven/ReflexCore/pull/264). The preview shares frame delivery, expiry and recovery. Each selected window retains its own capture lifetime. Read-only inspection grants no control over that window.
+
+| Original work | Integration evidence |
+| --- | --- |
+| [Queue integrity](https://github.com/triple6xseven/ReflexCore/pull/1) | The first commit `8d8f227` was already reachable. The entire benchmark in `a9f2beb` matches `81050a7` and the baseline. Joining the histories leaves the tree unchanged. |
+| [Caption contours](https://github.com/triple6xseven/ReflexCore/pull/22) | Stable patch IDs match `f086638` to `be541c5` and `3e0c876` to `f6990d8`. The current shell resolves the only conflict. The tree is identical before and after the merge. |
+| [Studio rollout](https://github.com/triple6xseven/ReflexCore/pull/9) | The [original observations](STUDIO-LIVING.md#preset-suspension-observations) and three dated decisions are now discoverable. Each knowledge route identifies its record. |
+| [Resource admission study](ADAPTIVE-RESOURCE-POLICY-PREP.md) | The proposal from `c3a3928` records why the local preflight stopped. It introduces no model loading or execution path. |
+
+### Work kept separate
+
+- The GPU compositor in #21 conflicts with the motion clock, shell and caption ownership. Compare foreground behavior, fallback and resource use before replacing current rendering.
+- The lobby controls in #80 and #81 overlap newer actor and service lifetimes. Reconcile command ownership and stop behavior before any port. Keep draft server experiments separate.
+- The Deep and neural experiments need independent admission and outcome evidence. [The audit register](audit/FINDINGS.json) tracks unresolved provider termination and evaluation.
+- The subject matching prototype at `7c11509` keeps a model resident across queries. Review cancellation, expiry, resident memory and interaction with the existing compute budget before enabling reuse.
+
+The remaining sections record earlier snapshots. Their branch names, counts and release instructions belong to the baselines shown there.
+
+## Phase C branch audit
+
 Snapshot against the Phase C baseline `2b92bff`. Counts are unique non-equivalent patches / patch equivalents (git cherry), then commits ahead / behind. Local and tracking refs with identical heads share a row. Retained refs remain available for rollback.
 
 - `docs/reflexcore-1.0-blueprint`, `origin/docs/reflexcore-1.0-blueprint` — `756871d`, base `2b3fefd`, 2/0, 2/136. Publish the English ReflexCore 1.0 blueprint. Port the English blueprint only. Retain its historical guidance as an architectural target. Evidence: `docs/architecture/REFLEXCORE-1.0.md`.
@@ -64,7 +86,7 @@ The actor life-reset behavior from `8ab7f01` is selectively ported in `d817709`.
 
 An isolated C-drive copy of the owned GoldSrc lab compiled the current plugin and passed `tools/ReflexCore-CS16Lobby.ps1 -ProbeRound` on loopback. The fresh log confirmed both team assignments, more than 160 units of actor patrol and a `Target_Saved` terminal round. The round contained zero Reflex damage events and zero kills. This is one server-only run. Human-client menu interaction, dual-actor cancellation and the experimental learning policies were outside this run.
 
-## Current branch register
+## Branch register at a838405
 
 Base: `a83840591aa99be27a3d986552bb90711f4c7cb7`. Local and remote tracking refs are listed separately. The remote tracking refs reflect the fetched snapshot. See the reconciliation above for evidence behind selective integration and historical isolation. The closeout review branch is tracked by its PR.
 
