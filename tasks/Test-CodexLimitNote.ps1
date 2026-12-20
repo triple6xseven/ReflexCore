@@ -38,6 +38,30 @@ function Expect-Refusal([scriptblock]$action) {
     }
     Confirm-Case ($failed -and (Get-FileHash -LiteralPath $path).Hash -ceq $prior) 'Refusal changed the document'
 }
+# Expired synthetic samples fail before a provider starts. Supplying an invalid
+# runtime root also detects an unexpected attempt to read an expired image.
+$screen=$dll.GetType('ReflexCore.Studio.CodexScreen',$true)
+$stable=$screen.GetMethod('ReadStableAsync',$static)
+function Confirm-Expiry([bool]$changed,[bool]$focused,[int]$expected,[string]$reason) {
+    $counter=[int[]]@(0)
+    $readerType=$stable.GetParameters()[1].ParameterType
+    $frameType=$readerType.GetGenericArguments()[0]
+    $observation={
+        $counter[0]++
+        if ($counter[0] -gt 2) { throw 'Extra capture' }
+        $pixel=[byte[]]::new(580*398*4)
+        if ($changed -and $counter[0] -eq 2) { $pixel[(365*580+50)*4+1]=255 }
+        return [Activator]::CreateInstance($frameType,[object[]]@($pixel,$clock,[long]$counter[0]))
+    } -as $readerType
+    $same=[Func[bool]]{return $focused}
+    $result=$stable.Invoke($null,@($root,$observation,$same,[Threading.CancellationToken]::None))
+    $errorName=''
+    try { $null=$result.GetAwaiter().GetResult() } catch { $errorName=$_.Exception.GetBaseException().GetType().Name }
+    Confirm-Case ($counter[0] -eq $expected -and $errorName -ceq $reason) ('Expiry after '+$counter[0]+' frame(s) ended with '+$errorName)
+}
+Confirm-Expiry $false $true 2 'ExpiredFrameException'
+Confirm-Expiry $true $true 2 'OperationCanceledException'
+Confirm-Expiry $false $false 1 'OperationCanceledException'
 $keys = [Activator]::CreateInstance($chord,$true)
 function Poll-Key([long]$now,[bool]$down,[bool]$other=$false,[int]$window=1) {
     $chord.GetMethod('Poll',$instance).Invoke($keys,@([IntPtr]$window,$down,$down,$other,$now))
@@ -91,7 +115,7 @@ try {
     [IO.File]::WriteAllText($path,$text.Replace('0h 46m remaining','an operator edit'))
     Expect-Refusal { Write-Observation $null ($clock.AddHours(1)) }
     Confirm-Case (@(Get-ChildItem -LiteralPath $root -Force).Count -eq 1) 'No staging files'
-    'PASS. Shortcut, identity, timers, cancellation and scoped note refresh.'
+    'PASS. Shortcut, identity, timers, bounded reacquisition, cancellation and scoped note refresh.'
 }
 finally {
     if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }

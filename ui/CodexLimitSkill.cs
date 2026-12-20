@@ -184,6 +184,7 @@ public sealed partial class StudioWindow
                     "\"" + path + "\"") { UseShellExecute = false });
             }
         }
+        catch (CodexUsage.ExpiredFrameException) { message = "The menu took too long to read. Keep it visible and tap Ctrl + Alt again."; }
         catch (FormatException) { message = "Hover over a Codex limit until “Resets in” appears. Keep your profile name visible and tap Ctrl + Alt again."; }
         catch (FileNotFoundException) { message = "Create ladno.txt on the Desktop, then try again."; }
         catch (InvalidDataException) { message = "Check ladno.txt. Use a local UTF-8 file and keep your notes outside the ReflexCore block."; }

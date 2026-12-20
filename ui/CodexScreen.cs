@@ -132,20 +132,57 @@ internal static class CodexScreen
             throw new OperationCanceledException();
         using var owner = Process.GetProcessById(pid);
         var started = owner.StartTime;
-        DateTimeOffset seen = DateTimeOffset.Now;
-        long timestamp = VisionFrameInfo.Now100ns();
-        var corner = Capture(window, pid, out var bounds);
-        var normal = await CodexUsage.RecognizeAsync(root, corner, timestamp, false, token).ConfigureAwait(false);
-        if (normal.Length != 2 || normal[0].Profile == null ||
-            !string.Equals(normal[0].Profile, normal[1].Profile, StringComparison.OrdinalIgnoreCase)) return null;
-        if (!StillSelected(window, pid)) throw new OperationCanceledException();
-        var contrast = await CodexUsage.RecognizeAsync(root, corner, timestamp, true, token).ConfigureAwait(false);
-        var result = CodexUsage.Agree(normal.Concat(contrast).ToArray(), seen);
-        if (result == null) return null;
+        Rectangle? area = null;
+        bool Current() => !owner.HasExited && owner.StartTime == started && StillSelected(window, pid);
+        (byte[], DateTimeOffset, long) Observe()
+        {
+            if (!Current()) throw new OperationCanceledException();
+            var seen = DateTimeOffset.Now;
+            long stamp = VisionFrameInfo.Now100ns();
+            var pixels = Capture(window, pid, out var bounds);
+            if (area.HasValue && area.Value != bounds) throw new OperationCanceledException();
+            area = bounds;
+            return (pixels, seen, stamp);
+        }
+        return await ReadStableAsync(root, Observe, Current, token).ConfigureAwait(false);
+    }
+
+    // Only the foreground adapter supplies observations. Discard both OCR passes
+    // on expiry. A later frame may corroborate visibility, never extend the old stamp.
+    internal static async Task<CodexLimit> ReadStableAsync(string root,
+        Func<(byte[] Pixels, DateTimeOffset Seen, long Stamp)> observe, Func<bool> current, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
-        var latest = Capture(window, pid, out var finalBounds);
-        if (owner.HasExited || owner.StartTime != started || bounds != finalBounds || !SameRegions(corner, latest) ||
-            VisionFrameInfo.Now100ns() - timestamp > 10000000 || !StillSelected(window, pid)) throw new OperationCanceledException();
-        return result;
+        var first = observe();
+        var frame = first;
+        for (int attempt = 0; ; attempt++)
+        {
+            CodexUsage.Pass[] normal, contrast;
+            try
+            {
+                normal = await CodexUsage.RecognizeAsync(root, frame.Pixels, frame.Stamp, false, token).ConfigureAwait(false);
+                if (normal.Length != 2 || normal[0].Profile == null ||
+                    !string.Equals(normal[0].Profile, normal[1].Profile, StringComparison.OrdinalIgnoreCase)) return null;
+                if (!current()) throw new OperationCanceledException();
+                contrast = await CodexUsage.RecognizeAsync(root, frame.Pixels, frame.Stamp, true, token).ConfigureAwait(false);
+            }
+            catch (CodexUsage.ExpiredFrameException) when (attempt == 0)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!current()) throw new OperationCanceledException();
+                frame = observe();
+                if (frame.Stamp <= first.Stamp || !SameRegions(first.Pixels, frame.Pixels))
+                    throw new OperationCanceledException();
+                continue;
+            }
+
+            var result = CodexUsage.Agree(normal.Concat(contrast).ToArray(), frame.Seen);
+            if (result == null) return null;
+            token.ThrowIfCancellationRequested();
+            var latest = observe();
+            if (!SameRegions(first.Pixels, latest.Pixels) || !SameRegions(frame.Pixels, latest.Pixels) ||
+                VisionFrameInfo.Now100ns() - frame.Stamp > 10000000 || !current()) throw new OperationCanceledException();
+            return result;
+        }
     }
 }

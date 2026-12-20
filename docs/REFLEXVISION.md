@@ -8,6 +8,8 @@ ReflexVision provides a live preview for windowed Counter-Strike 1.6. The separa
 
 The [opt-in Studio shortcut](STUDIO.md#keep-a-codex-reset-note) samples the visible lower-left corner of the foreground Codex desktop client at native screen resolution. At a 1280-pixel preview width, small timer digits could disappear. The shortcut instead prepares narrow profile, alert and usage strips for the existing [local label reader](../ui/WindowTextReader.cs). It checks the owning process, foreground, geometry, occlusion and final pixels before accepting the observation. No model or cloud service is required.
 
+Each label request has the original 650 ms image lifetime. If a frame expires, the shortcut can take one new sample within the existing four-second request. It discards both earlier passes and checks the owner, focus, window area and the visible strips again. Any change beyond the pixel tolerance aborts that attempt. Profile or timer disagreements do not trigger recovery. Only a final stable result reaches the writer.
+
 [Timer matching](../ui/CodexUsage.cs) associates the tooltip with one of two visible rows. Account names must agree across readings. A displayed short-window clock can corroborate a relative timer to within one minute. A missing AM/PM marker alone cannot establish a deadline. An absolute time without a matching account and period is insufficient. No token, account switch, mailbox access, chat export or persistent screenshot is involved. [The note writer](../ui/CodexNote.cs) verifies the document again before replacement and checks the published bytes. Its scope is one existing local UTF-8 file of up to 64 KiB with up to 64 rows. No external client receives these observations.
 
 ## Optional Oracle text recognition

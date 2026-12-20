@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Can a slow first read recover a visible limit?
+
+The original reader on [a0a1c81](https://github.com/triple6xseven/ReflexCore/commit/a0a1c8119061304a27f1e7c3141c7e9c5b07f5eb) returned an incomplete reading after 659 ms on one Windows start. A separate read of the same operator-supplied image took 242 ms and matched a 170-minute timer. The frame lifetime was 650 ms in both cases.
+
+For a controlled recovery check, the [reader](../ui/CodexScreen.cs) received an initial sample marked 659 ms old, then fresh pixels and a separate confirmation. It matched the displayed profile, period and reset time using only the fresh observation. Changing a profile pixel on the second sample or a timer pixel at confirmation stopped the result. [Local checks](../tasks/Test-CodexLimitNote.ps1) also cover repeated expiry and focus loss. The old timestamp is injected in this check. These observations establish a recovery path only. They do not measure live shortcut reliability, account availability or a latency distribution.
+
 ## Can an isolated reader recover missed counters?
 
 On 16 December 2026 a single Windows host ran the current compact Windows reader and a test-only Rust classifier on identical generated 112 × 40 BGRA panels. Each panel contained one token. A success required exact spelling and all four bounds within two pixels of the visible ink. No expected rectangle or spelling went into either recognizer. The split in [the frozen protocol](../tasks/vision/counter-contract.json) separates training, development and held-out typefaces. Token strings recur across the last two splits.

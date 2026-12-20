@@ -6,7 +6,7 @@ On an enrolled private lab PC, **Runtime → [Strategy Games](PROJECT-ORACLE.md#
 
 1. Create an empty UTF-8 file named `ladno.txt` on your Windows Desktop. Keep it available locally. If Windows syncs your Desktop, the note may sync too.
 2. In **Agent → Codex limit note**, turn on **Ctrl + Alt**. You can minimize Studio.
-3. In the English Codex desktop app, show the usage menu in the lower left. Hover over **5-hour limit** or **Weekly limit** until **Resets in** appears. Leave the profile name visible. Tap **Ctrl + left Alt** together and release. Keep the menu still until the notice appears.
+3. In the English Codex desktop app, show the usage menu in the lower left. Hover over **5-hour limit** or **Weekly limit** until **Resets in** appears. Leave the profile name visible. Tap **Ctrl + left Alt** together and release. Keep the menu still until the notice appears. On a slow start Studio can take one fresh reading. If it times out again, leave the menu open and repeat the shortcut.
 4. Use **Open refreshed note** to recalculate the countdowns and open the file in Notepad. With the skill on, Studio also checks the note on startup and when its saved Notepad tab comes to the front. Tap the shortcut there to refresh again. If the editor shows an old copy, save your own edits and reopen it.
 
 A row is keyed by visible profile name and period. Identical display names share a row. **Checked** records the observation. **Updated** records the last calculation from the PC clock. A passed reset time does not prove that more usage is available. Plain text does not update by itself when Studio is closed.
