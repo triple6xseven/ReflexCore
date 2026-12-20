@@ -48,12 +48,13 @@ function fixture(i, kind) {
     (kind === "incomplete" ? '<i></i>'.repeat(1210) : '') + visible.join('');
   return { html, goal: label, target };
 }
-function pathFixture() {
+function pathFixture(ambiguous = false) {
   const section = "Atlas " + seed.toString(36);
   const child = "Dispatch " + (seed ^ 1779033703).toString(36);
   const grandchild = "Permit " + (seed ^ 1013904223).toString(36);
   return {
-    goal: section, child, grandchild, expectedWrites: ["main-atlas", "dispatch", "permit"],
+    goal: section, child, grandchild,
+    expectedWrites: ambiguous ? ["main-atlas"] : ["main-atlas", "dispatch", "permit"],
     html: '<!doctype html><meta charset=utf-8><title>Local path</title><h1>Local map</h1>' +
       '<details id="decoy-atlas" open><summary>Unrelated atlas</summary>' +
       '<details id="decoy-dispatch"><summary>' + child + '</summary>Not the selected path</details>' +
@@ -61,7 +62,8 @@ function pathFixture() {
       '<article><details id="main-atlas"><summary><span>' + section + '</span></summary>' +
       '<section><details id="dispatch"><summary>' + child + '</summary>' +
       '<div><details id="permit"><summary>' + grandchild + '</summary>Local note</details></div>' +
-      '</details></section></details></article>',
+      '</details></section>' + (ambiguous ? '<details id="same-parent-duplicate"><summary>' + child +
+        '</summary>Ambiguous under the chosen parent</details>' : '') + '</details></article>',
   };
 }
 // These observers are test-only. Oracle keys are not arguments to any production function.
@@ -145,11 +147,29 @@ function connect(child) {
     });
   });
 }
+async function retireBrowser(child, send) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, "exit").then(() => true, () => false);
+  const wait = ms => Promise.race([exited, sleep(ms, false, { ref: false })]);
+  if (send) {
+    // Pipe closure can race the Browser.close reply; the exit, not the reply, is decisive.
+    void send("Browser.close").catch(() => {});
+    if (await wait(2500)) return;
+  }
+  child.kill();
+  if (await wait(1500)) return;
+  child.kill("SIGKILL");
+  if (await wait(1500)) return;
+  for (const stream of child.stdio) stream?.destroy();
+  child.unref();
+  throw Error("The owned Chrome process could not be retired; leaving its isolated profile untouched");
+}
+
 async function browserRun() {
   const binary = process.env.REFLEXCORE_CHROME_EXECUTABLE;
   assert.ok(binary, "Set REFLEXCORE_CHROME_EXECUTABLE to a modern full Chrome for Testing executable");
   const fixtures = [...scenarios.map((kind, i) => ({ kind, ...fixture(i, kind) })),
-    { kind: "opened_path", ...pathFixture() }];
+    { kind: "opened_path", ...pathFixture() }, { kind: "partial_path", ...pathFixture(true) }];
   const server = createServer((req, res) => {
     const i = /^\/case-(\d+)$/u.exec(req.url)?.[1];
     if (i === undefined || !fixtures[i]) { res.writeHead(404); res.end(); return; }
@@ -158,7 +178,7 @@ async function browserRun() {
     res.end(fixtures[i].html);
   });
   const dir = await mkdtemp(join(tmpdir(), "reflex-disclosure-"));
-  let child;
+  let child, send, runError;
   try {
     server.listen(0, "127.0.0.1"); await once(server, "listening");
     const origin = "http://127.0.0.1:" + server.address().port;
@@ -168,7 +188,7 @@ async function browserRun() {
         HOME: dir, XDG_CONFIG_HOME: join(dir, "config"), XDG_CACHE_HOME: join(dir, "cache"),
       } : {}) }, stdio: ["ignore", "ignore", "inherit", "pipe", "pipe"] });
     await once(child, "spawn");
-    const send = connect(child);
+    send = connect(child);
     summary.browser = (await send("Browser.getVersion")).product;
     const { id } = await send("Extensions.loadUnpacked", { path: extensionPath });
     const { key } = JSON.parse(await readFile(join(extensionPath, "manifest.json"), "utf8"));
@@ -183,6 +203,18 @@ async function browserRun() {
         return out.result.value;
       };
     }
+    const popupUrl = "chrome-extension://" + id + "/popup.html";
+    // Reaching the popup URL as a regular tab must not stand in for the toolbar grant.
+    const { targetId: unboundId } = await send("Target.createTarget", { url: popupUrl });
+    const evalUnbound = await attach(unboundId);
+    await until(() => evalUnbound("document.querySelector('#status')?.textContent === " +
+      "'Open ReflexCore Local Page from the Chrome toolbar.'"), "refusal on unbound popup tab");
+    assert.equal(await evalUnbound("document.querySelector('#results').hidden && " +
+      "document.querySelector('#disclosure-run').disabled"), true);
+    await send("Target.closeTarget", { targetId: unboundId });
+    await until(async () => !(await targets()).some(t => t.url === popupUrl), "unbound popup tab closure");
+    summary.unboundPopupRefused = true;
+
     for (const [i, { kind, goal, child, grandchild, target, expectedWrites }] of fixtures.entries()) {
       const url = origin + "/case-" + i;
       const { targetId } = await send("Target.createTarget", { url });
@@ -194,10 +226,10 @@ async function browserRun() {
       await send("Target.activateTarget", { targetId });
       const tab = await until(async () => (await targets()).find(t => t.type === "tab" && t.url === url), "active tab");
       await send("Extensions.triggerAction", { id, targetId: tab.targetId });
-      const popup = await until(async () => (await targets()).find(t => t.url === "chrome-extension://" + id + "/popup.html"), "popup");
+      const popup = await until(async () => (await targets()).find(t => t.url === popupUrl), "popup");
       const evalPopup = await attach(popup.targetId);
       await until(() => evalPopup("document.querySelector('#disclosure-goal')?.offsetWidth > 0 && !document.querySelector('#disclosure-run').disabled"), "ready controls");
-      if (kind === "opened_path") {
+      if (kind === "opened_path" || kind === "partial_path") {
         await evalPopup(`const mode = document.querySelector('#disclosure-mode'); mode.value = 'nested';
           mode.dispatchEvent(new Event('change'));
           document.querySelector('#disclosure-child').value = ${JSON.stringify(child)};
@@ -210,26 +242,37 @@ async function browserRun() {
         const msg = await evalPopup("document.querySelector('#disclosure-status').textContent");
         return msg && !msg.includes("…") && msg;
       }, "completion receipt");
-      assert.equal(status, kind === "opened_path" ? "Verified all 3 sections in the path." : receipts[kind],
-        "case " + i + " (" + kind + ")");
+      const expectedStatus = kind === "opened_path" ? "Verified all 3 sections in the path." :
+        kind === "partial_path" ? "Verified 1 of 3 sections. More than one section has the next label. " +
+          "Sections may have opened; no changes were undone." : receipts[kind];
+      assert.equal(status, expectedStatus, "case " + i + " (" + kind + ")");
       verify(before, await get(), await evalPage("testChanges"), await evalPage("testTouches"),
         expectedWrites ?? (kind === "opened" ? [target] : []));
       summary.results.push({ i, kind, status });
-      await send("Target.closeTarget", { targetId: popup.targetId }); await send("Target.closeTarget", { targetId });
+      await send("Target.closeTarget", { targetId: popup.targetId });
+      await until(async () => !(await targets()).some(t => t.url === popupUrl), "toolbar popup closure");
+      await send("Target.closeTarget", { targetId });
     }
+  } catch (error) {
+    runError = error;
+    throw error;
   } finally {
-    if (child?.pid && child.exitCode === null && child.signalCode === null) {
-      const exited = once(child, "exit"); child.kill(); await exited;
-    }
     server.closeAllConnections(); server.close();
-    await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    try {
+      await retireBrowser(child, send);
+      await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch (error) {
+      if (!runError) throw error;
+      console.error("Chrome test cleanup:", error.message);
+    }
   }
 }
 try {
   if (dom) await simulated(); else await browserRun();
   console.log(JSON.stringify({ ...summary, verifiedOpen: summary.results.filter(r => r.kind === "opened").length,
     verifiedOpenPaths: summary.results.filter(r => r.kind === "opened_path").length,
-    verifiedNoMutation: summary.results.filter(r => !["opened", "opened_path"].includes(r.kind)).length }, null, 2));
+    verifiedPartialPaths: summary.results.filter(r => r.kind === "partial_path").length,
+    verifiedNoMutation: summary.results.filter(r => !["opened", "opened_path", "partial_path"].includes(r.kind)).length }, null, 2));
 } catch (error) {
   console.error(JSON.stringify({ ...summary, error: error.message })); process.exitCode = 1;
 }

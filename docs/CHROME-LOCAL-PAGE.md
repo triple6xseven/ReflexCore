@@ -329,3 +329,11 @@ For generated two- and three-level fixtures, use the same test dependency and
 run `node tasks/Test-ChromeDisclosurePath.mjs --seed=17041`. It reproduces
 positive paths, partial outcomes, changes between steps and conflicting labels
 without treating simulated layout as real Chrome evidence.
+
+The separate Chrome qualification workflow is scoped to the
+`dot/browser-chrome-qualification` branch. It runs the owned fixtures in a
+disposable Chrome profile on a hosted Windows runner, with an independently
+pinned Chrome for Testing download. A successful result requires the real
+toolbar invocation and an independent DOM readback. A passing simulated run,
+a browser that never reached the toolbar, or success in a different Windows
+workflow is not a browser qualification.
