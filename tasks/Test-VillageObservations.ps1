@@ -7,6 +7,31 @@ function Section([string]$from, [string]$until) {
     if ($a -lt 0 -or $b -le $a) { throw "Missing reader boundary $from" }
     $source.Substring($a, $b - $a)
 }
+
+# A stale focus in the last unresponsive-app report must never identify the live app.
+. ([scriptblock]::Create((Section 'function Test-CurrentDisplay' 'function Confirm-Private')))
+$heading = 'WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)'
+$display = '  Display: mDisplayId=0'
+$focus = '  mCurrentFocus=Window{f042 u0 lab.sample/.View}'
+$expected = 'lab\.sample/\.View'
+$valid = @($heading, $display, $focus)
+if (!(Test-CurrentDisplay $valid $expected)) { throw 'Refused a current foreground window' }
+foreach ($bad in @(
+    @('WINDOW MANAGER LAST ANR (dumpsys window lastanr)', $heading, $display, $focus, $heading, $display, $focus),
+    @($heading, $display, $focus, 'WINDOW MANAGER WINDOWS (dumpsys window windows)'),
+    @($heading, $display, $focus, $focus),
+    @($heading, $display, $focus, '  mCurrentFocus=null'),
+    @($heading, $display, $focus, $focus.Replace('lab.sample','other.app')),
+    @($heading, $display, $focus, '  Display: mDisplayId=1'),
+    @($heading, '  Display: mDisplayId=1', $focus),
+    @($heading, $display, $focus.Replace('u0','u1')),
+    @($heading, $display, $focus.Replace('View','ViewExtra')),
+    @($heading, $focus, $display),
+    @($heading, $display)
+)) {
+    if (Test-CurrentDisplay $bad $expected) { throw 'Ambiguous, missing or historical focus admitted' }
+}
+
 $hud = Section 'public sealed class PracticeHud' 'public class ReadOnlyCapture'
 $field = Section 'public static int[] Stationary(' 'public int[] Outcome('
 Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field }"
