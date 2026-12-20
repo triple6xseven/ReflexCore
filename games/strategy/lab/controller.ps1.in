@@ -3108,41 +3108,65 @@ function Read-PushWindow {
 
 # A single joint observation. The survey matches a portrait and checks the
 # other three anchors even if the opening troops are now grayed out.
-function Read-Vanguard([int]$lane) {
+function Read-Vanguard([int]$lane,[bool]$reconsider=$false) {
  New-Observation
  Check-PrivateField
  $reading=Read-Survey 12
  $at=$battle.clock.ElapsedMilliseconds
  if($reading.corridors.Count -ne $battle.plan.plan.Count -or $reading.seq -ne $report.seq){throw 'Unbound hero survey'}
- $path=$reading.corridors[$lane-1]
- if($path.Count -ne 3){throw 'Missing approach'}
- foreach($n in @($reading.stance,$reading.x,$reading.y,$path[0],$path[1],$path[2])){
+ foreach($n in @($reading.stance,$reading.issue,$reading.x,$reading.y,$reading.alternate)){
     if($n -isnot [int] -and $n -isnot [long]){throw 'Invalid hero reading'}
  }
- if($reading.stance -notin 0,1,2,3,4 -or $path[0] -notin 0,1,2,3,4 -or
-    $path[2] -notin 0,1,2 -or ($path[0] -eq 3 -and $path[1] -ne 74) -or
-    $path[1] -notin 0,12,34,56,74 -or ($path[0] -eq 4 -and $path[1] -notin 12,34,56) -or
+ if($reading.stance -notin 0,1,2,3,4 -or $reading.issue -notin 0,1,2,3,4,5 -or
+    ($reading.stance -eq 0) -ne ($reading.issue -ne 0) -or
+    $reading.alternate -lt 0 -or $reading.alternate -gt $reading.corridors.Count -or
     ($reading.stance -and ($reading.x -lt 20 -or $reading.x -gt 940 -or
      $reading.y -lt 464 -or $reading.y -ge 528))){throw 'Invalid hero survey'}
+ foreach($view in $reading.corridors){
+    if($view -isnot [array] -or $view.Count -ne 3){throw 'Missing approach'}
+    foreach($n in $view){if($n -isnot [int] -and $n -isnot [long]){throw 'Invalid approach'}}
+    if($view[0] -notin 0,1,2,3,4 -or $view[2] -notin 0,1,2 -or
+       $view[1] -notin 0,12,34,56,74 -or ($view[0] -eq 3 -and $view[1] -ne 74) -or
+       ($view[0] -eq 4 -and $view[1] -notin 12,34,56)){throw 'Invalid approach'}
+ }
+ $path=$reading.corridors[$lane-1]
+ # The reserve front may fade during support. Only a separate, measured
+ # front can replace it. A selected card is always tied to its first lane.
+ if($reconsider -and $path[0] -in 0,1,2 -and $reading.alternate){
+    $other=$reading.corridors[$reading.alternate-1]
+    if($other[0] -ne 4 -or $other[1] -notin 34,56){throw 'Missing alternate front'}
+    $lane=[int]$reading.alternate
+    $path=$other
+ }
  Observe-VillageDamage
- return @{state=$reading.stance;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
+ return @{state=$reading.stance;issue=$reading.issue;lane=$lane;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
 }
 
 # Two consecutive agreements before selection and two new ones after it.
 # A quiet boundary alone is not a reason to commit. A stale prediction
 # cannot be used if the group retreats or the entry becomes busy.
-function Get-VanguardWindow([int]$lane,$selected) {
+function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
  $prior=$null
+ $misses=$streak=0
  $reason=if($selected){8}else{3}
  $start=$battle.clock.ElapsedMilliseconds
  for($k=0;$k -lt 14;$k++){
     if($k -and $cancel.WaitOne(85)){Check-Stop}
-    $v=Read-Vanguard $lane
+    $v=Read-Vanguard $lane ($reconsider -and !$selected)
     $now=$battle.clock.ElapsedMilliseconds
     if($now-$start -gt 1800 -or $now -gt 96000){return @{reason=9}}
     if($v.state -eq 4){return @{reason=10}}
     if($v.state -eq 3){return @{reason=2}}
-    if(!$v.state -or (!$selected -and $v.state -ne 1)){return @{reason=1}}
+    if(!$v.state){
+       $reason=11+$v.issue
+       # Recover only a missing neighbor while the target itself is ready.
+       # This consumes the original window and never retries a selection.
+       if(!$selected -and $v.issue -eq 1 -and $misses -lt 2){
+          $misses++;$prior=$null;continue
+       }
+       return @{reason=$reason}
+    }
+    if(!$selected -and $v.state -ne 1){return @{reason=1}}
     if($selected -and ([Math]::Abs($selected.x-$v.x) -gt 5 -or $v.seq -le $selected.seq)){
        return @{reason=7}
     }
@@ -3156,10 +3180,11 @@ function Get-VanguardWindow([int]$lane,$selected) {
     if($now-$v.at -gt 450 -or !$battle.sameMeter -or $battle.damage -lt 0 -or $battle.damage -ge 100){
        $prior=$null;$reason=11;continue
     }
-    if($prior -and $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
+    if($prior -and $v.lane -eq $prior.lane -and $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
        $v.side -eq $prior.side -and $v.depth -eq $prior.depth -and [Math]::Abs($v.x-$prior.x) -le 4){
-       return @{reason=0;card=$v}
-    }
+       $streak++
+       if($v.lane -eq $lane -or $streak -ge 3){return @{reason=0;card=$v}}
+    }else{$streak=1}
     $prior=$v;$reason=7
  }
  return @{reason=$reason}
@@ -3201,6 +3226,12 @@ function Observe-Vanguard([int]$lane,$sent) {
  Emit ('follow '+$lane+' '+$effect+' '+[int]$muted)
 }
 
+function Report-Vanguard([int]$lane,[int]$reason,[int]$original) {
+ # Keep the original receipt for unchanged decisions. A redirect or a
+ # detailed hold also carries the lane that Studio saw before support.
+ $detail=if($lane -ne $original -or $reason -gt 11){" $original"}else{''}
+ Emit "vanguard $lane $reason$detail"
+}
 function Send-Vanguard($decision,[int]$available) {
  $lane=[int]$decision.lane
  if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count -or $decision.kind -notin 1,2 -or
@@ -3215,13 +3246,18 @@ function Send-Vanguard($decision,[int]$available) {
  $phase.state=32
  Confirm-Private
  Check-Peer
- $ready=Get-VanguardWindow $lane $null
- if($ready.reason){Emit ("vanguard $lane "+$ready.reason);return}
+ $ready=Get-VanguardWindow $lane $null ($decision.kind -eq 1)
+ if($ready.reason){Report-Vanguard $lane $ready.reason $lane;return}
+ if($ready.card.lane -ne $lane){
+    $lane=$ready.card.lane
+    $entry=$battle.plan.plan[$lane-1]
+    if($entry.Count -ne 3){throw 'Missing alternate entry'}
+ }
  Send-PrivateChoice $ready.card.x $ready.card.y $true
  $selected=Get-VanguardWindow $lane $ready.card
- if($selected.reason){Emit ("vanguard $lane "+$selected.reason);return}
+ if($selected.reason){Report-Vanguard $lane $selected.reason $decision.lane;return}
  Send-PrivateChoice $entry[0] $entry[1] $false
- Emit "vanguard $lane 0"
+ Report-Vanguard $lane 0 $decision.lane
  Observe-Vanguard $lane $selected.card
 }
 function Send-AirColumn {

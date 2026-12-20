@@ -17,7 +17,7 @@ internal sealed class VillageContract
     int air, reported, pulses;
     int tracking, nextHero;
     int vanguardLane, followLane, finishMode;
-    bool assessed;
+    bool assessed, canRedirect;
     static readonly int[] HeroOrder = { 2, 1, 4, 3 };
 
     // Live overlay only. A reduced card count proves consumption. It
@@ -150,6 +150,7 @@ internal sealed class VillageContract
                 // Version 1 receipts are still readable from the previous signed controller.
                 nextHero = v[2] == 1 ? 1 : 0;
                 vanguardLane = v[2] == 2 ? v[0] : 0;
+                canRedirect = vanguardLane > 0 && v[1] == 1;
                 string hold = v[2] == 0 ? " · Hero group unconfirmed, hold" : "";
                 return Event(v[1] switch
                 {
@@ -159,14 +160,19 @@ internal sealed class VillageContract
                 });
             case "vanguard" when request != null && !watching && vanguardLane > 0 &&
                 (reported & 16) != 0 && (reported & 4) == 0 &&
-                Args(groups, 11) && v[0] == vanguardLane:
+                (Args(groups, 11) && v[0] == vanguardLane ||
+                 Args(groups, 16, groups) && v[2] == vanguardLane && v[0] > 0 &&
+                 (v[0] == vanguardLane ? v[1] > 11 : canRedirect)):
+                string approach = v[0] != vanguardLane
+                    ? $"Entry {v[2]} → {v[0]} · Clearer route"
+                    : $"Entry {v[0]}";
                 vanguardLane = 0;
                 if (v[1] == 0)
                 {
                     followLane = v[0];
-                    return Event($"Hero order · Entry {v[0]} · Quiet edge, motion inside");
+                    return Event($"Hero order · {approach} · Quiet edge, motion inside");
                 }
-                return Event($"Hero held · Entry {v[0]} · " + (v[1] switch
+                return Event($"Hero held · {approach} · " + (v[1] switch
                 {
                     1 => "Portrait or readiness unclear",
                     2 => "Health already visible",
@@ -178,6 +184,11 @@ internal sealed class VillageContract
                     8 => "Selection unclear · No retry",
                     9 => "Time or input limit",
                     10 => "Dimmed card with health · No ability input",
+                    12 => "Neighboring cards no longer match",
+                    13 => "Tracked portrait changed",
+                    14 => "Possible short health bar",
+                    15 => "Selection outline unclear",
+                    16 => "Cannot isolate one ready card",
                     _ => "Damage reading unstable"
                 }));
             case "follow" when request != null && !watching && followLane > 0 &&

@@ -107,6 +107,8 @@
         "games/strategy/lab/vanguard.rs",
         "games/strategy/lab/controller.ps1.in",
         "hero decision",
+        "Get-VanguardWindow",
+        "hero redirect",
         "archers",
         "hero follow-up",
         "GX-05",

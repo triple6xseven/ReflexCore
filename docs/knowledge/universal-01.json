@@ -114,10 +114,10 @@
       "component": "universal",
       "topic": "strategy-observation",
       "kind": "decision",
-      "statement": "A single private hero request compares the current boundary with motion inside the same approach before and after selection. A stable health strip can support deployment. A lateral switch, damage rise or issued order cannot establish the expected advance.",
-      "rationale": "The formation can move while healing is considered. Match a fresh portrait and the same side of the entry again, then keep the follow-up separate from the final score. Do not retry an uncertain release or infer an ability or pet from location.",
+      "statement": "After support, an advancing group may change entry before hero selection. Require one distinct active approach and three matching readings. Selection locks that route. Hold on a changed portrait, possible health bar or ambiguous outline.",
+      "rationale": "A missing neighbor can recover before selection. A second selection might spend an ability. Recheck the chosen side and the health strip independently of the damage meter. Skins preclude assuming an identity or equipment.",
       "reference": "docs/PROJECT-ORACLE.md",
-      "commit": "960bfbd96328f64e6c474cd5f5fd46150fe16893",
+      "commit": "32ab7ef124d4b6c22b5520cf362965499fa3744e",
       "dependencies": [
         "ui/GameXProfile.cs",
         "ui/VillageContract.cs",

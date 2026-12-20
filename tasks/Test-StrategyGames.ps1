@@ -132,6 +132,29 @@ foreach($bad in 'aid 2 0 0 0 0 2','aid 2 1 1 0 7 7','aid 2 0 0 0 7 2','aid 2 0 1
 Send-Receipt $guard 'aid 2 0 0 0 7 7'|Out-Null
 Assert-Rejection { Send-Receipt $guard 'aid 2 1' }
 Send-Receipt $guard 'monitor'|Out-Null
+# Live-only changes must name the initial entry. A fallback from a flat
+# meter cannot switch back to the lane that was deliberately left behind.
+foreach($kind in 1,2){
+    $recheck=New-VillageRequest
+    foreach($y in 0..15){Send-Receipt $recheck "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+    foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9',"push 2 $kind 2",'aid 4 1'){
+        Send-Receipt $recheck $part|Out-Null
+    }
+    foreach($bad in 'vanguard 1 0 1','vanguard 0 0 2','vanguard 2 0 2','vanguard 1 17 2','vanguard 2 12 1'){
+        Assert-Rejection {Send-Receipt $recheck $bad}
+    }
+    if($kind -eq 1){
+        $update=Send-Receipt $recheck 'vanguard 1 0 2'
+        if($event.GetField('Text',$instance).GetValue($update) -notlike '*Entry 2*1*'){throw 'Missing changed entry'}
+        Assert-Rejection {Send-Receipt $recheck 'follow 2 2 0'}
+        Send-Receipt $recheck 'follow 1 2 0'|Out-Null
+    }else{
+        Assert-Rejection {Send-Receipt $recheck 'vanguard 1 0 2'}
+        $update=Send-Receipt $recheck 'vanguard 2 14 2'
+        if($event.GetField('Text',$instance).GetValue($update) -notlike '*health bar*'){throw 'Missing hold detail'}
+        Assert-Rejection {Send-Receipt $recheck 'follow 2 2 0'}
+    }
+}
 $back=New-VillageRequest
 foreach($y in 0..15){Send-Receipt $back "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
 foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9','push 2 1 2','aid 4 1','vanguard 2 0','follow 2 4 1'){
