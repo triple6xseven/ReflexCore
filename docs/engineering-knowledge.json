@@ -103,10 +103,15 @@
         "ui/GameXView.cs",
         "ui/GameXProfile.cs",
         "ui/PracticeRecord.cs",
-        "tasks/Test-StrategyGames.ps1"
+        "tasks/Test-StrategyGames.ps1",
+        "games/strategy/lab/vanguard.rs",
+        "games/strategy/lab/controller.ps1.in",
+        "hero decision",
+        "ui/VillageContract.cs"
       ],
       "record_ids": [
-        "strategy-games-results-01"
+        "strategy-games-results-01",
+        "village-hero-decision-01"
       ]
     },
     {
