@@ -21,6 +21,8 @@ use windows::{
     },
 };
 
+// Standalone FIDX also mounts this shared source with #[path].
+#[path = "local_files/output.rs"]
 mod output;
 pub(crate) use output::OutputStage;
 

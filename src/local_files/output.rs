@@ -118,14 +118,51 @@ mod tests {
     use std::{
         fs,
         io::{Read, Write},
+        os::windows::fs::MetadataExt,
+        path::PathBuf,
         process::{Command, Stdio},
-        time::{Duration, Instant},
+        sync::atomic::{AtomicU64, Ordering},
+        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
 
     const CHILD: &str = "REFLEXCORE_BATCH_STAGE_TEST";
     const TEMP: &str = "stage.partial";
     const RESULT: &str = "result.png";
     const DATA: &[u8] = b"sealed bytes";
+    static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
+
+    // Both crates run these fixtures without depending on the app's modules.
+    fn fixture_root() -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let pid = std::process::id();
+        let sequence = NEXT_ROOT.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!("reflex-output-{stamp:032x}{pid:08x}{sequence:016x}"))
+    }
+
+    fn ordinary_single_link(file: &File) -> io::Result<bool> {
+        use ::windows::Win32::Storage::FileSystem::{
+            FileStandardInfo, GetFileInformationByHandleEx, FILE_STANDARD_INFO,
+        };
+        const UNSAFE_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.file_attributes() & UNSAFE_ATTRIBUTES != 0 {
+            return Ok(false);
+        }
+        let mut info = FILE_STANDARD_INFO::default();
+        unsafe {
+            GetFileInformationByHandleEx(
+                HANDLE(file.as_raw_handle()),
+                FileStandardInfo,
+                std::ptr::from_mut(&mut info).cast(),
+                size_of::<FILE_STANDARD_INFO>() as u32,
+            )
+        }
+        .map_err(io::Error::from)?;
+        Ok(info.NumberOfLinks == 1)
+    }
 
     #[test]
     fn writer_child() -> io::Result<()> {
@@ -155,8 +192,7 @@ mod tests {
     #[test]
     fn hard_exit_removes_only_the_staging_name() -> io::Result<()> {
         for mode in ["pending", "linked"] {
-            let root = std::env::temp_dir()
-                .join(format!("reflex-output-{}", crate::task_integrity::run_id()));
+            let root = fixture_root();
             fs::create_dir(&root)?;
             let ready = root.join("ready");
             let neighbor = root.join("other.partial");
@@ -186,7 +222,7 @@ mod tests {
             let result = root.join(RESULT);
             if mode == "linked" {
                 assert_eq!(fs::read(&result)?, DATA);
-                assert!(crate::file_intelligence::batch_file(&File::open(&result)?)?);
+                assert!(ordinary_single_link(&File::open(&result)?)?);
                 fs::remove_file(result)?;
             } else {
                 assert!(!result.try_exists()?);
@@ -200,8 +236,7 @@ mod tests {
 
     #[test]
     fn late_collision_does_not_replace_the_winner() -> io::Result<()> {
-        let root =
-            std::env::temp_dir().join(format!("reflex-output-{}", crate::task_integrity::run_id()));
+        let root = fixture_root();
         fs::create_dir(&root)?;
         let directory = Directory::owned_parent(&root)?;
         let stage = OutputStage::create(&directory, TEMP)?;
