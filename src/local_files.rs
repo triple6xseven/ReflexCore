@@ -21,9 +21,6 @@ use windows::{
     },
 };
 
-mod output;
-pub(crate) use output::OutputStage;
-
 const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const READ_ATTRIBUTES: u32 = 0x80;
@@ -228,7 +225,7 @@ impl Directory {
         mark_for_removal(&handle)
     }
 
-    fn is_ntfs(&self) -> io::Result<bool> {
+    pub(crate) fn is_ntfs(&self) -> io::Result<bool> {
         use windows::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
         let mut name = [0u16; 32];
         let dir = HANDLE(self.index_handle()?.as_raw_handle());
@@ -392,19 +389,24 @@ pub(crate) struct StagedFile {
 
 impl StagedFile {
     pub(crate) fn create(path: PathBuf) -> io::Result<Self> {
-        Self::with_flags(path, 0)
+        let file = Self::open_new(&path, 0)?;
+        Ok(Self { file, path, published: false })
     }
 
-    fn with_flags(path: PathBuf, flags: u32) -> io::Result<Self> {
-        let file = OpenOptions::new()
+    pub(crate) fn temporary(path: &Path) -> io::Result<File> {
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
+        Self::open_new(path, FILE_FLAG_DELETE_ON_CLOSE.0)
+    }
+
+    fn open_new(path: &Path, flags: u32) -> io::Result<File> {
+        OpenOptions::new()
             .custom_flags(flags)
             .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based publication.
             .read(true)
             .write(true)
             .create_new(true)
             .share_mode(1)
-            .open(&path)?;
-        Ok(Self { file, path, published: false })
+            .open(path)
     }
 
     pub(crate) fn publish(&mut self, output: &Path) -> io::Result<()> {
