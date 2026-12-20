@@ -260,6 +260,7 @@ export async function readAttention({
       continue;
     }
     if (before.state === "closed") {
+      if (prNumber === null) issues.push({ code: "list-state-changed", number });
       const row = summarizePull(before, null, { repo: ATTENTION_REPO });
       if (row) rows.push(row);
       continue;
@@ -286,5 +287,6 @@ export async function readAttention({
     if (row) rows.push(sourceIssue ? { ...row, sourceIssue } : row);
     if (["rate-limited", "deadline", "request-limit"].includes(sourceIssue)) break;
   }
-  return output((scope.truncated || issues.length) ? (rows.length ? "partial" : "unavailable") : "ok");
+  // Hitting the requested top-N list limit is scope, not failed evidence.
+  return output(issues.length ? (rows.length ? "partial" : "unavailable") : "ok");
 }

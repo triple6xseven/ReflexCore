@@ -9,6 +9,7 @@ on:
       - '.agents/skills/reflexcore-github-attention/**'
       - 'tools/github-attention*.mjs'
       - 'tasks/Test-GitHubAttention.mjs'
+      - 'tasks/Test-GitHubAttentionHistory.mjs'
 
 permissions:
   contents: read
@@ -28,7 +29,7 @@ jobs:
         with:
           node-version: '24.24.0'
       - name: Verify the offline attention contract
-        run: node --test tasks/Test-GitHubAttention.mjs
+        run: node --test tasks/Test-GitHubAttention.mjs tasks/Test-GitHubAttentionHistory.mjs
       - name: Read and verify a single public pull request through the CLI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,3 +51,21 @@ jobs:
             console.log("Live read verified: PR #" + row.number + " head " + row.headSha.slice(0, 8)
               + "; Windows runtime " + row.ci.state + "; merge gate " + row.mergeGate.state);
           '
+      - name: Compare two live reads with an isolated local snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/reflexcore-attention-XXXXXX")
+          node tools/github-attention.mjs --pr 125 --changes "$scratch/state.json" --json > "$scratch/first.json"
+          node tools/github-attention.mjs --pr 125 --changes "$scratch/state.json" --json > "$scratch/second.json"
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { readFileSync } from "node:fs";
+            const [first, second] = process.argv.slice(1).map(path => JSON.parse(readFileSync(path, "utf8")));
+            assert.equal(first.repo, "triple6xseven/ReflexCore");
+            assert.equal(first.scope.prNumber, 125);
+            assert.equal(first.delta.status, "baseline");
+            assert.ok(["changed", "unchanged"].includes(second.delta.status));
+            console.log("Live delta verified: " + first.delta.status + " -> " + second.delta.status);
+          ' "$scratch/first.json" "$scratch/second.json"

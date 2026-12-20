@@ -19,6 +19,22 @@ token in chat. If REST is unavailable and an authorized GitHub connector can
 supply equivalent evidence, use it for the requested PRs. Otherwise report the
 limitation rather than assuming a green check or fetching unrelated data.
 
+For an explicit local history, use the same path and scope on consecutive runs:
+
+```sh
+node tools/github-attention.mjs --changes .reflexcore-attention.json --json
+node tools/github-attention.mjs --pr 125 --changes /path/to/pr-125-attention.json
+```
+
+The first verified sample writes a baseline. Later samples report changes in
+head, CI and merge gate. An item leaving the recent-PR sample is **not**
+necessarily closed, and a newly sampled item is not necessarily a new PR.
+A normal top-N sample is valid even when more PRs exist, but incomplete GitHub
+data never replaces the baseline or implies no change. Snapshots stay on the
+computer whose file is supplied; they do not sync through GitHub. Use a file
+in an existing directory you control. Do not start tracking unless requested.
+The example repo-root filename is Git-ignored.
+
 Report the items most worth the user's attention with direct links. Bind the
 Windows runtime run to the same PR and exact current head. Do not confuse a
 previous run, a branch push, a queued run, or unavailable evidence with an exact
