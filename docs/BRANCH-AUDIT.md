@@ -15,6 +15,20 @@ remote and record the current main SHA and candidate head before comparing.
 - Keep active, draft, archived and blocked refs intact. Publish a small reviewable
   port when only part of an old branch is still useful.
 
+### Check the current branches
+
+After refreshing the remote, run the [branch comparison](../tools/Compare-IntegrationBranches.ps1) from the repository root.
+
+```powershell
+$review = ./tools/Compare-IntegrationBranches.ps1 -Remote origin -Json | ConvertFrom-Json
+$review | Select-Object base,revision,shallow,total,included,outside
+$review.branches | Format-Table branch,revision
+```
+
+This reads local remote-tracking refs once and walks the base history once. The default base is the selected remote's `main`. Use `-Base` to compare another revision. Each branch name counts separately, even when two names point to the same commit. Symbolic aliases such as `origin/HEAD` are excluded. A shallow clone can hide ancestors. Refresh the full history before deciding how to integrate a branch.
+
+For a closer look, pass up to 32 names with `-Branches` and use the recorded base SHA with `-Base`. The `included` field reports ancestry. A zero `patch_differences` count can still hide merge commits. The `outside_patch_comparison` count shows how many commits ahead of the base were absent from `git cherry`. Neither mode changes refs, contacts a remote, or decides whether a merge is safe.
+
 ## December 20 follow-up on previously integrated branches
 
 The starting point was [a870bbf](https://github.com/triple6xseven/ReflexCore/commit/a870bbf1087c256c6ef4ef46db5a8e906d491ec1). Of 321 remote branches, 53 had tips outside its history. We traced 21 of those tips to earlier integrations. Each of the 21 merge commits has the starting tree `d1c441d41d83c6234f3b0f826e1d32c2a831b944`. Only this audit changes in the combined diff. The other 32 tips remain separate.
