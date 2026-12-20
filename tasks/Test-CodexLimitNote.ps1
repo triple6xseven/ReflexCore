@@ -69,6 +69,12 @@ function Poll-Key([long]$now,[bool]$down,[bool]$other=$false,[int]$window=1) {
 Confirm-Case (!(Poll-Key 0 $true) -and (Poll-Key 170 $false) -and !(Poll-Key 230 $false)) 'Release once'
 Confirm-Case (!(Poll-Key 300 $true $true) -and !(Poll-Key 500 $false)) 'Other chord'
 Confirm-Case (!(Poll-Key 800 $true) -and !(Poll-Key 900 $false $false 2)) 'Focus changed'
+function Poll-Chord([long]$now,[bool]$ctrl,[bool]$alt) {
+    $chord.GetMethod('Poll',$instance).Invoke($keys,@([IntPtr]3,$ctrl,$alt,$false,$now))
+}
+Confirm-Case (!(Poll-Chord 2000 $true $false) -and !(Poll-Chord 2080 $true $true) -and
+    !(Poll-Chord 3740 $false $true) -and (Poll-Chord 3830 $false $false) -and !(Poll-Chord 3860 $false $false)) 'Staggered press and release'
+Confirm-Case (!(Poll-Chord 4000 $true $true) -and !(Poll-Chord 7100 $false $false)) 'Do not fire on a long hold'
 $passes = [Array]::CreateInstance($pass,2)
 for ($i=0;$i -lt 2;$i++) {
     $p=[Activator]::CreateInstance($pass,$true)
@@ -114,8 +120,70 @@ try {
     Expect-Refusal { Write-Observation $first ($clock.AddMinutes(52)) }
     [IO.File]::WriteAllText($path,$text.Replace('0h 46m remaining','an operator edit'))
     Expect-Refusal { Write-Observation $null ($clock.AddHours(1)) }
+    # A real in-memory protocol exchange with a fake reply. The test never
+    # starts Codex, reads credentials or uses the Windows Desktop.
+    Add-Type -AssemblyName System.Web.Extensions
+    $direct=$dll.GetType('ReflexCore.Studio.CodexResetReader',$true)
+    $windows=[ordered]@{
+        limitId='codex'
+        primary=@{windowDurationMins=300;usedPercent=28;resetsAt=$clock.AddMinutes(50).ToUnixTimeSeconds()}
+        secondary=@{windowDurationMins=10080;usedPercent=11;resetsAt=$clock.AddMinutes(4384).ToUnixTimeSeconds()}
+    }
+    $reply=@{accountId='owned-account-A';rateLimitsByLimitId=@{codex=$windows};rateLimits=@{limitId='unrelated'}}
+    function Read-Windows($data,[string]$name='Example User') {
+        $json=[Web.Script.Serialization.JavaScriptSerializer]::new()
+        $object=$json.DeserializeObject(($data|ConvertTo-Json -Compress -Depth 6))
+        return ,$direct.GetMethod('Decode',$static).Invoke($null,@($object,$name,$clock))
+    }
+    function Check-Rejected($action) {
+        try {$null=& $action} catch {if($_.Exception.GetBaseException().GetType().Name -eq 'Unavailable'){return};throw}
+        throw 'Accepted an ambiguous Codex reading'
+    }
+    $wire='{"id":1,"result":{}}'+[char]10+'{"method":"notice"}'+[char]10+(@{id=2;result=$reply}|ConvertTo-Json -Depth 8 -Compress)+[char]10
+    $capture=[IO.StringWriter]::new()
+    $exchange=$direct.GetMethod('ExchangeAsync',$static)
+    $read=$exchange.Invoke($null,@([IO.StringReader]::new($wire),$capture,[Threading.CancellationToken]::None)).GetAwaiter().GetResult()
+    $methods=@($capture.ToString().Trim().Split([char]10)|ForEach-Object {($_|ConvertFrom-Json).method})
+    Confirm-Case (($methods -join ',') -ceq 'initialize,initialized,account/rateLimits/read') 'Only request usage'
+    $pair=$direct.GetMethod('Decode',$static).Invoke($null,@($read,'Example User',$clock))
+    Confirm-Case ($pair.Count -eq 2) 'Read both windows'
+    foreach ($bad in @($wire.Replace('"notice"','"account/updated"'),$wire.Replace('"id":1','"id":3'),(('x'*65537)+[char]10))) {
+        Check-Rejected { $exchange.Invoke($null,@([IO.StringReader]::new($bad),[IO.StringWriter]::new(),[Threading.CancellationToken]::None)).GetAwaiter().GetResult() }
+    }
+    $batch=$note.GetMethod('UpdateBatch',$static)
+    $permit=[Func[bool]]{return $true}
+    [IO.File]::WriteAllText($path,'')
+    $null=$batch.Invoke($null,@($path,$pair,$clock,$permit))
+    $page=[IO.File]::ReadAllText($path)
+    Confirm-Case ($page.Contains('Example User - Codex #') -and !$page.Contains('owned-account-A') -and $page.Contains('72% left') -and $page.Contains('89% left') -and $page.Contains('0h 50m remaining') -and $page.Contains('73h 04m remaining')) 'Both rows with private tag'
+    $hidden=Read-Windows $reply ''
+    $null=$batch.Invoke($null,@($path,$hidden,$clock.AddMinutes(1),$permit))
+    $updated=[IO.File]::ReadAllText($path)
+    Confirm-Case (([regex]::Matches($updated,'Example User - Codex #')).Count -eq 2 -and $updated.Contains('0h 49m remaining')) 'Collapsed sidebar kept same rows'
+    Confirm-Case (!$record.GetMethod('ValidName',$static).Invoke($null,@('Codex #ABCDEF012345'))) 'OCR name cannot spoof an account tag'
+    $reply.accountId='owned-account-B'
+    $otherPair=Read-Windows $reply
+    $null=$batch.Invoke($null,@($path,$otherPair,$clock.AddMinutes(1),$permit))
+    Confirm-Case (([regex]::Matches([IO.File]::ReadAllText($path),'Checked ')).Count -eq 4) 'Same name with another account'
+    $mixed=$pair.Clone()
+    $mixed[1]=$otherPair[1]
+    Expect-Refusal { $batch.Invoke($null,@($path,$mixed,$clock,$permit)) }
+    Expect-Refusal { $batch.Invoke($null,@($path,$pair,$clock.AddMinutes(3),[Func[bool]]{return $false})) }
+    $reply.accountId=''
+    Check-Rejected {Read-Windows $reply}
+    $reply.accountId='owned-account-C'
+    $windows.primary=$null
+    Confirm-Case ((Read-Windows $reply).Count -eq 1) 'Weekly-only account'
+    $windows.primary=$windows.secondary
+    Check-Rejected {Read-Windows $reply}
+    $windows.primary=$null
+    $windows.secondary.usedPercent=101
+    Check-Rejected {Read-Windows $reply}
+    $windows.secondary.usedPercent=0
+    $windows.secondary.resetsAt=$clock.AddMinutes(-1).ToUnixTimeSeconds()
+    Check-Rejected {Read-Windows $reply}
     Confirm-Case (@(Get-ChildItem -LiteralPath $root -Force).Count -eq 1) 'No staging files'
-    'PASS. Shortcut, identity, timers, bounded reacquisition, cancellation and scoped note refresh.'
+    'PASS. Shortcut, timer agreement, reset protocol, identity, cancellation and atomic note refresh.'
 }
 finally {
     if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }

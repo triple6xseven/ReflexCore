@@ -71,12 +71,13 @@ internal static class CodexScreen
         return reached;
     }
 
-    static Rectangle Locate(IntPtr hwnd, int pid)
+    static Rectangle Locate(IntPtr hwnd, int pid, bool footer)
     {
         if (!StillSelected(hwnd, pid) || !GetClientRect(hwnd, out var r)) throw new OperationCanceledException();
         double scale = GetDpiForWindow(hwnd) / 96d;
         if (scale < 1 || scale > 3) throw new InvalidDataException();
-        int w = (int)Math.Round(CodexUsage.Width * scale), h = (int)Math.Round(CodexUsage.Height * scale);
+        int w = (int)Math.Round((footer ? 204 : CodexUsage.Width) * scale);
+        int h = (int)Math.Round((footer ? 44 : CodexUsage.Height) * scale);
         var origin = new Point(0, r.Bottom - h);
         if (w > r.Right || h > r.Bottom || !ClientToScreen(hwnd, ref origin)) throw new InvalidDataException();
         var area = new Rectangle(origin.X, origin.Y, w, h);
@@ -85,23 +86,24 @@ internal static class CodexScreen
         return area;
     }
 
-    static byte[] Capture(IntPtr hwnd, int pid, out Rectangle bounds)
+    static byte[] Capture(IntPtr hwnd, int pid, out Rectangle bounds, bool footer = false)
     {
         IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
         try
         {
-            bounds = Locate(hwnd, pid);
+            bounds = Locate(hwnd, pid, footer);
             using var display = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(display))
                 g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
-            if (Locate(hwnd, pid) != bounds) throw new OperationCanceledException();
+            if (Locate(hwnd, pid, footer) != bounds) throw new OperationCanceledException();
             var size = new Size(CodexUsage.Width, CodexUsage.Height);
             using var tile = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(tile))
             {
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-                if (display.Size == size) g.DrawImageUnscaled(display, 0, 0);
-                else g.DrawImage(display, new Rectangle(Point.Empty, size));
+                var target = footer ? new Rectangle(0, size.Height - 44, 204, 44) : new Rectangle(Point.Empty, size);
+                if (display.Size == target.Size) g.DrawImageUnscaled(display, target.Location);
+                else g.DrawImage(display, target);
             }
             var data = tile.LockBits(new Rectangle(Point.Empty, size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
@@ -125,11 +127,37 @@ internal static class CodexScreen
         return true;
     }
 
+    internal static int SelectedOwner(IntPtr window)
+    {
+        if (App(window) is not ("codex" or "chatgpt") || GetWindowThreadProcessId(window, out int pid) == 0 ||
+            !StillSelected(window, pid)) throw new OperationCanceledException();
+        return pid;
+    }
+
+    // A readable name is a display hint only. The usage reply supplies the account key.
+    // In direct mode the menu and chat area never enter the label reader.
+    internal static async Task<string> FooterAsync(string root, IntPtr window, CancellationToken token)
+    {
+        int pid = SelectedOwner(window);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            long stamp = VisionFrameInfo.Now100ns();
+            var first = Capture(window, pid, out var area, true);
+            var pair = await CodexUsage.RecognizeAsync(root, first, stamp, false, token, true).ConfigureAwait(false);
+            if (pair.Length != 2 || pair[0].Profile == null ||
+                !string.Equals(pair[0].Profile, pair[1].Profile, StringComparison.OrdinalIgnoreCase)) return null;
+            var last = Capture(window, pid, out var checkedArea, true);
+            return checkedArea == area && SameRegions(first, last) ? pair[0].Profile : null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or InvalidDataException or
+            IOException or ExternalException) { return null; }
+    }
+
     internal static async Task<CodexLimit> ReadAsync(string root, IntPtr window, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (App(window) is not ("codex" or "chatgpt") || GetWindowThreadProcessId(window, out int pid) == 0)
-            throw new OperationCanceledException();
+        int pid = SelectedOwner(window);
         using var owner = Process.GetProcessById(pid);
         var started = owner.StartTime;
         Rectangle? area = null;
