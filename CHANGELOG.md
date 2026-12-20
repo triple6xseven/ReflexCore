@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** can read a small green final percentage when Windows misses it. If the wider panel misses part of the return button, ReflexCore checks both words together in a closer view. The battle meter alone still cannot supply a final score.
+
 - **Strategy Games** fixes a false Stop after reserve deployment. ReflexCore can now read the next frames and decide whether to send support. A new Stop signal still ends control.
 
 - **Strategy Games** gives a sparse field time to form a plan before zooming out. The Game X reader can recover one clear side when scenery hides the others. It also checks the divider above the cards to keep green terrain out of the health reading.

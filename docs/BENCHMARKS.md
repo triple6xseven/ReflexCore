@@ -42,6 +42,12 @@ Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -Runt
 
 ### Game X private laboratory test
 
+#### When the total disappears from text recognition
+
+In one supervised run on [f47bcd2](https://github.com/triple6xseven/ReflexCore/commit/f47bcd2442e7a3ecf5eefc8bde9c1059a10198e2), the Rust planner ranked 494 candidate approaches in 61.265 ms. The controller used 17 primary units, two balloons, two archers, one boost and one heal. It held the hero because readiness was uncertain. The visible loss was 16% with zero stars. Studio tracked the live meter to 16% but missed the final score. This attempt remains ineligible for timing comparisons.
+
+The earlier reader confirmed zero of five later frames of that panel. The green digit reader recovered the percentage on all five. A wide button crop still missed a word once. Checking both words on the button brought the combined result to five of five. A separate supplied one-star panel stayed at 50%. The five frames came from one screen after an idle disconnect. The in-memory check used a 7% prior meter, rejected a 17% prior meter and withheld a score when the test connection check failed. It sent no input and added no history. These are replay checks, with no estimate of success on other fields.
+
 #### Stop during the reserve decision
 
 One supervised Game X run on [021e517](https://github.com/triple6xseven/ReflexCore/commit/021e5173fff90aaaed9a07f05377a423789322ee) confirmed all 17 primary units and one boost. At 8% damage the controller reported GX-05 after 32.4 seconds. The independent final screen showed a loss at 26% with zero stars. The session has no final reading. The later observation stays separate.
