@@ -45,50 +45,69 @@ fn dimmed(old: &Thumb, now: &Thumb) -> bool {
     muted >= 16 && high - low > 85 && error < 64 * 40
 }
 
-fn read(px: &[u8], group: &[Slot; 4]) -> Option<(Stance, Card)> {
-    let mut found = None;
-    for (index, slot) in group.iter().enumerate() {
-        let c = slot.origin;
-        let face = field_portrait(px, c);
+// Only a temporarily lost neighbor with an otherwise ready card can wait.
+// A colored health fragment or a change of identity is a hard veto.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hold {
+    Neighbor = 1,
+    Portrait,
+    ShortHealth,
+    Outline,
+    Ambiguous,
+}
+
+fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card), Hold> {
+    let mut anchors = group.iter().enumerate().filter(|(_, s)| crest(&s.face));
+    let (hero, slot) = anchors.next().ok_or(Hold::Ambiguous)?;
+    if anchors.next().is_some() {
+        return Err(Hold::Ambiguous);
+    }
+    let c = slot.origin;
+    let face = field_portrait(px, c);
+    let health = health_strip(px, c);
+    let result = if health && dimmed(&slot.face, &face) {
+        (Stance::DimWithHealth, c)
+    } else {
+        if !health && partial_strip(px, c) {
+            return Err(Hold::ShortHealth);
+        }
         let colors = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
-        if !crest(&slot.face) {
-            // The neighboring portraits must still occupy the same rails.
-            // Ignore depleted troops and spells outside this group.
-            if !hero_face(index, colors) || distance(&slot.face, &face) >= 85 || crest(&face) {
-                return None;
-            }
-            continue;
-        }
-        if found.is_some() {
-            return None;
-        }
-        let health = health_strip(px, c);
-        if health && dimmed(&slot.face, &face) {
-            found = Some((Stance::DimWithHealth, c));
-            continue;
-        }
         if !hero_face(1, colors) || !crest(&face) {
-            return None;
+            return Err(Hold::Portrait);
         }
         let live = locate(px, &slot.face, c.width, Some(c));
         if !live.valid() || live.x.abs_diff(c.x) > 5 || live.error >= 95 {
-            return None;
+            return Err(Hold::Portrait);
         }
         let stroke = selection(px, c).max(selection(px, live));
         let state = if health {
             Stance::Health
-        } else if partial_strip(px, c) {
-            Stance::Unclear
         } else if stroke < 65 {
             Stance::Ready
         } else if stroke >= 74 {
             Stance::Selected
         } else {
-            Stance::Unclear
+            return Err(Hold::Outline);
         };
-        found = Some((state, live));
+        (state, live)
+    };
+    for (index, neighbor) in group.iter().enumerate() {
+        if index == hero {
+            continue;
+        }
+        let c = neighbor.origin;
+        let face = field_portrait(px, c);
+        let colors = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
+        if !hero_face(index, colors) || distance(&neighbor.face, &face) >= 85 || crest(&face) {
+            return Err(if result.0 == Stance::Ready {
+                Hold::Neighbor
+            } else {
+                Hold::Ambiguous
+            });
+        }
     }
-    found
+    Ok(result)
 }
 
 // Short or low-health bars must veto selection even when the longer green
@@ -167,17 +186,23 @@ impl Advance {
 
 impl Deck {
     pub(in super::super) fn vanguard(&self, seq: u64, px: &[u8], advance: &Advance) -> String {
-        let (state, c) = self
+        let (state, c, issue) = match self
             .heroes
             .as_ref()
+            .ok_or(Hold::Ambiguous)
             .and_then(|g| read(px, g))
-            .unwrap_or((Stance::Unclear, Card::default()));
+        {
+            Ok((state, c)) => (state, c, 0),
+            Err(issue) => (Stance::Unclear, Card::default(), issue as u8),
+        };
+        let corridors = advance.corridors();
+        let routes = advance.approaches(&corridors);
+        let alternate = relief(&routes, advance.radius != 0);
         format!(
-            r#"{{"seq":{seq},"stance":{},"x":{},"y":{},"corridors":{:?}}}"#,
+            r#"{{"seq":{seq},"stance":{},"issue":{issue},"x":{},"y":{},"alternate":{alternate},"corridors":{corridors:?}}}"#,
             state as u8,
             c.x,
             c.bottom.saturating_sub(c.width / 2),
-            advance.corridors()
         )
     }
 }
@@ -202,6 +227,25 @@ fn near(a: [u16; 2], b: [u16; 2]) -> bool {
     let dx = u32::from(a[0].abs_diff(b[0]));
     let dy = u32::from(a[1].abs_diff(b[1]));
     dx <= 48 && dy <= 36 && 9 * dx * dx + 16 * dy * dy <= 144 * 144
+}
+
+// After support, a single, distinct front can replace a lost approach.
+// Reject overlapping landings even when they have separate lane labels.
+// The original entry and all post-selection vetoes remain with the owner.
+fn relief(paths: &[Approach], measured: bool) -> u16 {
+    let mut viable = paths.iter().filter(|p| {
+        matches!(p.depth, 34 | 56)
+            && compare(p.depth, p.motion, p.exposure, measured) == Advice::Follow
+    });
+    let Some(p) = viable.next() else { return 0 };
+    if viable.next().is_some()
+        || paths.iter().any(|q| {
+            p.lane != q.lane && (near(p.boundary, q.boundary) || near(p.landing, q.landing))
+        })
+    {
+        return 0;
+    }
+    p.lane
 }
 
 fn finish(paths: &[Approach], context: u32, measured: bool) -> Option<[u16; 3]> {
@@ -249,10 +293,8 @@ fn finish(paths: &[Approach], context: u32, measured: bool) -> Option<[u16; 3]> 
 }
 
 impl Advance {
-    pub(in super::super) fn cleanup(&self, context: u32) -> Option<[u16; 3]> {
-        let corridors = self.corridors();
-        let routes: Vec<_> = self
-            .bands
+    fn approaches(&self, corridors: &[[u16; 3]]) -> Vec<Approach> {
+        self.bands
             .iter()
             .enumerate()
             .map(|(i, bands)| {
@@ -268,7 +310,11 @@ impl Advance {
                     exposure: edge.signal[2].max(edge.signal[3]),
                 }
             })
-            .collect();
+            .collect()
+    }
+
+    pub(in super::super) fn cleanup(&self, context: u32) -> Option<[u16; 3]> {
+        let routes = self.approaches(&self.corridors());
         finish(&routes, context, self.radius != 0)
     }
 }
@@ -297,6 +343,38 @@ mod tests {
             ..first
         };
         let mut paths = [first, other];
+        assert_eq!(relief(&paths, true), 0);
+        let busy = Approach {
+            exposure: 12,
+            ..first
+        };
+        assert_eq!(relief(&[busy, other], true), 2);
+        for bad in [
+            Approach {
+                landing: [197, 181],
+                ..other
+            },
+            Approach {
+                boundary: [244, 190],
+                ..other
+            },
+            Approach {
+                exposure: 12,
+                ..other
+            },
+            Approach {
+                motion: 17,
+                ..other
+            },
+            Approach { depth: 74, ..other },
+        ] {
+            assert_eq!(relief(&[busy, bad], true), 0);
+        }
+        let weak = Approach {
+            motion: 23,
+            ..other
+        };
+        assert_eq!(relief(&[busy, weak], false), 0);
         assert_eq!(finish(&paths, 0, true), Some([0; 3]));
         assert_eq!(finish(&paths, 1, true), Some([1, 34, 1]));
         assert_eq!(finish(&paths, 4, true), Some([2, 34, 1]));

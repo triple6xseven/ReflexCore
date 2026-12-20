@@ -307,16 +307,24 @@ try {
             if ($step -eq 3) {return @{front=@(2,24,336,173,345,179);alternate=1}}
             if ($step -ne 12) {throw 'Unexpected hero'}
             $battle.clock.ElapsedMilliseconds+=120
-            $pose=1;$advice=4;$depth=34;$side=1
+            $pose=1;$advice=4;$depth=34;$side=1;$issue=0;$alt=0
             if ($case -eq 'pressure') {$advice=1}
             if ($case -eq 'active') {$pose=3}
-            if ($case -eq 'unclear') {$pose=0}
+            if ($case -eq 'unclear') {$pose=0;$issue=5}
+            if ($case -eq 'blocked' -or ($case -eq 'blink' -and $report.seq -eq 1)) {$pose=0;$issue=1}
+            if ($case -eq 'short' -and $report.seq -eq 1) {$pose=0;$issue=3}
+            if ($case -in 'changed','flicker') {
+                $advice=1
+                if ($case -eq 'changed' -or $report.seq%2) {$alt=1}
+            }
             if ($report.selected) {
                 $pose=2
                 if ($case -eq 'lost') {$advice=0;$depth=0}
                 if ($case -eq 'retreat') {$depth=12}
                 if ($case -eq 'cross') {$side=2}
                 if ($case -eq 'not-selected') {$pose=1}
+                if ($case -eq 'late-blink' -and $report.seq -eq 3) {$pose=0;$issue=1}
+                if ($case -eq 'late-switch') {$advice=1;$alt=1}
             }
             if ($report.sent) {
                 $pose=3
@@ -326,14 +334,17 @@ try {
                 if ($case -eq 'no-health') {$pose=2}
                 if ($case -eq 'no-motion') {$advice=0;$depth=0}
             }
-            return @{seq=$report.seq;x=414;y=515;stance=$pose;corridors=@(@(4,34,1),@($advice,$depth,$side))}
+            return @{seq=$report.seq;x=414;y=515;stance=$pose;issue=$issue;alternate=$alt;corridors=@(@(4,34,1),@($advice,$depth,$side))}
         }
         function Send-PrivateChoice($x,$y,$card) {
             if ($card) {
                 if ($x -ne 414 -or $y -ne 515) {throw 'Unbound hero card'}
+                if ($case -in 'blink','changed' -and $report.seq -ne 3) {throw 'Premature card choice'}
                 $report.selected++;return
             }
-            if ($x -ne 241 -or $y -ne 151) {throw 'Unbound hero placement'}
+            if ($case -eq 'changed') {
+                if ($x -ne 639 -or $y -ne 283 -or $report.seq -ne 5) {throw 'Wrong new route'}
+            } elseif ($x -ne 241 -or $y -ne 151) {throw 'Unbound hero placement'}
             $report.sent++
         }
         # Run the real stop guard inside the reserve decision. A stub missed
@@ -363,7 +374,10 @@ try {
         $cancel|Add-Member ScriptMethod WaitOne {param($delay) return $false}
         function Emit([string]$message) {$report.receipts+=$message}
         foreach ($sample in @(
-            @('unclear',0,0,'1'), @('active',0,0,'2'), @('pressure',0,0,'4'), @('no-meter',0,0,'11'),
+            @('unclear',0,0,'16 2'), @('blocked',0,0,'12 2'), @('short',0,0,'14 2'),
+            @('blink',1,1,'0|follow 2 3 0'), @('late-blink',1,0,'12 2'),
+            @('changed',1,1,'0 2|follow 1 3 0'), @('flicker',0,0,'4'), @('late-switch',1,0,'4'),
+            @('active',0,0,'2'), @('pressure',0,0,'4'), @('no-meter',0,0,'11'),
             @('lost',1,0,'3'), @('retreat',1,0,'7'), @('not-selected',1,0,'8'),
             @('cross',1,0,'7'), @('other-group',1,1,'0|follow 2 1 0'),
             @('no-health',1,1,'0|follow 2 0 0'), @('no-motion',1,1,'0|follow 2 1 0'),
@@ -371,11 +385,12 @@ try {
         )) {
             $case=$sample[0]
             $battle.closed=@{}
-            $report.sent=$report.selected=0
+            $report.sent=$report.selected=$report.seq=0
             $report.receipts=@()
             Send-Vanguard $push 6
+            $lane=if($case -eq 'changed'){1}else{2}
             if ($report.sent -ne $sample[2] -or $report.selected -ne $sample[1] -or
-                ($report.receipts -join '|') -cne ('vanguard 2 '+$sample[3])) {throw "Wrong decision for $case ($($report.receipts))"}
+                ($report.receipts -join '|') -cne ("vanguard $lane "+$sample[3])) {throw "Wrong decision for $case ($($report.receipts))"}
             $mode = switch ($case) {'advance'{2} 'mute'{5} 'no-health'{7} default{0}}
             if ([int]$battle.finishMode -ne $mode) {throw "Wrong follow-up context for $case"}
             $battle.finishMode=0
