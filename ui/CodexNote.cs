@@ -28,6 +28,24 @@ internal sealed class CodexLimit
         name.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '.' or '\'' or '_' or '’') &&
         !name.Contains("  ");
 
+    // The marker is outside the OCR name alphabet. A visible name cannot
+    // impersonate an account tag or replace an earlier direct reading.
+    static readonly Regex Tagged = new(@"\A(?:(.+) - )?(Codex #[0-9A-F]{12})\z", RegexOptions.CultureInvariant);
+
+    internal static string Key(string profile)
+    {
+        var tag = Tagged.Match(profile);
+        return tag.Success ? tag.Groups[2].Value : profile;
+    }
+
+    static bool ValidProfile(string profile)
+    {
+        if (ValidName(profile)) return true;
+        if (profile == null || profile.Length > 60) return false;
+        var tag = Tagged.Match(profile);
+        return tag.Success && (!tag.Groups[1].Success || ValidName(tag.Groups[1].Value));
+    }
+
     internal CodexLimit(string name, bool weekly, int? percent, DateTimeOffset observed, DateTimeOffset reset)
     {
         Profile = name;
@@ -35,7 +53,7 @@ internal sealed class CodexLimit
         Percent = percent;
         Checked = Minute(observed);
         Reset = Minute(reset);
-        if (!ValidName(name) || percent is < 0 or > 100 || Reset <= Checked ||
+        if (!ValidProfile(name) || percent is < 0 or > 100 || Reset <= Checked ||
             (Reset - Checked).TotalMinutes > (weekly ? 10080 : 300)) throw new InvalidDataException();
     }
 
@@ -47,7 +65,7 @@ internal sealed class CodexLimit
     }
 
     internal string Summary(DateTimeOffset now) =>
-        Period + " limit  ·  " + Remaining(now) + "  ·  " + Reset.ToLocalTime().ToString("ddd HH:mm", CultureInfo.InvariantCulture);
+        Period + "  ·  " + Remaining(now) + "  ·  " + Reset.ToLocalTime().ToString("ddd HH:mm", CultureInfo.InvariantCulture);
 }
 
 // Preserve every byte outside a single, strictly parsed block. The note itself
@@ -145,6 +163,10 @@ internal static class CodexNote
         {
             if (incoming.Checked > clock || rows.Any(r => Same(r, incoming) && r.Checked > incoming.Checked))
                 throw new InvalidDataException();
+            var previousRow = rows.FirstOrDefault(r => Same(r, incoming));
+            if (previousRow != null && previousRow.Profile != incoming.Profile &&
+                CodexLimit.Key(previousRow.Profile) == incoming.Profile)
+                incoming = new CodexLimit(previousRow.Profile, incoming.Weekly, incoming.Percent, incoming.Checked, incoming.Reset);
             rows.RemoveAll(r => Same(r, incoming));
             if (rows.Count >= MaxRows) throw new InvalidDataException();
             rows.Insert(0, incoming);
@@ -154,7 +176,7 @@ internal static class CodexNote
     }
 
     static bool Same(CodexLimit a, CodexLimit b) =>
-        a.Weekly == b.Weekly && string.Equals(a.Profile, b.Profile, StringComparison.OrdinalIgnoreCase);
+        a.Weekly == b.Weekly && string.Equals(CodexLimit.Key(a.Profile), CodexLimit.Key(b.Profile), StringComparison.OrdinalIgnoreCase);
 
     [StructLayout(LayoutKind.Sequential)]
     struct Identity
@@ -189,14 +211,30 @@ internal static class CodexNote
         return bytes;
     }
 
-    internal static CodexLimit Update(string path, CodexLimit incoming, DateTimeOffset now, Func<bool> current)
+    internal static CodexLimit Update(string path, CodexLimit incoming, DateTimeOffset now, Func<bool> current) =>
+        UpdateBatch(path, incoming == null ? Array.Empty<CodexLimit>() : new[] { incoming }, now, current);
+
+    // One account observation is one document replacement, including when both
+    // windows are available. Never publish only the first row of a failed update.
+    internal static CodexLimit UpdateBatch(string path, CodexLimit[] rows, DateTimeOffset now, Func<bool> current)
     {
+        if (rows == null || rows.Length > 2 || rows.Any(r => r == null) ||
+            rows.Length == 2 && (rows[0].Profile != rows[1].Profile || rows[0].Checked != rows[1].Checked ||
+                rows[0].Weekly == rows[1].Weekly)) throw new InvalidDataException();
         using var source = Open(path, out var id);
         var original = Read(source);
-        var revised = Revise(Utf8.GetString(original), incoming, now, out var next);
+        var revised = Utf8.GetString(original);
+        CodexLimit next = null;
+        if (rows.Length == 0) revised = Revise(revised, null, now, out next);
+        for (int i = rows.Length - 1; i >= 0; i--)
+            revised = Revise(revised, rows[i], now, out next);
         byte[] bytes = Utf8.GetBytes(revised);
         if (bytes.Length > MaxBytes) throw new InvalidDataException();
-        if (original.SequenceEqual(bytes)) return next;
+        if (original.SequenceEqual(bytes))
+        {
+            if (!current()) throw new OperationCanceledException();
+            return next;
+        }
         string temp = Path.Combine(Path.GetDirectoryName(path), ".reflex-limit-" + Guid.NewGuid().ToString("N") + ".tmp");
         bool owned = false;
         try
@@ -209,7 +247,8 @@ internal static class CodexNote
             }
             using var check = Open(path, out var last);
             if (id.Volume != last.Volume || id.IndexHigh != last.IndexHigh || id.IndexLow != last.IndexLow ||
-                !Read(check).SequenceEqual(original) || !current()) throw new IOException("Note changed before publication.");
+                !Read(check).SequenceEqual(original)) throw new IOException("Note changed before publication.");
+            if (!current()) throw new IOException("Note update cancelled.");
             File.Replace(temp, path, null);
             owned = false;
             using var verify = Open(path, out _);

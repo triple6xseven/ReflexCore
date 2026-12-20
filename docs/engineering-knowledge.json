@@ -7,6 +7,7 @@
       "shard": "universal-01",
       "keys": [
         "ui/CodexLimitSkill.cs",
+        "ui/CodexResetReader.cs",
         "ui/CodexNote.cs",
         "ui/CodexUsage.cs",
         "ui/CodexScreen.cs",

@@ -31,7 +31,7 @@ internal static class CodexUsage
         internal string Alert;
     }
 
-    internal static byte[] Tile(byte[] corner, int filter)
+    internal static byte[] Tile(byte[] corner, int filter, bool footerOnly = false)
     {
         if (corner.Length != Width * Height * 4) throw new ArgumentException();
         var tile = new byte[TileWidth * TileHeight * 4];
@@ -52,8 +52,8 @@ internal static class CodexUsage
             }
         }
         Strip(33, 43, 170, 42, 4);
-        if (filter != 3) Strip(96, 209, 482, 107, 60);
-        if (filter == 0) Strip(96, 390, 265, 80, 182);
+        if (!footerOnly && filter != 3) Strip(96, 209, 482, 107, 60);
+        if (!footerOnly && filter == 0) Strip(96, 390, 265, 80, 182);
         return tile;
     }
 
@@ -150,15 +150,15 @@ internal static class CodexUsage
 
     // Pair two views in each request. Preserve the native 650 ms deadline
     // of the original pixels even if the second OCR pass has to wait.
-    internal static async Task<Pass[]> RecognizeAsync(string root, byte[] corner, long timestamp, bool highContrast, CancellationToken token)
+    internal static async Task<Pass[]> RecognizeAsync(string root, byte[] corner, long timestamp, bool highContrast, CancellationToken token, bool footerOnly = false)
     {
         token.ThrowIfCancellationRequested();
         var frame = new VisionFrameInfo(TileWidth, TileHeight * 2, 1, 1, timestamp);
         if (!frame.IsFresh(650)) throw new ExpiredFrameException();
         using var reader = new WindowTextReader(root, Guid.NewGuid(), highContrast);
         var pair = new byte[frame.Stride * frame.Height];
-        Tile(corner, highContrast ? 1 : 0).CopyTo(pair, 0);
-        Tile(corner, highContrast ? 2 : 3).CopyTo(pair, pair.Length / 2);
+        Tile(corner, highContrast ? 1 : 0, footerOnly).CopyTo(pair, 0);
+        Tile(corner, highContrast ? 2 : 3, footerOnly).CopyTo(pair, pair.Length / 2);
         reader.Update(frame, pair, false);
         while (!reader.HasCompletion && !reader.Failed && frame.IsFresh(650))
             await Task.Delay(12, token).ConfigureAwait(false);

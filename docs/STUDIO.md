@@ -4,14 +4,16 @@ On an enrolled private lab PC, **Runtime → [Strategy Games](PROJECT-ORACLE.md#
 
 ## Keep a Codex reset note
 
-1. Create an empty UTF-8 file named `ladno.txt` on your Windows Desktop. Keep it available locally. If Windows syncs your Desktop, the note may sync too.
-2. In **Agent → Codex limit note**, turn on **Ctrl + Alt**. You can minimize Studio.
-3. In the English Codex desktop app, show the usage menu in the lower left. Hover over **5-hour limit** or **Weekly limit** until **Resets in** appears. Leave the profile name visible. Tap **Ctrl + left Alt** together and release. Keep the menu still until the notice appears. On a slow start Studio can take one fresh reading. If it times out again, leave the menu open and repeat the shortcut.
-4. Use **Open refreshed note** to recalculate the countdowns and open the file in Notepad. With the skill on, Studio also checks the note on startup and when its saved Notepad tab comes to the front. Tap the shortcut there to refresh again. If the editor shows an old copy, save your own edits and reopen it.
+1. Create a local UTF-8 file named `ladno.txt` on your Desktop. An empty file works. If Windows syncs your Desktop, the note may sync too.
+2. Open **Agent → Codex limit note** and turn on **Ctrl + Alt**. You can minimize Studio. Keep it running.
+3. For one press without hovering, turn on **Read resets directly from Codex**. Open the Windows Store version of Codex and tap **Ctrl + left Alt** together. Release both keys and keep Codex in front until you see **Saved to ladno.txt**. From Studio, **Save limits now** works with the Codex window in the background.
+4. Choose **Open refreshed note** to recalculate the countdowns and open Notepad. Studio also recalculates on startup and when the saved note comes to the front in Notepad. If Notepad still shows an old copy, save your own edits and reopen the tab.
 
-A row is keyed by visible profile name and period. Identical display names share a row. **Checked** records the observation. **Updated** records the last calculation from the PC clock. A passed reset time does not prove that more usage is available. Plain text does not update by itself when Studio is closed.
+**Direct reading** is a separate opt-in. Each shortcut in Codex or click on **Save limits now** requests the available five-hour and weekly resets for the signed-in Codex client. A short account tag distinguishes profiles with the same display name. The shortcut can also read a visible name from the sidebar footer. The button uses the tag alone and keeps an earlier name for that tag. A missing account tag or contradictory response stops the update. Direct mode needs access to Codex usage information and can require a network connection.
 
-Keep your notes above or below the marked section. An unreadable timer, conflicting observation, changed window or damaged section stops the update. The reader needs both usage rows, a visible timer and the standard sidebar layout. Profile menus alone do not provide a timer. The skill is off by default. Turning it off leaves the note intact.
+**Visible menu only** stays available with direct reading off. In the English Codex client, hover over **5-hour limit** or **Weekly limit** until **Resets in** appears. Leave the profile, both rows and the tooltip visible while you tap the shortcut. This mode records one row by visible name and period. Identical names share a row. Older name-only rows stay separate from tagged rows.
+
+**Checked** records when Codex was observed. **Updated** records the last calculation from the PC clock. Opening the note only recalculates existing entries. It never requests more usage data. A passed reset time does not establish that usage has resumed. Keep your notes outside the marked section. Switching the skill off leaves the file intact.
 
 ## Check a small folder
 

@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Can one request update two Codex countdowns?
+
+On Windows, the [isolated check](../tasks/Test-CodexLimitNote.ps1) passed a five-hour and a weekly window through the same parser and saved both in one temporary note. The reader also accepted a weekly-only reply. Mixed accounts, an account transition during reading, a repeated duration, a cancelled write and an expired reset left no partial new pair.
+
+A separate check located the installed Codex package. The decoder matched both local reset minutes and remaining percentages from one current Codex usage sample with a substituted test identifier. This checks timestamp and percentage conversion. The test did not press the live shortcut or save a personal note.
+
 ## Can a slow first read recover a visible limit?
 
 The original reader on [a0a1c81](https://github.com/triple6xseven/ReflexCore/commit/a0a1c8119061304a27f1e7c3141c7e9c5b07f5eb) returned an incomplete reading after 659 ms on one Windows start. A separate read of the same operator-supplied image took 242 ms and matched a 170-minute timer. The frame lifetime was 650 ms in both cases.
