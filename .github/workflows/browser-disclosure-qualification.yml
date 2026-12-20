@@ -45,4 +45,8 @@ jobs:
           "REFLEXCORE_CHROME_EXECUTABLE=$chrome" >> $env:GITHUB_ENV
       - name: Verify the extension toolbar on owned loopback fixtures
         shell: pwsh
-        run: node tasks/Test-ChromeDisclosureAgent.mjs --seed=17041
+        run: |
+          foreach ($seed in 17041, 73622, 104731) {
+            node tasks/Test-ChromeDisclosureAgent.mjs "--seed=$seed"
+            if ($LASTEXITCODE -ne 0) { throw "Chrome fixture seed $seed failed." }
+          }

@@ -5,8 +5,27 @@ const cleanLabel = text => typeof text === "string" && text.length <= 120 &&
   !/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text)
   ? text.trim().replace(/\s+/gu, " ").normalize("NFC").toLowerCase() : "";
 const maxStages = 3;
+const weakWords = new Set(
+  ("about another click close details here information items menu more open overview page panel section " +
+   "select settings show status that this tools view what when where which with your").split(" "),
+);
 
-async function verifyStage(needle, request) {
+// An exact whole Unicode word (letters, marks or digits) is evidence only
+// with at least four code points and at least one letter, excluding weak words.
+function meaningfulWords(label) {
+  return (label.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter(word =>
+    [...word].length >= 4 && /\p{L}/u.test(word) && !weakWords.has(word));
+}
+
+async function confirm(request, operation, id) {
+  try {
+    return await (id === undefined ? request(operation) : request(operation, id)) === true;
+  } catch {
+    return false;
+  }
+}
+
+async function verifyStage(needle, request, { discovery, intermediate, priorIds } = {}) {
   try {
     const view = await request("observe");
     if (view?.complete === false) return { status: "incomplete" };
@@ -16,13 +35,27 @@ async function verifyStage(needle, request) {
 
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
     const ids = new Set();
-    const matches = [];
+    const controls = [];
     for (const control of view.controls) {
       const label = cleanLabel(control?.label);
       if (!label || typeof control.id !== "string" || !uuid.test(control.id) ||
-          typeof control.open !== "boolean" || ids.has(control.id)) return { status: "unconfirmed" };
-      ids.add(control.id);
-      if (label === needle) matches.push(control);
+          typeof control.open !== "boolean" ||
+          (discovery && typeof control.hasChild !== "boolean")) return { status: "unconfirmed" };
+      const key = control.id.toLowerCase();
+      if (ids.has(key) || priorIds?.has(key)) return { status: "unconfirmed" };
+      ids.add(key);
+      controls.push({ label, id: control.id, open: control.open, hasChild: discovery && control.hasChild });
+    }
+    if (priorIds) for (const id of ids) priorIds.add(id);
+
+    let matches = controls.filter(control => control.label === needle);
+    const target = matches.length > 0;
+    if (!target && intermediate) {
+      const branches = controls.filter(control => control.hasChild);
+      // A sole structural branch has no rival. Otherwise require precisely one
+      // branch with whole-token evidence; a leaf is never an inferred action.
+      matches = branches.length === 1 ? branches : branches.filter(control =>
+        meaningfulWords(control.label).some(word => intermediate.has(word)));
     }
     if (!matches.length) return { status: "not_found" };
     if (matches.length > 1) return { status: "ambiguous" };
@@ -31,7 +64,7 @@ async function verifyStage(needle, request) {
     // Exactly one optional mutation. Never replay a possibly applied action.
     if (!open && await request("open", id) !== true) return { status: "unconfirmed" };
     if (await request("verify", id) !== true) return { status: "unconfirmed" };
-    return { status: open ? "already_open" : "opened", id };
+    return { status: open ? "already_open" : "opened", id, target };
   } catch {
     // Includes cancellation, tab navigation, stale observations and transport loss.
     return { status: "unconfirmed" };
@@ -58,11 +91,7 @@ export async function runDisclosurePath({ segments, request }) {
 
   // Admit exactly one path on this document. An expired or replaced session
   // cannot implicitly start again at the page root on a later observation.
-  try {
-    if (await request("begin") !== true) return result("unconfirmed");
-  } catch {
-    return result("unconfirmed");
-  }
+  if (!await confirm(request, "begin")) return result("unconfirmed");
 
   for (const needle of needles) {
     const { status, id } = await verifyStage(needle, request);
@@ -73,11 +102,31 @@ export async function runDisclosurePath({ segments, request }) {
 
     // Advance consumes the verified observation and narrows the next observation
     // to descendants. Earlier IDs and text never authorize a later action.
-    try {
-      if (await request("advance", id) !== true) return result("unconfirmed");
-    } catch {
-      return result("unconfirmed");
-    }
+    if (!await confirm(request, "advance", id)) return result("unconfirmed");
   }
   return result(mutated ? "opened" : "already_open");
+}
+
+export async function runDisclosureDiscovery({ goal, request }) {
+  const needle = cleanLabel(goal);
+  let verified = 0;
+  let mutated = false;
+  const result = (status, targetVerified = false) => ({ status, verified, targetVerified });
+  if (!needle) return result("invalid_goal");
+  if (!await confirm(request, "begin")) return result("unconfirmed");
+
+  const evidence = new Set(meaningfulWords(needle));
+  const priorIds = new Set();
+  for (let stage = 1; stage <= maxStages; stage++) {
+    // At most two intermediate controls; the last observation is exact-only.
+    const { status, id, target } = await verifyStage(needle, request, {
+      discovery: true, intermediate: stage < maxStages ? evidence : undefined, priorIds,
+    });
+    if (status !== "opened" && status !== "already_open") return result(status);
+    verified++;
+    mutated ||= status === "opened";
+    if (target) return result(mutated ? "opened" : "already_open", true);
+    if (!await confirm(request, "advance", id)) return result("unconfirmed");
+  }
+  return result("not_found");
 }

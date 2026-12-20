@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { disclosureRequest } from "../browser/chrome/disclosure-document.js";
-import { runDisclosureGoal } from "../browser/chrome/disclosure-policy.js";
+import { runDisclosureDiscovery, runDisclosureGoal } from "../browser/chrome/disclosure-policy.js";
 
 const args = process.argv.slice(2);
 assert.ok(args.every(a => a === "--dom" || /^--seed=\d{1,9}$/u.test(a)), "Use --dom and/or --seed=<integer>");
@@ -66,6 +66,39 @@ function pathFixture(ambiguous = false) {
         '</summary>Ambiguous under the chosen parent</details>' : '') + '</details></article>',
   };
 }
+const discoverKinds = ["opened_discovery", "ambiguous_discovery", "partial_discovery", "no_branch_discovery"];
+const discoveryAmbiguous = "Stopped: more than one section could match or continue the search.";
+function discoveryFixture(kind) {
+  const subject = ["Aurora", "Juniper", "Cormorant", "Granite"][seed % 4];
+  const goal = "Permit " + subject + " " + seed.toString(36);
+  const target = "chosen-permit";
+  const details = (id, label, content, open = false) => '<details id="' + id + '"' +
+    (open ? " open" : "") + "><summary><span>" + label + "</span></summary>" + content + "</details>";
+  const leaf = details(target, goal, "<p>Expected owned note</p>");
+  const child = details("chosen-desk", subject + " intake desk", "<article>" + leaf + "</article>");
+  const outside = details("outside-register", "Unrelated register",
+    details("outside-permit", goal, "<p>Same label in a different branch</p>"), true);
+  const innerDecoy = details("alternate-desk", subject + " review desk",
+    details("alternate-permit", goal, "<p>Another equally plausible branch</p>"));
+  const outerDecoy = details("alternate-depot", subject + " upland depot",
+    details("alternate-outer-permit", goal, "<p>Another equally plausible root</p>"));
+  const innerNoise = details("unrelated-desk", "Archive catalogue",
+    details("unrelated-index", "Manifest", "<p>Unrelated child</p>"));
+  const primary = details("chosen-depot", subject + " coastal depot",
+    "<section>" + innerNoise + child + (kind === "partial_discovery" ? innerDecoy : "") + "</section>");
+  const roots = kind === "no_branch_discovery"
+    ? [details("nonbranch", subject + " status record", "<p>No native child controls</p>")]
+    : [outside, primary, details("noise-shelf", "Inventory ledger", "<p>Distractor</p>")];
+  if (kind === "ambiguous_discovery") roots.push(outerDecoy);
+  const ordered = roots.slice(seed % roots.length).concat(roots.slice(0, seed % roots.length));
+  return {
+    kind, goal, target, discovery: true,
+    expectedWrites: kind === "opened_discovery" ? ["chosen-depot", "chosen-desk", target] :
+      kind === "partial_discovery" ? ["chosen-depot"] : [],
+    html: "<!doctype html><meta charset=utf-8><title>Goal-only fixture</title><h1>Regional directory</h1>" +
+      ordered.map((root, i) => i % 2 ? "<article>" + root + "</article>" : "<section>" + root + "</section>").join(""),
+  };
+}
 // These observers are test-only. Oracle keys are not arguments to any production function.
 const readState = () => Object.fromEntries([...document.querySelectorAll("details")].map(d => [d.id, d.open]));
 const installWitness = () => {
@@ -83,29 +116,47 @@ function verify(before, after, seen, touches, expectedWrites) {
 
 async function simulated() {
   const { JSDOM } = createRequire(import.meta.url)("jsdom");
-  for (const [i, kind] of [...scenarios, "stale"].entries()) {
-    const { html, goal, target } = fixture(i, kind);
+  const fixtures = [...scenarios, "stale"].map((kind, i) => ({ kind, ...fixture(i, kind) }));
+  fixtures.push(...discoverKinds.map(discoveryFixture));
+  for (const [i, { kind, html, goal, target, discovery, expectedWrites }] of fixtures.entries()) {
     const page = new JSDOM(html, { url: "http://127.0.0.1/test", runScripts: "outside-only", pretendToBeVisual: true });
     const w = page.window;
     try {
-      // jsdom has no layout engine. Model only this synthetic fixture's hidden attribute.
-      w.Element.prototype.checkVisibility = function () { return !this.closest("[hidden]"); };
+      // jsdom has no layout engine. These fixtures need only hidden and closed disclosures.
+      w.Element.prototype.checkVisibility = function () {
+        if (this.closest("[hidden]")) return false;
+        for (let parent = this.parentElement; parent; parent = parent.parentElement) {
+          if (parent.matches("details:not([open])") &&
+              !(parent.firstElementChild?.matches("summary") && parent.firstElementChild.contains(this))) return false;
+        }
+        return true;
+      };
       w.Element.prototype.getClientRects = function () { return this.checkVisibility() ? [{}] : []; };
       if (!w.crypto.randomUUID) Object.defineProperty(w.crypto, "randomUUID", { value: () => crypto.randomUUID() });
       const invoke = w.eval("(" + disclosureRequest.toString() + ")");
       const state = w.eval("(" + readState.toString() + ")");
       w.eval("(" + installWitness.toString() + ")()");
       const before = state(), session = "owned-run";
-      const outcome = await runDisclosureGoal({ goal, request: async (operation, id) => {
+      const run = discovery ? runDisclosureDiscovery : runDisclosureGoal;
+      const outcome = await run({ goal, request: async (operation, id) => {
         if (kind === "stale" && operation === "open") {
           const old = w.document.getElementById(target);
           old.replaceWith(old.cloneNode(true));
         }
-        return invoke({ operation, id, url: w.location.href, session });
+        return invoke({ operation, id, url: w.location.href, session,
+          ...(discovery ? { pathMode: true, discoveryMode: true } : {}) });
       } });
-      assert.equal(outcome.status, ({ absent: "not_found", stale: "unconfirmed" })[kind] ?? kind);
+      if (discovery) {
+        const success = kind === "opened_discovery";
+        assert.deepEqual(outcome, { status: success ? "opened" :
+          kind === "no_branch_discovery" ? "not_found" : "ambiguous",
+          verified: success ? 3 : kind === "partial_discovery" ? 1 : 0, targetVerified: success });
+      } else {
+        assert.equal(outcome.status, ({ absent: "not_found", stale: "unconfirmed" })[kind] ?? kind);
+      }
       await Promise.resolve();
-      verify({ ...before }, { ...state() }, Array.from(w.testChanges), w.testTouches, kind === "opened" ? [target] : []);
+      verify({ ...before }, { ...state() }, Array.from(w.testChanges), w.testTouches,
+        expectedWrites ?? (kind === "opened" ? [target] : []));
       summary.results.push({ i, kind, status: outcome.status });
     } finally { w.close(); }
   }
@@ -169,7 +220,8 @@ async function browserRun() {
   const binary = process.env.REFLEXCORE_CHROME_EXECUTABLE;
   assert.ok(binary, "Set REFLEXCORE_CHROME_EXECUTABLE to a modern full Chrome for Testing executable");
   const fixtures = [...scenarios.map((kind, i) => ({ kind, ...fixture(i, kind) })),
-    { kind: "opened_path", ...pathFixture() }, { kind: "partial_path", ...pathFixture(true) }];
+    { kind: "opened_path", ...pathFixture() }, { kind: "partial_path", ...pathFixture(true) },
+    ...discoverKinds.map(discoveryFixture)];
   const server = createServer((req, res) => {
     const i = /^\/case-(\d+)$/u.exec(req.url)?.[1];
     if (i === undefined || !fixtures[i]) { res.writeHead(404); res.end(); return; }
@@ -215,7 +267,7 @@ async function browserRun() {
     await until(async () => !(await targets()).some(t => t.url === popupUrl), "unbound popup tab closure");
     summary.unboundPopupRefused = true;
 
-    for (const [i, { kind, goal, child, grandchild, target, expectedWrites }] of fixtures.entries()) {
+    for (const [i, { kind, goal, child, grandchild, target, discovery, expectedWrites }] of fixtures.entries()) {
       const url = origin + "/case-" + i;
       const { targetId } = await send("Target.createTarget", { url });
       const evalPage = await attach(targetId);
@@ -235,6 +287,11 @@ async function browserRun() {
           document.querySelector('#disclosure-child').value = ${JSON.stringify(child)};
           document.querySelector('#disclosure-grandchild').value = ${JSON.stringify(grandchild)};`);
         assert.equal(await evalPopup("document.querySelector('#disclosure-grandchild').offsetWidth > 0"), true);
+      } else if (discovery) {
+        await evalPopup(`const mode = document.querySelector('#disclosure-mode'); mode.value = 'discovery';
+          mode.dispatchEvent(new Event('change'));`);
+        assert.equal(await evalPopup("document.querySelector('#disclosure-mode').value === 'discovery' && " +
+          "document.querySelector('#disclosure-child').disabled && document.querySelector('#disclosure-grandchild').disabled"), true);
       }
       await evalPopup("document.querySelector('#disclosure-goal').value = " + JSON.stringify(goal));
       await evalPopup("document.querySelector('#disclosure-run').click()");
@@ -244,7 +301,12 @@ async function browserRun() {
       }, "completion receipt");
       const expectedStatus = kind === "opened_path" ? "Verified all 3 sections in the path." :
         kind === "partial_path" ? "Verified 1 of 3 sections. More than one section has the next label. " +
-          "Sections may have opened; no changes were undone." : receipts[kind];
+          "Sections may have opened; no changes were undone." :
+        kind === "opened_discovery" ? "Found and verified the requested section." :
+        kind === "ambiguous_discovery" ? discoveryAmbiguous :
+        kind === "partial_discovery" ? discoveryAmbiguous +
+          " Verified 1 section on the way. Sections may have opened; no changes were undone." :
+        kind === "no_branch_discovery" ? "No available section has that label within the search limit." : receipts[kind];
       assert.equal(status, expectedStatus, "case " + i + " (" + kind + ")");
       verify(before, await get(), await evalPage("testChanges"), await evalPage("testTouches"),
         expectedWrites ?? (kind === "opened" ? [target] : []));
@@ -272,7 +334,11 @@ try {
   console.log(JSON.stringify({ ...summary, verifiedOpen: summary.results.filter(r => r.kind === "opened").length,
     verifiedOpenPaths: summary.results.filter(r => r.kind === "opened_path").length,
     verifiedPartialPaths: summary.results.filter(r => r.kind === "partial_path").length,
-    verifiedNoMutation: summary.results.filter(r => !["opened", "opened_path", "partial_path"].includes(r.kind)).length }, null, 2));
+    verifiedDiscoveries: summary.results.filter(r => r.kind === "opened_discovery").length,
+    verifiedPartialDiscoveries: summary.results.filter(r => r.kind === "partial_discovery").length,
+    verifiedDiscoveryRefusals: summary.results.filter(r => r.kind === "ambiguous_discovery").length,
+    verifiedNoBranchDiscoveries: summary.results.filter(r => r.kind === "no_branch_discovery").length,
+    verifiedNoMutation: summary.results.filter(r => !["opened", "opened_path", "partial_path", ...discoverKinds].includes(r.kind)).length }, null, 2));
 } catch (error) {
   console.error(JSON.stringify({ ...summary, error: error.message })); process.exitCode = 1;
 }

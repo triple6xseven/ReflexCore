@@ -26,9 +26,10 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
     url: "http://127.0.0.1:8123/fixture" };
   const doc = crypto.randomUUID();
   const ids = Array.from({ length: 3 }, () => crypto.randomUUID());
+  const extraId = crypto.randomUUID();
   let labels = ["Delivery"], verify = true, allowBegin = true;
   let alreadyOpen = false, holdObservation = false, resume, calls = [];
-  let expectNested = false, stage = 0, session;
+  let expectPathMode = false, expectDiscoveryMode = false, stage = 0, session;
   globalThis.chrome = {
     extension: { getViews: () => [window] },
     runtime: { connect: () => ({ onMessage: hook(), onDisconnect: hook(), postMessage() {} }) },
@@ -44,7 +45,8 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
         assert.equal(world, "ISOLATED");
         assert.deepEqual(target, { tabId: tab.id, documentIds: [doc] });
         assert.equal(args.url, tab.url);
-        assert.equal(args.pathMode, expectNested ? true : undefined);
+        assert.equal(args.pathMode, expectPathMode ? true : undefined);
+        assert.equal(args.discoveryMode, expectDiscoveryMode ? true : undefined);
         session ??= args.session;
         assert.equal(args.session, session);
         if (["open", "verify", "advance"].includes(args.operation)) assert.equal(args.id, ids[stage]);
@@ -52,8 +54,10 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
         calls.push(args.operation);
         if (args.operation === "observe") {
           if (holdObservation) await new Promise(resolve => { resume = resolve; });
-          result = { complete: true, controls: labels[stage] === undefined ? [] :
-            [{ id: ids[stage], label: labels[stage], open: alreadyOpen }] };
+          const choices = labels[stage] === undefined ? [] : [labels[stage]].flat();
+          result = { complete: true, controls: choices.map((label, index) =>
+            ({ id: index === 0 ? ids[stage] : extraId, label, open: alreadyOpen,
+              ...(expectDiscoveryMode ? { hasChild: stage === 0 } : {}) })) };
         } else {
           if (args.operation === "advance") stage++;
           result = args.operation === "verify" ? verify : args.operation === "begin" ? allowBegin : true;
@@ -92,16 +96,19 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
     assert.match(control("disclosure-status").textContent, /No available/u);
     assert.deepEqual(calls, ["observe", "stop"]);
   });
-  function nested(on) {
-    expectNested = on;
-    control("disclosure-mode").value = on ? "nested" : "single";
+  function setMode(mode) {
+    expectPathMode = mode !== "single";
+    expectDiscoveryMode = mode === "discovery";
+    const showPath = mode === "nested";
+    control("disclosure-mode").value = mode;
     control("disclosure-mode").dispatchEvent(new Event("change"));
-    assert.equal(control("disclosure-path-fields").hidden, !on);
-    assert.equal(control("disclosure-child").required, on);
-    assert.equal(control("disclosure-child").disabled, !on);
+    assert.equal(control("disclosure-path-fields").hidden, !showPath);
+    assert.equal(control("disclosure-child").required, showPath);
+    assert.equal(control("disclosure-child").disabled, !showPath);
+    assert.equal(control("disclosure-discovery-note").hidden, mode !== "discovery");
   }
   await t.test("nested fields drive one three-stage path with one bound session", async () => {
-    nested(true);
+    setMode("nested");
     labels = ["Delivery", "Parcel > tracking", "History"];
     control("disclosure-child").value = labels[1];
     control("disclosure-grandchild").value = labels[2];
@@ -135,8 +142,31 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
     assert.deepEqual(calls, ["begin", "stop"]);
     allowBegin = true;
   });
+  await t.test("explicit goal-only mode searches a verified intermediary with only one submitted label", async () => {
+    setMode("discovery");
+    assert.match(html, /may open up to two sections/u);
+    labels = ["Delivery", "Parcel details"];
+    await submit(labels[1]);
+    assert.equal(control("disclosure-status").textContent, "Found and verified the requested section.");
+    assert.deepEqual(calls, ["begin", "observe", "open", "verify", "advance", "observe", "open", "verify", "stop"]);
+  });
+  await t.test("discovery never writes when multiple intermediate choices are visible", async () => {
+    labels = [["Parcel Delivery", "Parcel Analytics"]];
+    await submit("Parcel details");
+    assert.equal(control("disclosure-status").textContent,
+      "Stopped: more than one section could match or continue the search.");
+    assert.deepEqual(calls, ["begin", "observe", "stop"]);
+  });
+  await t.test("discovery distinguishes a verified intermediary from an unfound target", async () => {
+    labels = ["Delivery"];
+    await submit("Unseen");
+    assert.match(control("disclosure-status").textContent, /Verified 1 section on the way/u);
+    assert.match(control("disclosure-status").textContent, /Sections may have opened/u);
+    assert.doesNotMatch(control("disclosure-status").textContent, /Found and verified/u);
+    assert.deepEqual(calls, ["begin", "observe", "open", "verify", "advance", "observe", "stop"]);
+  });
   await t.test("single labels still accept > literally and ignore disabled path fields", async () => {
-    nested(false);
+    setMode("single");
     labels = ["Parcel > tracking"];
     await submit(labels[0]);
     assert.match(control("disclosure-status").textContent, /Opened.*verified/u);

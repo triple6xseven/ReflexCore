@@ -305,15 +305,29 @@ how many stages it verified. An earlier section may remain open on a partial
 run. It does not roll back or automatically replay an action, including one
 whose final result was unconfirmed.
 
+### Find by label
+
+In **Find by label**, give only the exact visible label of the section you want,
+not its parents. This also authorizes the agent to open up to two intermediate
+native disclosures on the trusted local page. At each level it observes the
+current scope again. It prefers a unique exact target; without one it can
+follow a sole section with native disclosure children or a unique whole-word
+hint among such sections. It checks only the bounded structure of a closed
+section, not the contents or labels of its children. The word hint is a narrow
+rule, not semantic understanding of arbitrary text. If several candidates have
+hints, it stops without guessing. It does not backtrack or try another branch.
+
+Success still requires an exact target and a separate readback in the same live
+document. Earlier sections can remain open on a partial run. The popup reports
+the number of verified sections and does not claim that the rest of the page
+was searched.
+
 ### Next engineering pass
 
-> Qualify the real extension against current Chrome on an authorized runner.
-> Test explicit user invocation, nested scope changes, interruption, and
-> independent DOM readback without changing permissions. Then evaluate one
-> bounded task where the next safe action is chosen from new evidence, rather
-> than from a user-supplied path. Keep hosted sites, credentials, navigation and
-> submissions out of that experiment. Report genuine Chrome outcomes separately
-> from simulated DOM results.
+> Expand the held-out browser fixtures beyond this source set. Compare the
+> bounded policy against a no-action and a choose-first baseline. Publish goal
+> completions, safe stops, and unintended mutations separately. Preserve the
+> readback and authority boundary; do not broaden to external sites or forms.
 
 ### Verification
 

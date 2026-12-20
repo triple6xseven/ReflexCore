@@ -13,9 +13,10 @@ export function disclosureRequest(request) {
   const hidden = "[hidden], [inert], [aria-hidden=true]";
   const { operation, url, session, id } = request ?? {};
   const pathMode = request?.pathMode === true;
+  const discoveryMode = request?.discoveryMode === true;
   const empty = { complete: false, controls: [] };
 
-  if (typeof session !== "string" || !session || session.length > 128 ||
+  if ((discoveryMode && !pathMode) || typeof session !== "string" || !session || session.length > 128 ||
       typeof url !== "string" || location.href !== url ||
       !["http:", "https:"].includes(location.protocol) ||
       !allowedHosts.includes(location.hostname) || window.top !== window) {
@@ -45,7 +46,8 @@ export function disclosureRequest(request) {
 
   let state = globalThis[stateKey];
   if (operation === "stop") {
-    if (state?.session !== session || state.url !== url || state.pathMode !== pathMode) return false;
+    if (state?.session !== session || state.url !== url ||
+        state.pathMode !== pathMode || state.discoveryMode !== discoveryMode) return false;
     if (pathMode) expire(state);
     else clear(state);
     return true;
@@ -101,24 +103,52 @@ export function disclosureRequest(request) {
     if (!document.documentElement) return { complete: false, controls: [] };
     const walker = document.createTreeWalker(scope ?? document.documentElement, NodeFilter.SHOW_ELEMENT);
     const controls = [];
+    const branches = discoveryMode ? new Map() : null;
     let visited = 0;
     let complete = true;
+    let childHint;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (++visited > maxElements) return { complete: false, controls };
-      if (node.localName !== "summary" || !visible(node)) continue;
+      if (childHint) {
+        if (childHint.summary.contains(node)) {
+          if (node.matches(forbidden) || node.localName === "details" || node.localName === "summary") {
+            childHint.safe = false;
+          }
+          continue;
+        }
+        if (childHint.safe) childHint.branch.hasChild = true;
+        childHint = undefined;
+      }
+      if (node.localName !== "summary") continue;
       const details = node.parentElement;
       // Native, ungrouped disclosures only. Named groups can close siblings.
       if (!(details instanceof HTMLDetailsElement) || details.firstElementChild !== node ||
-          details.hasAttribute("name") || node.closest(forbidden) ||
-          details.parentElement?.closest("details:not([open])")) continue;
-      if (pathMode && ((details.parentElement?.closest("details") ?? null) !== scope ||
-          node.closest("[aria-disabled=true]"))) continue;
+          details.hasAttribute("name") || node.closest(forbidden)) continue;
+      const owner = pathMode ? (details.parentElement?.closest("details") ?? null) : null;
+      if (pathMode && node.closest("[aria-disabled=true]")) continue;
+      if (pathMode && owner !== scope) {
+        // Discovery may only learn that an observed container has a potential
+        // immediate native child, never the child's hidden label or contents.
+        // Preorder guarantees its parent's accepted summary was seen first.
+        const branch = branches?.get(owner);
+        if (branch && !branch.hasChild && !node.closest(hidden)) {
+          childHint = { branch, summary: node, safe: true };
+        }
+        continue;
+      }
+      if (!visible(node) || details.parentElement?.closest("details:not([open])")) continue;
       const label = readLabel(node);
       complete &&= label.complete;
       if (!label.text) continue;
       if (controls.length >= maxControls) return { complete: false, controls };
-      controls.push({ summary: node, details, label: label.text, open: details.open });
+      const control = { summary: node, details, label: label.text, open: details.open };
+      if (discoveryMode) {
+        control.hasChild = false;
+        branches.set(details, control);
+      }
+      controls.push(control);
     }
+    if (childHint?.safe) childHint.branch.hasChild = true;
     return { complete, controls };
   }
 
@@ -150,7 +180,7 @@ export function disclosureRequest(request) {
 
   function start() {
     const next = {
-      session, url, pathMode, controls: null, until: performance.now() + 60_000,
+      session, url, pathMode, discoveryMode, controls: null, until: performance.now() + 60_000,
       openedId: null, ancestors: [], invalid: false,
     };
     next.pageHide = () => pathMode ? expire(next) : clear(next);
@@ -169,7 +199,7 @@ export function disclosureRequest(request) {
 
   function liveState(state) {
     return state?.session === session && state.url === url && state.pathMode === pathMode &&
-      !state.invalid && hasTime(state) && (!pathMode || scopeIsLive(state));
+      state.discoveryMode === discoveryMode && !state.invalid && hasTime(state) && (!pathMode || scopeIsLive(state));
   }
 
   function scopeOf(state) {
@@ -203,7 +233,8 @@ export function disclosureRequest(request) {
     state.openedId = null;
     return {
       complete: true,
-      controls: state.controls.map(({ id, label, open }) => ({ id, label, open })),
+      controls: state.controls.map(({ id, label, open, hasChild }) =>
+        discoveryMode ? { id, label, open, hasChild } : { id, label, open }),
     };
   }
 
@@ -220,7 +251,8 @@ export function disclosureRequest(request) {
     if (!live.open || (state.openedId !== id && !(state.openedId === null && original.open))) return false;
     if (operation === "verify") return true;
     // At most three observations in a path: root, child, grandchild.
-    if (state.ancestors.length >= maxPathDepth - 1) return false;
+    if (state.ancestors.length >= maxPathDepth - 1 ||
+        (discoveryMode && (!original.hasChild || !live.hasChild))) return false;
     state.ancestors.push(original);
     state.controls = null;
     state.openedId = null;
@@ -231,7 +263,8 @@ export function disclosureRequest(request) {
       current.controls.some((control, index) => {
         const previous = state.controls[index];
         return control.summary !== previous.summary || control.details !== previous.details ||
-          control.label !== previous.label || control.open !== previous.open;
+          control.label !== previous.label || control.open !== previous.open ||
+          (discoveryMode && control.hasChild !== previous.hasChild);
       }) || !hasTime(state)) return false;
 
   // Direct native state change: no click handler, link navigation or form submission.

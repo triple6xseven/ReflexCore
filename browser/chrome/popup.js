@@ -1,5 +1,5 @@
 import { disclosureRequest } from "./disclosure-document.js";
-import { runDisclosureGoal, runDisclosurePath } from "./disclosure-policy.js";
+import { runDisclosureDiscovery, runDisclosureGoal, runDisclosurePath } from "./disclosure-policy.js";
 import { pageRequest } from "./document.js";
 import { enableWindowCheck } from "./window-check.js";
 
@@ -13,6 +13,7 @@ const disclosureForm = document.getElementById("disclosure-form");
 const disclosureGoal = document.getElementById("disclosure-goal");
 const disclosureMode = document.getElementById("disclosure-mode");
 const disclosurePathFields = document.getElementById("disclosure-path-fields");
+const disclosureDiscoveryNote = document.getElementById("disclosure-discovery-note");
 const disclosureChild = document.getElementById("disclosure-child");
 const disclosureGrandchild = document.getElementById("disclosure-grandchild");
 const disclosureRun = document.getElementById("disclosure-run");
@@ -149,6 +150,7 @@ function syncDisclosureForm() {
   disclosureRun.disabled = locked;
   disclosureGoal.disabled = locked;
   disclosurePathFields.hidden = !nested;
+  disclosureDiscoveryNote.hidden = disclosureMode.value !== "discovery";
   disclosureChild.required = nested;
   disclosureChild.disabled = locked || !nested;
   disclosureGrandchild.disabled = locked || !nested;
@@ -183,13 +185,31 @@ function disclosurePathMessage(result, run) {
   return progress + problem + effects;
 }
 
+function disclosureDiscoveryMessage(result, run) {
+  if (result.targetVerified === true) {
+    return "Found and verified the requested section." +
+      (result.status === "already_open" ? " It was already open." : "");
+  }
+  const problem = {
+    not_found: "No available section has that label within the search limit.",
+    ambiguous: "Stopped: more than one section could match or continue the search.",
+    incomplete: "Could not fully inspect this part of the page.",
+    invalid_goal: disclosureMessages.invalid_goal,
+    unconfirmed: "The requested section could not be verified.",
+  }[result.status] ?? disclosureMessages.unconfirmed;
+  const progress = result.verified > 0
+    ? ` Verified ${result.verified} ${result.verified === 1 ? "section" : "sections"} on the way.` : "";
+  const effects = run.openRequested ? " Sections may have opened; no changes were undone." : "";
+  return problem + progress + effects;
+}
+
 async function executeDisclosure(run, operation, id) {
   const [reply, extra] = await chrome.scripting.executeScript({
     target: { tabId: run.tabId, documentIds: [run.documentId] },
     world: "ISOLATED",
     func: disclosureRequest,
-    args: [{ operation, url: run.url, session: run.session, ...(run.segments ? { pathMode: true } : {}),
-      ...(id === undefined ? {} : { id }) }],
+    args: [{ operation, url: run.url, session: run.session, ...(run.pathMode ? { pathMode: true } : {}),
+      ...(run.discoveryMode ? { discoveryMode: true } : {}), ...(id === undefined ? {} : { id }) }],
   });
   if (!reply || extra || reply.frameId !== 0 || reply.documentId !== run.documentId) {
     throw new Error("Document binding unavailable");
@@ -212,9 +232,12 @@ async function runDisclosure(event) {
     return;
   }
   const goal = disclosureGoal.value;
-  const segments = disclosureMode.value === "nested" ? [goal, disclosureChild.value] : null;
+  const mode = disclosureMode.value;
+  const discovery = mode === "discovery";
+  const segments = mode === "nested" ? [goal, disclosureChild.value] : null;
   if (segments && disclosureGrandchild.value.trim()) segments.push(disclosureGrandchild.value);
-  const run = { ...target, session: crypto.randomUUID(), segments, openRequested: false };
+  const run = { ...target, session: crypto.randomUUID(), segments, pathMode: discovery || segments !== null,
+    discoveryMode: discovery, openRequested: false };
   disclosureSession = run;
   setPending(true);
   disclosureStatus.textContent = segments ? "Looking for the sections…" : "Looking for the section…";
@@ -224,9 +247,11 @@ async function runDisclosure(event) {
     return executeDisclosure(run, operation, id);
   };
   try {
-    const result = await (segments ? runDisclosurePath({ segments, request }) : runDisclosureGoal({ goal, request }));
+    const result = await (discovery ? runDisclosureDiscovery({ goal, request }) :
+      segments ? runDisclosurePath({ segments, request }) : runDisclosureGoal({ goal, request }));
     if (active && disclosureSession === run) {
-      disclosureStatus.textContent = segments ? disclosurePathMessage(result, run) :
+      disclosureStatus.textContent = discovery ? disclosureDiscoveryMessage(result, run) :
+        segments ? disclosurePathMessage(result, run) :
         disclosureMessages[result.status] ?? disclosureMessages.unconfirmed;
     }
   } catch {

@@ -79,6 +79,7 @@
         <select id="disclosure-mode">
           <option value="single">One section</option>
           <option value="nested">Nested path (2–3 sections)</option>
+          <option value="discovery">Find by label (bounded search)</option>
         </select>
         <label for="disclosure-goal">Exact section label</label>
         <input id="disclosure-goal" type="text" maxlength="120" required autocomplete="off" spellcheck="false">
@@ -88,6 +89,7 @@
           <label for="disclosure-grandchild">Exact label inside the second section (optional)</label>
           <input id="disclosure-grandchild" type="text" maxlength="120" disabled autocomplete="off" spellcheck="false">
         </div>
+        <p id="disclosure-discovery-note" hidden>Search up to three levels deep. To look inside, the agent may open up to two sections along the way. It stops rather than guessing, and it does not close sections it opened.</p>
         <button id="disclosure-run" type="submit">Open and verify</button>
       </form>
       <p id="disclosure-status" role="status"></p>
