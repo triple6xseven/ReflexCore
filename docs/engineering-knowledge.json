@@ -928,6 +928,9 @@
         "studio",
         "queue",
         "ui/LivingQueue.cs"
+      ],
+      "record_ids": [
+        "studio-native-queue-01"
       ]
     },
     {
@@ -938,6 +941,9 @@
         "studio",
         "ambient",
         "ui/LivingMotion.cs"
+      ],
+      "record_ids": [
+        "studio-shared-motion-01"
       ]
     },
     {
@@ -948,6 +954,9 @@
         "studio",
         "composition",
         "ui/LivingSkills.cs"
+      ],
+      "record_ids": [
+        "studio-typed-skill-flow-01"
       ]
     }
   ]

@@ -12,7 +12,7 @@ These images were added in [eeab92d](https://github.com/triple6xseven/ReflexCore
 
 ## Earlier development preview
 
-The [native Studio rollout](STUDIO-LIVING.md) includes sanitized Windows captures of Overview and the six-step Skill Flow workspace. The following captures show the previous preview package.
+The [November 29 Studio rollout](STUDIO-LIVING.md) includes Windows captures of Overview and the six-step Skill Flow workspace. The images below come from earlier development builds.
 
 ![Studio Agent page with workflow previews, permission controls and the task queue](screenshots/studio-agent-preview.png)
 

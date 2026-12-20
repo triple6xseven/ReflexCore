@@ -1,5 +1,7 @@
 # Studio native workspace rollout
 
+This page records the November 29 development build at [cb5aeaa](https://github.com/triple6xseven/ReflexCore/commit/cb5aeaadeff98b7594dd7f73bc098a42d6e8accf). Use [Studio](STUDIO.md) for current controls and [Windows downloads](WINDOWS-DOWNLOADS.md) for available packages.
+
 This preview adapts the supplied emerald and cyan command center into an original native WPF shell. It uses a graphite and lime alternate palette derived from the same references. The command-center layouts informed the Overview and its verification and activity cards. The workflow and folder-check layouts informed Agent and the Queue inspector. Both Skill Flow concepts informed the native registry, typed sequence and inspector. The Companion customization reference guides the next workspace.
 
 ## Implemented preview
@@ -55,8 +57,8 @@ Each preset was launched once into the same Overview and appearance fixture. Win
 
 These observations establish a bounded inactive comparison. They do not measure the CPU or GPU difference while Ultra and Balanced render in the foreground.
 
-## Next checkpoint
+## Scope of the original check
 
-Skill Flow now displays both typed composition sequences directly from the Rust registry. It links to the existing composition approval path and Queue & History for verified receipts. Its sequence is read-only. Replay statistics remain in the existing dialog.
+Skill Flow displayed two typed composition sequences from the Rust registry. The diagram was read-only. Execution used the existing Studio approval and Queue & History receipts.
 
-Qualify the remaining workspaces, the dedicated live Companion renderer, and the overlay interaction fixes on Windows. The [separate Companion interaction branch](https://github.com/triple6xseven/ReflexCore/tree/fix/companion-drag-work-area) preserves a drag and monitor work-area candidate. It passed the Godot rendering and event-handler fixture. The isolated Windows button injection did not initiate a drag, so physical mouse routing and silhouette accuracy remain open. Confirm visual and motion performance on compact and mixed-DPI displays before packaging or updating the installed preview.
+The [separate Companion branch](https://github.com/triple6xseven/ReflexCore/tree/fix/companion-drag-work-area) passed a Godot rendering and event-handler fixture. The isolated Windows input test failed to initiate a drag. Physical mouse routing, silhouette accuracy and mixed-DPI performance remained open in that study.

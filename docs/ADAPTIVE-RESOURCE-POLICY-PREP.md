@@ -1,6 +1,6 @@
-# Adaptive Resource Policy preparation
+# Adaptive resource admission study
 
-This local design checkpoint is based on qualified main `9678e47fed58398f72f35751b0ed4fd06e0143f1`. Deep candidate `b24518c6a5a671a11a81b19ac87ee91e6c6b8eb7` remains in draft PR #35. The following policy is proposed for testing. It grants no execution authority.
+This November 30 design used baseline `9678e47fed58398f72f35751b0ed4fd06e0143f1` and candidate `b24518c6a5a671a11a81b19ac87ee91e6c6b8eb7` from [draft #35](https://github.com/triple6xseven/ReflexCore/pull/35). The rules and experiments below are proposals. The [preflight](#resume-preflight) stopped before inference. See the [runtime guide](COGNITIVE-RUNTIME.md) for supported execution and [provider admission](NEURAL-MANAGED-EXECUTION.md#interrupted-model-loads) for recovery.
 
 ## Model-independent admission
 
