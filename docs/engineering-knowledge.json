@@ -115,6 +115,7 @@
         "Read-PushWindow",
         "Read-VillageTotal",
         "FinalPercent",
+        "Confirm-ReturnButton",
         "GX-30",
         "games/strategy/silhouette.rs",
         "games/strategy/lab/wing.rs",

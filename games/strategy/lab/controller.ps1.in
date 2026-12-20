@@ -284,7 +284,7 @@ public sealed class PracticeHud {
  public static int FinalPercent(byte[] px) {
     if(px==null || px.Length!=960*540*4)return -1;
     int seen=0,value=-1;
-    foreach(int cut in new[]{-160,-168,-176,-184}){
+    foreach(int cut in new[]{-144,-152,-160,-168,-176,-184}){
        int left=521,right=-1,top=102,bottom=-1,suffix=-1;
        for(int x=440;x<=520;x++){
           for(int y=74;y<=101;y++)if(On(px,x,y,cut)){
@@ -297,7 +297,13 @@ public sealed class PracticeHud {
           Math.Abs(left+right+1-960)>5 || right-suffix<10 || right-suffix>12 || suffix-left<4)continue;
        // Align the 13-row font to the bottom of the green text.
        int row=bottom-12;
-       if(Glyph(px,suffix,row,right-suffix+1,13,cut,10)>18)continue;
+       if(Glyph(px,suffix,row,right-suffix+1,13,cut,10)>18){
+          // A narrow source can lose the left stroke and duplicate a faint
+          // column on the right. Only re-register the sign, never the number.
+          int edge=0;
+          for(int y=top;y<=bottom;y++)if(On(px,right,y,cut))edge++;
+          if(edge>2 || Glyph(px,suffix-1,row,right-suffix+1,13,cut,10)>18)continue;
+       }
        int[] d=ReadNumber(px,left,row,suffix-left,13,cut,9);
        if(d[0]<0 || d[1]>16 || d[2]<4)continue;
        if(seen!=0 && value!=d[0])return -1;
@@ -577,6 +583,8 @@ public class ReadOnlyCapture {
  // WGC never upscales. Keep all timestamps and full-frame OCR at
  // native resolution. Only use normalized coordinates inside this adapter.
  int inputW,inputH;
+ public int SourceWidth { get { return inputW; } }
+ public int SourceHeight { get { return inputH; } }
  int[] sourceX,sourceY;
  static int[] Nearest(int source,int size) {
     var map=new int[size];
@@ -1133,14 +1141,19 @@ public static class RegionReader {
       }finally{bitmap.UnlockBits(r);}
     }
  }
- public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold) {
-   if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||x<0||y<0||width<8||height<8||x+width>960||y+height>540)throw new Exception("Invalid region");
+ public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
+   if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||gridW<768||gridW>960||gridH<430||gridH>540||
+      x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
    int w=width*scale;
    byte[] o=new byte[w*height*scale];
    for(int j=0;j<height;j++) {
       int k=j*w*scale;
+      // Reverse Nearest on a small crop when a repeated row or column
+      // splits a word. Read the same snapshot, without another capture.
+      int sy=gridH==540?j+y:(2*(j+y)+1)*540/(2*gridH);
       for(int i=0;i<width;i++){
-        int p=4*((j+y)*960+x+i);int a=bgra[p],b=bgra[p+1],c=bgra[p+2];
+        int sx=gridW==960?i+x:(2*(i+x)+1)*960/(2*gridW);
+        int p=4*(sy*960+sx);int a=bgra[p],b=bgra[p+1],c=bgra[p+2];
         int v=(2*Math.Min(a,Math.Min(b,c))+Math.Max(a,Math.Max(b,c)))/3;
         byte g=threshold==0?(byte)(b>125&&b>c+24&&b>a+43?0:255):(byte)(255-Math.Min(255,Math.Max(0,8*(v-threshold)+128)));
         for(int m=0;m<scale;m++)o[k++]=g;
@@ -1210,8 +1223,15 @@ public static class RegionReader {
 [void][Windows.Graphics.Imaging.BitmapPixelFormat,Windows.Foundation,ContentType=WindowsRuntime]
 [void][Windows.Storage.Streams.IBuffer,Windows.Storage.Streams,ContentType=WindowsRuntime]
 $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$scale=3,[int]$cut=198){
- $gray=[RegionReader]::Gray($pixels,$x,$y,$w,$h,$scale,$cut)
+function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$scale=3,[int]$cut=198,
+                          [int]$gridW=960,[int]$gridH=540){
+ $project=$gridW -ne 960 -or $gridH -ne 540
+ if($project){
+   $right=[int](($x+$w)*$gridW/960);$bottom=[int](($y+$h)*$gridH/540)
+   $x=[int]($x*$gridW/960);$y=[int]($y*$gridH/540)
+   $w=$right-$x;$h=$bottom-$y
+ }
+ $gray=[RegionReader]::Gray($pixels,$x,$y,$w,$h,$scale,$cut,$gridW,$gridH)
  $bmp=[Windows.Graphics.Imaging.SoftwareBitmap]::new([Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8,[int]($w*$scale),[int]($h*$scale))
  try {
    $buffer=[System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer([byte[]]$gray)
@@ -1223,7 +1243,12 @@ function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$
     if($action -cin @('Random','Here') -and (($y -eq 302 -and $label -cmatch '^(find|ranked|match)$') -or ($y -ge 424 -and $label -cmatch '^x[1-9][0-9]?$'))){$hint=$true}
     if(!$hint -and $label -cnotmatch '^(my|army|saved|recipes|build|anyone|there|disconnected|due|inactivity|reload|game|attack|shop|multiplayer|single|player|practice|giant|smash|air|raid|balloon|parade|heavy|hitters|townhall|return|home|train|troops|end|battle|damage|overall|next|total|tutorial|victory|defeat|again|play|brute|force|(?:[0-9]{1,2}|100)%)$'){continue}
     $r=$word.BoundingRect
-    [pscustomobject]@{label=$label;x=$x+[int]($r.X/$scale);y=$y+[int]($r.Y/$scale);width=[int]($r.Width/$scale);height=[int]($r.Height/$scale)}
+    if($project){
+      [pscustomobject]@{label=$label;x=[int](($x+$r.X/$scale)*960/$gridW);y=[int](($y+$r.Y/$scale)*540/$gridH)
+                       width=[int]($r.Width*960/($scale*$gridW));height=[int]($r.Height*540/($scale*$gridH))}
+    }else{
+      [pscustomobject]@{label=$label;x=$x+[int]($r.X/$scale);y=$y+[int]($r.Y/$scale);width=[int]($r.Width/$scale);height=[int]($r.Height/$scale)}
+    }
    }}
  }finally{$bmp.Dispose()}
 }
@@ -3373,6 +3398,15 @@ function Read-VillageTotal([byte[]]$pixels){
  }
  return $glyph
 }
+function Confirm-ReturnButton([int]$cut,[int]$gridW=960,[int]$gridH=540){
+ $words=@(Read-LocalRegion $report.snapshot 410 431 140 68 4 $cut $gridW $gridH)
+ if($words.Count -ne 2 -or $words[0].label -cne 'return' -or $words[1].label -cne 'home'){return $false}
+ foreach($word in $words){
+   if([Math]::Abs(2*$word.x+$word.width-960) -gt 16 -or $word.height -lt 7 -or $word.height -gt 16){return $false}
+ }
+ return $words[0].y -ge 445 -and $words[0].y -le 455 -and $words[1].y -ge 459 -and $words[1].y -le 470 -and
+        $words[0].y+$words[0].height -le $words[1].y
+}
 function Read-PrivateResult {
  $panel=$report.Outcome()
  if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){return $null}
@@ -3380,12 +3414,11 @@ function Read-PrivateResult {
  if($labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){
    # Changing icons above the button can disrupt the wider OCR crop.
    # Both centered words must come from the same reading of the button.
-   $button=@(Read-LocalRegion $report.snapshot 410 431 140 68 4 230|Where-Object {
-     [Math]::Abs(2*$_.x+$_.width-960) -le 16 -and $_.height -ge 7 -and $_.height -le 16
-   })
-   if($button.Count -ne 2 -or $button[0].label -cne 'return' -or $button[1].label -cne 'home' -or
-      $button[0].y -lt 445 -or $button[0].y -gt 455 -or $button[1].y -lt 459 -or $button[1].y -gt 470 -or
-      $button[0].y+$button[0].height -gt $button[1].y){return $null}
+   if(!(Confirm-ReturnButton 230)){
+     $w=$report.SourceWidth;$h=$report.SourceHeight
+     if($w -lt 768 -or $w -gt 960 -or $h -lt 430 -or $h -gt 540 -or ($w -eq 960 -and $h -eq 540) -or
+        !(Confirm-ReturnButton 198 $w $h)){return $null}
+   }
  }
  $value=Read-VillageTotal $report.snapshot
  if($value -lt 0 -or $value -lt $battle.damage){return $null}
