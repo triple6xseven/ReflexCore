@@ -1,5 +1,5 @@
 import { disclosureRequest } from "./disclosure-document.js";
-import { runDisclosureGoal } from "./disclosure-policy.js";
+import { runDisclosureGoal, runDisclosurePath } from "./disclosure-policy.js";
 import { pageRequest } from "./document.js";
 import { enableWindowCheck } from "./window-check.js";
 
@@ -11,6 +11,10 @@ const filter = document.getElementById("filter");
 const stop = document.getElementById("stop");
 const disclosureForm = document.getElementById("disclosure-form");
 const disclosureGoal = document.getElementById("disclosure-goal");
+const disclosureMode = document.getElementById("disclosure-mode");
+const disclosurePathFields = document.getElementById("disclosure-path-fields");
+const disclosureChild = document.getElementById("disclosure-child");
+const disclosureGrandchild = document.getElementById("disclosure-grandchild");
 const disclosureRun = document.getElementById("disclosure-run");
 const disclosureStatus = document.getElementById("disclosure-status");
 const studioForm = document.getElementById("studio-form");
@@ -66,8 +70,13 @@ function end(message) {
   active = false;
   clearTimeout(expiry);
   if (studioSession) disconnectStudio(studioSession);
+  const disclosureInterrupted = disclosureSession?.openRequested;
   if (disclosureSession) stopDisclosure(disclosureSession);
   disclosureGoal.value = "";
+  disclosureChild.value = "";
+  disclosureGrandchild.value = "";
+  disclosureMode.value = "single";
+  syncDisclosureForm();
   disclosureStatus.textContent = "";
   results.hidden = true;
   headings.replaceChildren();
@@ -77,7 +86,7 @@ function end(message) {
   inspection = undefined;
   // Stop also controls the window check, which can outlive a heading observation.
   stop.disabled = document.getElementById("browser-check").hidden;
-  status.textContent = message;
+  status.textContent = disclosureInterrupted ? message + " A section may have changed; check the page." : message;
   if (target?.documentId) execute(target, "stop").catch(() => {});
 }
 
@@ -85,8 +94,7 @@ function setPending(value) {
   pending = value;
   studioRun.disabled = value;
   pairingCode.disabled = value;
-  disclosureRun.disabled = value || !active;
-  disclosureGoal.disabled = value || !active;
+  syncDisclosureForm();
   if (active) renderHeadings();
 }
 
@@ -134,6 +142,18 @@ async function currentTab(expectedWindowId) {
   return true;
 }
 
+function syncDisclosureForm() {
+  const locked = !active || pending;
+  const nested = disclosureMode.value === "nested";
+  disclosureMode.disabled = locked;
+  disclosureRun.disabled = locked;
+  disclosureGoal.disabled = locked;
+  disclosurePathFields.hidden = !nested;
+  disclosureChild.required = nested;
+  disclosureChild.disabled = locked || !nested;
+  disclosureGrandchild.disabled = locked || !nested;
+}
+
 const disclosureMessages = {
   opened: "Opened the section and verified its state.",
   already_open: "The section was already open; its state was verified.",
@@ -144,12 +164,32 @@ const disclosureMessages = {
   unconfirmed: "The section's final state could not be verified.",
 };
 
+function disclosurePathMessage(result, run) {
+  const total = run.segments.length;
+  if (result.status === "opened" || result.status === "already_open") {
+    const suffix = result.status === "already_open" ? " The sections were already open." : "";
+    return `Verified all ${total} sections in the path.` + suffix;
+  }
+  const problem = {
+    not_found: "No available section has the next label.",
+    ambiguous: "More than one section has the next label.",
+    incomplete: "Could not fully inspect this part of the path.",
+    invalid_goal: "Enter 2 or 3 exact labels (up to 120 characters each).",
+    unconfirmed: "The next section or its scope could not be verified.",
+  }[result.status] ?? disclosureMessages.unconfirmed;
+  const verified = result.verified ?? 0;
+  const progress = result.status === "invalid_goal" ? "" : `Verified ${verified} of ${total} sections. `;
+  const effects = run.openRequested ? " Sections may have opened; no changes were undone." : "";
+  return progress + problem + effects;
+}
+
 async function executeDisclosure(run, operation, id) {
   const [reply, extra] = await chrome.scripting.executeScript({
     target: { tabId: run.tabId, documentIds: [run.documentId] },
     world: "ISOLATED",
     func: disclosureRequest,
-    args: [{ operation, url: run.url, session: run.session, ...(id === undefined ? {} : { id }) }],
+    args: [{ operation, url: run.url, session: run.session, ...(run.segments ? { pathMode: true } : {}),
+      ...(id === undefined ? {} : { id }) }],
   });
   if (!reply || extra || reply.frameId !== 0 || reply.documentId !== run.documentId) {
     throw new Error("Document binding unavailable");
@@ -172,20 +212,28 @@ async function runDisclosure(event) {
     return;
   }
   const goal = disclosureGoal.value;
-  const run = { ...target, session: crypto.randomUUID() };
+  const segments = disclosureMode.value === "nested" ? [goal, disclosureChild.value] : null;
+  if (segments && disclosureGrandchild.value.trim()) segments.push(disclosureGrandchild.value);
+  const run = { ...target, session: crypto.randomUUID(), segments, openRequested: false };
   disclosureSession = run;
   setPending(true);
-  disclosureStatus.textContent = "Looking for the section…";
+  disclosureStatus.textContent = segments ? "Looking for the sections…" : "Looking for the section…";
+  const request = async (operation, id) => {
+    if (!(await currentTab(run.windowId)) || disclosureSession !== run) throw new Error("Task stopped");
+    if (operation === "open") run.openRequested = true;
+    return executeDisclosure(run, operation, id);
+  };
   try {
-    const { status: outcome } = await runDisclosureGoal({ goal, request: async (operation, id) => {
-      if (!(await currentTab(run.windowId)) || disclosureSession !== run) throw new Error("Task stopped");
-      return executeDisclosure(run, operation, id);
-    } });
+    const result = await (segments ? runDisclosurePath({ segments, request }) : runDisclosureGoal({ goal, request }));
     if (active && disclosureSession === run) {
-      disclosureStatus.textContent = disclosureMessages[outcome] ?? disclosureMessages.unconfirmed;
+      disclosureStatus.textContent = segments ? disclosurePathMessage(result, run) :
+        disclosureMessages[result.status] ?? disclosureMessages.unconfirmed;
     }
   } catch {
-    if (active && disclosureSession === run) disclosureStatus.textContent = disclosureMessages.unconfirmed;
+    if (active && disclosureSession === run) {
+      disclosureStatus.textContent = disclosureMessages.unconfirmed +
+        (run.openRequested ? " A section may have changed; check the page." : "");
+    }
   } finally {
     stopDisclosure(run);
     setPending(false);
@@ -352,6 +400,7 @@ async function observe() {
 }
 
 disclosureForm.addEventListener("submit", runDisclosure);
+disclosureMode.addEventListener("change", syncDisclosureForm);
 window.addEventListener("pagehide", () => {
   if (disclosureSession) stopDisclosure(disclosureSession);
 }, { once: true });

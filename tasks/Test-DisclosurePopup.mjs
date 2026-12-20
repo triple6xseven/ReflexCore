@@ -24,8 +24,11 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
 
   const tab = { id: 71, windowId: 31, active: true, status: "complete", incognito: false,
     url: "http://127.0.0.1:8123/fixture" };
-  const id = crypto.randomUUID(), doc = crypto.randomUUID();
+  const doc = crypto.randomUUID();
+  const ids = Array.from({ length: 3 }, () => crypto.randomUUID());
+  let labels = ["Delivery"], verify = true, allowBegin = true;
   let alreadyOpen = false, holdObservation = false, resume, calls = [];
+  let expectNested = false, stage = 0, session;
   globalThis.chrome = {
     extension: { getViews: () => [window] },
     runtime: { connect: () => ({ onMessage: hook(), onDisconnect: hook(), postMessage() {} }) },
@@ -41,12 +44,20 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
         assert.equal(world, "ISOLATED");
         assert.deepEqual(target, { tabId: tab.id, documentIds: [doc] });
         assert.equal(args.url, tab.url);
-        if (args.operation === "open" || args.operation === "verify") assert.equal(args.id, id);
+        assert.equal(args.pathMode, expectNested ? true : undefined);
+        session ??= args.session;
+        assert.equal(args.session, session);
+        if (["open", "verify", "advance"].includes(args.operation)) assert.equal(args.id, ids[stage]);
+        if (args.operation === "begin") assert.equal(args.id, undefined);
         calls.push(args.operation);
         if (args.operation === "observe") {
           if (holdObservation) await new Promise(resolve => { resume = resolve; });
-          result = { complete: true, controls: [{ id, label: "Delivery", open: alreadyOpen }] };
-        } else result = true;
+          result = { complete: true, controls: labels[stage] === undefined ? [] :
+            [{ id: ids[stage], label: labels[stage], open: alreadyOpen }] };
+        } else {
+          if (args.operation === "advance") stage++;
+          result = args.operation === "verify" ? verify : args.operation === "begin" ? allowBegin : true;
+        }
       }
       return [{ frameId: 0, documentId: doc, result }];
     } },
@@ -58,6 +69,8 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
   assert.equal(control("results").hidden, false);
   async function submit(label) {
     calls = [];
+    stage = 0;
+    session = undefined;
     control("disclosure-goal").value = label;
     control("disclosure-form").dispatchEvent(new Event("submit", { cancelable: true }));
     await tick();
@@ -78,6 +91,57 @@ test("toolbar submission binds and verifies actions, and Stop wins before dispat
     await submit("Absent");
     assert.match(control("disclosure-status").textContent, /No available/u);
     assert.deepEqual(calls, ["observe", "stop"]);
+  });
+  function nested(on) {
+    expectNested = on;
+    control("disclosure-mode").value = on ? "nested" : "single";
+    control("disclosure-mode").dispatchEvent(new Event("change"));
+    assert.equal(control("disclosure-path-fields").hidden, !on);
+    assert.equal(control("disclosure-child").required, on);
+    assert.equal(control("disclosure-child").disabled, !on);
+  }
+  await t.test("nested fields drive one three-stage path with one bound session", async () => {
+    nested(true);
+    labels = ["Delivery", "Parcel > tracking", "History"];
+    control("disclosure-child").value = labels[1];
+    control("disclosure-grandchild").value = labels[2];
+    await submit(labels[0]);
+    assert.match(control("disclosure-status").textContent, /Verified all 3 sections/u);
+    assert.deepEqual(calls, ["begin", "observe", "open", "verify", "advance", "observe", "open", "verify",
+      "advance", "observe", "open", "verify", "stop"]);
+  });
+  await t.test("partial nested path reports verified progress and leaves effects explicit", async () => {
+    labels = ["Delivery"];
+    control("disclosure-child").value = "Missing";
+    control("disclosure-grandchild").value = "";
+    await submit(labels[0]);
+    assert.match(control("disclosure-status").textContent, /Verified 1 of 2 sections/u);
+    assert.match(control("disclosure-status").textContent, /Sections may have opened/u);
+    assert.deepEqual(calls, ["begin", "observe", "open", "verify", "advance", "observe", "stop"]);
+  });
+  await t.test("an unverified nested write is not counted as success", async () => {
+    verify = false;
+    await submit(labels[0]);
+    assert.match(control("disclosure-status").textContent, /Verified 0 of 2 sections/u);
+    assert.match(control("disclosure-status").textContent, /Sections may have opened/u);
+    assert.deepEqual(calls, ["begin", "observe", "open", "verify", "stop"]);
+    verify = true;
+  });
+  await t.test("refused nested initialization stops before observation or any write", async () => {
+    allowBegin = false;
+    await submit(labels[0]);
+    assert.match(control("disclosure-status").textContent, /Verified 0 of 2 sections/u);
+    assert.doesNotMatch(control("disclosure-status").textContent, /may have opened/u);
+    assert.deepEqual(calls, ["begin", "stop"]);
+    allowBegin = true;
+  });
+  await t.test("single labels still accept > literally and ignore disabled path fields", async () => {
+    nested(false);
+    labels = ["Parcel > tracking"];
+    await submit(labels[0]);
+    assert.match(control("disclosure-status").textContent, /Opened.*verified/u);
+    assert.deepEqual(calls, ["observe", "open", "verify", "stop"]);
+    labels = ["Delivery"];
   });
   await t.test("Stop during observation prevents a later write", async () => {
     holdObservation = true;

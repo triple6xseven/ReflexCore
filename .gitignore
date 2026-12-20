@@ -49,6 +49,7 @@
 !/tasks/Test-DisclosurePolicy.mjs
 !/tasks/Test-DisclosurePopup.mjs
 !/tasks/Test-ChromeDisclosureAgent.mjs
+!/tasks/Test-ChromeDisclosurePath.mjs
 !/tasks/Test-FolderDiscovery.py
 !/tasks/Test-SetupUpgrade.ps1
 !/tasks/Test-StudioFolderCheck.ps1

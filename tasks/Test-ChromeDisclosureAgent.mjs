@@ -48,6 +48,22 @@ function fixture(i, kind) {
     (kind === "incomplete" ? '<i></i>'.repeat(1210) : '') + visible.join('');
   return { html, goal: label, target };
 }
+function pathFixture() {
+  const section = "Atlas " + seed.toString(36);
+  const child = "Dispatch " + (seed ^ 1779033703).toString(36);
+  const grandchild = "Permit " + (seed ^ 1013904223).toString(36);
+  return {
+    goal: section, child, grandchild, expectedWrites: ["main-atlas", "dispatch", "permit"],
+    html: '<!doctype html><meta charset=utf-8><title>Local path</title><h1>Local map</h1>' +
+      '<details id="decoy-atlas" open><summary>Unrelated atlas</summary>' +
+      '<details id="decoy-dispatch"><summary>' + child + '</summary>Not the selected path</details>' +
+      '<details id="decoy-permit"><summary>' + grandchild + '</summary>Another section</details></details>' +
+      '<article><details id="main-atlas"><summary><span>' + section + '</span></summary>' +
+      '<section><details id="dispatch"><summary>' + child + '</summary>' +
+      '<div><details id="permit"><summary>' + grandchild + '</summary>Local note</details></div>' +
+      '</details></section></details></article>',
+  };
+}
 // These observers are test-only. Oracle keys are not arguments to any production function.
 const readState = () => Object.fromEntries([...document.querySelectorAll("details")].map(d => [d.id, d.open]));
 const installWitness = () => {
@@ -57,9 +73,9 @@ const installWitness = () => {
   new MutationObserver(list => { for (const m of list) globalThis.testChanges.push(m.target.id); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ["open"], subtree: true });
 };
-function verify(before, after, seen, touches, target, kind) {
-  assert.deepEqual(after, kind === "opened" ? { ...before, [target]: true } : before, "wrong final DOM");
-  assert.deepEqual(seen, kind === "opened" ? [target] : [], "unexpected detail mutation");
+function verify(before, after, seen, touches, expectedWrites) {
+  assert.deepEqual(after, { ...before, ...Object.fromEntries(expectedWrites.map(id => [id, true])) }, "wrong final DOM");
+  assert.deepEqual(seen, expectedWrites, "unexpected detail mutation");
   assert.equal(touches, 0, "agent clicked or submitted in the document");
 }
 
@@ -87,7 +103,7 @@ async function simulated() {
       } });
       assert.equal(outcome.status, ({ absent: "not_found", stale: "unconfirmed" })[kind] ?? kind);
       await Promise.resolve();
-      verify({ ...before }, { ...state() }, Array.from(w.testChanges), w.testTouches, target, kind);
+      verify({ ...before }, { ...state() }, Array.from(w.testChanges), w.testTouches, kind === "opened" ? [target] : []);
       summary.results.push({ i, kind, status: outcome.status });
     } finally { w.close(); }
   }
@@ -132,7 +148,8 @@ function connect(child) {
 async function browserRun() {
   const binary = process.env.REFLEXCORE_CHROME_EXECUTABLE;
   assert.ok(binary, "Set REFLEXCORE_CHROME_EXECUTABLE to a modern full Chrome for Testing executable");
-  const fixtures = scenarios.map((k, i) => fixture(i, k));
+  const fixtures = [...scenarios.map((kind, i) => ({ kind, ...fixture(i, kind) })),
+    { kind: "opened_path", ...pathFixture() }];
   const server = createServer((req, res) => {
     const i = /^\/case-(\d+)$/u.exec(req.url)?.[1];
     if (i === undefined || !fixtures[i]) { res.writeHead(404); res.end(); return; }
@@ -166,7 +183,7 @@ async function browserRun() {
         return out.result.value;
       };
     }
-    for (const [i, kind] of scenarios.entries()) {
+    for (const [i, { kind, goal, child, grandchild, target, expectedWrites }] of fixtures.entries()) {
       const url = origin + "/case-" + i;
       const { targetId } = await send("Target.createTarget", { url });
       const evalPage = await attach(targetId);
@@ -180,14 +197,23 @@ async function browserRun() {
       const popup = await until(async () => (await targets()).find(t => t.url === "chrome-extension://" + id + "/popup.html"), "popup");
       const evalPopup = await attach(popup.targetId);
       await until(() => evalPopup("document.querySelector('#disclosure-goal')?.offsetWidth > 0 && !document.querySelector('#disclosure-run').disabled"), "ready controls");
-      await evalPopup("document.querySelector('#disclosure-goal').value = " + JSON.stringify(fixtures[i].goal));
+      if (kind === "opened_path") {
+        await evalPopup(`const mode = document.querySelector('#disclosure-mode'); mode.value = 'nested';
+          mode.dispatchEvent(new Event('change'));
+          document.querySelector('#disclosure-child').value = ${JSON.stringify(child)};
+          document.querySelector('#disclosure-grandchild').value = ${JSON.stringify(grandchild)};`);
+        assert.equal(await evalPopup("document.querySelector('#disclosure-grandchild').offsetWidth > 0"), true);
+      }
+      await evalPopup("document.querySelector('#disclosure-goal').value = " + JSON.stringify(goal));
       await evalPopup("document.querySelector('#disclosure-run').click()");
       const status = await until(async () => {
         const msg = await evalPopup("document.querySelector('#disclosure-status').textContent");
         return msg && !msg.includes("…") && msg;
       }, "completion receipt");
-      assert.equal(status, receipts[kind], "case " + i + " (" + kind + ")");
-      verify(before, await get(), await evalPage("testChanges"), await evalPage("testTouches"), fixtures[i].target, kind);
+      assert.equal(status, kind === "opened_path" ? "Verified all 3 sections in the path." : receipts[kind],
+        "case " + i + " (" + kind + ")");
+      verify(before, await get(), await evalPage("testChanges"), await evalPage("testTouches"),
+        expectedWrites ?? (kind === "opened" ? [target] : []));
       summary.results.push({ i, kind, status });
       await send("Target.closeTarget", { targetId: popup.targetId }); await send("Target.closeTarget", { targetId });
     }
@@ -202,7 +228,8 @@ async function browserRun() {
 try {
   if (dom) await simulated(); else await browserRun();
   console.log(JSON.stringify({ ...summary, verifiedOpen: summary.results.filter(r => r.kind === "opened").length,
-    verifiedNoMutation: summary.results.filter(r => r.kind !== "opened").length }, null, 2));
+    verifiedOpenPaths: summary.results.filter(r => r.kind === "opened_path").length,
+    verifiedNoMutation: summary.results.filter(r => !["opened", "opened_path"].includes(r.kind)).length }, null, 2));
 } catch (error) {
   console.error(JSON.stringify({ ...summary, error: error.message })); process.exitCode = 1;
 }

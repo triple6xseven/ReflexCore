@@ -1,6 +1,7 @@
 // Chrome serializes this whole function into its isolated world. No module capture.
 export function disclosureRequest(request) {
   const maxElements = 1200;
+  const maxPathDepth = 3;
   const maxControls = 32;
   const maxLabelNodes = 64;
   const maxRawLabel = 480;
@@ -11,6 +12,7 @@ export function disclosureRequest(request) {
     "audio[controls], video[controls], [contenteditable], [tabindex], [role]";
   const hidden = "[hidden], [inert], [aria-hidden=true]";
   const { operation, url, session, id } = request ?? {};
+  const pathMode = request?.pathMode === true;
   const empty = { complete: false, controls: [] };
 
   if (typeof session !== "string" || !session || session.length > 128 ||
@@ -30,10 +32,22 @@ export function disclosureRequest(request) {
     delete globalThis[stateKey];
   }
 
+  function expire(state) {
+    if (globalThis[stateKey] !== state) return;
+    clearTimeout(state.timer);
+    window.removeEventListener("pagehide", state.pageHide);
+    state.invalid = true;
+    state.controls = null;
+    state.ancestors = [];
+    // Keep only this ineligible session record. Otherwise a delayed path
+    // observation could restart at the root and resolve the wrong label.
+  }
+
   let state = globalThis[stateKey];
   if (operation === "stop") {
-    if (state?.session !== session || state.url !== url) return false;
-    clear(state);
+    if (state?.session !== session || state.url !== url || state.pathMode !== pathMode) return false;
+    if (pathMode) expire(state);
+    else clear(state);
     return true;
   }
   if (document.visibilityState !== "visible") return operation === "observe" ? empty : false;
@@ -83,9 +97,9 @@ export function disclosureRequest(request) {
     return { complete: true, text: text.length > maxLabel ? "" : text };
   }
 
-  function scan() {
+  function scan(scope = null) {
     if (!document.documentElement) return { complete: false, controls: [] };
-    const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
+    const walker = document.createTreeWalker(scope ?? document.documentElement, NodeFilter.SHOW_ELEMENT);
     const controls = [];
     let visited = 0;
     let complete = true;
@@ -97,6 +111,8 @@ export function disclosureRequest(request) {
       if (!(details instanceof HTMLDetailsElement) || details.firstElementChild !== node ||
           details.hasAttribute("name") || node.closest(forbidden) ||
           details.parentElement?.closest("details:not([open])")) continue;
+      if (pathMode && ((details.parentElement?.closest("details") ?? null) !== scope ||
+          node.closest("[aria-disabled=true]"))) continue;
       const label = readLabel(node);
       complete &&= label.complete;
       if (!label.text) continue;
@@ -106,47 +122,117 @@ export function disclosureRequest(request) {
     return { complete, controls };
   }
 
-  if (operation === "observe") {
-    if (state) clear(state);
-    const current = scan();
-    if (!current.complete) return empty;
-    const controls = current.controls.map(control => ({ ...control, id: crypto.randomUUID() }));
-    state = { session, url, controls, until: performance.now() + 60_000, openedId: null };
-    state.pageHide = () => clear(state);
-    state.timer = setTimeout(state.pageHide, 60_000);
-    window.addEventListener("pagehide", state.pageHide, { once: true });
-    globalThis[stateKey] = state;
-    return {
-      complete: true,
-      controls: controls.map(({ id, label, open }) => ({ id, label, open })),
-    };
+  function liveControl(original, current) {
+    if (!current.complete) return null;
+    const key = value => value.toLowerCase();
+    const matches = current.controls.filter(control => key(control.label) === key(original.label));
+    const live = matches.length === 1 ? matches[0] : null;
+    if (!live || live.summary !== original.summary || live.details !== original.details ||
+        live.label !== original.label) return null;
+    return live;
   }
 
-  if (operation !== "open" && operation !== "verify") return false;
-  if (!state || state.session !== session || state.url !== url) return false;
-  if (performance.now() >= state.until) {
-    clear(state);
+  // Re-prove the path, not just the leaf. The same leaf can be moved to another
+  // parent, or a previously approved ancestor can be replaced, renamed or closed.
+  function scopeIsLive(state) {
+    let owner = null;
+    for (const original of state.ancestors) {
+      const current = liveControl(original, scan(owner));
+      if (!current?.open) {
+        state.invalid = true;
+        state.controls = null;
+        return false;
+      }
+      owner = current.details;
+    }
+    return true;
+  }
+
+  function start() {
+    const next = {
+      session, url, pathMode, controls: null, until: performance.now() + 60_000,
+      openedId: null, ancestors: [], invalid: false,
+    };
+    next.pageHide = () => pathMode ? expire(next) : clear(next);
+    next.timer = setTimeout(next.pageHide, 60_000);
+    window.addEventListener("pagehide", next.pageHide, { once: true });
+    globalThis[stateKey] = next;
+    return next;
+  }
+
+  function hasTime(state) {
+    if (performance.now() < state.until) return true;
+    if (pathMode) expire(state);
+    else clear(state);
     return false;
   }
 
+  function liveState(state) {
+    return state?.session === session && state.url === url && state.pathMode === pathMode &&
+      !state.invalid && hasTime(state) && (!pathMode || scopeIsLive(state));
+  }
+
+  function scopeOf(state) {
+    return pathMode ? (state.ancestors.at(-1)?.details ?? null) : null;
+  }
+
+  if (operation === "begin") {
+    if (!pathMode || state?.session === session) return false;
+    if (state) clear(state);
+    start();
+    return true;
+  }
+
+  if (operation === "observe") {
+    // A delayed path observation never starts a new root run, even if a
+    // different popup replaced this session after an advance.
+    if (!pathMode) {
+      if (state) clear(state);
+      state = start();
+    }
+    // A repeat observation at the same stage cannot replenish its write budget.
+    // Only advance consumes an existing stage and permits a fresh observation.
+    if (!liveState(state) || state.controls !== null) return empty;
+    const current = scan(scopeOf(state));
+    if (!current.complete) {
+      if (pathMode) state.invalid = true;
+      return empty;
+    }
+    if (!hasTime(state)) return empty;
+    state.controls = current.controls.map(control => ({ ...control, id: crypto.randomUUID() }));
+    state.openedId = null;
+    return {
+      complete: true,
+      controls: state.controls.map(({ id, label, open }) => ({ id, label, open })),
+    };
+  }
+
+  if (operation !== "open" && operation !== "verify" && (!pathMode || operation !== "advance")) return false;
+  if (!liveState(state) || !state.controls) return false;
+
   const original = typeof id === "string" && state.controls.find(control => control.id === id);
   if (!original) return false;
-  const current = scan();
-  if (!current.complete) return false;
-  const key = value => value.toLowerCase();
-  const matches = current.controls.filter(control => key(control.label) === key(original.label));
-  const live = matches.length === 1 ? matches[0] : null;
-  if (live?.summary !== original.summary || live.details !== original.details ||
-      live.label !== original.label) return false;
+  const current = scan(scopeOf(state));
+  const live = liveControl(original, current);
+  if (!live || !hasTime(state)) return false;
 
-  if (operation === "verify") return live.open && (state.openedId === id || (state.openedId === null && original.open));
+  if (operation === "verify" || operation === "advance") {
+    if (!live.open || (state.openedId !== id && !(state.openedId === null && original.open))) return false;
+    if (operation === "verify") return true;
+    // At most three observations in a path: root, child, grandchild.
+    if (state.ancestors.length >= maxPathDepth - 1) return false;
+    state.ancestors.push(original);
+    state.controls = null;
+    state.openedId = null;
+    return true;
+  }
   if (state.openedId !== null || original.open || live.open ||
       current.controls.length !== state.controls.length ||
       current.controls.some((control, index) => {
         const previous = state.controls[index];
         return control.summary !== previous.summary || control.details !== previous.details ||
           control.label !== previous.label || control.open !== previous.open;
-      })) return false;
+      }) || !hasTime(state)) return false;
 
   // Direct native state change: no click handler, link navigation or form submission.
   live.details.open = true;

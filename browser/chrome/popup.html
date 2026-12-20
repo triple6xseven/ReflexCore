@@ -73,10 +73,21 @@
     <ul id="headings" aria-label="Headings to highlight"></ul>
     <section aria-labelledby="disclosure-title">
       <h2 id="disclosure-title">Open a section</h2>
-      <p>Enter the label of a collapsible section on a local page you control. The agent only opens the section; the page’s own scripts can react.</p>
+      <p>On a local test page you control, open a section by its exact label. The page’s own scripts may react.</p>
       <form id="disclosure-form">
+        <label for="disclosure-mode">Task</label>
+        <select id="disclosure-mode">
+          <option value="single">One section</option>
+          <option value="nested">Nested path (2–3 sections)</option>
+        </select>
         <label for="disclosure-goal">Exact section label</label>
         <input id="disclosure-goal" type="text" maxlength="120" required autocomplete="off" spellcheck="false">
+        <div id="disclosure-path-fields" hidden>
+          <label for="disclosure-child">Exact label inside the first section</label>
+          <input id="disclosure-child" type="text" maxlength="120" disabled autocomplete="off" spellcheck="false">
+          <label for="disclosure-grandchild">Exact label inside the second section (optional)</label>
+          <input id="disclosure-grandchild" type="text" maxlength="120" disabled autocomplete="off" spellcheck="false">
+        </div>
         <button id="disclosure-run" type="submit">Open and verify</button>
       </form>
       <p id="disclosure-status" role="status"></p>

@@ -289,18 +289,31 @@ decision policy for an operator-supplied goal, and (3) verification of the
 effect. Future actions can be evaluated against the same split, with an explicit
 allowlist and independent success criteria rather than arbitrary browser calls.
 
+### Nested disclosure path
+
+For two or three levels, select **Nested path (2–3 sections)** and enter the
+visible labels in order, from the outer section to the final one. Each label is
+a separate field; punctuation in a label is literal. The agent observes the
+current scope again after resolving a parent, then searches only among that
+parent's immediate disclosure children. A matching label elsewhere never acts
+as a fallback. The already-open prefix can be verified without a write.
+
+A run makes at most three native open operations. It verifies the whole path
+against current DOM references before reporting success. On ambiguity, a changed
+ancestor, a missing child, or an interrupted verification, it stops and reports
+how many stages it verified. An earlier section may remain open on a partial
+run. It does not roll back or automatically replay an action, including one
+whose final result was unconfirmed.
+
 ### Next engineering pass
 
-Use this prompt after the disclosure contract is green:
-
-> Add one bounded multi-step task on operator-owned loopback fixtures. Discover
-> the target from visible semantics, not an element ID or site template. After
-> each permitted effect, take a fresh observation and replan only against that
-> observation. Keep a strict action budget, stop on ambiguous or stale evidence,
-> and require an independent final DOM assertion. Keep the existing single-step
-> contract and permissions unchanged. Test held-out labels, reordered controls,
-> and a layout change between observations. Report passing cases and safe stops
-> separately; do not infer general web autonomy from fixture results.
+> Qualify the real extension against current Chrome on an authorized runner.
+> Test explicit user invocation, nested scope changes, interruption, and
+> independent DOM readback without changing permissions. Then evaluate one
+> bounded task where the next safe action is chosen from new evidence, rather
+> than from a user-supplied path. Keep hosted sites, credentials, navigation and
+> submissions out of that experiment. Report genuine Chrome outcomes separately
+> from simulated DOM results.
 
 ### Verification
 
@@ -310,4 +323,9 @@ For a full extension run, provide a current full Chrome for Testing executable:
 The harness creates disposable browser data and serves reproducible loopback
 fixtures; neither the operator's Chrome profile nor a production site is used.
 The same harness's optional `--dom` mode (with jsdom 27 available via
-`NODE_PATH`) tests the policy and adapter against simulated DOMs, not Chrome.
+`NODE_PATH`) tests the single-section policy and adapter against simulated DOMs, not Chrome.
+
+For generated two- and three-level fixtures, use the same test dependency and
+run `node tasks/Test-ChromeDisclosurePath.mjs --seed=17041`. It reproduces
+positive paths, partial outcomes, changes between steps and conflicting labels
+without treating simulated layout as real Chrome evidence.
