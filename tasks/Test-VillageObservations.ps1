@@ -105,6 +105,36 @@ foreach ($value in 0,7,19,50,78,99) {
     if ([PracticeHud]::LivePercent($px) -ne $value) { throw "Live damage $value" }
 }
 
+# A tiny green total can be unreadable by the OS text reader. Check
+# centered digits and the percent sign independently of the live meter.
+function Draw-Total([int]$value, [int]$offset=0, [int]$suffix=10) {
+    $digits = @()
+    foreach ($ch in [char[]][string]$value) { $digits += $glyphs[[int]::Parse($ch)] + 0 }
+    $digits += $glyphs[$suffix]
+    [Array]::Clear($px,0,$px.Length)
+    $x=480-[int]($digits.Length/2)+$offset
+    foreach ($column in $digits) {
+        for ($row=0; $row -lt 15; $row++) {
+            if ($column -band (1 -shl $row)) {
+                $p=4*(960*(79+$row)+$x)
+                $px[$p]=55; $px[$p+1]=205; $px[$p+2]=122
+            }
+        }
+        $x++
+    }
+}
+foreach ($n in 0,1,7,10,16,29,30,46,50,78,99) {
+    Draw-Total $n
+    if ([PracticeHud]::FinalPercent($px) -ne $n) { throw "Centered score $n" }
+}
+Draw-Total 100
+if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Clipped a three-digit score' }
+Draw-Total 16 6
+if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Shifted total' }
+Draw-Total 16 0 8
+if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without a percent sign' }
+[Array]::Clear($px,0,$px.Length)
+
 # A dark end panel can lose the percentage under the usual crop. A
 # second read at the same scale cannot corroborate a luminance fallback.
 & {
@@ -116,6 +146,8 @@ foreach ($value in 0,7,19,50,78,99) {
         if ($y -eq 334) {
             if ($hasHome) { [pscustomobject]@{label='home'} }
             [pscustomobject]@{label='return'}
+        } elseif ($y -eq 431) {
+            if ($button) { $button }
         } elseif ($scaleFixtures.ContainsKey($cut)) {
             [pscustomobject]@{label=$scaleFixtures[$cut];x=463;y=79;width=37;height=15}
         }
@@ -136,6 +168,27 @@ foreach ($value in 0,7,19,50,78,99) {
     if ((Read-PrivateResult).stars -ne 1) { throw 'One-star result lost' }
     $hasHome=$false
     if (Read-PrivateResult) { throw 'Incomplete return control accepted' }
+    $hasHome=$true
+    $report.stars=@(0,4,0)
+    $scaleFixtures=@{}
+    Draw-Total 16
+    if (Read-PrivateResult) { throw 'Final reading decreased' }
+    $battle.damage=7
+    if ((Read-PrivateResult).value -ne 16) { throw 'Final reading copied the earlier meter' }
+    $scaleFixtures=@{0='18%'}
+    if (Read-PrivateResult) { throw 'Conflicting text and glyphs' }
+    $scaleFixtures=@{85='15%'}
+    if (Read-PrivateResult) { throw 'Conflicting partial reading' }
+    $scaleFixtures=@{}
+    $hasHome=$false
+    if (Read-PrivateResult) { throw 'Unbound green percentage' }
+    $button=@([pscustomobject]@{label='home';x=459;y=465;width=44;height=11})
+    if (Read-PrivateResult) { throw 'Joined two incomplete button reads' }
+    $button=@([pscustomobject]@{label='return';x=450;y=450;width=61;height=10})+$button
+    if ((Read-PrivateResult).value -ne 16) { throw 'Lost a complete button' }
+    $button[1].x=433
+    if (Read-PrivateResult) { throw 'Misaligned button label' }
+    [Array]::Clear($px,0,$px.Length)
 }
 
 # No real capture, profile or pointer adapter is loaded in this test.
@@ -385,4 +438,4 @@ try {
         }
     }
 } finally { $cancel.Dispose() }
-'PASS: compact counts, live damage, camera recovery, target tracking, charges, hero feedback and adaptive follow-up.'
+'PASS: compact counts, live damage, terminal totals, camera recovery, target tracking, charges, hero feedback and adaptive follow-up.'
