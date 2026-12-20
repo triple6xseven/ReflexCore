@@ -146,13 +146,16 @@ internal static class CodexUsage
         return new CodexLimit(names[0], weekly, left, seen, seen.AddMinutes(agreed[0]).ToLocalTime());
     }
 
+    internal sealed class ExpiredFrameException : TimeoutException { }
+
     // Pair two views in each request. Preserve the native 650 ms deadline
     // of the original pixels even if the second OCR pass has to wait.
     internal static async Task<Pass[]> RecognizeAsync(string root, byte[] corner, long timestamp, bool highContrast, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        using var reader = new WindowTextReader(root, Guid.NewGuid(), highContrast);
         var frame = new VisionFrameInfo(TileWidth, TileHeight * 2, 1, 1, timestamp);
+        if (!frame.IsFresh(650)) throw new ExpiredFrameException();
+        using var reader = new WindowTextReader(root, Guid.NewGuid(), highContrast);
         var pair = new byte[frame.Stride * frame.Height];
         Tile(corner, highContrast ? 1 : 0).CopyTo(pair, 0);
         Tile(corner, highContrast ? 2 : 3).CopyTo(pair, pair.Length / 2);
@@ -161,6 +164,8 @@ internal static class CodexUsage
             await Task.Delay(12, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         reader.Update(frame, Array.Empty<byte>(), false);
+        if (reader.Failed) return Array.Empty<Pass>();
+        if (!frame.IsFresh(650)) throw new ExpiredFrameException();
         if (reader.Result is not { clipped: false } r) return Array.Empty<Pass>();
         var upper = r.labels.Where(w => w.bottom <= TileHeight).ToArray();
         var lower = r.labels.Where(w => w.top >= TileHeight).Select(w => new Word
