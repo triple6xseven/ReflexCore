@@ -8,6 +8,7 @@ Use the existing ReflexCore checkout. Run this from the repository root:
 ```sh
 node tools/github-attention.mjs --json
 node tools/github-attention.mjs --pr 263 --json
+node tools/github-attention.mjs --next --json
 ```
 
 By default the command samples the six most recently updated open PRs; use
@@ -34,6 +35,14 @@ data never replaces the baseline or implies no change. Snapshots stay on the
 computer whose file is supplied; they do not sync through GitHub. Use a file
 in an existing directory you control. Do not start tracking unless requested.
 The example repo-root filename is Git-ignored.
+
+Use `--next` for a short digest of what to inspect now. The command ranks
+at most three suggested next steps, and counts PRs waiting for CI, needing
+verification, or still in draft separately. A partly read or truncated result
+does not describe the whole repository. An observed block can justify
+inspecting GitHub's merge panel but does not identify a missing reviewer.
+`--next` does not use or change the local history file; run `--changes`
+separately when comparing two samples.
 
 Report the items most worth the user's attention with direct links. Bind the
 Windows runtime run to the same PR and exact current head. Do not confuse a

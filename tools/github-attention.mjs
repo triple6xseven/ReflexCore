@@ -1,11 +1,13 @@
 import { ATTENTION_REPO, readAttention } from "./github-attention-client.mjs";
 import { diffAttentionSnapshots, projectAttentionSnapshot, validateAttentionSnapshot } from "./github-attention-history.mjs";
 import { loadAttentionState, saveAttentionState } from "./github-attention-state.mjs";
+import { summarizeAttentionNext } from "./github-attention-next.mjs";
 
 const usage = `ReflexCore GitHub attention (read only)
-Usage: node tools/github-attention.mjs [--limit N | --pr N] [--changes FILE] [--json]
+Usage: node tools/github-attention.mjs [--limit N | --pr N] [--next | --changes FILE] [--json]
   --limit N   Inspect at most N recently updated open PRs (1–12; default 6).
   --pr N      Inspect this exact pull request number, open or closed.
+  --next      List up to three next steps from the verified sample; do not write anything.
   --changes FILE  Compare with this explicit local baseline and update it only with verified data.
   --json      Print machine-readable results.
   --help      Show this help without contacting GitHub.`;
@@ -19,6 +21,7 @@ function parseArgs(args) {
     seen.add(key);
     if (key === "--help") result.help = true;
     else if (key === "--json") result.json = true;
+    else if (key === "--next") result.next = true;
     else if (key === "--changes") {
       const file = args[++i];
       if (!file || file.startsWith("-") || file.length > 4096 || file.includes("\0")) {
@@ -37,6 +40,7 @@ function parseArgs(args) {
   if (result.limit !== undefined && result.prNumber !== undefined) {
     throw new Error("Use either --limit or --pr.");
   }
+  if (result.next && result.changes) throw new Error("Use either --next or --changes.");
   return result;
 }
 
@@ -85,6 +89,44 @@ function show(result) {
     const gateStatus = Object.hasOwn(gateText, gate.state) ? gateText[gate.state] : "not verified";
     console.log(`  Merge gate: ${row.draft ? "draft" : gateStatus}`);
   }
+}
+
+const nextSteps = {
+  "ci-failure": "Inspect the failing Windows runtime run for this PR head.",
+  "merge-conflict": "Inspect the conflicts on the PR and decide how to resolve them.",
+  "base-behind": "Check the latest base branch and decide whether to update the PR.",
+  "merge-blocked": "Check the merge requirements shown on the PR. The reason is not verified here.",
+  "merge-hooks": "Check the additional merge requirements shown on the PR.",
+  "checks-unstable": "Inspect the PR checks for the current head.",
+  "ci-not-green": "Inspect the current Windows runtime conclusion before proceeding.",
+  "source-issue": "Refresh the PR in GitHub and verify its current evidence.",
+  "ci-missing": "Check whether Windows runtime has run for this exact PR head.",
+  "ci-unknown": "Verify the current Windows runtime result in GitHub.",
+  "gate-unknown": "Verify the current merge requirements on the PR.",
+};
+
+function showNext(digest) {
+  const { repo, scope, status, counts, suggestions } = digest;
+  console.log(`ReflexCore GitHub next steps | ${repo}`);
+  if (scope.prNumber !== null) console.log(`Scope: PR #${scope.prNumber}.`);
+  else console.log(`Scope: up to ${scope.limit} recently updated open PRs${scope.truncated ? "; more PRs are outside the sample" : ""}.`);
+
+  if (status === "incomplete") {
+    console.log("Evidence is incomplete. An unlisted PR or check is not an all-clear.");
+  }
+  for (const item of suggestions) {
+    const step = nextSteps[item.reason] ?? "Verify this PR in GitHub before acting.";
+    console.log(`#${item.number} ${item.url}`);
+    console.log("  " + step);
+  }
+
+  if (!suggestions.length && status !== "incomplete") {
+    if (status === "awaiting_ci") console.log("Windows runtime is pending in this sample; no immediate step identified.");
+    else if (Object.values(counts).every(count => count === 0)) console.log("No PRs were observed in this scope.");
+    else console.log("No actionable step identified in the checked sample.");
+  }
+  console.log(`In sample: ${counts.actionable} actionable, ${counts.awaitingCi} awaiting CI, ${counts.needsVerification} need verification, ${counts.draft} draft, ${counts.closed} closed.`);
+  console.log("Read-only suggestions; not authorization to merge.");
 }
 
 const deltaLabels = {
@@ -196,7 +238,11 @@ async function main() {
   try {
     if (options.changes) return await runChanges(options);
     const result = await readAttention({ prNumber: options.prNumber, limit: options.limit });
-    if (options.json) console.log(JSON.stringify(result, null, 2));
+    if (options.next) {
+      const digest = summarizeAttentionNext(result);
+      if (options.json) console.log(JSON.stringify(digest, null, 2));
+      else showNext(digest);
+    } else if (options.json) console.log(JSON.stringify(result, null, 2));
     else show(result);
     if (result.source.state === "unavailable") process.exitCode = 1;
   } catch {
