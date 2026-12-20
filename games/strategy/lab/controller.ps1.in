@@ -181,6 +181,12 @@ public sealed class PracticeHud {
  // ambiguous ink stays unknown. No previous amount supplies a missing digit.
  static bool On(byte[] image,int x,int y,int cut){
     int i=(y*960+x)*4;
+    // A negative threshold selects green panel ink. Stock and live
+    // counters use the original positive threshold for white ink.
+    if(cut<0){
+       int g=image[i+1];
+       return g>=-cut && g>image[i+2]+24 && g>image[i]+43;
+    }
     return image[i]>=cut && image[i+1]>=cut && image[i+2]>=cut;
  }
  static int Glyph(byte[] image,int x,int y,int w,int h,int cut,int digit){
@@ -268,6 +274,32 @@ public sealed class PracticeHud {
        if(x0==0)continue;
        int[] d=ReadNumber(px,895,y0,x0-895,13,cut,9);
        if(d[0]<0 || d[1]>20 || d[2]<3)continue;
+       if(seen!=0 && value!=d[0])return -1;
+       value=d[0];seen++;
+    }
+    return seen>=3?value:-1;
+ }
+ // A final result has centered green ink. Require a complete suffix and
+ // compare the entire number without consulting the live meter.
+ public static int FinalPercent(byte[] px) {
+    if(px==null || px.Length!=960*540*4)return -1;
+    int seen=0,value=-1;
+    foreach(int cut in new[]{-160,-168,-176,-184}){
+       int left=521,right=-1,top=102,bottom=-1,suffix=-1;
+       for(int x=440;x<=520;x++){
+          for(int y=74;y<=101;y++)if(On(px,x,y,cut)){
+             if(x>right+1)suffix=x;
+             left=Math.Min(x,left);right=x;
+             top=Math.Min(top,y);bottom=Math.Max(bottom,y);
+          }
+       }
+       if(top<76 || top>84 || bottom<90 || bottom>96 || bottom-top<11 || bottom-top>14 ||
+          Math.Abs(left+right+1-960)>5 || right-suffix<10 || right-suffix>12 || suffix-left<4)continue;
+       // Align the 13-row font to the bottom of the green text.
+       int row=bottom-12;
+       if(Glyph(px,suffix,row,right-suffix+1,13,cut,10)>18)continue;
+       int[] d=ReadNumber(px,left,row,suffix-left,13,cut,9);
+       if(d[0]<0 || d[1]>16 || d[2]<4)continue;
        if(seen!=0 && value!=d[0])return -1;
        value=d[0];seen++;
     }
@@ -3285,6 +3317,7 @@ function Read-VillageTotal([byte[]]$pixels){
  # The green glyph mask can lose the percent sign over a dark backdrop.
  # Try the compact score crop as well as the larger panel. If the green
  # mask fails, require agreement across distinct luminance scales.
+ $glyph=[PracticeHud]::FinalPercent($pixels)
  $value=-1;$scale=0
  foreach($box in @(@(425,74,105,27,4,0),@(409,72,153,52,4,0),@(431,73,97,32,4,0),
                    @(431,73,97,32,3,95),@(411,75,134,25,4,105),
@@ -3296,18 +3329,28 @@ function Read-VillageTotal([byte[]]$pixels){
    if($hits.Count -gt 1){return -1}
    if($hits.Count -eq 0){continue}
    $total=[int]($hits[0].label.TrimEnd('%'))
+   if($glyph -ge 0 -and $glyph -ne $total){return -1}
    if($box[5] -eq 0){return $total}
    if($value -ge 0 -and $value -ne $total){return -1}
    if($value -eq $total -and $scale -ne $box[4]){return $total}
    $value=$total;$scale=$box[4]
  }
- return -1
+ return $glyph
 }
 function Read-PrivateResult {
  $panel=$report.Outcome()
  if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){return $null}
  $labels=@(Read-LocalRegion $report.snapshot 350 334 260 155 4 230)
- if($labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){return $null}
+ if($labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){
+   # Changing icons above the button can disrupt the wider OCR crop.
+   # Both centered words must come from the same reading of the button.
+   $button=@(Read-LocalRegion $report.snapshot 410 431 140 68 4 230|Where-Object {
+     [Math]::Abs(2*$_.x+$_.width-960) -le 16 -and $_.height -ge 7 -and $_.height -le 16
+   })
+   if($button.Count -ne 2 -or $button[0].label -cne 'return' -or $button[1].label -cne 'home' -or
+      $button[0].y -lt 445 -or $button[0].y -gt 455 -or $button[1].y -lt 459 -or $button[1].y -gt 470 -or
+      $button[0].y+$button[0].height -gt $button[1].y){return $null}
+ }
  $value=Read-VillageTotal $report.snapshot
  if($value -lt 0 -or $value -lt $battle.damage){return $null}
  $stars=0;$gap=$false

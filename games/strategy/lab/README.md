@@ -6,6 +6,8 @@ Studio owns the selected window, cancellation, one-attempt permission and bounde
 
 ## What runs
 
+- The final panel reader matches one or two centered digits and a percent sign across at least three green thresholds. Windows text recognition still handles three digits. Conflicting readings fail closed. The return button can be read in a tighter crop, with both words in one aligned observation. The controller still requires three matching frames and rechecks ownership before reporting a score.
+
 - The stop guard compares the signal timestamp with the script's UTC start time on every observation. The reserve decision tracks its starting damage separately. A new stop, loss of control or a manual takeover still interrupts the attempt.
 
 - [Silhouette](../silhouette.rs) checks the global extrema before proposing approaches. A single extreme needs 48 distinct supporting columns and four independent segments, each covering at least 32 of 36 columns with at most three pixels of perpendicular spread. These segments cannot move a support line. A complete plan on a sparse view suppresses automatic zoom. The owner still rechecks the HUD, card, route and inventory on a fresh capture.

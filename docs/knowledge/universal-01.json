@@ -39,6 +39,23 @@
       "validated": "2026-12-17"
     },
     {
+      "id": "village-final-total-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "defect",
+      "statement": "A missed result must stay out of timing comparisons. Match green final digits independently of the live meter and require the complete return control.",
+      "rationale": "A private loss reached 16% on the live meter. The result panel needed a separate glyph read and a tighter button crop. Never merge partial labels from separate observations.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "a44878d800c31f3b369a527b1631833d66342945",
+      "dependencies": [
+        "tasks/Test-VillageObservations.ps1",
+        "docs/PROJECT-ORACLE.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-12-20",
+      "validated": "2026-12-20"
+    },
+    {
       "id": "village-reserve-clock-01",
       "component": "universal",
       "topic": "strategy-observation",
