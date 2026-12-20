@@ -224,6 +224,16 @@ fn save_report(report: &FlowReport, owned_fixture: bool) -> Result<()> {
     Ok(())
 }
 
+// Diagnostic persistence must not turn a known execution failure into an
+// untyped I/O failure: Goal distinguishes cancellation and uncertain effects.
+fn finish_failed_flow(fault: Fault, report_write: Result<()>) -> Result<()> {
+    if report_write.is_err() {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "[ReflexCore] Could not persist the flow failure report.");
+    }
+    Err(fault.into())
+}
+
 fn save_benchmark_report(dir: &Path, report: &FlowReport, run: &str) -> Result<()> {
     if run.len() != 32 || !run.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err("Invalid benchmark run ID".into());
@@ -359,8 +369,7 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
                 Fault::EffectUnknown => "completed_unverified",
                 _ => "failed",
             };
-            save_report(&final_report, trusted_fixture)?;
-            return Err(fault.into());
+            return finish_failed_flow(fault, save_report(&final_report, trusted_fixture));
         }
         final_report.completed_steps += 1;
     }
@@ -368,13 +377,12 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
     final_report.duration_ms = started.elapsed().as_millis();
     if task_integrity::cancelled() {
         final_report.outcome = "cancelled";
-        save_report(&final_report, trusted_fixture)?;
-        return Err(pending.preserve_uncertainty(Fault::Cancelled).into());
+        return finish_failed_flow(pending.preserve_uncertainty(Fault::Cancelled),
+            save_report(&final_report, trusted_fixture));
     }
     if pending != PendingEffect::None || !has_evidence {
         final_report.outcome = "completed_unverified";
-        save_report(&final_report, trusted_fixture)?;
-        return Err(Fault::EffectUnknown.into());
+        return finish_failed_flow(Fault::EffectUnknown, save_report(&final_report, trusted_fixture));
     }
     final_report.outcome = "passed";
     save_report(&final_report, trusted_fixture)?;
@@ -880,6 +888,17 @@ mod tests {
             |_, _| Ok(false), |count| { *count += 1; Ok(()) }).unwrap_err();
         assert!(matches!(error.downcast_ref::<Fault>(), Some(Fault::PreconditionFailed)));
         assert_eq!(dispatches, 0);
+    }
+
+    #[test]
+    fn report_write_failure_preserves_execution_fault() {
+        for fault in [Fault::EffectUnknown, Fault::CancelledUnknown, Fault::Cancelled,
+                      Fault::VerificationFailed, Fault::PreconditionFailed] {
+            for saved in [Ok(()), Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into())] {
+                let error = finish_failed_flow(fault, saved).unwrap_err();
+                assert_eq!(error.downcast_ref::<Fault>().map(|f| f.code()), Some(fault.code()));
+            }
+        }
     }
 
     #[test]
