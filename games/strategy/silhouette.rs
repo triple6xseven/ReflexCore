@@ -13,6 +13,62 @@ const DIM: usize = 960;
 const END: usize = 444;
 const RADIUS: usize = 15;
 
+fn project(x: usize, y: usize) -> [i32; 4] {
+    let a = x as i32 * 3;
+    let b = y as i32 * 4;
+    [a + b, a - b, b - a, -a - b]
+}
+
+// A thin decoration can move an extreme out past a long visible side.
+// With only one well-backed extreme, require a coherent segment on every
+// quadrant at a similar scale. These traces can corroborate the field only.
+// They never move a support line inward or authorize an additional side.
+fn corroborated(
+    columns: &[Option<(usize, usize)>; DIM],
+    support: [i32; 4],
+    votes: [usize; 4],
+) -> bool {
+    let Some(anchor) = votes.iter().position(|&n| n >= 48) else {
+        return false;
+    };
+    let origin = project(DIM / 2, 237);
+    let radius = support[anchor] - origin[anchor];
+    if radius <= 0 {
+        return false;
+    }
+    (0..4).all(|k| {
+        let mut band = [0; DIM];
+        for (x, &column) in columns.iter().enumerate() {
+            let Some((hi, lo)) = column else { continue };
+            let lower = k % 2 == 0;
+            let y = if lower { lo } else { hi };
+            if (x >= DIM / 2) != (k < 2) || (y >= 237) != lower {
+                continue;
+            }
+            let v = project(x, y)[k];
+            let d = v - origin[k];
+            if (3 * radius..=5 * radius).contains(&(4 * d)) && (k != anchor || support[k] - v <= 30)
+            {
+                band[x] = d;
+            }
+        }
+        // Three pixels of perpendicular spread, with at most four holes.
+        band.windows(36).any(|window| {
+            let mut min = i32::MAX;
+            let mut max = 0;
+            let mut count = 0;
+            for &d in window {
+                if d != 0 {
+                    min = min.min(d);
+                    max = max.max(d);
+                    count += 1;
+                }
+            }
+            count >= 32 && max - min <= 15
+        })
+    })
+}
+
 pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3]>, usize, usize) {
     map.fill(0);
     if px.len() != 4 * 960 * 540 {
@@ -88,12 +144,17 @@ pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3
             }
         }
     }
+    // Retain the outermost observation per column. For a fixed x every
+    // projection is monotone in y, so these two values also give the exact
+    // four maxima and the same distinct-column votes as the full mask.
     let mut vertical = 0;
-    for x in 145..815 {
-        let a = (17..END - 2).find(|y| outline[y * DIM + x]);
-        let b = (17..END - 2).rev().find(|y| outline[y * DIM + x]);
+    let mut columns = [None; DIM];
+    for x in 132..828 {
+        let a = (40..434).find(|y| outline[y * DIM + x]);
+        let b = (40..434).rev().find(|y| outline[y * DIM + x]);
         if let (Some(hi), Some(lo)) = (a, b) {
-            if lo - hi > 74 {
+            columns[x] = Some((hi, lo));
+            if (145..815).contains(&x) && lo - hi > 74 {
                 vertical += 1;
                 outer.push(Rim { x, y: hi, dir: 2 });
                 outer.push(Rim { x, y: lo, dir: 3 });
@@ -106,36 +167,27 @@ pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3
     // A clipped edge or a gap in a red line must never expose an inner court.
     // In this projection the four outward edge normals are (+/-3,+/-4).
     // Only propose an approach beyond a support line of the complete silhouette.
-    let project = |x: usize, y: usize| {
-        let a = x as i32 * 3;
-        let b = y as i32 * 4;
-        [a + b, a - b, b - a, -a - b]
+    let peaks = || {
+        columns.iter().enumerate().filter_map(|(x, col)| {
+            let (hi, lo) = (*col)?;
+            let top = project(x, hi);
+            let bottom = project(x, lo);
+            Some([bottom[0], top[1], bottom[2], top[3]])
+        })
     };
     let mut support = [i32::MIN; 4];
-    for y in 19..END - 3 {
-        for x in 132..828 {
-            if outline[y * DIM + x] {
-                for (i, v) in project(x, y).into_iter().enumerate() {
-                    support[i] = support[i].max(v);
-                }
-            }
+    for peak in peaks() {
+        for i in 0..4 {
+            support[i] = support[i].max(peak[i]);
         }
     }
     let mut votes = [0usize; 4];
-    for x in 132..828 {
-        let mut backed = [false; 4];
-        for y in 19..END - 3 {
-            if outline[y * DIM + x] {
-                for (i, v) in project(x, y).into_iter().enumerate() {
-                    backed[i] |= support[i] - v <= 30;
-                }
-            }
-        }
+    for peak in peaks() {
         for i in 0..4 {
-            votes[i] += backed[i] as usize;
+            votes[i] += usize::from(support[i] - peak[i] <= 30);
         }
     }
-    if votes.iter().filter(|n| **n >= 24).count() < 2 {
+    if votes.iter().filter(|n| **n >= 24).count() < 2 && !corroborated(&columns, support, votes) {
         return (vec![], perimeter, edges, vertical);
     }
     let mut ranked = Vec::new();

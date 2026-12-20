@@ -62,6 +62,12 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
+### Why keep a field with one clear approach?
+
+A themed backdrop can interrupt three sides of the visible boundary. When only one outer edge has strong support, the reader looks for a continuous segment on all four sides at a compatible scale. Only the original well-supported side can supply a landing. The private controller gives a sparse view three observations and keeps a complete plan in view while it checks the troop count. The next frame must still support the route. An inconsistent count stops the attempt.
+
+A [failed attempt and its replay](BENCHMARKS.md#recovering-one-approach) illustrate the difference between planning a route and completing a deployment.
+
 ### When does the hero join?
 
 On a supported single-row formation, **Strategy Games** compares releasing one hero from the current formation with keeping the card in reserve. A skin can change a portrait. A match to a card seen earlier in this attempt establishes continuity only. The controller assumes no hero name, attack type or ability. **Random village** and **Fight here** use the same decision. **Live view** mirrors it. Closing the separate viewer does not change how the controller reads the field.

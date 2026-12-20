@@ -207,13 +207,38 @@ fn hero_face(index: usize, parts: [u32; 9]) -> bool {
     }
 }
 
+// The dark separator spans the entire HUD, including both margins. Terrain
+// above it can satisfy both the full and short status-bar color tests. If the
+// divider is missing or ambiguous, retain the original, wider veto region.
+fn status_start(px: &[u8], c: Card) -> usize {
+    let top = c.bottom - c.width * 5 / 4;
+    let first = top.saturating_sub(9);
+    let light = |x, y| {
+        let [b, g, r] = pixel(px, x, y).map(i32::from);
+        b + 2 * g + r
+    };
+    let mut borders = (first + 1..=top.saturating_sub(3)).filter(|&y| {
+        (0..W).step_by(160).all(|start| {
+            (start..start + 160)
+                .step_by(4)
+                .filter(|&x| light(x, y - 1) - light(x, y) >= 128)
+                .count()
+                >= 35
+        })
+    });
+    match (borders.next(), borders.next()) {
+        (Some(y), None) => y,
+        _ => first,
+    }
+}
+
 // Count long horizontal strips above the portrait only. Green equipment,
 // hotkeys, a white selection outline and a dispatch are not health evidence.
 fn health_strip(px: &[u8], c: Card) -> bool {
     let half = c.width * 3 / 8;
     let top = c.bottom - c.width * 5 / 4;
     let mut previous = false;
-    for y in top.saturating_sub(9)..=top + 9 {
+    for y in status_start(px, c)..=top + 9 {
         let mut run = 0;
         let mut found = false;
         for x in c.x - half..=c.x + half {

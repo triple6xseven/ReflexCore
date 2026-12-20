@@ -42,6 +42,12 @@ Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -Runt
 
 ### Game X private laboratory test
 
+#### Recovering one approach
+
+A supervised Game X attempt on [7f89676](https://github.com/triple6xseven/ReflexCore/commit/7f896762f8ce13cfaf5c711efa6eaafe13937a49) stopped at GX-30 without deploying. The operator-visible result was a loss at 0%. Five later frames from the same field reproduced zero approaches. One outer edge had 108–115 supporting columns and the next had 23. Lowering the threshold would have counted a short outlying stroke.
+
+The revised [Rust reader](../games/strategy/silhouette.rs) kept the original clearance and found the same two exterior patches in all five frames. The first frame supplied a portrait reference for an isolated check. Three subsequent observations and one more at confirmation produced one route with 13 opening units and four in reserve. The Windows controller accepted the numerical responses with a simulated count of 17 and rejected a final change to 16. The same frames exposed green terrain above the cards that looked like two health bars. A full-width divider separated them from the status area. No input was sent during replay. Landing acceptance, hero use and the resulting score remain unmeasured on that field.
+
 #### Redirecting the last two archers
 
 The [Windows controller fixture](../tasks/Test-VillageObservations.ps1) ran eight follow-up cases with a simulated pointer. The second order switched entries when the observed front shifted. It stayed back when the readings alternated. Four cases sent no placement, including an unresolved hero order. One placement with no confirmed count change stopped the sequence. A separate [Rust check](../games/strategy/lab/vanguard.rs) covered a nearby entry overlapping a retreat, a stronger alternative and uncertain scale. These checks measure decisions and receipt handling only. No battle score was collected.

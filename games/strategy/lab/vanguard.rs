@@ -95,7 +95,7 @@ fn read(px: &[u8], group: &[Slot; 4]) -> Option<(Stance, Card)> {
 // strip needed for positive confirmation is missing.
 fn partial_strip(px: &[u8], c: Card) -> bool {
     let top = c.bottom - c.width * 5 / 4;
-    (top.saturating_sub(9)..=top + 2).any(|y| {
+    (super::status_start(px, c)..=top + 2).any(|y| {
         let mut run = 0;
         (c.x - c.width * 3 / 8..=c.x + c.width * 3 / 8).any(|x| {
             let [b, g, r] = pixel(px, x, y);
@@ -377,6 +377,37 @@ mod tests {
         assert_eq!(a.cleanup(1), Some([0; 3]));
         a.observe(&px, 10_000_000);
         assert_eq!(a.corridors(), [[0, 0, 1]]);
+    }
+
+    #[test]
+    fn only_a_full_width_divider_can_separate_terrain_from_status_ink() {
+        let c = super::super::cell(407, 44);
+        let mut px = vec![0; super::super::super::BYTES];
+        let paint = |p: &mut [u8], y: usize, left: usize, right: usize, color: [u8; 3]| {
+            for x in left..right {
+                let i = (y * W + x) * 4;
+                p[i..i + 3].copy_from_slice(&color);
+            }
+        };
+        for y in 475..477 {
+            paint(&mut px, y, 390, 425, [30, 165, 121]);
+        }
+        // A bright local edge must not cancel the original veto.
+        paint(&mut px, 477, 160, 800, [155; 3]);
+        assert!(health_strip(&px, c));
+        assert!(!partial_strip(&px, c));
+        paint(&mut px, 476, 390, 425, [30, 165, 112]);
+        assert!(partial_strip(&px, c));
+        paint(&mut px, 477, 0, W, [155; 3]);
+        assert!(!health_strip(&px, c) && !partial_strip(&px, c));
+        paint(&mut px, 481, 395, 402, [35, 40, 215]);
+        assert!(!health_strip(&px, c) && partial_strip(&px, c));
+        for y in 482..484 {
+            paint(&mut px, y, 395, 423, [35, 210, 41]);
+        }
+        assert!(health_strip(&px, c));
+        paint(&mut px, 480, 0, W, [155; 3]);
+        assert_eq!(super::super::status_start(&px, c), 475);
     }
 
     #[test]

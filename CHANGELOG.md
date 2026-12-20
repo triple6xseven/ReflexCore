@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** gives a sparse field time to form a plan before zooming out. The Game X reader can recover one clear side when scenery hides the others. It also checks the divider above the cards to keep green terrain out of the health reading.
+
 - **Strategy Games** reassesses the approach before each of the last two archers. A retreat can redirect them. An unconfirmed hero placement keeps both back. Studio shows the chosen entries or the reason for holding them on the enrolled Game X profile.
 - **Strategy Games** can hold or release one matched hero card after the reserve and healing decisions. Studio explains the choice and reports health and movement separately. Unclear orders are never repeated. This change requires the matching private Game X profile.
 

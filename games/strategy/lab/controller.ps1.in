@@ -2634,6 +2634,17 @@ function Send-PrivateChoice([int]$x,[int]$y,[bool]$card) {
     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Land($geometry,$script:mark,$report.Age(),960,540,$x,$y))
  }
 }
+function Test-WiderField($reading,[int]$samples) {
+ # A single measured approach can support a complete plan. Give the
+ # observer its three views before changing the camera. A missing plan
+ # on the following view still allows the normal bounded zoom recovery.
+ if($reading.pitch -lt 29){return $false}
+ if($reading.points -ge 3 -and $reading.edge -ge 125){return $false}
+ if($reading.card -and $reading.points -gt 0 -and $reading.edge -ge 116){
+    if($samples -le 3 -or ($reading.plan -and $reading.compared -gt 0)){return $false}
+ }
+ return $true
+}
 function Read-NewVillage {
  $clock=$battle.clock
  $phase.state=29
@@ -2656,7 +2667,7 @@ function Read-NewVillage {
    if($report.width -ne 960 -or $report.height -ne 540){throw 'Field resized'}
    $phase.state=$waitingFor
    if($first -ge 0 -and $clock.ElapsedMilliseconds-$first -gt 24000){break}
-   if(!(Confirm-FieldHud)){$stable=0;continue}
+   if(!(Confirm-FieldHud)){$stable=0;$hits=0;continue}
    if($first -lt 0){$first=$clock.ElapsedMilliseconds}
    $waitingFor=30
    $phase.state=30
@@ -2670,8 +2681,8 @@ function Read-NewVillage {
    }
    # The first zoom is conditional. Only use the wheel on a recognised
    # battle HUD and intact row. Never widen after selecting a unit.
-   if($canWiden -and $zoom -lt 4 -and $reading.pitch -ge 29 -and
-      $clock.ElapsedMilliseconds-$first -gt 850 -and ($reading.points -lt 3 -or $reading.edge -lt 125)){
+   if($canWiden -and $zoom -lt 4 -and $clock.ElapsedMilliseconds-$first -gt 850 -and
+      (Test-WiderField $reading $stable)){
        $anchor=$report.snapshot.Clone()
        Confirm-Private
        Check-Peer
@@ -2685,7 +2696,7 @@ function Read-NewVillage {
        $hits=0;$stable=0
        continue
    }
-   if($reading.points -lt 1 -or $reading.edge -lt 116){continue}
+   if($reading.points -lt 1 -or $reading.edge -lt 116){$hits=0;continue}
    $phase.state=31
    $waitingFor=31
    if(!$reading.card -or !$reading.pitch){$hits=0;continue}
@@ -2698,9 +2709,9 @@ function Read-NewVillage {
    Confirm-Private
    Check-Peer
    New-Observation
-   if(!(Confirm-FieldHud)){continue}
+   if(!(Confirm-FieldHud)){$hits=0;$stable=0;continue}
    $view=Read-Survey 2
-   if(!$view.plan){continue}
+   if(!$view.plan){$hits=0;continue}
    if([math]::Abs($lastCard-$view.x) -gt 5 -or !$view.card -or (Read-Stack $view) -ne $battle.stock){$phase.state=31;throw 'New inventory'}
    $routes=@($view.plan)
    if($routes.Count -lt 1 -or $routes.Count -gt 3 -or $view.map.Count -ne 16 -or $view.compared -lt 1){throw 'No complete plan'}
