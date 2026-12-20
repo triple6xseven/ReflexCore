@@ -100,6 +100,27 @@ try{
     $form.Show()
     [Windows.Forms.Application]::DoEvents()
 
+    # One successful inspect supplies no independent effect proof. Even if
+    # the diagnostic sink is unavailable the agent must retain uncertainty.
+    $flow=[ordered]@{schema='reflexcore.flow.v1';name='inspect';window=$window;steps=@(
+        @{action='inspect';path='0';retries=0}
+    )}|ConvertTo-Json -Compress -Depth 4
+    $single=[ordered]@{schema='reflexcore.goal.v1';name='report';initial_state='idle';goal_state='complete';skills=@(
+        @{id='inspect';from='idle';to='complete';flow='tasks/inspect.json'}
+    )}|ConvertTo-Json -Compress -Depth 4
+    [IO.File]::WriteAllText("$dir\tasks\inspect.json",$flow,$utf8)
+    [IO.File]::WriteAllText("$dir\inspect.json",$single,$utf8)
+    $sink="$dir\data\flow_last_run.json"
+    [void][IO.Directory]::CreateDirectory($sink)
+    Invoke-Owned 'agent run inspect.json --execute' 'Flow report unavailable.'
+    $terminal=@(Get-ChildItem -LiteralPath "$dir\data\agent\events" -Filter '*-00001.json')
+    if($terminal.Count -ne 1){throw 'Expected one terminal event for one inspect'}
+    $observed=Get-Content -LiteralPath $terminal[0].FullName -Raw|ConvertFrom-Json
+    if($observed.phase -cne 'unverified' -or $observed.completed_skills -ne 0 -or $observed.total_skills -ne 1){
+        throw 'A report failure changed the outcome of an unverified Flow'
+    }
+    [IO.Directory]::Delete($sink)
+
     $hwnd='0x'+$form.Handle.ToInt64().ToString('X')
     $selector="--hwnd=$hwnd --name=$($last.AccessibleName)"
     Invoke-Owned "act $selector --action=set-value --value=unexpected --execute --max-nodes=3"
@@ -151,7 +172,7 @@ if rows != expected:
     if($LASTEXITCODE){throw 'Independent Python sqlite3 check failed'}
     [ordered]@{native=(Get-FileHash $exe).Hash;bounded_visits=$limited.nodes_scanned;full_visits=$full.nodes_scanned;
         enumerated=$limited.nodes_enumerated;path_enumerated=$direct.nodes_enumerated;root_only=$rootOnly.nodes_enumerated;
-        oversized_refusals=3;early_effects=0;observed=[IO.File]::ReadAllText($trace);verified_digests=2}|ConvertTo-Json
+        report_fault=$observed.phase;oversized_refusals=3;early_effects=0;observed=[IO.File]::ReadAllText($trace);verified_digests=2}|ConvertTo-Json
 }finally{
     $form.Dispose()
     $owned=Get-Item -LiteralPath $dir

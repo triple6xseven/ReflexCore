@@ -224,6 +224,17 @@ fn save_report(report: &FlowReport, owned_fixture: bool) -> Result<()> {
     Ok(())
 }
 
+// A failed diagnostic write must not erase a known cancellation or make
+// an uncertain effect look like a retryable infrastructure failure.
+fn finish_report(failure: Option<Fault>, saved: Result<()>) -> Result<()> {
+    let Some(fault) = failure else { return saved };
+    if saved.is_err() {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "[ReflexCore] Flow report unavailable.");
+    }
+    Err(fault.into())
+}
+
 fn save_benchmark_report(dir: &Path, report: &FlowReport, run: &str) -> Result<()> {
     if run.len() != 32 || !run.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err("Invalid benchmark run ID".into());
@@ -359,8 +370,7 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
                 Fault::EffectUnknown => "completed_unverified",
                 _ => "failed",
             };
-            save_report(&final_report, trusted_fixture)?;
-            return Err(fault.into());
+            return finish_report(Some(fault), save_report(&final_report, trusted_fixture));
         }
         final_report.completed_steps += 1;
     }
@@ -368,16 +378,15 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
     final_report.duration_ms = started.elapsed().as_millis();
     if task_integrity::cancelled() {
         final_report.outcome = "cancelled";
-        save_report(&final_report, trusted_fixture)?;
-        return Err(pending.preserve_uncertainty(Fault::Cancelled).into());
+        let fault = pending.preserve_uncertainty(Fault::Cancelled);
+        return finish_report(Some(fault), save_report(&final_report, trusted_fixture));
     }
     if pending != PendingEffect::None || !has_evidence {
         final_report.outcome = "completed_unverified";
-        save_report(&final_report, trusted_fixture)?;
-        return Err(Fault::EffectUnknown.into());
+        return finish_report(Some(Fault::EffectUnknown), save_report(&final_report, trusted_fixture));
     }
     final_report.outcome = "passed";
-    save_report(&final_report, trusted_fixture)?;
+    finish_report(None, save_report(&final_report, trusted_fixture))?;
     println!("[ReflexCore] FLOW PASSED: {} steps, {} ms", flow.steps.len(), final_report.duration_ms);
     println!("[Privacy] Redacted execution report: {REPORT}");
     Ok(())
@@ -880,6 +889,25 @@ mod tests {
             |_, _| Ok(false), |count| { *count += 1; Ok(()) }).unwrap_err();
         assert!(matches!(error.downcast_ref::<Fault>(), Some(Fault::PreconditionFailed)));
         assert_eq!(dispatches, 0);
+    }
+
+    #[test]
+    fn report_failure_does_not_change_action_outcome() {
+        let unavailable = || -> Result<()> {
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into())
+        };
+        for fault in [
+            Fault::EffectUnknown, Fault::CancelledUnknown, Fault::Cancelled,
+            Fault::PreconditionFailed, Fault::VerificationFailed, Fault::FocusLost, Fault::Infrastructure,
+        ] {
+            for saved in [Ok(()), unavailable()] {
+                let error = finish_report(Some(fault), saved).unwrap_err();
+                assert_eq!(error.downcast_ref::<Fault>().map(|f| f.code()), Some(fault.code()));
+            }
+        }
+        let failure = finish_report(None, unavailable()).unwrap_err();
+        assert!(failure.is::<std::io::Error>());
+        assert!(finish_report(None, Ok(())).is_ok());
     }
 
     #[test]
