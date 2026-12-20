@@ -351,3 +351,47 @@ pinned Chrome for Testing download. A successful result requires the real
 toolbar invocation and an independent DOM readback. A passing simulated run,
 a browser that never reached the toolbar, or success in a different Windows
 workflow is not a browser qualification.
+
+### Comparative disclosure benchmark
+
+`tasks/Test-ChromeDisclosureBenchmark.mjs` measures route decisions on
+seeded, owned document fixtures. It uses the actual isolated document adapter
+and discovery policy with a simulated DOM, and independent expected routes and
+mutation observations supplied by the fixture harness. It does not evaluate
+pixel visibility, train a model, or measure performance on the public web.
+
+For reproduction, with Node 24, install the pinned test-only dependency outside
+the checkout, then run:
+
+```sh
+npm install --prefix /tmp/reflexcore-benchmark --ignore-scripts --no-audit --no-fund jsdom@27.0.1
+NODE_PATH=/tmp/reflexcore-benchmark/node_modules node tasks/Test-ChromeDisclosureBenchmark.mjs
+```
+
+All strategies start fresh on the same fixtures, with the same scope binding
+and depth cap. Read-only search can verify already-open sections, but cannot open
+anything. The first-branch comparator prefers a unique exact target; otherwise
+it tries the first structurally eligible branch. The discovery policy may
+abstain when it cannot justify choosing a branch. A correct target, a clean stop,
+an allowed partial prefix and an off-route mutation are reported separately.
+A partially opened route is never counted as a target completion. The Chrome
+workflow independently checks the real toolbar and browser DOM.
+
+Reference run: 14 scenario families × seeds `5483, 17041, 73622, 104731,
+402889, 606401, 705227, 938031` = 112 fixtures per strategy, of which 56 had an
+unambiguous target within the task's depth limit. The `17041` JSON was identical
+on a repeat run. Counts refer to test cases, except where noted.
+
+| Strategy | Verified eligible goals (of 56) | Stops with no writes | Allowed partials | Cases with off-route writes | False success reports |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Discovery policy | 48 | 48 | 16 | 0 | 0 |
+| Read-only comparator | 8 | 104 | 0 | 0 | 0 |
+| First eligible branch | 38 | 24 | 8 | 42 | 6 |
+
+The final two columns can overlap. The first-branch comparator made 48
+off-route writes across the 42 cases. The discovery policy abstained on all
+eight paraphrase fixtures where the relevant branch had no lexical overlap.
+These numbers depend on the fixture mix and order; they are not general web
+accuracy or a guarantee of harmless exploration. A useful next experiment is
+a bounded read-only search of already-open sibling sections before making any
+exploratory write.

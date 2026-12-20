@@ -99,6 +99,24 @@ function discoveryFixture(kind) {
       ordered.map((root, i) => i % 2 ? "<article>" + root + "</article>" : "<section>" + root + "</section>").join(""),
   };
 }
+// Real-toolbar holdout, deliberately not included in the simulated suite:
+// normalize a copied label, verify already-open parents, write the exact leaf only.
+function discoveryHoldoutFixture() {
+  const subject = ["Café", "Cèdre", "Érable"][seed % 3];
+  const label = subject + " historique " + seed.toString(36);
+  const target = "held-leaf";
+  const details = (id, name, body, open = false) => '<details id="' + id + '"' +
+    (open ? " open" : "") + "><summary>" + name + "</summary>" + body + "</details>";
+  const chosen = details("held-root", subject + " registre",
+    "<article>" + details("held-stage", subject + " archives",
+      "<div>" + details(target, "<span>" + label + "</span>", "<p>Expected leaf</p>") + "</div>", true) +
+    "</article>" + details("held-near-leaf", subject + " archives abrégées", "<p>Leaf only</p>"), true);
+  const detour = details("held-detour", "Bibliothèque",
+    details("held-detour-leaf", "Index général", "<p>No matching label</p>"));
+  const roots = seed % 2 ? detour + chosen : chosen + detour;
+  return { kind: "holdout_discovery", discovery: true, goal: label.normalize("NFD").toUpperCase(),
+    expectedWrites: [target], html: "<!doctype html><meta charset=utf-8><title>History</title><h1>Local archive</h1>" + roots };
+}
 // These observers are test-only. Oracle keys are not arguments to any production function.
 const readState = () => Object.fromEntries([...document.querySelectorAll("details")].map(d => [d.id, d.open]));
 const installWitness = () => {
@@ -221,7 +239,7 @@ async function browserRun() {
   assert.ok(binary, "Set REFLEXCORE_CHROME_EXECUTABLE to a modern full Chrome for Testing executable");
   const fixtures = [...scenarios.map((kind, i) => ({ kind, ...fixture(i, kind) })),
     { kind: "opened_path", ...pathFixture() }, { kind: "partial_path", ...pathFixture(true) },
-    ...discoverKinds.map(discoveryFixture)];
+    ...discoverKinds.map(discoveryFixture), discoveryHoldoutFixture()];
   const server = createServer((req, res) => {
     const i = /^\/case-(\d+)$/u.exec(req.url)?.[1];
     if (i === undefined || !fixtures[i]) { res.writeHead(404); res.end(); return; }
@@ -302,7 +320,7 @@ async function browserRun() {
       const expectedStatus = kind === "opened_path" ? "Verified all 3 sections in the path." :
         kind === "partial_path" ? "Verified 1 of 3 sections. More than one section has the next label. " +
           "Sections may have opened; no changes were undone." :
-        kind === "opened_discovery" ? "Found and verified the requested section." :
+        (kind === "opened_discovery" || kind === "holdout_discovery") ? "Found and verified the requested section." :
         kind === "ambiguous_discovery" ? discoveryAmbiguous :
         kind === "partial_discovery" ? discoveryAmbiguous +
           " Verified 1 section on the way. Sections may have opened; no changes were undone." :
@@ -338,7 +356,9 @@ try {
     verifiedPartialDiscoveries: summary.results.filter(r => r.kind === "partial_discovery").length,
     verifiedDiscoveryRefusals: summary.results.filter(r => r.kind === "ambiguous_discovery").length,
     verifiedNoBranchDiscoveries: summary.results.filter(r => r.kind === "no_branch_discovery").length,
-    verifiedNoMutation: summary.results.filter(r => !["opened", "opened_path", "partial_path", ...discoverKinds].includes(r.kind)).length }, null, 2));
+    ...(dom ? {} : { verifiedBrowserHoldouts: summary.results.filter(r => r.kind === "holdout_discovery").length }),
+    verifiedNoMutation: summary.results.filter(r =>
+      !["opened", "opened_path", "partial_path", "holdout_discovery", ...discoverKinds].includes(r.kind)).length }, null, 2));
 } catch (error) {
   console.error(JSON.stringify({ ...summary, error: error.message })); process.exitCode = 1;
 }
