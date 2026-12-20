@@ -1,0 +1,52 @@
+name: GitHub attention qualification
+
+on:
+  push:
+    branches:
+      - dot/github-attention-skill
+    paths:
+      - '.github/workflows/github-attention-qualification.yml'
+      - '.agents/skills/reflexcore-github-attention/**'
+      - 'tools/github-attention*.mjs'
+      - 'tasks/Test-GitHubAttention.mjs'
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  qualify:
+    if: github.repository == 'triple6xseven/ReflexCore' && github.ref == 'refs/heads/dot/github-attention-skill'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.24.0'
+      - name: Verify the offline attention contract
+        run: node --test tasks/Test-GitHubAttention.mjs
+      - name: Read and verify a single public pull request through the CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          result=$(node tools/github-attention.mjs --pr 125 --json)
+          printf '%s' "$result" | node --input-type=module -e '
+            import assert from "node:assert/strict";
+            let input = "";
+            for await (const chunk of process.stdin) input += chunk;
+            const data = JSON.parse(input);
+            assert.equal(data.source.state, "ok", JSON.stringify(data.source.issues));
+            assert.equal(data.rows.length, 1);
+            const row = data.rows[0];
+            assert.equal(row.number, 125);
+            assert.notEqual(row.mergeGate.state, "closed", "Use an open PR to qualify the live CI read.");
+            assert.match(row.headSha, /^[0-9a-f]{40}$/);
+            assert.ok(["green", "queued", "in_progress", "failure", "missing", "unknown"].includes(row.ci.state));
+            console.log("Live read verified: PR #" + row.number + " head " + row.headSha.slice(0, 8)
+              + "; Windows runtime " + row.ci.state + "; merge gate " + row.mergeGate.state);
+          '
