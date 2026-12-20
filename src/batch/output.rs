@@ -1,7 +1,7 @@
 //! Single-use publication for a freshly encoded Batch result. A writer may
 //! disappear without running Rust destructors. NTFS closes the temporary name
 //! on its behalf, including in the interval after the final link is created.
-use super::{index_name, invalid, open, Directory, StagedFile};
+use crate::local_files::{index_name, open, Directory, StagedFile};
 use std::{fs::File, io, mem::size_of, os::windows::io::AsRawHandle, path::Path};
 use windows::{
     Wdk::Storage::FileSystem::{FileLinkInformation, NtSetInformationFile, FILE_LINK_INFORMATION},
@@ -12,7 +12,11 @@ use windows::{
     },
 };
 
-pub(crate) struct OutputStage<'a> {
+fn invalid() -> io::Error {
+    io::ErrorKind::InvalidInput.into()
+}
+
+pub(super) struct OutputStage<'a> {
     directory: &'a Directory,
     inner: StagedFile,
     delete_on_close: bool,
@@ -51,7 +55,7 @@ impl<'a> OutputStage<'a> {
             .and_then(|s| s.to_str())
             .filter(|s| index_name(s))
             .ok_or_else(invalid)?;
-        if self.directory.path.join(leaf) != output || self.inner.published {
+        if self.directory.path.join(leaf) != output || self.inner.is_published() {
             return Err(invalid());
         }
         if !self.delete_on_close {
@@ -60,7 +64,7 @@ impl<'a> OutputStage<'a> {
         // Renaming a delete-on-close file would delete the finished output.
         // Add one previously absent name to the exact open object instead.
         link_new(&self.inner.file, self.directory.index_handle()?, leaf)?;
-        self.inner.published = true;
+        self.inner.mark_published();
         Ok(())
     }
 
@@ -162,7 +166,7 @@ mod tests {
             let neighbor = root.join("other.partial");
             fs::write(&neighbor, b"unrelated")?;
             let mut child = Command::new(std::env::current_exe()?)
-                .args(["--exact", "local_files::output::tests::writer_child"])
+                .args(["--exact", "batch::output::tests::writer_child"])
                 .current_dir(&root)
                 .env(CHILD, mode)
                 .stdin(Stdio::piped())
