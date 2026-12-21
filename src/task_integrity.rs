@@ -96,26 +96,27 @@ fn job_id(manifest: &str) -> Option<&str> {
 }
 
 pub(crate) fn cancelled() -> bool {
-    if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_none() {
-        return false;
-    }
-    let Some(id) = task_id() else { return true };
-    claim_cancelled(std::path::Path::new("data/bridge"), &id)
-}
-
-fn claim_cancelled(bridge: &std::path::Path, id: &str) -> bool {
-    !bridge.join("running").join(format!("{id}.job")).is_file()
-        || bridge
-            .join("queue-requests")
-            .join(format!("{id}.cancel"))
-            .is_file()
+    scope_cancelled(std::env::var("REFLEXCORE_QUEUE_MANIFEST"))
 }
 
 pub(crate) fn guard_cancelled() -> bool {
-    let Ok(manifest) = std::env::var("REFLEXCORE_GUARD_MANIFEST") else {
-        return false;
-    };
-    job_id(&manifest).is_none_or(|id| claim_cancelled(std::path::Path::new("data/bridge"), id))
+    scope_cancelled(std::env::var("REFLEXCORE_GUARD_MANIFEST"))
+}
+
+fn scope_cancelled(manifest: std::result::Result<String, std::env::VarError>) -> bool {
+    match manifest {
+        Err(std::env::VarError::NotPresent) => false,
+        Err(std::env::VarError::NotUnicode(_)) => true,
+        Ok(name) => job_id(&name).is_none_or(|id| claim_cancelled(std::path::Path::new("data/bridge"), id)),
+    }
+}
+
+fn claim_cancelled(bridge: &std::path::Path, id: &str) -> bool {
+    let claim = bridge.join("running").join(format!("{id}.job"));
+    let request = bridge.join("queue-requests").join(format!("{id}.cancel"));
+    // Only a regular claim and a definitely absent marker allow another action.
+    !matches!(fs::symlink_metadata(claim), Ok(meta) if meta.is_file())
+        || !matches!(fs::symlink_metadata(request), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
 pub(crate) fn check_cancel() -> Result<()> {
@@ -319,6 +320,15 @@ mod tests {
     }
 
     #[test]
+    fn malformed_scopes_cannot_run_as_unscoped() {
+        use std::env::VarError;
+        assert!(!scope_cancelled(Err(VarError::NotPresent)));
+        assert!(scope_cancelled(Err(VarError::NotUnicode("invalid".into()))));
+        assert!(scope_cancelled(Ok(String::new())));
+        assert!(scope_cancelled(Ok("../other.job".into())));
+    }
+
+    #[test]
     fn cancelled_claim_cannot_start_a_later_action() {
         let scratch = ActionExchange::new(&run_id(), 1).unwrap();
         let bridge = scratch.dir.join("bridge");
@@ -331,7 +341,11 @@ mod tests {
         assert!(!claim_cancelled(&bridge, "test"));
         fs::write(&cancel, "").unwrap();
         assert!(claim_cancelled(&bridge, "test"));
-        fs::remove_file(cancel).unwrap();
+        fs::remove_file(&cancel).unwrap();
+        fs::create_dir(&cancel).unwrap();
+        assert!(claim_cancelled(&bridge, "test"));
+        fs::remove_dir(cancel).unwrap();
+        assert!(!claim_cancelled(&bridge, "test"));
         fs::remove_file(job).unwrap();
         assert!(claim_cancelled(&bridge, "test"));
         fs::remove_dir(bridge.join("running")).unwrap();

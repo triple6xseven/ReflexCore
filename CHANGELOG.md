@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Goal shares its planner with Flow and World State. A missing claim or uncertain cancellation marker stops later actions. Status reads only published events.
+
 - Media Hunter can reuse a local subject model for up to 16 comparisons. Unload the model explicitly or leave the panel. Saved vectors release the image encoder.
 
 - Group independent branch reviews with -Stacks and inspect a bounded sample of current PRs using the read-only GitHub attention command.
