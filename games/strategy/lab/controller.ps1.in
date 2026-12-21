@@ -3280,17 +3280,18 @@ function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[int]$rank=0) {
 # Two consecutive agreements before selection and two new ones after it.
 # A quiet boundary alone is not a reason to commit. A stale prediction
 # cannot be used if the group retreats or the entry becomes busy.
-function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false,[int]$rank=0) {
+function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false,[int]$rank=0,[switch]$Opening) {
  $prior=$edge=$null
  $misses=$streak=0
  $reason=if($selected){8}else{3}
+ $window=if($Opening){750}else{1800}
  $start=$battle.clock.ElapsedMilliseconds
  for($k=0;$k -lt 14;$k++){
     if($k -and $cancel.WaitOne(85)){Check-Stop}
     $v=Read-Vanguard $lane ($reconsider -and !$selected) $rank
     if($rank -and $v.alert){return @{reason=2}}
     $now=$battle.clock.ElapsedMilliseconds
-    if($now-$start -gt 1800 -or $now -gt 96000){return @{reason=9}}
+    if($now-$start -gt $window -or $now -gt 96000){return @{reason=9}}
     if($v.state -eq 4){return @{reason=10}}
     if($v.state -eq 3){return @{reason=2}}
     if(!$v.state){
@@ -3572,7 +3573,7 @@ function Report-Vanguard([int]$lane,[int]$reason,[int]$original) {
  $detail=if($lane -ne $original -or $reason -gt 11){" $original"}else{''}
  Emit "vanguard $lane $reason$detail"
 }
-function Send-Vanguard($decision,[int]$available) {
+function Send-Vanguard($decision,[int]$available,$probe=$null) {
  $lane=[int]$decision.lane
  if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count -or $decision.kind -notin 1,2 -or
     $battle.plan.heroes -ne $true -or $battle.plan.deck -ne 31 -or
@@ -3584,10 +3585,29 @@ function Send-Vanguard($decision,[int]$available) {
  $battle.closed[12]=$true
  if($available -lt 6 -or $battle.clock.ElapsedMilliseconds -gt 94000){Emit "vanguard $lane 9";return}
  $phase.state=32
- Confirm-Private
- Check-Peer
- $ready=Get-VanguardWindow $lane $null ($decision.kind -eq 1)
- if($ready.reason){Report-Vanguard $lane $ready.reason $lane;return}
+ if($probe -and !$probe.reason){
+    # The only reusable observation is the one still bound to this
+    # capture, before any spell input. A late handoff cannot authorize a key.
+    $v=$probe.card
+    if(!$v -or $decision.kind -ne 1 -or $v.lane -ne $lane -or $v.state -ne 1 -or
+       $v.advice -ne 4 -or $v.depth -notin 34,56 -or $v.seq -ne $report.seq -or
+       $battle.clock.ElapsedMilliseconds -lt $v.at -or $battle.clock.ElapsedMilliseconds-$v.at -gt 450){
+       Report-Vanguard $lane 7 $lane
+       return
+    }
+    $ready=$probe
+ }else{
+    # No key has been sent. A busy approach may change during healing.
+    # An ambiguous identity or a possible existing deployment stays closed.
+    if($probe -and $probe.reason -notin 3,4,5,6,7,9,11){
+       Report-Vanguard $lane $probe.reason $lane
+       return
+    }
+    Confirm-Private
+    Check-Peer
+    $ready=Get-VanguardWindow $lane $null ($decision.kind -eq 1)
+    if($ready.reason){Report-Vanguard $lane $ready.reason $lane;return}
+ }
  if($ready.card.lane -ne $lane){
     $lane=$ready.card.lane
     $entry=$battle.plan.plan[$lane-1]
@@ -3601,6 +3621,28 @@ function Send-Vanguard($decision,[int]$available) {
  Send-PrivateChoice $entry[0] $entry[1] $false
  Report-Vanguard $lane 0 $decision.lane
  Observe-Vanguard $lane $selected.card
+}
+# Read the advancing lane while the reserve is still moving. A brief
+# opportunity can close during spell selection. Scout without sending
+# input, then commit exactly one order of operations for this wave.
+function Send-FrontSupport($decision) {
+ $available=[ReflexCore.SharedControl.OraclePointer]::TapsLeft()
+ $lane=[int]$decision.lane
+ $probe=$null
+ if($decision.kind -eq 1 -and $available -ge 8 -and $battle.clock.ElapsedMilliseconds -lt 90000){
+    Confirm-Private
+    Check-Peer
+    $probe=Get-VanguardWindow $lane $null -Opening
+ }
+ $first=$probe -and !$probe.reason
+ $order=if($first){3}else{2}
+ Emit "push $lane $($decision.kind) $order"
+ if(!$first){
+    Use-Support 11 $null 1
+    $available=[ReflexCore.SharedControl.OraclePointer]::TapsLeft()
+ }
+ Send-Vanguard $decision $available $probe
+ if($first){Use-Support 11 $null 1}
 }
 function Send-AirColumn {
  $routes=$battle.plan.plan
@@ -3644,14 +3686,13 @@ function Send-AirColumn {
        if($battle.clock.ElapsedMilliseconds -lt 90000){$decision=Read-PushWindow}
        if($decision){
           $heroes=$battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31 -and $env:REFLEX_GAME_X_VANGUARD -ceq '1'
-          Emit ('push '+$decision.lane+' '+$decision.kind+' '+(2*[int]$heroes))
+          if(!$heroes){Emit ('push '+$decision.lane+' '+$decision.kind+' 0')}
        }else{Emit 'push 0 0 0'}
     }
-    Use-Support 11 $null 1
     $battle.finishLanes=@(0,0)
     $battle.heroGuard=$null
     $battle.finishMode=0
-    if($heroes){Send-Vanguard $decision ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
+    if($heroes){Send-FrontSupport $decision}else{Use-Support 11 $null 1}
     if($battle.heroGuard){Send-Reinforcements ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
     Use-Support 9 $null 2
     if($battle.heroGuard){Watch-Ability ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
