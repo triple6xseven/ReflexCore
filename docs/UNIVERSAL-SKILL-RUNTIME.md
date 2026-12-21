@@ -49,6 +49,24 @@ handles UIA worker timeouts and crashes. A failed comparison, an unavailable
 readback and a cancelled action are separate Rust outcomes. Notepad's outer
 PowerShell task still coalesces some verifier errors into a generic task failure.
 
+## Selected object preview
+
+The Agent composer calls `handoff --preview-selection` with a single JSON field, `brief`. It returns `reflexcore.selection.preview.v1` with `unsupported` or `selection_required`. Supported requests bind an exact skill, version, tool and verifier. The existing `--preview-inspection` and `--check-folder` remain folder-only.
+
+`shelf.preview_webp_png` uses whole English and Russian phrases. The resolver accepts no paths or flags. Studio supplies one explicit Shelf transfer and the current output options. It drops a late proposal after an edit and calls the existing [Batch preview](../src/batch.rs). The `shelf_webp_png_destination_v1` contract requires a current owner, revision and item, verified source bytes and a vacant destination. Studio independently checks the exact proposed output. A preview has no write approval. The existing **Convert to PNG** action requires fresh native validation against its proof. MCP discovery supplies no Shelf authority.
+
+## Folder skill discovery
+
+The [registry](../src/skill_registry.rs) exposes a versioned semantic description for three existing folder inspections. The vocabulary and input constraints are attached to a registered operation. Examples, candidates and model text confer no permissions. The selected-folder adapter must implement the operation and its verifier.
+
+`handoff --preview-inspection` takes one JSON line containing only `brief`. It matches a complete request against the [bounded vocabulary](../src/skill_registry/semantic.rs). A unique supported match returns `selection_required` and a skill ID, version, tool and verifier. Unmatched requests return `unsupported`. Studio can still use its existing preview handlers.
+
+After explicit selection, `handoff --check-folder` requires `brief`, `folder`, `skill`, `version` and `verifier` on stdin. Keep stdin open until the result. The worker resolves the request again and requires the same contract before opening the folder. It pins the directory chain, checks direct file identities, sizes and timestamps, compares bytes for eligible duplicate candidates, and reads the inventory again. Cancellation, changed input or incomplete coverage cannot produce a verified partial result.
+
+The single-result `reflexcore.folder.inspection.v1` receipt carries `decision_source=registered_phrase`, an empty `model_requests` list, the registered binding and the verified groups. The separate model route retains `decision_source=local_model`. Neither route changes weights. This scope does not include free-form planning, permissions for writes or automatic composition.
+
+Run [the native check](../tasks/Test-FolderDiscovery.py) against the release executable and [the Studio check](../tasks/Test-StudioFolderCheck.ps1) with `-RuntimeRoot` on an interactive Windows desktop. Both create isolated files with independent expected results. The WPF check uses a pasted local path and does not automate the modal picker.
+
 ## Receipts, retained experience and other components
 
 `reflexcore.skill.evidence.v1` carries the run ID, skill ID/version, adapter
@@ -293,6 +311,8 @@ In Studio open Agent → Skill Library → Compose text. Choose an editor, desti
 
 The queue supervisor crash fixture waits for two independently verified publications and the worker sidecar, then terminates the supervisor before it can write terminal history. Two recovery passes preserve both artifacts and leave one interrupted receipt with unknown verification and no publication count. No pending or running manifest remains. This qualifies the crash interval without changing queue semantics.
 
+For approved editor compositions, [recovery readback](QUEUE.md#review-an-interrupted-composition) checks each planned copy with a complete preparation record against the original attempt, approved request, file identity and bytes. Any historical worker result, restart observation and interrupted task outcome are separate facts. None authorizes a replay. Older receipts remain readable.
+
 The six-step Notepad composition succeeded once through Studio's supervised queue in 3703 ms and once directly in 2621 ms. Both checks independently reopened the owned Notepad source and two derived copies. The earlier direct foreground refusal remains a recorded negative result. No focus retries or changes to ownership, user-input priority or consent were introduced. Opt in using tasks/Test-Handoff.ps1 -NotepadFocus or tasks/Test-TextComposition.ps1 -AllowInput -Chain -Editor notepad on the interactive desktop.
 
 The live CLI/queue comparison and the independent end-to-end manual-versus-graph baseline are documented separately in BENCHMARKS.md. The latter verified 30/30 attempts per arm under the same authority and durability checks. A second kill test stopped the supervisor after it had replaced the running manifest with the staged verified receipt, just before the atomic history move. Recovery preserved both publications, discarded uncommitted verification, and emitted one interrupted receipt. The fault injection is compiled only in the owned test fixture.
@@ -474,3 +494,13 @@ identity. The declared provenance is retained for review. Git commit hashes
 that describe the running executable are captured separately from effect
 implementation identity. Use the [developer guide](SKILL-SDK.md) for schema,
 example packages, CLI, isolation and rollback.
+
+### Read-only adapter evidence
+
+An isolated Windows run verified a real WinForms save through
+`artifact.verify_saved_text@1`. The Notepad adapter reopened an independently
+prepared UTF-16 fixture under the same registered skill and verifier versions.
+The incompatible Notepad background binding was refused. The real Notepad
+editor attempt stopped at the foreground guard, so this run does not qualify
+live saving through that editor. No experience was promoted. The geometry
+refresh fixture still has one captured desktop adapter.

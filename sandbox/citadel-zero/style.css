@@ -49,7 +49,7 @@ body.dragging-troop #deployment-layer{cursor:copy}
 .physical-choice input{accent-color:#a3ef7d;width:16px;height:16px;flex-shrink:0}
 .physical-choice span{font:700 10px/1.35 Consolas,monospace;letter-spacing:.3px}
 
-/* Clash-style in-battle deployment deck stays on screen with the 3D viewport. */
+/* Keep the deployment deck visible alongside the 3D viewport. */
 .battle-deck{position:absolute;z-index:4;left:8px;right:8px;bottom:7px;padding:6px 9px 7px;border:1px solid #8dc88870;border-radius:14px;background:linear-gradient(170deg,#091912ec,#142b27ed);box-shadow:0 -5px 33px #0009;backdrop-filter:blur(5px)}
 .deck-title{display:flex;justify-content:space-between;gap:10px;align-items:center;font:bold 11px Consolas,monospace;letter-spacing:2px;color:#c1ffa8;margin-bottom:4px}
 .deck-title small{font:10px Consolas,monospace;letter-spacing:0;color:#b1d3c3}

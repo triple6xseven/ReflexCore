@@ -16,7 +16,9 @@ Experience uses selected evidence and confidence grows with observations. The sc
 
 The v1 receipts, SQLite allocations and frozen comparison remain unchanged. The 1.2 lobby records a separate approaches-v2.tsv stream. Each row binds the Dust II BSP, combined hash of the four loaded route files, exact module and lobby session, plus round, life, actor and sequence. Its selected option is a hull-checked graph attachment or the direct path. An alternative is recorded only when available. Travel distance is measured in engine units. Clearance risk, visual exposure and urgency do not have v2 fields or fabricated zero values.
 
-The row records interruption reason, elapsed time, progress toward the selected site, sampled stall time, net health lost and the health loss applied to visible opponents during the approach. Combat avoids erasing an in-flight attempt. A route change closes the earlier attempt explicitly. Interruption rates and missing routes are reported separately from successful completion. The inspect-v2 command checks distinct in-scope rows against the actual engine log by session, round, life, userid and sequence. A useful damage witness requires positive post-damage health loss and an engine-attributed damaging attack between matching markers. Missing evidence remains unmatched. A HUD detection or damage trace alone cannot be counted as verified engagement.
+The row records interruption reason, elapsed time, progress toward the selected site, sampled stall time, net health lost and the health loss applied to visible opponents during the approach. Combat avoids erasing an in-flight attempt. A route change closes the earlier attempt explicitly. Interruption rates and missing routes are reported separately from successful completion. The inspect-v2 command checks distinct in-scope rows against the actual engine log by session, round, life, userid and sequence. A useful damage witness requires positive post-damage health loss and an engine-attributed damaging attack between matching markers. Missing evidence remains unmatched. A HUD detection or damage trace alone cannot be counted as verified engagement. The inspector tracks overlapping intervals separately by actor userid and closes each interval only on its exact round, life and sequence marker. A duplicate marker invalidates that attempt, while a new round cannot carry forward unfinished intervals. The inspector reports owner bot attacks under `owner_attacks_in_open_intervals` when their engine userid has an open attempt. This diagnostic count includes GoldSrc-numbered owner names. Only the original practice actor can corroborate frozen practice outcomes. The existing producer and frozen practice admission retain their current scope.
+
+A repeated engine terminal marker disqualifies damage corroboration and practice eligibility for its exact attempt, even if the outcome fields agree. A replay for an earlier userid leaves a later actor's independent attempt intact. The existing practice producer emits serial approaches. Simultaneous actor episodes require separate acquisition and qualification evidence.
 
 Run the bounded acquisition-only practice driver with a prepared, inactive loopback server and a new private evidence directory:
 
@@ -47,14 +49,25 @@ nonzero even when the campaign is incomplete. See the [repaired-route
 acquisition result](BENCHMARKS.md#owned-cs-16-v2-acquisition-on-repaired-routes)
 for a real example.
 
+Final v2 health and position samples come from the owned actor with the recorded userid, life generation and round. An interruption after replacement or respawn uses the last health sample and stored approach position from the recorded life. The interruption reason still follows the lifecycle event. An owned Valve HLDS 10210 fixture observed one tracked bot across a real respawn. The old attempt retained 36 HP of damage and its old position while the new life started at full health. The first fixture startup reached an engine round before any bots joined and could not establish the required AMX Mod X round generation. The corrected fixture established both round witnesses after bot admission. These tests cover terminal attribution for the tracked actor. They do not establish training eligibility or multi-agent behavior.
+
 ## Operating modes
 
-For manual testing, start the private lobby with **Start local teammate** in
-Studio and join T or CT. Click **Enable Learning** to send a request through
-the owned lobby worker and the Rust session-checked mode command. The live
-mode in Studio comes from the game module. Enabling collection does not
-require the minimum sample count for fitting. **Turn Learning off** stops
-collection. **F9** toggles the local player's autopilot independently.
+In the player-control candidate, start the owned lobby in Studio and join T
+or CT. Open **Learning** and select **Off**, **Observe** or **Learn**. A click
+first shows a pending request. The checkmark and **Server-confirmed mode**
+follow a fresh module report. A confirmation for the click requires the
+same lobby session, request ID and applied mode. To see actual collection,
+play with the teammate and watch **This match**. An increase in **admitted**
+means the actor started an eligible approach. **Retained** counts terminal
+observations, including interruptions. The separate **Training history**
+section describes previous work. An expired fit window still permits
+observation. Aim practice suspends collection for the diagnostic round.
+
+The candidate assigns **F9** to control of the local player's character.
+Older modules assigned that key to the separate teammate and Learning.
+The [desktop demo checklist](CS16-PLAYABLE-TEAMMATE.md#desktop-demo-checklist)
+includes the player, actor and session checks for a mixed installation.
 
 The scoped directory is the configured game server's cstrike/addons/reflex-lobby/learning. The launcher writes map, session and baseline identities in the parent directory. Off disables collection. Observe records bounded engine outcomes. Learn also enables the explicit Fit action. Fit saves an inactive candidate in the CS-only SQLite ledger and exports its empirical costs for comparison. The actor ignores the earlier experience-next marker, so fitting alone cannot change behavior. Studio separates the requested setting, the server's acknowledgement and the current behavior identity. Mode availability is checked against the live session and does not require the fit threshold. During a v2 session Studio displays current collection counters. The v1 fit control is reserved for v1 evidence.
 

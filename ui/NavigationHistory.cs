@@ -20,7 +20,7 @@ public sealed partial class StudioWindow
         var button = LivingButton("←", () => VisitHistory(-1));
         historyButton = button;
         AutomationProperties.SetName(button, "Navigation history");
-        button.Margin = new Thickness(10, 16, 10, 0);
+        button.Margin = new Thickness(8, 6, 8, 6);
         button.HorizontalAlignment = HorizontalAlignment.Left;
         var tip = new ToolTip { PlacementTarget=button, Placement=PlacementMode.Right };
         tip.SetResourceReference(StyleProperty, "HistoryTip");
