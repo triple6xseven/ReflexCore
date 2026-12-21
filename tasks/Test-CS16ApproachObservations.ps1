@@ -108,19 +108,12 @@ try{
     $data.stage=$stage
     $session=[guid]::NewGuid().ToString('N')
     $data.session=$session
-    $stageSources=[IO.Directory]::CreateDirectory((Join-Path $stage 'src')).FullName
-    foreach($part in 'actor','learning','navigation','senses','cue_history','pilot','practice'){Copy-Item -LiteralPath (Join-Path $assets ("reflexcore_lobby_$part.inc")) -Destination $stageSources}
-    $source=[IO.File]::ReadAllText((Join-Path $assets 'reflexcore_lobby.sma'))
-    $hook='register_srvcmd("rc_lobby_probe","probe_lobby");'
-    if(!$source.Contains($hook)){throw 'Missing fixture registration point.'}
-    $source=$source.Replace($hook,$hook+'register_srvcmd("rc_approach_practice","approach_practice");')+
-        [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $assets 'fixtures/observe_approaches.inc'))
-    $pawn=Join-Path $stageSources 'reflexcore_lobby.sma'
-    [IO.File]::WriteAllText($pawn,$source,[Text.UTF8Encoding]::new($false))
+    $fixtures=Join-Path $assets 'fixtures'
+    $pawn=Join-Path $fixtures 'observe_approaches.sma'
     $compiler=Join-Path $newGame 'addons/amxmodx/scripting/amxxpc.exe'
     $module=Join-Path $newGame 'addons/amxmodx/plugins/reflexcore_lobby.amxx'
     $compilerRoot=Split-Path $compiler -Parent
-    $args=@(('"'+$pawn+'"'),('"-i'+(Join-Path $compilerRoot 'include')+'"'),('"-i'+$stageSources+'"'),('"-o'+$module+'"'))
+    $args=@(('"'+$pawn+'"'),('"-i'+(Join-Path $compilerRoot 'include')+'"'),('"-i'+$assets+'"'),('"-i'+$fixtures+'"'),('"-o'+$module+'"'))
     $build=Start-Process -FilePath $compiler -ArgumentList $args -WorkingDirectory $compilerRoot -WindowStyle Hidden -PassThru
     try{
         $null=Record-Resources 'setup-pawn-compile' @($build.Id)
