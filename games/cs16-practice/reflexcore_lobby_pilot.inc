@@ -7,7 +7,7 @@ new g_pilot_contact, g_pilot_contact_userid, g_pilot_contact_life;
 new Float:g_pilot_contact_at;
 new Float:g_pilot_waypoint[3];
 new bool:g_pilot_waypoint_valid;
-new g_pilot_buttons, g_pilot_attack_weapon, g_pilot_site=NAV_NONE;
+new g_pilot_buttons, g_pilot_command_weapon, g_pilot_site=NAV_NONE;
 new g_pilot_reason[32]="manual", g_pilot_lease[33];
 new g_listen_root[100], g_listen_map[32];
 new g_pilot_commands, g_pilot_motor_commands, g_pilot_post_commands, g_pilot_stage[16];
@@ -95,7 +95,7 @@ release_pilot(const reason[], bool:notify=true)
     g_pilot_expected=0;
     set_pcvar_num(g_pilot_stamp,0);
     g_pilot_speed=g_pilot_refresh=0.0;
-    g_pilot_buttons=g_pilot_contact=g_pilot_attack_weapon=0;
+    g_pilot_buttons=g_pilot_contact=g_pilot_command_weapon=0;
     g_pilot_site=NAV_NONE;
     g_pilot_waypoint_valid=false;
     g_pilot_lease[0]=0;
@@ -288,9 +288,8 @@ pilot_intent(id,Float:now)
         g_pilot_contact_at=now;
         copy(g_pilot_stage,charsmax(g_pilot_stage),"contact");
         lobby_target_view(eye,target,g_pilot_angles[0],g_pilot_angles[1],false);
-        if(clip>0 && weapon!=CSW_C4 && weapon!=CSW_KNIFE) g_pilot_buttons=IN_ATTACK;
-        else if(clip==0 && reserve>0) g_pilot_buttons=IN_RELOAD;
-    }else if(g_pilot_team==CS_TEAM_T && user_has_weapon(id,CSW_C4) && (cs_get_user_mapzones(id)&CS_MAPZONE_BOMBTARGET)){
+        g_pilot_buttons=pilot_contact_button(weapon,clip,reserve);
+    }else if(user_has_weapon(id,CSW_C4) && pilot_plant_zone(id)){
         copy(g_pilot_stage,charsmax(g_pilot_stage),"plant");
         if(weapon==CSW_C4) g_pilot_buttons=IN_ATTACK;
         else engclient_cmd(id,"weapon_c4");
@@ -301,7 +300,7 @@ pilot_intent(id,Float:now)
         g_pilot_speed=180.0;
     }else copy(g_pilot_stage,charsmax(g_pilot_stage),g_pilot_site!=NAV_NONE &&
         nav_at(origin,g_nav_node[g_pilot_site],22.0) ? "at_site" : "no_route");
-    g_pilot_attack_weapon=(g_pilot_buttons&IN_ATTACK) ? weapon : 0;
+    g_pilot_command_weapon=(g_pilot_buttons&(IN_ATTACK|IN_RELOAD)) ? weapon : 0;
     free_tr2(trace);
 }
 
