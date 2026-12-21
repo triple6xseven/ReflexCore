@@ -137,14 +137,39 @@ func _verify() -> void:
 	middle.position=right.position
 	middle.pressed=true
 	avatar._input(middle)
+	var token: int=avatar.gesture_token
 	avatar._maybe_grab(avatar.press_origin+Vector2(28,0))
+	var other := InputEventMouseButton.new()
+	other.button_index=MOUSE_BUTTON_LEFT
+	other.position=right.position
+	for down in [true,false]:
+		other.pressed=down
+		avatar._input(other)
+	avatar._input(right)
 	avatar.now+=13.0
 	avatar._check_drag_release()
-	avatar._input(right)
-	_expect(avatar.pressed and avatar.motion.held,"Routed middle drag lost ownership while held.")
+	_expect(avatar.pressed and avatar.motion.held and avatar.gesture_token==token,"An unrelated input or idle timeout interrupted the drag.")
 	middle.pressed=false
+	middle.position=Vector2(-30,-30)
 	avatar._input(middle)
-	_expect(not avatar.pressed and not avatar.motion.held,"Middle release did not end the drag.")
+	_expect(not avatar.pressed and not avatar.motion.held,"Release outside the model did not end the drag.")
+	avatar.hit_image_at=avatar.now
+	middle.position=right.position
+	middle.pressed=true
+	avatar._input(middle)
+	var release: String=avatar.bridge.path_join("drag-release.txt")
+	if not FileAccess.file_exists(release):
+		var current := str(avatar.gesture_token)
+		for value in [str(avatar.gesture_token+1),current+":m",current]:
+			var marker := FileAccess.open(release,FileAccess.WRITE)
+			marker.store_string(value)
+			marker.close()
+			avatar.now+=0.2
+			avatar._check_drag_release()
+			_expect(avatar.pressed==(value!=current),"Only an exact host release may end the current drag.")
+		DirAccess.remove_absolute(release)
+	else:
+		_expect(false,"Use an isolated bridge without a prior release marker.")
 	avatar.hit_image_at=avatar.now
 	avatar._input(right)
 	avatar.menu_buttons[20].pressed.emit()

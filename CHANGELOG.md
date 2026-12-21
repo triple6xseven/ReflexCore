@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Companion ignores incomplete release markers during a middle drag. Studio explains how to restore a missing capture helper.
+
 - **Practice controls** share visible contact checks and view projection. The selector checks the selected identity again before publishing a position. Stale cached attacks are revoked.
 
 - **Owner console** supports duel and 2v2 presets in source. Single and grouped admissions recheck human capacity after engine callbacks. The ten-seat test build stays separate from the four-seat package.
