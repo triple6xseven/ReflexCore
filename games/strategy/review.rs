@@ -103,7 +103,7 @@ impl Replan {
             return None;
         }
         let started = std::time::Instant::now();
-        let budget = std::time::Duration::from_millis(12);
+        let budget = super::FRAME_BUDGET;
         let unknown = [0; super::GRID];
         state.routes = super::rank(&state.points, &state.sites, &unknown, started, budget, None);
         let timing = self.comparison.unwrap_or(super::outlook::Timing::Replay);

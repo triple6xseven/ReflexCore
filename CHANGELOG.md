@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Shared Control explicitly reports unresolved requests when stopping. The live strategy reader keeps its 12 ms frame budget.
+
 - Local file readers share Windows identity and link checks. File Intelligence retains its existing storage and snapshot verification.
 
 - Goal shares its planner with Flow and World State. A missing claim or uncertain cancellation marker stops later actions. Status reads only published events.
