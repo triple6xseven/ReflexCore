@@ -242,7 +242,7 @@ Nearest ranks across all excerpt frames, one offline pass per sequence. Time cov
 
 The [color controls](../games/strategy/palette.rs) keep one analytic boundary fixed against six flat backgrounds. Tests check clearance, a missing segment and distractors. This controls for tint only. Varied textures, themes and real occlusion remain unqualified. The separate [clock](../games/strategy/timeline.rs) models a 30 s preview and a 180 s action phase. Early deployment starts the latter immediately. A late observation cannot invent remaining preview time. A replay grants no budget.
 
-Reproduce the public controls with `cargo test --locked --test strategy_observer` and the [Studio protocol test](../tasks/Test-StrategyGames.ps1). The source contains no private captures, exercise adapter or observation excerpts. Preview 6 does not include this work.
+Reproduce the public controls with `cargo test --locked --lib --test strategy_observer` and the [Studio protocol test](../tasks/Test-StrategyGames.ps1). The source contains no private captures, exercise adapter or observation excerpts. Preview 6 does not include this work.
 
 ## Goal and Flow attribution
 
@@ -331,6 +331,23 @@ The corrected #187 main build used eight separate public photographs with neutra
 The grass photo outranked the brick texture for all four brick descriptions. Balanced returned an empty list for 16 of 32 queries. Replaying the same scores at 0.24 would have retained 23 expected images and seven extra images. This trade-off motivated a separate, optional review of the closest results. A below-minimum suggestion still counts as a miss. These are eight photos with related translations, too few for a general accuracy claim.
 
 The first eight-image photo batch took 1,640.5 ms wall time with 3,609 ms of CPU time. In the next 31 requests, cached image vectors reduced the work but each fresh process still verified the models and loaded the text encoder. Wall time was 701.39 ms median and 723.81 ms p95. Native p95 was 670 ms. The sampled peak working set at p95 was 281 MiB and sampled peak private memory was 355 MiB. The Studio drawing test took 1,970 ms from the button to a verified uncached preview in one observation. The timing excludes original downloads and user review. No GPU measurements or neural updates were made.
+
+### Media Hunter refinements
+
+The Windows CPU test used a Ryzen 5 4600H with 7.37 GiB usable RAM. [Run the subject fixture](../tasks/Test-MediaSubjects.ps1) with `-NativeOnly -ReferenceNative <one-shot.exe>`, the build root and the pinned model directory. Run the workers sequentially on one isolated queue. The [comparison](../tasks/Measure-MediaRankSession.ps1) checks the ordered scores, exclusions, unavailable IDs, encoding counts and cache result. It measures worker requests without Studio preview rendering.
+
+| Generated image workload | One process per query | Reuse both encoders | Release the image encoder after caching |
+| --- | ---: | ---: | ---: |
+| First uncached image, one observation (ms) | 1,244.20 | 1,163.60 | 1,159.02 |
+| 13 cached items, nine refinements, p50 / p95 (ms) | 665.05 / 739.64 | 38.05 / 47.41 | 38.22 / 63.84 |
+| Current working set / private bytes after last reply (MiB) | Exited | 395.2 / 487.9 | 216.9 / 269.8 |
+| Peak session working set (MiB) | Separate processes | 395.4 | 395.2 |
+
+The first six session requests used one uncached image. The first switch to saved vectors took 63.84 ms with release versus 42.57 ms without. Peak residency barely changed. Nine samples make the nearest-rank p95 the slowest observed request. The one-shot column comes from the release trial. Its counterpart in the earlier trial measured 667.89 / 761.12 ms on cached items. Each variant matched its one-shot control on all 15 requests. The final session exited 20.06 s after the last reply, and a separate 16-request session released the model within 50 ms of reply 16. The asset could then be opened exclusively.
+
+With `-Uhd` and the [pinned photograph set](../tasks/Test-MediaSubjects.mjs), all 21 source digests survived. All 32 translated queries matched the reference scores. Each language still returned the expected photo first on seven of eight queries. The earlier threshold misses remain. This is a local CPU comparison of unchanged weights. It does not measure general search accuracy or GPU use.
+
+Native SHA-256 values in column order are `55E22385803871DA4C6C890F5298981BB8323EBEAFEBE4976FCEE545D3BEC5C0`, `5DEFDFE1F6C6256165A083B180ABE6189E93E227BCFE2EF8D7C2D3762EE3FA77` and `77C40FDB4DCFC8A20CDDA6DCBD2C7205DF34DF84E9A622E8930BD14030C376F5`.
 
 ## PNG publication and queue
 

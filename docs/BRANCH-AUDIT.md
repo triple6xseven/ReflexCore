@@ -39,6 +39,18 @@ node tools/github-attention.mjs --next
 
 For a closer look, pass up to 32 names with `-Branches` and use the recorded base SHA with `-Base`. The `included` field reports ancestry. A zero `patch_differences` count can still hide merge commits. The `outside_patch_comparison` count shows how many commits ahead of the base were absent from `git cherry`. The PowerShell comparison works locally and leaves refs unchanged. The GitHub summary reads the API.
 
+## Overlay and local teammate history
+
+The five overlay files in [819ac84](https://github.com/triple6xseven/ReflexCore/commit/819ac84c342d24b4c1b4e0ec408b3480126b9fa4) match the existing port [190ef85](https://github.com/triple6xseven/ReflexCore/commit/190ef858d93cfaa308b823f315e94391488cacca) when ignoring carriage returns at line endings. To reproduce this comparison, run the following from the repository root.
+
+```sh
+git diff --exit-code --ignore-cr-at-eol 819ac84 190ef85 -- companion3d/check_overlay.gd companion3d/companion.gd tools/ReflexCore-Companion.cs tools/ReflexCore-CompanionHost.cs tools/Start-ReflexCore-TrayHidden.vbs
+```
+
+[Companion controls](REFLEXCOMPANION.md#overlay-controls-and-windows-sign-in) cover the old README instructions. The current drag owner includes [#64](https://github.com/triple6xseven/ReflexCore/pull/64). The integration keeps those newer controls and the existing runtime tree.
+
+The parent `d4b46ef` remains a separate lab reference. Only the earlier reviewed ports at `6bf3c3f` and `d817709` reached the lobby. Connecting Git history leaves the lab's dual-actor logic, manual learning, scoring and weapon experiments inactive. Look up either original branch name or its short revision with `reflex-observer find auto bridge` to distinguish the two decisions.
+
 ## December 20 follow-up on previously integrated branches
 
 The starting point was [a870bbf](https://github.com/triple6xseven/ReflexCore/commit/a870bbf1087c256c6ef4ef46db5a8e906d491ec1). Of 321 remote branches, 53 had tips outside its history. We traced 21 of those tips to earlier integrations. Each of the 21 merge commits has the starting tree `d1c441d41d83c6234f3b0f826e1d32c2a831b944`. Only this audit changes in the combined diff. The other 32 tips remain separate.
@@ -79,6 +91,19 @@ For the first six rows, stable patch IDs match and each final file version is pr
 | `c9bfff0` | Local join patches match `e5ebd58` and `8bc7297`. The original restart trial matched the replacement process to the joined player's UDP port. The F8 trial lacked focus and sent no key. |
 
 An empty final diff alone cannot establish that the commits inside an archive were reviewed. The multi-parent archive, active work, draft PRs and experiments with unresolved ownership or behavior stay separate. No reference was deleted.
+
+## December 21 review of the two Dot branches
+
+The [v225 review](https://github.com/triple6xseven/ReflexCore/tree/7e8e96e3c208d352b5163542e21de5f48a3c1ed6/review/v225) remains available at its original revision. The following comparisons use the existing production entry points from [#268](https://github.com/triple6xseven/ReflexCore/pull/268) and the shared Windows file checks at `ad64754`.
+
+| Candidate | Integrated decision and check |
+| --- | --- |
+| `43528bc` | `f8ac006` and `0871c9d` route Flow and Goal reporting through the shared fault owner. A failed write blocks success and preserves all seven typed failures. |
+| `7f93759` | `5fafec6` distinguishes a verified live save after Stop from uncertain recovery. The native late Stop and owner loss cases passed. |
+| `71cbd35` | `33b17bf` owns read admission for both search transports. The Windows session fixture left absent and empty stores unchanged. A reader under output pressure saw 45 items in generation 1 while the next query saw 46 in generation 2. |
+| `37a253f` | `973b8de` keeps the output writer in Batch. Shared file identity and link checks now live in `local_files`. All 14 standalone FIDX tests and 33 selected runtime tests passed without an installed index. |
+
+The historical patch files and the narrower standalone wrapper stay at the review revision. Replay the integrated cases through [the search fixture](../tasks/Test-FileIntelligence-SearchSession.py), [the runtime tests](../src/browser_media/queue/tests.rs) and [the independent FIDX manifest](../experiments/file-intelligence-native/Cargo.toml). The WAL test covers a cooperating writer, with no power-loss claim.
 
 ## December 20 integration review
 

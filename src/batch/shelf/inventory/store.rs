@@ -180,7 +180,7 @@ fn lock(dir: &local::Directory) -> Checked<File> {
             .open(&path);
         match result {
             Ok(f) => {
-                if !private(files::batch_file(&f))? || private(f.metadata())?.len() != 0 {
+                if !private(local::ordinary_single_link(&f))? || private(f.metadata())?.len() != 0 {
                     return Err(UNAVAILABLE);
                 }
                 return Ok(f);

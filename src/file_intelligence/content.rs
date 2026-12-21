@@ -31,7 +31,7 @@ fn matches_metadata(entry: &Entry, file: &File) -> Result<bool> {
         && entry.created_utc_ms == observed.created
         && entry.modified_utc_ms == observed.modified
         && entry.attributes == observed.attributes
-        && store::unique_link(file)?)
+        && local_files::unique_link(file)?)
 }
 
 fn read_text(root: &local_files::Directory, entry: &Entry, relative: &str) -> Result<Vec<u8>> {
