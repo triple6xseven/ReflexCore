@@ -577,6 +577,69 @@ try {
                    ($report.receipts -join '|') -cne $test[3]){throw "Unexpected support choice for $case ($($report.receipts))"}
             }
         }
+        # Once the busy approach has been abandoned, the initial progress
+        # and all prior votes expire. A new advance can open a fresh route.
+        & {
+            $battle=$battle.Clone()
+            $report=$report.Clone()
+            $action='Here'
+            function Observe-VillageDamage {
+                $battle.sameMeter=$true
+                if($case -ne 'no-sample' -or $report.seq -le 3){$battle.meterFrame=$report.seq}
+                if($case -ne 'flat' -and $report.seq -ge 5){$battle.damage=13}
+            }
+            function Read-Survey([int]$step) {
+                if($step -ne 12){throw 'Wrong card'}
+                $i=$report.seq
+                $battle.clock.ElapsedMilliseconds+=150
+                $pose=1;$advice=if($i -le 4){1}else{4}
+                $key=81;$issue=0;$alt=0
+                if($i -gt 4){
+                    switch($case){
+                        'busy' {$advice=1}
+                        'lost' {$pose=0;$issue=3}
+                        'deployed' {$pose=3}
+                        'switch' {if($i%2){$key=87}}
+                        'expired' {$battle.clock.ElapsedMilliseconds=94001}
+                        'redirect' {if(!$report.selected){$advice=1;$alt=1}}
+                        'late' {if($i -le 15){$advice=1}}
+                    }
+                }
+                if($report.selected){
+                    $pose=2
+                    if($case -eq 'blocked'){ $advice=1 }
+                }
+                if($report.sent){$pose=3}
+                return @{seq=$i;x=414;y=515;stance=$pose;issue=$issue;shortcut=$key;health=@(0,0,0);
+                         alternate=$alt;corridors=@(@(4,34,1),@($advice,34,1))}
+            }
+            function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
+                if($card){
+                    $min=if($case -eq 'late'){18}else{7}
+                    if($keyCode -ne 81 -or $report.seq -lt $min -or $report.selected){throw "Early or duplicate shortcut for $case"}
+                    $report.selected=$report.seq
+                    return
+                }
+                $target=if($case -eq 'redirect'){639}else{241}
+                if($x -ne $target -or $report.sent -or $report.seq -lt $report.selected+2){throw 'Unconfirmed cover'}
+                $report.sent++
+            }
+            foreach($case in 'advance','redirect','late','flat','busy','lost','deployed','switch','no-sample','expired','blocked'){
+                $battle.closed=@{}
+                $battle.clock=@{ElapsedMilliseconds=34000}
+                $battle.damage=9
+                $battle.sameMeter=$true
+                $battle.meterFrame=0
+                $report.sent=$report.selected=$report.seq=0
+                $report.receipts=@()
+                Send-Vanguard $push 7
+                $expected=$case -in 'advance','redirect','late'
+                if($report.receipts[0] -cne 'escort 2' -or [bool]$report.selected -ne ($expected -or $case -eq 'blocked') -or
+                   [bool]$report.sent -ne $expected -or $battle.clock.ElapsedMilliseconds -gt 47500 -and $case -ne 'expired'){
+                   throw "Bad new approach for $case ($($report.receipts))"
+                }
+            }
+        }
         # Reuse the actual commander. Only the observations, time and input
         # counter are simulated. A press never implies a confirmed effect.
         & {

@@ -3301,6 +3301,56 @@ function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[int]$rank=0) {
  return @{state=$reading.stance;alert=$reading.alert;shortcut=(Read-CardKey $reading);hp=$hp;issue=$reading.issue;lane=$lane;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
 }
 
+function Test-ContinuingFront($prior,$v) {
+ return ($prior -and $v.lane -eq $prior.lane -and $v.at -gt $prior.at -and
+         $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
+         $v.side -eq $prior.side -and $v.depth -ge $prior.depth -and [Math]::Abs($v.x-$prior.x) -le 4)
+}
+function Get-CardHold($v) {
+ if(!$v.state){return 11+$v.issue}
+ if($v.state -eq 3){return 2}
+ if($v.state -eq 4){return 10}
+ return 1
+}
+# Observe another advance only before the first selection. Persistent
+# pressure cancels the earlier opportunity. A later one needs new progress
+# and a continuous protected approach on three fresh observations.
+function Wait-ForEscort([int]$lane,$hold) {
+ $baseDamage=$battle.damage
+ Emit "escort $lane"
+ $after=$report.seq
+ $end=[Math]::Min([long]94000,[long]($battle.clock.ElapsedMilliseconds+12000))
+ $prior=$null
+ $verifiedAt=0
+ $streak=0
+ for($sampleNo=0;$sampleNo -lt 80 -and $battle.clock.ElapsedMilliseconds -lt $end;$sampleNo++){
+    if($cancel.WaitOne(130)){Check-Stop}
+    if(!$verifiedAt -or $battle.clock.ElapsedMilliseconds-$verifiedAt -gt 2200){
+       Confirm-Private
+       Check-Peer
+       $verifiedAt=$battle.clock.ElapsedMilliseconds
+       $prior=$null
+    }
+    $v=Read-Vanguard $lane $true
+    $now=$battle.clock.ElapsedMilliseconds
+    if($now -ge $end){break}
+    if($v.state -ne 1){return @{reason=(Get-CardHold $v)}}
+    if($v.seq -le $after -or $v.at -lt $verifiedAt -or $now-$v.at -gt 450){return @{reason=9}}
+    $after=$v.seq
+    if($v.advice -ne 4 -or $v.depth -notin 34,56 -or !$v.shortcut -or !$battle.sameMeter -or
+       $battle.damage -le $baseDamage -or $battle.damage -ge 100){
+       $prior=$null
+       continue
+    }
+    if((Test-ContinuingFront $prior $v) -and $v.shortcut -eq $prior.shortcut){
+       $streak++
+    }else{$streak=1;$firstVote=$v.seq}
+    $prior=$v
+    if($streak -ge 3 -and $battle.meterFrame -ge $firstVote){return @{reason=0;card=$v}}
+ }
+ return $hold
+}
+
 # Two consecutive agreements before selection and two new ones after it.
 # A quiet boundary alone is not a reason to commit. A stale prediction
 # cannot be used if the group retreats or the entry becomes busy.
@@ -3316,10 +3366,9 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false,[int]$
     if($rank -and $v.alert){return @{reason=2}}
     $now=$battle.clock.ElapsedMilliseconds
     if($now-$start -gt $window -or $now -gt 96000){return @{reason=9}}
-    if($v.state -eq 4){return @{reason=10}}
-    if($v.state -eq 3){return @{reason=2}}
+    if($v.state -in 3,4){return @{reason=(Get-CardHold $v)}}
     if(!$v.state){
-       $reason=11+$v.issue
+       $reason=Get-CardHold $v
        # Selection animations can temporarily hide the outline. Discard
        # the previous votes and wait for fresh evidence. Never resend a key.
        if(!$edge -and $misses -lt 2 -and
@@ -3363,9 +3412,7 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false,[int]$
     }
     # The same group may move one band inward. Never carry votes across
     # a retreat, a side change or a gap in the capture clock.
-    $same=$prior -and $v.lane -eq $prior.lane -and $v.at -gt $prior.at -and
-          $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
-          $v.side -eq $prior.side -and $v.depth -ge $prior.depth -and [Math]::Abs($v.x-$prior.x) -le 4
+    $same=Test-ContinuingFront $prior $v
     if($edge -and $prior -and !$same){return @{reason=7}}
     if($same){
        if($v.shortcut -ne $prior.shortcut){$v.shortcut=0}
@@ -3630,6 +3677,11 @@ function Send-Vanguard($decision,[int]$available,$probe=$null) {
     Confirm-Private
     Check-Peer
     $ready=Get-VanguardWindow $lane $null ($decision.kind -eq 1)
+    if($decision.kind -eq 1 -and $ready.reason -in 3,4,5,6 -and $battle.damage -ge 0 -and
+       $battle.damage -lt 100 -and $battle.clock.ElapsedMilliseconds -lt 92000 -and
+       $env:REFLEX_GAME_X_KEYS -ceq '1' -and $action -cin 'Random','Here'){
+       $ready=Wait-ForEscort $lane $ready
+    }
     if($ready.reason){Report-Vanguard $lane $ready.reason $lane;return}
  }
  if($ready.card.lane -ne $lane){

@@ -83,7 +83,7 @@ internal sealed class VillageRecord
 
     internal void Observe(GameXUpdate update, long ms)
     {
-        if (update.Kind is "phase" or "pulse" or "push" or "tracking") return;
+        if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "escort") return;
         if (update.Kind == "shortcut")
         {
             int slot = update.Numbers[0] - 1;

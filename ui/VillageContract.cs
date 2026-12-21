@@ -18,6 +18,7 @@ internal sealed class VillageContract
     int tracking, nextHero, lastSwitch = -1;
     int vanguardLane, followLane, finishMode;
     bool assessed, canRedirect, heroFirst;
+    int escortMeter = -1;
     int abilityLane, reinforcement;
     bool checkingAbility, pressedAbility, groupedWatch;
     int eligiblePowers, pendingPower;
@@ -73,7 +74,8 @@ internal sealed class VillageContract
             3 => assessed && spent == stock && vanguardLane == 0,
             4 => !assessed,
             5 => assessed && spent == stock && (reported & 4) == 0,
-            6 => vanguardLane > 0 && (heroFirst || (reported & 16) != 0) && (reported & 4) == 0,
+            6 => vanguardLane > 0 && (heroFirst || (reported & 16) != 0) && (reported & 4) == 0 &&
+                (escortMeter < 0 || damage > escortMeter && damage < 100),
             _ => false
         };
         if (!valid) return false;
@@ -209,11 +211,20 @@ internal sealed class VillageContract
                     2 => $"Damage flat · Check flank at entry {v[0]}" + hold,
                     _ => "No stable front · Hold heroes"
                 });
+            // A wait cannot reopen a selected card. The next selection needs
+            // another confirmed meter rise after the observation began.
+            case "escort" when request != null && !watching && canRedirect && vanguardLane > 0 &&
+                (reported & 16) != 0 && keyByRole[5] == 0 && escortMeter < 0 && damage < 100 &&
+                Args(groups) && v[0] == vanguardLane:
+                escortMeter = damage;
+                return Event($"Entry {v[0]} · Waiting for fresh cover behind the wave");
             case "vanguard" when request != null && !watching && vanguardLane > 0 &&
                 (heroFirst || (reported & 16) != 0) && (reported & 4) == 0 &&
                 (Args(groups, 11) && v[0] == vanguardLane ||
                  Args(groups, 16, groups) && v[2] == vanguardLane && v[0] > 0 &&
                  (v[0] == vanguardLane ? v[1] > 11 : canRedirect)):
+                if (escortMeter >= 0 && v[1] == 0 && (keyByRole[5] == 0 || damage <= escortMeter || damage >= 100))
+                    throw new InvalidDataException();
                 string approach = v[0] != vanguardLane
                     ? $"Entry {v[2]} → {v[0]} · Clearer route"
                     : $"Entry {v[0]}";
