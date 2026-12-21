@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** can send the first hero behind the advancing wave before healing in the private Game X lab. When the entry is busy, it checks again after the healing decision.
+
 - **Strategy Games** can compare the health bars of several deployed heroes in one frame. In the private Game X lab, Live view reports ability presses and how many cards visibly dimmed afterward.
 
 - **Strategy Games** tracks the raised portrait against its original appearance. In the private Game X lab, up to three heroes can follow the first one using the keys shown in the current formation. Live view separates a selection, a confirmed health bar and a held order.

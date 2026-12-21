@@ -17,7 +17,7 @@ internal sealed class VillageContract
     int air, reported, pulses;
     int tracking, nextHero, lastSwitch = -1;
     int vanguardLane, followLane, finishMode;
-    bool assessed, canRedirect;
+    bool assessed, canRedirect, heroFirst;
     int abilityLane, reinforcement;
     bool checkingAbility, pressedAbility, groupedWatch;
     int eligiblePowers, pendingPower;
@@ -73,7 +73,7 @@ internal sealed class VillageContract
             3 => assessed && spent == stock && vanguardLane == 0,
             4 => !assessed,
             5 => assessed && spent == stock && (reported & 4) == 0,
-            6 => vanguardLane > 0 && (reported & 16) != 0 && (reported & 4) == 0,
+            6 => vanguardLane > 0 && (heroFirst || (reported & 16) != 0) && (reported & 4) == 0,
             _ => false
         };
         if (!valid) return false;
@@ -118,6 +118,8 @@ internal sealed class VillageContract
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
         if (checkingAbility && kind is not ("guard" or "meter")) throw new InvalidDataException();
         if (followLane != 0 && kind is not ("meter" or "follow")) throw new InvalidDataException();
+        if (heroFirst && kind is not ("meter" or "vanguard") &&
+            !(kind == "shortcut" && v.Length == 2 && v[0] == 6)) throw new InvalidDataException();
         if (vanguardLane != 0 && (kind == "monitor" || kind == "aid" && v.Length > 0 && v[0] == 2))
             throw new InvalidDataException();
         if (reconnecting && kind != "resumed") throw new InvalidDataException();
@@ -188,16 +190,19 @@ internal sealed class VillageContract
                 tracking |= 1 << v[0];
                 return Event((v[0] == 3 ? "Rage" : "Heal") + " · Rechecking moving groups before casting");
             case "push" when request != null && ready && !watching && !assessed && spent == stock &&
-                changes == 0 && air != 0 && Args(groups, 2, 2) &&
+                changes == 0 && air != 0 && Args(groups, 2, 3) &&
+                (v[2] != 3 || v[1] == 1 && ((tracking | reported) & 16) == 0) &&
                 (v[1] == 0 ? v[0] == 0 && v[2] == 0 :
                     v[0] > 0 && damage >= 0 && (v[1] == 1 ? damage > 0 : groups > 1) &&
                     (v[2] == 0 || air == 31)):
                 assessed = true;
                 // Version 1 receipts are still readable from the previous signed controller.
                 nextHero = v[2] == 1 ? 1 : 0;
-                vanguardLane = v[2] == 2 ? v[0] : 0;
-                canRedirect = vanguardLane > 0 && v[1] == 1;
-                string hold = v[2] == 0 ? " · Hero group unconfirmed, hold" : "";
+                heroFirst = v[2] == 3;
+                vanguardLane = v[2] >= 2 ? v[0] : 0;
+                canRedirect = !heroFirst && vanguardLane > 0 && v[1] == 1;
+                string hold = v[2] == 0 ? " · Hero group unconfirmed, hold" :
+                    heroFirst ? " · Cover now, check hero before healing" : "";
                 return Event(v[1] switch
                 {
                     1 => $"Damage rising · Active group at entry {v[0]}" + hold,
@@ -205,7 +210,7 @@ internal sealed class VillageContract
                     _ => "No stable front · Hold heroes"
                 });
             case "vanguard" when request != null && !watching && vanguardLane > 0 &&
-                (reported & 16) != 0 && (reported & 4) == 0 &&
+                (heroFirst || (reported & 16) != 0) && (reported & 4) == 0 &&
                 (Args(groups, 11) && v[0] == vanguardLane ||
                  Args(groups, 16, groups) && v[2] == vanguardLane && v[0] > 0 &&
                  (v[0] == vanguardLane ? v[1] > 11 : canRedirect)):
@@ -213,6 +218,7 @@ internal sealed class VillageContract
                     ? $"Entry {v[2]} → {v[0]} · Clearer route"
                     : $"Entry {v[0]}";
                 vanguardLane = 0;
+                heroFirst = false;
                 if (v[1] == 0)
                 {
                     followLane = v[0];
@@ -304,7 +310,7 @@ internal sealed class VillageContract
             // A three-field receipt belongs only to the current formation.
             // Retain the old two-field contract for earlier signed owners.
             case "hero" when request != null && !watching && reinforcement > 0 &&
-                (reported & 4) == 0 && keyByRole[2] == 0 && Args(4, 2, 90) &&
+                (reported & 16) != 0 && (reported & 4) == 0 && keyByRole[2] == 0 && Args(4, 2, 90) &&
                 v[0] == HeroOrder[reinforcement] &&
                 (v[1] == 0 ? v[2] == 0 : SupportedKey(v[2]) && !keyByRole.Contains(v[2])):
                 if (v[1] == 1) eligiblePowers |= 1 << v[0];

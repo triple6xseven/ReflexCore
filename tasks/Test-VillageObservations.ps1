@@ -395,7 +395,7 @@ try {
             $battle.clock.ElapsedMilliseconds+=120
             $pose=1;$advice=4;$depth=34;$side=1;$issue=0;$alt=0
             if ($case -eq 'pressure' -or
-                ($case -in 'old-meter','repeated-edge','shallow','new-lane','edge' -and $report.seq -eq 1) -or
+                ($case -in 'old-meter','repeated-edge','shallow','new-lane','edge','brief' -and $report.seq -eq 1) -or
                 ($case -eq 'repeated-edge' -and $report.seq -eq 3)) {$advice=1}
             if ($case -eq 'shallow' -and $report.seq -gt 1) {$depth=12}
             if ($case -eq 'new-lane' -and $report.seq -gt 1) {$advice=1;$alt=1}
@@ -504,6 +504,34 @@ try {
             $battle.finishMode=0
             try {Send-Vanguard $push 6;throw 'Repeated hero'}
             catch {if ($_.Exception.Message -cne 'Unbound hero') {throw}}
+        }
+        # A rising approach can win the race with healing. Probe failure
+        # never sends a key. Health and identity vetoes survive the spell.
+        & {
+            $battle=$battle.Clone()
+            $report=$report.Clone()
+            . ([scriptblock]::Create((Section 'function Send-FrontSupport' 'function Send-AirColumn').Replace('[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','24')))
+            function Use-Support($step,$entry,$limit) {
+                if($step -ne 11 -or $entry -or $limit -ne 1){throw 'Wrong support order'}
+                Emit 'heal'
+            }
+            foreach($test in @(
+                @('flat',1,1,'push 2 1 3|shortcut 6 87|vanguard 2 0|follow 2 3 0|heal'),
+                @('brief',1,1,'push 2 1 2|heal|shortcut 6 87|vanguard 2 0|follow 2 3 0'),
+                @('pressure',0,0,'push 2 1 2|heal|vanguard 2 4'),
+                @('short',0,0,'push 2 1 2|heal|vanguard 2 14 2'),
+                @('late-switch',1,0,'push 2 1 3|vanguard 2 4|heal'),
+                @('retreat',1,0,'push 2 1 3|vanguard 2 7|heal')
+            )){
+                $case=$test[0]
+                $battle.closed=@{}
+                $battle.clock=@{ElapsedMilliseconds=0}
+                $report.sent=$report.selected=$report.seq=0
+                $report.receipts=@()
+                Send-FrontSupport $push
+                if($report.selected -ne $test[1] -or $report.sent -ne $test[2] -or
+                   ($report.receipts -join '|') -cne $test[3]){throw "Unexpected support choice for $case ($($report.receipts))"}
+            }
         }
         # Reuse the actual commander. Only the observations, time and input
         # counter are simulated. A press never implies a confirmed effect.

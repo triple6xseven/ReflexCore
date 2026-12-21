@@ -143,6 +143,22 @@ Send-Receipt $guard 'aid 2 0 0 0 7 7'|Out-Null
 Assert-Rejection { Send-Receipt $guard 'guard 2 0' }
 Assert-Rejection { Send-Receipt $guard 'aid 2 1' }
 Send-Receipt $guard 'monitor'|Out-Null
+# Only an explicitly covered rising front can place the primary before
+# healing. The early choice is locked to the lane that passed the probe.
+$opening=New-VillageRequest
+foreach($y in 0..15){Send-Receipt $opening "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9'){Send-Receipt $opening $part|Out-Null}
+Assert-Rejection {Send-Receipt $opening 'push 2 2 3'}
+Send-Receipt $opening 'push 2 1 3'|Out-Null
+foreach($bad in 'tracking 4','aid 4 1','vanguard 1 0 2','shortcut 5 83','monitor'){
+    Assert-Rejection {Send-Receipt $opening $bad}
+}
+foreach($part in 'shortcut 6 87','vanguard 2 0','follow 2 3 0'){Send-Receipt $opening $part|Out-Null}
+Assert-Rejection {Send-Receipt $opening 'hero 1 1 81'}
+foreach($part in 'tracking 4','shortcut 5 83','aid 4 1','hero 1 1 81'){
+    Send-Receipt $opening $part|Out-Null
+}
+Assert-Rejection {Send-Receipt $opening 'vanguard 2 0'}
 # Current formation events are ordered by bound portrait. No legacy
 # sender, duplicate key or unverified deployment can advance the group.
 foreach($lost in $false,$true){
