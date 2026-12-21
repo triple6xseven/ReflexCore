@@ -20,8 +20,6 @@ The row records interruption reason, elapsed time, progress toward the selected 
 
 A repeated engine terminal marker disqualifies damage corroboration and practice eligibility for its exact attempt, even if the outcome fields agree. A replay for an earlier userid leaves a later actor's independent attempt intact. The existing practice producer emits serial approaches. Simultaneous actor episodes require separate acquisition and qualification evidence.
 
-In the candidate practice module, Observe records the first movement command issued for a selected graph attachment with a distinct legal alternative. The module samples the actor's engine position immediately before and after the command and records planar distance to that node in tenths of a game unit. A step can move closer, remain stationary or move away. The `inspect-v2` summary counts `witnessed_route_steps` when the engine marker, option identities and terminal row agree for the same attempt. `closer_after_route_step` counts the subset whose measured distance decreased. Missing dispatches, interrupted readbacks and repeated markers cannot increase either counter. A move or terminal receipt before the matching start disqualifies that step, even if a matching move arrives later. The same 50,000-attempt budget covers early, current and stale receipts. These observations measure one movement step. Frozen practice eligibility and policy fitting retain their existing criteria. Owner-server packages do not emit this marker.
-
 Run the bounded acquisition-only practice driver with a prepared, inactive loopback server and a new private evidence directory:
 
 ~~~powershell
@@ -52,6 +50,15 @@ acquisition result](BENCHMARKS.md#owned-cs-16-v2-acquisition-on-repaired-routes)
 for a real example.
 
 Final v2 health and position samples come from the owned actor with the recorded userid, life generation and round. An interruption after replacement or respawn uses the last health sample and stored approach position from the recorded life. The interruption reason still follows the lifecycle event. An owned Valve HLDS 10210 fixture observed one tracked bot across a real respawn. The old attempt retained 36 HP of damage and its old position while the new life started at full health. The first fixture startup reached an engine round before any bots joined and could not establish the required AMX Mod X round generation. The corrected fixture established both round witnesses after bot admission. These tests cover terminal attribution for the tracked actor. They do not establish training eligibility or multi-agent behavior.
+
+### Observe a single movement step
+
+The candidate practice module samples the actor's distance to the chosen node immediately before and after the first movement command. It measures planar distance in tenths of a game unit. This requires a distinct legal alternative at selection time.
+
+- `witnessed_route_steps` counts attempts where the start, command, option identities and terminal evidence agree.
+- `closer_after_route_step` counts the subset that moved closer.
+
+The `inspect-v2` reader rejects missing, interrupted or repeated steps. A movement or terminal marker before the matching start disqualifies the step even if a matching movement arrives later. Early, current and stale receipts share a limit of 50,000 attempts. Owner servers emit no step marker. Practice eligibility and fitting criteria are unchanged.
 
 ## Operating modes
 
