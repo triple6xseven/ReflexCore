@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Dev preview and Stop require the same live spectator and an unambiguous game session.
+
 - The lab route selector remembers several blocked turns per actor and rejects movement from a stale command.
 
 - The repository observer can retrieve earlier intent and Companion studies by ID. Missing evidence remains uncertain.
