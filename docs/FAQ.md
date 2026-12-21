@@ -14,7 +14,11 @@ Download [Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/dow
 
 ## Why does Chrome need a separate step?
 
-Beta 1 includes Media Hunter inside the **ReflexCore Local Page** extension. You decide which Chrome profile to connect. Open **Agent → Set up extension… → Copy extension path**, then [load and pair it](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio). Reviewing an image, queueing a download and starting a page watch each require your approval.
+Beta 1 includes Media Hunter inside the **ReflexCore Local Page** extension. You decide which Chrome profile to connect. Open **Agent → Set up extension… → Copy extension path**, then [load and pair it](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio). Pairing connects the two apps. You decide which page and folder to use for auto collection.
+
+## Can Media Hunter collect images automatically?
+
+Yes. [Set up auto collection](CHROME-LOCAL-PAGE.md#start-auto-collection), choose filters and a destination, then click **Watch this page**. While you scroll, Media Hunter automatically queues matching PNG, JPEG and static WebP images and checks the saved files. You can close Studio and the popup. Keep the approved page active. A watch accepts up to 16 distinct links from the same origin in 30 minutes. Use **Edit filters** to adjust waiting and future matches.
 
 ## Can I collect and convert images without a model?
 

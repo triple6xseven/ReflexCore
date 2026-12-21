@@ -28,6 +28,8 @@ Open **Agent → Try: Find largest files**. Choose **Browse…** or paste a loca
 3. Filter by filename or use **Compact** and **On top**. **Check file** verifies the current object. **Copy path** and dragging out recheck it before handoff. The destination decides when to use that path. Studio cannot guarantee it stays unchanged afterwards.
 4. **Remove** forgets one reference. **Delete…** asks before removing the collection. Original files stay in place. The separate **Forget references** action in Batch affects its last saved run only.
 
+**Collect while browsing.** [Set up Media Hunter auto collection](CHROME-LOCAL-PAGE.md#start-auto-collection). Choose filters and a folder once per rule. Start **Watch this page** in Chrome. Use **Agent → Media Hunter queue → Edit filters** to recheck waiting items. The widget shows download progress.
+
 **From a browser download.** Go to **Agent → Media Hunter queue**, then choose **Add to Shelf** on a verified image. Check the filename in Shelf. Select a collection, or create one with **New → Create**, then choose **Add here**. The checked image is selected for you. **Dismiss** closes the offer. If verification fails, check the original file and refresh the queue. Moving an image to a different folder invalidates this handoff. No new download starts.
 
 **See the image before handing it off.** In expanded Shelf, select a PNG, JPEG or WebP and choose **Preview**. With focus in the file list, **Space** shows or hides the preview. **Esc** hides it. Changing selection, refreshing or closing the window discards the bitmap. Listing a collection never triggers image decoding.
