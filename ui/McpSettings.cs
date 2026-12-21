@@ -39,7 +39,7 @@ public sealed partial class StudioWindow
         }
 
         var window=new Window {Title="MCP settings",Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Width=690,Height=450,MinWidth=530,MinHeight=390,ShowInTaskbar=false,FontFamily=FontFamily};
+            Width=690,Height=535,MinWidth=530,MinHeight=465,ShowInTaskbar=false,FontFamily=FontFamily};
         window.Resources.MergedDictionaries.Add(Resources);
         window.Background=Brush(current.Bg);
         window.Foreground=Brush(current.Text);
@@ -65,6 +65,32 @@ public sealed partial class StudioWindow
         footer.Children.Add(path);
         var actions=new WrapPanel();
         footer.Children.Add(actions);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var usage = new CheckBox {
+            Content = "Record Codex usage for managed tasks",
+            Foreground = Brush(current.Text), Margin = new Thickness(0,12,0,3),
+            IsChecked = CodexUsagePreference.Enabled(local)
+        };
+        var detail = new TextBlock {
+            Text = "Off by default. The updated Bridge can save local token totals and check account limits. Manual refresh also requires this setting.",
+            Foreground = Brush(current.Sub), TextWrapping = TextWrapping.Wrap, FontSize = 12
+        };
+        usage.Click += (_,_) => {
+            try {
+                CodexUsagePreference.Set(local, usage.IsChecked == true);
+                status.Text = usage.IsChecked == true
+                    ? "Usage enabled for new Bridge requests."
+                    : "Usage disabled. Existing local history stays available.";
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException) {
+                usage.IsChecked = CodexUsagePreference.Enabled(local);
+                status.Text = "Could not save this setting. Check access to local settings and retry.";
+            }
+        };
+        window.Activated += (_,_) => usage.IsChecked = CodexUsagePreference.Enabled(local);
+        AutomationProperties.SetHelpText(usage, detail.Text);
+        footer.Children.Add(usage);
+        footer.Children.Add(detail);
         footer.Children.Add(status);
         DockPanel.SetDock(footer,Dock.Bottom);
         content.Children.Add(footer);

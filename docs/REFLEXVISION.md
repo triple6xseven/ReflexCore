@@ -2,6 +2,46 @@
 
 ReflexVision provides a live preview for windowed Counter-Strike 1.6. The separately supervised Plant Drill controls a player in an isolated GoldSrc server.
 
+[Project Oracle](PROJECT-ORACLE.md) and the game preview use the same [Studio capture owner](../ui/VisionPreview.cs). Each start binds one selected window, process creation time, helper and dispatcher subscription. Only fresh pixels from that session reach its observer. Oracle checks the measured client dimensions before OCR. The game viewer can mirror its own bitmap to a detached window. The pickers, detectors and permissions remain independent.
+
+## Codex limit note
+
+[Studio](STUDIO.md#keep-a-codex-reset-note) offers two sources. The original, local menu reader samples the visible lower-left corner of the foreground Codex desktop client at native screen resolution. At a 1280-pixel preview width, small timer digits could disappear. The shortcut prepares narrow profile, alert and usage strips for the existing [local label reader](../ui/WindowTextReader.cs). It checks the owning process, foreground, geometry, occlusion and final pixels before accepting the observation. This path requires no model or cloud service.
+
+The optional [direct reader](../ui/CodexResetReader.cs) binds the bundled client to the Windows Codex package family. A shortcut samples only the 204 × 44 DIP footer for an optional display name. The Studio button needs one Codex desktop client and reads no pixels. One private stdio exchange requests `account/rateLimits/read` with a 12-second cancellation deadline. Only a source-bound Codex bucket with known window lengths and future reset times can update the note. The reader distinguishes accounts using a shortened digest of the returned account identifier. It sends no profile request. If the client omits the identifier, direct reading stops.
+
+Each available window is keyed by account tag and duration. Both rows are prepared in memory and published in a single replacement. Opening Notepad recalculates existing countdowns locally. Turning direct reading off restores the original menu workflow. The following optical checks apply to that workflow.
+
+Each label request has the original 650 ms image lifetime. If a frame expires, the shortcut can take one new sample within the existing four-second request. It discards both earlier passes and checks the owner, focus, window area and the visible strips again. Any change beyond the pixel tolerance aborts that attempt. Profile or timer disagreements do not trigger recovery. Only a final stable result reaches the writer.
+
+[Timer matching](../ui/CodexUsage.cs) associates the tooltip with one of two visible rows. Account names must agree across readings. A displayed short-window clock can corroborate a relative timer to within one minute. A missing AM/PM marker alone cannot establish a deadline. An absolute time without a matching account and period is insufficient. No token, account switch, mailbox access, chat export or persistent screenshot is involved. [The note writer](../ui/CodexNote.cs) verifies the document again before replacement and checks the published bytes. Its scope is one existing local UTF-8 file of up to 64 KiB with up to 64 rows. No external client receives these observations.
+
+## Optional Oracle text recognition
+
+**Read text** starts one local [Rust reader](../src/world/visual/labels.rs) when a fresh frame is available. Studio lends no window handles to OCR. The worker consumes pixels through a private pipe, uses the installed Windows recognition language and returns tentative readings in capture coordinates. **Light on dark** selects a high-contrast filter for bright lettering. The enlarged single-channel image is limited to four million pixels. Once a result is available, the preview checks that each region still has the same pixels. Title, image and reading data are excluded from operational logs.
+
+The request is `ROW1`, a 32-byte ASCII session ID in hexadecimal, a single 0 or 1 for the light-text filter and one live RVF1 packet. The response is a little-endian 32-bit byte count followed by up to 32 KiB of UTF-8 JSON (`reflexcore.world.labels.v1`). The reply must match the session, generation, sequence, capture clock, dimensions and filter. At most 48 labels carry half-open rectangles and up to 96 UTF-8 bytes each. A partial response can omit text. A stale response carries no words. The 650 ms deadline applies to the captured frame even when its pixels match a later frame.
+
+The reader projects all four corners using the [Windows OCR text angle](https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrresult.textangle?view=winrt-28000). Boxes round outwards only after rotation about the image center and scaling back to capture pixels. Out-of-bounds projections are rejected. The matching Studio build requires the additive `spatial` object on observed readings and checks its length, identities, frame references and bounds. Deploy or roll back the reader and Studio together.
+
+**World State** shows an ephemeral [label layout](../src/world/visual/spatial.rs). The worker retains one previous reading for comparison. Equal spelling, at least 75% intersection over union and a unique match in both directions are required. The first sequence and one-based ordinal identify a local run of matches within this source, generation and reader. Numbers and neighbors are hints. They cannot establish account state, object identity or action authority.
+
+A new reader, geometry change, partial reading, expired observation or gap over 650 ms interrupts continuity. So can a nearby English interruption phrase or a change of at least 36 luma levels in 48 of 192 sampled areas. Four points per area limit work and can miss local changes. These signals can only inhibit a match. Studio checks the pixels for both sides of any displayed relationship. Unmatched text is never supplied from history. Stop retires this state.
+
+The optional `spatial.fields` array refers to labels in this result using one-based `words` and `value` ordinals. The `unit` is number, percent or quantity. The [native grouping pass](../src/world/visual/spatial.rs) requires the same adjacency and identities in both readings. It withholds the list for duplicate names, shared words or more than six eligible fields. Each name has one to three short English words. Counter-only mode never supplies a proposal. An unavailable group leaves the ordinary OCR display intact.
+
+[Studio review](../ui/OracleFieldReview.cs) holds the goal, reader instance, capture, generation, dimensions, field order, identities and observed spellings in memory. It sends a separate typed [proposal](COGNITIVE-ROUTER.md#reviewed-visual-fields) only on request. The [view](../ui/OracleFocus.cs) revokes a proposal when its evidence changes. No external window receives an overlay or input.
+
+**Small counters** switches the same per-view reader to `world read-counters`. It accepts ROW1 only with the bright flag set and returns `reflexcore.world.counters.v1` with scale 1 in source coordinates. Studio rejects a reply from the other mode. Changing modes disposes the worker, clears boxes and starts a fresh comparison. Prompt recognition is off in this view.
+
+The [detector](../src/world/visual/counters.rs) groups bright neutral runs over darker pixels and builds one bounded Gray8 image of candidate regions. It stops on dense images and limits the page to 48 regions and 1.5 million pixels. Numeric eligibility is checked after OCR so discarding an ambiguous cell cannot rearrange adjacent cells. Each reported box must have a single well-contained reading. A detached stem, partial provider response or split word can suppress a reading. The worker accepts x, X or × with one to five digits, or an integer percentage through 100. Bare numbers are omitted. No screen location, title or prior value seeds the search. These are tentative measurements. A [misread digit](BENCHMARKS.md#small-counters) can still satisfy the grammar.
+
+[Studio](../ui/WindowTextReader.cs) permits one OCR request in flight. Ordinary readings start at least 500 ms apart. During field review, inference or a live highlight, Studio can submit a newer frame once the previous capture is 350 ms old and at least 250 ms have passed since submission. This leaves time for frame delivery and recognition within the same 650 ms evidence limit. It does not keep a stale reading alive. There is no timer that resubmits a still frame.
+
+A completed reading wakes the same coalesced dispatcher as capture. A wake carries no image and cannot advance the frame sequence. If no repaint followed submission, the exact submitted copy is still eligible while the display is current. If a newer frame is displayed, the reader borrows that frame and compares each original word region before painting. Stop detaches delivery. A late completion cannot publish pixels into another session.
+
+A 4.5 second deadline retires an unresponsive reader independently of the capture worker. Turning recognition off, changing the filter or stopping observation disposes the owned reader. OCR can miss, misplace or misread words. It grants no permissions and provides no evidence that a control is enabled. See [measurements and limitations](BENCHMARKS.md#game-x-private-laboratory-test).
+
 ## Selected-window capture
 
 From the project directory, run the launcher below to choose a source explicitly. The selected-window backend previews the explicitly chosen GoldSrc window. It does not publish to the control relay. The foreground compatibility backend still requires an owned lobby or verified local listen server. A synthetic source is available without a game.
@@ -14,7 +54,36 @@ Keep the selected game window rendered and non-minimized. Detection can run at a
 
 **Start Dev test** reports preview availability separately from player control. Studio checks the detached surface against the selected camera, current capture generation and fresh frame during its existing status update. An open window or an earlier frame is insufficient to report a live presentation. When the evidence is unavailable or conflicts, Studio reports the preview state while retaining independently confirmed player-control status. The readback runs without starting or restarting capture, activating F9 or making model requests. If capture ends after opening the stream, restart Dev test to start another capture.
 
-Windows Graphics Capture requires Windows 10 version 1903 or later and Direct3D support. A locked release build produces the native companion at `target/release/reflex-vision-capture.exe`. The process creation time and HWND owner must match the selected source. The helper delivers a verified client rectangle, source generation, sequence and monotonic capture time. The consumer keeps two reusable pixel buffers. The optional person detector runs separately in a supervised job and drops results more than 350 ms from capture or from another source generation. Generic detections carry no team or verified player identity. Purple person boxes are labeled **Visual person**. The status distinguishes detection off, initialization or failure, stale results and a recent result with no candidates. A stock opaque console suppresses detections.
+Windows Graphics Capture requires Windows 10 version 1903 or later and Direct3D support. A locked release build produces the native companion at `target/release/reflex-vision-capture.exe`. The process creation time and HWND owner must match the selected source. The helper delivers a verified client rectangle, source generation, sequence and monotonic capture time. Preview 6 uses two reusable pixel buffers. The current source also allows the producer to advance while a reader holds a buffer. The optional person detector runs separately in a supervised job and drops results more than 350 ms from capture or from another source generation. Generic detections carry no team or verified player identity. Purple person boxes are labeled **Visual person**. The status distinguishes detection off, initialization or failure, stale results and a recent result with no candidates. A stock opaque console suppresses detections.
+
+### Frame validity and detector recovery
+
+**Main, after Preview 6.** A still picture in the standalone viewer can remain visible while the same non-minimized window and the capture helper are responsive. A heartbeat confirms only that the helper is responding. Studio requires a capture within 700 ms for its detached presentation check. The person overlay has a separate 350 ms limit. No frame or detection grants control of the source.
+
+If Studio is busy when the first picture arrives, the preview can display that unseen sequence once after an idle heartbeat. The capture time and each consumer's freshness limit stay in force. A reset discards the old pixels. A disconnect between complete packets indicates a lost source. A partial header or image is a protocol error.
+
+- The RVF1 header and BGRA pixel layout are unchanged. The capture helper keeps the original [compositor time](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime) in 100 ns units. On one Windows host a frame arrived up to 10.52 ms before its timestamp. The producer can wait once for a lead of up to 1/60 s after releasing the mapped surface. It checks the clock, window and crop again and drops a frame if the time is still in the future. A receiver rejects future or non-increasing capture times, nonpositive generations, reversed generations, repeated sequence numbers and geometry changes inside one generation. The separate JSON relay checks UTC milliseconds and refuses future and expired observations.
+- A session lends one buffer synchronously and never rewrites it while borrowed. The reader can alternate the other two slots. A third buffer is allocated only on overlap. Callers must copy what they need before the callback returns. The WPF dispatcher queues at most one update per active subscription. A 100 ms timer checks for Stop, stale overlays and helper loss during silence. Queued work from a retired subscription cannot paint a replacement.
+- One optional detector request can be pending. Startup and response share a five-second deadline per request. A timeout retires the owned Windows job. A single restart requires confirmed worker exit and a newer fresh frame. After another timeout, turn detection off and on to retry. Malformed results fault the detector. An empty successful detection and an unavailable detector are separate states.
+
+Run `tasks/Test-ReflexVisionLifecycle.ps1` in Windows PowerShell for the generated packet and UI dispatch checks. Add `-IncludeDetector` on a configured PC for a held test worker. This verifies recovery without loading model weights. See the [Windows measurements](BENCHMARKS.md#reflexvision-frame-delivery).
+
+### Perception findings
+
+The [Studio event handler](../ui/VisionPreview.Events.cs) checks Stop and terminal status even when a window stops repainting. A resize or graphics reset can recover within the session. If the stream closes during recovery, select a visible source again. Three seconds without a packet marks the helper unresponsive. A later generation always starts with a new bitmap.
+
+Sharing the presentation code keeps these rules consistent without introducing a global stream. Sharing the live helper between independently selected windows would also couple their Stop actions. The [packet fixture](../tasks/vision/Lifecycle.cs) checks generation changes while a consumer holds a frame and verifies a displayed pixel. It exercises no game input.
+
+The source baseline for these checks is `3f28978`. Experimental stages remain separate from the public installer.
+
+| ID and priority | Source and evidence | Correction and verification gate |
+| --- | --- | --- |
+| RC-AUD-009 · P0 | `VisionPersonDetector.Submit` never accepted another request after held startup or response. A malformed RVF1 header faulted `VisionFrameSession.ReadPackets` with a prior frame still live. | Reproduced and corrected. The Windows tests require retirement of the exact worker, one fresh retry, a terminal second timeout, an independent reader and no stale output. |
+| UP-01 time · P0 | `VisionFrameInfo.AgeMilliseconds` clamped a future time to zero. A strict reader alone lost a real WGC stream. `src/vision.rs::decode` accepted a future UTC value. | Keep the producer time, defer briefly or drop, reject invalid input at the consumer. The fixture checks generation, time and dimensions. Real window checks cover resize, minimize, restore and loss. A simulated reset does not establish hardware recovery. |
+| UP-01 delivery · P0 | `VisionFrameSession.WithLatest` ran a slow consumer under the reader lock. A 25 ms hold blocked publication. A periodic WPF timer also missed updates. | A synchronous buffer loan and coalesced dispatcher notification pass the held-pixel, latest-frame, disposal and bitmap readback checks. |
+| RC-AUD-048 · UP-01 matching · P0 | A cancelled comparison could still show a result and write vectors. The header omitted the matching handler. Cache serialization also ran after the last owner check. | [Matching lifecycle](CHROME-LOCAL-PAGE.md#find-saved-images-by-subject). Exercise local and header Stop, held worker exit, no late publication, normal retry and selection changes. |
+| RC-AUD-049 · UP-02 · P0 | The Rust World State fixture accepted inconsistent transitions and had no header-time witness. | [Frame evidence](#world-state-frame-evidence) binds the subsequent readback to a single source, session, frame and deadline. Malformed-input tests are distinct from live WGC qualification. |
+| UP-03 and UP-04 · P0 | [Native CLIP](../src/vision/clip.rs) accepts bounded decoded image data and short descriptions. The media adapter owns selection, file checks, caching and delivery. | [Short-lived CPU sessions](CHROME-LOCAL-PAGE.md#refining-a-subject-search) retain the pinned models, crop and scoring rules. [Paired checks on eight photographs](BENCHMARKS.md#media-hunter-refinements) preserved all 32 multilingual rankings. No live-window inference or input authority follows from this change. |
 
 The Windows two-window paint fixture passed foreground ownership, occlusion exclusion, resize generation, minimize/restore and source loss. On Windows build 26300, ten controlled updates at a 30 FPS cap yielded 18.75 updates/s with a frame-reader age of 16.47 ms p50 and 17.29 ms p95. This sample measures the reader for a synthetic paint workload. Game performance, Sandboxie identity and background game rendering require separate qualification. [Window capture interop](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) and [frame-pool documentation](https://learn.microsoft.com/windows/apps/develop/media-authoring-processing/screen-capture).
 
@@ -238,3 +307,48 @@ The strict Rust refresh gate is called by the explicit `world visual-fixture`
 diagnostics. The exact-head WinForms control later retained the repeated
 ordering-or-timestamp refusal. Studio preview uses the same WGC producer and
 its own consumer. The diagnostic refusal does not execute in Studio preview.
+
+One installed Windows check at `de87115` used the nonactivating WinForms fixture.
+The client changed from 504 × 201 to 604 × 246 pixels. The changed sample
+took **1.798 ms** from capture to consumption. The separately timed World
+State refresh took **114.818 ms**, measured around the observation call
+after acceptance. That second clock excludes the earlier frame delivery and
+the later independent geometry check. The new size matched, the sequence
+advanced once, the source closed and foreground ownership stayed unchanged.
+No frame was rejected in this run. Rejected samples and the one-repaint
+limit remain covered separately. This single observation is not a latency
+distribution or a Studio preview measurement.
+
+### World State frame evidence
+
+On development main after Preview 6, the owned `world visual-fixture`
+commands add a historical `frame_evidence` record. The RVF1 pipe and existing
+report fields are unchanged. Studio keeps its own presentation policy.
+
+- **Source and timing.** The record binds the exact fixture entity and its
+  generation, the World State session and sequence, and the capture generation
+  and frame sequence. Times are local QPC in 100 ns units. They cover capture,
+  receipt of the header, acceptance after reading the payload and checking the
+  source, and independent verification. A frame from the future at header
+  receipt cannot become valid by waiting for the payload. Verification must
+  finish within 650 ms of capture. The existing single repaint opportunity for
+  an invalid live timestamp or ordering remains inside the original deadline.
+- **Signals and pixels.** A signal must keep the last frame sequence. Retaining
+  an image for display supplies no new evidence. A resize or reset after a
+  live frame needs a new generation. Unsupported capture, denied access and
+  source loss retire the stream. An inconsistent signal or geometry refuses
+  the observation. Packed BGRA8 dimensions and stride describe the selected
+  client area. The identity transform applies only to these fixtures, which
+  compare the captured dimensions to native client geometry.
+- **Readback.** `client_geometry` reports the client rectangle.
+  `native_status` pairs the sampled marker with a matching logical status.
+  `rendered_marker` independently checks a WPF render. A covered Ready
+  control can have a Waiting marker. The logical fact stays separate.
+  The native observation must begin after the selected visual sample is
+  accepted and belong to the same owned stream.
+
+The record grants no execution authority. No image, title, raw UI text,
+model inference or training label is recorded. Read the
+[qualification boundaries](BENCHMARKS.md#world-state-frame-evidence) before
+comparing this path with presentation timing. This covers the explicit Windows
+diagnostics and leaves the broader perception and semantic adapters open.

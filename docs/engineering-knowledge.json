@@ -2,6 +2,175 @@
   "schema": 2,
   "routes": [
     {
+      "component": "universal",
+      "topic": "visible-limit-note",
+      "shard": "universal-01",
+      "keys": [
+        "ui/CodexLimitSkill.cs",
+        "ui/CodexResetReader.cs",
+        "ui/CodexNote.cs",
+        "ui/CodexUsage.cs",
+        "ui/CodexScreen.cs",
+        "tasks/Test-CodexLimitNote.ps1"
+      ],
+      "record_ids": [
+        "visible-limit-note-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "semantic-shelf-preview",
+      "shard": "universal-01",
+      "keys": [
+        "src/skill_registry/semantic.rs",
+        "ui/AgentFolderCheck.cs",
+        "ui/ReflexBatch.cs"
+      ],
+      "record_ids": [
+        "semantic-shelf-preview-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "subject-match-cancellation",
+      "shard": "universal-01",
+      "keys": [
+        "ui/BrowserMediaSubjects.cs",
+        "ui/StudioWindow.cs",
+        "src/browser_media/journal.rs"
+      ],
+      "record_ids": [
+        "subject-match-cancellation-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "shard": "universal-01",
+      "keys": [
+        "src/bin/reflex-vision-capture/wgc.rs",
+        "tools/ReflexVision-WindowSession.cs",
+        "tools/ReflexVision-PersonSession.cs",
+        "RC-AUD-043",
+        "visual_gate_rejects_replayed_stale_and_replaced_frames",
+        "ui/ObservationWindows.cs",
+        "ui/OracleView.cs",
+        "tasks/Test-OracleObservation.ps1",
+        "oracle-observation",
+        "src/world/visual/labels.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleText.cs",
+        "oracle-text",
+        "src/world/visual/spatial.rs",
+        "ui/OracleLayout.cs",
+        "oracle-layout",
+        "src/world/visual/counters.rs",
+        "oracle-counters",
+        "reviewed fields",
+        "field-review",
+        "oracle-focus"
+      ],
+      "record_ids": [
+        "vision-frame-lifecycle-01",
+        "vision-repaint-watermark-01",
+        "oracle-selected-observation-01",
+        "oracle-local-ocr-01",
+        "oracle-layout-01",
+        "oracle-counters-01",
+        "oracle-focus-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "scout-meter-timing",
+      "shard": "universal-01",
+      "keys": [
+        "scout",
+        "meter timing",
+        "src/world/visual/field_slots.rs",
+        "src/world/visual/field_progress.rs",
+        "src/world/visual/field_context.rs"
+      ],
+      "record_ids": [
+        "scout-meter-timing-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "strategy-observation",
+      "shard": "universal-01",
+      "keys": [
+        "strategy games",
+        "ui/GameXView.cs",
+        "ui/GameXProfile.cs",
+        "ui/PracticeRecord.cs",
+        "tasks/Test-StrategyGames.ps1",
+        "games/strategy/lab/vanguard.rs",
+        "games/strategy/lab/controller.ps1.in",
+        "hero decision",
+        "Get-VanguardWindow",
+        "hero redirect",
+        "archers",
+        "hero follow-up",
+        "GX-05",
+        "Read-PushWindow",
+        "Read-VillageTotal",
+        "FinalPercent",
+        "Confirm-ReturnButton",
+        "GX-30",
+        "games/strategy/silhouette.rs",
+        "games/strategy/lab/wing.rs",
+        "ui/VillageContract.cs"
+      ],
+      "record_ids": [
+        "strategy-games-results-01",
+        "village-hero-decision-01",
+        "village-cleanup-01",
+        "village-boundary-01",
+        "village-reserve-clock-01",
+        "village-final-total-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "webp-profile-previews",
+      "shard": "universal-01",
+      "keys": [
+        "src/batch.rs",
+        "tasks/MediaUhdFixture.mjs",
+        "src/batch/shelf/inventory/thumbnail.rs"
+      ],
+      "record_ids": [
+        "webp-profile-previews-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "semantic-folder-discovery",
+      "shard": "universal-01",
+      "keys": [
+        "src/skill_registry/semantic.rs",
+        "src/handoff/owned_agent/inspection.rs",
+        "ui/AgentFolderCheck.cs"
+      ],
+      "record_ids": [
+        "semantic-folder-discovery-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "media-pixel-approval",
+      "shard": "universal-01",
+      "keys": [
+        "Media Hunter",
+        "4K UHD",
+        "src/browser_media/queue/automatic.rs"
+      ],
+      "record_ids": [
+        "media-pixel-approval-01"
+      ]
+    },
+    {
       "component": "bridge",
       "topic": "cs16-account-protection",
       "shard": "bridge-01",
@@ -12,8 +181,8 @@
       "component": "universal",
       "topic": "focused-terminal-and-usefulness-evidence",
       "shard": "universal-01",
-      "keys": ["RC-AUD-006", "RC-AUD-026", "Focused completion", "desktop witness selection"],
-      "record_ids": ["focused-terminal-02", "desktop-witness-selection-01"]
+      "keys": ["RC-AUD-006", "RC-AUD-026", "RC-AUD-027", "RC-AUD-032", "Focused completion", "desktop witness selection", "console completion", "recover-provider", "tools/Benchmark-ReflexQwen.ps1"],
+      "record_ids": ["console-end-witness-01", "focused-terminal-02", "desktop-witness-selection-01"]
     },
     {
       "component": "universal",
@@ -39,8 +208,8 @@
       "component": "bridge",
       "topic": "mcp-exact-task-identity",
       "shard": "bridge-01",
-      "keys": ["RC-AUD-021", "get_task_result", "exact queue cancellation"],
-      "record_ids": ["mcp-exact-task-identity-01"]
+      "keys": ["RC-AUD-021", "get_task_result", "exact queue cancellation", "CompareMcpReaders"],
+      "record_ids": ["mcp-exact-task-identity-01", "mcp-exact-reader-drift-01"]
     },
     {
       "component": "bridge",
@@ -53,8 +222,8 @@
       "component": "universal",
       "topic": "focused-transport-reliability",
       "shard": "universal-01",
-      "keys": ["RC-AUD-035", "47182069194", "Focused Windows timeout"],
-      "record_ids": ["focused-transport-timeout-01"]
+      "keys": ["RC-AUD-035", "47182069194", "Focused Windows timeout", "focused_fixture.rs"],
+      "record_ids": ["focused-transport-timeout-01", "focused-transport-phases-01"]
     },
     {
       "component": "bridge",
@@ -67,15 +236,15 @@
       "component": "bridge",
       "topic": "handoff-publication",
       "shard": "bridge-01",
-      "keys": ["RC-AUD-018", "src/handoff.rs", "witnessed file publication"],
-      "record_ids": ["handoff-publication-identity-01"]
+      "keys": ["RC-AUD-018", "RC-AUD-020", "RC-AUD-022", "RC-AUD-023", "RC-AUD-025", "src/handoff.rs", "src/local_files.rs", "tools/ReflexCore-Queue.cs", "tasks/Test-Queue.ps1", "witnessed file publication", "long report paths"],
+      "record_ids": ["handoff-publication-identity-01", "handoff-reviewed-input-01", "handoff-long-report-01"]
     },
     {
       "component": "bridge",
       "topic": "bridge-usage-attribution",
       "shard": "bridge-01",
-      "keys": ["RC-AUD-034", "tools/Read-DevUsage.ps1", "account allowance telemetry"],
-      "record_ids": ["bridge-usage-attribution-audit-01"]
+      "keys": ["ui/CodexUsagePreference.cs", "tools/ReflexCore-DevUsage.ps1", "RC-AUD-034", "tools/Read-DevUsage.ps1", "account allowance telemetry"],
+      "record_ids": ["bridge-usage-attribution-audit-01", "bridge-usage-consent-01"]
     },
     {
       "component": "bridge",
@@ -260,12 +429,17 @@
       "shard": "universal-01",
       "keys": [
         "approval",
+        "RC-AUD-024",
+        "docs/QUEUE.md",
         "docs/UNIVERSAL-SKILL-RUNTIME.md",
         "src/skill_registry/composition.rs",
+        "tasks/Test-Handoff.ps1",
+        "tools/ReflexCore-ExtensionRename.cs",
         "tools/ReflexCore-Queue.cs"
       ],
       "record_ids": [
-        "phase-c-queue-01"
+        "phase-c-queue-01",
+        "phase-c-copy-check-01"
       ]
     },
     {
@@ -371,11 +545,14 @@
       "shard": "bridge-01",
       "keys": [
         "shared-control",
+        "RC-AUD-033",
+        "tools/ReflexCore-PracticeTarget.cs",
         "tools/ReflexCore-SharedControl.cs",
         "studio"
       ],
       "record_ids": [
-        "shared-control-teardown-01"
+        "shared-control-teardown-01",
+        "shared-control-selection-01"
       ]
     },
     {
@@ -426,6 +603,9 @@
       "keys": [
         "window capture",
         "tools/ReflexCore-ReflexVision.ps1",
+        "src/world/visual.rs",
+        "src/world/visual/evidence.rs",
+        "RVF1",
         "occlusion",
         "rendered-state discrepancy",
         "Dev test preview readiness"
@@ -433,6 +613,7 @@
       "record_ids": [
         "reflexvision-wgc-fixture-01",
         "reflexvision-rendered-discrepancy-01",
+        "reflexvision-frame-evidence-01",
         "reflexvision-dev-preview-readback-01"
       ]
     },
@@ -498,10 +679,13 @@
         "docs/WINDOWS-DOWNLOADS.md",
         "packaging/Build-WindowsRelease.ps1",
         "release",
-        "companion qualification"
+        "companion qualification",
+        "RC-AUD-013",
+        "tools/ReflexCore-ReleaseInputs.ps1"
       ],
       "record_ids": [
-        "windows-preview-qualification-01"
+        "windows-preview-qualification-01",
+        "windows-preview-asset-pins-01"
       ]
     },
     {
@@ -539,10 +723,14 @@
       "keys": [
         "skill memory",
         "compatibility",
+        "src/flow/input.rs",
+        "src/agent_memory.rs",
+        "RC-AUD-028",
         "src/skill_registry/experience.rs",
         "docs/UNIVERSAL-SKILL-RUNTIME.md"
       ],
       "record_ids": [
+        "goal-flow-input-binding-01",
         "phase-e-compatible-experience-01"
       ]
     },
@@ -691,6 +879,9 @@
       "topic": "task-recovery",
       "shard": "bridge-01",
       "keys": [
+        "RC-AUD-011",
+        "RC-AUD-012",
+        "tools/DevContinuation.ps1",
         "SessionStart",
         "compaction recovery",
         "task checkpoint",
@@ -699,7 +890,8 @@
       ],
       "record_ids": [
         "cross-session-recovery-01",
-        "recovery-snapshot-pages-01"
+        "recovery-snapshot-pages-01",
+        "continuation-readiness-01"
       ]
     },
     {
@@ -726,6 +918,45 @@
       ],
       "record_ids": [
         "model-console-ownership-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-native-queue",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "queue",
+        "ui/LivingQueue.cs"
+      ],
+      "record_ids": [
+        "studio-native-queue-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-shared-motion",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "ambient",
+        "ui/LivingMotion.cs"
+      ],
+      "record_ids": [
+        "studio-shared-motion-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-typed-skill-flow",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "composition",
+        "ui/LivingSkills.cs"
+      ],
+      "record_ids": [
+        "studio-typed-skill-flow-01"
       ]
     }
   ]

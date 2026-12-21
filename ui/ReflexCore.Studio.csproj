@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="StudioVersion.props" />
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <UseWPF>true</UseWPF>
@@ -12,7 +13,9 @@
     <Reference Include="WindowsFormsIntegration" />
     <Compile Include="../tools/ReflexCore-ResourceCounters.cs" Link="ResourceCounters.cs" />
     <Compile Include="../tools/ReflexVision-WindowSession.cs" Link="VisionWindowSession.cs" />
+    <Compile Include="../tools/ReflexCore-PracticeTarget.cs" Link="PracticeTarget.cs" />
     <Compile Include="../tools/ReflexVision-PersonSession.cs" Link="VisionPersonSession.cs" />
+    <Reference Include="System.Security" />
     <Reference Include="System.Management" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />

@@ -44,6 +44,26 @@ The newer owner package supports up to four bots. Its source revision and SHA-25
 
 The exact reproducible owner package completed sidecar installation, actual AMX Mod X loading, one CT bot round with a YaPB opponent, same-userid removal, Repair, Uninstall and Rollback on isolated Windows Valve HLDS 10210. The bot travelled 916 units during the sampled interval. The test preserved seven configuration files, four shared routes and stock game rules. A separate Studio fixture verified the file plan, explicit authorization, installation, verification and rollback. Browser visibility, Internet-hosted operation, authenticated remote administration, Linux, ReHLDS, custom loader locations and other maps or extension builds require separate qualification. Valve files and the qualified owner package remain separate from this source checkout.
 
+### Owner console presets in source
+
+With owner bots enabled and the Reflex roster empty, run
+`rc_reflex_owner_bots preset duel` for one bot per team or
+`rc_reflex_owner_bots preset 2v2` for two. Use `rc_reflex_owner_bots status` to
+check the team and userid of each admission.
+
+Both single and grouped admissions leave one slot free for a person. The
+module checks routes, capacity, identity and team again after engine callbacks
+and before assigning objectives. An incomplete admission triggers cleanup of
+that request's reservations. If cleanup is uncertain, check `status` and retry
+`remove` before another preset.
+
+The regular owner and managed match builds keep their four-bot cap. The
+[ten-seat lab build](../games/cs16-practice/fixtures/large_owner.sma) uses
+the same admission code. Its [offline test](../games/cs16-practice/fixtures/test_large_owner.sma)
+checks capacity and removal of one actor while the others remain. These
+source checks do not upgrade pinned packages or establish live engine results
+for this revision.
+
 ## Managed private match backend
 
 The Studio lobby worker prepares a separate private match from the current integration's sealed inventory and the pinned owner package. On repeat starts it verifies the complete prepared file inventory and the owner installation receipt before reusing the files. A separate session owns the round commands and logs. After confirmed Stop those files move to the session record and the sealed server files stay prepared. A changed package, foreign files, or unresolved prior session blocks reuse. The ordinary practice server and the configured client remain outside this profile.

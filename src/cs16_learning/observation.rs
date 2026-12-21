@@ -201,15 +201,28 @@ struct Interval {
     attempt: Attempt,
     hit: bool,
     open: bool,
-    move_seen: bool,
     step: Option<RouteStep>,
+}
+
+#[derive(Default)]
+struct Markers {
+    started: bool,
+    ended: bool,
+    step_seen: bool,
+}
+
+// Count out-of-order receipts against the same budget as complete attempts.
+fn markers_for(index: &mut BTreeMap<Attempt, Markers>, key: Attempt) -> Result<&mut Markers> {
+    if index.len() >= 50_000 && !index.contains_key(&key) {
+        return Err("engine witness index exceeds its sample bound".into());
+    }
+    Ok(index.entry(key).or_default())
 }
 
 fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
     let mut engine = Engine::default();
     let mut practice = Practice::default();
-    let mut started = BTreeSet::new();
-    let mut ended = BTreeSet::new();
+    let mut markers = BTreeMap::new();
     let mut intervals = BTreeMap::<u32, Interval>::new();
     let mut latest_round = 0;
     for_line(reader, 4096, |line| {
@@ -258,11 +271,8 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
             }
             ["RC_APPROACH_START", id, round, life, actor, sequence] if *id == session => {
                 if let Some(attempt) = Attempt::parse(&[round, life, actor, sequence]) {
-                    let first_start = started.insert(attempt);
-                    if started.len() > 50_000 {
-                        return Err("engine witness index exceeds its sample bound".into());
-                    }
-                    if !first_start {
+                    let seen = markers_for(&mut markers, attempt)?;
+                    if std::mem::replace(&mut seen.started, true) {
                         discard_attempt(&mut engine, &mut practice, attempt);
                         if let Some(interval) = intervals.get_mut(&attempt.userid) {
                             if interval.attempt == attempt {
@@ -294,7 +304,6 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                                 attempt,
                                 hit: false,
                                 open: true,
-                                move_seen: false,
                                 step: None,
                             },
                         );
@@ -307,6 +316,8 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                 let Some(attempt) = Attempt::parse(&[round, life, actor, sequence]) else {
                     return Ok(());
                 };
+                let seen = markers_for(&mut markers, attempt)?;
+                let duplicate = std::mem::replace(&mut seen.step_seen, true);
                 // Late or repeated receipt for an already closed attempt revokes its witness.
                 engine.moves.remove(&attempt);
                 let Some(interval) = intervals.get_mut(&attempt.userid) else {
@@ -315,11 +326,11 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                 if interval.attempt != attempt || !interval.open {
                     return Ok(());
                 }
-                interval.step = None;
-                if !interval.move_seen {
-                    interval.move_seen = true;
-                    interval.step = RouteStep::parse(fields);
-                }
+                interval.step = if duplicate {
+                    None
+                } else {
+                    RouteStep::parse(fields)
+                };
             }
             ["RC_APPROACH_END", id, round, life, actor, sequence, reason, total]
                 if *id == session =>
@@ -328,7 +339,13 @@ fn scan_engine(reader: impl BufRead, session: &str) -> Result<Engine> {
                 let Some(attempt) = end else {
                     return Ok(());
                 };
-                if started.contains(&attempt) && !ended.insert(attempt) {
+                let seen = markers_for(&mut markers, attempt)?;
+                if !seen.started {
+                    // Ignore the orphan for damage as before. It precludes a unique movement.
+                    seen.step_seen = true;
+                    return Ok(());
+                }
+                if std::mem::replace(&mut seen.ended, true) {
                     discard_attempt(&mut engine, &mut practice, attempt);
                     return Ok(());
                 }
@@ -561,12 +578,25 @@ mod tests {
         };
         let good = format!("{start}{step}{end}");
         assert_eq!(verify(good.clone(), &row), (1, 1));
+        // A late duplicate for another actor cannot erase this actor's witness.
+        let other = |s: &str| s.replace("1 4 3 2", "1 4 8 2");
+        assert_eq!(
+            verify(
+                format!("{start}{}{step}{}{end}", other(&good), other(&step)),
+                &format!("{row}{}", other(&row))
+            ),
+            (1, 1)
+        );
         for after in ["450", "460"] {
             assert_eq!(verify(good.replace("412", after), &row), (1, 0));
         }
         for invalid in [
             format!("{start}{end}"),
             format!("{step}{start}{end}"),
+            format!("{step}{good}"),
+            format!("{end}{good}"),
+            format!("{}{good}", step.replace("450 412", "bad")),
+            format!("{start}{step}{}{end}", step.replace("450 412", "bad")),
             format!("{start}{step}"),
             format!("{start}{step}{step}{end}"),
             format!("{good}{step}"),

@@ -8,8 +8,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 
 namespace ReflexCore.Studio;
 
@@ -69,35 +67,26 @@ public sealed partial class StudioWindow
         viewport.Child = surface;
         Space(pane, viewport, 8);
 
-        VisionFrameSession capture = null;
+        VisionPreview capture = null;
         VisionPersonDetector detector = null;
         VisionPeopleResult people = null;
-        VisionWindowSource captureSource = null;
         Window stream = null;
         bool devStream = false;
         TextBlock streamDetection = null;
         Image streamImage = null;
         Canvas streamBoxes = null;
-        WriteableBitmap frame = null;
-        VisionFrameInfo presented = null;
         Button start = null;
         Button stopPreview = null;
         Button detach = null;
-        long sequence = 0, generation = -1;
         DateTime capturedSince = DateTime.MinValue;
         var time = Stopwatch.StartNew();
         var lastUpdate = 0L;
-        var lastDelivery = 0L;
         var delivered = 0;
-        var superseded = 0L;
         var detected = 0;
         var lastDetected = 0L;
         var ages = new List<double>(120);
-        var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
-        var nextStopRead = 0L;
         Guid? logCapture = null;
         long logStartedAt = 0;
-        bool loggedFirstFrame = false;
 
         void RecordCapture(OperationalEvent evt)
         {
@@ -120,7 +109,8 @@ public sealed partial class StudioWindow
         {
             if (target == null) return;
             target.Children.Clear();
-            if (frame == null || people == null || people.Frame.Generation != generation ||
+            var frame = capture?.Image;
+            if (frame == null || people == null || people.Frame.Generation != capture.Frame.Generation ||
                 people.Frame.Width != frame.PixelWidth || people.Frame.Height != frame.PixelHeight) return;
             var ratio = Math.Min(target.ActualWidth / frame.PixelWidth, target.ActualHeight / frame.PixelHeight);
             if (ratio <= 0) return;
@@ -174,8 +164,7 @@ public sealed partial class StudioWindow
         }
         void ClearFrame(string message)
         {
-            frame = null;
-            presented = null;
+            capture?.Clear();
             ClearCandidates();
             picture.Source = null;
             if (streamImage != null) streamImage.Source = null;
@@ -186,14 +175,10 @@ public sealed partial class StudioWindow
         {
             RecordCapture(reason);
             logCapture = null;
-            timer.Stop();
-            if (capture != null) { capture.Dispose(); capture = null; }
+            capture?.Dispose();
+            capture = null;
             ResetDetector();
-            captureSource = null;
-            sequence = 0;
-            generation = -1;
             delivered = 0;
-            superseded = 0;
             ages.Clear();
             ClearFrame(message);
             viewport.Height = 136;
@@ -207,32 +192,26 @@ public sealed partial class StudioWindow
             RecordCapture(OperationalEvent.VisionStopped);
             logCapture = Guid.NewGuid();
             logStartedAt = time.ElapsedMilliseconds;
-            loggedFirstFrame = false;
             RecordCapture(OperationalEvent.VisionStarting);
-            timer.Stop();
             capture?.Dispose();
             capture = null;
-            sequence = 0;
-            generation = -1;
             delivered = 0;
-            superseded = 0;
             ages.Clear();
-            lastUpdate = lastDelivery = time.ElapsedMilliseconds;
+            lastUpdate = time.ElapsedMilliseconds;
             capturedSince = DateTime.UtcNow;
             ClearFrame("Waiting for the first window frame.");
             viewport.Height = 300;
             try
             {
                 var fps = caps[cap.SelectedIndex];
-                capture = new VisionFrameSession(projectRoot, selected, fps, widths[scale.SelectedIndex]);
-                captureSource = selected;
+                capture = new VisionPreview(projectRoot, selected, fps, widths[scale.SelectedIndex],
+                    frameLifetimeMilliseconds, Dispatcher, PresentLatest, (data, pixels) => detector?.Submit(data, pixels));
                 ResetDetector();
-                timer.Interval = TimeSpan.FromMilliseconds(Math.Max(15, Math.Min(40, 500.0 / fps)));
-                timer.Start();
-                state.Text = "Starting " + capture.Backend + " for " + selected.Label + ".";
+                state.Text = "Starting " + capture.Session.Backend + " for " + selected.Label + ".";
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidOperationException ||
-                                       ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
+                                       ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception ||
+                                       ex is ArgumentException)
             { StopPreview("Capture unavailable: " + ex.Message, OperationalEvent.VisionLaunchFailed); }
             UpdateButtons();
         }
@@ -242,11 +221,8 @@ public sealed partial class StudioWindow
             {
                 var selected = source.SelectedItem as VisionWindowSource;
                 var sources = VisionFrameSession.Enumerate();
-                int index = selected == null ? -1 : Array.FindIndex(sources, item =>
-                    item.Pid == selected.Pid && item.Window == selected.Window && item.CreationFileTime == selected.CreationFileTime);
-                if (capture != null && !Array.Exists(sources, item => captureSource != null &&
-                    item.Pid == captureSource.Pid && item.Window == captureSource.Window &&
-                    item.CreationFileTime == captureSource.CreationFileTime))
+                int index = selected == null ? -1 : Array.FindIndex(sources, selected.SameWindow);
+                if (capture != null && !Array.Exists(sources, capture.Source.SameWindow))
                     StopPreview("Capture source closed or changed. Select the current window.", OperationalEvent.VisionSourceLost);
                 source.ItemsSource = sources;
                 source.SelectedIndex = index >= 0 ? index : (sources.Length == 1 ? 0 : -1);
@@ -258,7 +234,7 @@ public sealed partial class StudioWindow
         void ShowStream()
         {
             if (stream != null || capture == null) return;
-            streamImage = new Image { Source = frame, Stretch = Stretch.Uniform };
+            streamImage = new Image { Source = capture.Image, Stretch = Stretch.Uniform };
             streamBoxes = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
             streamBoxes.SizeChanged += (_, _) => DrawCandidates(streamBoxes);
             var contents = new Grid();
@@ -312,60 +288,33 @@ public sealed partial class StudioWindow
         }
 
         boxes.SizeChanged += (_, _) => DrawCandidates(boxes);
-        timer.Tick += (_, _) =>
+        void PresentLatest() => capture?.Refresh(capturedSince, UpdatePreview, StopPreview);
+
+        void UpdatePreview()
         {
-            if (capture == null) return;
-            OperationalEvent? failure = capture.State switch
-            {
-                VisionCaptureState.SourceLost => OperationalEvent.VisionSourceLost,
-                VisionCaptureState.ProtocolError => OperationalEvent.VisionProtocolError,
-                VisionCaptureState.Unsupported => OperationalEvent.VisionUnsupported,
-                VisionCaptureState.AccessDenied => OperationalEvent.VisionAccessDenied,
-                VisionCaptureState.Unresponsive => OperationalEvent.VisionUnresponsive,
-                _ => null
-            };
-            if (failure.HasValue)
-            {
-                StopPreview(capture.Status, failure.Value);
-                return;
-            }
+            var session = capture.Session;
             var now = time.ElapsedMilliseconds;
-            if (now >= nextStopRead)
+            var previous = capture.Frame;
+            bool first = capture.Sequence == 0;
+            if (!capture.Present())
             {
-                nextStopRead = now + 250;
-                if (File.GetLastWriteTimeUtc(Path.Combine(projectRoot, "data", "bridge", "global-stop.signal")) >= capturedSince)
-                {
-                    StopPreview("Preview stopped by global stop.", OperationalEvent.VisionGlobalStop);
-                    return;
-                }
+                if (previous != null) ClearFrame("Waiting for a fresh frame.");
             }
-            if (frame != null && capture.Generation != generation) ClearFrame(capture.Status);
-            capture.WithLatest(sequence, (data, pixels) =>
+            else if (previous != capture.Frame)
             {
-                if (data.AgeMilliseconds > frameLifetimeMilliseconds) return;
-                if (frame == null || generation != data.Generation ||
-                    frame.PixelWidth != data.Width || frame.PixelHeight != data.Height)
+                if (first) RecordCapture(OperationalEvent.VisionFirstFrame);
+                if (previous?.Generation != capture.Frame.Generation)
                 {
-                    frame = new WriteableBitmap(data.Width, data.Height, 96, 96, PixelFormats.Bgra32, null);
-                    picture.Source = frame;
-                    if (streamImage != null) streamImage.Source = frame;
+                    ClearCandidates();
+                    picture.Source = capture.Image;
+                    if (streamImage != null) streamImage.Source = capture.Image;
                 }
-                frame.WritePixels(new Int32Rect(0, 0, data.Width, data.Height), pixels, data.Stride, 0);
-                if (!loggedFirstFrame)
-                {
-                    loggedFirstFrame = true;
-                    RecordCapture(OperationalEvent.VisionFirstFrame);
-                }
-                presented = data;
-                if (generation == data.Generation && sequence > 0) superseded += Math.Max(0, data.Sequence - sequence - 1);
-                sequence = data.Sequence;
-                generation = data.Generation;
-                lastDelivery = now;
                 delivered++;
-                if (ages.Count < 120) ages.Add(data.AgeMilliseconds);
+                if (ages.Count < 120) ages.Add(capture.Frame.AgeMilliseconds);
                 prompt.Visibility = Visibility.Collapsed;
-                detector?.Submit(data, pixels);
-            });
+            }
+            var frame = capture.Image;
+            var generation = capture.Frame?.Generation ?? -1;
             var current = frame == null ? null : detector?.Latest(generation);
             if (current != people)
             {
@@ -378,7 +327,6 @@ public sealed partial class StudioWindow
                 DrawCandidates(boxes);
                 DrawCandidates(streamBoxes);
             }
-            if (now - lastDelivery >= frameLifetimeMilliseconds && frame != null) ClearFrame(capture.Status);
             if (now - lastUpdate < 1000) return;
             var actual = delivered * 1000.0 / (now - lastUpdate);
             var ageText = "";
@@ -390,7 +338,8 @@ public sealed partial class StudioWindow
                 ageText = $"  ·  Frame age p50 {median:F0} ms, p95 {tail:F0} ms";
             }
             var dimensions = frame == null ? "" : $"  ·  {frame.PixelWidth}×{frame.PixelHeight}";
-            state.Text = $"{capture.Status}  ·  {capture.Backend}  ·  {actual:F1}/{capture.RequestedFps} FPS  ·  {superseded} frames superseded" + dimensions + ageText;
+            var status = frame == null && session.State == VisionCaptureState.Live ? "Waiting for a fresh frame" : session.Status;
+            state.Text = $"{status}  ·  {session.Backend}  ·  {actual:F1}/{session.RequestedFps} FPS  ·  {capture.Superseded} frames superseded" + dimensions + ageText;
             if (detector != null)
             {
                 var rate = detected * 1000.0 / (now - lastUpdate);
@@ -400,7 +349,7 @@ public sealed partial class StudioWindow
             lastUpdate = now;
             delivered = detected = 0;
             ages.Clear();
-        };
+        }
         Add("Refresh sources", RefreshSources);
         start = Add("Start preview", StartPreview, true);
         stopPreview = Add("Stop preview", () => StopPreview("Preview stopped."));
@@ -416,9 +365,8 @@ public sealed partial class StudioWindow
         UpdateDetectionButton();
         source.SelectionChanged += (_, _) =>
         {
-            if (capture != null && source.SelectedItem is VisionWindowSource selected && captureSource != null &&
-                (selected.Pid != captureSource.Pid || selected.Window != captureSource.Window ||
-                 selected.CreationFileTime != captureSource.CreationFileTime)) StopPreview("Source changed. Start the new preview.");
+            if (capture != null && source.SelectedItem is VisionWindowSource selected && !capture.Source.SameWindow(selected))
+                StopPreview("Source changed. Start the new preview.");
             UpdateButtons();
         };
         cap.SelectionChanged += (_, _) =>
@@ -459,16 +407,15 @@ public sealed partial class StudioWindow
         readDevVision = (pid, created) =>
         {
             if (!devStream || stream == null || !stream.IsVisible || stream.WindowState == WindowState.Minimized ||
-                capture == null || captureSource == null || frame == null || presented == null)
+                capture?.Image == null || capture.Frame == null)
                 return DevVisionPresentation.Unavailable;
-            if (captureSource.Pid != pid || captureSource.CreationFileTime != created ||
-                source.SelectedItem is not VisionWindowSource selected ||
-                selected.Pid != pid || selected.CreationFileTime != created || selected.Window != captureSource.Window)
+            if (capture.Source.Pid != pid || capture.Source.CreationFileTime != created ||
+                source.SelectedItem is not VisionWindowSource selected || !capture.Source.SameWindow(selected))
                 return DevVisionPresentation.Conflicting;
-            if (!capture.IsCurrentFrame(presented, frameLifetimeMilliseconds))
+            if (!capture.Session.IsCurrentFrame(capture.Frame, frameLifetimeMilliseconds))
                 return DevVisionPresentation.Unavailable;
             return streamImage != null && streamImage.IsVisible && streamImage.ActualWidth > 0 &&
-                streamImage.ActualHeight > 0 && ReferenceEquals(streamImage.Source, frame)
+                streamImage.ActualHeight > 0 && ReferenceEquals(streamImage.Source, capture.Image)
                 ? DevVisionPresentation.Presented : DevVisionPresentation.Conflicting;
         };
         return (pid, created) =>
@@ -479,9 +426,7 @@ public sealed partial class StudioWindow
             if (selected == null) return false;
             if (stream != null && !devStream) stream.Close();
             source.SelectedItem = selected;
-            if (capture == null || captureSource == null || captureSource.Pid != selected.Pid ||
-                captureSource.Window != selected.Window || captureSource.CreationFileTime != selected.CreationFileTime)
-                StartPreview();
+            if (capture == null || !capture.Source.SameWindow(selected)) StartPreview();
             if (capture == null) return false;
             devLayout.Track("sandboxie", selected);
             devStream = true;

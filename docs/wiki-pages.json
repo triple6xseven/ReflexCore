@@ -7,21 +7,68 @@
         {
           "slug": "Home",
           "title": "ReflexCore Wiki",
-          "summary": "ReflexCore is a local-first Windows app for supervised desktop tasks. This wiki helps you find the right guide, compare feature availability and inspect the evidence behind qualification claims.",
+          "summary": "**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [Add-ons](https://github.com/triple6xseven/ReflexCore/wiki/Downloads-and-Add-ons) · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt)\n\nWindows 11 x64 · 0.7.1 Beta 1 · Unsigned prerelease. Verify the checksum before running Setup.\n\n- [Set up Media Hunter for Chrome](https://github.com/triple6xseven/ReflexCore/wiki/Chrome-and-Media-Hunter). Included with Studio.\n- [Add Intelligence Bridge to Codex](https://github.com/triple6xseven/ReflexCore/wiki/Intelligence-Bridge).\n- [Install the CS 1.6 practice add-on](https://github.com/triple6xseven/ReflexCore/wiki/Game-Intelligence).\n\nFor an offline first task, try **Agent → Try: Find largest files**.",
           "sources": [
             "README.md",
             "docs/INTEGRATION.md"
           ]
         },
         {
+          "slug": "Downloads-and-Add-ons",
+          "title": "Downloads and Add-ons",
+          "summary": "**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt)\n\nBeta 1 for Windows 11 x64 includes Media Hunter. Check the SHA-256 before running Setup.\n\n| Add-on | Download | Setup |\n|---|---|---|\n| Media Hunter | [Included in Windows Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe) | [Connect Chrome](https://github.com/triple6xseven/ReflexCore/wiki/Chrome-and-Media-Hunter) |\n| Intelligence Bridge | [Codex ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip) · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) | [Set up Tip-Top](https://github.com/triple6xseven/ReflexCore/wiki/Intelligence-Bridge) |\n| CS 1.6 practice | [Add-on EXE](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe) · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt) | [Preview 4 guide](https://github.com/triple6xseven/ReflexCore/wiki/Game-Intelligence) |",
+          "sources": [
+            "docs/WINDOWS-DOWNLOADS.md#add-ons",
+            "docs/WINDOWS-DOWNLOADS.md#download-and-open",
+            "docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio",
+            "docs/TIP-TOP.md#install-and-start",
+            "docs/CS16-QUICK-START.md"
+          ]
+        },
+        {
           "slug": "Getting-Started",
           "title": "Getting Started",
-          "summary": "Download the Windows preview, launch Studio and use an ordinary supervised desktop workflow. Game dependencies, local models and the developer plugin are optional.",
+          "summary": "**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [Add-ons](https://github.com/triple6xseven/ReflexCore/wiki/Downloads-and-Add-ons) · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt)\n\nVerify the checksum before running the unsigned installer. For an update, close jobs and exit Studio, widgets and the tray. Choose the existing installation folder. Open Studio and check the title bar for `windows.6`.",
           "sources": [
             "docs/WINDOWS-DOWNLOADS.md#download-and-open",
+            "docs/WINDOWS-DOWNLOADS.md#first-tasks-in-beta-1",
+            "docs/WINDOWS-DOWNLOADS.md#windows-preview-6",
             "docs/WINDOWS-DOWNLOADS.md#choose-the-dependencies-you-need",
             "docs/CS16-QUICK-START.md#join-directly-when-favorites-does-not-list-the-match",
             "README.md#your-first-task"
+          ]
+        },
+        {
+          "slug": "Agent-Folder-Checks",
+          "title": "Agent folder checks",
+          "summary": "In **Agent**, choose **Try: Find largest files → Browse… → Check folder**. Use 1–16 direct local files. The result includes every tie. For other tasks, type **Find empty files** or **Group duplicates in this folder** and choose **Preview task**. For an indexed folder use **Find largest log today → Search and verify**.",
+          "sources": [
+            "docs/STUDIO.md#check-a-small-folder",
+            "docs/HANDOFF-FOLDER.md#check-one-folder-without-a-model",
+            "docs/FILE-INTELLIGENCE.md#search-an-indexed-folder"
+          ]
+        },
+        {
+          "slug": "Chrome-and-Media-Hunter",
+          "title": "Chrome and Media Hunter",
+          "summary": "**[Download Windows Setup with Media Hunter](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt) · [Add-ons](https://github.com/triple6xseven/ReflexCore/wiki/Downloads-and-Add-ons)\n\n**Already using Beta 1 or Preview 6?** Skip the download. Chrome lists Media Hunter under **ReflexCore Local Page**.\n\n1. In Studio, choose **Agent → Set up extension… → Copy extension path**.\n2. In Chrome, enter `chrome://extensions` in the address bar. Turn on **Developer mode**, choose **Load unpacked**, paste the path and select the folder. Pin **ReflexCore Local Page**.\n3. In Studio, choose **Connect Chrome → Copy pairing code**. Within 60 seconds, open the extension on an ordinary page, paste the private code under **Check this window** and choose **Send window summary**.\n\nWhen Studio shows the tab count, choose **Review Chrome image**. In the extension, use **Media Hunter → Scan page**, select an image and click **Send selection to Studio**. Review the address and choose **Save image…** in Studio.",
+          "sources": [
+            "docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio",
+            "docs/CHROME-LOCAL-PAGE.md#save-one-image-from-chrome",
+            "docs/CHROME-LOCAL-PAGE.md#media-hunter-queue-and-recovery",
+            "docs/CHROME-LOCAL-PAGE.md#automatically-collect-images-from-one-page",
+            "docs/CHROME-LOCAL-PAGE.md#find-saved-images-by-subject"
+          ]
+        },
+        {
+          "slug": "Shelf-and-Batch",
+          "title": "Shelf and Batch",
+          "summary": "Use **Add to Shelf** on a verified image, choose a collection and confirm **Add here**. In Shelf, select a supported static WebP and choose **Add to Batch**. Check destination names in **Preview conversion**, then choose **Convert to PNG**. The original stays in place. An embedded ICC profile prevents conversion.",
+          "sources": [
+            "docs/STUDIO.md#collect-files-on-reflex-shelf",
+            "docs/STUDIO.md#convert-webp-images",
+            "docs/STUDIO.md#recheck-saved-batch-results",
+            "docs/FILE-INTELLIGENCE.md#send-one-search-result-to-shelf"
           ]
         },
         {
@@ -53,6 +100,18 @@
           ]
         },
         {
+          "slug": "File-Intelligence",
+          "title": "File Intelligence",
+          "summary": "Choose a local folder to index, search by name or check a limited sample of text files for keywords. Save a Delta checkpoint before a build, then refresh and compare. A checkpoint holds metadata and cannot restore files.",
+          "sources": [
+            "docs/FILE-INTELLIGENCE.md",
+            "docs/FILE-INTELLIGENCE.md#search-an-indexed-folder",
+            "docs/FILE-INTELLIGENCE.md#what-changed",
+            "docs/FILE-INTELLIGENCE.md#match-batch-outputs",
+            "docs/FILE-INTELLIGENCE-REFERENCES.md"
+          ]
+        },
+        {
           "slug": "Troubleshooting",
           "title": "Troubleshooting",
           "summary": "Check launch requirements and exact installed versions before changing configuration. Diagnose a supervised operation through its terminal outcome and the corresponding owner guide.",
@@ -60,6 +119,15 @@
             "docs/WINDOWS-DOWNLOADS.md#troubleshooting-and-removal",
             "docs/QUEUE.md",
             "docs/REPOSITORY-SECURITY.md"
+          ]
+        },
+        {
+          "slug": "FAQ",
+          "title": "Frequently Asked Questions",
+          "summary": "Check platform and model requirements, what is in the public preview and where to find verification evidence.",
+          "sources": [
+            "docs/FAQ.md",
+            "docs/WINDOWS-DOWNLOADS.md"
           ]
         }
       ]
@@ -73,7 +141,8 @@
           "summary": "Studio and MCP submit to the runtime through scoped approval paths. Native execution owns identity, effects and terminal evidence. The developer Bridge maintains provenance and checkpoints through a separate path.",
           "sources": [
             "docs/INTEGRATION.md#component-map",
-            "docs/architecture/REFLEXCORE-1.0.md"
+            "docs/architecture/REFLEXCORE-1.0.md",
+            "docs/TECHNICAL-OVERVIEW.md"
           ]
         },
         {
@@ -139,7 +208,7 @@
         {
           "slug": "Intelligence-Bridge",
           "title": "Intelligence Bridge",
-          "summary": "The optional experimental Bridge exposes scoped development evidence and recovery. The loaded client, plugin and native observer must be checked independently.",
+          "summary": "**[Download Intelligence Bridge 0.4.2 for Codex](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) · [Add-ons](https://github.com/triple6xseven/ReflexCore/wiki/Downloads-and-Add-ons)\n\nFor developers with a Windows checkout and native observer. Verify and extract the ZIP, register its local marketplace in Codex and install **ReflexCore**. Start a fresh session in your enrolled worktree. Use `tip-top status` to check the task before continuing.",
           "sources": [
             "docs/CODEX-INTEGRATION.md",
             "docs/MCP.md",
@@ -160,6 +229,7 @@
           "title": "Benchmarks",
           "summary": "Windows, game and Bridge evidence retain their original test boundaries. Observational measurements and controlled comparisons address different questions.",
           "sources": [
+            "docs/EVIDENCE-OVERVIEW.md",
             "docs/BENCHMARKS.md",
             "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md"
           ]
@@ -167,8 +237,9 @@
         {
           "slug": "Engineering-Quality",
           "title": "Engineering Quality",
-          "summary": "Qualified fixes link source revisions, independent test effects and unresolved limits. The audit register distinguishes read coverage, reproduction and verified repair.",
+          "summary": "Start with current triage. The original reports describe earlier source snapshots. Only entries marked open still need work. Separate observed defects, compatibility limits and outstanding checks.",
           "sources": [
+            "docs/audit/TECHNICAL-AUDIT.md#current-triage",
             "docs/audit/TECHNICAL-AUDIT.md",
             "docs/audit/ARCHITECTURE-FOLLOWUP.md",
             "docs/audit/FINDINGS.json"
@@ -187,9 +258,10 @@
         {
           "slug": "Roadmap",
           "title": "Roadmap",
-          "summary": "The roadmap records current priorities, qualification gates and deferred research. Consult source and release provenance before relying on a proposed feature.",
+          "summary": "The roadmap records current priorities, qualification gates and Project Genesis, the planned program that follows a verified autonomous Windows desktop agent.",
           "sources": [
             "docs/ROADMAP.md",
+            "docs/ROADMAP.md#project-genesis",
             "CHANGELOG.md"
           ]
         },
@@ -201,12 +273,32 @@
             "AGENTS.md",
             "docs/FEATURES.md#documentation-ownership"
           ]
+        },
+        {
+          "slug": "Research-Overview",
+          "title": "Research and Collaboration",
+          "summary": "Review the technical problem, the current Windows preview, research risks and measurable milestones for collaboration.",
+          "sources": [
+            "docs/TECHNICAL-OVERVIEW.md",
+            "docs/EVIDENCE-OVERVIEW.md",
+            "docs/ROADMAP.md"
+          ]
         }
       ]
     },
     {
       "title": "Optional experiences",
       "pages": [
+        {
+          "slug": "Project-Oracle",
+          "title": "Project Oracle",
+          "summary": "In one private run, Rust scored 981 candidate entry combinations in 16.724 ms. Studio observed 26 deployment changes and a three-star result. See the [complete case study](https://github.com/triple6xseven/ReflexCore/blob/main/docs/PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) for failed attempts and measurement limits. The Beta viewer is read-only. Game X control requires a separately enrolled private profile. Setup excludes private bindings and recordings.",
+          "sources": [
+            "docs/PROJECT-ORACLE.md",
+            "docs/PROJECT-ORACLE.md#observe-a-window",
+            "docs/BENCHMARKS.md#oracle-selected-window-observation"
+          ]
+        },
         {
           "slug": "ReflexVision",
           "title": "ReflexVision",
@@ -218,8 +310,9 @@
         {
           "slug": "Game-Intelligence",
           "title": "Game Intelligence",
-          "summary": "The CS 1.6 teammate and practice tooling target an owned loopback lab. Route decisions, candidate learning and independently verified game events retain different meanings.",
+          "summary": "**[Download the CS 1.6 add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe)** · [Matching Preview 4 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Setup-win-x64.exe) · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt) · [Add-ons](https://github.com/triple6xseven/ReflexCore/wiki/Downloads-and-Add-ons)\n\nFor a new sandbox, install the matching Windows app and the add-on. Select your compatible CS 1.6 folder. In **CS 1.6 & Control**, choose **Start local teammate → Join Studio server**. You can paste the displayed command into the game console even when Favorites or LAN omits the match. Keep a working installation.",
           "sources": [
+            "docs/CS16-QUICK-START.md",
             "docs/CS16-LOCAL-TEAM.md",
             "docs/CS16-PLAYABLE-TEAMMATE.md",
             "docs/CS16-BENCHMARK.md"
@@ -232,6 +325,15 @@
           "sources": [
             "docs/REFLEXCOMPANION.md",
             "docs/COMPANION-ASSET-LICENSE.md"
+          ]
+        },
+        {
+          "slug": "Local-Models",
+          "title": "Local Models",
+          "summary": "Find dependencies and setup for the optional local model provider and inspect the checks for model admission and resource use.",
+          "sources": [
+            "docs/MODEL-CONSOLE-062.md",
+            "docs/WINDOWS-DOWNLOADS.md#choose-the-dependencies-you-need"
           ]
         }
       ]
