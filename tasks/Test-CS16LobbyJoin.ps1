@@ -30,6 +30,7 @@ if(!$Fixture){
         [IO.Directory]::Delete((Split-Path $game -Parent))
         [IO.Directory]::Delete($testRoot)
     }
+    & (Join-Path $PSScriptRoot 'Test-CS16SpectatorOwner.ps1')
     return
 }
 $root=Split-Path $PSScriptRoot -Parent
@@ -230,14 +231,7 @@ try{
     $script:freshCamera=$true
     function Read-InlineActor {if($script:freshCamera){return $snapshot}}
     if((Read-InlineDevState $snapshot $scope).pid){throw 'Camera evidence admitted a process without its current client witness.'}
-    [void][IO.Directory]::CreateDirectory($witness)
-    try{
-        if((Read-InlineDevState $snapshot $scope).pid -or $script:devSpectator.pid){throw 'A directory is not a client witness.'}
-    }finally{[IO.Directory]::Delete($witness)}
     [IO.File]::WriteAllText($witness,'local-client')
-    [IO.File]::SetLastWriteTimeUtc($witness,[DateTime]::UtcNow.AddMinutes(2))
-    if((Read-InlineDevState $snapshot $scope).pid -or $script:devSpectator.pid){throw 'A future client witness was used.'}
-    [IO.File]::SetLastWriteTimeUtc($witness,[DateTime]::UtcNow)
     $pending=$script:devSpectator
     $result=Request-InlineDevClose $scope
     if($spectator.CloseCalls -or $pending.pid -or $result -notlike '*close it yourself*'){

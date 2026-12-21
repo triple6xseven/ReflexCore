@@ -20,6 +20,16 @@
 *.jpeg
 *.gguf
 /tasks/*
+!/tasks/Test-IntegrationBranches.ps1
+!/tasks/Test-GitHubAttention.mjs
+!/tasks/Test-GitHubAttentionHistory.mjs
+!/tasks/Test-GitHubAttentionNext.mjs
+!/tasks/Test-GitHubAttentionBrief.mjs
+!/tasks/fixtures/
+/tasks/fixtures/*
+!/tasks/fixtures/github-attention-cli.mjs
+!/tasks/fixtures/github-attention-preload.mjs
+/.reflexcore-attention.json
 !/tasks/Test-ReflexVisionLifecycle.ps1
 !/tasks/Test-CodexLimitNote.ps1
 !/tasks/Test-OracleObservation.ps1
@@ -63,6 +73,7 @@
 !/tasks/Test-CS16ApproachObservations.ps1
 !/tasks/Test-CS16LobbyControls.ps1
 !/tasks/Test-CS16LobbyStartup.ps1
+!/tasks/Test-CS16SpectatorOwner.ps1
 !/tasks/Test-CS16OwnerConsole.ps1
 !/tasks/Test-CS16LobbySandbox.ps1
 !/tasks/Test-CS16LobbyHealth.ps1

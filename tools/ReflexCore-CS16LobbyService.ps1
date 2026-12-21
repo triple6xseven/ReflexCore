@@ -325,7 +325,7 @@ function Read-InlineDevState($Actor,[string]$SessionId,[string]$RetryActor=''){
                 $launch.nextTicket=$now.AddSeconds(3)
             }
         }
-    }catch [IO.IOException]{}catch [System.InvalidOperationException]{}catch [System.ComponentModel.Win32Exception]{}
+    }catch [IO.IOException]{}catch [UnauthorizedAccessException]{}
     finally{$spectator.Dispose()}
     return $result
 }
