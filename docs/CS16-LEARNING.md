@@ -20,6 +20,14 @@ The row records interruption reason, elapsed time, progress toward the selected 
 
 A repeated engine terminal marker disqualifies damage corroboration and practice eligibility for its exact attempt, even if the outcome fields agree. A replay for an earlier userid leaves a later actor's independent attempt intact. The existing practice producer emits serial approaches. Simultaneous actor episodes require separate acquisition and qualification evidence.
 
+To check that the observation fixture builds, use the AMX Mod X compiler alone. This writes one compiled module and its build receipt in a new subdirectory. It skips the server copy, port check and acquisition reservation.
+
+~~~powershell
+.\tasks\Test-CS16ApproachObservations.ps1 -AllowOwnedFixture -CompileOnly -Compiler <amxxpc.exe> -EvidenceDirectory <private-directory>
+~~~
+
+A successful build gives no evidence about game behavior. The full acquisition below stages a disposable server copy.
+
 Run the bounded acquisition-only practice driver with a prepared, inactive loopback server and a new private evidence directory:
 
 ~~~powershell
@@ -64,11 +72,16 @@ The inspector distinguishes a completed acquisition from an evaluation panel.
 A second completion, an unfinished start at completion or another trial after
 completion invalidates the run. A duplicate approach marker also withdraws
 its interruption evidence. Overlapping actors still have independent intervals.
+Each new `RC_V2_ACTOR_DECISION` includes the actor userid alongside the
+session, round, life and sequence. A legacy `RC_V2_DECISION` can only be
+matched to a preceding start in a single-actor trace.
 
 The [recovery study](CS16-RECOVERY-DEVELOPMENT.md) had no distinct two-way
 choice in 16 trials. Study code and the export scorer are isolated from the
-ordinary lobby. Use the compile-only path to check the fixtures without
-copying or launching a game.
+ordinary lobby. The existing `-CompileOnly` path also accepts either
+`-AcquisitionStudy` or `-RecoveryDevelopment` to compile the corresponding
+fixture without a server copy. It refuses evaluation ledgers and never
+exports a candidate.
 
 ## Operating modes
 

@@ -59,8 +59,8 @@ bool:learning_v2_select(team,site,primary,alternate,travel,alternate_travel,deci
 
 learning_v2_record(const decision[V2Decision])
 {
-    log_message("RC_V2_DECISION %s %d %d %d %d %d %d %d %d %d %.5f %.5f %.5f %.5f %s",
-        g_lr_session,g_lr_round,g_lr_life,g_lr_seq,g_lr_eval_arm,
+    log_message("RC_V2_ACTOR_DECISION %s %d %d %d %d %d %d %d %d %d %d %.5f %.5f %.5f %.5f %s",
+        g_lr_session,g_lr_round,g_lr_life,g_lr_actor,g_lr_seq,g_lr_eval_arm,
         decision[v2_primary],decision[v2_alternate],decision[v2_travel],decision[v2_alternate_travel],
         decision[v2_selected],decision[v2_b1],decision[v2_b2],decision[v2_c1],decision[v2_c2],V2_CANDIDATE);
 }

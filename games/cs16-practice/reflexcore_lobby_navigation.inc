@@ -10,7 +10,6 @@ enum ActorPhase { actor_perception, actor_tactics, actor_phase_count };
 enum ActorRoute {
     route_userid, route_life,
     route_count, route_cursor, route_last_node,
-    route_block_from, route_block_to, Float:route_block_until,
     Float:route_retry, Float:route_progress,
     Float:route_destination[3], Float:route_target[3], Float:route_best, Float:route_last_tick,
     bool:route_watch, bool:route_active, bool:route_direct, route_result,
@@ -149,8 +148,9 @@ bool:route_matches(actor,userid,life)
 clear_route(actor)
 {
     g_actor_route[actor][route_count]=g_actor_route[actor][route_cursor]=0;
-    g_actor_route[actor][route_last_node]=g_actor_route[actor][route_block_from]=g_actor_route[actor][route_block_to]=NAV_NONE;
-    g_actor_route[actor][route_retry]=g_actor_route[actor][route_progress]=g_actor_route[actor][route_block_until]=0.0;
+    g_actor_route[actor][route_last_node]=NAV_NONE;
+    g_actor_route[actor][route_retry]=g_actor_route[actor][route_progress]=0.0;
+    nav_forget_failures(actor);
     g_actor_route[actor][route_active]=g_actor_route[actor][route_direct]=g_actor_route[actor][route_watch]=false;
     g_actor_route[actor][route_result]=nav_unavailable;
 }
@@ -267,29 +267,7 @@ bool:site_motion_stalled(actor,userid,life,site,const Float:origin[3],Float:now)
     return now-g_actor_route[actor][route_site_since]>=4.0;
 }
 
-nav_goal_costs(const Float:goal[3],trace,Float:cost[NAV_LIMIT],parents[NAV_LIMIT],actor,blocked_from,blocked_to)
-{
-    static bool:visited[NAV_LIMIT];
-    for(new n=0;n<g_nav_count;n++){
-        visited[n]=false;
-        parents[n]=NAV_NONE;
-        cost[n]=nav_walk(g_nav_node[n],goal,trace,actor) ? get_distance_f(g_nav_node[n],goal) : 999999.0;
-    }
-    for(new i=0;i<g_nav_count;i++){
-        new best=NAV_NONE, Float:bestCost=999999.0;
-        for(new n=0;n<g_nav_count;n++){
-            if(!visited[n] && cost[n]<bestCost){best=n;bestCost=cost[n];}
-        }
-        if(best==NAV_NONE) break;
-        visited[best]=true;
-        for(new n=0;n<g_nav_count;n++){
-            if(visited[n] || !g_nav_links[n][best]) continue;
-            if(n==blocked_from && best==blocked_to) continue;
-            new Float:link=bestCost+get_distance_f(g_nav_node[best],g_nav_node[n]);
-            if(link<cost[n]){cost[n]=link;parents[n]=best;}
-        }
-    }
-}
+#include "reflexcore_lobby_path.inc"
 
 bool:nav_plan(actor,const Float:from[3],const Float:goal[3],Float:now,trace,zone_goal,bool:learning_owner)
 {
@@ -300,13 +278,11 @@ bool:nav_plan(actor,const Float:from[3],const Float:goal[3],Float:now,trace,zone
     g_actor_route[actor][route_watch]=false;
     g_actor_route[actor][route_retry]=now+0.65;
     copy_point(g_actor_route[actor][route_destination],goal);
-    // Price attachments by searching backwards from the goal.
-    nav_goal_costs(goal,trace,cost,parents,actor,
-        now<g_actor_route[actor][route_block_until] ? g_actor_route[actor][route_block_from] : NAV_NONE,g_actor_route[actor][route_block_to]);
+    nav_goal_costs(goal,trace,cost,parents,actor,now);
     new primary=NAV_NONE,alternate=NAV_NONE;
     new Float:first=999999.0,Float:second=999999.0;
     for(new n=0;n<g_nav_count;n++){
-        if(cost[n]>=999999.0 || (now<g_actor_route[actor][route_block_until] && g_actor_route[actor][route_block_from]==NAV_NONE && n==g_actor_route[actor][route_block_to]) ||
+        if(cost[n]>=999999.0 || nav_recent_failure(actor,NAV_NONE,n,now) ||
             nav_plane_distance(from,g_nav_node[n])<2.0 || !nav_walk(from,g_nav_node[n],trace,actor)) continue;
         new Float:score=cost[n]+get_distance_f(from,g_nav_node[n]);
         if(score<first){
@@ -430,9 +406,8 @@ bool:nav_motion(actor,userid,life,const Float:origin[3],const Float:goal[3],Floa
     }
     if(g_actor_route[actor][route_result]!=nav_moving && now>=g_actor_route[actor][route_retry]){
         if(g_actor_route[actor][route_cursor]){
-            g_actor_route[actor][route_block_from]=g_actor_route[actor][route_last_node];
-            g_actor_route[actor][route_block_to]=g_actor_path[actor][g_actor_route[actor][route_cursor]-1];
-            g_actor_route[actor][route_block_until]=now+4.0;
+            nav_remember_failure(actor,g_actor_route[actor][route_last_node],
+                g_actor_path[actor][g_actor_route[actor][route_cursor]-1],now);
         }
 #if defined RC_RECOVERY_DEVELOPMENT
         if(learning_owner && recovery_bound(actor)) recovery_prepare(actor,origin,now,trace);

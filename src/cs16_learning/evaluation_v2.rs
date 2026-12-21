@@ -109,7 +109,7 @@ impl Decision {
 #[derive(Default)]
 struct Witness {
     arms: BTreeMap<u32, (usize, u32, u32)>,
-    decisions: BTreeMap<(u32, u32, u32), Decision>,
+    decisions: BTreeMap<Attempt, Decision>,
     arrivals: BTreeSet<Attempt>,
 }
 
@@ -130,6 +130,8 @@ fn arrival(fields: &[&str]) -> bool {
 
 fn scan(reader: impl std::io::BufRead, session: &str, identity: &str) -> Result<Witness> {
     let mut witness = Witness::default();
+    let mut last_start: Option<Attempt> = None;
+    let (mut legacy, mut multiple_actors) = (false, false);
     observation::for_line(reader, 4096, |line| {
         let Some((_, payload)) = line
             .strip_prefix("L ")
@@ -137,8 +139,13 @@ fn scan(reader: impl std::io::BufRead, session: &str, identity: &str) -> Result<
         else {
             return Ok(());
         };
-        let fields: Vec<_> = payload.split_ascii_whitespace().take(17).collect();
+        let fields: Vec<_> = payload.split_ascii_whitespace().take(18).collect();
         match fields.as_slice() {
+            ["RC_APPROACH_START", bound, fields @ ..] if *bound == session => {
+                let start = Attempt::parse(fields).ok_or("invalid decision start")?;
+                multiple_actors |= last_start.is_some_and(|prev| prev.userid != start.userid);
+                last_start = Some(start);
+            }
             ["RC_V2_ARM", bound, trial, arm, round, life, candidate] => {
                 let trial = trial.parse::<u32>()?;
                 let arm = arm.parse::<usize>()?;
@@ -157,8 +164,29 @@ fn scan(reader: impl std::io::BufRead, session: &str, identity: &str) -> Result<
                     return Err("unbound, duplicated or out-of-order held-out arm".into());
                 }
             }
-            ["RC_V2_DECISION", bound, round, life, sequence, decision @ .., candidate] => {
-                let key = (round.parse()?, life.parse()?, sequence.parse()?);
+            [tag @ ("RC_V2_DECISION" | "RC_V2_ACTOR_DECISION"), bound, fields @ .., candidate] => {
+                let (key, decision) = if *tag == "RC_V2_DECISION" {
+                    // The original producer recorded one actor and wrote the
+                    // decision immediately after its start. Never guess a slot.
+                    legacy = true;
+                    let [round, life, sequence, values @ ..] = fields else {
+                        return Err("invalid legacy decision".into());
+                    };
+                    let start = last_start.ok_or("legacy decision without a start")?;
+                    if (start.round, start.life, start.sequence)
+                        != (round.parse()?, life.parse()?, sequence.parse()?)
+                    {
+                        return Err("legacy decision outside its start".into());
+                    }
+                    (start, values)
+                } else {
+                    let (key, values) =
+                        fields.split_at_checked(4).ok_or("missing actor identity")?;
+                    (
+                        Attempt::parse(key).ok_or("invalid decision identity")?,
+                        values,
+                    )
+                };
                 if *bound != session
                     || *candidate != identity
                     || witness
@@ -188,6 +216,9 @@ fn scan(reader: impl std::io::BufRead, session: &str, identity: &str) -> Result<
         }
         Ok(())
     })?;
+    if legacy && multiple_actors {
+        return Err("legacy decisions require a single actor".into());
+    }
     Ok(witness)
 }
 
@@ -317,7 +348,6 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
             continue;
         };
         let slot = (sample.start - 1) as usize;
-        let key = (attempt.round, attempt.life, attempt.sequence);
         if (round, life) != (attempt.round, attempt.life)
             || effect.reached != witness.arrivals.contains(&attempt)
             || expected[slot].as_bytes()[0] + 1 - b'0' != sample.row.goal
@@ -325,7 +355,7 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
             dispositions[slot] = TrialCoverage::InconsistentIdentityOrArrival;
             continue;
         }
-        let Some(decision) = witness.decisions.get(&key) else {
+        let Some(decision) = witness.decisions.get(&attempt) else {
             dispositions[slot] = TrialCoverage::MissingDecisionTrace;
             continue;
         };
@@ -402,6 +432,33 @@ pub(super) fn report(ledger: &Path, evidence: &Path, record: bool) -> Result<()>
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn legacy_decisions_cannot_serve_two_actors_with_the_same_sequence() {
+        let start = "L x: RC_APPROACH_START session 2 3 19 1\n";
+        let choice = "L x: RC_V2_DECISION session 2 3 1 0 2 3 20 30 2 20 30 20 30 candidate\n";
+        let second = start.replace(" 19 ", " 20 ");
+        let read = |s: &str| scan(Cursor::new(s.as_bytes()), "session", "candidate");
+        assert!(read(&format!("{start}{choice}")).is_ok());
+        assert!(read(&format!("{start}{second}{choice}")).is_err());
+        assert!(read(&format!("{start}{choice}{second}")).is_err());
+        assert!(read(choice).is_err());
+        assert!(read(&format!("{second}{}", choice.replace("2 3 1 0", "2 4 1 0"))).is_err());
+
+        let typed = |actor| {
+            choice.replace(
+                "DECISION session 2 3",
+                &format!("ACTOR_DECISION session 2 3 {actor}"),
+            )
+        };
+        let both = read(&format!("{start}{second}{}{}", typed(19), typed(20))).unwrap();
+        assert_eq!(
+            both.decisions.keys().map(|k| k.userid).collect::<Vec<_>>(),
+            [19, 20]
+        );
+        assert!(read(&format!("{start}{}{}", typed(19), typed(19))).is_err());
+        assert!(read(&format!("{start}{}", typed(0))).is_err());
+    }
 
     #[test]
     fn arrival_rejects_skipped_coordinates_and_non_finite_values() {
