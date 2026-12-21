@@ -82,7 +82,13 @@ foreach($bad in 'flight 3 0 0 0','flight 31 2 0 0','flight 31 0 96 1','flight 7 
 Send-Receipt $air 'flight 15 1 1 0'|Out-Null
 Assert-Rejection { Send-Receipt $air 'flight 31 1 1 0' }
 Assert-Rejection { Send-Receipt $air 'aid 1 1' }
+Assert-Rejection { Send-Receipt $air 'shortcut 2' }
 Send-Receipt $air 'deployed 5 12'|Out-Null
+Send-Receipt $air 'shortcut 2'|Out-Null
+Send-Receipt $air 'shortcut 1'|Out-Null
+foreach($bad in 'shortcut 0','shortcut 2','shortcut 1','shortcut 3','shortcut 4','shortcut 1 1'){
+    Assert-Rejection { Send-Receipt $air $bad }
+}
 Assert-Rejection { Send-Receipt $air 'aid 4 1' }
 Assert-Rejection { Send-Receipt $air 'aid 3 2' }
 foreach($bad in 'aid 3 0 0','aid 3 0 7','aid 3 1 4','aid 2 0 3','aid 3 0 360 270 57 411 18','aid 3 1 199 270 57 411 18','aid 3 1 360 270 131 411 18',

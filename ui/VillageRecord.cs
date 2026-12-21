@@ -68,7 +68,7 @@ internal sealed class VillageRecord
 
     internal void Observe(GameXUpdate update, long ms)
     {
-        if (update.Kind is "phase" or "pulse" or "push" or "tracking") return;
+        if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "shortcut") return;
         if (update.Kind is "vanguard" or "follow")
         {
             // The release reason and subsequent observation belong together.

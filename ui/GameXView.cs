@@ -189,7 +189,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             top.Children.Add(state);
-            top.Children.Add(Detail("Move the mouse or press Esc to take over. Switching pages or minimizing Studio stops control.", 12));
+            top.Children.Add(Detail("Uses the mouse and visible troop keys 1–3. Move the mouse or press Esc to take over.", 12));
             var header = studio.LivingCard(top);
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
@@ -795,7 +795,7 @@ public sealed partial class StudioWindow
                             break;
                         case "flight": plan.Text += "\n" + update.Text; break;
                         case "push": plan.Text += "\n" + update.Text; break;
-                        case "tracking": timing.Text = update.Text; break;
+                        case "shortcut": case "tracking": timing.Text = update.Text; break;
                         case "vanguard": case "follow":
                         case "hero": timing.Text = record.SupportStatus; break;
                         case "aid":

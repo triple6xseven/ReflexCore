@@ -1035,6 +1035,31 @@ namespace ReflexCore.SharedControl {
     ownLast=Mark();
     return "dispatched";
   }
+  // Number-row shortcuts select a troop only. No modifiers, menus, spells,
+  // heroes or repeat. Keep the same visible-card checks and input budget.
+  public static string TroopKey(string geometry,uint mark,double age,int x,int y,int digit) {
+    if(pointerClosed||!bound||owner==Process.GetCurrentProcess().Id||digit<1||digit>3||
+       x<20||x>940||y<464||y>=528)return "wrong-scope";
+    var s=Stopwatch.StartNew();
+    int vk=0x30+digit;
+    Native.POINT pt,again;
+    string status=Check(geometry,mark,age,960,540,x,y,out pt);
+    if(status!="bound")return status;
+    var down=new Native.INPUT{type=1};var up=down;
+    down.data.key=Native.BuildKeyInput(vk,true);
+    up.data.key=Native.BuildKeyInput(vk,false);
+    var pair=new[]{down,up};
+    int size=Marshal.SizeOf(typeof(Native.INPUT));
+    status=Check(geometry,mark,age+s.Elapsed.TotalMilliseconds,960,540,x,y,out again);
+    if(status!="bound" || pt.x!=again.x || pt.y!=again.y || Native.GetAsyncKeyState(vk)<0 ||
+       !Available(mark,geometry) || Interlocked.Increment(ref used)>TapBudget)return "interrupted";
+    uint sent=Native.SendInput(2,pair,size);
+    if(sent==1)Native.SendInput(1,new[]{up},size);
+    if(sent!=2)return "incomplete";
+    for(int k=0;k<12&&Mark()==mark;k++)Thread.Sleep(1);
+    ownLast=Mark();
+    return "dispatched";
+  }
   static int scrolls;
   internal static string Tap(string geometry,uint mark,double age,int w,int h,int x,int y,bool inert) {
     var s=Stopwatch.StartNew();
@@ -2682,10 +2707,14 @@ function Check-PrivateField([switch]$Dispatch) {
  }
  $phase.state=34;throw 'View changed'
 }
-function Send-PrivateChoice([int]$x,[int]$y,[bool]$card) {
+function Send-PrivateChoice([int]$x,[int]$y,[bool]$card,[int]$digit=0) {
  Check-PrivateField -Dispatch
  if($battle.clock.ElapsedMilliseconds -gt 110000){$phase.state=35;throw 'Control deadline'}
- if($card){
+ if($digit){
+    if(!$card -or $digit -notin 1,2,3 -or $action -cnotin 'Random','Here' -or
+       $env:REFLEX_GAME_X_KEYS -cne '1' -or ($battle.plan.deck -band 7) -ne 7){throw 'Unbound shortcut'}
+    Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::TroopKey($geometry,$script:mark,$report.Age(),$x,$y,$digit))
+ }elseif($card){
     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::VillageCard($geometry,$script:mark,$report.Age(),$x,$y))
  }else{
     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Land($geometry,$script:mark,$report.Age(),960,540,$x,$y))
@@ -2804,13 +2833,26 @@ function Select-LeadCard {
  $phase.state=32
  $prior=Get-CurrentStack
  if(!$prior.card -or (Read-Stack $prior) -ne $battle.left){$phase.state=31;throw 'Changed inventory'}
- if($prior.stroke -lt 74){Send-PrivateChoice $prior.x $prior.y $true}
+ $digit=0
+ if($prior.stroke -lt 74){
+    # The first selection precedes the formation decision. Use a shortcut
+    # only when returning to its lead after an observed support selection.
+    if($battle.reselect -and $env:REFLEX_GAME_X_KEYS -ceq '1' -and $prior.shortcut -eq 1){$digit=1}
+    Send-PrivateChoice $prior.x $prior.y $true $digit
+ }
  $seen=0
  for($i=0;$i -lt 12;$i++){
    if($cancel.WaitOne(78)){Check-Stop}
    $candidate=Get-CurrentStack
    if($candidate.card -and $candidate.stroke -ge 74){$seen++}else{$seen=0}
-   if($seen -ge 2){$battle.selected=$candidate;return}
+   if($seen -ge 2){
+      if($digit){
+         if((Read-Stack $candidate) -ne $battle.left){$phase.state=31;throw 'Changed stock after switch'}
+         Emit 'shortcut 1'
+      }
+      $battle.selected=$candidate
+      return
+   }
  }
  throw 'No active card'
 }
@@ -2919,6 +2961,13 @@ function Read-Front([int]$step,[switch]$AfterSelection) {
     if($watch.ElapsedMilliseconds -gt $duration){break}
     $list=$sample.lanes
     if($null -eq $list){$list=,($sample.front)}
+    $preferred=$sample.front[0]
+    if($step -eq 11 -and $null -ne $sample.heal){
+       if(($sample.heal -isnot [int] -and $sample.heal -isnot [long]) -or $sample.heal -lt 0 -or
+          $sample.heal -gt $battle.plan.plan.Count){throw 'Invalid heal lane'}
+       $preferred=$sample.heal
+       if(!$preferred){$prior=@{};continue}
+    }
     if($list.Count -gt 3){throw 'Invalid lane count'}
     $current=@{}
     $best=$null
@@ -2934,7 +2983,7 @@ function Read-Front([int]$step,[switch]$AfterSelection) {
        if($AfterSelection -and (!$last -or $now-$last.at -gt 450 -or
           [Math]::Abs($f.x-$last.x)+[Math]::Abs($f.y-$last.y) -gt 56)){continue}
        # Prefer the highest shared coverage if it is still supported.
-       if($lane -eq $sample.front[0]){return $f}
+       if($lane -eq $preferred){return $f}
        if(!$best -or $f.level -gt $best.level){$best=$f}
     }
     if($best){return $best}
@@ -3008,7 +3057,12 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
     if(!$proposal){return 2}
     $check=$proposal.card
  }
- if($check.stroke -lt 74){Send-PrivateChoice $check.x $check.y $true}
+ $digit=0
+ if($check.stroke -lt 74){
+    if($env:REFLEX_GAME_X_KEYS -ceq '1' -and $step -in 8,9 -and
+       $check.shortcut -eq ($step-6) -and $card.shortcut -eq $check.shortcut){$digit=$step-6}
+    Send-PrivateChoice $check.x $check.y $true $digit
+ }
  $battle.reselect=$true
  $hits=0
  for($i=0;$i -lt 9;$i++){
@@ -3018,6 +3072,7 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
    if($hits -ge 2){break}
  }
  if($hits -lt 2){return 4}
+ if($digit){Emit ('shortcut '+$digit)}
  for($n=0;$n -lt [Math]::Min($limit,$stock);$n++){
    if($spell){
       $place=Read-Front $step -AfterSelection
@@ -3157,7 +3212,9 @@ function Read-Vanguard([int]$lane,[bool]$reconsider=$false) {
  $path=$reading.corridors[$lane-1]
  # The reserve front may fade during support. Only a separate, measured
  # front can replace it. A selected card is always tied to its first lane.
- if($reconsider -and $path[0] -in 0,1,2 -and $reading.alternate){
+ # A group still fighting on the boundary does not screen a hero.
+ if($reading.stance -in 1,2 -and $path[0] -eq 4 -and $path[1] -eq 12){$path=@(2,12,$path[2])}
+ if($reconsider -and $path[0] -ne 4 -and $reading.alternate){
     $other=$reading.corridors[$reading.alternate-1]
     if($other[0] -ne 4 -or $other[1] -notin 34,56){throw 'Missing alternate front'}
     $lane=[int]$reading.alternate
@@ -3196,8 +3253,10 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
        return @{reason=7}
     }
     if($selected -and $v.state -ne 2){$prior=$null;$reason=8;continue}
+    if($selected -and $v.depth -and $v.depth -lt $selected.depth){return @{reason=7}}
     if($v.advice -ne 4){
        $prior=$null;$reason=3+$v.advice
+       if($edge -and $v.depth -eq 12){return @{reason=4}}
        if($selected -or $edge){break}
        if($v.advice -eq 1){
           # A single burst on a rising approach may clear. It grants no
@@ -3208,7 +3267,7 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
        }
        continue
     }
-    if($selected -and ($v.depth -lt $selected.depth -or $v.side -ne $selected.side)){return @{reason=7}}
+    if($selected -and $v.side -ne $selected.side){return @{reason=7}}
     if($now-$v.at -gt 450 -or !$battle.sameMeter -or $battle.damage -lt 0 -or $battle.damage -ge 100){
        if($edge){return @{reason=11}}
        $prior=$null;$reason=11;continue
@@ -3221,8 +3280,11 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
        if($v.seq -le $last.seq -or $v.at -le $last.at -or $v.at-$last.at -gt 450 -or
           [Math]::Abs($v.x-$edge.x) -gt 4){return @{reason=7}}
     }
-    $same=$prior -and $v.lane -eq $prior.lane -and $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
-          $v.side -eq $prior.side -and $v.depth -eq $prior.depth -and [Math]::Abs($v.x-$prior.x) -le 4
+    # The same group may move one band inward. Never carry votes across
+    # a retreat, a side change or a gap in the capture clock.
+    $same=$prior -and $v.lane -eq $prior.lane -and $v.at -gt $prior.at -and
+          $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
+          $v.side -eq $prior.side -and $v.depth -ge $prior.depth -and [Math]::Abs($v.x-$prior.x) -le 4
     if($edge -and $prior -and !$same){return @{reason=7}}
     if($same){$streak++}else{$streak=1}
     $prior=$v;$reason=7
@@ -3401,10 +3463,22 @@ function Read-VillageTotal([byte[]]$pixels){
  # mask fails, require agreement across distinct luminance scales.
  $glyph=[PracticeHud]::FinalPercent($pixels)
  $value=-1;$scale=0
- foreach($box in @(@(425,74,105,27,4,0),@(409,72,153,52,4,0),@(431,73,97,32,4,0),
-                   @(431,73,97,32,3,95),@(411,75,134,25,4,105),
-                   @(420,72,120,31,3,85),@(421,72,118,36,2,80))){
-   $hits=@(Read-LocalRegion $pixels $box[0] $box[1] $box[2] $box[3] $box[4] $box[5] |Where-Object {
+ $boxes=@(@(425,74,105,27,4,0),@(409,72,153,52,4,0),@(431,73,97,32,4,0),
+          @(431,73,97,32,3,95),@(411,75,134,25,4,105),
+          @(420,72,120,31,3,85),@(421,72,118,36,2,80))
+ # Narrow sources can double a column on projection. When no glyph is
+ # readable, also try a compact crop on the source grid. One native
+ # reading cannot supply its own second vote.
+ $w=$report.SourceWidth;$h=$report.SourceHeight
+ if($glyph -lt 0 -and $w -ge 768 -and $w -lt 960 -and $h -ge 430 -and $h -le 540){
+    $boxes+=@(@(426,73,108,30,4,0,$w,$h),@(416,72,128,33,3,90,$w,$h),@(416,72,128,33,2,80,$w,$h))
+ }
+ $native=$false
+ foreach($box in $boxes){
+   $source=$box.Count -eq 8
+   if($source -and !$native){$native=$true;$scale=0}
+   $argsBox=(,$pixels)+$box
+   $hits=@(Read-LocalRegion @argsBox |Where-Object {
      $_.label -cmatch '^([0-9]|[1-9][0-9]|100)%$' -and $_.y -ge 75 -and $_.y -le 84 -and
      [Math]::Abs(2*$_.x+$_.width-960) -le 20 -and $_.height -ge 10 -and $_.height -le 22
    })
@@ -3412,9 +3486,9 @@ function Read-VillageTotal([byte[]]$pixels){
    if($hits.Count -eq 0){continue}
    $total=[int]($hits[0].label.TrimEnd('%'))
    if($glyph -ge 0 -and $glyph -ne $total){return -1}
-   if($box[5] -eq 0){return $total}
+   if(!$native -and $box[5] -eq 0){return $total}
    if($value -ge 0 -and $value -ne $total){return -1}
-   if($value -eq $total -and $scale -ne $box[4]){return $total}
+   if($value -eq $total -and $scale -and $scale -ne $box[4]){return $total}
    $value=$total;$scale=$box[4]
  }
  return $glyph

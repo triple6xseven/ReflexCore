@@ -1,5 +1,7 @@
 ## Unreleased
 
+- In the private Game X lab, a hero can follow moving cover behind the leading wave. Boost and heal now use separate motion estimates. Matching troop key labels allow a verified keyboard selection. The result reader also checks compact source pixels on narrow windows.
+
 - Oracle and ReflexVision share a Rust observation library. Expired frames skip OCR buffer growth. The reset note prepares both views in one buffer.
 
 - Dev preview and Stop require the same live spectator and an unambiguous game session.
