@@ -129,6 +129,24 @@ function Set-SelectedPlayerLink([string]$Request,[string]$Addons,[string]$Sessio
                 }catch{$reply.state='keys_unavailable';return $reply}
             }
             if((Get-ConnectedLobbyPlayer $client $Addons $SessionId) -ne $user -or (Test-InlineLobbyCancelled)){return $reply}
+            # Attach the optional legacy tool only to this confirmed ordinary client.
+            # Missing window details must not prevent a normal player connection.
+            if(!$ShowLan){
+                try{
+                    $client.Refresh()
+                    $reply.studio_pid=[string]$OwnerProcessId
+                    $reply.studio_created=[string]$OwnerCreationFileTime
+                    $reply.worker_pid=[string]$PID
+                    $worker=[Diagnostics.Process]::GetCurrentProcess()
+                    try{$reply.worker_created=[string]$worker.StartTime.ToUniversalTime().ToFileTimeUtc()}
+                    finally{$worker.Dispose()}
+                    $reply.client_pid=[string]$client.Id
+                    $reply.client_created=[string]$started.ToFileTimeUtc()
+                    $reply.client_window=[string]$client.MainWindowHandle.ToInt64()
+                    $reply.client_port=[string]$actor.host_port
+                    $reply.mode='connected'
+                }catch{$reply.mode='unavailable'}
+            }
         }
         $reply.written=[DateTime]::UtcNow.ToString('o')
         Write-InlineLobbyFile (Join-Path $Addons 'pilot-link.txt') "$SessionId $mode"
@@ -318,6 +336,18 @@ function Update-InlineLobbyJoin($Actor,[string]$SessionId) {
     }finally{$client.Dispose()}
 }
 
+# An unreadable Windows socket table is not evidence that the game stopped.
+function Test-InlineEndpointHealth($Server, [int]$Port, [ref]$Missing) {
+    if (!$script:lobbyIsolation) { return $true }
+    $address = if ($script:lanAddress) { $script:lanAddress } else { '127.0.0.1' }
+    $observation = Get-Cs16SandboxEndpointState $Server $Port $address
+    if ($observation -ceq 'missing') {
+        $Missing.Value++
+        if ($Missing.Value -ge 3) { throw 'Three consecutive checks found no private server UDP endpoint.' }
+    } else { $Missing.Value = 0 }
+    $observation -ceq 'verified'
+}
+
 function Invoke-InlineLobby {
     $parent=[IO.Path]::GetFullPath((Join-Path $private 'runtime/cs16-lobby'))
     $inlineSession=[IO.Path]::GetFullPath($ServiceRoot)
@@ -355,6 +385,8 @@ function Invoke-InlineLobby {
     $script:devPrimary=$null
     $script:lanAddress=$null
     $script:port=27164
+    $script:lobbyIsolation=$null
+    $isolationLease=Join-Path $parent 'isolated-server.lease'
     $first=$false
     $instance=[Threading.Mutex]::new($true,'Local\ReflexCoreTeamPlay',[ref]$first)
     $profileGate=$null
@@ -363,6 +395,9 @@ function Invoke-InlineLobby {
         if(!$first){$detail='A local lobby already owns the server.';return}
         $profileGate=[Threading.Mutex]::new($true,(Get-Cs16IntegrationMutexName $root),[ref]$profileOwned)
         if(!$profileOwned){throw 'CS 1.6 Integration Setup is working on this installation.'}
+        if([IO.File]::Exists($isolationLease)){
+            throw 'The previous isolated server shutdown is unconfirmed. Verify that its private Sandboxie box is empty before recovery.'
+        }
         $settings=(Get-LobbyConfiguration $root).Settings
         if($null -ne $settings.lobby_port){
             if($settings.lobby_port -isnot [int] -or $settings.lobby_port -lt 1024 -or $settings.lobby_port -gt 65533){
@@ -379,6 +414,34 @@ function Invoke-InlineLobby {
                 $failure='lan_ports_busy'
                 throw 'All LAN UDP ports (27015-27019) are in use. Retry after one becomes free, or start privately on this PC.'
             }
+        }
+        $missingEndpoints=0
+        if($OwnerMatchT){
+            Write-InlineLobbyState 'starting' 'Preparing a private Reflex match.' $null $null
+            $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchT $port $OwnerMatchCT
+            $detail=if($script:lobbyWitness.client_map_compatible){
+                'Join T or CT to play, or choose Spectate.'
+            }else{
+                'Use a CS client with the matching Dust II map to join.'
+            }
+            $identity=Split-Path $inlineSession -Leaf
+            while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
+                $recent=Read-LobbyStartupLog $script:logPath $script:offset
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
+                if(Test-InlineEndpointHealth $owned $port ([ref]$missingEndpoints)){
+                    Write-InlineLobbyState 'running' $detail $null $script:lobbyWitness
+                }else{
+                    Write-InlineLobbyState 'unresponsive' 'Cannot verify the private UDP endpoint. Checking again.' $null $null
+                }
+                Start-Sleep -Milliseconds 750
+            }
+            if(!(Test-InlineLobbyCancelled)){
+                $recent=Read-LobbyStartupLog $script:logPath $script:offset
+                Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
+            }
+            $state='stopped'
+            $detail='Owned Reflex match stopped.'
+            return
         }
         Write-InlineLobbyState 'starting' 'Preparing the owned local lobby.' $null $null
         $owned=Start-Lobby
@@ -400,13 +463,20 @@ function Invoke-InlineLobby {
         $packetKey=''
         $written=[DateTime]::MinValue
         $nextSlot=0
+        $endpointVerified=$true
         $nextHealthCheck=[DateTime]::MinValue
         while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
             $now=[DateTime]::UtcNow
             if($script:lobbyWitness.startup_stage -eq 'ready' -and $now -ge $nextHealthCheck){
                 $nextHealthCheck=$now.AddSeconds(1)
                 Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
+                $endpointVerified=Test-InlineEndpointHealth $owned $port ([ref]$missingEndpoints)
+                if(!$endpointVerified){
+                    Write-InlineLobbyState 'unresponsive' 'Cannot verify the private UDP endpoint. Commands are paused while Studio checks again.' $null $null
+                    $packetKey=''
+                }
             }
+            if(!$endpointVerified){Start-Sleep -Milliseconds 125;continue}
             $devRequest=Read-InlineLobbyRequest 'dev-stop' @('stop')
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
             if($devRequest){
@@ -496,14 +566,33 @@ function Invoke-InlineLobby {
         }
     }finally{
         try{
+            $serverReleased=$true
             if($owned){
-                try{Stop-LobbyServer $owned $port}
+                try{
+                    Stop-LobbyServer $owned $port
+                }
                 catch{
+                    $serverReleased=$false
                     if($state -ceq 'stopped'){$detail='Stop requested.'}
                     $state='failed'
                     $detail+=' Owned HLDS cleanup is unconfirmed.'
                 }
                 finally{$owned.Dispose()}
+            }
+            if($script:lobbyIsolation){
+                try{Close-Cs16SandboxServer $script:lobbyIsolation}
+                catch{
+                    $serverReleased=$false
+                    if($state -ceq 'stopped'){$detail='Stop requested.'}
+                    $state='failed'
+                    $detail+=" Isolated HLDS cleanup is unconfirmed. $($_.Exception.Message)"
+                }finally{
+                    if($script:lobbyIsolation.broker){$script:lobbyIsolation.broker.Dispose()}
+                }
+            }
+            if($OwnerMatchT -and $serverReleased -and ($owned -or $script:lobbyIsolation)){
+                try{Remove-Cs16OwnerMatch $inlineSession}
+                catch{$state='failed';$detail+=" The private match files could not be retired. $($_.Exception.Message)"}
             }
             if($script:joinRestart){$script:joinRestart.process.Dispose();$script:joinRestart=$null}
             if($script:devSpectator){

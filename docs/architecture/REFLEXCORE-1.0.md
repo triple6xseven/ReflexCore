@@ -2,9 +2,19 @@
 
 **Status — proposal.** ReflexCore 1.0 should take a user task from intent to an independently verified result, recover when a worker disappears, and use verified experience in subsequent runs. The first implementation stays in the existing Rust crate, with one executable, supervised workers, and the current Windows file queue.
 
+## Implementation boundary
+
+The current Windows preview runs supervised desktop tasks through Studio, the tray, the native Rust runtime and owned Windows adapters. The queue binds approved work to an execution attempt and records its result. Supported effects can be checked by reopening a saved artifact or reading the owned control independently. The [capability catalogue](../FEATURES.md) links those entry points to their release and evidence.
+
+Main adds a versioned skill registry, typed World State, bounded play and recovery evidence, and optional local reasoning experiments. World State and Focused diagnostics have controlled fixtures. The owned-copy path stays deterministic when its scope and action are already known. Existing experience records preserve compatibility and verified outcomes. General production self-improvement and automatic weight updates remain objectives. [Engineering roadmap](../ROADMAP.md)
+
+GoldSrc serves as a maintained experimental environment alongside Windows fixtures. The local game adapter can verify process, match, actor and round evidence. This environment exercises the same design principles with different observations and effects. The shipped teammate uses deterministic game logic. The layers below describe the unified target and its intended boundaries. [Game environment and qualifications](../CS16-LOCAL-TEAM.md)
+
 ## Starting point
 
 The current Windows deployment contract requires a single active user-facing Studio, runtime, tray, MCP configuration and compatible game integration for each operator. Both desktop entry points resolve through the same active installation. Versioned payloads are staged privately, and release activation follows independent launch and identity checks. Rollback artifacts have no active shortcuts, startup registration or MCP endpoint. [Windows installation and update procedure](../WINDOWS-DOWNLOADS.md)
+
+These are the historical source inputs for the original blueprint.
 
 | Revision | What to reuse |
 | --- | --- |

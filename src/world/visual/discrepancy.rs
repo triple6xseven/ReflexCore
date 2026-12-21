@@ -3,8 +3,8 @@ use super::super::{uia_actions, Hwnd, ValueFinding, EXPECTED, WORKER_TIMEOUT_MS}
 use super::{
     client_geometry, elapsed_us, fresh, observer, open, repaint_fixture, require_fixture_stimulus,
     require_replacement_refusal, retire, task_integrity, wpf, Capture, Clock, Fact, FlowLock,
-    FrameState, Freshness, Gate, OwnedFixture, Packet, Presence, Result, StatusMark, Stream,
-    MAX_AGE_100NS,
+    FrameState, Freshness, Gate, OwnedFixture, Packet, Presence, Readback, Result, StatusMark,
+    Stream, MAX_AGE_100NS,
 };
 use std::time::{Duration, Instant};
 use windows::Win32::{
@@ -105,7 +105,7 @@ pub(in super::super) fn run(case: &str) -> Result<()> {
     let clock = Clock::start()?;
     let window = HWND(fixture.hwnd);
     let capture = Capture::start(&fixture, true)?;
-    let mut gate = Gate::new(world.entity.clone());
+    let mut gate = Gate::for_world(&world);
     let repaint = || repaint_fixture(window);
     let (before, before_age, before_refused) =
         fresh(&mut fixture, &capture, &mut gate, &clock, |_| true, repaint)?;
@@ -113,6 +113,9 @@ pub(in super::super) fn run(case: &str) -> Result<()> {
     if before.marker != Some(StatusMark::Ready)
         || rendered(&mut fixture, foreground)? != StatusMark::Ready
         || client_geometry(window)? != before.size
+        || gate
+            .current_at_readback(&fixture.entity, before, clock.now()?)
+            .is_none()
         || !world
             .last
             .as_ref()
@@ -171,7 +174,6 @@ pub(in super::super) fn run(case: &str) -> Result<()> {
     if mismatch != expected_mismatch
         || sequence != initial + 1
         || client_geometry(window)? != before.size
-        || clock.now()? - frame.captured > MAX_AGE_100NS
         || !world.last.as_ref().is_some_and(|frame| {
             frame.facts.owned_process == Fact::known(Presence::Present)
                 && frame.facts.owned_window == Fact::known(Presence::Present)
@@ -181,6 +183,7 @@ pub(in super::super) fn run(case: &str) -> Result<()> {
     {
         return Err("The observed result did not match the frozen discrepancy case".into());
     }
+    let evidence = gate.report(&world, frame, Readback::RenderedMarker(paint), clock.now()?)?;
     let independently_verified_us = elapsed_us(stimulus.elapsed());
     let report = world.report_owned(fixture.setup, preserved, Instant::now(), true)?;
     let stale_age_us = require_stale_refusal(&mut fixture, foreground, frame, &clock)?;
@@ -210,7 +213,7 @@ pub(in super::super) fn run(case: &str) -> Result<()> {
                 "verified_from_stimulus_us":independently_verified_us,"independent_render_witness":"wpf_render_target_bitmap"},
             "unchanged_geometry":frame.size, "refresh_count":1,
             "source_closed":true, "replacement_refused":true, "stale_refused":true, "stale_age_us":stale_age_us,
-            "refused_samples":before_refused + refused,"world_refresh":report
+            "refused_samples":before_refused + refused,"frame_evidence":evidence,"world_refresh":report
         })
     );
     Ok(())

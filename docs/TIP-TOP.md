@@ -1,8 +1,22 @@
 # Intelligence Bridge and Tip-Top
 
+**[Download Intelligence Bridge 0.4.2 for Codex](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+
+**For developers.** Extract the ZIP, then [install the plugin](#install-and-start) from its local marketplace. You need a Windows development checkout and its observer to resume a task. [Release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2)
+
 Tip-Top is the recommended entry point for ReflexCore development in Codex. It recovers one active or blocked structured task in the current enrolled worktree, reads its verified continuation, and prepares the next continuation after the authorized pass.
 
 [Benchmark status and protocol](INTELLIGENCE-BRIDGE-BENCHMARKS.md) documents the functional evidence and the planned controlled productivity comparison.
+
+## Continuing work across Codex sessions
+
+After more than two weeks of hands-on use, the ReflexCore operator reports faster first useful responses, less context spent reconstructing earlier decisions and better continuity with the original goal. The operator also reports successful resumptions after switching Codex accounts on the same development PC. This is one person's experience. No account identifiers were collected for this report.
+
+The durable reference is the verified local task and its evidence. For example, after a pull request merges, a continuation can identify the exact revision and the next outstanding check. That gives the next session a concrete place to start. Account changes do not transfer chat history, credentials, permissions or checkpoints to another computer.
+
+To check continuity in a fresh session, open the same enrolled worktree and run `tip-top status`. Compare the recovered task, revision, unresolved work and next step with the last verified handoff. If they match, use `tip-top` to continue or `tip-top +` to add new instructions. If the checkpoint is stale or points to a different task, reconcile it first.
+
+See the [field report and measured recovery costs](INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report) for what the timing and size measurements cover.
 
 ## Install and start
 
@@ -18,6 +32,39 @@ Tip-Top is the recommended entry point for ReflexCore development in Codex. It r
 | `tip-top prompt` | Retrieve or prepare the next prompt without executing it. |
 
 Use the client's explicit skill picker when available. `reflex-continue-prompt` remains the canonical workflow. The alias uses the same Snapshot, Save, and Check implementation. Its Discover action opens one exact manifest in the current Git worktree metadata, restores its validation arguments, and returns verified bytes only after checking the current checkpoint, Git identities, evidence and prompt digest. Ambiguous tasks need an exact selection. An older manifest needs one fresh handoff before it can be recovered automatically. Reconcile pending receipts before dispatch.
+
+## When a checkpoint is ready
+
+In the current source, `Save`, `Check` and `Discover` apply the same readiness rules. Save can retain a diagnostic draft. Only verified discovery returns the prompt. A verified checkpoint still needs an authorized task.
+
+| Result | Next step |
+|---|---|
+| `evidence_unavailable` | Locate the required record or file and verify its identity. |
+| `pending_reconciliation` | Check the interrupted action's actual effect before updating its receipt. |
+| `inactive_task` | Keep the record for reference. Do not restart completed work. |
+| `stale`, `invalid_manifest`, `legacy_manifest` | Recover current evidence and generate a fresh handoff. |
+
+Check uses the caller's exact component, PRs, evidence paths and offline flag. Discovery validates and restores those arguments from the saved manifest. A helper upgrade changes its fingerprint. Reconcile existing work before saving again. An older enrolled helper keeps its original behavior until updated.
+
+## Fast resume after a verified save
+
+For a matching worktree, use the saved prompt as the first working context of
+the next authorized pass. Treat the latest operator message as steering.
+Inspect only source and receipts needed for the next operation. If the
+checkpoint is stale, blocked or unresolved, recover the exact missing
+evidence before acting. An ordinary request can start from its latest
+message and affected entry point, using a checkpoint when it actually
+continues the same enrolled task.
+
+A compatible source-built Observer returns the exact task detail and its
+bounded evidence in one snapshot-checked call. An older enrolled Observer
+continues using the existing detail pages. The helper still checks private
+evidence hashes, Git and remote identity, the installation and prompt bytes.
+Use `DevContinuation.ps1 -Action Discover -Compact` for the working prompt
+and its identity. An unresolved discovery retains its normal diagnostic
+fields. This measures a smaller tool response and fewer local calls.
+Provider tokens, code-writing speed and end-to-end productivity need a
+separate matched client comparison.
 
 ## Platform and privacy
 

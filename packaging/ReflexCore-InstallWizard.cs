@@ -41,7 +41,7 @@ internal sealed class SetupWizard : Form
         var brand = InstallerStyle.Heading("ReflexCore", 75, 14);
         brand.ForeColor = Color.White;
         banner.Controls.Add(brand);
-        banner.Controls.Add(new Label { Text = "Windows preview  " + Setup.Version, ForeColor = Color.FromArgb(183, 226, 201), Left = 77, Top = 49, AutoSize = true });
+        banner.Controls.Add(new Label { Text = "Windows x64  " + Setup.Version, ForeColor = Color.FromArgb(183, 226, 201), Left = 77, Top = 49, AutoSize = true });
         Controls.AddRange(new Control[] { banner, content, back, next, cancel });
         AcceptButton = next;
         CancelButton = cancel;

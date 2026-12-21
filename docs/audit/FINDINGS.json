@@ -80,7 +80,7 @@
       "severity": "High",
       "component": "Public Windows payload / ReflexVision",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source, published asset manifest and prior live local recovery",
+      "verification_status": "Resolved for the current Windows Setup. Checked the extracted Preview 6 binary and independent public download readback.",
       "confidence": "high",
       "source": [
         {
@@ -99,19 +99,19 @@
           "end": 96
         }
       ],
-      "observed_behavior": "Preview 3 stages the main executable but omits the native window-capture helper that the UI invokes.",
+      "observed_behavior": "The historical Preview 3 payload omitted the capture helper. Preview 6 Setup includes it.",
       "expected_behavior": "A payload advertising selected-window capture includes the matching helper.",
-      "evidence": "Both published central directories list 745 entries and omit the helper. Their headers and byte ranges were read directly, without downloading or launching the full packages. The prior local recovery independently verified the installed symptom. Draft PR #64 adds the staging line.",
-      "user_consequence": "Start preview fails on the affected package.",
+      "evidence": "At 8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa, the extracted target/release/reflex-vision-capture.exe had SHA-256 fe1899b95a2f5fde013eaa69f2c974438de5f0ec123778c946f1b9bb2fc8bfef. Public Setup matched the tested installer. This checks inclusion, not live capture on an arbitrary PC. No replacement portable build is claimed.",
+      "user_consequence": "The omitted helper applied to the old Preview 3 packages.",
       "reproduction": "Inspect an unchanged Preview 3 payload on an isolated local Windows installation.",
-      "smallest_repair": "Qualify the existing packaging fix independently of unrelated draft changes.",
+      "smallest_repair": "Keep the capture helper in the payload and check it in the extracted build.",
       "required_regression_test": "Extract the real Setup and Portable assets, then start native capture against an owned moving window from both payloads.",
       "dependencies": [
         "Windows release",
         "WPF Studio",
         "WGC helper"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -119,7 +119,7 @@
       "severity": "High",
       "component": "Gameplay route graph",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source and installed source comparison; match frequency unknown",
+      "verification_status": "current main and installed source agree on the forward edge; live map coverage untested",
       "confidence": "high",
       "source": [
         {
@@ -149,7 +149,8 @@
         "Directed route graph",
         "Adapt draft #60"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "b96d05a changed the navigation path. At 1461e3b the installed and repository navigation sources matched. Lines 135–136 build independent directions, 286 checks n to best, 289 records best as the parent of n and 331 follows that direction. This resolves the original reversed lookup. It proves no live terrain coverage.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -193,7 +194,8 @@
         "Camera ownership",
         "Visibility"
       ],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Optional practice behavior. Keep the original design limitation visible. Revisit only with separately authorized gameplay evidence. Ordinary direct admission is unaffected.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -201,7 +203,7 @@
       "severity": "High",
       "component": "Managed inference lifecycle",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed by source and contract; failure not injected in this pass",
+      "verification_status": "Windows process interruption and bounded loopback fixture passed. Seven targeted native tests include missing, conflicting and stale evidence.",
       "confidence": "high",
       "source": [
         {
@@ -225,18 +227,18 @@
           "end": 36
         }
       ],
-      "observed_behavior": "An uncertain provider submission may retain a non-ended shared reservation. Supported recovery handles a separate owned-process case.",
+      "observed_behavior": "A Model Console client can disappear after the local provider finishes the POST but before the final acknowledgement. The original child now binds a matching terminal reply to that exact hold. A later client can settle it without replay.",
       "expected_behavior": "An uncertain provider effect stays blocked until supported evidence resolves that specific provider attempt.",
-      "evidence": "The conservative hold protects resource admission but lacks an ordinary recovery path for an unknown provider result. The Focused native and legacy receive-boundary fixtures cover cancellation after a complete response. Terminal accounting is retained and semantic acceptance is refused. Unknown submissions and separate shared-provider recovery are still open.",
-      "user_consequence": "One interrupted provider call can indefinitely block cooperating local model features.",
+      "evidence": "tests/managed_console.py interrupts two real PowerShell clients during residency readback. A second root settled the first ticket once. A second attempt rejected the old ticket and recovered on admission. The endpoint received two POSTs in total. src/neural_runtime/campaign/console.rs tests the atomic state transitions.",
+      "user_consequence": "A witnessed interrupted readback no longer blocks later requests. Unobserved provider endings and older holds remain blocked. Recovery does not confirm residency or publish a lease.",
       "reproduction": "Use a disposable local provider that acknowledges receipt and drops the result.",
-      "smallest_repair": "Expose the affected request and allow narrowly scoped recovery after definitive provider-terminal evidence; preserve charged operations.",
+      "smallest_repair": "Keep the terminal frame on the original pipe. Reconcile only an exact witnessed console row with zero debits and retain all campaign charges.",
       "required_regression_test": "Assert unknown holds the slot, then verified reconciliation frees it without replay or debit reset.",
       "dependencies": [
         "Managed execution ledger",
         "Local provider clients"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -290,7 +292,8 @@
         "Navigation policy",
         "Opening fixture"
       ],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Optional gameplay behavior. A frequency or quality claim needs representative matches.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -298,7 +301,7 @@
       "severity": "Medium",
       "component": "CS 1.6 Learning UI and session semantics",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed by source and installed setting readback",
+      "verification_status": "The Controller label and per-session acknowledgements shipped in #75. Mode persistence remains a separate choice.",
       "confidence": "high",
       "source": [
         {
@@ -322,19 +325,20 @@
           "end": 207
         }
       ],
-      "observed_behavior": "The writer checks a current session but persists a plain mode read by the next session. The UI can label the behavior/module hash as Live policy.",
+      "observed_behavior": "The actor reads mode.txt on a new session. It checks the current session and request ID independently for acknowledgement. The page labels the running hash Controller.",
       "expected_behavior": "Mode persistence is an explicit product decision. Behavior identity and active learned weights have distinct labels.",
       "evidence": "Mode data persists across session rotation; the actor rejects the legacy active-experience marker. Prior learning data does not attest activation.",
-      "user_consequence": "Users can misunderstand restarted collection and inactive candidates.",
+      "user_consequence": "A user may assume an old collection mode ends when the server stops.",
       "reproduction": "Inspect the mode after stopping and restarting a disposable lobby with a rotated session ID.",
-      "smallest_repair": "Make persistence explicit and session-scoped by default if the operator chooses it. Report module and active model identities separately.",
+      "smallest_repair": "Make the retained collection mode clear on first entry and after a restart. Keep controller identity separate from learned weights.",
       "required_regression_test": "Test stale requests, stop/restart, explicit collection, and a negative active-policy witness.",
       "dependencies": [
         "Learning store",
         "Studio",
         "Owned lobby binding"
       ],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Optional learning interface. Verify retained collection intent and controller identity separately before a learning claim.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -342,7 +346,7 @@
       "severity": "Medium",
       "component": "ReflexVision worker lifetime and error classification",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source; failure sessions untested",
+      "verification_status": "reproduced on Windows with held and malformed workers, then checked against the corrected sessions",
       "confidence": "high",
       "source": [
         {
@@ -368,7 +372,8 @@
         "Detector protocol",
         "Owned job"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Test-ReflexVisionLifecycle.ps1 -IncludeDetector checks owned timeout without UI polling, fresh retry, retry exhaustion, invalid responses and concurrent independent capture. Invalid RVF1 packets retire prior pixels. See docs/REFLEXVISION.md and docs/BENCHMARKS.md for real WGC and simulated reset boundaries.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -376,7 +381,7 @@
       "severity": "Medium",
       "component": "Studio Learning status polling",
       "classification": "Maintainability concern",
-      "verification_status": "confirmed work pattern; cost not measured",
+      "verification_status": "Source rechecked at f880163. The two-second process launch pattern was removed. No CPU or memory improvement is inferred.",
       "confidence": "high",
       "source": [
         {
@@ -395,19 +400,19 @@
           "end": 393
         }
       ],
-      "observed_behavior": "A visible panel can launch a status subprocess every two seconds and read retained records while the lobby packet already carries live actor state.",
+      "observed_behavior": "The old panel started a history reader on every two-second refresh. The updated view consumes live feedback independently from the bounded history read.",
       "expected_behavior": "Fast actor feedback uses the existing packet. Disk inspection refreshes only when needed.",
-      "evidence": "The process-start path is reachable while the configured server exists and the lobby is stopped.",
-      "user_consequence": "Recurring short processes may consume avoidable CPU and memory on the reference host.",
+      "evidence": "In ui/LocalPlayTools.cs, ReadStatus calls ReadLive first. During one stable identity the history deadline is 12 seconds. A read in progress blocks overlap. An invisible or minimized view disables the timer. PR #75 also verified actor acknowledgements in the installed environment.",
+      "user_consequence": "The previous recurring launch overhead was a concern for lower-memory systems.",
       "reproduction": "Count status subprocesses while idle and during actor acknowledgements in a disposable UI session.",
-      "smallest_repair": "Separate event-driven actor updates from a bounded experiment snapshot.",
+      "smallest_repair": "Keep live feedback in the session packet and throttle disk history independently.",
       "required_regression_test": "Verify correct mode feedback and fewer idle process starts, and measure private memory and CPU.",
       "dependencies": [
         "Lobby status",
         "SQLite",
         "UI dispatcher"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -415,7 +420,7 @@
       "severity": "Medium",
       "component": "Bridge enrollment trust",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed by source; no adversarial execution attempted",
+      "verification_status": "original source interpretation corrected by a guarded Windows MCP exchange",
       "confidence": "high",
       "source": [
         {
@@ -441,7 +446,8 @@
         "Worktree enrollment",
         "Native observer"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "ReflexCore-Mcp.ps1 resolves the wrapper under the launcher root, then passes the selected checkout as data. Test-DevGuard.ps1 retrieved the enrolled branch, head and Git directory identity from a target without a tools folder. It refused a wrong branch and an unrelated repository. Enrollment and installed executable integrity remain separate requirements.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -449,7 +455,7 @@
       "severity": "Medium",
       "component": "Tip-Top freshness status",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed by source; new synthetic receipt not written",
+      "verification_status": "Windows fixtures with an isolated checkpoint and the exact caller arguments",
       "confidence": "high",
       "source": [
         {
@@ -474,7 +480,8 @@
         "Continuation manifest",
         "Operation receipts"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "DevContinuation.ps1 uses one readiness check for Save, Check and Discover. Missing evidence, unreconciled operations and completed tasks remain ineligible. Only a verified discovery returns prompt bytes. The continuation and discovery tests cover changed arguments, invalid and older manifests, tampering, wrong branches and a valid reconciled checkpoint.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -482,7 +489,7 @@
       "severity": "Medium",
       "component": "Release asset provenance",
       "classification": "Insufficient evidence",
-      "verification_status": "confirmed coverage gap; redistribution rights unresolved",
+      "verification_status": "The eight Windows input checks passed against the retained binaries and local notices. Release attribution remains incomplete for two ZXC variants.",
       "confidence": "high",
       "source": [
         {
@@ -506,14 +513,15 @@
       "evidence": "The .NET input has Authenticode validation, but the reviewed renderer/avatar staging lacks equivalent identity checks.",
       "user_consequence": "A rebuild may silently ship different or underdocumented content. No infringement was established.",
       "reproduction": "Compare an isolated payload inventory to an approved asset manifest.",
-      "smallest_repair": "Validate redistribution evidence and hashes before packaging and document every bundled variant.",
+      "smallest_repair": "Before publishing another package, record the origin and distribution grant for the separate ZXC illustrations and Lunar contribution. Preserve the existing renderer and model notices.",
       "required_regression_test": "Reject missing notices and mismatched input assets in the package check.",
       "dependencies": [
         "Windows packaging",
         "Godot",
         "Companion assets"
       ],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "repair_evidence": "Packaging validates sizes and SHA-256 digests before compilation and checks the staged set. The .NET installer still requires its Microsoft signature. Windows fixtures rejected missing files, truncated files and equal-length changes. No new installer was built.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -552,7 +560,8 @@
         "Launcher",
         "Product acceptance"
       ],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Gameplay evaluation requirement for a future practice change. Fixtures do not qualify ordinary match quality.",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -644,7 +653,7 @@
       "severity": "Medium",
       "component": "Studio lobby freshness",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source; live hung worker not injected",
+      "verification_status": "Installed Studio f880163 passed a controlled status-packet test with an inert process and a disposable session. No server launch.",
       "confidence": "high",
       "source": [
         {
@@ -668,18 +677,18 @@
           "end": 181
         }
       ],
-      "observed_behavior": "A previously valid running packet can remain displayed after its writer stalls. UI readiness depends on the worker existing and its last accepted packet.",
+      "observed_behavior": "The previous UI could keep a running indication after the status writer stalled. Refresh now expires running status after six seconds.",
       "expected_behavior": "A bounded heartbeat determines readiness and command availability independently of the Stop action.",
-      "evidence": "The service emits periodic packets; the UI has no expiry for the last accepted packet.",
-      "user_consequence": "Stale aim and Learning status may look current and commands can be queued without a live broker.",
+      "evidence": "Eight observations covered idle, fresh running, expired, refreshed, expired again, stopping, a late running packet while stopping and terminal failure. A seven-second-old packet suppressed Ready and FreshLearningPacket. Stop wrote the expected signal to the owned fixture while the worker was still present.",
+      "user_consequence": "A stale observation no longer grants command readiness at refresh.",
       "reproduction": "Pause a disposable broker heartbeat while keeping the worker process alive.",
-      "smallest_repair": "Expire readiness and actor status without disabling Stop.",
+      "smallest_repair": "Retain the six-second expiry, independent actor freshness checks and Stop path.",
       "required_regression_test": "Test cold start, expiry, recovery with a new compatible packet, stopping and terminal failure.",
       "dependencies": [
         "Studio",
         "Lobby service packet"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
     },
     {
@@ -766,7 +775,7 @@
       "severity": "High",
       "component": "Handoff approval contract",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows MCP and tray fixture with generated folders and a native release worker",
       "confidence": "high",
       "source": [
         {
@@ -805,17 +814,17 @@
           "end": 1153
         }
       ],
-      "observed_behavior": "MCP signals approval in Studio. The tray also has a generic Run next action, while handoff approval lacks the per-proposal digest used by composition.",
+      "observed_behavior": "The tray skips unapproved REVIEW jobs, including on Run next eligible job. Folder checks bind the task ID, mode, exact request and checklist digest. Studio reviews the actual paths. The tray and native worker check the binding before execution.",
       "expected_behavior": "Define the manual run and reviewed handoff contracts, and bind review to the actual selected payload.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "Operator consent has different scope depending on entry point.",
+      "evidence": "The manual pump did not claim a pending MCP check. Generic approval failed. Mismatching link and request bytes, changing the destination before confirmation, restoring an old proposal after confirmation and changing the checklist all failed without publishing either destination. A fresh approved check produced a verified report. Rust tests check request bytes, mode, ID and missing or wrong approval.",
+      "user_consequence": "The operator can see which folder, checklist and report are being approved. A changed proposal requires another review.",
       "reproduction": "Use inert requests to test implicit generic execution, changed proposals and parity across entry points.",
-      "smallest_repair": "Define the manual run and reviewed handoff contracts, and bind review to the actual selected payload.",
+      "smallest_repair": "Keep the per-task approval specific to the folder request. A manual tray action cannot substitute for review.",
       "required_regression_test": "Use inert requests to test implicit generic execution, changed proposals and parity across entry points.",
       "dependencies": [
         "Handoff approval contract"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -860,7 +869,7 @@
       "severity": "Medium",
       "component": "Composition approval publication",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows publication barrier in the actual queued composition fixture",
       "confidence": "high",
       "source": [
         {
@@ -879,17 +888,17 @@
           "end": 888
         }
       ],
-      "observed_behavior": "The final marker is visible while still being written exclusively. The tray checks existence and may claim before it can read the approval.",
+      "observed_behavior": "Composition and handoff approval is written and flushed to an exclusively created sibling, closed, then moved without replacement. The tray rechecks the digest on claim.",
       "expected_behavior": "Publish the completed marker atomically and recheck approval at claim.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "A genuine approval can race into an apparent task failure without an external effect.",
+      "evidence": "The test paused inside the open approval file, verified that the final name was absent and ran the manual pump. The job remained pending. The published digest was complete, cancellation prevented output, and a separate approved background composition ran and verified its effects.",
+      "user_consequence": "The tray cannot mistake an approval still being written for permission to start.",
       "reproduction": "Use an owned blocked marker publication and assert the worker waits or refuses without effect.",
-      "smallest_repair": "Publish the completed marker atomically and recheck approval at claim.",
+      "smallest_repair": "Keep unpublished markers outside the final name and recheck reviewed bytes at claim.",
       "required_regression_test": "Use an owned blocked marker publication and assert the worker waits or refuses without effect.",
       "dependencies": [
         "Composition approval publication"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -897,7 +906,7 @@
       "severity": "Medium",
       "component": "Handoff evidence projection",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows handoff report substitution and readback fixture",
       "confidence": "high",
       "source": [
         {
@@ -916,17 +925,17 @@
           "end": 703
         }
       ],
-      "observed_behavior": "The displayed report is correlated by ID, verdict and aggregate categories.",
+      "observed_behavior": "The native receipt stores the SHA-256 of the independently verified report bytes. Studio hashes the same open stream it parses before accepting the report. Previous receipts without a digest do not establish current byte identity.",
       "expected_behavior": "Bind the report bytes or a canonical result digest to terminal readback.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "Changed per-file details with the same counts can still display as tied to the verified result. The subsequent rename has a separate readiness check.",
+      "evidence": "A generated report matched its independently calculated SHA-256. Changing README.md to another same-length name preserved aggregate counts but invalidated the report in Studio. Restoring the original bytes restored the match. The MCP projection omitted the private digest value.",
+      "user_consequence": "A report with edited rows can no longer pass as the verified file based on matching totals.",
       "reproduction": "Modify one result while preserving buckets on a disposable report and check refusal to display it as verified.",
-      "smallest_repair": "Bind the report bytes or a canonical result digest to terminal readback.",
+      "smallest_repair": "Retain byte and category checks. A historical receipt alone cannot certify the current report.",
       "required_regression_test": "Modify one result while preserving buckets on a disposable report and check refusal to display it as verified.",
       "dependencies": [
         "Handoff evidence projection"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -934,7 +943,7 @@
       "severity": "Medium",
       "component": "Queue terminal recovery",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows crash fixtures for one and two derived text files. Recovery compared the private preparation records with independent file handles and SHA-256.",
       "confidence": "high",
       "source": [
         {
@@ -948,17 +957,17 @@
           "end": 205
         }
       ],
-      "observed_behavior": "Recovery replaces a running manifest's recorded receipt with interrupted/unknown if publication to history had not occurred.",
+      "observed_behavior": "Restart recovery retains the verified worker history and records each independently checked copy separately from the interrupted task. A busy claim requests scoped Stop and remains for a later recovery pass.",
       "expected_behavior": "Preserve interruption and track independently recoverable effect evidence separately.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "Useful effect evidence can be lost when a supervisor dies between decisions.",
-      "reproduction": "Test interruptions before and after the durable terminal boundary with controlled readback and no replay.",
-      "smallest_repair": "Preserve interruption and track independently recoverable effect evidence separately.",
+      "evidence": "The original staged receipt could be lost. Tests exercise interruption after publication and before terminal history, worker-only and staged receipts, a removed receipt, a torn second line, a second interruption during recovery, legacy data, unavailable files, changed bytes, a same-bytes replacement and exchanged copy proofs. The first restart observation stays immutable. No case authorizes replay.",
+      "user_consequence": "Select an interrupted Compose text task to review the last restart observation. Missing seals or unfinished work still require manual inspection.",
+      "reproduction": "Run tasks/Test-Handoff.ps1 with -CrashComposition or -CrashDuringTerminalMove and a controlled -CrashEffect.",
+      "smallest_repair": "Preserve historical completion, check each supported output from its original identity and bytes, and never replay on restart.",
       "required_regression_test": "Test interruptions before and after the durable terminal boundary with controlled readback and no replay.",
       "dependencies": [
         "Queue terminal recovery"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -966,7 +975,7 @@
       "severity": "Medium",
       "component": "Queue history retention",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Reproduced before repair on Windows and passed the same delayed review case afterwards",
       "confidence": "high",
       "source": [
         {
@@ -980,17 +989,17 @@
           "end": 555
         }
       ],
-      "observed_behavior": "Retention sorts by submission identity rather than terminal publication.",
+      "observed_behavior": "Terminal history is ordered by the terminal manifest write time. Publication preserves the new entry even if timestamps tie. The request ID is a deterministic tie breaker for earlier records.",
       "expected_behavior": "Order retention by terminal publication, preserving compatibility with historical history.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "An old review completed after 100 newer tasks can lose its own terminal result immediately.",
+      "evidence": "The fixture held an early review through 104 later cancellations. Previously its completed entry vanished immediately. It now appears first among 100 results and the unrelated sentinel file survives. Tied legacy write times do not establish exact historical order.",
+      "user_consequence": "A long wait for approval no longer removes a job's result immediately when it finishes.",
       "reproduction": "Delay an inert reviewed task until more recent ones finish and verify its receipt survives.",
-      "smallest_repair": "Order retention by terminal publication, preserving compatibility with historical history.",
+      "smallest_repair": "Retain the latest terminal records independently of the request timestamp.",
       "required_regression_test": "Delay an inert reviewed task until more recent ones finish and verify its receipt survives.",
       "dependencies": [
         "Queue history retention"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1050,7 +1059,7 @@
       "severity": "Medium",
       "component": "Model Console ownership across runtime roots",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows two-root ownership and Stop test passed in one profile and logon session.",
       "confidence": "high",
       "source": [
         {
@@ -1074,17 +1083,17 @@
           "end": 246
         }
       ],
-      "observed_behavior": "Per-root controller identity and global reservation scope differ. A Stop from another root does not see the original Load owner.",
+      "observed_behavior": "Both installations resolve the cooperating Model Console owner and Stop state from the same user profile. The previously suspected cross-root split does not occur in the supported configuration.",
       "expected_behavior": "Unify provider mutation ownership scope without requiring Stop to take the heavy inference slot.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "A different installation can interfere with load and residue handling on the same cooperating provider.",
+      "evidence": "tests/managed_console.py starts two distinct script and runtime roots. The second Watch cannot unload during Load, the second Load cannot submit, and Stop from the other root records intent without waiting for admission.",
+      "user_consequence": "One user can update Studio while an older lease exists. This check covers cooperating clients sharing local state, not redirected profiles or other Windows sessions.",
       "reproduction": "Use two synthetic roots sharing one fixture endpoint. Verify Stop, Load and terminal evidence are bound to the same owner.",
-      "smallest_repair": "Unify provider mutation ownership scope without requiring Stop to take the heavy inference slot.",
+      "smallest_repair": "Keep one owner for a shared profile and test it across distinct installation roots. Preserve the independent Stop path.",
       "required_regression_test": "Use two synthetic roots sharing one fixture endpoint. Verify Stop, Load and terminal evidence are bound to the same owner.",
       "dependencies": [
         "Model Console ownership across runtime roots"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1092,7 +1101,7 @@
       "severity": "Medium",
       "component": "Flow experience provenance",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows exercise with an owned form in tasks/Test-FlowAttribution.ps1",
       "confidence": "high",
       "source": [
         {
@@ -1121,7 +1130,8 @@
       "dependencies": [
         "Flow experience provenance"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "A Goal pins each parsed Flow and its effect-proof digest together. Replacing the next manifest and restoring its bytes during dispatch did not change the selected text. An independent reader matched both executed definitions in the private route memory.",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1129,7 +1139,7 @@
       "severity": "Medium",
       "component": "UI Automation traversal budget",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows exercise with an owned form in tasks/Test-FlowAttribution.ps1",
       "confidence": "high",
       "source": [
         {
@@ -1148,7 +1158,8 @@
       "dependencies": [
         "UI Automation traversal budget"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "The tree walker checks its allowance before fetching another element. A three-node tree scan and direct path both stopped at three returned nodes without taking action. The one-node root control and full enumeration succeeded.",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1200,7 +1211,8 @@
       "dependencies": [
         "Neural training to evaluation integration"
       ],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Training and promotion are closed. A trusted evaluation producer requires its own authorized study.",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1208,7 +1220,7 @@
       "severity": "Medium",
       "component": "Flow and Goal input budgets",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows exercise with an owned form in tasks/Test-FlowAttribution.ps1",
       "confidence": "high",
       "source": [
         {
@@ -1237,7 +1249,8 @@
       "dependencies": [
         "Flow and Goal input budgets"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Size checks and bounded reads use one handle. Individual Goal and Flow files are limited to 2 MiB. A Goal budgets 16 MiB across distinct Flow paths and 32,768 planned steps. Oversized files and a later invalid selector were refused before any earlier effect.",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1245,7 +1258,7 @@
       "severity": "Medium",
       "component": "Model Console benchmark provider",
       "classification": "Confirmed design limitation",
-      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "verification_status": "Windows script and C# integration passed against a generated loopback endpoint. No model was loaded.",
       "confidence": "high",
       "source": [
         {
@@ -1259,17 +1272,17 @@
           "end": 75
         }
       ],
-      "observed_behavior": "The Model Console benchmark starts a separate legacy provider transport outside shared admission.",
+      "observed_behavior": "The legacy Model Console text test now uses shared admission and the same bounded loopback transport as Shared Control. Studio's normal model operations do not run this test.",
       "expected_behavior": "Reuse bounded local provider admission and document the genuine benchmark workload.",
-      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
-      "user_consequence": "Benchmark work can compete with managed provider operations. This path does not send game screenshots.",
+      "evidence": "tests/shared_provider.py runs tools/Benchmark-ReflexQwen.ps1 under contention, completion, model refusal and Stop. A held slot produced no HTTP requests. An interrupted provider response kept the unresolved hold.",
+      "user_consequence": "The panel distinguishes a busy provider, unsuccessful replies and unscored work. The managed timing boundary differs from the direct HTTP benchmark.",
       "reproduction": "Run exclusively against a synthetic endpoint and prove a competing slot refuses before submission.",
-      "smallest_repair": "Reuse bounded local provider admission and document the genuine benchmark workload.",
+      "smallest_repair": "Compare only matching task, transport and configuration. Keep unfinished provider submissions blocked until their own completion is established.",
       "required_regression_test": "Run exclusively against a synthetic endpoint and prove a competing slot refuses before submission.",
       "dependencies": [
         "Model Console benchmark provider"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1277,7 +1290,7 @@
       "severity": "High",
       "component": "Legacy Shared Control action identity",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source; no input or game session exercised",
+      "verification_status": "Windows fixture with two real, hidden windows on one thread and an inert sink. No game, model or input dispatch.",
       "confidence": "high",
       "source": [
         {"file": "tools/ReflexCore-SharedControl.cs", "start": 795, "end": 812},
@@ -1285,15 +1298,15 @@
         {"file": "tools/ReflexCore-SharedControl.cs", "start": 1205, "end": 1238},
         {"file": "tools/ReflexCore-SharedControl.cs", "start": 1660, "end": 1694}
       ],
-      "observed_behavior": "The input gate identifies the foreground game by executable basename. The dispatch path does not carry the capture's window generation and owned server/session identity.",
+      "observed_behavior": "The former name-only check has been replaced by a private selection carried from Studio through capture and dispatch. A stale selection revokes access.",
       "expected_behavior": "Dispatch requires the same eligible local window and session as the applicable observation and authorization.",
-      "evidence": "Navigation, plant and playback check the shared foreground predicate independently. None of those calls passes the observation identity to that predicate.",
-      "user_consequence": "Switching between two game clients can apply a stale decision to the wrong one.",
-      "reproduction": "Use two harmless owned windows and a synchronized foreground switch before a synthetic input sink.",
-      "smallest_repair": "Hold one owned client/session witness through capture, intent and dispatch, and fail closed on changed identity.",
+      "evidence": "The worker published a selection for an owned loopback socket. Two stable checks reached the inert sink. Thirty invalid cases were refused, including switching windows during validation. Wrong thread and PID, stale owner lifetime, expired status, pending requests and Stop were refused separately. LAN preserved ordinary linking without input authority.",
+      "user_consequence": "The selected practice client must remain eligible. Changing the session requires reopening the tool.",
+      "reproduction": "Run tasks/Test-PracticeTarget.ps1 in Windows PowerShell. No game client is needed.",
+      "smallest_repair": "Keep one bound target through review, observation and dispatch. Never infer ownership from an executable name.",
       "required_regression_test": "Assert zero input dispatch after a window or session replacement and allow the unchanged fixture.",
       "dependencies": ["Legacy game capture", "Foreground input guard"],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
     },
     {
@@ -1301,7 +1314,7 @@
       "severity": "Medium",
       "component": "Bridge usage measurement",
       "classification": "Confirmed defect",
-      "verification_status": "confirmed by source and installed client schema; live attribution unavailable",
+      "verification_status": "Windows offline App Server fixture and managed event tests",
       "confidence": "high",
       "source": [
         {"file": "tools/Read-DevUsage.ps1", "start": 93, "end": 105},
@@ -1316,7 +1329,8 @@
       "smallest_repair": "Separate optional measurement from essential receipts. Refresh only through the opt-in boundary and persist exact sample time and scope.",
       "required_regression_test": "Count process starts, requests and writes with default OFF, ON, and disable during a delayed response. Verify managed receipts survive unavailable usage.",
       "dependencies": ["Managed App Server lifecycle", "Shared usage enablement"],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Cached reads stay local. The default-off preference gates explicit refresh, matched turn token totals and a bounded sample after the terminal receipt. Two test worktrees verified disabled and malformed preferences, sample times, missing notifications, a failed read, duplicate collector refusal and revocation across disable and re-enable. No live account or savings comparison was used.",
       "audited_revision": "ff0af3ee346ed9a3147719f046581f6dfb1bf3f0"
     },
     {
@@ -1324,7 +1338,7 @@
       "severity": "Medium",
       "component": "Legacy Focused loopback fixture reliability",
       "classification": "Confirmed defect",
-      "verification_status": "intermittent Windows CI failure observed; timing phase and cause unresolved",
+      "verification_status": "Windows tests recorded process startup, catalog and generation receipt, cancellation, exit and readback. The original hosted timeout has no per-phase timestamps.",
       "confidence": "high",
       "source": [
         {"file": "src/world/tracking/reconcile/planning/focused.rs", "start": 340, "end": 450},
@@ -1339,71 +1353,74 @@
       "smallest_repair": "Add test-only phase evidence and bounded mock shutdown. Replace timing assumptions with witnessed fixture boundaries where practical while preserving production limits and cancellation.",
       "required_regression_test": "Distinguish known child startup delay, stalled response and cancellation after the mock observes request receipt. Verify output and redirect bounds remain exercised.",
       "dependencies": ["Windows PowerShell transport fixture", "Focused reliability qualification"],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "Normal and contended test schedules distinguished a child delayed before HTTP from a witnessed response stall and cancellation after receipt. The controlled mock observed client closure and bounded its own lifetime. Production deadlines and retry policy are unchanged.",
       "audited_revision": "ad8b2ccd06919286afdc084e6178d57b6f6d4044"
     },
     {
       "id": "RC-AUD-036",
       "severity": "High",
-      "component": "Public CS 1.6 distribution",
-      "classification": "Confirmed defect",
-      "verification_status": "Published asset and source inspected. Replacement package pending clean client acceptance.",
+      "component": "CS 1.6 clean-machine add-on qualification",
+      "classification": "Qualification gap",
+      "verification_status": "The Preview 4 add-on and dependency inventory are public. A new-machine end-to-end installation remains unverified.",
       "confidence": "high",
       "source": [
         {"file": "packaging/Build-WindowsRelease.ps1", "start": 29, "end": 64},
         {"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 46, "end": 92}
       ],
-      "observed_behavior": "Windows Preview 3 includes the local lobby tools without a reproducible installation for the required HLDS, AMXX, pinned movement adapter and routes.",
+      "observed_behavior": "Preview 3 lacked a standalone package. The Preview 4 release supplies ReflexCore-CS16-Integration-Setup-win-x64.exe and CS16-INTEGRATION-INVENTORY.json.",
       "expected_behavior": "A new user can prepare a supported owned local match with the public installers and legitimate Valve files.",
-      "evidence": "The original public archive was downloaded and matched its published SHA-256. A fresh official SteamCMD app 90 source provided the supported Dust II BSP. The first corrected installer candidates stopped on dependency or archive overlap checks before selecting a profile.",
-      "user_consequence": "A clean download cannot start the demonstrated product workflow without separately prepared files.",
-      "reproduction": "Start with the published Windows package in a clean Windows profile and choose Start local teammate.",
-      "smallest_repair": "Provision the pinned server extensions and prebuilt ReflexCore artifacts in a dedicated practice directory. Read back the selected profile before starting the game.",
-      "required_regression_test": "Run the actual public-facing installers in a clean Windows environment, verify module loading and join the same server with a licensed client. Verify repair, rollback and uninstall.",
+      "evidence": "Release v0.7.1-alpha.2-windows.4 lists the add-on with SHA-256 45bb43ba03c26f58b5164bcd269598462854d1f55d8326c6574ab89a43a1e6e7. The operator's existing sandbox accepts a direct join. Clean installation on another PC has a different acceptance boundary.",
+      "user_consequence": "Setup on a fresh machine may still encounter dependency or compatibility issues.",
+      "reproduction": "Use the matching published Windows and add-on packages on a clean supported test machine.",
+      "smallest_repair": "Verify the published pair on a fresh profile before widening compatibility claims.",
+      "required_regression_test": "Use the published installers in a clean Windows environment. Verify loading, supported normal admission, repair, rollback and uninstall without accessing personal accounts.",
       "dependencies": ["Valve app 90", "Licensed client app 10", "AMX Mod X", "Metamod", "YaPB"],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Distribution qualification. Use a clean Windows profile for the published integration before widening compatibility claims.",
       "audited_revision": "5b1d7686cfc74b8136866060ad5649db838b06a4"
     },
     {
       "id": "RC-AUD-037",
       "severity": "Medium",
-      "component": "GoldSrc F8 quick join",
-      "classification": "Runtime hypothesis",
-      "verification_status": "Operator reproduced physical F8 failure in the main menu. Client input boundary still unverified.",
+      "component": "Optional F8 quick join in client menus",
+      "classification": "Client-specific compatibility",
+      "verification_status": "The supported path is Join Studio server or Copy join command. Confirm physical F8 in each supported client separately.",
       "confidence": "high",
       "source": [{"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 231, "end": 300}],
-      "observed_behavior": "The selected client's quick-join binding and server endpoint can be configured, but the operator cannot join through physical F8 before a match.",
+      "observed_behavior": "Some clients ignore gameplay bindings while the main menu is open. The Studio direct join path is independent of F8.",
       "expected_behavior": "An action available before a match joins the current verified Studio server and shows the confirmed result.",
       "evidence": "Operator report and independent local Join fixture. The fixture establishes the offer, ordinary restart and exact endpoint ownership workflow only.",
       "user_consequence": "The first connection can require switching back to Studio even when the game bind has been saved.",
       "reproduction": "Launch the selected client at its main menu, start an owned Studio server and press physical F8 in the game.",
-      "smallest_repair": "When the client ignores gameplay binds in its menu, expose an explicit verified Join action in Studio.",
+      "smallest_repair": "Keep the direct connection path available in Studio. Treat the optional key as client-specific.",
       "required_regression_test": "Record physical input, matching client identity and actual destination before and after the Join action.",
       "dependencies": ["Selected client", "Quick-join endpoint", "Studio server"],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Client-specific shortcut. Direct join is available even when a menu ignores the optional key.",
       "audited_revision": "5b1d7686cfc74b8136866060ad5649db838b06a4"
     },
     {
       "id": "RC-AUD-039",
       "severity": "Critical",
-      "component": "Preview 4 managed GoldSrc startup",
+      "component": "Private practice startup and direct join",
       "classification": "Confirmed defect",
-      "verification_status": "Installed Studio reproduced the assertion and confirmed the conflicting loaded provider. The same canonical path reached a live round and released its port after restoring the official signed provider registration. Startup beside the running selected client and actual client admission remain open.",
+      "verification_status": "Resolved for the installed local sandbox. The operator confirmed startup and direct client admission.",
       "confidence": "high",
       "source": [
         {"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 46, "end": 236},
         {"file": "tools/ReflexCore-CS16LobbyService.ps1", "start": 369, "end": 479},
         {"file": "packaging/cs16/Install-CS16Integration.ps1", "start": 358, "end": 430}
       ],
-      "observed_behavior": "HLDS can create the listener and load the game modules before Steam initialization fails. A filesystem shutdown assertion may leave the server stopped at a dialog.",
-      "expected_behavior": "Studio exposes Join and dependent development actions only after GoldSrc initializes and starts a round. A fatal owned process or dialog produces an actionable failure and scoped cleanup.",
-      "evidence": "Operator startup failed after map and navigation initialization. The pinned Steam libraries matched the official source. Stock Valve HLDS reproduced the shutdown assertion. With Steam running, the exact aeb13b2 managed build started from Studio, admitted the ordinary and Sandboxie clients, and logged a Reflex kill against an active YaPB opponent. Scoped Stop ended all three processes. A2S still timed out and the Sandboxie camera was never selected in that run. On installed Studio b383fd5, HLDS failed with a stale third-party provider registration and started after official Steam refreshed its registration. This is a recovery observation. An independent module readback after Steam closed confirmed HLDS loaded the official desktop Steam DLL. All three canonical runs reported the same CRC warnings. The failed child still held the private port after Studio reported exit code -1. Its later exit was observed; the termination mechanism and exact loaded provider of the failed child were not established. A later run of the same installed build ended with exit code -1 roughly 17.6 seconds after session creation. The engine reported the same CRCs, loaded YaPB and started navigation. The startup marker and Round_Start were absent. A third-party runtime trace was updated at the reported failure and the current 32-bit Steam registration pointed to the configured client folder. A later installed da38e16 reproduction identified an unsigned steamclient.dll actually loaded from the selected game folder and independently observed the Microsoft Visual C++ Runtime Library filesystem_stdio.dll assertion at line 84 (!m_bMounted). Signed SteamCMD bootstrap and anonymous login did not change the DLL location. Restoring only the Windows technical library location to the existing signed Valve installation let the same Studio button, server files, map and modules reach Round_Start. Both paths confirmed scoped cleanup.",
-      "user_consequence": "Studio can offer a lobby which never admits the game client. The release is blocked until the full product path is qualified.",
-      "reproduction": "Start the exact managed HLDS from Studio and compare cold starts with Steam running and closed. Keep A2S separate from actual admission.",
-      "smallest_repair": "Seal the Valve server configuration and Steam runtime identities. Require fresh engine and round witnesses, detect fatal initialization and owned dialogs, and confirm the owned process and its UDP listener are gone before reporting termination. After a Steam diagnostic or exit code -1 during startup, read the current registry path and explain the supported recovery for a conflicting selected client.",
-      "required_regression_test": "Reject a fatal record after module markers, reject an owned error dialog, and verify post-failure guidance for configured-client, desktop Steam and unreadable registrations. Confirm scoped cleanup and refuse a terminal stop while UDP still reports the old owner. Independently verify repeated installed starts and real joins.",
+      "observed_behavior": "The installed private profile starts a playable server and the operator can join it.",
+      "expected_behavior": "Allow ordinary play through a direct connection after owned server readiness.",
+      "evidence": "PR #122 delivered the isolated profile. At 1913841 the ten controlled starts yielded eight ready states, two deliberate cancellations and ten verified cleanups. The #129 candidate reached a round with a client already open. The operator independently confirmed direct join. Browser discovery has its own scope in RC-AUD-046.",
+      "user_consequence": "Use Join Studio server or the displayed connection command. Optional discovery and Dev test features are independent.",
+      "reproduction": "Only reopen for a newly reported failure on an identified supported configuration.",
+      "smallest_repair": "Preserve isolation, readiness checks and owned cleanup.",
+      "required_regression_test": "For a changed launch path, check readiness, admission and owned cleanup independently.",
       "dependencies": ["Valve app 90", "Steam runtime", "Studio local lobby worker"],
-      "repair_status": "open",
+      "repair_status": "fixed",
       "audited_revision": "bacd0a0e87ca6ab52f55a70a53bb19a98980ecb0"
     },
     {
@@ -1422,7 +1439,8 @@
       "smallest_repair": "Keep session-bound intent separately from the active life, with explicit disable and independent scope checks.",
       "required_regression_test": "Verify real F9, death, respawn, manual override and disconnect against the same and changed userid.",
       "dependencies": ["Studio player consent", "GoldSrc CmdStart/CmdEnd", "Movement adapter"],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Manual reset is the conservative control policy. No automatic reactivation after a life change.",
       "audited_revision": "5b1d7686cfc74b8136866060ad5649db838b06a4"
     },
     {
@@ -1444,7 +1462,8 @@
       "smallest_repair": "Measure separate load and inference phases on the chosen installed model. Retain the deadline and require trustworthy provider termination evidence before releasing an unresolved reservation.",
       "required_regression_test": "Compare bounded cold and warm attempts across supported hardware. Verify foreground ownership, terminal completion, and reservation refusal after an unacknowledged client disconnect.",
       "dependencies": ["Installed Ollama", "Focused native loopback transport", "Shared model reservation"],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Local hardware and provider limit. Preserve the observed timeout and uncertain completion. The witnessed console recovery path does not prove a separate Focused request completed.",
       "audited_revision": "58d03af329b3fd482b5bcd98c7460a45b29eaafd"
     },
     {
@@ -1530,7 +1549,7 @@
       "severity": "Low",
       "component": "ReflexVision desktop refresh fixture availability",
       "classification": "Confirmed intermittent fixture failure",
-      "verification_status": "One original release failure. Five release runs then passed with one bounded fresh-sample recovery in two runs. A separate producer trace measured source-side timestamp leads in four of 12 verified resize trials.",
+      "verification_status": "The installed Windows visual fixture at de87115 confirmed the new geometry, one World State refresh, foreground preservation and retirement. The Rust regression rejected future timestamps and accepted a valid successor.",
       "confidence": "high",
       "source": [
         {
@@ -1556,7 +1575,8 @@
         "Owned desktop fixture",
         "World State freshness"
       ],
-      "repair_status": "open",
+      "repair_status": "fixed",
+      "repair_evidence": "The existing freshness gate refuses a bad sample without advancing the accepted generation. A fixture can repaint once after an ordering or timestamp refusal inside its original deadline. Retain the earlier refusals and unresolved WGC timestamp origin separately.",
       "audited_revision": "e7496b7a7a24a0e05eef89e86ebf10bf928dcc39"
     },
     {
@@ -1624,15 +1644,16 @@
         "AMXX actor and spectator status",
         "Sandboxie window identity"
       ],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Optional Dev test defect. Ordinary play remains available. The admission candidate still requires installed graphical qualification.",
       "audited_revision": "b383fd52204208cf31d6500876cd018990a87f27"
     },
     {
       "id": "RC-AUD-046",
       "severity": "Medium",
-      "component": "Private HLDS Favorites query availability",
+      "component": "Optional Favorites and LAN discovery",
       "classification": "Confirmed query failure",
-      "verification_status": "A running installed lobby timed out on both A2S_INFO and the legacy GoldSrc details query. Native Favorites display remains unverified.",
+      "verification_status": "Direct play works. Native server browser visibility has separate acceptance. The observed LAN list was empty and Favorites remains unverified.",
       "confidence": "high",
       "source": [
         {
@@ -1641,9 +1662,9 @@
           "end": 310
         }
       ],
-      "observed_behavior": "The current Favorites file already holds the intended private endpoint. The ready engine owns that endpoint but did not answer either query.",
+      "observed_behavior": "A saved endpoint and a playable server did not establish browser visibility. The tested local engine did not answer either information query.",
       "expected_behavior": "Keep the private endpoint stable and verify the persisted entry, native browser display and actual connection independently.",
-      "evidence": "Installed Studio reported a live round at 127.0.0.1:27164 with official Steam running. Windows confirmed ownership of the UDP listener. Both information queries timed out. The older ReHLDS build 4419 answered A2S, while managed Valve build 10210 repeatedly timed out. Both used the same private address, port, sv_lan and -nomaster. The engine differs, and the original root cause of the missing response remains unverified.",
+      "evidence": "Installed Studio reported a live round at 127.0.0.1:27164 with official Steam running. Windows confirmed ownership of the UDP listener. Both information queries timed out. The older ReHLDS build 4419 answered A2S, while managed Valve build 10210 repeatedly timed out. Both used the same private address, port, sv_lan and -nomaster. The engine differs, and the original root cause of the missing response remains unverified. The next installed test host had only a Public Wi-Fi profile. Trusted LAN advertising and in-game LAN acceptance remain pending. On installed 1913841 the engine owned 127.0.0.1:27164 during the ordinary and 1v1 tests. Native A2S_INFO timed out from two loopback source addresses in the ordinary lobby and at both ends of the 1v1 soak. In a separate ordinary lobby, the same UDP socket received all three native GoldSrc ping acknowledgements from the owned endpoint. All three interleaved A2S_INFO requests timed out. This establishes bidirectional loopback traffic for the engine ping and leaves the information-query failure unresolved. Studio refused LAN startup on a Windows Public network before binding a server. In the later trusted LAN trial for PR #129, the isolated HLDS reached a round and returned an engine ping from the selected private interface. A2S_INFO timed out and the real client LAN list stayed empty after Refresh. The startup correction was deployed independently of discovery. See https://github.com/triple6xseven/ReflexCore/pull/129.",
       "user_consequence": "A saved local server may be unavailable from Favorites even when Studio reports a live lobby.",
       "reproduction": "Start the private lobby with official desktop Steam, read the matching Favorites entry, send standard information queries to the bound port, and check the native client Favorites list separately.",
       "smallest_repair": "Establish which difference suppresses query replies on the managed build before changing addressing or launch configuration.",
@@ -1652,7 +1673,8 @@
         "Valve HLDS information queries",
         "GoldSrc server browser"
       ],
-      "repair_status": "open",
+      "repair_status": "tracked",
+      "current_scope": "Optional server discovery defect. Direct join works independently. A real Favorites and LAN browser check remains outstanding.",
       "audited_revision": "b383fd52204208cf31d6500876cd018990a87f27"
     },
     {
@@ -1688,6 +1710,90 @@
       ],
       "repair_status": "fixed",
       "audited_revision": "b49bd7a2b6748d6ae6540d401f0eabe625d00277"
+    },
+    {
+      "id": "RC-AUD-048",
+      "severity": "Medium",
+      "component": "Studio image matching cancellation and vector retention",
+      "classification": "Confirmed defect",
+      "verification_status": "Reproduced with a registered Studio assembly, owned receipts and the pinned local pair. A deterministic journal test covers cancellation during serialization. A full WinML hang is not required for either reproduction.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "ui/StudioWindow.cs",
+          "start": 220,
+          "end": 221
+        },
+        {
+          "file": "ui/BrowserMediaSubjects.cs",
+          "start": 194,
+          "end": 295
+        },
+        {
+          "file": "src/browser_media/journal.rs",
+          "start": 91,
+          "end": 101
+        }
+      ],
+      "observed_behavior": "The header Stop callback ran during a local comparison but the result was presented and the opt-in vector cache changed. The cancellation check before saving also preceded serialization, encryption and sync.",
+      "expected_behavior": "Route Stop to the active comparison and suppress late results. Order a recognized cancellation against the atomic cache commit. Report uncertain worker exit separately.",
+      "evidence": "On Windows with an isolated profile, Stop was clicked at 152 ms while the exact owned rank process was live. A match appeared and the cache changed. The original 13 inputs and queue were unchanged. A serializer that signalled owner loss also published a new cache on the original journal path.",
+      "user_consequence": "A stopped task could continue work and retain vectors despite the stop request.",
+      "reproduction": "Run the header Stop test in Test-MediaSubjects with a separately provisioned model and the journal regression against the former save path.",
+      "smallest_repair": "Propagate header Stop, guard the commit boundary, check cancellation during file verification and confirm the exact worker exit.",
+      "required_regression_test": "Compare header Stop with local cancellation, selection invalidation and owner loss. Require no late rows, unchanged pre-existing cache, no new cache and a successful subsequent request.",
+      "dependencies": [
+        "Supervisor stop",
+        "Queue identities",
+        "Protected local cache",
+        "One-shot Windows ML worker"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "be1d6710eb5d237edee473a4268dbc435a2f3de0"
+    },
+    {
+      "id": "RC-AUD-049",
+      "severity": "Medium",
+      "component": "World State RVF1 frame acceptance",
+      "classification": "Confirmed defect",
+      "verification_status": "Five input-validation failures reproduced with independent packet bytes and controlled time on Windows.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world/visual.rs",
+          "start": 93,
+          "end": 135
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 148,
+          "end": 196
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 260,
+          "end": 271
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 306,
+          "end": 338
+        }
+      ],
+      "observed_behavior": "The Rust consumer could accept a change of size in one generation, out-of-range identifiers, a heartbeat that invented a frame sequence and a frame after an unsupported source. Checking time only after payload processing missed a future timestamp at the header.",
+      "expected_behavior": "Reject inconsistent RVF1 transitions, retain terminal state, enforce original capture time and recheck the selected sample when independent verification finishes.",
+      "evidence": "Five of ten tests failed on the audited reader with new synthetic inputs. Those sequences were deliberately constructed. Real producer faults are unestablished.",
+      "user_consequence": "An owned diagnostic could treat invalid pixels as a current signal to refresh World State. This consumer cannot authorize an action.",
+      "reproduction": "Exercise rvf1_tests against the audited reader. Include an 8 to 9 pixel width change after a heartbeat, a header observed at 14 for capture 15 before a read completed at 17, and a frame after status 4.",
+      "smallest_repair": "Keep RVF1. Validate signed bounds, header time, geometry and signal progression in the existing reader. Bind the independent observation to the original source, World State session and deadline.",
+      "required_regression_test": "Run the visual and World State tests plus owned resize, marker and discrepancy diagnostics. Preserve RC-AUD-043 separately.",
+      "dependencies": [
+        "RVF1",
+        "Windows Graphics Capture",
+        "Owned World State observation"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "a2705bff42b6d16bbc24ac861e29c60689c88b01"
     }
   ]
 }

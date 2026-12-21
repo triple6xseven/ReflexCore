@@ -25,13 +25,13 @@ namespace ReflexCore.SharedControl
             return http;
         }
 
-        static Process Reserve(string root,string model,CancellationToken stop)
+        static Process Reserve(string root,string model,string owner,CancellationToken stop)
         {
             if(!System.Text.RegularExpressions.Regex.IsMatch(model,@"\A[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}\z"))
                 throw new InvalidOperationException("Invalid local model name");
             stop.ThrowIfCancellationRequested();
             var info=new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),
-                "neural-campaign shared-pipe shared-control "+model) {
+                "neural-campaign shared-pipe "+owner+" "+model) {
                 WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardInput=true,RedirectStandardOutput=true
             };
@@ -132,16 +132,40 @@ namespace ReflexCore.SharedControl
         public static Dictionary<string,object> Generate(
             string root,string model,string body,Uri endpoint,TimeSpan timeout,CancellationToken stop)
         {
+            return GenerateLocal(root,model,body,endpoint,timeout,stop,"shared-control");
+        }
+
+        public static Dictionary<string,object> Benchmark(
+            string root,string model,string body,Uri endpoint,TimeSpan timeout,DateTime stopBaseline)
+        {
+            var signal=Path.Combine(root,"data","bridge","global-stop.signal");
+            using(var stop=new CancellationTokenSource()) {
+                Action check=delegate {
+                    try {
+                        if(File.GetLastWriteTimeUtc(signal)<=stopBaseline)return;
+                    } catch(IOException) { }
+                    catch(UnauthorizedAccessException) { }
+                    try { stop.Cancel(); } catch(ObjectDisposedException) { }
+                };
+                check();
+                using(var poll=new Timer(_=>check(),null,100,100))
+                    return GenerateLocal(root,model,body,endpoint,timeout,stop.Token,"benchmark");
+            }
+        }
+
+        static Dictionary<string,object> GenerateLocal(
+            string root,string model,string body,Uri endpoint,TimeSpan timeout,CancellationToken stop,string owner)
+        {
             ValidateEndpoint(endpoint);
             if(String.IsNullOrEmpty(body) || Encoding.UTF8.GetByteCount(body)>3*1024*1024)
                 throw new ArgumentException("Local Ollama request size rejected");
             using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop)) {
                 deadline.CancelAfter(timeout);
                 var token=deadline.Token;
-                var worker=Reserve(root,model,token);
+                var worker=Reserve(root,model,owner,token);
                 bool ended=true;
                 try {
-                    var leases=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    var leases=Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"),
                         "ReflexCore","provider-leases");
                     Directory.CreateDirectory(leases);
                     using(var lease=new FileStream(Path.Combine(leases,"ollama-"+endpoint.Port+".lock"),

@@ -180,8 +180,61 @@ enum Boundary {
     Terminal,
 }
 
+// Present only for approved queue jobs. Keep identifiers and paths out of
+// the receipt. Each seal commits to one slot in this exact attempt.
+struct QueueEvidence {
+    progress: PathBuf,
+    attempt: String,
+    digest: String,
+    spent: std::fs::File,
+}
+
+impl QueueEvidence {
+    // Persist the intended identity before the rename. A prepared copy is
+    // never counted as published. Recovery must inspect the destination.
+    fn prepare(&self, file: &std::fs::File, ordinal: u8, bytes: &[u8]) -> Result<()> {
+        let seal = self
+            .seal(file, ordinal, bytes)
+            .unwrap_or_else(|| "-".into());
+        let mut marker = &self.spent;
+        writeln!(
+            marker,
+            "out1 {} {} {ordinal} {seal}",
+            self.attempt, self.digest
+        )?;
+        marker.sync_all()?;
+        Ok(())
+    }
+
+    fn seal(&self, file: &std::fs::File, ordinal: u8, bytes: &[u8]) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        use std::os::windows::fs::MetadataExt;
+
+        let (volume, id) = local_files::file_identity(file).ok()?.parts();
+        let birth = file.metadata().ok()?.creation_time();
+        if id == [0; 16] || birth == 0 {
+            return None;
+        }
+        let prefix = format!(
+            "reflexcore.output.v1\n{}\n{}\n{ordinal}\n",
+            self.digest, self.attempt
+        );
+        let object = Sha256::new()
+            .chain_update(prefix.as_bytes())
+            .chain_update(volume.to_le_bytes())
+            .chain_update(id)
+            .chain_update(birth.to_le_bytes())
+            .finalize();
+        let content = Sha256::new()
+            .chain_update(object)
+            .chain_update(bytes)
+            .finalize();
+        Some(format!("{object:x}{content:x}"))
+    }
+}
+
 pub(crate) struct Plan {
-    progress: Option<(PathBuf, String)>,
+    queue: Option<QueueEvidence>,
     graph: &'static [Step],
     second: Option<(PathBuf, String)>,
     stop_path: PathBuf,
@@ -209,11 +262,12 @@ impl Plan {
         self.boundary(Boundary::EditorAction, 0)
     }
     fn progress(&self, index: usize) -> Result<()> {
-        if let Some((path, attempt)) = &self.progress {
+        if let Some(queue) = &self.queue {
+            let path = &queue.progress;
             let tmp = path.with_extension("progress.tmp");
             std::fs::write(
                 &tmp,
-                format!("{}\n{}\n{}", attempt, index + 1, self.graph[index].id),
+                format!("{}\n{}\n{}", queue.attempt, index + 1, self.graph[index].id),
             )?;
             std::fs::rename(tmp, path)?;
         }
@@ -301,6 +355,10 @@ impl Plan {
         before_publish: impl FnOnce() -> Result<()>,
     ) -> Result<String> {
         self.verify_output(index, &writer.path, identity, expected)?;
+        if let Some(queue) = &self.queue {
+            queue.prepare(&writer.file, self.published.get() + 1, expected.as_bytes())?;
+            self.check(index)?;
+        }
         before_publish()?;
         self.boundary(Boundary::Publish, index)?;
         writer.publish(destination).map_err(|_| "Exclusive publication failed")?;
@@ -314,7 +372,7 @@ impl Plan {
     #[cfg(feature = "composition-benchmark")]
     fn manual_benchmark(&self) -> bool {
         self.adapter == Adapter::Winforms
-            && self.progress.is_none()
+            && self.queue.is_none()
             && self.second.is_some()
             && std::env::var_os("REFLEXCORE_COMPOSITION_BENCH").as_deref() == Some(std::ffi::OsStr::new("manual"))
     }
@@ -402,7 +460,7 @@ fn check_stop_since(path: &Path, started: std::time::SystemTime) -> Result<()> {
     }
 }
 
-pub(crate) fn check_owned_copy_stop(started: std::time::SystemTime) -> Result<()> {
+pub(crate) fn check_global_stop_since(started: std::time::SystemTime) -> Result<()> {
     check_stop_since(Path::new("data/bridge/global-stop.signal"), started)
 }
 
@@ -445,7 +503,7 @@ pub(crate) fn execute_owned_copy(
     }
     let binding = saved_text::bind(saved_text::ID, 1, adapter, true)?;
     let plan = Plan {
-        progress: None,
+        queue: None,
         graph: &GRAPH,
         second: None,
         stop_path: "data/bridge/global-stop.signal".into(),
@@ -586,13 +644,19 @@ pub(crate) fn claimed() -> Result<()> {
     }
     args.extend(["--create", "--verify", "--consume", "--derive", "--publish"].map(str::to_owned));
     task_integrity::check_cancel()?;
-    let _spent = OpenOptions::new()
+    let spent = OpenOptions::new()
         .create_new(true)
         .write(true)
         .share_mode(0)
         .open(running.join(format!("{id}.spent")))
         .map_err(|_| "Attempt already consumed")?;
-    execute(&args, Some(&claim))
+    // Recovery may have retired the manifest while this worker was
+    // waiting for the marker. Never start the editor from a stale claim.
+    if private_bytes(&running.join(format!("{id}.job")), 256)? != manifest {
+        return Err("Claim no longer active".into());
+    }
+    task_integrity::check_cancel()?;
+    execute(&args, Some((&claim, spent)))
 }
 pub(crate) fn run(args: &[String]) -> Result<()> {
     if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
@@ -600,7 +664,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     }
     execute(args, None)
 }
-fn execute(args: &[String], claim: Option<&Claim>) -> Result<()> {
+fn execute(args: &[String], request: Option<(&Claim, std::fs::File)>) -> Result<()> {
     let [app, output, suffix, flags @ ..] = args else {
         return Err("Expected editor, output, suffix and permissions".into());
     };
@@ -653,12 +717,13 @@ fn execute(args: &[String], claim: Option<&Claim>) -> Result<()> {
     } else {
         None
     };
+    let claim = request.as_ref().map(|(claim, _)| *claim);
     let plan = Plan {
-        progress: claim.map(|c| {
-            (
-                PathBuf::from(format!("data/bridge/running/{}.progress", c.task)),
-                c.attempt.clone(),
-            )
+        queue: request.map(|(c, spent)| QueueEvidence {
+            progress: PathBuf::from(format!("data/bridge/running/{}.progress", c.task)),
+            attempt: c.attempt.clone(),
+            digest: c.digest.clone(),
+            spent,
         }),
         graph,
         second,
@@ -794,7 +859,7 @@ mod tests {
                 std::fs::write(root.join("saved.txt"), "source").unwrap();
                 let (scope, output) = local_files::target(&root.join("result.txt")).unwrap();
                 let plan = Plan {
-                    progress: None, graph: &GRAPH, second: None, stop_path: root.join("stop"),
+                    queue: None, graph: &GRAPH, second: None, stop_path: root.join("stop"),
                     published: 0.into(), probe: None,
                     binding: saved_text::bind(saved_text::ID, 1, Adapter::Winforms, true).unwrap(),
                     adapter: Adapter::Winforms, grants: 31, deadline: Instant::now() + Duration::from_secs(30),
@@ -839,6 +904,14 @@ mod tests {
     fn abrupt_composition_exit() {
         use Boundary::*;
         const NAME: &str = "skill_registry::composition::tests::abrupt_composition_exit";
+        fn evidence(root: &Path, run: &str, spent: std::fs::File) -> QueueEvidence {
+            QueueEvidence {
+                progress: root.join("attempt.progress"),
+                attempt: run.to_owned(),
+                digest: "a".repeat(64),
+                spent,
+            }
+        }
         if let Ok(run) = std::env::var("REFLEX_TEST_CRASH_RUN") {
             let root = saved_text::winforms_folder(&run).unwrap();
             let (scope, output) = local_files::target(&root.join("first.txt")).unwrap();
@@ -846,7 +919,11 @@ mod tests {
             let seen = std::cell::Cell::new(0);
             let second = root.join("second.txt");
             let plan = Plan {
-                progress: None,
+                queue: Some(evidence(
+                    &root,
+                    &run,
+                    std::fs::File::create_new(root.join("attempt.spent")).unwrap(),
+                )),
                 graph: &CHAIN,
                 second: Some((second, "B".into())),
                 stop_path: root.join("stop"),
@@ -882,6 +959,7 @@ mod tests {
             ("EditorAction", 0),
             ("SourceVerified", 0),
             ("StageWrite", 0),
+            ("Publish", 0),
             ("Published", 1),
             ("SecondPublish", 1),
             ("Terminal", 2),
@@ -901,6 +979,17 @@ mod tests {
                 status.code(),
                 Some(if stage == "Recovery" { 0 } else { 73 })
             );
+            // The marker must survive an abrupt process exit. Preparation
+            // can precede publication, including for the second output.
+            let marker = root.join("attempt.spent");
+            let log = std::fs::read_to_string(&marker).unwrap();
+            let rows: Vec<_> = log.lines().collect();
+            let prepared_count = match stage {
+                "Publish" | "SecondPublish" => count + 1,
+                _ => count,
+            };
+            assert_eq!(rows.len(), prepared_count);
+            let record = evidence(&root, &run, std::fs::File::open(&marker).unwrap());
             for (index, (name, expected)) in [("first.txt", "sourceA"), ("second.txt", "sourceAB")]
                 .iter()
                 .enumerate()
@@ -908,9 +997,17 @@ mod tests {
                 let p = root.join(name);
                 assert_eq!(p.exists(), index < count);
                 if p.exists() {
-                    assert_eq!(std::fs::read_to_string(p).unwrap(), *expected);
+                    assert_eq!(std::fs::read_to_string(&p).unwrap(), *expected);
+                    let ordinal = (index + 1) as u8;
+                    let file = std::fs::File::open(&p).unwrap();
+                    let seal = record.seal(&file, ordinal, expected.as_bytes()).unwrap();
+                    assert_eq!(
+                        rows[index],
+                        format!("out1 {run} {} {ordinal} {seal}", record.digest)
+                    );
                 }
             }
+            drop(record);
             // This uniquely created directory contains only this test's fixtures.
             std::fs::remove_dir_all(root).unwrap();
         }
@@ -938,7 +1035,7 @@ mod tests {
             let (scope, path) = local_files::target(&output).unwrap();
             let marker = stop.clone();
             let plan = Plan {
-                progress: None,
+                queue: None,
                 graph: &GRAPH,
                 second: None,
                 stop_path: stop.clone(),
@@ -993,15 +1090,14 @@ mod tests {
             std::fs::remove_dir(root).unwrap();
         }
     }
-    #[test]
-    fn competing_destination_and_recovery() {
+    fn output_fixture() -> (PathBuf, PathBuf, Plan) {
         let root =
             std::env::temp_dir().join(format!("reflex-compose-{}", task_integrity::run_id()));
         std::fs::create_dir(&root).unwrap();
         let output = root.join("result.txt");
         let (scope, path) = local_files::target(&output).unwrap();
-        let mut plan = Plan {
-            progress: None,
+        let plan = Plan {
+            queue: None,
             graph: &GRAPH,
             second: None,
             stop_path: root.join("stop"),
@@ -1016,6 +1112,52 @@ mod tests {
             output: path,
             suffix: "!".into(),
         };
+        (root, output, plan)
+    }
+
+    #[test]
+    fn incomplete_preparation_cannot_publish() {
+        let (root, output, mut plan) = output_fixture();
+        let marker = root.join("attempt.spent");
+        std::fs::write(&marker, []).unwrap();
+        let (stage, id) = plan.create(2, "verified").unwrap();
+        let stage_path = stage.path.clone();
+        let mut queue = QueueEvidence {
+            progress: root.join("progress"),
+            attempt: "1".repeat(56),
+            digest: "a".repeat(64),
+            spent: std::fs::File::open(&marker).unwrap(),
+        };
+        let seal =
+            |q: &QueueEvidence, copy, bytes: &[u8]| q.seal(&stage.file, copy, bytes).unwrap();
+        let expected = seal(&queue, 1, b"verified");
+        assert_ne!(expected, seal(&queue, 2, b"verified"));
+        let changed = seal(&queue, 1, b"changed");
+        assert_eq!(expected[..64], changed[..64]);
+        assert_ne!(expected[64..], changed[64..]);
+        queue.attempt = "2".repeat(56);
+        assert_ne!(expected, seal(&queue, 1, b"verified"));
+        queue.attempt = "1".repeat(56);
+        queue.digest = "b".repeat(64);
+        assert_ne!(expected, seal(&queue, 1, b"verified"));
+        // A read-only consumption marker simulates failing to record proof.
+        plan.queue = Some(queue);
+        assert!(plan
+            .publish_checked(3, &output, stage, id, "verified", || {
+                panic!("publication reached without durable evidence")
+            })
+            .is_err());
+        assert_eq!(plan.published.get(), 0);
+        assert!(!stage_path.exists() && !output.exists());
+        drop(plan);
+        assert!(std::fs::read(&marker).unwrap().is_empty());
+        std::fs::remove_file(marker).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn competing_destination_and_recovery() {
+        let (root, output, mut plan) = output_fixture();
         let (mut stage, id) = plan.create(2, "verified").unwrap();
         assert!(plan.verify_output(3, &stage.path, id, "wrong").is_err());
         // The competitor wins the destination name after staging, before rename.
